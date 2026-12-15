@@ -260,8 +260,8 @@ def test_a_deleted_run_or_input_finds_its_waits_by_an_index(
 
 
 MERGE = "i112_merge_spend_and_waits"
-MAIN_PARENT = "i111_spend_breakdown"
-WAIT_PARENT = "i110_merge_logins_and_waits"
+WAIT_INDEXES = "i113_tool_conn_wait_indexes"
+MAIN_PARENT = "i115_document_spend_merge"
 _LOOKUP_INDEXES = ("ix_tool_conn_wait_input", "ix_tool_conn_wait_source_run")
 _CATALOG = {
     "columns": "SELECT table_name, column_name, data_type, is_nullable, column_default, "
@@ -322,39 +322,42 @@ def _early_install_gets_the_indexes(lab: RlsLab, config: Config) -> None:
     with lab.admin.begin() as db:
         for name in _LOOKUP_INDEXES:
             db.exec_driver_sql(f"DROP INDEX {name}")
-    command.upgrade(config, "head")
+    command.upgrade(config, WAIT_INDEXES)
     assert _schema(lab) == fresh
-    command.upgrade(config, "head")
+    command.upgrade(config, WAIT_INDEXES)
     command.downgrade(config, "-1")
-    command.upgrade(config, "head")
+    command.upgrade(config, WAIT_INDEXES)
     assert _schema(lab) == fresh
+    command.downgrade(config, "-1")
+    with lab.admin.begin() as db:
+        for name in _LOOKUP_INDEXES:
+            db.exec_driver_sql(f"DROP INDEX {name}")
+    command.upgrade(config, "head")
+    assert {name for _, name, _ in _schema(lab)["indexes"]} >= set(_LOOKUP_INDEXES)
 
 
 def test_the_merge_downgrades_to_either_parent_schema_and_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """C13: one step down from head works; the documented named steps take the waits branch
-    (or the spend branch) out to exactly a fresh install of that parent, refuse while active
-    waits or auth_rejected receipts exist, and either path upgrades back to the head schema."""
+    """C13: the merge steps down to its waits parent by name and back; the documented named
+    steps take the waits branch out to exactly a fresh install of the main parent, refuse
+    while active waits or auth_rejected receipts exist, and upgrade back to the head schema."""
     with rls_lab(revision=MAIN_PARENT) as lab:
         main_parent = _schema(lab)
-    with rls_lab(revision=WAIT_PARENT) as lab:
-        wait_parent = _schema(lab)
     with rls_lab() as lab:
-        _merge_downgrades_both_ways(lab, _use(lab, monkeypatch), main_parent, wait_parent)
+        _merge_downgrades_both_ways(lab, _use(lab, monkeypatch), main_parent)
 
 
 def _merge_downgrades_both_ways(
     lab: RlsLab,
     config: Config,
     main_parent: dict[str, list[tuple[object, ...]]],
-    wait_parent: dict[str, list[tuple[object, ...]]],
 ) -> None:
     head = ScriptDirectory.from_config(config).get_current_head()
     at_head = _schema(lab)
 
-    command.downgrade(config, "-1")
-    assert _version(lab) == [MERGE]
+    command.downgrade(config, WAIT_INDEXES)
+    assert _version(lab) == sorted([WAIT_INDEXES, MAIN_PARENT])
     command.upgrade(config, "head")
     assert _version(lab) == [head]
     assert _schema(lab) == at_head
@@ -369,22 +372,15 @@ def _merge_downgrades_both_ways(
     with lab.admin.begin() as db:
         db.exec_driver_sql("UPDATE conversation_run_tool_receipts SET status = 'completed'")
     command.downgrade(config, TARGET)
-    assert _version(lab) == [TARGET, MAIN_PARENT]
+    assert _version(lab) == sorted([TARGET, MAIN_PARENT])
     with pytest.raises(RuntimeError, match=TARGET):
         command.downgrade(config, f"{TARGET}@-1")
-    assert _version(lab) == [TARGET, MAIN_PARENT]
+    assert _version(lab) == sorted([TARGET, MAIN_PARENT])
     with lab.admin.begin() as db:
         db.execute(sa.update(ToolConnectionWait).values(status="expired"))
     command.downgrade(config, f"{TARGET}@-1")
     assert _version(lab) == [MAIN_PARENT]
     assert _schema(lab) == main_parent
-    command.upgrade(config, "head")
-    assert _schema(lab) == at_head
-
-    command.downgrade(config, "i110_spend_events")
-    command.downgrade(config, "i110_spend_events@-1")
-    assert _version(lab) == [WAIT_PARENT]
-    assert _schema(lab) == wait_parent
     command.upgrade(config, "head")
     assert _version(lab) == [head]
     assert _schema(lab) == at_head

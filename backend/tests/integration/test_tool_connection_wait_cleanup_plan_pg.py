@@ -370,7 +370,8 @@ async def _assert_plans(
             assert "hashed SubPlan" not in json.dumps(plan), f"{name} {mode}: a subplan ran once"
             bound = _SLACK * await per(sessions, plan)
             pairings += [
-                f"{name} {mode}: {node['Node Type']} read {_rows_read(node):.0f} rows "
+                f"{name} {mode}: {node['Node Type']} on {node.get('Relation Name')} "
+                f"read {_rows_read(node):.0f} rows "
                 f"(bound {bound})"
                 for node in _subplan_nodes(plan)
                 if _rows_read(node) > bound

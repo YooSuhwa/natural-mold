@@ -572,7 +572,7 @@ v6부터 새 기능 설정은 환경 변수로 추가하지 않고 설정 등록
 
 기존 설치도 `alembic upgrade head`로 최신 리비전까지 올립니다. 이 기능의 초기 빌드로 `i106_tool_connection_waits`를 적용한 DB에는 `ix_tool_conn_wait_input`·`ix_tool_conn_wait_source_run` 인덱스가 없는데, 그 사이에 있는 `i113_tool_conn_wait_indexes`가 이 인덱스를 만들고 이미 있으면 그대로 둡니다.
 
-`alembic downgrade -1`은 i113에서 병합 버전 `i112_merge_spend_and_waits`까지만 내려갑니다. 병합 버전에서는 Alembic이 상대 단계의 방향을 정하지 못해 `Ambiguous walk`로 멈추므로, 더 내려갈 때는 대상 버전을 이름으로 지정합니다. 스키마까지 이전 릴리스(`i111_spend_breakdown`)로 되돌릴 때는 이 릴리스의 코드에서 다음을 실행합니다.
+head는 병합 버전 `i116_merge_docs_wait_indexes`입니다. 병합 버전에서는 Alembic이 상대 단계의 방향을 정하지 못해 `alembic downgrade -1`이 `Ambiguous walk`로 멈추므로, 내려갈 때는 대상 버전을 이름으로 지정합니다. 스키마까지 이전 릴리스(`i115_document_spend_merge`)로 되돌릴 때는 이 릴리스의 코드에서 다음을 실행합니다.
 
 ```bash
 cd backend
@@ -581,8 +581,8 @@ uv run alembic downgrade i106_tool_connection_waits@-1
 uv run alembic current
 ```
 
-- 첫 명령은 도구 실행 기록에 `auth_rejected`가 하나라도 있으면 거부합니다. 이전 제약이 이 기록을 받아들이지 못하므로, 이런 기록이 생긴 설치는 스키마를 되돌리지 않습니다. 마치면 `alembic current`에 `i106_tool_connection_waits`와 `i111_spend_breakdown` 두 줄이 보이고, `credentials.connection_kept_at` 열은 지워집니다.
-- 두 번째 명령은 활성 대기(`waiting`·`verifying`·`continuing`)가 있으면 거부하므로 14.2의 순서로 남은 대기를 먼저 끝냅니다. 끝난 대기 행은 테이블과 함께 지워집니다. 마치면 `alembic current`는 `i111_spend_breakdown` 한 줄입니다.
+- 첫 명령은 도구 실행 기록에 `auth_rejected`가 하나라도 있으면 거부합니다. 이전 제약이 이 기록을 받아들이지 못하므로, 이런 기록이 생긴 설치는 스키마를 되돌리지 않습니다. 마치면 `alembic current`에 `i106_tool_connection_waits`와 `i115_document_spend_merge` 두 줄이 보이고, `credentials.connection_kept_at` 열은 지워집니다.
+- 두 번째 명령은 활성 대기(`waiting`·`verifying`·`continuing`)가 있으면 거부하므로 14.2의 순서로 남은 대기를 먼저 끝냅니다. 끝난 대기 행은 테이블과 함께 지워집니다. 마치면 `alembic current`는 `i115_document_spend_merge` 한 줄입니다.
 - 거부된 명령은 아무것도 바꾸지 않습니다. 원인을 정리한 뒤 같은 명령을 다시 실행합니다.
 
 ## 15. 로그인 단위 로그아웃 전환
