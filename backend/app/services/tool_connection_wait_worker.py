@@ -35,7 +35,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any, Final, Protocol
 
@@ -91,6 +91,7 @@ from app.services.conversation_continuation_gate import require_unprotected_resu
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
 from app.services.conversation_run_queue_worker_metadata import queue_current_user
 from app.services.runtime_links import runnable_agent
+from app.services.tool_connection_wait_open import auth_slot_requirements, changed_since_start
 from app.services.tool_connection_wait_store import set_requirements
 
 logger = logging.getLogger(__name__)
@@ -122,6 +123,10 @@ class ClaimedWait:
     requirements: tuple[dict[str, Any], ...]
     slots: tuple[dict[str, Any], ...] = ()
     """A checkpoint wait's auth interrupts: ``interrupt_id``, ``auth_request_id``, ``attempt``."""
+    recorded: tuple[dict[str, Any], ...] = ()
+    """A checkpoint wait's requirements as its pending auth interrupts ask for them, read
+    with the target check: all of them are checked, not only what ``requirements`` still
+    shows (S02). Empty: the stored requirements."""
 
 
 class WaitTarget(Protocol):
@@ -146,6 +151,10 @@ class CheckOutcome:
     open: int = 0
     """Items not resolved (a transient one may have no requirement to keep)."""
     transient_only: bool = False
+    changed: bool = False
+    """A checkpoint wait's connection changed since its run started (``changed_since_start``):
+    the check request its first check needs, also when the change's own request came
+    before the wait was committed (S05)."""
 
     @property
     def resolved(self) -> bool:
@@ -171,7 +180,8 @@ async def claim_due_waits(
     A ``continuing`` wait claimed again with a lease still written lost its submission
     without a result: that counts as a failed submission, and the fifth returns it to
     ``waiting`` without submitting (``continue_unavailable``, 2-A20d). A retryable
-    submission error clears the lease, so it is not counted twice.
+    submission error clears the lease, so it is not counted twice. A ``verifying`` wait past
+    ``expires_at`` is left to the cleanup, however many the cleanup has still to end.
     """
     now = utc_now_naive()
     rows = list(
@@ -184,6 +194,10 @@ async def claim_due_waits(
                 or_(
                     ToolConnectionWait.lease_until.is_(None),
                     ToolConnectionWait.lease_until < now,
+                ),
+                or_(
+                    ToolConnectionWait.status == "continuing",
+                    ToolConnectionWait.expires_at > now,
                 ),
             )
             .order_by(ToolConnectionWait.available_at, ToolConnectionWait.id)
@@ -462,7 +476,8 @@ async def current_requirements(
     Input and retry waits recompute what is required over the run tree (the root agent
     and its subagents, each as its own run account): a tool removed or made optional
     since counts as resolved, a newly required one that is not connected is added
-    (2-A25). A checkpoint wait checks the requirements it stored.
+    (2-A25). A checkpoint wait checks every requirement its pending auth interrupts ask
+    for (``recorded``), else the requirements it stored.
     """
     stored = [dict(item) for item in claimed.requirements]
     try:
@@ -479,8 +494,11 @@ async def current_requirements(
     by_key = {key: item for item in stored if (key := _key(item)) is not None}
     checks: list[tuple[_Links, dict[str, Any] | None, ResourceKey, Any, Sequence[str]]] = []
     if claimed.target_kind == "checkpoint":
+        asked = [dict(item) for item in claimed.recorded] or list(by_key.values())
         checks = [
-            (tree[0], item, key, None, item.get("tool_names") or ()) for key, item in by_key.items()
+            (tree[0], item, key, None, item.get("tool_names") or ())
+            for item in asked
+            if (key := _key(item)) is not None
         ]
     else:
         for links in tree:
@@ -566,7 +584,11 @@ async def finish_check(
     returns to ``waiting`` even when its requirements resolve: its run was refused with
     the connection the check finds in place, so resuming would meet the same refusal
     and record the next wait, without end (3-5). A connection change or the card's
-    check asks for the check that resumes it (3-A12).
+    check asks for the check that resumes it (3-A12); so does a connection changed
+    since the run started (``outcome.changed``), whose own request found no wait yet.
+
+    A wait that expired during its check is neither released nor continued: its lease is
+    cleared and the cleanup ends it (2-A11).
     """
     wait = await _locked(db, claimed)
     if wait is None:
@@ -580,7 +602,16 @@ async def finish_check(
         wait.target_kind,
         "resolved" if outcome.resolved else "transient" if outcome.transient_only else "unresolved",
     )
-    if outcome.resolved and wait.target_kind == "checkpoint" and wait.check_seq == 0:
+    if outcome.resolved and wait.expires_at <= now:
+        _clear_lease(wait)
+        await db.commit()
+        return None
+    if (
+        outcome.resolved
+        and wait.target_kind == "checkpoint"
+        and wait.check_seq == 0
+        and not outcome.changed
+    ):
         wait.status = "waiting"
         wait.transient_streak = 0
         _clear_lease(wait)
@@ -860,13 +891,40 @@ async def _end_continuing(
     await wake_queue(claimed.conversation_id)
 
 
+async def _changed(db: AsyncSession, context: OrgContext, claimed: ClaimedWait) -> bool:
+    """``changed_since_start`` for a checkpoint wait's run, read after its check: a
+    connection that committed before then is seen here, a later one asks for a check of
+    the committed wait."""
+    run = await db.get(ConversationRun, claimed.source_run_id) if claimed.source_run_id else None
+    return run is not None and await changed_since_start(
+        db, context=context, run=run, items=claimed.recorded or claimed.requirements
+    )
+
+
 async def process_claimed_wait(claimed: ClaimedWait) -> None:
     """Steps 1 to 5 for one claimed wait, in the wait user's company session."""
     scope = SessionTenant(claimed.tenant_id, claimed.user_id)
     async with tenant_session(scope, maker=async_session) as db:
         try:
             context = await resolve_conversation_actor(db, claimed.conversation_id, claimed.user_id)
-            still_open = await target_open(db, context, claimed)
+            if claimed.target_kind == "checkpoint":
+                target = await checkpoint_target(
+                    db, context, claimed.conversation_id, claimed.source_run_id, claimed.slots
+                )
+                still_open = target is not None
+                asked = (
+                    auth_slot_requirements(
+                        target[2],
+                        requester_user_id=context.user_id,
+                        interrupt_ids={str(slot.get("interrupt_id")) for slot in claimed.slots},
+                    )
+                    if target is not None
+                    else None
+                )
+                if asked is not None:
+                    claimed = replace(claimed, recorded=tuple(asked[1]))
+            else:
+                still_open = await target_open(db, context, claimed)
         except AppError as error:
             await db.rollback()
             if not _authz_down(error):
@@ -897,6 +955,12 @@ async def process_claimed_wait(claimed: ClaimedWait) -> None:
             async with company_keys_after_transaction():
                 try:
                     outcome = await current_requirements(db, context, claimed)
+                    if (
+                        outcome.resolved
+                        and claimed.target_kind == "checkpoint"
+                        and claimed.seq == 0
+                    ):
+                        outcome = replace(outcome, changed=await _changed(db, context, claimed))
                 finally:
                     await db.rollback()
             continued = await finish_check(db, claimed, outcome)

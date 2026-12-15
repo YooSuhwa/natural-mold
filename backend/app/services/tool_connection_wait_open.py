@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC
 from typing import Any, Final, Literal
 
 from fastapi import Request
@@ -23,11 +24,14 @@ from starlette.datastructures import QueryParams
 
 from app.agent_runtime.memory_paths import origin_run, origin_run_path
 from app.authz.conversation_run_scope import owned_run_predicate
+from app.authz.credential_binding_scope import my_bindings
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.scoping import private_scope_predicate
+from app.authz.skill_binding_scope import skill_binding_scope_predicate
 from app.conversation_gate.decisions import GateRejected
 from app.credentials import connection_requirements as requirements
+from app.credentials.mcp_oauth_step_up import merge_scopes
 from app.database import async_session, tenant_session
 from app.exceptions import ConflictError
 from app.models.conversation import (
@@ -39,8 +43,10 @@ from app.models.conversation import (
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.credential import Credential
+from app.models.marketplace import SkillCredentialBinding
+from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
-from app.services.ag_ui_pending_checkpoint import read_pending_checkpoint
+from app.services.ag_ui_pending_checkpoint import PendingCheckpoint, read_pending_checkpoint
 from app.services.ag_ui_retry import retry_eligible
 from app.services.ag_ui_start_input import RETRY_REQUEST_PREFIX
 from app.services.conversation_continuation_gate import require_unprotected_resume
@@ -254,6 +260,73 @@ async def open_run_retry_wait(
     )
 
 
+def _combined(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """One requirement per left-out link and fixing user, with every tool name its
+    interrupts named and, when any asked for a scope step-up, every scope they asked for:
+    a connection that covers one action's scope must not hide the other's (S02)."""
+    out: dict[object, dict[str, Any]] = {}
+    for item in items:
+        key = (requirements.left_out_key(item), item.get("subject_user_id"))
+        held = out.get(key)
+        entry = dict(item)
+        if held is not None:
+            entry["tool_names"] = list(
+                dict.fromkeys([*held.get("tool_names", ()), *item.get("tool_names", ())])
+            )
+            entry["required"] = bool(held.get("required")) or bool(item.get("required"))
+            step_ups = [one for one in (held, item) if one.get("reason") == "scope_upgrade"]
+            if step_ups:
+                connect = dict(step_ups[-1].get("connect") or {})
+                asked = " ".join(
+                    str((one.get("connect") or {}).get("scope") or "") for one in step_ups
+                )
+                connect["scope"] = merge_scopes(asked, None)
+                entry["reason"] = "scope_upgrade"
+                entry["connect"] = connect
+        out[key] = entry
+    return list(out.values())
+
+
+def auth_slot_requirements(
+    pending: PendingCheckpoint,
+    *,
+    requester_user_id: uuid.UUID,
+    interrupt_ids: Collection[str] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    """The slots and requirements of the pending ``auth_required`` interrupts (only
+    ``interrupt_ids`` when given), as the run was refused for them. ``None`` when there is
+    none, or an item names no resource the check could look at."""
+    slots: list[dict[str, Any]] = []
+    found: list[dict[str, Any]] = []
+    for interrupt in pending.interrupts:
+        if pending.native_kinds.get(interrupt["id"]) != "auth_required":
+            continue
+        if interrupt_ids is not None and interrupt["id"] not in interrupt_ids:
+            continue
+        value = interrupt["value"]
+        reason = value.get("reason")
+        asked = [
+            requirements.from_guard_item(
+                item,
+                requester_user_id=requester_user_id,
+                reason=reason if isinstance(reason, str) else None,
+            )
+            for item in value.get("items") or ()
+            if isinstance(item, Mapping)
+        ]
+        if not asked or not all(item["resource"]["id"] for item in asked):
+            return None
+        slots.append(
+            {
+                "interrupt_id": interrupt["id"],
+                "auth_request_id": value.get("auth_request_id"),
+                "attempt": value.get("attempt", 1),
+            }
+        )
+        found += asked
+    return (slots, _combined(found)) if slots else None
+
+
 async def open_checkpoint_wait(
     db: AsyncSession, *, context: OrgContext, conversation: Conversation, run: ConversationRun
 ) -> uuid.UUID | None:
@@ -269,6 +342,7 @@ async def open_checkpoint_wait(
     are the requirements, each checkable by its resource, or no wait at all (the check
     could only resolve it unchecked and resume into the same refusal). The run's active
     wait, when it has one, takes the new slots and requirements instead of a second wait.
+    A new wait's requirements are counted when the caller's transaction commits (14.3).
     Returns the wait's id, else ``None`` (the card answers the interrupt itself)."""
     if run.source not in ("chat", "resume") or conversation.agent_id is None:
         return None
@@ -284,34 +358,10 @@ async def open_checkpoint_wait(
     )
     if pending is None:
         return None
-    slots: list[dict[str, Any]] = []
-    items: list[dict[str, Any]] = []
-    for interrupt in pending.interrupts:
-        if pending.native_kinds.get(interrupt["id"]) != "auth_required":
-            continue
-        value = interrupt["value"]
-        reason = value.get("reason")
-        found = [
-            requirements.from_guard_item(
-                item,
-                requester_user_id=context.user_id,
-                reason=reason if isinstance(reason, str) else None,
-            )
-            for item in value.get("items") or ()
-            if isinstance(item, Mapping)
-        ]
-        if not found or not all(item["resource"]["id"] for item in found):
-            return None
-        slots.append(
-            {
-                "interrupt_id": interrupt["id"],
-                "auth_request_id": value.get("auth_request_id"),
-                "attempt": value.get("attempt", 1),
-            }
-        )
-        items = requirements.merged(items, found)
-    if not slots:
+    asked = auth_slot_requirements(pending, requester_user_id=context.user_id)
+    if asked is None:
         return None
+    slots, items = asked
     wait = await db.scalar(
         select(ToolConnectionWait)
         .where(
@@ -323,7 +373,7 @@ async def open_checkpoint_wait(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    changed = await _changed_since_start(db, context=context, run=run, items=items)
+    changed = await changed_since_start(db, context=context, run=run, items=items)
     if wait is not None:
         wait.slots = slots
         await set_requirements(db, wait, items)
@@ -342,10 +392,11 @@ async def open_checkpoint_wait(
     )
     if changed:
         wait.check_seq = 1
+    requirements.count_on_commit(db.sync_session, items)
     return (await _add(db, wait, items)).id
 
 
-async def _changed_since_start(
+async def changed_since_start(
     db: AsyncSession,
     *,
     context: OrgContext,
@@ -353,10 +404,12 @@ async def _changed_since_start(
     items: Sequence[Mapping[str, Any]],
 ) -> bool:
     """Whether a credential the requirements name, or one of the requester's own, changed
-    after the refused ``run`` started (``connection_revision``). A change committed between
-    the refusal and this recording asked for a check of no wait (D6), so it counts as the
-    check request that lets the first check resume (``finish_check``); the next run starts
-    after the change, so a repeat refusal records a wait with no such change."""
+    after the refused ``run`` started (``connection_revision``), or the requester connected
+    a tool, MCP server or skill since (a key saved long before keeps its revision, S05). A
+    change committed between the refusal and the wait's commit asked for a check of no
+    wait (D6), so it counts as the check request that lets the first check resume
+    (``finish_check``, which asks again); the next run starts after the change, so a
+    repeat refusal records a wait with no such change."""
     started = run.started_at or run.created_at
     named = credential_ids(items)
     whose = private_scope_predicate(Credential, context)
@@ -369,7 +422,17 @@ async def _changed_since_start(
         )
         .limit(1)
     )
-    return found is not None
+    if found is not None:
+        return True
+    since = started.replace(tzinfo=UTC)
+    for binding, mine in (
+        (ResourceCredentialBinding, my_bindings(context)),
+        (SkillCredentialBinding, skill_binding_scope_predicate(context)),
+    ):
+        bound = await db.scalar(select(binding.id).where(mine, binding.updated_at > since).limit(1))
+        if bound is not None:
+            return True
+    return False
 
 
 async def record_checkpoint_wait(run_id: uuid.UUID, context: OrgContext) -> uuid.UUID | None:
@@ -455,6 +518,8 @@ async def record_checkpoint_wait(run_id: uuid.UUID, context: OrgContext) -> uuid
 __all__ = [
     "CONNECTION_WAIT_HEADER",
     "CONNECTION_WAIT_QUERY",
+    "auth_slot_requirements",
+    "changed_since_start",
     "connection_wait_requested",
     "open_checkpoint_wait",
     "open_input_wait",

@@ -30,7 +30,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session, SessionTransaction, object_session
 from sqlalchemy.orm.exc import UnmappedInstanceError
 
 from app.config import settings
@@ -320,11 +320,21 @@ def from_guard_item(
     )
 
 
+type ConfigVisibility = bool | frozenset[tuple[str, str]]
+"""Whose settings a viewer may read: ``True``/``False`` for every agent of the run, or,
+when a parent's and a subagent's ``can_view_config`` differ, the ``(type, id)`` of the
+resources linked to an agent whose settings they may read."""
+
+
 def to_public(
-    req: Mapping[str, Any], *, viewer_user_id: object, can_view_config: bool
+    req: Mapping[str, Any], *, viewer_user_id: object, can_view_config: ConfigVisibility
 ) -> dict[str, Any]:
     """What a viewer may see of a requirement (same visibility as readiness)."""
 
+    if not isinstance(can_view_config, bool):
+        raw = req.get("resource")
+        linked = raw if isinstance(raw, Mapping) else {}
+        can_view_config = (str(linked.get("type")), str(linked.get("id"))) in can_view_config
     out = copy.deepcopy(dict(req))
     out.pop(LEFT_OUT_BY_KEY, None)
     out.pop(SUBSTITUTE_KEY, None)
@@ -418,7 +428,9 @@ def uncounted() -> Iterator[None]:
         _UNCOUNTED.reset(token)
 
 
-def publish(error: AppError, *, viewer_user_id: object, can_view_config: bool) -> AppError:
+def publish(
+    error: AppError, *, viewer_user_id: object, can_view_config: ConfigVisibility
+) -> AppError:
     """Apply ``to_public`` to an error's requirements once, before it leaves the server."""
 
     if getattr(error, _PUBLIC_MARK, False):
@@ -535,7 +547,8 @@ def _count_on_commit(run: Any, items: list[Mapping[str, Any]]) -> None:
 
 def count_on_commit(session: Session | None, items: Sequence[Mapping[str, Any]]) -> None:
     """Count ``items`` when ``session``'s outer transaction commits, not when it rolls
-    back; with no session, count now."""
+    back, nor when a savepoint they were added in rolls back; with no session, count
+    now."""
 
     if not items or _UNCOUNTED.get():
         return
@@ -547,18 +560,31 @@ def count_on_commit(session: Session | None, items: Sequence[Mapping[str, Any]])
         pending = session.info[_PENDING_COUNTS] = []
         if not event.contains(session, "after_commit", _flush_counts):
             event.listen(session, "after_commit", _flush_counts)
-            event.listen(session, "after_rollback", _drop_counts)
-    pending.extend(dict(item) for item in items)
+            event.listen(session, "after_soft_rollback", _drop_counts)
+    added_in = session.get_nested_transaction() or session.get_transaction()
+    pending.extend((added_in, dict(item)) for item in items)
 
 
 def _flush_counts(session: Session) -> None:
     if not session.in_nested_transaction():
-        _log_counts(session.info.pop(_PENDING_COUNTS, ()))
+        _log_counts(item for _, item in session.info.pop(_PENDING_COUNTS, ()))
 
 
-def _drop_counts(session: Session) -> None:
-    if not session.in_nested_transaction():
+def _within(transaction: SessionTransaction | None, ended: SessionTransaction) -> bool:
+    while transaction is not None:
+        if transaction is ended:
+            return True
+        transaction = transaction.parent
+    return False
+
+
+def _drop_counts(session: Session, ended: SessionTransaction) -> None:
+    if ended.parent is None:
         session.info.pop(_PENDING_COUNTS, None)
+        return
+    pending = session.info.get(_PENDING_COUNTS)
+    if pending:
+        pending[:] = [entry for entry in pending if not _within(entry[0], ended)]
 
 
 REFUSED_KEY = "connection_refused"
