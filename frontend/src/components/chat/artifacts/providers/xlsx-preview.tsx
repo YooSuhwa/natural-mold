@@ -125,7 +125,9 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
               if (
                 cell.t === 'd' &&
                 cell.v instanceof Date &&
-                /^\[\$-0?412\][ymd ./()-]*a{3,4}[)]?$/i.test(cell.z)
+                /^\[\$-(?:0?412|ko-KR)\](?:[ymd ./()-]|"\p{Script=Hangul}{1,8}")*a{3,4}\)?$/iu.test(
+                  cell.z,
+                )
               ) {
                 if (Number.isFinite(cell.v.getTime()))
                   row[c] = row[c].replace(/a{3,4}/i, (token) =>
