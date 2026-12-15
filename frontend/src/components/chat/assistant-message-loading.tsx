@@ -59,6 +59,36 @@ function isVisibleProgressActivity(activity: RunActivity): boolean {
   )
 }
 
+export function ThreadToolProgress({
+  actor,
+  activities,
+}: {
+  actor?: string
+  activities: readonly RunActivity[]
+}) {
+  if (
+    !activities.some(
+      (a) => a.kind === 'tool' && (a.status === 'running' || a.status === 'pending'),
+    ) ||
+    activities.some((a) => a.status === 'requires_action' || a.terminalRunStatus)
+  )
+    return null
+  return (
+    <AuiIf
+      condition={(s) =>
+        s.thread.isRunning &&
+        !s.thread.messages.some(
+          (message) => message.role === 'assistant' && isStreamingMessageState(message),
+        )
+      }
+    >
+      <div data-slot="streaming-status-panel" className="min-w-0 pl-10" role="status">
+        <RunActivityStrip actor={actor} activities={activities} />
+      </div>
+    </AuiIf>
+  )
+}
+
 export function StreamingMessageLoadingIndicator({
   actor,
   activities = [],

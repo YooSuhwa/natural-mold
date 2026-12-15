@@ -2,12 +2,12 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { render, screen } from '../../../../tests/test-utils'
-import { StreamingMessageLoadingIndicator } from '../assistant-message-loading'
+import { ThreadToolProgress, StreamingMessageLoadingIndicator } from '../assistant-message-loading'
 import type { RunActivity } from '@/lib/chat/activity-types'
 
 const mocks = vi.hoisted(() => ({
   state: {
-    thread: { isRunning: true },
+    thread: { isRunning: true, messages: [] as unknown[] },
     message: {
       id: 'current-message',
       metadata: { custom: { isStreamingMessage: true as boolean | undefined } } as
@@ -59,6 +59,7 @@ describe('StreamingMessageLoadingIndicator', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.state.thread.isRunning = true
+    mocks.state.thread.messages = []
     mocks.state.message.metadata = { custom: { isStreamingMessage: true } }
     mocks.state.message.status = undefined
     mocks.state.message.parts = []
@@ -68,6 +69,39 @@ describe('StreamingMessageLoadingIndicator', () => {
       completed: 0,
       failed: 0,
     })
+  })
+
+  it('keeps a resumed tool visible after the pending assistant message disappears', () => {
+    const tool = activity({ title: 'export_saved_pdf' })
+    const view = <ThreadToolProgress activities={[tool]} />
+    mocks.state.thread.messages = [{ role: 'assistant', status: { type: 'complete' } }]
+    const { rerender } = render(view)
+    expect(screen.getByTestId('run-activity-strip')).toHaveTextContent('PDF로 변환 중')
+    mocks.state.thread.messages.push({ role: 'assistant', status: { type: 'running' } })
+    rerender(<ThreadToolProgress activities={[tool]} />)
+    expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+    mocks.state.thread.messages = [
+      { role: 'assistant', metadata: { custom: { isStreamingMessage: true } } },
+    ]
+    rerender(<ThreadToolProgress activities={[tool]} />)
+    expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+    mocks.state.thread.messages = []
+    mocks.state.thread.isRunning = false
+    rerender(view)
+    expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+  })
+
+  it('does not carry running status across approvals, cancellation, or completion', () => {
+    const { rerender } = render(<ThreadToolProgress activities={[]} />)
+    for (const acts of [
+      [activity({ status: 'complete' })],
+      [activity(), activity({ kind: 'interrupt', status: 'requires_action' })],
+      [activity({ status: 'cancelled' })],
+      [activity({ terminalRunStatus: 'canceled' })],
+    ]) {
+      rerender(<ThreadToolProgress activities={acts} />)
+      expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+    }
   })
 
   it('shows witty loading when no semantic activity exists', () => {
