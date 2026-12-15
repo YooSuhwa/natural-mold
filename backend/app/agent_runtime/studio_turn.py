@@ -7,7 +7,19 @@ from pathlib import PurePosixPath
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 
 
-def draft_failure(message: AIMessage) -> str | None:
+def _withheld_review(args: list[str], history) -> bool:
+    if len(args) != 4 or args[1:3] != ["scripts/prepare.py", "--input"]:
+        return False
+    target = PurePosixPath(args[3]).name
+    if not target.startswith("draft-"):
+        return False
+    key = target.split("-")[1]
+    from app.services.document_studio.chat_draft import review_withheld
+
+    return review_withheld(key, history)
+
+
+def draft_failure(message: AIMessage, history=()) -> str | None:
     if any(
         c.get("name") in {"write_file", "edit_file", "compose_studio_draft"}
         for c in message.invalid_tool_calls
@@ -22,6 +34,13 @@ def draft_failure(message: AIMessage) -> str | None:
                     args = shlex.split(command)
                 except ValueError:
                     return "명령을 실행하지 않았습니다. 따옴표와 파일 이름을 확인하세요."
+                if _withheld_review(args, history):
+                    return (
+                        "미완성 초안은 실행하지 않았습니다. 받은 draft를 base에 넣고 "
+                        "compose_studio_draft로 이어 쓰세요. 요청한 내용을 모두 작성한 뒤 "
+                        "저장 단계를 포함한 마지막 호출에 complete=true를 지정하세요. "
+                        "반환된 command가 있을 때만 그대로 실행하세요."
+                    )
                 if PurePosixPath(
                     str(call["args"].get("skill_directory"))
                 ).name == "diagram-design" and any(arg in {"&&", "||", ";", "|"} for arg in args):
@@ -172,7 +191,7 @@ async def respond(request, handler):
         messages = getattr(result, "result", ())
         if len(messages) != 1 or not isinstance(messages[0], AIMessage):
             return result
-        problem = draft_failure(messages[0])
+        problem = draft_failure(messages[0], getattr(request, "messages", ()))
         if not problem:
             return result
         if attempt:

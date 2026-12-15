@@ -101,6 +101,7 @@ async def test_only_the_active_authoring_turn_uses_one_send_per_application_atte
         assert len(attempts) == (3 if current else 1)
         if current:
             assert "직전 요청" in str(attempts[1].system_message.content)
+            assert "요청한 분량" in str(attempts[1].system_message.content)
             assert request.system_message
             assert "직전 요청" not in str(request.system_message.content)
             assert "지연이 반복" in str(attempts[-1].system_message.content)

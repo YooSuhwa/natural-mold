@@ -293,9 +293,13 @@ async def create(
         assets = {n: base64.b64encode(blob).decode() for n, blob in raw.items()}
         result = await document_engine.run("author", job.kind, "studio", code, assets=assets)
         if result.startswith(b"DIAGNOSTIC\n"):
-            raise SourceError(
-                "격리 실행 오류 (출력은 참고 자료) " + result[11:1411].decode(errors="replace")
-            )
+            diagnostic = result[11:1411].decode(errors="replace").strip()
+            if not diagnostic:
+                raise SourceError(
+                    "결과 파일을 만들지 못했습니다. 마지막에 요청한 내용을 모두 담아 "
+                    "os.environ['OUTPUT'] 경로에 저장하는지 확인하세요."
+                )
+            raise SourceError("격리 실행 오류 (출력은 참고 자료) " + diagnostic)
         data, stats = await asyncio.to_thread(inspect, result, job.kind)
     receipt = AuthorReceipt(
         studio_receipt=2,

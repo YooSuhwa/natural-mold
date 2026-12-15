@@ -1,10 +1,7 @@
 """Compose immutable text revisions from successful chat messages. No files or code execution."""
 
-import ast
-import io
 import json
 import re
-import tokenize
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -17,7 +14,7 @@ from langchain_core.tools import tool
 from pydantic import Field
 
 from app.schemas.document_editing import EditorInput
-from app.services.document_studio import SKILLS
+from app.services.document_studio import SKILLS, draft_checks
 from app.services.document_studio.authored import Project
 
 _SCOPE: ContextVar[tuple[str, Sequence[Any]]] = ContextVar("studio_chat", default=("", ()))
@@ -80,6 +77,7 @@ def _apply(
     inputs: list[str] | None = None,
     base: str = "",
     old: str = "",
+    complete: bool | None = None,
 ) -> Draft[Project | DiagramJob]:
     if not isinstance(code, str) or len(code.encode()) > 512 * 1024:
         raise ValueError
@@ -99,7 +97,9 @@ def _apply(
                 raise ValueError
             data = previous.code.replace(target, code.encode(), 1)
         else:
-            data = previous.code + b"\n" + code.encode()
+            data = previous.code
+            if complete is not True or code:
+                data += b"\n" + code.encode()
     else:
         if old:
             raise ValueError
@@ -151,75 +151,6 @@ def _history(room: str, messages: Sequence[Any]) -> dict[str, Draft[Project | Di
     return known
 
 
-def _empty_marker(code: bytes) -> int | None:
-    if "○".encode() not in code and "◯".encode() not in code:
-        return None
-    try:
-        for tok in tokenize.generate_tokens(io.StringIO(code.decode()).readline):
-            if tok.type in (tokenize.STRING, tokenize.FSTRING_MIDDLE) and re.search(
-                "[○◯]{2,}", tok.string
-            ):
-                return tok.start[0]
-    except (tokenize.TokenError, IndentationError):
-        return None
-    return None
-
-
-def _book_issue(code: bytes) -> str | None:
-    if b"colchart" not in code and b"table" not in code:
-        return None
-    try:
-        tree = ast.parse(code.decode())
-    except (SyntaxError, ValueError, RecursionError):
-        return None
-
-    books: set[str] = set()
-    charts = []
-    for statement in tree.body:
-        if isinstance(statement, ast.Assign):
-            for target in statement.targets:
-                if not isinstance(target, ast.Name):
-                    continue
-                books.discard(target.id)
-                value = statement.value
-                if (
-                    isinstance(value, ast.Call)
-                    and isinstance(value.func, ast.Name)
-                    and value.func.id == "Book"
-                ):
-                    books.add(target.id)
-        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
-            continue
-        call = statement.value
-        method = call.func
-        if not (
-            isinstance(method, ast.Attribute)
-            and isinstance(method.value, ast.Name)
-            and method.value.id in books
-        ):
-            continue
-        keys = {kw.arg for kw in call.keywords}
-        if method.attr == "colchart" and keys.intersection({"caption", "source"}):
-            charts.append(str(call.lineno))
-        if (
-            method.attr == "table"
-            and None not in keys
-            and not any(isinstance(a, ast.Starred) for a in call.args)
-        ):
-            required = ("cols", "header", "rows")[len(call.args) :]
-            if not keys.issuperset(required):
-                return (
-                    f"{call.lineno}번째 줄에 표 인자가 빠졌습니다. "
-                    "자동 폭은 table(None, header, rows)로 지정하세요."
-                )
-    if charts:
-        return (
-            f"{', '.join(charts[:8])}번째 줄의 colchart는 caption과 source 인자를 받지 않습니다. "
-            "제목은 차트 앞의 별도 caption(제목) 호출로, 출처는 차트의 note 인자로 옮기세요."
-        )
-    return None
-
-
 def composer(kinds: set[str]):
     @tool
     async def compose_studio_draft(
@@ -229,6 +160,7 @@ def composer(kinds: set[str]):
         inputs: list[str] | None = None,
         base: str = "",
         old: str = "",
+        complete: bool | None = None,
     ) -> dict:
         """Compose a draft in chat for an attached studio. No file writes or execution.
         For diagram-design PNG, use kind="diagram" with standalone HTML/SVG as code, no inputs.
@@ -241,8 +173,11 @@ def composer(kinds: set[str]):
         No LibreOffice. Use one sheet with integers, cell products, vertical SUM and ratios.
         For a long draft, keep each call under 2500 characters to avoid gateway timeouts.
         Continue with only base (last draft ID) and code to append. To replace a unique
-        substring also pass old. Wait for each new ID. Call execute_in_skill with the returned
-        command only after completing all parts. Publication requires separate approval.
+        substring also pass old. Wait for each new ID. For Python set complete=false while
+        drafting. Set complete=true only when all requested pages, content and final save
+        are present. For an already finished draft use its base, empty code and complete=true.
+        Never execute a fragment or invent a command. Review using only the returned command.
+        Publication requires separate approval.
         """
         room, messages = _SCOPE.get()
         try:
@@ -254,6 +189,7 @@ def composer(kinds: set[str]):
                 inputs=inputs,
                 base=base,
                 old=old,
+                complete=complete,
             )
             if not room or draft.job.kind not in kinds:
                 raise ValueError
@@ -274,17 +210,6 @@ def composer(kinds: set[str]):
                 "몰디가 수식 결과를 계산하고 검증합니다."
             }
         key = draft.key(room)
-        if draft.job.kind == "hwpx":
-            issue = _book_issue(draft.code)
-            if line := _empty_marker(draft.code):
-                issue = f"{line}번째 줄에 빈칸이 있습니다. 값이 없으면 '미정'으로 쓰세요."
-            if issue:
-                return {
-                    "draft": key,
-                    "bytes": len(draft.code),
-                    "published": False,
-                    "next": (f"{issue} 받은 draft를 base로 두고 old와 code로 이 부분만 고치세요."),
-                }
         details = {
             "draft": key,
             "bytes": len(draft.code),
@@ -305,8 +230,15 @@ def composer(kinds: set[str]):
                     f'"$OUTPUTS_DIR/{draft.job.title}.png" 2'
                 ),
             }
+        if step := draft_checks.next_step(draft.job.kind, draft.code, complete):
+            return {**details, "next": step}
         return {
             **details,
+            "before_review": (
+                "표지와 본문을 포함해 요청한 분량을 확인한 뒤 완성된 초안만 검토하세요."
+                if draft.job.kind == "hwpx"
+                else "요청한 내용을 모두 작성한 뒤 완성된 초안만 검토하세요."
+            ),
             "command": f"python scripts/prepare.py --input draft-{key}",
             "filename": f"{draft.job.title}.{draft.job.kind}",
         }
@@ -324,10 +256,25 @@ def diagram_source(value: str, title: str) -> bytes:
     return draft.code
 
 
+def review_withheld(key: str, history: Sequence[Any]) -> bool:
+    for msg in reversed(history):
+        if not isinstance(msg, ToolMessage) or msg.name != "compose_studio_draft":
+            continue
+        if msg.status != "success" or not isinstance(msg.content, str) or key not in msg.content:
+            continue
+        try:
+            output = json.loads(msg.content)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(output, dict) and output.get("draft") == key:
+            return "next" in output and "command" not in output
+    return False
+
+
 def prepare(slug: str, value: str) -> Draft[Project]:
     room, messages = _SCOPE.get()
     match = re.fullmatch(r"draft-([g-v]{32}|[a-f0-9]{32})(?:-([g-v]{64}|[a-f0-9]{64}))?", value)
-    if not match or not room:
+    if not match or not room or review_withheld(match[1], messages):
         raise ValueError("Invalid studio draft")
     draft = _history(room, messages).get(match[1])
     if draft is None or not isinstance(draft.job, Project) or SKILLS.get(slug) != draft.job.kind:

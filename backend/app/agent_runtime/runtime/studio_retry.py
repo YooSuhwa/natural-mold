@@ -87,7 +87,9 @@ def _next_step(system: SystemMessage | None, timeouts: int) -> SystemMessage:
         "이미 완료된 호출은 반복하지 마세요. "
         "문서를 만드는 중이면 파일 전체를 한 번에 구성하려 하지 말고 "
         "필요한 다음 한 단계만 진행하세요. 긴 초안은 짧은 부분으로 나눠 "
-        "compose_studio_draft로 작성하고 반환된 base로 이어 가세요. "
+        "compose_studio_draft로 작성하고 반환된 draft를 다음 호출의 base에 넣으세요. "
+        "표지나 공통부만 실행하지 말고 요청한 분량과 파일 저장 단계를 모두 작성한 뒤 "
+        "마지막 호출에서만 complete=true로 검토를 준비하세요. "
         "아직 필요한 자료만 확인하고 검토·저장 승인 절차는 그대로 따르세요."
     )
     if timeouts > 1:

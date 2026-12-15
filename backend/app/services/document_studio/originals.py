@@ -96,7 +96,9 @@ def runtime_guide(kind: str) -> str:
         "os.environ['SKILL_DIR']은 원본 폴더, os.environ['OUTPUT']은 저장 경로입니다. "
         "긴 코드는 직전 draft 값을 base로 주고 code만 한 번에 한 부분씩 추가하세요. "
         "이미 읽은 자료는 다시 열지 말고 필요한 규격만 확인한 후 제작합니다. "
-        "작성 후 마지막 command로 검토하고, 검토 결과의 next 명령으로 저장합니다. "
+        "작성 중에는 complete=false로 두고 실행하지 마세요. 표지와 본문 등 요청한 내용을 "
+        "다 작성한 뒤 마지막에 결과를 OUTPUT에 저장하고 complete=true로 마무리하세요. "
+        "반환된 command로만 검토하고, 검토 결과의 next 명령으로 저장합니다. "
         "승인이 거절되면 중단합니다. 기존 저장본의 수정은 inspect_saved_document와 "
         "revise_saved_document를 사용하세요."
     )
@@ -152,7 +154,9 @@ SKILL_DIR은 읽기 전용 원본 폴더, OUTPUT은 결과 파일의 절대 경�
 고칠 때는 base와 한 번만 나오는 old, 교체할 code를 줍니다. 같은 초안을 동시에 수정하지 마세요.
 제작 코드와 계획 JSON을 별도 파일에 쓰지 않습니다. 기존 파일형 초안 재개 시에만 종전의
 python scripts/prepare.py --input .moldy-work/plan.json 방식과 review 필드를 유지합니다.
-3. 전체 코드 작성 후 마지막 command 그대로 execute_in_skill에서 실행 승인을 받습니다.
+3. 표지나 공통부 같은 중간 단계에는 complete=false를 주고 실행하지 마세요.
+모든 쪽과 최종 OUTPUT 저장 코드를 갖춘 마지막 호출만 complete=true로 검토를 준비하세요.
+command가 없으면 직전 draft를 base로 이어 씁니다. 반환된 command 그대로 실행 승인을 받습니다.
 오류가 있으면 해당 초안을 고치고 다시 검사합니다. 거절된 작업을 다시 요청하지 마세요.
 한글은 rendered_pages와 check_sparse, 페이지별 시작과 끝을 확인하세요. 표지에 기관과 날짜를
 사진보다 먼저 넣고 표가 나뉘거나 본문이 잘렸다면 레이아웃을 고치세요.

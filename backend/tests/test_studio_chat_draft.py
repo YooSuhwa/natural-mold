@@ -29,14 +29,15 @@ async def test_chat_authoring_survives_resume_without_writing_or_running_code(tm
         return result
 
     a = await send(kind="xlsx", title="출석부", code="total=2")
-    b = await send(base=a["draft"], code="print(total)")
+    assert "command" not in a
+    b = await send(base=a["draft"], code="print(total)\nwb.save(os.environ['OUTPUT'])")
     c = await send(base=b["draft"], old="2", code="3")
     assert not list(tmp_path.iterdir())
     with drafts.chat(room, messages):
         source = drafts.prepare("xlsx-studio", c["command"].split()[-1])
-        assert source.code == b"total=3\nprint(total)"
+        assert source.code == b"total=3\nprint(total)\nwb.save(os.environ['OUTPUT'])"
         assert source.job.review is None
-        assert drafts.prepare("xlsx-studio", a["command"].split()[-1]).code == b"total=2"
+        assert drafts.prepare("xlsx-studio", b["command"].split()[-1]).code.startswith(b"total=2")
         with pytest.raises(ValueError, match="Invalid studio draft"):
             drafts.prepare("hwpx-studio", c["command"].split()[-1])
         assert (
@@ -135,7 +136,7 @@ def test_only_zero_height_illustrated_cover_footer_is_reflowed():
         if extra:
             assert (
                 one_page[4].find(".//{*}tbl") is not None
-                or one_page[4].find(".//{*}t").text == "설명"
+                or one_page[4].findtext(".//{*}t") == "설명"
             )
     controlled = ElementTree.fromstring(raw.replace("<t/>", "<t><tab/></t>", 1))
     assert reflow_cover(controlled)
@@ -185,8 +186,8 @@ def test_illustrated_cover_only_reclaims_a_fixed_empty_leading_gap_when_body_fol
     <p><run><tbl/></run></p><p><run><t>출처</t></run></p></section>"""
     root = ElementTree.fromstring(raw)
     assert reflow_cover(root, header)
-    assert root[1].find(".//{*}t").text == "제목"
-    assert root[-1].find(".//{*}t").text == "출처"
+    assert root[1].findtext(".//{*}t") == "제목"
+    assert root[-1].findtext(".//{*}t") == "출처"
     assert len(root.findall(".//{*}tbl")) == len(root.findall(".//{*}pic")) == 1
     for section, props in [
         (raw.replace("<t/>", "<t>보존</t>", 1), header),
@@ -220,7 +221,11 @@ def test_unsupported_command_is_caught_before_approval(command):
 async def test_report_catches_missing_values_before_asking_to_run_a_review():
     tool = drafts.composer({"hwpx"})
     room = str(uuid4())
-    args = {"kind": "hwpx", "title": "계획서", "code": "holder = b.unsure('○○')"}
+    args = {
+        "kind": "hwpx",
+        "title": "계획서",
+        "code": "holder = b.unsure('○○')\nb.save(os.environ['OUTPUT'])",
+    }
     with drafts.chat(room, []):
         first = await tool.ainvoke(args)
     assert "draft" in first and "command" not in first
@@ -235,7 +240,10 @@ async def test_report_catches_missing_values_before_asking_to_run_a_review():
         )
         assert fixed["command"].endswith(fixed["draft"])
         note = await tool.ainvoke(
-            {**args, "code": "# ○○ 기호 대신 미정이라고 적는다\nholder = '미정'"}
+            {
+                **args,
+                "code": "# ○○ 대신 미정\nholder = '미정'\nb.save(os.environ['OUTPUT'])",
+            }
         )
         assert "command" in note
 
@@ -245,7 +253,11 @@ async def test_punctuated_slide_title_keeps_display_text_and_restores_a_safe_fil
     room = str(uuid4())
     tool = drafts.composer({"pptx"})
     title = "오르빗 21, 밤을 달리는 열차"
-    args = {"kind": "pptx", "title": title, "code": f"title = {title!r}"}
+    args = {
+        "kind": "pptx",
+        "title": title,
+        "code": f"title = {title!r}\np.save(os.environ['OUTPUT'])",
+    }
     with drafts.chat(room, []):
         first = await tool.ainvoke(args)
     assert first["filename"] == "오르빗 21 밤을 달리는 열차.pptx"
@@ -291,7 +303,8 @@ async def test_hangul_draft_identifies_invalid_chart_calls_before_review_and_acc
                 "old": code,
                 "code": "from gosu import Book\nreport = Book()\n"
                 "report.caption('요일별 예약률')\n"
-                "report.colchart(['금','토'], [[90,92]], suffix='%', note='표 1')",
+                "report.colchart(['금','토'], [[90,92]], suffix='%', note='표 1')\n"
+                "report.save(os.environ['OUTPUT'])",
             }
         )
     assert repaired["command"].endswith(repaired["draft"])
@@ -319,7 +332,9 @@ async def test_draft_checks_allow_other_calls_and_unfinished_blocks(expression):
                 "code": "from gosu import Book\nr = Book()\n" + expression,
             }
         )
-    assert result["command"].endswith(result["draft"])
+    assert result["draft"] and "base" in result["next"]
+    assert "command" not in result and "error" not in result
+    assert "colchart" not in result["next"]
 
 
 @pytest.mark.asyncio
