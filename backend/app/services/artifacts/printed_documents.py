@@ -22,6 +22,19 @@ from app.services.artifacts import (
 )
 from app.services.artifacts.print_charts import compact
 
+_INVALID_DOCUMENT = (
+    ValueError,
+    KeyError,
+    TypeError,
+    IndexError,
+    OverflowError,
+    ZeroDivisionError,
+    BadZipFile,
+    ElementTree.ParseError,
+    OSError,
+    SyntaxError,
+)
+
 
 @dataclass(frozen=True)
 class PageContent:
@@ -119,6 +132,14 @@ def compare(ext: str, expected: list[PageContent], pages: list[dict]):
         expected[0].check(pages)
 
 
+def verify_slides(original: bytes, pages: list[dict]) -> None:
+    try:
+        _, _, expected = prepare("pptx", original, {})
+        compare("pptx", expected, pages)
+    except _INVALID_DOCUMENT as exc:
+        raise ValueError("Cannot verify printed slides") from exc
+
+
 async def export(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
     if len(data) > (MAX_EDIT_BYTES if ext in {"xlsx", "pptx", "docx"} else 4 * 1024**2):
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
@@ -142,15 +163,5 @@ async def export(ext: str, data: bytes, resources: dict[str, str]) -> bytes:
         if exc.status_code != 422:
             raise
         raise HTTPException(422, "CONVERSION_LOSS") from exc
-    except (
-        ValueError,
-        KeyError,
-        IndexError,
-        OverflowError,
-        ZeroDivisionError,
-        BadZipFile,
-        ElementTree.ParseError,
-        OSError,
-        SyntaxError,
-    ) as exc:
+    except _INVALID_DOCUMENT as exc:
         raise HTTPException(422, "CONVERSION_LOSS") from exc

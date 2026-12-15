@@ -25,6 +25,7 @@ from app.services.artifacts import (
     document_engine,
     document_order,
     file_proposals,
+    printed_documents,
     proposals,
     structured_edits,
 )
@@ -396,4 +397,22 @@ async def export_pdf(
                 raise ValueError("Incomplete audit")
     except (TimeoutError, AppError, HTTPException, ValueError, KeyError):
         return saved + " 저장한 PDF의 쪽 수를 확인하지 못했습니다. 다시 저장할 필요는 없습니다."
-    return saved + f" 저장한 PDF를 다시 열어 총 {len(pages)}쪽을 확인했습니다."
+    confirmed = saved + f" 저장한 PDF를 다시 열어 총 {len(pages)}쪽을 확인했습니다."
+    if fmt != "pptx":
+        return confirmed
+    try:
+        async with asyncio.timeout(5):
+            original = await proposals.source(db, ctx, body.source_id)
+            if original.conversation_id != cid or original.extension != fmt:
+                raise ValueError("Unexpected source")
+            raw = await file_proposals.read_verified_version(original, base, body.source_sha256)
+            await asyncio.to_thread(printed_documents.verify_slides, raw, pages)
+    except (TimeoutError, AppError, HTTPException, ValueError):
+        return (
+            confirmed
+            + " 원본과 글자가 일치하는지는 확인하지 못했습니다. 다시 저장할 필요는 없습니다."
+        )
+    return (
+        confirmed + f" 발표 자료 v{base.version_number}의 각 장을 PDF의 같은 쪽과 대조했습니다."
+        " 제목과 본문 글자가 모두 일치합니다(공백 제외)."
+    )

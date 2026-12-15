@@ -121,3 +121,69 @@ def test_slide_print_rejects_external_misdirected_duplicate_and_stale_sources():
         assert damaged != parts.get(key)
         with pytest.raises(ValueError, match="chart|workbook|relationship"):
             printed_documents.prepare("pptx", package({**parts, key: damaged}), {})
+
+
+@pytest.mark.asyncio
+async def test_pdf_confirmation_checks_each_slide_against_the_pinned_version(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+
+    from app.services.artifacts import chat_revisions as chat
+
+    db, ctx, cid, run = MagicMock(), MagicMock(), uuid4(), uuid4()
+    base = SimpleNamespace(id=uuid4(), sha256="b" * 64, version_number=3)
+    saved = SimpleNamespace(id=uuid4(), sha256="d" * 64)
+    ref = SimpleNamespace(
+        id=uuid4(),
+        display_name="겨울.pptx",
+        current_version_id=base.id,
+        conversation_id=cid,
+        extension="pptx",
+    )
+    target = SimpleNamespace(id=uuid4(), extension="pdf", conversation_id=cid)
+    receipt = {"artifact_id": str(target.id), "version_id": str(saved.id), "sha256": saved.sha256}
+    monkeypatch.setattr(chat, "active", AsyncMock(return_value=[]))
+    monkeypatch.setattr(chat, "find_one", AsyncMock(return_value=ref))
+    monkeypatch.setattr(chat.conversions, "targets", lambda fmt: ["pdf"])
+    monkeypatch.setattr(chat.conversions, "convert", AsyncMock(return_value=(receipt, False)))
+    monkeypatch.setattr(
+        chat.proposals,
+        "source",
+        AsyncMock(side_effect=lambda d, c, i: ref if i == ref.id else target),
+    )
+    monkeypatch.setattr(
+        chat.proposals,
+        "version",
+        AsyncMock(side_effect=lambda d, i, v: base if v == base.id else saved),
+    )
+    deck = Presentation()
+    for title in ("모의 매출", "예상 탑승 인원"):
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        slide.shapes.add_textbox(Inches(0), Inches(0), Inches(3), Inches(1)).text = title
+    buf = BytesIO()
+    deck.save(buf)
+    source = strip_printer_settings(buf.getvalue())
+    read = AsyncMock(side_effect=lambda doc, v, h: source if doc is ref else b"%PDF-1.7")
+    monkeypatch.setattr(chat.file_proposals, "read_verified_version", read)
+    audit = AsyncMock()
+    monkeypatch.setattr(chat.document_engine, "run", audit)
+
+    async def check(*titles):
+        audit.return_value = json.dumps([{"text": t, "images": []} for t in titles]).encode()
+        return await chat.export_pdf(db, ctx, cid, run, ref.display_name, base.id, describe=True)
+
+    report = await check("모의매출", "예상탑승인원")
+    assert "2쪽" in report and "각 장" in report and "제목" in report and "일치합니다" in report
+    assert "매출" not in report and "탑승" not in report
+    read.assert_any_await(target, saved, saved.sha256)
+    read.assert_any_await(ref, base, base.sha256)
+    for titles in [("모의매출", "예상탑승인월"), ("예상탑승인원", "모의매출"), ("모의매출",)]:
+        report = await check(*titles)
+        assert f"{len(titles)}쪽" in report and "일치합니다" not in report and "저장 완료" in report
+    read.side_effect = [b"%PDF-1.7", HTTPException(403, "private")]
+    report = await check("모의매출", "예상탑승인원")
+    assert "2쪽" in report and "일치합니다" not in report and "private" not in report
