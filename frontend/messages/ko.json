@@ -4653,6 +4653,10 @@
           "name": "한글 보고서 만들기",
           "description": "요청하신 자료와 구성에 맞춰 한글 문서를 만들어요."
         },
+        "diagramExport": {
+          "name": "도식 PNG 저장",
+          "description": "격리된 환경에서 도식의 구조와 배치를 검사한 뒤 이 대화에 PNG 파일로 저장합니다."
+        },
         "documentPhoto": {
           "name": "이미지 만들기",
           "description": "연결한 이미지 모델에 요청한 장면을 전달해요."

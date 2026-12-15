@@ -284,18 +284,30 @@ def composer(kinds: set[str]):
                     "published": False,
                     "next": (f"{issue} 받은 draft를 base로 두고 old와 code로 이 부분만 고치세요."),
                 }
-        command = f"python scripts/prepare.py --input draft-{key}"
-        if isinstance(draft.job, DiagramJob):
-            command = (
-                f'python scripts/export_png.py draft-{key} "$OUTPUTS_DIR/{draft.job.title}.png" 2'
-            )
-        ext = "png" if isinstance(draft.job, DiagramJob) else draft.job.kind
-        return {
+        details = {
             "draft": key,
             "bytes": len(draft.code),
             "published": False,
-            "command": command,
-            "filename": f"{draft.job.title}.{ext}",
+        }
+        if isinstance(draft.job, DiagramJob):
+            return {
+                **details,
+                "filename": f"{draft.job.title}.png",
+                "before_export": (
+                    "저장 전에 요청한 단계와 문구, 순서를 대조하세요. "
+                    "추가 설명은 해당 단계와 근거가 일치할 때만 넣으세요. "
+                    "부정확하거나 불필요한 문구는 지금 base, old, code로 수정하고 "
+                    "마지막 초안의 명령만 실행하세요."
+                ),
+                "command": (
+                    f"python scripts/export_png.py draft-{key} "
+                    f'"$OUTPUTS_DIR/{draft.job.title}.png" 2'
+                ),
+            }
+        return {
+            **details,
+            "command": f"python scripts/prepare.py --input draft-{key}",
+            "filename": f"{draft.job.title}.{draft.job.kind}",
         }
 
     return compose_studio_draft

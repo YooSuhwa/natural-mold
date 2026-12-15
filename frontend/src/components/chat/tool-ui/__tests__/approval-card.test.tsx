@@ -605,6 +605,32 @@ describe('ApprovalCard', () => {
     expect(screen.getByText('builtins.execute_in_skill.name')).toBeInTheDocument()
   })
 
+  it('explains checking and storing the diagram without displaying the shell command', () => {
+    function ApproveDiagram() {
+      return renderApproval({
+        args: {
+          approval_id: 'draw',
+          tool_name: 'execute_in_skill',
+          tool_args: {
+            skill_directory: '/runtime/skills/diagram-design',
+            command:
+              'python scripts/export_png.py draft-' + 'v'.repeat(32) + ' "$OUTPUTS_DIR/여정.png" 2',
+          },
+        },
+        status: { type: 'requires-action' },
+      })
+    }
+    render(
+      <HiTLContext.Provider value={{ onResumeDecisions: vi.fn() }}>
+        <ApproveDiagram />
+      </HiTLContext.Provider>,
+    )
+    expect(screen.getByText('builtins.diagramExport.name')).toBeInTheDocument()
+    expect(screen.getByText('builtins.diagramExport.description')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/scripts\/|draft-|OUTPUTS_DIR/)
+    expect(screen.getByTestId('approval-approve-button')).toBeInTheDocument()
+  })
+
   it('names the skill in the headline instead of the generic execute_in_skill', () => {
     function ApprovalUnderTest() {
       return renderApproval({

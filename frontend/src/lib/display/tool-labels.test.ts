@@ -5,6 +5,40 @@ import en from '../../../messages/en.json'
 import { describeTool, displayAction, toolCategory, publicArguments } from './tool-labels'
 
 it.each([
+  ['ko', ko, '도식 PNG 저장'],
+  ['en', en, 'Save diagram as PNG'],
+] as const)(
+  'describes the checked diagram export without surfacing the command in %s',
+  (locale, messages, title) => {
+    const translate = createTranslator({ locale, messages, namespace: 'tool.catalog' })
+    const t = (key: string) => translate(key as Parameters<typeof translate>[0])
+    const args = {
+      skill_directory: '/runtime/private/skills/diagram-design',
+      command:
+        'python scripts/export_png.py draft-' + 'g'.repeat(32) + ' "$OUTPUTS_DIR/승객 여정.png" 2',
+    }
+    const label = displayAction('execute_in_skill', args, t)
+    expect(label.display_name).toBe(title)
+    expect(label.description).toContain('PNG')
+    expect(publicArguments('execute_in_skill', args, t)).toEqual([])
+    for (const unsafe of ['private', '승객 여정', 'draft-', 'export_png.py']) {
+      expect(JSON.stringify(label)).not.toContain(unsafe)
+    }
+    for (const unknown of [
+      { ...args, skill_directory: 'other' },
+      { ...args, command: args.command + ' && echo another' },
+      { ...args, command: args.command.replace('/승객', '/../승객') },
+      { ...args, command: 'python scripts/self_check.py local.html' },
+      { ...args, command: null },
+    ]) {
+      expect(displayAction('execute_in_skill', unknown, t)).toEqual(
+        describeTool('execute_in_skill', t),
+      )
+    }
+  },
+)
+
+it.each([
   ['ko', ko],
   ['en', en],
 ] as const)('labels catalog entries and omits non-public fields in %s', (locale, messages) => {

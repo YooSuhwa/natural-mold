@@ -93,6 +93,29 @@ async def test_export_rejects_other_chats_links_and_invalid_destinations(tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_diagram_checks_the_copy_before_requesting_export_and_keeps_the_draft_private():
+    from app.services.document_studio import chat_draft
+
+    tool = chat_draft.composer({"diagram", "xlsx"})
+    with chat_draft.chat(str(uuid.uuid4()), []):
+        diagram = await tool.ainvoke(
+            {
+                "kind": "diagram",
+                "title": "공정",
+                "code": "<svg><text>입고</text><text>15시 비공개 기준</text></svg>",
+            }
+        )
+        sheet = await tool.ainvoke({"kind": "xlsx", "title": "분석", "code": "import os"})
+    assert diagram["published"] is False
+    assert "export_png.py" in diagram["command"]
+    assert "요청한" in diagram["before_export"]
+    assert "근거" in diagram["before_export"]
+    assert "old" in diagram["before_export"]
+    assert "비공개" not in str(diagram)
+    assert "before_export" not in sheet
+
+
+@pytest.mark.asyncio
 async def test_diagram_in_chat_validates_and_exports_only_the_approved_revision(
     tmp_path, monkeypatch
 ):

@@ -4653,6 +4653,10 @@
           "name": "Create a Hangul report",
           "description": "Create a Hangul document using the requested content and layout."
         },
+        "diagramExport": {
+          "name": "Save diagram as PNG",
+          "description": "Check the diagram’s structure and layout in an isolated environment and save the PNG in this conversation."
+        },
         "documentPhoto": {
           "name": "Generate an image",
           "description": "Send the requested scene to the connected image model."

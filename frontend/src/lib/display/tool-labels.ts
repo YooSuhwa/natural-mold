@@ -35,6 +35,7 @@ const fields = {
   patentDocument: [],
   hangulReport: [],
   documentPhoto: [],
+  diagramExport: [],
   naver_search_blog: ['query'],
   naver_search_news: ['query'],
   naver_search_image: ['query'],
@@ -99,6 +100,15 @@ export function displayAction(
       }
     }
     switch (slug) {
+      case 'diagram-design':
+        if (
+          typeof args?.command === 'string' &&
+          /^python scripts\/export_png\.py draft-[g-v]{32} "\$OUTPUTS_DIR\/[\uac00-\ud7a3A-Za-z0-9][\uac00-\ud7a3A-Za-z0-9 _()-]{0,79}\.png" 2$/.test(
+            args.command,
+          )
+        )
+          return describeTool('diagramExport', t)
+        break
       case 'verified-document':
       case 'markdown-document':
       case 'docx-document':
