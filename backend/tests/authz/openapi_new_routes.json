@@ -4004,6 +4004,16 @@
               "title": "Full Text",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "render_hwpx",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Render Hwpx",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -7035,6 +7045,16 @@
             "schema": {
               "default": false,
               "title": "Full Text",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "render_hwpx",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Render Hwpx",
               "type": "boolean"
             }
           }
@@ -24700,6 +24720,16 @@
               "format": "uuid",
               "title": "Artifact Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "render_hwpx",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Render Hwpx",
+              "type": "boolean"
             }
           }
         ],
