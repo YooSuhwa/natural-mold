@@ -39,10 +39,7 @@ export function ConnectionRequiredCard({
   const multi = items.length > 1
   const keyOf = (req: (typeof items)[number]) => connectionRequirementKey(req, items.indexOf(req))
   const allDone = items.length > 0 && items.every((req) => doneKeys.has(keyOf(req)))
-  const finished =
-    doneKeys.size > 0 &&
-    ((!multi && (surface === 'skipped' || surface === 'noContinue')) ||
-      (multi && surface === 'noContinue' && allDone))
+  const finished = allDone && (surface === 'noContinue' || (!multi && surface === 'skipped'))
   useEffect(() => {
     if (!finished) return
     const section = sectionRef.current

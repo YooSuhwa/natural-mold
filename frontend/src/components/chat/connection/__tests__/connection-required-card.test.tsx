@@ -5,6 +5,8 @@ import { connectionRequirement } from '@/lib/chat/__tests__/connection-requireme
 import type { AgentReadiness } from '@/lib/types/readiness'
 
 import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
+import { McpAppConnectionFallback } from '@/lib/chat/mcp-apps/connection-fallback'
+
 import { ConnectionRequiredCard } from '../connection-required-card'
 
 const readiness = vi.hoisted(() => ({ get: vi.fn(), notifyOwner: vi.fn(), summary: vi.fn() }))
@@ -679,6 +681,62 @@ describe('finished connection on a card that does not continue', () => {
     expect(screen.queryByRole('region', { name: '필요한 연결을 모두 마쳤어요' })).toBeNull()
     const [, secondRow] = screen.getAllByRole('listitem')
     expect(within(secondRow).getByRole('button', { name: 'Confluence 연결하기' })).toBeEnabled()
+  })
+
+  it('keeps waiting for a second item of the same server that needs another credential', async () => {
+    const other = oauthItem({}, { credential_id: 'cred-2' })
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem(), other]}
+        surface="noContinue"
+        agentId="agent-1"
+      />,
+    )
+    const [firstRow] = screen.getAllByRole('listitem')
+    await userEvent.click(within(firstRow).getByRole('button', { name: 'Confluence 연결하기' }))
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+    completeOAuth('cred-1')
+
+    await waitFor(() => expect(firstRow).toHaveTextContent('Confluence 연결을 마쳤어요'))
+    expect(screen.queryByRole('region', { name: '필요한 연결을 모두 마쳤어요' })).toBeNull()
+    const [, secondRow] = screen.getAllByRole('listitem')
+    expect(within(secondRow).getByRole('button', { name: 'Confluence 연결하기' })).toBeEnabled()
+  })
+
+  it('asks for a different connection the card is given after the first one finished', async () => {
+    const { rerender } = render(
+      <ConnectionRequiredCard requirements={[oauthItem()]} surface="noContinue" agentId={null} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Confluence 연결하기' }))
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+    completeOAuth('cred-1')
+    await screen.findByRole('region', { name: 'Confluence 연결을 마쳤어요' })
+
+    const jira = oauthItem({}, { credential_id: 'cred-2' }, { id: 'srv-2', name: 'Jira' })
+    rerender(<ConnectionRequiredCard requirements={[jira]} surface="noContinue" agentId={null} />)
+    expect(screen.getByRole('region', { name: 'Jira 연결이 필요해요' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'Jira 연결을 마쳤어요' })).toBeNull()
+  })
+
+  it('offers the connect button again when an MCP app is refused for another server', async () => {
+    const { rerender } = render(
+      <McpAppConnectionFallback requirements={[oauthItem()]}>
+        <p>app</p>
+      </McpAppConnectionFallback>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Confluence 연결하기' }))
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+    completeOAuth('cred-1')
+    await screen.findByRole('region', { name: 'Confluence 연결을 마쳤어요' })
+
+    const jira = oauthItem({}, { credential_id: 'cred-2' }, { id: 'srv-2', name: 'Jira' })
+    rerender(
+      <McpAppConnectionFallback requirements={[jira]}>
+        <p>app</p>
+      </McpAppConnectionFallback>,
+    )
+    const card = screen.getByRole('region', { name: 'Jira 연결이 필요해요' })
+    expect(within(card).getByRole('button', { name: 'Jira 연결하기' })).toBeEnabled()
   })
 
   it('marks a finished item of several as done and keeps the button of the other', async () => {

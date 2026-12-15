@@ -152,7 +152,14 @@ export function sortConnectionRequirements(
 }
 
 export function connectionRequirementKey(req: ConnectionRequirement, index: number): string {
-  return [req.resource.type, req.resource.id ?? `#${index}`, req.reason, req.connect.kind].join(':')
+  return [
+    req.resource.type,
+    req.resource.id ?? `#${index}`,
+    req.reason,
+    req.connect.kind,
+    req.connect.credential_id ?? '',
+    req.connect.scope ?? '',
+  ].join(':')
 }
 
 export type ConnectionSurface = 'start' | 'failed' | 'inrun' | 'skipped' | 'noContinue'

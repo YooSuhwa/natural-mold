@@ -3,7 +3,10 @@
 import type { ReactNode } from 'react'
 import { ConnectionRequiredCard } from '@/components/chat/connection/connection-required-card'
 import { useChatConnectionAgentId } from '@/components/chat/connection/use-chat-connection-agent-id'
-import type { ConnectionRequirement } from '@/lib/chat/connection-requirement'
+import {
+  connectionRequirementKey,
+  type ConnectionRequirement,
+} from '@/lib/chat/connection-requirement'
 
 export function McpAppConnectionFallback({
   requirements,
@@ -17,7 +20,12 @@ export function McpAppConnectionFallback({
   return (
     <>
       {children}
-      <ConnectionRequiredCard requirements={requirements} surface="noContinue" agentId={agentId} />
+      <ConnectionRequiredCard
+        key={requirements.map(connectionRequirementKey).join('|')}
+        requirements={requirements}
+        surface="noContinue"
+        agentId={agentId}
+      />
     </>
   )
 }
