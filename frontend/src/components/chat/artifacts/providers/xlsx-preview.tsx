@@ -223,7 +223,7 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
       }
     >
       {activeSheet && columnCount > 0 ? (
-        <div data-slot="sheet-scroll" className="overflow-auto" style={{ overflowAnchor: 'none' }}>
+        <div data-slot="sheet-scroll" className="overflow-auto [overflow-anchor:none]">
           <table
             data-sheet-name={activeSheet.name}
             className="w-full border-collapse text-left text-xs"
@@ -271,14 +271,11 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
                         rowSpan={cell?.rowSpan}
                         className="max-w-64 border border-border/60 px-1.5 py-2 align-middle text-foreground last:border-r-0"
                       >
-                        {cell?.overflowWidth ? (
-                          <div style={{ contain: 'inline-size' }}>
+                        {cell?.overflowStyle ? (
+                          <div className="[contain:inline-size]">
                             <span
                               className="relative block w-max break-keep break-words"
-                              style={{
-                                maxWidth: `calc(100% + ${cell.overflowWidth}px)`,
-                                backgroundColor: cell.style?.backgroundColor ?? 'var(--card)',
-                              }}
+                              style={cell.overflowStyle}
                             >
                               {row[columnIndex]}
                             </span>

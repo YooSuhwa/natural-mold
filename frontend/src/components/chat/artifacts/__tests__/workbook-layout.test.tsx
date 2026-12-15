@@ -33,7 +33,7 @@ it('keeps the restored scroll offset independent of rows reflowing while the rai
   file('')
   render(<XlsxPreview {...props} />)
   const sheet = (await screen.findByText('제목')).closest('[data-slot="sheet-scroll"]')
-  expect(sheet).toHaveStyle({ overflowAnchor: 'none' })
+  expect(sheet).toHaveClass('[overflow-anchor:none]')
 })
 it('does not conceal content behind an invalid merged title', async () => {
   file('두 번째 열')

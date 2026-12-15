@@ -251,5 +251,5 @@ it.each([
       }),
     },
   )
-  expect(result[0][0].overflowWidth ?? 0).toBe(extra)
+  expect(result[0][0].overflowStyle?.maxWidth).toBe(extra ? `calc(100% + ${extra}px)` : undefined)
 })

@@ -498,8 +498,10 @@ const STYLE_ATTRIBUTE_ALLOWLIST = [
     expires: '2027-03-31',
     removeWhen: 'Replace when the shared workbook viewer supports cell formatting.',
     filePath: 'src/components/chat/artifacts/providers/xlsx-preview.tsx',
-    reason: 'Workbook cells carry source alignment, clamped font size and RGB values.',
-    context: /^style=\{cell\?\.style\}/,
+    reason:
+      'Workbook cells use source alignment, clamped sizes, colors and available adjacent width.',
+    context:
+      /^style=\{(?:cell\?\.style|cell\.overflowStyle|\{ minWidth: activeSheet\.widths\?\.\[i\] \})\}/,
   },
   {
     ...legacyReview,

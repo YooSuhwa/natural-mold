@@ -6,7 +6,7 @@ export type GridCell = {
   formula?: string
   colSpan?: number
   rowSpan?: number
-  overflowWidth?: number
+  overflowStyle?: CSSProperties
   skip?: boolean
   style?: CSSProperties
 }
@@ -203,7 +203,12 @@ export function sheetFormat(
           break
         extra += width
       }
-      if (extra) title.overflowWidth = extra
+      if (extra) {
+        title.overflowStyle = {
+          maxWidth: `calc(100% + ${extra}px)`,
+          backgroundColor: title.style?.backgroundColor ?? 'var(--card)',
+        }
+      }
     }
   }
   return grid
