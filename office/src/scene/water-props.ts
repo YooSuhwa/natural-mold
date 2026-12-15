@@ -112,7 +112,9 @@ export function waterProps(
   function draw(action: WaterBreak) {
     const index = action.owner;
     cup.visible = index !== null && action.phase !== "approaching";
-    stream.visible = cup.visible && action.phase === "filling";
+    const filling = action.phase === "filling";
+    const press = T.MathUtils.smoothstep(action.elapsed, 0, 0.32);
+    stream.visible = cup.visible && filling && press === 1;
     room.pressWater(stream.visible);
     changeHolder(cup.visible ? index : null);
     if (!cup.visible || index === null) return;
@@ -141,8 +143,8 @@ export function waterProps(
         0.115 * Math.sin(Math.PI * lift));
     }
     const fill =
-      action.phase === "filling"
-        ? Math.min(1, action.elapsed / 2.4)
+      filling
+        ? T.MathUtils.clamp((action.elapsed - 0.32) / (2.4 - 0.32), 0, 1)
         : Math.max(0, 1 - action.elapsed / 3.2);
     liquid.position.y = 0.02 + 0.16 * fill;
     const innerRadius =
@@ -152,11 +154,15 @@ export function waterProps(
     stream.scale.y = nozzle.y - top;
     stream.position.set(nozzle.x, (nozzle.y + top) / 2, nozzle.z);
     const grip = cup.localToWorld(new T.Vector3(-0.09, 0.11, -0.035));
-    const release = T.MathUtils.smoothstep(action.elapsed, 0, 0.32);
-    const hand = !stream.visible && release < 1 && actor.bodyPoint
-      ? button.clone().lerp(actor.bodyPoint(new T.Vector3(-REST_PALM.x, REST_PALM.y, REST_PALM.z)), release)
+    // The cup rests on its tray while filling. Reach for it only just before the lift.
+    const pickup = filling ? T.MathUtils.smoothstep(action.elapsed, 1.82, 2.36) : 1;
+    const push = filling ? press : 1 - press;
+    if (pickup < 1 && actor.bodyPoint)
+      grip.lerp(actor.bodyPoint(new T.Vector3(REST_PALM.x, REST_PALM.y, REST_PALM.z)), 1 - pickup);
+    const hand = push === 1 ? button : push > 0 && actor.bodyPoint
+      ? button.clone().lerp(actor.bodyPoint(new T.Vector3(-REST_PALM.x, REST_PALM.y, REST_PALM.z)), 1 - push)
       : null;
-    actor.reach?.(stream.visible ? button : hand, grip, "contact");
+    actor.reach?.(hand, pickup > 0 ? grip : null, "contact");
   }
   return {
     draw,

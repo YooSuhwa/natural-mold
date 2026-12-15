@@ -4,7 +4,7 @@ import type { createEmployee } from "../characters/moldy/model";
 // Only evaluate on an explicit focus request. The ordinary orbit camera is
 // never driven by the visibility score.
 export function employeeFocus(
-  actor: ReturnType<typeof createEmployee>, room: Object3D, aspect: number,
+  actor: ReturnType<typeof createEmployee>, room: Object3D, aspect: number, resting = false,
 ) {
   room.updateWorldMatrix(true, true);
   const eye = (x: number) => actor.bodyPoint(new Vector3(x, 0.60, 0.44));
@@ -26,7 +26,10 @@ export function employeeFocus(
   const scale = Math.max(1, 1 / aspect);
   let best = -Infinity;
   const direction = new Vector3();
-  const angles = [[2.55, 1.75, 4.85], [3.15, 2.45, 4.35], [1.9, 2.95, 4.7],
+  const angles = resting
+    ? [[3.5, 1.86, 4.2], [3.95, 2.08, 3.58], [4.35, 2.3, 3.05], [4.5, 2.5, 2.7],
+       [3.15, 3.8, 3.6], [-3.9, 3.6, 2.3], [4.8, 2.2, 1.82]]
+    : [[2.55, 1.75, 4.85], [3.15, 2.45, 4.35], [1.9, 2.95, 4.7],
     [-2.5, 2.15, 4.7], [-3.25, 2.6, 4.18], [0.9, 3.45, 4.65], [0, 3.7, 4.4]];
   for (const [x, y, z] of angles) {
     const offset = new Vector3(x, y, z).applyQuaternion(actor.root.quaternion);

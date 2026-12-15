@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -30,9 +30,9 @@ async def agent_history(
         e.tenant_id == actor.tenant_id,
         e.org_id == actor.org_id,
         e.room_id == scope.room_id,
-        e.audience == "room",
-        e.recipient_user_id.is_(None),
     )
+    public = and_(e.audience == "room", e.recipient_user_id.is_(None))
+    personal = and_(e.audience == "requester", e.recipient_user_id == actor.user_id)
     attempts = await db.scalars(
         select(a)
         .where(
@@ -48,13 +48,17 @@ async def agent_history(
     skipped = 0
     for attempt in attempts:
         source = events.where(e.assignment_id == attempt.id, e.request_id == attempt.request_id)
+        # Peer replies only have a requester status. project_assignment also
+        # checks current detail authority before returning a private entry.
         event = await db.scalar(
             source.where(
+                or_(public, personal),
                 e.kind == "assignment.status",
                 e.origin_kind == "assignment",
                 e.origin_id == attempt.id,
+                e.attempt_no == attempt.attempt_no,
             )
-            .order_by(e.seq.desc())
+            .order_by(case((public, 0), else_=1), e.seq.desc())
             .limit(1)
         )
         if event is None:
@@ -72,7 +76,7 @@ async def agent_history(
             return RoomAgentWorkPage(items=page, has_more=True)
         ids = []
         for published in await db.scalars(
-            source.where(e.kind == "result.published").order_by(e.seq)
+            source.where(public, e.kind == "result.published").order_by(e.seq)
         ):
             result = await project_result(db, actor, scope, published)
             if (

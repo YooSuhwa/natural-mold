@@ -77,6 +77,7 @@ export function chair(
     -0.90,
   );
   if (highBack) {
+    back.name = "desk-chair-back";
     back.scale.y = 1.43;
     back.position.y += 0.16;
   }

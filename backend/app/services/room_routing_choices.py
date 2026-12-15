@@ -62,6 +62,8 @@ async def close_request(
     command: RoomCloseRequest,
 ) -> dict[str, object]:
     request = await pending_request(db, actor, authz, room_id, command.task_id)
+    if request.plan_state is not None and request.plan_state != "stopped":
+        raise stale()
     if request.routing_disposition in ("dismissed", "canceled") or await db.scalar(
         select(RoomAssignment.id).where(RoomAssignment.task_id == command.task_id).limit(1)
     ):

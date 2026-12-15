@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
+import { Box3, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import type {
   OfficeApproval,
   OfficeHandoff,
@@ -213,6 +213,42 @@ describe("recipient-scoped physical review stations", () => {
     expect(unmap).toHaveBeenCalledTimes(1);
     stations.dispose();
     kit.dispose();
+  });
+
+  it.each([3, 17, 64])("stacks %i letters within the shelf without touching another letter", count => {
+    const { root, stations, bookcase, kit } = setup();
+    try {
+      const handoffs = Array.from({ length: count }, (_, i) => handoff("letter-" + i));
+      stations.sync(state({ handoffs }));
+      const selected = handoffs.at(-1)!;
+      stations.presentEnvelope(selected.id);
+      root.updateMatrixWorld(true);
+      const inverse = bookcase.matrixWorld.clone().invert();
+      const placed: Box3[] = [];
+      for (const row of handoffs) {
+        const letter = stations.envelope(row.id)!;
+        const bounds = new Box3();
+        letter.traverseVisible(obj => {
+          if (!(obj instanceof Mesh)) return;
+          obj.geometry.computeBoundingBox();
+          bounds.union(obj.geometry.boundingBox!.clone().applyMatrix4(
+            inverse.clone().multiply(obj.matrixWorld),
+          ));
+        });
+        expect(bounds.min.x).toBeGreaterThan(0.39);
+        expect(bounds.max.x).toBeLessThan(1.42);
+        expect(bounds.min.y).toBeGreaterThan(0.97);
+        expect(bounds.max.y).toBeLessThan(1.62);
+        expect(bounds.min.z).toBeGreaterThan(-0.205);
+        expect(bounds.max.z).toBeLessThan(0.39);
+        expect(placed.some(box => box.intersectsBox(bounds))).toBe(false);
+        placed.push(bounds);
+      }
+      expect(placed.at(-1)!.getSize(new Vector3()).x).toBeCloseTo(0.46);
+    } finally {
+      stations.dispose();
+      kit.dispose();
+    }
   });
 
   it("keeps the same envelope while carried, including a changed shelf position, and revokes it from the hand", () => {

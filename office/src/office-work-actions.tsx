@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+import { WorkText } from "./work-text";
 import { DecisionPortrait } from "./decision-portrait";
 import type { Appearance } from "@moldy/room-client/appearance";
 import { OfficeIcon } from "./office-icon";
@@ -89,8 +90,9 @@ export function WorkDecision({ roomId, target, look, onClose, onChanged, onAppro
           method: "POST", body: JSON.stringify({ decisions: [{ type: decision }] }),
           signal: signalForOrgScope(currentOrgScope(), endpoint),
         });
-        if (!signal.aborted && result?.id === current.approval.approvalId &&
-            result.room_id === roomId && result.assignment_id === target.assignmentId) {
+        if (!signal.aborted && result &&
+            result.id === current.approval.approvalId && result.room_id === roomId &&
+            result.assignment_id === target.assignmentId) {
           if (decision === "approve" && result.status === "approved") {
             onApprovalConfirmed?.(result.id);
             onResolved?.("approved");
@@ -147,7 +149,7 @@ export function WorkDecision({ roomId, target, look, onClose, onChanged, onAppro
         </dl>}
         <p className="office-decision-hint">{t("newApproval")}</p>
       </>}
-      {wait?.answer && "prompt" in wait.answer && <p className="office-decision-prompt">{wait.answer.prompt}</p>}
+      {wait?.answer && "prompt" in wait.answer && <div className="office-decision-prompt"><WorkText text={wait.answer.prompt} /></div>}
       {(slot?.kind === "option" || slot?.kind === "options") && <fieldset className="office-decision-choices" disabled={saving}>
         <legend>{slot.kind === "options"
           ? slot.minSelections === slot.maxSelections

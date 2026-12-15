@@ -248,6 +248,16 @@ async def _task_items(
                 can_invite="can_manage_agents" in scope.permissions,
             )
             verdict = request.routing_verdict or {}
+            if (
+                request.routing_disposition == "open"
+                and request.plan_state is None
+                and len(routing.candidate_ids) > 1
+            ):
+                from app.services.room_timeline_messages import routing_request_text
+
+                routing.can_request_opinions = bool(
+                    await routing_request_text(db, scope, request.message_id, request.input_version)
+                )
             routing.no_action_suggested = (
                 verdict.get("visibility") == scope.visibility_digest
                 and verdict.get("kind") == "no_action"

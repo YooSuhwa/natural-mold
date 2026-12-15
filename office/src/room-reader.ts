@@ -29,13 +29,14 @@ export interface OfficeRoomState {
   status: ReadStatus;
   staff?: Staff;
   replacingRoster?: boolean;
+  activeReadBusy?: boolean;
   workKnown: boolean;
   deliveries: readonly Delivery[];
   receiptIds?: readonly string[];
   approvedIds?: readonly string[];
   endings: readonly Ending[];
   collaboration?: OfficeRoomCollaboration;
-  activity?: Pick<RoomTimelineState, "messages" | "assignments" | "items" | "nextCursor">;
+  activity?: Pick<RoomTimelineState, "messages" | "assignments" | "items" | "nextCursor" | "progress">;
 }
 
 const empty = (status: ReadStatus): OfficeRoomState => ({
@@ -150,6 +151,8 @@ export class OfficeRoomReader {
     let visibleIdentityCheck: AbortController | undefined;
     let batch: ReturnType<typeof setTimeout> | undefined;
     let pendingChanges = false;
+    let busyReads = 0;
+    let awaitingReadSlot = false;
     let closed = false;
     let recovering = false;
     let pageHidden = false;
@@ -159,12 +162,14 @@ export class OfficeRoomReader {
 
     const cancelRead = () => {
       clearTimeout(batch);
+      awaitingReadSlot = false;
       batch = undefined;
       pendingChanges = false;
       request?.abort();
       request = undefined;
     };
     const disconnect = () => {
+      busyReads = 0;
       approved.clear();
       approvalWaits.clear();
       suspendedDeliveries = [];
@@ -226,6 +231,7 @@ export class OfficeRoomReader {
         closed ||
         recovering ||
         !liveReady ||
+        awaitingReadSlot ||
         !connection ||
         timeline.getSnapshot().status !== "ready"
       )
@@ -242,7 +248,7 @@ export class OfficeRoomReader {
           if (!signal.aborted && isDenied(error)) retryDenied();
           return undefined;
         };
-        const [roster, active] = await Promise.all([
+        const [roster, listed] = await Promise.all([
           readOfficeRoster(this.roomId, signal).catch((error: unknown) => {
             if (!signal.aborted && !isDenied(error)) {
               if (error instanceof ApiError && error.status === 429) stale();
@@ -253,21 +259,48 @@ export class OfficeRoomReader {
             }
             return onFailure(error);
           }),
-          readOfficeActiveAssignments(this.roomId, signal).catch(onFailure),
+          readOfficeActiveAssignments(this.roomId, signal).catch((error: unknown) => {
+            if (error instanceof ApiError && error.status === 429 && error.code === "ROOM_READ_BUSY")
+              return "busy" as const;
+            return onFailure(error);
+          }),
         ]);
         if (signal.aborted || !roster) return;
-        if (!active) {
-          resetWork();
+        const busy = listed === "busy";
+        if (!busy) busyReads = 0;
+        if (!listed || busy) {
+          // ROOM_READ_BUSY advertises a one-second Retry-After. Recheck
+          // identity and both reads together, coalescing intervening updates.
+          if (busy && busyReads < 3) {
+            awaitingReadSlot = true;
+            batch = setTimeout(() => {
+              batch = undefined;
+              awaitingReadSlot = false;
+              void refresh();
+            }, 1000 * 2 ** busyReads++);
+          }
+          // The live timeline has its own access checks. A busy active-list
+          // read cannot revoke a healthy subscription and a fresh roster.
+          // Do not reuse a previous page across a reset, denial or disconnect.
+          const latest = timeline.getSnapshot();
+          const keepInbox = busy && liveReady && latest.status === "ready" &&
+            (this.state.status === "ready" || this.state.activeReadBusy === true);
+          if (keepInbox) {
+            suspendDispatch();
+            collaboration.reset(true);
+          } else resetWork();
           this.publish({
             ...empty("retrying"),
             staff: { ...roster, assignments: [] },
+            ...(keepInbox && { activeReadBusy: true, activity: latest }),
           });
           return;
         }
+        let active = listed;
         try {
-          await collaboration.refreshHistory(
-            timeline.getSnapshot(),
-            active,
+          active = await collaboration.refreshHistory(
+            () => timeline.getSnapshot(),
+            listed,
             signal,
           );
         } catch (error) {
@@ -449,6 +482,9 @@ export class OfficeRoomReader {
         liveReady = false;
         stale();
       } else if (next.status === "ready") {
+        if (liveReady && next.progress !== last.progress && this.state.staff) {
+          this.publish({ ...this.state, activity: next });
+        }
         if (next.items !== last.items) {
           for (const item of next.items) {
             if (item.kind !== "wait" || item.waitReason !== "approval" || !item.assignmentId) continue;
@@ -472,7 +508,7 @@ export class OfficeRoomReader {
             const withdrawn = new Set(next.messages.filter(({ state }) =>
               state === "hidden" || state === "deleted").map(({ id }) => id));
             if (
-              this.state.collaboration ||
+              this.state.collaboration || this.state.activeReadBusy ||
               next.messages !== last.messages || next.items !== last.items ||
               withdrawn.size > 0 ||
               rows.length !== staff.assignments.length ||
@@ -524,7 +560,7 @@ export class OfficeRoomReader {
         pageHidden
       )
         return;
-      if (!request) return reload();
+      if (!request && !awaitingReadSlot) return reload();
       if (visibleIdentityCheck) return;
       const check = new AbortController();
       visibleIdentityCheck = check;

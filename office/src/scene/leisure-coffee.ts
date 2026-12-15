@@ -1,3 +1,4 @@
+import { REST_PALM } from "../characters/moldy/jelly-hand";
 import { mannerFor } from "../manner";
 import * as T from "three";
 import type { createRoom } from "./room";
@@ -135,13 +136,13 @@ export function coffeeArt(
       }
     }
     const grip = handle.getWorldPosition(new T.Vector3());
-    const pressing = brewing && p < 0.24;
+    const pressing = brewing && p >= 0.08 && p < 0.24;
     const button = station.group
       .getObjectByName("coffee-switch")!
       .getWorldPosition(new T.Vector3());
-    const withdraw = T.MathUtils.smoothstep(p, 0.24, 0.39);
-    let left = brewing && withdraw < 1
-      ? button.clone().lerp(actorPoint(actor, -0.72, 0.17, 0.235), withdraw)
+    const push = T.MathUtils.smoothstep(p, 0, 0.08) * (1 - T.MathUtils.smoothstep(p, 0.24, 0.39));
+    let left = brewing && push > 0
+      ? button.clone().lerp(actorPoint(actor, -REST_PALM.x, REST_PALM.y, REST_PALM.z), 1 - push)
       : null;
     if (friend && !brewing && run.phase === "using" && p > 0.71 && style !== "off") {
       const phase = (p - 0.71) / 0.29;
@@ -151,14 +152,18 @@ export function coffeeArt(
       actor.lookAtPoint?.(actorPoint(friend, 0, 0.56, 0));
       actor.swaySprout?.(0.17 * sway * lift);
     }
-    actor.reach?.(left, grip, brewing ? "contact" : undefined);
-    const contacts: Contact[] = [
-      {
+    const pickup = brewing ? T.MathUtils.smoothstep(p, 0.51, 0.7) : 1;
+    const right = pickup === 1 ? grip : pickup > 0
+      ? actorPoint(actor, REST_PALM.x, REST_PALM.y, REST_PALM.z).lerp(grip, pickup)
+      : null;
+    actor.reach?.(left, right, brewing ? "contact" : undefined);
+    const contacts: Contact[] = [];
+    if (pickup === 1)
+      contacts.push({
         actor: run.actors[0],
         side: "right",
         error: handError(actor, "right", grip),
-      },
-    ];
+      });
     if (pressing)
       contacts.push({
         actor: run.actors[0],

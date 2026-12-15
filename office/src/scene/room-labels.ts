@@ -74,6 +74,8 @@ export function createRoomLabels(
   const layer = document.createElement("div");
   layer.className = "office-room-labels";
   parent.appendChild(layer);
+  const office = parent.closest(".real-office");
+  const controls: LabelBox[] = [];
   const markers = new Map<string, Marker>();
   const position = new Vector3();
   const eye = new Vector3();
@@ -201,9 +203,22 @@ export function createRoomLabels(
     const width = layer.clientWidth;
     const height = layer.clientHeight;
     const candidates: Marker[] = [];
-    const blocked: LabelBox[] = [];
     const now = performance.now();
     const checkOcclusion = now - lastOcclusion >= 175;
+    if (office && (sizesChanged || checkOcclusion)) {
+      const origin = layer.getBoundingClientRect();
+      controls.length = 0;
+      for (const element of office.querySelectorAll(
+        ".real-office-heading, .real-office-tools, .office-room-counts, .office-room-news, " +
+        ".office-room-console, .office-chat-history, .office-side-panel, .office-collaboration-panel",
+      )) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width && rect.height) controls.push({
+          left: rect.left - origin.left, top: rect.top - origin.top, width: rect.width, height: rect.height,
+        });
+      }
+    }
+    const blocked = [...controls];
     for (const marker of markers.values()) {
       const { root, button } = marker;
       const data = button.dataset;

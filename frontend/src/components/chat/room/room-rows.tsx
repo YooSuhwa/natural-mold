@@ -7,6 +7,7 @@ import type { RoomRosterEntry, RoomTimelineMessage } from '@/lib/ag-ui/room-type
 import { RoomAuthor } from './room-author'
 import { useRoomParticipantLabel } from './room-author-label'
 import { RoomRequestCards, type RoomRequestCardsProps } from './room-cards'
+import { RoomPublishedText } from './room-published-text'
 import { RoomRowActions, type RoomMessageActions } from './room-rows-actions'
 
 export interface RoomMessageRowProps
@@ -148,17 +149,25 @@ function ProjectedMessage({
             {message.automationKind && (
               <p className="text-xs text-muted-foreground">{t(message.automationKind)}</p>
             )}
-            {message.body !== null && (
-              <p
-                data-room-message-body
-                className={cn(
-                  'max-w-full whitespace-pre-wrap wrap-anywhere rounded-lg px-3 py-2 text-sm leading-relaxed',
-                  mine ? 'bg-primary text-primary-foreground' : 'bg-muted/65',
-                )}
-              >
-                {message.body}
-              </p>
-            )}
+            {message.body !== null &&
+              (author.kind === 'agent' && message.assignmentId ? (
+                <div
+                  data-room-message-body
+                  className="max-w-full min-w-0 rounded-lg bg-muted/65 px-3 py-2 text-sm leading-relaxed"
+                >
+                  <RoomPublishedText text={message.body} />
+                </div>
+              ) : (
+                <p
+                  data-room-message-body
+                  className={cn(
+                    'max-w-full whitespace-pre-wrap wrap-anywhere rounded-lg px-3 py-2 text-sm leading-relaxed',
+                    mine ? 'bg-primary text-primary-foreground' : 'bg-muted/65',
+                  )}
+                >
+                  {message.body}
+                </p>
+              ))}
             {message.state === 'edited' && (
               <span className="text-xs text-muted-foreground">{t('edited')}</span>
             )}

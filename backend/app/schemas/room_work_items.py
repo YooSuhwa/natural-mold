@@ -53,6 +53,7 @@ class RoomRoutingChoices(BaseModel):
     plan_token: str | None = None
     candidate_ids: list[UUID]
     can_invite: bool
+    can_request_opinions: bool = False
     no_action_suggested: bool = False
     recommended_id: UUID | None = None
     existing_task_id: UUID | None = None

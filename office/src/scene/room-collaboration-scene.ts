@@ -11,7 +11,7 @@ import type { ModelKit } from "./model";
 import type { createRoom } from "./room";
 import type { OfficeTraffic } from "./traffic";
 import { createPeerMeeting } from "./peer-meeting";
-import { createLiveHandoff } from "./live-handoff";
+import { createLiveHandoff, type CompletedReport } from "./live-handoff";
 import { createReviewStations } from "./room-review-stations";
 import { ReviewTraffic } from "./review-traffic";
 import { approvalPose, type ApprovalPose } from "./approval-pose";
@@ -54,6 +54,7 @@ export function createRoomCollaborationScene(
   let stampCount = 0;
   let stampMark = false;
   let data: OfficeRoomCollaboration | undefined;
+  let finishingId: string | undefined;
   let animated = false;
   let ready = false;
   const waiting = new Set<string>();
@@ -102,6 +103,7 @@ export function createRoomCollaborationScene(
       reduced: boolean,
       reading?: ApprovalReading,
       approvedIds?: readonly string[],
+      reports?: readonly CompletedReport[],
     ) {
       data = synchronized ? projection : undefined;
       ready = Boolean(data);
@@ -128,9 +130,11 @@ export function createRoomCollaborationScene(
       stages.sync(approvals, reading, now);
       stages.tick(now);
       const cues = history.consume(data, animated);
-      stations.sync(data, stages.queue);
+      finishingId = animated ? handoff.finishing(data, reports) : undefined;
+      stations.sync(data, stages.queue, finishingId);
       line.update(animated ? stages.queue.items : [], waiter);
-      meeting.sync(data?.board ?? [], cues, animated, replacingRoster && animated);
+      // A server re-read deliberately has no projection and therefore cannot be animated.
+      meeting.sync(data?.board ?? [], cues, animated, replacingRoster && !reduced);
       if (animated && data) {
         for (const cue of cues) {
           if (cue.kind !== "handoff") continue;
@@ -143,11 +147,11 @@ export function createRoomCollaborationScene(
             slots.forEach(releaseLeisure);
         }
       }
-      handoff.sync(data && { ...data, cues }, animated);
+      handoff.sync(data && { ...data, cues }, animated, finishingId, replacingRoster && !reduced);
     },
     tick(dt: number, now: number, reduced: boolean) {
       if (stages.tick(now)) {
-        stations.sync(data, stages.queue);
+        stations.sync(data, stages.queue, finishingId);
         line.update(animated ? stages.queue.items : [], waiter);
       }
       line.tick();
@@ -171,8 +175,9 @@ export function createRoomCollaborationScene(
       return line.owns(slot) || meeting.owns(slot) || handoff.owns(slot) ||
         (member.active && raised(member.id, slot));
     },
-    blocksLeisure: (slot: number) => meeting.reservesTime(slot),
+    blocksLeisure: (slot: number) => meeting.reservesTime(slot) || handoff.owns(slot) || line.owns(slot),
     meetingState: () => meeting.state(),
+    handoffState: () => handoff.snapshot(),
     stampTime: (id: string) => id === lastApproval ? stampAt : -Infinity,
     approvalState: () => ({
       line: line.snapshot(),

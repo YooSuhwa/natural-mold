@@ -1,6 +1,7 @@
 import type { Vector3 } from "three";
 import type { receptionDesk } from "./post-counter";
 import type { MailboxEmployee } from "./reception-mail";
+import { layoutKey } from "./room-seats";
 
 export interface ReceptionDelivery {
   key: string;
@@ -70,6 +71,7 @@ export function liveReception(
   let eligible: ReceptionDelivery[] = [];
   let arrival: { key: string; seat: number; agentId: string; since: number } | undefined;
   let active: { delivery: ReceptionDelivery; seat: number } | null = null;
+  let suspended: { seed: bigint; route: bigint; seconds: number } | undefined;
   let ringAt = -Infinity;
   let receivedNew = false;
   let chimes = 0;
@@ -77,6 +79,10 @@ export function liveReception(
   let previousPhase = "";
   let previousSeats = "";
   let changed = true;
+
+  function route(seed: bigint, delivery: ReceptionDelivery, seat: number) {
+    return layoutKey(seed, JSON.stringify([delivery.key, delivery.agentId, seat]));
+  }
 
   function quantities(elapsed: number) {
     const countByAgent = new Map<string, number>();
@@ -106,7 +112,17 @@ export function liveReception(
   }
 
   return {
-    update(next: ReceptionState | null, employees: readonly MailboxEmployee[]) {
+    update(next: ReceptionState | null, employees: readonly MailboxEmployee[], replacingRoster = false) {
+      // During a full refresh the scene must drop all active identities, labels
+      // and envelopes. Only a matching, re-authorized route can resume in place.
+      if (!next && replacingRoster && active && !dispatched.has(active.delivery.key)) {
+        const [seed] = crypto.getRandomValues(new BigUint64Array(1));
+        suspended = {
+          seed,
+          route: route(seed, active.delivery, active.seat),
+          seconds: desk.courierState().seconds,
+        };
+      } else if (!next && !replacingRoster) suspended = undefined;
       const moreWaiting = (next?.pending.length ?? 0) > (state?.pending.length ?? 0);
       state = next;
       people = employees;
@@ -119,6 +135,7 @@ export function liveReception(
       if (moreWaiting) desk.react("waiting");
       else if (receivedNew) desk.react("received");
       const allowed = new Set(next?.deliveries.map(({ key }) => key));
+      if (active && !allowed.has(active.delivery.key)) active = null;
       if (arrival && !allowed.has(arrival.key)) arrival = undefined;
       desk.retainDeliveries(allowed);
       for (const key of eligibleAt.keys()) if (!allowed.has(key)) eligibleAt.delete(key);
@@ -143,14 +160,19 @@ export function liveReception(
         previousSeats = seatKey;
         quantities(elapsed);
       }
-      if (!active && !reduced && flight.phase === "idle") {
-        const delivery = eligible[0];
-        if (delivery && (eligibleAt.get(delivery.key) ?? Infinity) <= elapsed) {
+      if (reduced) suspended = undefined;
+      if (state && !active && !reduced && flight.phase === "idle") {
+        const saved = suspended;
+        suspended = undefined;
+        const resume = saved && eligible.find(item =>
+          route(saved.seed, item, seats.indexOf(item.agentId)) === saved.route);
+        const delivery = resume ?? eligible[0];
+        if (delivery && (resume || (eligibleAt.get(delivery.key) ?? Infinity) <= elapsed)) {
           const seat = seats.indexOf(delivery.agentId);
           const from = desk.mailboxes.pickupPoint(delivery.agentId);
           if (seat >= 0 && from) {
             active = { delivery, seat };
-            desk.dispatch(delivery.key, destination(seat), from);
+            desk.dispatch(delivery.key, destination(seat), from, resume ? saved.seconds : undefined);
           }
         }
       }

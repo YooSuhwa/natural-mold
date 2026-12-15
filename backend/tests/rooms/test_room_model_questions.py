@@ -6,7 +6,8 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain.agents.middleware.types import ModelRequest
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 from langgraph.checkpoint.memory import InMemorySaver
@@ -21,7 +22,7 @@ from app.authz.room_execution_scope import room_context_for_run
 from app.chat_recovery.fence import claim_run_owner, run_fence_scope
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 from app.conversation_gate.decisions import GateRejected
-from app.conversation_gate.model_middleware import chat_model_build
+from app.conversation_gate.model_middleware import _request, chat_model_build
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_model_tools import allowed_room_tools, room_history_tool_texts
 from app.conversation_gate.room_question_checkpoint import room_question_bound
@@ -168,6 +169,42 @@ async def test_tool_name_alone_and_old_worker_version_never_enable_questions(
     policy = GatePolicy(room.tenant_id, "off", surface="room_text")
     assert allowed_room_tools(policy, room, [room_ask_user]) == []
     assert allowed_room_tools(policy, None, [room_ask_user]) == []
+
+
+async def test_question_instructions_only_reach_the_provider_with_an_offered_tool(
+    db: AsyncSession,
+) -> None:
+    from app.agent_runtime.tools.room_question import room_ask_user_with_multiple_choices
+
+    room = await _authority(db, controls=True)
+    policy = GatePolicy(room.tenant_id, "off", surface="room_text")
+    request = ModelRequest(
+        model=_QuestionModel(responses=[AIMessage(content="Ready")]),
+        messages=[HumanMessage(content="Ask me first")],
+        system_message=SystemMessage(content="Writer"),
+        tools=[room_ask_user_with_multiple_choices],
+    )
+    history = await _request(policy, request, None, room)
+    assert history.system_message and history.system_message.content == "Writer"
+    prepared = await _request(policy, history, None, room, provider=True)
+    assert prepared.system_message
+    assert "call the `ask_user` tool" in prepared.system_message.content
+    assert "explanations of omissions" in prepared.system_message.content
+    assert "생략했다는 말이나 각주도 남기지 마세요" in prepared.system_message.content
+    assert "지정한 줄 수" in prepared.system_message.content
+    assert request.system_message and request.system_message.content == "Writer"
+    assert prepared.messages == history.messages
+
+    restricted = GatePolicy(room.tenant_id, "enforce", surface="room_text")
+    for gate, context, incoming in (
+        (policy, room, request.override(tools=[_impostor])),
+        (policy, room, request.override(tools=[])),
+        (policy, None, request),
+        (restricted, room, request),
+    ):
+        denied = await _request(gate, incoming, None, context, provider=True)
+        assert not denied.tools
+        assert denied.system_message and denied.system_message.content == "Writer"
 
 
 async def test_enforcement_and_unregistered_tool_objects_remain_closed(db: AsyncSession) -> None:

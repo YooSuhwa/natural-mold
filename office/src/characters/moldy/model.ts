@@ -175,6 +175,20 @@ export function createEmployee(
     handPoint(side: "left" | "right", out: T.Vector3) {
       return hands[side === "left" ? 0 : 1].tipWorld(out);
     },
+    // Measure the rendered pad against the underside of an upright prop.
+    // Fade out samples beyond its edges so contact stays continuous on a turn.
+    palmHeight(side: "left" | "right", base: T.Vector3, width: number, depth: number) {
+      const arm = hands[side === "left" ? 0 : 1].mesh;
+      const points = arm.geometry.getAttribute("position");
+      arm.updateWorldMatrix(true, false);
+      let height = -Infinity;
+      for (let i = points.count >> 1; i < points.count; i++) {
+        wanted.fromBufferAttribute(points, i).applyMatrix4(arm.matrixWorld).sub(base);
+        const edge = Math.max(0, Math.abs(wanted.x) - width / 2, Math.abs(wanted.z) - depth / 2);
+        height = Math.max(height, wanted.y - edge * 4);
+      }
+      return height;
+    },
     reachableHandPoint(side: "left" | "right", out: T.Vector3) {
       const arm = hands[side === "left" ? 0 : 1];
       arm.mount.worldToLocal(out);
@@ -198,6 +212,7 @@ export function createEmployee(
       button: T.Vector3 | null,
       cup: T.Vector3 | null,
       contact?: "contact" | "typing",
+      cradle?: readonly [number, number],
     ) {
       posture.position.copy(poseOrigin);
       const targets = [button, cup];
@@ -223,7 +238,7 @@ export function createEmployee(
         const tip = target
           ? arm.mount.worldToLocal(target.clone())
           : new T.Vector3((i ? 1 : -1) * REST_PALM.x, REST_PALM.y, REST_PALM.z);
-        arm.update(tip, root.scale.x, contact === "typing");
+        arm.update(tip, root.scale.x, contact === "typing", cradle?.[i] ?? 0);
         if (i === 1) {
           wardrobe.moveHand(body.worldToLocal(arm.tipWorld(wanted)));
         }

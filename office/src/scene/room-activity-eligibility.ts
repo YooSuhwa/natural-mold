@@ -15,6 +15,21 @@ export interface SceneAssignment {
 
 type Origin = OfficeBoardExchange | OfficeHandoff;
 
+// A peer's child assignment can start while its parent is still passing a document.
+// Both are work on the same request, so the meeting can follow the handoff.
+export function sceneRequestIds(projection: OfficeRoomCollaboration | undefined) {
+  const requests = new Map<string, string>();
+  if (!projection) return requests;
+  for (const row of projection.board) {
+    if (!row.canOpen) continue;
+    requests.set(row.assignmentId, row.requestId);
+    if (row.detailAssignmentId) requests.set(row.detailAssignmentId, row.requestId);
+  }
+  for (const row of [...projection.handoffs, ...(projection.steps ?? [])])
+    requests.set(row.assignmentId, row.requestId);
+  return requests;
+}
+
 export function canJoinWork(
   work: SceneAssignment["status"] | "unknown" | "idle" | null,
   assignments: readonly SceneAssignment[] | undefined,

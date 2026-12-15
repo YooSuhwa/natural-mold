@@ -67,7 +67,7 @@ export function windowVisit(room: ReturnType<typeof createRoom>, k: ModelKit, ro
     reset();
     const sky = room.windowScene;
     const pane = room.westWindow.point("pane");
-    const snow = sky === "christmas", wet = sky === "rain";
+    const snow = sky === "christmas" || sky === "snow", wet = sky === "rain";
     const startle = sky === "halloween" ? ease(t, 3.65, 3.92) * (1 - ease(t, 4.04, 4.74)) : 0;
     if (sky === "halloween" && t > 2.5 && t < 7.8) {
       ghost.visible = true;

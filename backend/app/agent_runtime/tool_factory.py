@@ -239,13 +239,20 @@ def _build_current_datetime_tool(
             return canonical_room_clock_result(result)
         return result
 
+    description = (
+        "현재 날짜/시간과 요일, 이번 주말/다음 주 날짜 범위를 JSON으로 반환합니다. "
+        "오늘, 요일, 현재 시간 확인이 필요할 때 사용하세요."
+    )
+    if tool_type is not RecoverySafeReadTool:
+        description += (
+            " 룸에서 이 조회의 승인은 도구 호출 시 시스템이 처리합니다. "
+            "조회 결과를 받으면 같은 승인을 다시 묻지 말고 요청한 형식으로 답하세요. "
+            "거절되면 조회가 승인되지 않았다고 알리세요. 조회 승인은 다른 작업에 적용되지 않습니다."
+        )
     return tool_type.from_function(
         coroutine=get_current_datetime,
         name="current_datetime",
-        description=(
-            "현재 날짜/시간과 요일, 이번 주말/다음 주 날짜 범위를 JSON으로 반환합니다. "
-            "오늘, 요일, 현재 시간 확인이 필요할 때 사용하세요."
-        ),
+        description=description,
     )
 
 

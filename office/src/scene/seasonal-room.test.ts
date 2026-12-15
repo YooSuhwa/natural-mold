@@ -1,7 +1,9 @@
 import { createEmployee } from "../characters/moldy/model";
 import { appearanceOptions } from "@moldy/room-client/appearance";
 import { soloLeisureArt } from "./leisure-solo";
-import { Box3, Group, Mesh, MeshStandardMaterial, Vector3 } from "three";
+import { Box3, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Raycaster, Vector3 } from "three";
+import { courierFocus } from "./work-focus";
+import { radiusAt } from "../characters/moldy/surface";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyDimensions } from "../characters/moldy/shape";
 import { ModelKit } from "./model";
@@ -115,6 +117,156 @@ describe("office reactions", () => {
       kit.dispose();
     }
   });
+
+  it("keeps the recipient and the envelope visible as the courier lands at every desk", () => {
+    const kit = new ModelKit();
+    const room = createRoom(kit, "Reception");
+    const camera = new PerspectiveCamera(31, 1.6, 0.1, 130);
+    const ray = new Raycaster();
+    const bird = room.root.getObjectByName("courier-beak")!.parent!.parent!;
+    let elapsed = 0;
+    try {
+      for (const [index, desk] of room.workstations.entries()) {
+        const letter = desk.point("delivery");
+        room.reception.dispatch(String(index), letter);
+        const faces = (["mini", "normal", "tall", "chubby"] as const).map((shape) => {
+          const { heightScale, widthScale } = bodyDimensions(shape);
+          return desk.point("seat").add(new Vector3(0, 0.6 * heightScale, radiusAt(0.6) * widthScale));
+        });
+        let approach = 0;
+        let landed = false;
+        for (let frame = 0; frame < 160; frame++) {
+          elapsed += 0.04;
+          room.reception.tick(elapsed, 0.04);
+          const tracking = room.reception.courierTracking();
+          if (!tracking) continue;
+          expect(tracking.approach - approach).toBeGreaterThanOrEqual(0);
+          expect(tracking.approach - approach).toBeLessThan(0.05);
+          approach = tracking.approach;
+          if (room.reception.courierState().phase !== "drop") continue;
+          landed = true;
+          expect(approach).toBe(1);
+          bird.updateWorldMatrix(true, true);
+          for (const aspect of [1.6, 390 / 844]) {
+            const shot = courierFocus(tracking, aspect);
+            camera.aspect = aspect;
+            camera.updateProjectionMatrix();
+            camera.position.copy(shot.target).add(shot.offset);
+            camera.lookAt(shot.target);
+            camera.updateMatrixWorld();
+            for (const point of [...faces, letter]) {
+              const projected = point.clone().project(camera);
+              expect(Math.abs(projected.x)).toBeLessThan(0.85);
+              expect(projected.y).toBeGreaterThan(-0.63);
+              expect(projected.y).toBeLessThan(0.8);
+              ray.set(camera.position, point.clone().sub(camera.position).normalize());
+              ray.far = camera.position.distanceTo(point);
+              expect(ray.intersectObject(bird, true)).toHaveLength(0);
+            }
+          }
+        }
+        expect(landed).toBe(true);
+      }
+    } finally {
+      kit.dispose();
+    }
+  });
+
+  it.each([0.32, 1.1, 2.58, 3.58])("resumes a verified delivery at %s seconds without a second pickup", (at) => {
+    const kit = new ModelKit();
+    const room = createRoom(kit, "Reception");
+    const canvas = { dataset: {} } as HTMLCanvasElement;
+    const people = [{ id: "a", name: "Agent", tint: "#74b8ca" }];
+    const seats = ["a"];
+    const delivery = { key: "assignment", agentId: "a", receivedAt: "2026-12-15" };
+    const reception = liveReception(canvas, room.reception, seats, () => room.workstations[0].point("delivery"));
+    const state = {
+      pending: [], receipts: ["receipt"], deliveries: [delivery], assigned: [], muted: true, label: "", sharedLabel: "",
+    };
+    const mail = room.root.getObjectByName("dispatch-envelope")!;
+    let elapsed = 0;
+    const advance = (dt: number) => {
+      elapsed += dt;
+      reception.tick(elapsed, dt, false);
+      return room.reception.courierState();
+    };
+    try {
+      reception.update(state, people);
+      advance(0.04);
+      advance(0.74);
+      advance(0.01);
+      for (let frame = 1; frame < Math.round(at * 100); frame++) advance(0.01);
+      const before = room.reception.courierState();
+      const beak = room.root.getObjectByName("courier-beak")!;
+      const birdAt = beak.getWorldPosition(new Vector3());
+      const envelopeAt = mail.getWorldPosition(new Vector3());
+      const size = mail.getWorldScale(new Vector3());
+      expect(before).toMatchObject({ active: delivery.key, started: 1, drops: 0 });
+
+      seats.length = 0;
+      reception.update(null, [], true);
+      reception.update(null, [], true);
+      expect(advance(1)).toMatchObject({ phase: "idle", active: null, drops: 0 });
+      expect(canvas.dataset.officeCourierAssignment).toBe("");
+      expect(canvas.dataset.officeCourierRecipient).toBe("");
+      expect(canvas.dataset.officeMailboxSlots).toBe("[]");
+      expect(mail.visible).toBe(false);
+
+      seats.push("a");
+      reception.update(state, people);
+      const resumed = advance(0.001);
+      expect(resumed).toMatchObject({ phase: before.phase, active: delivery.key, started: 1, drops: 0 });
+      expect(beak.getWorldPosition(new Vector3()).distanceTo(birdAt)).toBeLessThan(0.04);
+      expect(mail.getWorldPosition(new Vector3()).distanceTo(envelopeAt)).toBeLessThan(0.04);
+      expect(mail.getWorldScale(new Vector3()).distanceTo(size)).toBeLessThan(0.01);
+      for (let frame = 0; frame < 170; frame++) advance(0.04);
+      expect(advance(0.04)).toMatchObject({ phase: "idle", started: 1, drops: 1 });
+      expect(canvas.dataset.officeReceptionChimes).toBe("1");
+    } finally {
+      reception.dispose();
+      room.dispose();
+      kit.dispose();
+    }
+  });
+
+  it.each(["revoked", "changed", "reduced", "newAssignment"])(
+    "discards an interrupted delivery when its route is no longer valid (%s)",
+    (reason) => {
+      const kit = new ModelKit();
+      const room = createRoom(kit, "Reception");
+      const canvas = { dataset: {} } as HTMLCanvasElement;
+      const people = ["a", "b"].map(id => ({ id, name: id, tint: "#74b8ca" }));
+      const seats = ["a", "b"];
+      const reception = liveReception(canvas, room.reception, seats, i => room.workstations[i].point("delivery"));
+      const delivery = { key: "first", agentId: "a", receivedAt: "2026-12-15" };
+      const state = { pending: [], receipts: [], deliveries: [delivery], assigned: [], muted: true, label: "", sharedLabel: "" };
+      try {
+        reception.update(state, people);
+        for (let f = 0; f < 80; f++) reception.tick(f * 0.04, 0.04, false);
+        expect(room.reception.courierState()).toMatchObject({ phase: "flying", started: 1 });
+        reception.update(null, [], true);
+        reception.tick(3.2, 0.04, reason === "reduced");
+        if (reason === "revoked") reception.update(null, []);
+        if (reason === "changed") seats.reverse();
+        const current = reason === "newAssignment" ? { ...delivery, key: "second" } : delivery;
+        reception.update({ ...state, deliveries: [current] }, people);
+        reception.tick(4, 0.04, false);
+        expect(room.reception.courierState()).toMatchObject({ active: null, drops: 0 });
+        for (let f = 1; f <= 26; f++) reception.tick(4 + f * 0.04, 0.04, false);
+        expect(room.reception.courierState()).toMatchObject({
+          phase: "pickup", active: current.key, started: 2, drops: 0,
+        });
+        reception.update(null, []);
+        reception.tick(6, 0.04, false);
+        expect(room.reception.courierTracking()).toBeNull();
+        expect(room.root.getObjectByName("dispatch-envelope")?.visible).toBe(false);
+      } finally {
+        reception.dispose();
+        room.dispose();
+        kit.dispose();
+      }
+    },
+  );
 
   it("reacts at reception and only acknowledges a delivered letter at its assigned desk", () => {
     const kit = new ModelKit();

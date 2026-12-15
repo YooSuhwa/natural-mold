@@ -42,6 +42,7 @@ export interface RoomWorkItem {
     plan_token?: string | null
     candidate_ids: string[]
     can_invite: boolean
+    can_request_opinions?: boolean
     no_action_suggested?: boolean
     recommended_id?: string | null
     existing_task_id?: string | null

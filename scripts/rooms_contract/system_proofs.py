@@ -231,6 +231,7 @@ EXECUTION_FORWARDED = {
     "services.room_task_controls.authorize_task_control": (
         "RoomPostAudience(request.message_id)",
         "state.period.id != request.member_period_id",
+        "peer.period.id != request.member_period_id",
         "original_roster != state.roster.id",
     ),
     "services.room_message_command_access.authorize_message_command": (

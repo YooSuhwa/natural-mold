@@ -18,6 +18,7 @@ from app.models.room_work import RoomAssignment, RoomRequest
 from app.models.room_work_command import RoomWorkCommand
 from app.models.room_work_execution import RoomAssignmentRun
 from app.schemas.room_collaboration import RoomCollaborationPlan
+from app.services.room_assignment_status_journal import queue_requester_updates
 from app.services.room_collaboration import participant_pin
 from app.services.room_result_projection import resolve_public_result_reply
 from app.services.room_task_controls import RoomAssign, execute_task_control
@@ -142,7 +143,14 @@ async def advance_plan(
     if any(p.status != "completed" for p in parents):
         return
     if index == len(steps):
+        # The room writer lock orders the last individual completion before the
+        # requester-only settlement updates, including for an in-flight stream.
+        request.routing_verdict = {
+            **verdict,
+            "plan_run": {**run, "completed_after_seq": room.journal_seq},
+        }
         request.plan_state, request.plan_next_check_at = "completed", None
+        await queue_requester_updates(db, actor, room_id, request_id, attempts)
         return
     step = steps[index]
     if await participant_pin(
@@ -234,11 +242,21 @@ async def recover_collaboration_plans(*, limit: int = 32) -> int:
                     status = exc.status if isinstance(exc, AppError) else exc.status_code
                     if status not in {403, 404, 409, 422}:
                         raise
-                    await db.execute(
+                    stopped = await db.scalar(
                         update(RoomRequest)
-                        .where(RoomRequest.id == request_id, RoomRequest.plan_state == "running")
+                        .where(
+                            RoomRequest.id == request_id,
+                            RoomRequest.room_id == room_id,
+                            RoomRequest.requester_user_id == user_id,
+                            RoomRequest.plan_state == "running",
+                        )
                         .values(plan_state="stopped", plan_next_check_at=None)
+                        .returning(RoomRequest.routing_verdict)
                     )
+                    if stopped:
+                        run = stopped.get("plan_run") or {}
+                        attempts = [UUID(value) for value in run.get("attempts", [])]
+                        await queue_requester_updates(db, actor, room_id, request_id, attempts)
                 await db.commit()
         except Exception as exc:
             logger.warning(

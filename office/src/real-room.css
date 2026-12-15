@@ -81,7 +81,12 @@
   white-space: nowrap;
 }
 .real-office-tools button:hover {
+  color: inherit;
   background: rgb(241 251 239 / 13%);
+}
+.real-office .real-office-tools button:focus-visible {
+  outline: 2px solid var(--office-trim, #f7f5e9);
+  outline-offset: -2px;
 }
 .real-office-tools button[aria-expanded="true"] {
   color: #eaf8e7;
@@ -171,27 +176,64 @@
   color: var(--muted-foreground);
   padding-block: 0.65rem;
 }
+.real-office-room[inert] .real-room-canvas {
+  filter: blur(6px) saturate(0.75);
+}
+.real-office .real-office-roster > .real-office-notice[data-refreshing-scene] {
+  position: fixed;
+  z-index: 23;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--office-edge));
+  justify-content: center;
+  padding: 0.7rem 1rem;
+  color: var(--foreground);
+  font-weight: 600;
+  background: var(--moldy-surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.real-office-roster:has(.office-staff-card[aria-busy]:not([hidden])) > .real-office-notice[data-refreshing-scene] {
+  left: calc(50% - 11rem);
+  max-width: calc(100% - 25rem);
+}
+@media (max-width: 760px) {
+  .real-office-roster:has(.office-staff-card[aria-busy]:not([hidden])) > .real-office-notice[data-refreshing-scene] {
+    top: 24dvh;
+    left: 50%;
+    max-width: calc(100% - 2 * var(--office-edge));
+  }
+}
+.real-office-notice[data-refreshing-scene] svg {
+  width: 1.15rem;
+  color: var(--primary-strong-text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .real-office-notice[data-refreshing-scene] svg { animation: office-sync 1.8s linear infinite; }
+  @keyframes office-sync { to { transform: rotate(360deg); } }
+}
 .real-office a:focus-visible,
 .real-office summary:focus-visible {
   outline: 3px solid var(--primary-strong-text);
   outline-offset: 2px;
 }
-.real-office-environment {
+.real-office-environment, .office-hours {
   padding: 0.7rem 0.75rem;
   font-size: 0.83rem;
 }
-.real-office-environment summary {
+:is(.real-office-environment, .office-hours) summary {
   cursor: pointer;
   width: fit-content;
 }
-.real-office-environment [role="group"] {
+:is(.real-office-environment, .office-hours) [role="group"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
   margin-top: 0.45rem;
 }
-.real-office-environment [role="group"] > span {
+:is(.real-office-environment, .office-hours) [role="group"] > span {
   margin-inline-end: 0.25rem;
 }
 .real-office-skin {
@@ -266,4 +308,18 @@
 }
 @media (max-width: 440px) {
   .real-office-tools button { flex-direction: column; gap: 0.15rem; padding-inline: 0.46rem; }
+}
+
+.office-hours > div { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: .5rem; }
+.office-hours p { margin: .45rem 0; font-size: .85rem; line-height: 1.5; }
+.office-hours label { display: grid; gap: .28rem; flex: 1; }
+.office-hours input {
+  width: 100%;
+  min-width: 7rem;
+  padding: .4rem;
+  border: 1px solid var(--office-ui-line);
+  border-radius: .5rem;
+  background: var(--office-ui-paper);
+  color: var(--office-ui-ink);
+  font: inherit;
 }

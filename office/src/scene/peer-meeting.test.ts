@@ -10,6 +10,7 @@ import { ModelKit } from "./model";
 import { officeFloor } from "./office-floor";
 import { createPeerMeeting } from "./peer-meeting";
 import { createRoom } from "./room";
+import { createRoomCollaborationScene } from "./room-collaboration-scene";
 import { OfficeTraffic } from "./traffic";
 
 const staff = ["miso", "nori", "other"];
@@ -431,6 +432,135 @@ function drawnVertex(mesh: Mesh, drawIndex: number, out: Vector3) {
     out.fromBufferAttribute(geometry.getAttribute("position"), index),
   );
 }
+
+it("keeps the same seats for a response arriving after the opening gesture", () => {
+  const { meeting, send, floor, until, atHome } = rehearsal();
+  meeting.sync([exchange], [question], true);
+  until(() => meeting.state().active?.phase === "asking");
+  until(() => (meeting.state().active?.seconds ?? 0) > 8);
+  expect(meeting.state().active?.phase).toBe("asking");
+  expect(rendered(node("peer-meeting-marker"))).toBe(false);
+  meeting.sync([answered], [reply], true);
+  until(() => meeting.state().active?.phase === "writing");
+  expect(send.mock.calls.some(([slot, place]) => place === floor.desks[slot])).toBe(false);
+  until(() => atHome(0) && atHome(1));
+  expect(meeting.state().started).toBe(2);
+});
+
+it.each(["snapshot", "motion disabled", "scope lost"] as const)(
+  "brings an interrupted reply back through the scene only for a verified snapshot (%s)",
+  (reason) => {
+    const traffic = new OfficeTraffic(
+      officeFloor(room),
+      staff.map((id) => ({ id, radius: 0.55 })),
+    );
+    const actors = staff.map((id) => createEmployee(kit, room.root, id));
+    const scene = createRoomCollaborationScene(
+      kit, room, traffic, (i) => actors[i], () => "idle", () => [],
+      () => false, () => {},
+    );
+    cleanup = () => {
+      scene.dispose();
+      for (const actor of actors) actor.dispose();
+    };
+    const projection = {
+      approvals: { items: [], total: 0, complete: true },
+      handoffs: [], publications: [], board: [answered], cues: [],
+    };
+    scene.sync({ ...projection, board: [] }, true, false, false);
+    scene.sync({ ...projection, cues: [reply] }, true, false, false);
+    expect(scene.meetingState().active?.phase).toBe("walking");
+    scene.sync(undefined, false, reason !== "scope lost", reason === "motion disabled");
+    expect(scene.meetingState().active).toBeNull();
+    expect(scene.blocksLeisure(1)).toBe(false);
+    scene.sync(projection, true, false, false);
+    scene.tick(0.04, 200, false);
+    expect(scene.meetingState().active?.phase).toBe(reason === "snapshot" ? "walking" : undefined);
+  },
+);
+
+it.each(["walking", "asking"] as const)(
+  "finishes an authorized but unshown reply after a snapshot while %s",
+  (phase) => {
+    const { meeting, until, atHome, step } = rehearsal();
+    meeting.sync([exchange], [question], true);
+    until(() => meeting.state().active?.phase === phase);
+    meeting.sync([answered], [reply], true);
+    meeting.sync([], [], false, true);
+    expect(meeting.state().active).toBeNull();
+    expect(meeting.reservesTime(0)).toBe(false);
+    expect(meeting.reservesTime(1)).toBe(false);
+    for (let i = 0; i < 32; i++) step();
+    const completed = { ...answered, status: "completed", version: 4 } as const;
+    meeting.sync([completed], [], true);
+    until(() => meeting.state().active?.phase === "writing");
+    expect(meeting.state().started).toBe(2);
+    until(() => atHome(0) && atHome(1));
+    meeting.sync([completed], [reply], true);
+    step();
+    expect(meeting.state().active).toBeNull();
+    expect(meeting.state().started).toBe(2);
+  },
+);
+
+it.each([
+  ["revoked", { canOpen: false }],
+  ["different assignment", { assignmentId: "another" }],
+  ["different attempt", { attemptNo: 2 }],
+  ["other employee", { senderId: staff[2] }],
+  ["stale", { version: 1 }],
+  ["late", { state: "late" }],
+  ["withdrawn", { status: "canceled" }],
+] as const)("does not resume the whiteboard with a %s reply", (_, change) => {
+  const { meeting, step } = rehearsal();
+  meeting.sync([exchange], [question], true);
+  meeting.sync([answered], [reply], true);
+  meeting.sync([], [], false, true);
+  meeting.sync([{ ...answered, ...change }], [], true);
+  step();
+  meeting.sync([answered], [], true);
+  step();
+  expect(meeting.state().active).toBeNull();
+  expect(meeting.reservesTime(1)).toBe(false);
+});
+
+it.each(["denied", "timeout", "unconfirmed"] as const)(
+  "leaves the board idle after %s even if history later includes a reply",
+  (reason) => {
+    const { meeting, step } = rehearsal();
+    meeting.sync([exchange], [question], true);
+    meeting.sync([answered], reason === "unconfirmed" ? [] : [reply], true);
+    meeting.sync([], [], false, reason !== "denied");
+    if (reason === "timeout") for (let i = 0; i < 320; i++) step();
+    meeting.sync([answered], [], true);
+    step();
+    expect(meeting.state().active).toBeNull();
+    expect(meeting.reservesTime(1)).toBe(false);
+  },
+);
+
+it("waits in place if the live reply row arrives before its verified animation cue", () => {
+  const { meeting, send, floor, until } = rehearsal();
+  meeting.sync([exchange], [question], true);
+  until(() => meeting.state().active?.phase === "asking");
+  until(() => (meeting.state().active?.seconds ?? 0) > 4);
+  meeting.sync([answered], [], true);
+  until(() => (meeting.state().active?.seconds ?? Infinity) > 5);
+  expect(meeting.state().active?.phase).toBe("asking");
+  meeting.sync([{ ...answered, status: "completed", version: 3 }], [reply], true);
+  until(() => meeting.state().active?.phase === "writing");
+  expect(send.mock.calls.some(([slot, place]) => place === floor.desks[slot])).toBe(false);
+});
+
+it("releases both participants during the wait if the exchange is no longer readable", () => {
+  const { meeting, until, atHome } = rehearsal();
+  meeting.sync([exchange], [question], true);
+  until(() => meeting.state().active?.phase === "asking");
+  until(() => (meeting.state().active?.seconds ?? 0) > 5);
+  meeting.sync([{ ...exchange, canOpen: false }], [], true);
+  expect(meeting.state().active).toBeNull();
+  until(() => atHome(0) && atHome(1));
+});
 
 it("holds an early reply until the pair has asked, and returns the seats once", () => {
   const { meeting, traffic, send, floor, until, atHome } = rehearsal();

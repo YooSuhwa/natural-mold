@@ -347,6 +347,38 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
             assert parent_card.collaboration.request_id == room.request_id
             body = exchange.model_dump(by_alias=True, exclude_none=True)
             assert "question" not in body and "reply" not in body
+            from unittest.mock import AsyncMock
+
+            from app.authz.room_access import room_not_found
+            from app.exceptions import AppError
+            from app.services.office_work_record import (
+                read_office_work_record,
+                verify_office_record_audience,
+            )
+            from app.services.room_agent_history import agent_history
+
+            target = scene.agents[1].id
+            history = await agent_history(db, scene.actor, scope, target, True, 0, 10)
+            [task] = history.items
+            assert task.assignment.id == child_id and task.assignment.detail_allowed
+            assert not task.result_ids
+            record = await read_office_work_record(db, scene.actor, scope, child_id, 1)
+            assert record.moments and not record.runs
+            assert set(record.model_dump()) == {"assignment_id", "attempt_no", "moments", "runs"}
+            await verify_office_record_audience(db, scene.actor, scope, record)
+            with monkeypatch.context() as revoked:
+                for service in ("room_timeline_assignments", "office_work_record"):
+                    revoked.setattr(
+                        f"app.services.{service}.assignment_detail_authority",
+                        AsyncMock(side_effect=room_not_found()),
+                    )
+                denied = await agent_history(db, scene.actor, scope, target, True, 0, 10)
+                assert not denied.items
+                hidden = await read_office_work_record(db, scene.actor, scope, child_id, 1)
+                assert not hidden.moments and not hidden.runs
+                with pytest.raises(AppError) as exc:
+                    await verify_office_record_audience(db, scene.actor, scope, record)
+                assert exc.value.status == 404
     async with TestSession() as db:
         replay = await start_parked_peer_child(db, scene.actor, receipt.id, authz=scene.authz)
         assert replay.id == child_id
@@ -405,6 +437,11 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
             db, claim.run.id, actor=scene.actor, authz=scene.authz
         )
         await recheck_room_execution(db, child_ctx, authz=scene.authz, before_model=True)
+        from app.conversation_gate.room_instructions import read_run_instructions
+
+        directions = await read_run_instructions(db, child_ctx)
+        assert directions and "returned to the colleague automatically" in directions
+        assert "only one tool at a time" in directions
     from app.agent_runtime.room_peer_tool import peer_targets
 
     child_plan = replace(

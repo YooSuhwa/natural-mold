@@ -61,6 +61,11 @@ def test_ambiguous_or_conditional_authority_cannot_open_clock(setting: object) -
     assert not clock_approval_configured(_middleware(setting))
 
 
+def test_approval_guidance_only_applies_to_the_room_clock() -> None:
+    assert "같은 승인을 다시 묻지" in _build_current_datetime_tool(RoomClockTool).description
+    assert "승인" not in _build_current_datetime_tool().description
+
+
 async def test_invalid_clock_output_is_refused_before_the_native_read_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

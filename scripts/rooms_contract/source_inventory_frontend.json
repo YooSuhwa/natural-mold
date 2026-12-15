@@ -384,8 +384,8 @@
   {
     "file": "packages/room-client/src/room-client.ts",
     "expression": "const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime",
-    "count": 3,
-    "rooms": "Abort history, inline decisions and read reports when the organization or parent view expires."
+    "count": 4,
+    "rooms": "Abort history, office work details, inline decisions and read reports when the organization or parent view expires."
   },
   {
     "file": "packages/room-client/src/room-client.ts",

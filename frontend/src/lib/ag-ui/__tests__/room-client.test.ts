@@ -897,6 +897,41 @@ describe('room history admission retries', () => {
     vi.useRealTimers()
   })
 
+  it('retries a busy earlier page in place without advancing the live cursor', async () => {
+    const store = new RoomTimelineStore(roomId)
+    store.replace(readRoomPage(store, { ...snapshot, nextCursor: 'earlier' }))
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(unavailable(429, 1))
+      .mockResolvedValueOnce(Response.json({ ...snapshot, messages: [message], cursor: 'old' }))
+    vi.stubGlobal('fetch', fetch)
+    const read = loadOlderRoomMessages(store, new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersToNextTimerAsync()
+    await read
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch.mock.calls[0][0]).toEqual(fetch.mock.calls[1][0])
+    expect(store.getSnapshot().messages.map(row => row.id)).toEqual([messageId])
+    expect(store.getSnapshot().cursor).toBe('first')
+  })
+
+  it.each(['cancel', 'reset'])('abandons pending pagination after %s', async reason => {
+    const store = new RoomTimelineStore(roomId)
+    store.replace(readRoomPage(store, { ...snapshot, nextCursor: 'earlier' }))
+    const close = new AbortController()
+    const fetch = vi.fn().mockResolvedValueOnce(unavailable(503, 1))
+    vi.stubGlobal('fetch', fetch)
+    const read = loadOlderRoomMessages(store, close.signal)
+    await vi.advanceTimersByTimeAsync(500)
+    if (reason === 'cancel') close.abort()
+    else store.clear('denied')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await read
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(store.getSnapshot().messages).toEqual([])
+  })
+
   it('honors each Retry-After and reads the same anchored thread page on admission', async () => {
     const fetch = vi
       .fn()

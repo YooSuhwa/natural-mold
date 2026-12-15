@@ -58,7 +58,7 @@
   },
   "noPlan": "기록된 계획이 없어요.",
   "noLog": "기록된 업무가 없어요.",
-  "noTrace": "열람할 수 있는 트레이스가 없어요.",
+  "noTrace": "기록된 도구 사용 내역이 없어요.",
   "historyUnavailable": "업무 기록을 불러오지 못했어요.",
   "plan": "개인 계획",
   "timeline": "실행 일지",
@@ -88,5 +88,6 @@
   "customAnswer": "또는 직접 입력",
   "answerPlaceholder": "직접 답하기…",
   "approvalRecipient": "받는 몰디",
-  "newApproval": "도구 사용 내용을 확인한 뒤 승인해 주세요."
+  "newApproval": "도구 사용 내용을 확인한 뒤 승인해 주세요.",
+  "openWork": "진행 내용과 결과 보기"
 }

@@ -1,6 +1,6 @@
 import type { MeshBasicMaterial } from "three";
 
-export type Weather = "clear" | "rain";
+export type Weather = "clear" | "rain" | "snow";
 
 export function windowWeather(material: MeshBasicMaterial) {
   const rain = { value: false };
@@ -91,6 +91,7 @@ export function windowWeather(material: MeshBasicMaterial) {
   };
   return {
     set(weather: Weather, snowfall: boolean, night: boolean) {
+      snowfall ||= weather === "snow";
       rain.value = weather === "rain" && !snowfall;
       snow.value = snowfall;
       brightness.value = night ? (snowfall ? 0.68 : 0.43) : 1;

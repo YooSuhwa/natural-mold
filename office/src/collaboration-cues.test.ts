@@ -344,6 +344,24 @@ describe("live office collaboration", () => {
     expect(tracker.take(view([board(asked)]))).toEqual([]);
   });
 
+  it("recognizes a handoff when the first committed event already points to a running worker", () => {
+    const tracker = new OfficeCollaborationTracker();
+    const running = { ...receiving, version: 4, status: "running" } as const;
+    const current = view([], [{ ...envelope, ...origin(running) }]);
+    commit(tracker, [source], running);
+    expect(tracker.take(current, [activeRow(running)])).toMatchObject([
+      { kind: "handoff", id: receiving.id, fromId: sender.id, toId: recipient.id },
+    ]);
+    commit(tracker, [source, running], { ...running, version: 5 });
+    expect(tracker.take(current)).toEqual([]);
+    tracker.reset();
+    commit(tracker, [source, running], running);
+    expect(tracker.take(current)).toEqual([]);
+    tracker.reset();
+    commit(tracker, [], running);
+    expect(tracker.take(current)).toEqual([]);
+  });
+
   it("delivers the verified result version once to the new assignment's recipient", () => {
     const tracker = new OfficeCollaborationTracker();
     commit(tracker, [source], receiving);

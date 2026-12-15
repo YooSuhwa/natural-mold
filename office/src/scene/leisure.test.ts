@@ -49,6 +49,27 @@ function actorsAtDesks(random = Math.random, winter = false) {
   return { traffic, breaks, director };
 }
 
+it("preserves an ongoing break through a busy read but never starts another or ignores incoming work", () => {
+  const { director, breaks } = actorsAtDesks();
+  expect(director.request("sofaChat", 0, 1)).toBe(true);
+  const original = director.views()[0];
+  director.updateWork(0, "unknown", true);
+  director.updateWork(1, "unknown", true);
+  director.updateWork(2, "unknown", true);
+  expect(director.views()[0]?.id).toBe(original.id);
+  expect(breaks.work[2]).toBe("unknown");
+  expect(director.request("window", 2)).toBe(false);
+  director.updateWork(1, "busy", true);
+  expect(director.views()).toHaveLength(0);
+});
+
+it("cancels a break when the active list is missing and the live timeline is no longer verified", () => {
+  const { director } = actorsAtDesks();
+  expect(director.request("window", 0)).toBe(true);
+  director.updateWork(0, "unknown", false);
+  expect(director.views()).toHaveLength(0);
+});
+
 it("reserves separate winter window spots, releases both on work and never recruits busy peers", () => {
   const { director, traffic } = actorsAtDesks(Math.random, true);
   director.updateWork(1, "busy");
@@ -181,4 +202,38 @@ it("selects another automatic break immediately when the preferred water outlet 
   }
   expect(director.views().map((r) => r.key)).toEqual(["water", "stretch"]);
   expect(breaks.waiting).toEqual([]);
+});
+
+it("reserves both partners during a return and drops a suggestion if either gets work", () => {
+  const { traffic, director } = actorsAtDesks();
+  expect(director.request("coffee", 0)).toBe(true);
+  for (let i = 0; i < 40; i++) { traffic.tick(.03); director.tick(.03, "noon"); }
+  expect(director.suggest("sofaChat", 0, 1)).toBe(true);
+  expect(director.pending(1)).toBe("sofaChat");
+  expect(director.suggest("sofaChat", 0, 0)).toBe(false);
+  director.updateWork(1, "busy");
+  expect(director.pending(0)).toBeUndefined();
+  expect(director.suggest("sofaChat", 0, 1)).toBe(false);
+  expect(director.suggest("sofaChat", 0, 2)).toBe(true);
+  for (let i = 0; i < 300 && !director.views().length; i++) {
+    traffic.tick(.03); director.tick(.03, "morning");
+  }
+  expect(director.views()).toMatchObject([{ key: "sofaChat", actors: [0, 2] }]);
+  director.cancel(2);
+  expect(director.views()).toHaveLength(0);
+  expect(director.pending(0)).toBeUndefined();
+});
+
+it("queues a suggested break for a claimed seat without interrupting its owner", () => {
+  const { traffic, director } = actorsAtDesks();
+  expect(director.suggest("window", 0)).toBe(true);
+  expect(director.suggest("window", 2)).toBe(true);
+  expect(director.views()).toMatchObject([{ key: "window", actors: [0] }]);
+  expect(director.pending(2)).toBe("window");
+  director.retire(0);
+  traffic.tick(.03);
+  director.tick(.03, "evening");
+  expect(director.views()).toMatchObject([{ key: "window", actors: [2] }]);
+  director.cancelAll();
+  expect(director.pending(2)).toBeUndefined();
 });

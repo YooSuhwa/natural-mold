@@ -132,7 +132,7 @@ export function createJellyHand(material, side, character) {
   const lastTarget = new THREE.Vector3(), wrist = new THREE.Vector3(), palm = new THREE.Vector3();
   const scale = new THREE.Vector3();
   const previousAxis = new THREE.Vector3(Infinity, 0, 0), previousBow = new THREE.Vector3();
-  let previousLength = 0, typing = false;
+  let previousLength = 0, typing = false, underhand = 0;
   function aim(target, widthScale, reserve = 0) {
     mount.updateWorldMatrix(true, false);
     const width = widthScale || scale.setFromMatrixScale(mount.matrixWorld).x;
@@ -183,14 +183,18 @@ export function createJellyHand(material, side, character) {
     const width = aim(lastTarget, widthScale);
     // Bend to the outside of the belly. Keep the leading edge of the elbow
     // behind the grip so a raised hand doesn't sweep through a held object.
-    // Tuck a relaxed elbow, then roll it outward as the hand moves in
-    // front of the belly. Otherwise the bend can disappear inside the body.
+    // Keep the relaxed elbow clear of the floor on the widest body.
+    // Blend into a palm-up hold by rolling the bend around the same chord.
     const hang = typing ? 0 :
       THREE.MathUtils.smoothstep(lastTarget.z, .14, .43) *
       THREE.MathUtils.smoothstep(side * lastTarget.x, .24, .455) *
       (1 - THREE.MathUtils.smoothstep(lastTarget.z, .54, .72)) *
       (1 - THREE.MathUtils.smoothstep(lastTarget.y, .26, .54));
-    bow.set(side, typing ? .3 : -.12 - .59 * hang, -.42 - .73 * hang).applyMatrix3(basis);
+    bow.set(side, typing ? .3 : -.12 + .09 * hang, -.42 + .18 * hang).applyMatrix3(basis);
+    if (underhand > 0) {
+      vertex.set(side * .12, -1, .02).applyMatrix3(basis).normalize();
+      bow.lerp(vertex, underhand);
+    }
     bow.addScaledVector(axis, -bow.dot(axis));
     if (bow.lengthSq() < 1e-6) {
       bow.set(0, -1, 0).applyMatrix3(basis);
@@ -210,7 +214,8 @@ export function createJellyHand(material, side, character) {
     previousLength = length;
     sweep(length);
   }
-  function update(target, widthScale = 0, atKeyboard = false) {
+  function update(target, widthScale = 0, atKeyboard = false, cradle = 0) {
+    underhand = cradle;
     typing = atKeyboard;
     lastTarget.copy(target);
     repose(widthScale);

@@ -14,12 +14,18 @@ from app.authz.org_context import OrgContext
 from app.authz.room_access import room_not_found
 from app.authz.room_work_audience import RoomRunDetailAudience, require_room_work_audience
 from app.conversation_gate.decisions import GateRejected
-from app.conversation_gate.room_plan import ROOM_PLAN_SAVED, ROOM_PLAN_TOOL, RoomPlanItem, plan_args
+from app.conversation_gate.room_plan import (
+    ROOM_PLAN_TOOL,
+    RoomPlanItem,
+    plan_args,
+    valid_plan_receipt,
+)
 from app.conversation_gate.stream_text import checked_message_text
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent
 from app.models.room_journal import RoomEvent
+from app.models.room_work import RoomAssignment
 from app.models.room_work_execution import RoomAssignmentRun
 from app.schemas.office_work_record import (
     OfficePlanItem,
@@ -130,16 +136,43 @@ async def _committed_plan(
             if message.name != step.name:
                 continue
             step.status = "failed" if message.status == "error" else "completed"
-            if (
-                step.name == ROOM_PLAN_TOOL
-                and step.status == "completed"
-                and message.content == ROOM_PLAN_SAVED
-            ):
+            if step.name == ROOM_PLAN_TOOL and step.status == "completed":
                 try:
-                    plan = plan_args(args)
+                    items = plan_args(args)
                 except GateRejected:
                     continue
+                if valid_plan_receipt(message.content, items):
+                    plan = items
     return plan
+
+
+async def _moments(
+    db: AsyncSession, attempt: RoomAssignment, recipient: UUID | None = None
+) -> list[OfficeWorkMoment]:
+    e = RoomEvent
+    rows = await db.execute(
+        select(e.status, e.created_at)
+        .where(
+            e.tenant_id == attempt.tenant_id,
+            e.org_id == attempt.org_id,
+            e.room_id == attempt.room_id,
+            e.assignment_id == attempt.id,
+            e.request_id == attempt.request_id,
+            e.attempt_no == attempt.attempt_no,
+            e.origin_kind == "assignment",
+            e.origin_id == attempt.id,
+            e.kind == "assignment.status",
+            e.audience == ("room" if recipient is None else "requester"),
+            e.recipient_user_id == recipient,
+        )
+        .order_by(e.seq.desc())
+        .limit(100)
+    )
+    moments: list[OfficeWorkMoment] = []
+    for status, at in reversed(rows.all()):
+        if status and (not moments or moments[-1].state != status):
+            moments.append(OfficeWorkMoment(state=status, at=_utc(at)))
+    return moments
 
 
 async def read_office_work_record(
@@ -155,27 +188,11 @@ async def read_office_work_record(
     attempt = source.attempt
     if attempt.attempt_no != attempt_no or source.period_id != scope.period_id:
         raise room_not_found()
-    events = await db.scalars(
-        select(RoomEvent)
-        .where(
-            RoomEvent.tenant_id == actor.tenant_id,
-            RoomEvent.org_id == actor.org_id,
-            RoomEvent.room_id == scope.room_id,
-            RoomEvent.assignment_id == assignment_id,
-            RoomEvent.request_id == source.request.id,
-            RoomEvent.attempt_no == attempt_no,
-            RoomEvent.kind == "assignment.status",
-            RoomEvent.audience == "room",
-        )
-        .order_by(RoomEvent.seq.desc())
-        .limit(100)
-    )
-    moments: list[OfficeWorkMoment] = []
-    for event in reversed(events.all()):
-        if event.status and (not moments or moments[-1].state != event.status):
-            moments.append(OfficeWorkMoment(state=event.status, at=_utc(event.created_at)))
     work = OfficeWorkRecord(
-        assignment_id=assignment_id, attempt_no=attempt_no, moments=moments, runs=[]
+        assignment_id=assignment_id,
+        attempt_no=attempt_no,
+        moments=await _moments(db, attempt),
+        runs=[],
     )
     try:
         await assignment_detail_authority(
@@ -185,6 +202,10 @@ async def read_office_work_record(
         if error.status in (403, 404):
             return work
         raise
+    if not work.moments:
+        # Peer assignments have no room-wide status. Recheck this audience
+        # at delivery even if the first run hasn't started yet.
+        work.set_requester_moments(await _moments(db, attempt, actor.user_id))
     links = RoomAssignmentRun
     runs = await db.scalars(
         select(ConversationRun)
@@ -222,7 +243,7 @@ async def verify_office_record_audience(
     source = await timeline_work_source(db, actor, scope.room_id, record.assignment_id, scope.authz)
     if source.period_id != scope.period_id or source.attempt.attempt_no != record.attempt_no:
         raise room_not_found()
-    if record.runs:
+    if record.requires_detail:
         await assignment_detail_authority(
             db, actor, source.attempt, source.request, source.period_id, scope.authz
         )

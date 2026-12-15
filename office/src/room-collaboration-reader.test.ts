@@ -237,7 +237,7 @@ describe("room collaboration with authorized live and room-wide reads", () => {
                       undefined,
                     thread_id: threadId,
                     message_label: "협업 자료",
-                    collaboration: { requestId, peerExchanges },
+                    collaboration: { requestId, peerExchanges, handoff: assignment.handoff },
                   },
                   ...waitItems
                     .filter((item) => item.assignment_id !== assignmentId)
@@ -418,6 +418,26 @@ describe("room collaboration with authorized live and room-wide reads", () => {
     },
   );
 
+  it("keeps a noninteractive handoff check only while the live roster leads a readable journal entry", async () => {
+    assignment = makeAssignment({ handoff: receiver.handoff });
+    const source = { ...message, id: messageId, assignmentId: undefined };
+    await enter(true, [source]);
+    expect(current()?.handoffs).toHaveLength(1);
+    expect(current()?.awaitingHandoffs ?? []).toHaveLength(0);
+    const reading = assignment;
+    assignment = makeAssignment({ status: "completed" });
+    await reader.refresh();
+    expect(current()?.handoffs).toHaveLength(0);
+    expect(current()?.awaitingHandoffs).toMatchObject([{
+      assignmentId, version: reading.version, resultId, toId: sender.id,
+    }]);
+    expect(await reader.openCollaborationTarget(
+      { kind: "handoff", id: assignmentId }, new AbortController().signal,
+    )).toBeNull();
+    commit([{ kind: "assignment", data: { ...reading, detailAllowed: false, handoff: undefined, version: 2 } }]);
+    expect(current()?.awaitingHandoffs ?? []).toHaveLength(0);
+  });
+
   it("immediately evicts only the private handoff after its recipient detail returns 404", async () => {
     setHistory();
     await enter(true);
@@ -525,6 +545,72 @@ describe("room collaboration with authorized live and room-wide reads", () => {
       }
       expect(current()?.cues).toMatchObject([{ kind: "replied", id: peerId }]);
       await reader.refresh();
+      expect(current()?.cues).toEqual([]);
+    },
+  );
+
+  it.each([true, false])(
+    "checks the completion that raced a snapshot read before replaying a reply (allowed: %s)",
+    async (allowed) => {
+      await enter();
+      revise({ peerExchanges: [exchange] });
+      await vi.waitFor(() => expect(current()?.cues[0]?.kind).toBe("asked"));
+      revise({ status: "queued", peerExchanges: [{ ...exchange, replied: true }] });
+      store.clear("retrying", "snapshot-required");
+      const other = { ...priorPeer, status: "completed" as const };
+      historyCandidates = [other];
+      const replies: { kind: string; id: string; afterSnapshot?: boolean }[] = [];
+      const observed = new WeakSet<object>();
+      const stop = reader.subscribe(() => {
+        for (const cue of current()?.cues ?? []) {
+          if (observed.has(cue)) continue;
+          observed.add(cue);
+          replies.push(cue);
+        }
+      });
+      const beforeRead = historyRequests.length;
+      let finish!: () => void;
+      delayHistory = new Promise<void>(resolve => { finish = resolve; });
+      await start();
+      await vi.waitFor(() => expect(historyRequests.length).toBeGreaterThan(beforeRead));
+      expect(historyRequests.at(-1)).not.toContain(assignmentId);
+      revise({ status: "completed" });
+      confirmedHistory = allowed ? [assignment] : [];
+      delayHistory = undefined;
+      finish();
+      await vi.waitFor(() => expect(historyRequests.at(-1)).toContain(assignmentId));
+      await vi.waitFor(() => expect(current()?.board).toHaveLength(allowed ? 1 : 0));
+      confirmedHistory = [assignment];
+      await reader.refresh();
+      stop();
+      expect(replies).toEqual(allowed
+        ? [expect.objectContaining({ kind: "replied", id: peerId, afterSnapshot: true })] : []);
+      expect(current()?.cues).toEqual([]);
+    },
+  );
+
+  it.each([true, false])(
+    "rechecks a live completion before applying an older active read (still readable: %s)",
+    async (allowed) => {
+      historyCandidates = [priorPeer];
+      await enter();
+      revise({ peerExchanges: [exchange] });
+      await vi.waitFor(() => expect(current()?.cues[0]?.kind).toBe("asked"));
+      revise({ peerExchanges: [{ ...exchange, replied: true }] });
+      await vi.waitFor(() => expect(current()?.cues[0]?.kind).toBe("replied"));
+      const before = historyRequests.length;
+      let finish!: () => void;
+      delayHistory = new Promise<void>(resolve => { finish = resolve; });
+      const reading = reader.refresh();
+      await vi.waitFor(() => expect(historyRequests.length).toBeGreaterThan(before));
+      revise({ status: "completed" });
+      expect(current()?.board[0]?.state).toBe("replied");
+      confirmedHistory = allowed ? [assignment] : [];
+      delayHistory = undefined;
+      finish();
+      await reading;
+      expect(historyRequests.at(-1)).toContain(assignmentId);
+      expect(current()?.board).toHaveLength(allowed ? 1 : 0);
       expect(current()?.cues).toEqual([]);
     },
   );

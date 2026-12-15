@@ -6,6 +6,7 @@ interface Notice {
   key: string;
   target: Vector3;
   origin?: { position: Vector3; orientation: Quaternion; scale: number };
+  resumeAt?: number;
 }
 type Reaction = "waiting" | "received" | "failed" | "proud";
 type Phase = "idle" | "pickup" | "pointing" | "flying" | "drop" | "returning";
@@ -39,6 +40,8 @@ export function courierDelivery(
   const aimRotation = new Quaternion();
   const flightRotation = new Quaternion();
   const landRotation = new Quaternion();
+  const upright = new Quaternion().setFromEuler(new Euler(0.09, 0.06, -0.08, "YXZ"));
+  const hoverAt = new Vector3();
   const returnRotation = new Quaternion();
   const flat = perch.quaternion.clone().invert().multiply(paperRotation);
   const beakFacing = new Quaternion();
@@ -145,7 +148,7 @@ export function courierDelivery(
     bird.tick(0);
     bird.spread(0);
     bird.rig.position.copy(rest);
-    started++;
+    if (!notice.resumeAt) started++;
     active = notice.key;
     phase = "pickup";
     bird.sampleLetter.visible = false;
@@ -188,7 +191,18 @@ export function courierDelivery(
     contactPoint.copy(corner).applyQuaternion(flat).add(releasePoint);
     bird.rig.quaternion.copy(landRotation);
     landingAt.copy(rest).add(contactPoint).sub(perch.worldToLocal(bird.beak.getWorldPosition(scratch)));
+    // Ease away from the tray as soon as the bill releases the letter.
+    hoverAt.copy(landingAt);
+    perch.localToWorld(hoverAt);
+    hoverAt.z += 0.58;
+    hoverAt.y += 0.19;
+    perch.worldToLocal(hoverAt);
     bird.rig.quaternion.copy(restRotation);
+    // Rebuild the contact pose from the newly authorized mailbox and desk.
+    // The first tick will interpolate the rest of the current phase.
+    seconds = notice.resumeAt ?? 0;
+    if (seconds >= take) collect();
+    if (seconds >= takeoff) present(1);
   }
   function clearRack(progress: number, folding = false) {
     const arc = Math.sin(Math.PI * progress);
@@ -260,9 +274,9 @@ export function courierDelivery(
       dressPost(mail, skin);
       for (const delivered of deposited.values()) dressPost(delivered, skin);
     },
-    dispatch(key: string, target: Vector3, origin?: Notice["origin"]) {
+    dispatch(key: string, target: Vector3, origin?: Notice["origin"], resumeAt?: number) {
       if (key === active || dropped.has(key) || pending.some((item) => item.key === key)) return;
-      const notice = { key, target: target.clone(), origin };
+      const notice = { key, target: target.clone(), origin, resumeAt };
       if (active) pending.push(notice);
       else begin(notice);
     },
@@ -312,34 +326,35 @@ export function courierDelivery(
         mail.position.copy(corner).applyQuaternion(mail.quaternion).negate();
         return;
       }
+      if (seconds < returnAt) {
+        const u = ease(seconds, release, landing + 0.17);
+        bird.rig.position.lerpVectors(landingAt, hoverAt, u);
+        bird.rig.quaternion.slerpQuaternions(landRotation, upright, u);
+        const flap = 0.5 + 0.33 * Math.sin((seconds - release) * 21);
+        const lift = ease(seconds, release, release + 0.09);
+        const fold = ease(seconds, returnAt - 0.13, returnAt);
+        bird.spread(flap * lift * (1 - fold), true);
+      }
       if (seconds < landing) {
         phase = "flying";
         // Brake above the desk and let the paper settle on the free corner.
         const u = (seconds - release) / (landing - release);
         const wave = Math.sin(Math.PI * u);
-        bird.rig.position.copy(landingAt);
         bird.rig.position.y += 0.095 * wave;
-        bird.rig.quaternion.copy(landRotation);
-        bird.spread(0.65 * wave, true);
         if (mail.parent !== perch) perch.add(mail);
         mail.position.lerpVectors(releasePoint, desk, u * u);
         mail.position.x -= wave * 0.065;
         mail.quaternion.copy(flat).multiply(flutter.setFromAxisAngle(roll, 0.17 * wave));
         return;
       }
-      if (previous < landing) {
-        bird.rig.position.copy(landingAt);
-        bird.rig.quaternion.copy(landRotation);
-        bird.spread(0);
-        drop();
-      }
+      if (previous < landing) drop();
       if (seconds < returnAt) {
         phase = "drop";
       } else if (seconds < end) {
         phase = "returning";
         const progress = ease(seconds, returnAt, end);
-        fly(landingAt, rest, progress);
-        bird.rig.quaternion.slerpQuaternions(landRotation, returnRotation, ease(progress, 0, 0.17));
+        fly(hoverAt, rest, progress);
+        bird.rig.quaternion.slerpQuaternions(upright, returnRotation, ease(progress, 0, 0.17));
         bird.rig.quaternion.slerp(restRotation, ease(progress, 0.53, 1));
       } else {
         restPose();
@@ -347,9 +362,17 @@ export function courierDelivery(
         queuedReaction = undefined;
       }
     },
+    courierTracking() {
+      if (!active || phase === "returning") return null;
+      return {
+        position: bird.rig.getWorldPosition(new Vector3()),
+        approach: ease(seconds, takeoff + 0.15, release - 0.1),
+      };
+    },
     courierState() {
       return {
         active,
+        seconds,
         pending: pending.map((item) => item.key),
         phase,
         started,

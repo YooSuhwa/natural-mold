@@ -93,6 +93,7 @@ async def _assign_selected(
     if (
         room.response_mode != "automatic"
         or fresh.routing_disposition != "open"
+        or fresh.plan_state is not None
         or current.visibility_digest != scope.visibility_digest
         or current.policy.mode != "off"
         or set(current.directory.member_periods) != {actor.user_id}
@@ -251,6 +252,7 @@ async def route_request(
     current = await timeline_scope(db, actor, room_id=room_id, authz=authz)
     if (
         fresh.routing_disposition == "open"
+        and fresh.plan_state is None
         and current.writable
         and current.visibility_digest == scope.visibility_digest
         and room.response_mode in ("suggest", "automatic")

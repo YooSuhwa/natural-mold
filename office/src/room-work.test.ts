@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import { roomAssignment, roomMessage } from "@moldy/room-client/room-types";
-import { reconcileWork, representativeWork } from "./room-work";
+import { afterDecisions, decisionFor, mayContinueBreak, reconcileWork, representativeWork } from "./room-work";
 
 const anonymous = { kind: "anonymous", v: 1, isSelf: false } as const;
 const row: ActiveAssignment = {
@@ -34,6 +34,34 @@ function transition(overrides: Record<string, unknown>) {
   });
 }
 describe("complete active work and committed room transitions", () => {
+  it("retires a confirmed answer immediately, even when the last waiting snapshot is replayed", () => {
+    const question: ActiveAssignment = { ...row, status: "waiting", wait_reason: "question", can_decide: true };
+    const other = { ...question, assignment_id: crypto.randomUUID() };
+    const item = transition({ version: question.version, detailAllowed: true, waitReason: "question" });
+    const rows = [question, other];
+    const resolved = new Map([[question.assignment_id, question.version]]);
+    expect(decisionFor(rows, item)).toBe(question);
+    expect(decisionFor(afterDecisions(rows, resolved), item)).toBeUndefined();
+    expect(afterDecisions(rows, resolved)[1]).toBe(other);
+    expect(question.can_decide).toBe(true);
+    const again = { ...question, version: question.version + 2 };
+    const current = afterDecisions([again], resolved);
+    expect(decisionFor(current, item)).toBeUndefined();
+    expect(decisionFor(current, { ...item, version: again.version })).toBe(again);
+  });
+
+  it("does not open questions from history without current permission and matching details", () => {
+    const question: ActiveAssignment = { ...row, status: "waiting", version: 5, wait_reason: "question", can_decide: true };
+    const item = transition({ detailAllowed: true });
+    expect(decisionFor([], item)).toBeUndefined();
+    expect(decisionFor([question], transition({}))).toBeUndefined();
+    expect(decisionFor([{ ...question, detail_allowed: false }], item)).toBeUndefined();
+    expect(decisionFor([{ ...question, can_decide: false }], item)).toBeUndefined();
+    expect(decisionFor([{ ...question, status: "running" }], item)).toBeUndefined();
+    expect(decisionFor([{ ...question, wait_reason: "peer_reply" }], item)).toBeUndefined();
+    expect(decisionFor([question], item)).toBe(question);
+  });
+
   it("renders a native peer approval as an approval while preserving decision authority", () => {
     const pending: ActiveAssignment = { ...row, status: "waiting", wait_reason: "peer_approval", can_decide: true };
     const preview = { assignments: [], messages: [] };
@@ -122,6 +150,17 @@ const publicMessage = (overrides: Record<string, unknown> = {}) =>
   });
 
 describe("per-agent representative activity", () => {
+  it("protects only an incumbent break during an active-list delay with a live timeline", () => {
+    expect(mayContinueBreak(employee.id, true, undefined)).toBe(false);
+    expect(mayContinueBreak(employee.id, false, [])).toBe(false);
+    const current = (status: string) => transition({ status, assignee: employee });
+    for (const status of ["queued", "waiting", "running"]) {
+      const assignments = [current("completed"), current(status)];
+      expect(mayContinueBreak(employee.id, true, assignments)).toBe(false);
+      expect(mayContinueBreak("other", true, assignments)).toBe(true);
+    }
+    expect(mayContinueBreak(employee.id, true, [current("completed")])).toBe(true);
+  });
   const running = { ...row, assignee: employee };
   const queued = { ...running, status: "queued" } as const;
   it("uses affirmative decision authority ahead of concurrent running work", () => {

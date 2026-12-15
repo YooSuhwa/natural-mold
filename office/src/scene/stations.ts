@@ -220,11 +220,11 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   k.cylinder(grinder, brass, 0.13, 0.13, 0.09, 0, 0.58, 0);
   k.cylinder(grinder, "#6d4834", 0.24, 0.13, 0.29, 0, 0.75, 0);
   k.cylinder(grinder, "#384d48", 0.25, 0.25, 0.07, 0, 0.93, 0);
-  const herb = k.group(cabinet, -1.32, worktop, -0.03);
-  herb.scale.setScalar(0.71);
+  const herb = k.group(cabinet, -1.3, worktop, -0.18);
+  herb.scale.setScalar(0.54);
   plant(k, herb, true);
   return fixture(cabinet, [[0, 0, 3.5, 1]], {
-    approach: [cup.position.x, 0, 1.34],
+    approach: [cup.position.x, 0, 1.47],
     cup: [cup.position.x, cup.position.y, cup.position.z],
     handle: [
       cup.position.x,

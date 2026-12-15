@@ -127,16 +127,19 @@ export function soloLeisureArt(
       }
       case "nap": {
         actor.setExpression?.("sleep");
+        const breath = Math.sin(t * 1.55);
+        const nod = (0.5 - 0.5 * Math.cos(t * 1.06)) ** 3;
         actor.setLeisurePose?.(
-          0.43 * ease,
-          -0.09 * ease,
-          -0.12 * ease + 0.012 * wave,
-          0,
+          (0.078 + 0.06 * nod) * ease,
+          (-0.19 + 0.018 * breath) * ease,
+          (0.17 + 0.017 * breath - 0.029 * nod) * ease,
+          0.31 * ease,
         );
+        actor.swaySprout?.(ease * (0.055 * breath - 0.1 * nod));
         const desk = room.workstations[run.actors[0]];
         faceStation(actor, desk.point("paper"));
-        const left = desk.group.localToWorld(new T.Vector3(-0.24, 1.275, -0.49));
-        const right = desk.group.localToWorld(new T.Vector3(0.24, 1.275, -0.49));
+        const left = desk.group.localToWorld(new T.Vector3(-0.38, 1.275, -0.51));
+        const right = desk.group.localToWorld(new T.Vector3(0.39, 1.275, -0.51));
         arms(left, right, true);
         break;
       }

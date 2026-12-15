@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 
 class OfficeWorkMoment(BaseModel):
@@ -34,3 +34,12 @@ class OfficeWorkRecord(BaseModel):
     attempt_no: int
     moments: list[OfficeWorkMoment]
     runs: list[OfficeWorkRun]
+    _private_moments: bool = PrivateAttr(default=False)
+
+    def set_requester_moments(self, moments: list[OfficeWorkMoment]) -> None:
+        self.moments = moments
+        self._private_moments = bool(moments)
+
+    @property
+    def requires_detail(self) -> bool:
+        return bool(self.runs) or self._private_moments

@@ -15,6 +15,11 @@
   --office-window-depth: inset 0 0 0 2px #fff8e6, 0 3px 0 #a97c51, 0 5px 0 #654129, 0 10px 23px #301e123d;
 }
 .office-paper {
+  color-scheme: light;
+  --foreground: var(--office-window-ink);
+  --people-muted: var(--office-ui-muted);
+  --primary-strong-text: var(--office-ui-forest);
+  --card: var(--office-window-sheet);
   --office-paper-ground: var(--office-window-paper);
   --office-paper-ink: var(--office-window-ink);
   --office-paper-rule: #c9ad7e;
@@ -160,6 +165,8 @@
   border: 3px solid var(--office-paper-ink);
   border-radius: 50% 50% 42% 42%;
 }
+/* Changes between short and long status labels must not move a pressed button. */
+.office-staff-card .office-work-line { display: flex; flex-basis: 100%; }
 .office-staff-card [data-office-work] {
   background: #74614f;
   border-radius: 4px;
@@ -190,18 +197,46 @@
   margin-bottom: -2px;
 }
 .office-staff-card [role="tabpanel"] {
+  grid-auto-rows: max-content;
+  align-content: start;
   margin: 0 .6rem .22rem;
   border: 2px solid var(--office-paper-ink);
   border-radius: 0 0 6px 6px;
   background: var(--office-window-sheet);
 }
 .office-staff-card .office-paper-actions { justify-content: flex-start; }
+/* Reserve the work card while a new recipient-checked roster is loading. */
+.office-staff-card[aria-busy] { height: 33rem; }
+.office-staff-card[aria-busy] > .office-paper-heading { min-height: min(6.5rem, 14dvh); }
+.office-staff-card[aria-busy] > .office-paper-heading::before {
+  content: "";
+  width: 2.75rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--office-ui-mint);
+  opacity: .5;
+}
+.office-staff-card[aria-busy] [role="tabpanel"] { flex: 1; }
+.office-staff-card[aria-busy] [role="tabpanel"]::before {
+  content: "";
+  height: min(12rem, 24dvh);
+  background:
+    linear-gradient(var(--office-ui-mint) 0 0) left .45rem / 100% 2.5rem no-repeat,
+    linear-gradient(currentColor 0 0) left 4.35rem / 35% .65rem no-repeat,
+    linear-gradient(currentColor 0 0) left 5.8rem / 96% .55rem no-repeat,
+    linear-gradient(currentColor 0 0) left 7rem / 72% .55rem no-repeat,
+    linear-gradient(currentColor 0 0) left 9.2rem / 42% .65rem no-repeat;
+  opacity: .15;
+}
+.office-staff-card[aria-busy] .office-paper-actions { min-height: 3.75rem; }
 .office-staff-tools li { border: 1px solid var(--office-paper-rule); background: #fff; border-radius: 1rem; }
 .office-employee-record { display: grid; gap: 0.5rem; }
 .office-employee-record h3 { font-size: 0.95rem; margin: 0; }
 .office-employee-record select {
   width: 100%;
   padding: 0.4rem;
+  padding-inline-end: 1.5rem;
+  text-overflow: ellipsis;
   border-radius: 6px;
   border: 1px solid var(--office-paper-rule);
   background: #fffdf6;
@@ -400,6 +435,8 @@
 }
 @media (max-width: 760px) {
   .real-office:has(.office-staff-card:not([hidden]), .office-decision[open], .office-collaboration-panel, .office-room-news .office-news-title[aria-expanded="true"]) .office-room-console { display: none; }
+  .office-side-panel.office-staff-card { max-height: clamp(21rem, 55dvh, 68dvh); }
+  .office-side-panel.office-staff-card:has(.office-record-work) { height: clamp(21rem, 55dvh, 68dvh); }
   .office-decision :is(textarea, .office-decision-send, .office-decision-choices label),
   .office-staff-tabs [role="tab"] { min-height: 2.75rem; }
   .office-decision textarea { font-size: 1rem; }

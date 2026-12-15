@@ -142,9 +142,15 @@ async def can_publish_assignment_result(
     room_id: UUID,
     assignment_id: UUID,
     authz: AuthzService | None = None,
+    through_seq: int | None = None,
 ) -> bool:
     eligible = publishable_result_ids(
-        db, actor, room_id=room_id, assignment_id=assignment_id, authz=authz
+        db,
+        actor,
+        room_id=room_id,
+        assignment_id=assignment_id,
+        authz=authz,
+        through_seq=through_seq,
     )
     try:
         return await anext(eligible, None) is not None
@@ -159,20 +165,38 @@ async def publishable_result_ids(
     room_id: UUID,
     assignment_id: UUID,
     authz: AuthzService | None = None,
+    through_seq: int | None = None,
 ) -> AsyncGenerator[UUID, None]:
     r = RoomAssignmentResult
-    result_ids = await db.scalars(
-        select(r.id)
-        .where(
-            r.room_id == room_id,
-            r.tenant_id == actor.tenant_id,
-            r.org_id == actor.org_id,
-            r.assignment_id == assignment_id,
-            r.was_room_safe.is_(False),
-            r.approved_receipt_id.is_(None),
-        )
-        .order_by(r.created_at.desc(), r.id)
+    statement = select(r.id).where(
+        r.room_id == room_id,
+        r.tenant_id == actor.tenant_id,
+        r.org_id == actor.org_id,
+        r.assignment_id == assignment_id,
+        r.was_room_safe.is_(False),
+        r.approved_receipt_id.is_(None),
     )
+    if through_seq is not None:
+        # A late preview has its own requester status. Do not grant its control
+        # on an older in-flight completion. Always recheck current access below.
+        e = RoomEvent
+        statement = statement.where(
+            select(e.id)
+            .where(
+                e.tenant_id == r.tenant_id,
+                e.org_id == r.org_id,
+                e.room_id == r.room_id,
+                e.assignment_id == r.assignment_id,
+                e.origin_kind == "run",
+                e.origin_id == r.run_id,
+                e.kind == "result.published",
+                e.audience == "requester",
+                e.recipient_user_id == actor.user_id,
+                e.seq <= through_seq,
+            )
+            .exists()
+        )
+    result_ids = await db.scalars(statement.order_by(r.created_at.desc(), r.id))
     for result_id in result_ids:
         try:
             result, assignment, _, _ = await authorize_result_preview(

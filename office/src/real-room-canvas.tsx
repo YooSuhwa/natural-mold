@@ -6,6 +6,7 @@ import {
   type RoomSceneState,
 } from "./scene/view";
 import type { Daypart } from "./scene/daypart";
+import type { LeisureKey } from "./scene/leisure";
 import type { Weather } from "./scene/window-rain";
 import type { OfficeSkin } from "./scene/office-skin";
 import type { OfficeRoomObject } from "./room-collaboration";
@@ -15,10 +16,11 @@ export interface RealRoomCameraControls {
   home(): void;
   respond(id: string, key: string, kind: "approved" | "answered" | "rejected"): void;
   requestFailed(): void;
+  suggestBreak(id: string, action: LeisureKey | "return", partner?: string, follow?: boolean): boolean;
   restore(): void;
   orbit(angle: number, scale: number): void;
   focus(id: string): void;
-  focusLocation(location: "reception" | "board" | "approvals" | "shelf" | "server" | "greenhouse"): void;
+  focusLocation(location: "reception" | "board" | "approvals" | "shelf" | "server" | "greenhouse" | "entrance" | "clock" | "windowView"): void;
 }
 
 export interface RealRoomCanvasProps {
@@ -118,6 +120,15 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
     () => ({
       respond(id, key, kind) { scene.current?.respond(id, key, kind); },
       requestFailed() { scene.current?.requestFailed(); },
+      suggestBreak(id, action, partner, follow) {
+        const current = scene.current;
+        if (!current?.suggestBreak(id, action, partner)) return false;
+        if (follow && action !== "return") {
+          if (focused.current) restore();
+          current.followBreak(id);
+        }
+        return true;
+      },
       home() {
         focused.current = null;
         beforeFocus.current = null;
@@ -316,6 +327,32 @@ export default function RealRoomCanvas(props: RealRoomCanvasProps) {
     } else if (!props.selectedId && focused.current) {
       restore();
     }
+  }, [props.selectedId, props.scope]);
+
+  // Keep the employee in the visible part of the scene above a bottom sheet.
+  // Shift the projection so labels and hit testing still follow the same camera.
+  useLayoutEffect(() => {
+    const current = scene.current, canvas = host.current;
+    const room = canvas?.closest(".real-office");
+    const card = room?.querySelector(".office-staff-card");
+    if (!props.selectedId || !current || !canvas || !card) return;
+    const counts = room?.querySelector(".office-room-counts");
+    const frame = () => {
+      const view = canvas.getBoundingClientRect(), panel = card.getBoundingClientRect();
+      const top = counts?.getBoundingClientRect().bottom ?? view.top;
+      const offset = panel.width > view.width * .75
+        ? Math.max(0, (view.bottom - panel.top - (top - view.top)) / 2) : 0;
+      current.frameAbovePanel(view.width, view.height, offset);
+    };
+    const observer = new ResizeObserver(frame);
+    observer.observe(canvas);
+    observer.observe(card);
+    if (counts) observer.observe(counts);
+    frame();
+    return () => {
+      observer.disconnect();
+      current.frameAbovePanel(0, 0, 0);
+    };
   }, [props.selectedId, props.scope]);
 
   useLayoutEffect(() => {

@@ -1,4 +1,5 @@
 import { REST_PALM } from "../characters/moldy/jelly-hand";
+import { pairFocus, filingFocus, courierFocus, type WorkFocus } from "./work-focus";
 import { employeeFocus } from "./employee-focus";
 import { emerge, growthSeconds } from "./greenhouse-arrival";
 import * as T from "three";
@@ -17,6 +18,7 @@ import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
 import { ModelKit } from "./model";
 import { createRoom, desks } from "./room";
 
+import { Commute } from "./commute";
 import { WaterBreak, type WorkState } from "./water-break";
 import { waterProps } from "./water-props";
 import { LeisureDirector, type LeisureKey } from "./leisure";
@@ -41,6 +43,7 @@ import { resetLeisureActor } from "./leisure-art";
 import { deskReaction, endingDuration, foldedReport, type Reaction } from "./desk-reactions";
 import { applyRoomWorkPose, clearRoomWorkPose } from "./room-work-pose";
 import type { SceneAssignment } from "./room-activity-eligibility";
+import type { CompletedReport } from "./live-handoff";
 import {
   createRoomCollaborationScene,
   pickRoomObject,
@@ -51,6 +54,8 @@ export interface RoomSceneEmployee {
   name: string;
   teamLead?: boolean;
   question?: boolean;
+  waitingForPeer?: boolean;
+  continueBreak?: boolean;
   appearance: Appearance;
   work: "unknown" | "idle" | "queued" | "running" | "waiting";
   assignments?: readonly SceneAssignment[];
@@ -58,8 +63,11 @@ export interface RoomSceneEmployee {
 export interface RoomSceneState {
   employees: readonly RoomSceneEmployee[];
   arrivals?: readonly { id: string; kind: "greenhouse" | "entrance" }[];
-  reports?: readonly { employee: string; key: string; attempt: number }[];
+  reports?: readonly CompletedReport[];
   requestsOnly?: boolean;
+  followWork?: boolean;
+  autoLeisure?: boolean;
+  afterHours?: boolean;
   rosterPending?: boolean;
   replacingRoster?: boolean;
   synchronized: boolean;
@@ -74,6 +82,7 @@ export interface RoomSceneState {
   activityLabels?: Readonly<Record<string, string>>;
 }
 export interface RoomCameraPose {
+  overview?: boolean;
   position: [number, number, number];
   target: [number, number, number];
 }
@@ -541,11 +550,72 @@ export function mountOffice(
   let showingPress = false;
   let overview = true;
   let arrivalCamera: string | null = null;
+  let watching: { id: string; eye: T.Vector3; target: T.Vector3; overview: boolean } | null = null;
   let pullBack: { start: number; eye: T.Vector3; target: T.Vector3; endEye: T.Vector3; endTarget: T.Vector3 } | null = null;
+  let workOrigin: { eye: T.Vector3; target: T.Vector3 } | undefined;
+
+  function workShot(): WorkFocus | undefined {
+    if (!roomState?.synchronized || !roomState.followWork || reduced.matches) return;
+    const transfer = collaboration?.handoffState();
+    const meeting = collaboration?.meetingState().active;
+    const handoff = transfer && transfer.phase !== "return" && transfer.phase !== "file" ? transfer : null;
+    const flight = room.reception.courierTracking();
+    // Prioritize the actual exchange. A delivery can finish while colleagues
+    // are still making their way to the shelf or the meeting table.
+    if (flight && (!handoff || handoff.phase === "approach") && (!meeting || meeting.phase === "walking"))
+      return courierFocus(flight, camera.aspect);
+    if (handoff && (handoff.phase !== "approach" || !meeting || meeting.phase === "walking")) {
+      return pairFocus("handoff", cast[handoff.fromSlot].root.position, cast[handoff.toSlot].root.position,
+        handoff.phase === "approach", room.whiteboard.point("closeup"), camera.aspect);
+    }
+    if (meeting) {
+      return pairFocus("meeting", cast[meeting.senderSlot].root.position, cast[meeting.recipientSlot].root.position,
+        meeting.phase === "walking", room.whiteboard.point("closeup"), camera.aspect);
+    }
+    if (transfer) {
+      return filingFocus(
+        cast[transfer.toSlot].root.position, transfer.pickup,
+        transfer.direction, camera.aspect, transfer.filingTime,
+      );
+    }
+  }
+
+  function followWork(dt: number) {
+    if (!overview || watching || arrivalCamera || pullBack) return;
+    if (workOrigin && roomState?.replacingRoster && !roomState.synchronized && !reduced.matches) return;
+    const next = workShot();
+    if (!next) {
+      if (!workOrigin) return;
+      const { eye, target } = workOrigin;
+      workOrigin = undefined;
+      delete canvas.dataset.officeWorkFocus;
+      if (reduced.matches || !roomState?.synchronized) {
+        camera.position.copy(eye);
+        controls.target.copy(target);
+        camera.lookAt(target);
+      } else {
+        pullBack = { start: elapsed, eye: camera.position.clone(), target: controls.target.clone(),
+          endEye: eye, endTarget: target };
+      }
+      return;
+    }
+    const first = !workOrigin;
+    workOrigin ??= { eye: camera.position.clone(), target: controls.target.clone() };
+    if (canvas.dataset.officeWorkFocus !== next.kind) canvas.dataset.officeWorkFocus = next.kind;
+    const blend = 1 - Math.exp(-dt * (next.kind === "courier" && !first ? 9.5 : 4.8));
+    controls.target.lerp(next.target, blend);
+    camera.position.lerp(next.target.add(next.offset), blend);
+    camera.lookAt(controls.target);
+  }
+
   function stopFollowing() {
+    workOrigin = undefined;
+    delete canvas.dataset.officeWorkFocus;
     pressSince = -Infinity;
     pullBack = null;
     arrivalCamera = null;
+    watching = null;
+    delete canvas.dataset.officeFollowing;
     if (camera.fov !== 31) {
       camera.fov = 31;
       camera.updateProjectionMatrix();
@@ -720,6 +790,7 @@ export function mountOffice(
       : null;
   let leisureKey = "";
   let departure: RoomSeats["departure"] = null;
+  const commute = new Commute();
   const workingPose = new Set<number>();
   let autoEnabled = false;
   const files = room.workstations.map(desk => foldedReport(kit, desk.group));
@@ -888,10 +959,9 @@ export function mountOffice(
     canvas.dataset.officeArrivalPhase = kind === "greenhouse" ? "growing" : "walking";
     canvas.dataset.officeArrivalDoor = "closed";
     delete canvas.dataset.officeArrivalScale;
-    if (kind === "greenhouse") {
-      focusGreenhouse(true);
-      arrivalCamera = id;
-    }
+    if (kind === "greenhouse") focusGreenhouse(true);
+    else focusEntrance();
+    arrivalCamera = id;
   }
   function followArrival(dt: number) {
     if (pullBack) {
@@ -906,7 +976,23 @@ export function mountOffice(
     if (!id) return;
     const guest = visitor?.id === id ? visitor : undefined;
     const root = guest?.actor.root ?? cast[seatIds.indexOf(id)]?.root;
-    if (!root || !employees.has(id)) return home();
+    if (!root || !employees.has(id)) {
+      if (roomState?.rosterPending) return;
+      return home();
+    }
+    if (canvas.dataset.officeArrivalKind === "entrance") {
+      const center = room.doors.entrance.group.position;
+      const inside = T.MathUtils.smoothstep(root.position.x - center.x, -1.2, 2.35);
+      const target = center.clone().setY(1.08).lerp(
+        root.position.clone().add(new T.Vector3(0, 0.56, 0)), inside,
+      );
+      const offset = entranceOffset().lerp(new T.Vector3(3.6, 8.35, 3.65), inside);
+      const blend = 1 - Math.exp(-dt * 10);
+      controls.target.lerp(target, blend);
+      camera.position.lerp(target.addScaledVector(offset, Math.max(1, 0.86 / camera.aspect)), blend);
+      camera.lookAt(controls.target);
+      return;
+    }
     const since = guest?.since ?? growing.get(id);
     const age = since === undefined ? growthSeconds : elapsed - since;
     const ease = (start: number, end: number) => T.MathUtils.smoothstep(age, start, end);
@@ -926,7 +1012,7 @@ export function mountOffice(
     target.lerp(follow, wide);
     const direction = new T.Vector3(4.6, 1.68, -0.82);
     if (root.position.x > -14.1) {
-      direction.lerp(new T.Vector3(2.8, 6.8, 4.4), T.MathUtils.smoothstep(root.position.x, -14.1, -10.6));
+      direction.lerp(new T.Vector3(3.6, 8.35, 3.65), T.MathUtils.smoothstep(root.position.x, -14.1, -10.6));
     }
     const aspectScale = Math.max(1, 0.82 / camera.aspect);
     if (wide) {
@@ -959,6 +1045,10 @@ export function mountOffice(
   }
   function publishMeeting() {
     if (!seats) return;
+    const handoff = collaboration?.handoffState();
+    const handoffPhase = handoff?.phase ?? "idle";
+    if (canvas.dataset.officeHandoffPhase !== handoffPhase)
+      canvas.dataset.officeHandoffPhase = handoffPhase;
     const state = collaboration?.meetingState();
     const count = String(state?.started ?? 0);
     const id = state?.active?.id ?? "";
@@ -994,6 +1084,7 @@ export function mountOffice(
       files[i].file.visible = false;
       growing.delete(seatIds[i]);
       arriving.delete(seatIds[i]);
+      commute.reset(i);
       manager.retire(i);
       editingSlots.delete(i);
       drawLeisure();
@@ -1020,6 +1111,10 @@ export function mountOffice(
         announceArrival(id, arrival.kind);
       }
       const actor = createEmployee(kit, room.root, id, look);
+      if (!arrival && roomState.afterHours && sceneWork(person.work) !== "busy") {
+        commute.startAway(i, sim);
+        actor.root.visible = false;
+      }
       actor.setHolidayHat(i % 2 === 0 ? skin : "default");
       actor.root.position.copy(sim.members[i].position);
       actor.root.scale.set(
@@ -1075,10 +1170,11 @@ export function mountOffice(
         roomState.synchronized &&
         departure?.slot !== i &&
         !endings.has(person.id)
-          && !growing.has(person.id)
+          && !growing.has(person.id) && !commute.stage(i)
+          && !(roomState.afterHours && person.work === "idle")
           ? sceneWork(person.work)
           : "unknown";
-      if (water!.work[i] !== state) manager.updateWork(i, state);
+      if (water!.work[i] !== state) manager.updateWork(i, state, person.continueBreak);
     }
     if (departure) sim.send(departure.slot, sim.floor.visits.greenhouse);
     if (roomState.collaboration || collaboration) {
@@ -1092,7 +1188,7 @@ export function mountOffice(
         },
         (slot) => {
           if (
-            slot === departure?.slot ||
+            slot === departure?.slot || commute.stage(slot) ||
             editingSlots.has(slot) ||
             growing.has(seatIds[slot]) || arriving.has(seatIds[slot])
           )
@@ -1118,12 +1214,14 @@ export function mountOffice(
         reduced.matches,
         roomState.readingApproval,
         roomState.approvedIds,
+        roomState.reports,
       );
     }
     publishMeeting();
     const allowLeisure =
-      roomState.synchronized && !reduced.matches && employees.size > 0;
+      roomState.synchronized && !reduced.matches && employees.size > 0 && !roomState.afterHours && roomState.autoLeisure !== false;
     if (allowLeisure !== autoEnabled) {
+      if (autoEnabled && roomState.autoLeisure === false) manager.cancelAll();
       autoEnabled = allowLeisure;
       manager.setAutomatic(allowLeisure);
     }
@@ -1152,11 +1250,36 @@ export function mountOffice(
         id ? [{ id, name: employees.get(id)!.name, root: cast[i].root }] : [],
       ),
     );
-    if (changed) {
-      publishedSeats = seatIds.map((id) => id || null);
-      for (const listener of seatListeners) listener();
-    }
+    if (changed) publishSeats();
     moving = true;
+  }
+  function publishSeats() {
+    publishedSeats = seatIds.map((id, slot) => commute.stage(slot) === "away" ? null : id || null);
+    for (const listener of seatListeners) listener();
+  }
+  function updateShift(sim: OfficeTraffic, dt: number) {
+    if (!roomState?.synchronized || (!roomState.afterHours && !commute.active)) return;
+    const closed = roomState.afterHours;
+    const changed = commute.tick(sim, dt, (i) => {
+      const id = seatIds[i];
+      const status = employees.get(id)?.work;
+      if (!id || status === "unknown" || !status || growing.has(id) || arriving.has(id) ||
+        departure?.slot === i || editingSlots.has(i) || endings.has(id) || collaboration?.owns(i))
+        return "hold";
+      return closed && status === "idle" ? "off" : "on";
+    }, i => ({ id: seatIds[i], radius: bodyDimensions(fittedShapes[i]).radius }),
+    reduced.matches, !!visitor || arriving.size > 0 || pendingArrival);
+    if (!changed) return;
+    for (const [i, id] of seatIds.entries()) {
+      if (!id) continue;
+      cast[i].root.visible = commute.stage(i) !== "away";
+      if (!cast[i].root.visible) {
+        stopReaction(id);
+        files[i].file.visible = false;
+      }
+    }
+    syncSeats();
+    publishSeats();
   }
   function motionChanged() {
     controls.enableDamping = !reduced.matches;
@@ -1207,8 +1330,11 @@ export function mountOffice(
       delete canvas.dataset.officeArrivalDoor;
       delete canvas.dataset.officeArrivalScale;
     }
-    reception?.update(next.synchronized ? next.reception ?? null : null,
-      next.employees.map(({ id, name, appearance }) => ({ id, name, tint: appearance.tint })));
+    reception?.update(
+      next.synchronized ? next.reception ?? null : null,
+      next.employees.map(({ id, name, appearance }) => ({ id, name, tint: appearance.tint })),
+      next.replacingRoster === true && !reduced.matches,
+    );
     if (!next.employees.length) {
       if (next.rosterPending) seats.suspend();
       else seats.clear();
@@ -1256,6 +1382,7 @@ export function mountOffice(
       const age = birth === undefined ? -1 : elapsed - birth;
       room.glasshouse.grow(age);
       if (age > 3.1 && age < 7.6) traffic.doors.greenhouse.requestOpen();
+      updateShift(traffic, dt);
       traffic.tick(dt);
       const people = traffic.members;
       traffic.floor.meeting.forEach((place, i) => {
@@ -1308,8 +1435,8 @@ export function mountOffice(
       if (departure && seats) {
         const current = traffic.members[departure.slot];
         if (
-          current.phase === "using" &&
-          current.occupied === traffic.floor.visits.greenhouse &&
+          (!current.active || (current.phase === "using" &&
+            current.occupied === traffic.floor.visits.greenhouse)) &&
           seats.finishDeparture(departure)
         )
           syncSeats();
@@ -1473,6 +1600,8 @@ export function mountOffice(
     }
     controls.update();
     followArrival(dt);
+    if (watching) followBreak(dt);
+    else if (roomState?.followWork || workOrigin) followWork(dt);
     const age = (ms - pressSince) / 1000;
     if (reduced.matches || arrivalCamera || age > 2.75) pressSince = -Infinity;
     showingPress = Number.isFinite(pressSince);
@@ -1488,6 +1617,11 @@ export function mountOffice(
       pressCamera.lookAt(pressTarget.x + 0.16 * reveal, pressTarget.y - 0.21 * reveal, pressTarget.z);
     }
     const shot = showingPress ? pressCamera : camera;
+    // The exterior view belongs inside the doorway, like the window panoramas.
+    // Cut it away with the outer wall in wide, top-down views of the office.
+    room.entryView.visible = shot.position.x > room.entryView.position.x &&
+      Math.abs(shot.position.z) < 0.43 * (shot.position.x - room.entryView.position.x) &&
+      shot.position.y < 5.2;
     room.walls.forEach((wall, index) => {
       const normal = wallNormals[index];
       wall.visible = normal.dot(shot.position) >= normal.dot(wall.position);
@@ -1504,11 +1638,29 @@ export function mountOffice(
         leisureKey = key;
         onLeisure?.(leisure);
       }
+      const transfer = collaboration?.handoffState();
+      const meeting = collaboration?.meetingState().active;
       for (const [slot, member] of traffic.members.entries()) {
-        const work = employees.get(seatIds[slot])?.work;
-        const action = member.phase !== "using" ? "moving" : hobbies.get(slot) ??
-          (work === "running" ? "thinking" : work === "queued" ? "queued" : undefined);
-        cast[slot].root.userData.officeActivity = action;
+        const person = employees.get(seatIds[slot]);
+        const work = person?.work;
+        let action = member.phase !== "using" ? "moving" : hobbies.get(slot) ??
+          (work === "running" ? "thinking" : work === "queued" ? "queued" :
+            work === "waiting" && !person?.question ? (person?.waitingForPeer ? "peer" : "waiting") : undefined);
+        if (director?.pending(slot)) action = "breakPending";
+        if (endings.get(seatIds[slot])?.status === "completed") action = "done";
+        if (meeting && (slot === meeting.senderSlot || slot === meeting.recipientSlot)) {
+          const asking = meeting.phase === "asking";
+          const speaker = asking ? meeting.senderSlot : meeting.recipientSlot;
+          action = meeting.phase === "walking" ? "meetingWalk" :
+            slot !== speaker ? "listening" : asking ? "question" : "explaining";
+        }
+        if (transfer && (slot === transfer.fromSlot || slot === transfer.toSlot)) {
+          const giver = slot === transfer.fromSlot;
+          const filing = transfer.phase === "return" || transfer.phase === "file";
+          action = transfer.phase === "approach" ? "handoffWalk" :
+            filing ? (giver ? "returning" : "filing") : giver ? "handoff" : "receiving";
+        }
+        cast[slot].root.userData.officeActivity = commute.stage(slot) ?? action;
       }
     }
     labels?.draw(shot, roomState);
@@ -1534,26 +1686,80 @@ export function mountOffice(
       .addScaledVector(direction, Math.max(1, 1 / camera.aspect));
     controls.update();
   }
+  function entranceOffset() { return new T.Vector3(7.12, 1.75, 0.7); }
+  function focusEntrance() {
+    focus(room.doors.entrance.group.position.clone().setY(1.08), entranceOffset());
+  }
   function focusGreenhouse(arrival = false) {
     const direction = arrival
       ? new T.Vector3(5.85, 1.05, -1.18)
       : new T.Vector3(3.26, 4.05, 9.8).multiplyScalar(camera.aspect < 1.15 ? 1.16 : 1);
     focus(arrival ? pot.clone().add(new T.Vector3(0.42, 0.58, 0)) : room.glasshouse.point("closeup"), direction);
   }
-  function focusDispenser(side: boolean) {
+  function focusDispenser(side: boolean, place = focus) {
     const offset = side
-      ? new T.Vector3(-3, 2.4, 2.9)
+      ? new T.Vector3(-4.86, 1.82, -1.25)
       : new T.Vector3(1.8, 1.65, 4.5);
     offset.applyQuaternion(room.water.group.quaternion);
-    focus(room.water.group.localToWorld(new T.Vector3(0, 0.93, 1.13)), offset);
+    place(room.water.group.localToWorld(new T.Vector3(0, 0.87, 1.05)), offset);
   }
-  function focusActivity(index: number) {
+  function followBreak(dt: number) {
+    const watch = watching;
+    if (!watch) return;
+    const i = seatIds.indexOf(watch.id);
+    const run = i === -1 ? undefined : director?.views().find(r => r.actors.includes(i));
+    const pending = !run && i >= 0 && director?.pending(i);
+    const continuing = run && employees.get(watch.id)?.continueBreak;
+    if ((!roomState?.synchronized && !continuing) || reduced.matches || (!run && !pending)) {
+      stopFollowing();
+      overview = watch.overview;
+      if (reduced.matches || !roomState?.synchronized) {
+        camera.position.copy(watch.eye);
+        controls.target.copy(watch.target);
+        controls.update();
+      } else {
+        pullBack = { start: elapsed, eye: camera.position.clone(), target: controls.target.clone(),
+          endEye: watch.eye, endTarget: watch.target };
+      }
+      return;
+    }
+    const activity = run ? [run.key, run.phase, run.step].join("/") : pending + "/pending";
+    if (canvas.dataset.officeFollowing !== activity) canvas.dataset.officeFollowing = activity;
+    const actor = cast[i].root;
+    const place = (point: T.Vector3, offset = new T.Vector3(2, 6, 5)) => {
+      const blend = 1 - Math.exp(-dt * 6.2);
+      controls.target.lerp(point, blend);
+      camera.position.lerp(point.clone().addScaledVector(offset, Math.max(1, 0.92 / camera.aspect)), blend);
+      camera.lookAt(controls.target);
+    };
+    if (run && focusActivity(i, place)) return;
+    place(actor.position.clone().add(new T.Vector3(0, 0.86, 0)), new T.Vector3(2.9, 7.4, 5.4));
+  }
+
+  let deskShot: (ReturnType<typeof employeeFocus> & { run: number; aspect: number }) | undefined;
+  function focusActivity(index: number, place = focus) {
     const run = director
       ?.views()
       .find((r) => r.phase === "using" && r.actors.includes(index));
     if (!run) return false;
     const actor = cast[index].root.position;
-    if (run.key === "pingpong") {
+    if (run.key === "water") {
+      const offset = run.step === "filling"
+        ? new T.Vector3(-4.31, 2.53, -1.1)
+        : new T.Vector3(-2.9, 1.28, 5.42);
+      place(room.water.group.localToWorld(new T.Vector3(0, 0.8, 1.04)),
+        offset.applyQuaternion(room.water.group.quaternion));
+    } else if (run.key === "stretch" || run.key === "nap") {
+      const employee = cast[index];
+      if (!("handPoint" in employee)) return false;
+      // Score the sightline once per break. Recomputing it while the palms move
+      // can flip the camera to the opposite side in the middle of a stretch.
+      if (deskShot?.run !== run.id || deskShot.aspect !== camera.aspect) {
+        deskShot = { ...employeeFocus(employee, room.root, camera.aspect, run.key === "nap"),
+          run: run.id, aspect: camera.aspect };
+      }
+      place(deskShot.target, deskShot.direction);
+    } else if (run.key === "pingpong") {
       const target = room.pingPong.group.localToWorld(new T.Vector3(0, 1.1, 0));
       const direction = new T.Vector3(-0.12, 0.76, -1).normalize();
       const distance = Math.max(
@@ -1562,11 +1768,11 @@ export function mountOffice(
           (Math.tan(T.MathUtils.degToRad(camera.fov / 2)) *
             Math.max(1, camera.aspect)),
       );
-      focus(target, direction.multiplyScalar(distance));
+      place(target, direction.multiplyScalar(distance));
     } else if (run.key === "sofaChat" || run.key === "pantryChat" || run.key === "visit") {
       const target = cast[run.actors[0]].root.position.clone().lerp(cast[run.actors[1]].root.position, 0.5);
       target.y += 0.78;
-      focus(target, run.key === "sofaChat" ? new T.Vector3(0.18, 1.7, 5.85)
+      place(target, run.key === "sofaChat" ? new T.Vector3(0.18, 1.7, 5.85)
         : run.key === "pantryChat" ? new T.Vector3(4.05, 1.92, 1.84)
         : new T.Vector3(1.2, 3.22, 4.8));
     } else if (run.key === "window") {
@@ -1574,43 +1780,41 @@ export function mountOffice(
       const target = pair ? cast[run.actors[0]].root.position.clone().lerp(cast[run.actors[1]].root.position, 0.5)
         : actor.clone().lerp(room.westWindow.point("pane"), 0.38);
       target.y = pair ? 0.94 : 1.02;
-      focus(target, pair ? new T.Vector3(4.52, 1.77, -0.12) : new T.Vector3(3.7, 1.58, 4.19));
+      place(target, pair ? new T.Vector3(4.52, 1.77, -0.12) : new T.Vector3(3.7, 1.58, 4.19));
     } else if (run.key === "fishtank" || run.key === "jukebox") {
-      const target = actor.clone().add(new T.Vector3(0.61, 0.88, 0));
-      focus(target, run.key === "fishtank" ? new T.Vector3(0.7, 1.85, -4.75)
-        : new T.Vector3(-0.31, 2.84, -4.65));
-    } else if (run.key === "nap") {
-      focus(actor.clone().add(new T.Vector3(0, 0.54, 0.33)), new T.Vector3(3.4, 2.7, 1.9));
+      const target = actor.clone().add(new T.Vector3(0.61, 0.94, 0));
+      place(target, run.key === "fishtank" ? new T.Vector3(0.7, 2.05, -5.56)
+        : new T.Vector3(-2.65, 1.96, 4.39));
     } else if (run.key === "massage") {
-      focus(actor.clone().add(new T.Vector3(0, 0.74, 0)), new T.Vector3(1.15, 1.25, 4.04));
+      place(actor.clone().add(new T.Vector3(0, 0.74, 0)), new T.Vector3(1.15, 1.25, 4.04));
     } else if (run.key === "arcade") {
       const cabinet = room.arcade.group;
-      focus(
+      place(
         cabinet.localToWorld(new T.Vector3(0, 1.18, 0.85)),
         new T.Vector3(0.85, 2.9, 5.6).applyQuaternion(cabinet.quaternion),
       );
     } else if (run.key === "read" && run.step === "collecting") {
       const target = actor.clone().lerp(room.bookcase.point("book"), 0.47);
-      focus(target.setY(1.01), new T.Vector3(4.4, 1.6, 0.5).applyQuaternion(room.bookcase.group.quaternion));
+      place(target.setY(1.01), new T.Vector3(4.4, 1.6, 0.5).applyQuaternion(room.bookcase.group.quaternion));
     } else if (
       (run.key === "read" || run.key === "magazine") &&
       run.step === "reading"
     ) {
-      focus(
+      place(
         actor.clone().add(new T.Vector3(0, 0.48, 0.28)),
-        new T.Vector3(2.2, 2.75, 3.3),
+        new T.Vector3(2.6, 3.1, 3.95),
       );
     } else if (run.key === "coffee" && run.step === "brewing") {
       const target = actor.clone().lerp(room.coffee.point("cup"), 0.47);
-      target.y = 1.08;
-      focus(target, new T.Vector3(-4.42, 1.5, 0.8));
+      target.y = 0.98;
+      place(target, new T.Vector3(-3.78, 2.22, -0.56));
     } else if (run.key === "coffee" && run.step === "sipping") {
-      focus(
+      place(
         actor.clone().add(new T.Vector3(0, 0.77, 0)),
-        new T.Vector3(2.98, 2.09, 3.36),
+        new T.Vector3(3.5, 2.2, 4.12),
       );
     } else if (run.key === "plant") {
-      if (run.step === "filling") focusDispenser(true);
+      if (run.step === "filling") focusDispenser(true, place);
       else {
         const soil = room.loungePlant.point("soil");
         const forward = soil.clone().sub(actor).setY(0).normalize();
@@ -1618,7 +1822,7 @@ export function mountOffice(
           .multiplyScalar(4.6)
           .addScaledVector(forward, 0.72)
           .setY(2.35);
-        focus(
+        place(
           soil.clone().lerp(actor.clone().add(new T.Vector3(0, 1.05, 0)), 0.48),
           offset,
         );
@@ -1714,13 +1918,21 @@ export function mountOffice(
     },
     getCameraPose(): RoomCameraPose {
       return {
-        position: camera.position.toArray(),
-        target: controls.target.toArray(),
+        position: (workOrigin?.eye ?? pullBack?.endEye ?? camera.position).toArray(),
+        target: (workOrigin?.target ?? pullBack?.endTarget ?? controls.target).toArray(),
+        overview,
       };
+    },
+    frameAbovePanel(width: number, height: number, offset: number) {
+      if (offset > 0 && width > 0 && height > 0) {
+        camera.setViewOffset(width, height, 0, offset, width, height);
+      } else if (camera.view?.enabled) {
+        camera.clearViewOffset();
+      }
     },
     setCameraPose(pose: RoomCameraPose) {
       if (![...pose.position, ...pose.target].every(Number.isFinite)) return;
-      overview = false;
+      overview = pose.overview ?? false;
       stopFollowing();
       camera.position.fromArray(pose.position);
       controls.target.fromArray(pose.target);
@@ -1783,6 +1995,23 @@ export function mountOffice(
       return true;
     },
     requestLeisure,
+    suggestBreak(id: string, action: LeisureKey | "return", partner?: string) {
+      const slot = seatIds.indexOf(id);
+      if (slot < 0 || !roomState?.synchronized || roomState.afterHours || reduced.matches ||
+        arriving.has(id) || growing.has(id) || employees.get(id)?.work !== "idle") return false;
+      const manager = leisureDirector();
+      if (action === "return") manager.cancel(slot);
+      else if (!manager.suggest(action, slot, partner ? seatIds.indexOf(partner) : undefined)) return false;
+      moving = true;
+      drawLeisure();
+      return true;
+    },
+    followBreak(id: string) {
+      if (reduced.matches || !roomState?.synchronized || !seatIds.includes(id) || arrivalCamera) return;
+      stopFollowing();
+      watching = { id, eye: camera.position.clone(), target: controls.target.clone(), overview };
+      overview = false;
+    },
     leisureState,
     setLeisureAutomatic(enabled: boolean) {
       leisureDirector().setAutomatic(enabled);
@@ -1871,14 +2100,6 @@ export function mountOffice(
     },
     focus(id: string) {
       const i = seatIds.indexOf(id);
-      if (water?.owner === i && water.phase !== "approaching") {
-        const offset = water.phase === "filling"
-          ? new T.Vector3(-4.1, 2.81, -0.22)
-          : new T.Vector3(-2.18, 1.65, 4.37);
-        focus(room.water.group.localToWorld(new T.Vector3(0, 0.93, 1.13)),
-          offset.applyQuaternion(room.water.group.quaternion));
-        return;
-      }
       if (i >= 0 && focusActivity(i)) return;
       const actor = cast[i];
       if (actor && "handPoint" in actor) {
@@ -1910,7 +2131,8 @@ export function mountOffice(
       const center = new T.Box3()
         .setFromPoints(points)
         .getCenter(new T.Vector3());
-      const direction = new T.Vector3(-2.65, 8.9, -7.4).normalize();
+      center.z -= 0.42;
+      const direction = new T.Vector3(-3.65, 8.9, -7.4).normalize();
       const right = new T.Vector3(0, 1, 0).cross(direction).normalize();
       const up = direction.clone().cross(right);
       const slope = Math.tan(T.MathUtils.degToRad(camera.fov * 0.5));
@@ -1936,6 +2158,13 @@ export function mountOffice(
     dispenser: focusDispenser,
     reception() {
       focus(room.reception.point("closeup"), new T.Vector3(4.8, 3.94, -5.62));
+    },
+    entrance() { focusEntrance(); },
+    windowView() {
+      focus(room.westWindow.point("pane").setY(2.02), new T.Vector3(5.63, 0.87, 0.58));
+    },
+    clock() {
+      focus(room.clock.getWorldPosition(new T.Vector3()), new T.Vector3(1.28, 1.23, 3.94));
     },
     greenhouse() { focusGreenhouse(); },
     server() {

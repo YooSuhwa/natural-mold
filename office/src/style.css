@@ -52,7 +52,7 @@ canvas {
   display: block;
   touch-action: none;
 }
-nav {
+:where(.office-studio, .office-directory) nav {
   position: absolute;
   bottom: 0.8rem;
   left: 50%;
@@ -101,7 +101,7 @@ button:focus-visible {
   min-height: 2.1rem;
   padding: 0.2rem 0.55rem;
 }
-section p {
+.office-studio > section > p {
   position: absolute;
   inset: 30% 1rem auto;
   text-align: center;

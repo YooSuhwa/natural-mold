@@ -238,7 +238,7 @@ export function interiorSurfaces() {
 }
 
 export function wallClock(kit: ModelKit, wall: T.Group) {
-  const center = kit.group(wall, 1.59, 2.67, 0.22);
+  const center = kit.group(wall, 1.7, 2.67, 0.22);
   const collar = kit.cylinder(center, "#684229", 0.51, 0.5, 0.105, 0, 0, 0);
   collar.rotation.x = Math.PI / 2;
   const lip = kit.cylinder(center, "#b89453", 0.473, 0.479, 0.039, 0, 0, 0.06);
@@ -310,6 +310,7 @@ export function wallClock(kit: ModelKit, wall: T.Group) {
   }
   setDaypart("noon");
   return {
+    center,
     tick,
     setDaypart,
     dispose() {

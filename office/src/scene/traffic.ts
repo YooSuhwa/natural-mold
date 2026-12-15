@@ -291,7 +291,9 @@ export class OfficeTraffic {
     else destination = m.path[0];
     const length = distance(destination, m.position);
     const docking = m.phase === "entering";
-    const limit = docking && dock?.chair ? 1.95 : 2.65;
+    const working = m.target === this.floor.presenter || this.floor.meeting.includes(m.target) ||
+      m.target.id.startsWith("handoff-");
+    const limit = docking && dock?.chair ? 1.95 : working ? 3.6 : 2.65;
     const remaining = docking ? length : m.phase === "walking" && m.journey && m.path.length === 1
       ? length + distance(m.journey.use, m.journey.approach) : Infinity;
     // Brake for the destination, not the intermediate pathfinding vertices.

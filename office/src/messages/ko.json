@@ -31,7 +31,8 @@
   "weather": {
     "label": "창밖 날씨",
     "clear": "맑음",
-    "rain": "비"
+    "rain": "비",
+    "snow": "눈"
   },
   "dayparts": {
     "label": "시간대별 조명",

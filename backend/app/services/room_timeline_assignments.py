@@ -69,7 +69,7 @@ async def project_assignment(
     scope: RoomTimelineScope,
     event: RoomEvent,
     *,
-    surface: Literal["timeline", "active", "active_collaboration"] = "timeline",
+    surface: Literal["timeline", "stream", "active", "active_collaboration"] = "timeline",
 ) -> RoomTimelineAssignment | None:
     if not (
         _recipient(actor, scope, event)
@@ -129,7 +129,8 @@ async def project_assignment(
         and event.status == attempt.status
     )
     message = work.message
-    controls = surface == "timeline"
+    controls = surface in ("timeline", "stream")
+    through_seq = event.seq if surface == "stream" else None
     can_retry = bool(
         controls
         and not request.automation_event_id
@@ -160,7 +161,12 @@ async def project_assignment(
             (
                 live
                 and await can_publish_assignment_result(
-                    db, actor, room_id=scope.room_id, assignment_id=attempt.id, authz=scope.authz
+                    db,
+                    actor,
+                    room_id=scope.room_id,
+                    assignment_id=attempt.id,
+                    authz=scope.authz,
+                    through_seq=through_seq,
                 )
             )
             or await can_publish_assignment_file(
@@ -221,7 +227,9 @@ async def project_assignment(
         wait_reason=reason,
         assignee=scope.directory.author("agent", attempt.agent_id),
         peer_exchanges=exchanges,
-        plan_step=await plan_progress(db, request, attempt.id)
+        plan_step=await plan_progress(
+            db, request, attempt.id, through_seq=through_seq, can_publish=can_publish
+        )
         if collaboration and detail
         else None,
         handoff=await visible_handoff(db, actor, attempt, scope.authz)

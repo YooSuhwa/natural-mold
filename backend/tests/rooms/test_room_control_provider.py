@@ -65,6 +65,7 @@ async def test_room_tool_client_waits_for_complete_checked_arguments(
         body = json.loads(request.content)
         requests.append(body)
         assert body.get("stream", False) is False
+        assert body["parallel_tool_calls"] is False
         assert [entry["function"]["name"] for entry in body["tools"]] == ["ask_user"]
         if retry and len(requests) == 1:
             return httpx.Response(503, json={"error": {"message": "provider unavailable"}})
@@ -180,3 +181,13 @@ async def test_room_tool_client_waits_for_complete_checked_arguments(
     assert [body["model"] for body in requests] == (
         ["gpt-4o", "gpt-4o-mini", "gpt-4o"] if retry else ["gpt-4o", "gpt-4o"]
     )
+    for body in requests:
+        system = body["messages"][0]
+        assert system["role"] == "system"
+        assert "Ask" in system["content"]
+        assert system["content"].count("Plain text closes this assignment") == 1
+        assert "call the `ask_user` tool" in system["content"]
+        assert "option_list" not in system["content"]
+        assert system["content"].count("No editorial notes") == 1
+        assert "identifiers" in system["content"]
+        assert "ask whether more help" in system["content"]
