@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -35,7 +35,8 @@ from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.tool import AgentToolLink, Tool
 from app.models.tool_connection_wait import ToolConnectionWait
-from app.services import connection_publish, readiness_cache
+from app.schemas.ag_ui_snapshot import AgUiSnapshotMessageLink
+from app.services import ag_ui_snapshot, connection_publish, readiness_cache
 from tests import test_connection_requirements_agent_api_p1 as agent_api
 from tests import test_tool_connection_wait_start_p11 as web
 from tests.authz.e01_support import add_agent, seed
@@ -198,6 +199,88 @@ async def test_the_wait_card_shows_the_subagents_tool_by_the_subagents_settings(
     expected = "child" in VIEWS[view]
     for where, [item] in shown.items():
         assert _shows_settings(item, tree.child_tool) is expected, where
+
+
+async def _drop_child(db: AsyncSession, tree: Tree, change: str) -> None:
+    await db.execute(
+        delete(AgentSubAgentLink).where(AgentSubAgentLink.parent_agent_id == tree.root.id)
+    )
+    if change == "replaced":
+        mine = await add_agent(db, owner=CALLER)
+        db.add(AgentSubAgentLink(parent_agent_id=tree.root.id, sub_agent_id=mine.id, required=True))
+    await db.commit()
+    readiness_cache.invalidate_all()
+
+
+@pytest.mark.parametrize("change", ["unlinked", "replaced"])
+async def test_a_kept_wait_hides_a_former_subagents_tool_once_the_tree_changes(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """A wait kept for a subagent the caller may not read keeps hiding that subagent's tool
+    after the parent drops the link, alone or for a subagent the caller may read: a
+    resource is shown only by an agent of the run that links it (readiness)."""
+    tree = await _tree(db, monkeypatch, own_root=False, views=("parent",))
+    response = await web._post(
+        client, tree.conversation_id, web._body(tree.conversation_id), accept=web.RECEIPT
+    )
+    assert response.status_code == 200, response.text
+    [wait] = await web._rows(db, ToolConnectionWait, tree.conversation_id)
+
+    await _drop_child(db, tree, change)
+
+    fetched = await client.get(_path(tree.conversation_id, wait.id))
+    snapshot = await client.get(f"/api/conversations/{tree.conversation_id}/ag-ui/snapshot")
+    assert (fetched.status_code, snapshot.status_code) == (200, 200)
+    [shown_wait] = snapshot.json()["connectionWaits"]
+    shown = {"wait": fetched.json()["requirements"], "snapshot": shown_wait["requirements"]}
+    for where, [item] in shown.items():
+        assert _shows_settings(item, tree.child_tool) is False, where
+
+
+@pytest.mark.parametrize("change", ["unlinked", "replaced"])
+async def test_an_old_answers_skipped_tools_hide_a_former_subagents_tool(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """``connectionSkipped`` under an old answer, published with the snapshot's
+    visibility after the parent dropped the subagent: the former subagent's tool stays
+    hidden, the parent's own tool still shows its settings."""
+    tree = await _tree(
+        db, monkeypatch, own_root=False, views=("parent",), child_tool_required=False
+    )
+    root_tool = await per_user_tool(db, tree.root)
+    run = ConversationRun(
+        id=uuid4(),
+        metadata_json={
+            requirements.SKIPPED_KEY: [
+                {**_owner_item(root_tool), "required": False},
+                {**_owner_item(tree.child_tool), "required": False},
+            ]
+        },
+    )
+    await _drop_child(db, tree, change)
+    viewable = await connection_publish.config_viewable_for(db, unit_context(CALLER), tree.root.id)
+    links = [
+        AgUiSnapshotMessageLink(message_id="q", physical_run_id=str(run.id)),
+        AgUiSnapshotMessageLink(message_id="a", physical_run_id=str(run.id)),
+    ]
+    messages = [
+        {"id": "q", "role": "user", "content": "hi"},
+        {"id": "a", "role": "assistant", "content": "answer"},
+    ]
+
+    ag_ui_snapshot._attach_connection_skipped(
+        messages,
+        links,
+        ag_ui_snapshot._skipped_by_run({run.id: run}),
+        unit_context(CALLER),
+        can_view_config=viewable,
+    )
+
+    parent, child = links[-1].connection_skipped or []
+    assert (_shows_settings(parent, root_tool), _shows_settings(child, tree.child_tool)) == (
+        True,
+        False,
+    )
 
 
 @pytest.mark.parametrize("view", list(VIEWS))

@@ -29,8 +29,10 @@ from app.models.audit_event import AuditEvent
 from app.models.conversation_run import ConversationRun
 from app.models.daily_spend_user import DailySpendUser
 from app.models.job import Job
+from app.models.mcp_tool import AgentMcpToolLink
 from app.models.organization import OrganizationMember
 from app.tenancy import limits
+from tests.authz.d04_support import add_server
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.job_wait_helpers import waiting_for_job
 from tests.test_agent_runtime_public_api import (
@@ -188,11 +190,14 @@ async def test_a_worker_failure_shows_the_key_owner_what_they_may_see(
     owner, who may view their agent's configuration, so an item another user must fix
     keeps its resource id and tool names."""
     monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
-    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    server, mcp_tool = await add_server(db, owner=TEST_USER_ID)
+    db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=mcp_tool.id))
+    await db.commit()
     item = requirements.requirement(
         reason="expired",
         resource_type="mcp_server",
-        resource_id=uuid.uuid4(),
+        resource_id=server.id,
         resource_name="Docs",
         subject_user_id=uuid.uuid4(),
         requester_user_id=TEST_USER_ID,

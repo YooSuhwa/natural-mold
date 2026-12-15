@@ -28,11 +28,12 @@ logger = logging.getLogger(__name__)
 async def config_viewable_for(
     db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | None
 ) -> requirements.ConfigVisibility:
-    """Whether the viewer may read the configuration of ``agent_id`` and its subagents
-    (readiness's judgement, one per agent); ``False`` when it cannot be decided.
+    """The ``(type, id)`` of the resources linked to an agent of ``agent_id``'s run (it and
+    its subagents) whose configuration the viewer may read (readiness's judgement, one per
+    agent); ``False`` when it may read none or it cannot be decided.
 
-    When the parent's and a subagent's differ, the resources linked to the agents whose
-    configuration the viewer may read: a subagent's tool is shown by the subagent's."""
+    A subagent's tool is shown by the subagent's, and a kept item whose resource no agent
+    of the run links any more (a removed subagent's) is not shown by anyone's."""
     if agent_id is None:
         return False
     from app.services.chat.run_agents import get_run_agent_with_tools
@@ -48,9 +49,8 @@ async def config_viewable_for(
         logger.warning("connection requirement visibility check failed", exc_info=True)
         return False
     tree = [agent, *(link.sub_agent for link in agent.sub_agent_links if link.sub_agent)]
-    shown = [member.id in visible for member in tree]
-    if all(shown) or not any(shown):
-        return shown[0]
+    if not any(member.id in visible for member in tree):
+        return False
     return frozenset(
         resource
         for member in tree

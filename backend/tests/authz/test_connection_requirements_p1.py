@@ -427,7 +427,9 @@ async def test_the_submit_path_publishes_with_the_viewers_config_access(
 
     monkeypatch.setattr(readiness_service, "config_viewable", config_viewable)
     g01_enforce(monkeypatch, *runnable(agent))
+    server = await per_user_server(db, agent)
     item = _owner_item(uuid4())
+    item["resource"]["id"] = str(server.id)
     error = run_resolution.subject_mismatch(reason="shared_unusable", connection=item)
     await connection_publish.publish_for_agent(db, unit_context(CALLER), agent.id, error)
     [public] = _connection(error)

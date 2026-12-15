@@ -157,8 +157,12 @@ async def test_an_owner_item_keeps_its_id_only_for_a_caller_who_may_view_the_con
     it carries the name and reason only."""
     from app.services import readiness_service
 
-    public_id, cleartext, _agent = await _seed(db, monkeypatch)
+    public_id, cleartext, agent = await _seed(db, monkeypatch)
+    server, mcp_tool = await add_server(db, owner=TEST_USER_ID)
+    db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=mcp_tool.id))
+    await db.commit()
     item = _another_users_item()
+    item["resource"]["id"] = str(server.id)
 
     async def refused(*_a: Any, **_k: Any) -> Any:
         raise run_resolution.subject_mismatch(reason="shared_unusable", connection=item)

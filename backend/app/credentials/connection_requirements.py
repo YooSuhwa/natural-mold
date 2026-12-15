@@ -321,9 +321,9 @@ def from_guard_item(
 
 
 type ConfigVisibility = bool | frozenset[tuple[str, str]]
-"""Whose settings a viewer may read: ``True``/``False`` for every agent of the run, or,
-when a parent's and a subagent's ``can_view_config`` differ, the ``(type, id)`` of the
-resources linked to an agent whose settings they may read."""
+"""Whose settings a viewer may read: ``True``/``False`` for every item, or the
+``(type, id)`` of the resources linked to an agent of the run whose settings they may
+read (``config_viewable_for``)."""
 
 
 def to_public(

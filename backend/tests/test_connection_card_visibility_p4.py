@@ -14,7 +14,9 @@ from sqlalchemy import select
 
 from app.credentials import connection_requirements as requirements
 from app.models.conversation import Conversation
+from app.models.tool import AgentToolLink
 from app.services.connection_publish import config_viewable_for
+from tests.authz.d04_support import add_tool
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
@@ -37,7 +39,10 @@ async def _agent_id() -> uuid.UUID:
 async def test_the_owner_may_view_the_agent_configuration() -> None:
     agent_id = await _agent_id()
     async with TestSession() as db:
-        assert await config_viewable_for(db, OWNER, agent_id) is True
+        tool = await add_tool(db)
+        db.add(AgentToolLink(agent_id=agent_id, tool_id=tool.id))
+        await db.commit()
+        assert await config_viewable_for(db, OWNER, agent_id) == {("tool", str(tool.id))}
         assert await config_viewable_for(db, STRANGER, agent_id) is False
         assert await config_viewable_for(db, OWNER, None) is False
         assert await config_viewable_for(db, OWNER, uuid.uuid4()) is False
