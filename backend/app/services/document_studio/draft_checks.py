@@ -104,18 +104,106 @@ def _call_name(call: ast.Call) -> str:
     return ""
 
 
+def _reachable_code(tree: ast.Module) -> ast.Module:
+    """A draft can stop between defining the writer and calling it."""
+    pending: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+    body: list[ast.stmt] = []
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)) and not stmt.decorator_list:
+            pending[stmt.name] = stmt
+        else:
+            body.append(stmt)
+    i = 0
+    while pending and i < len(body):
+        for node in ast.walk(body[i]):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in pending:
+                body.append(pending.pop(node.id))
+        i += 1
+    return ast.Module(body=body, type_ignores=[])
+
+
+_QUERIES = {
+    "exists",
+    "is_file",
+    "is_dir",
+    "isfile",
+    "isdir",
+    "stat",
+    "getsize",
+    "read_bytes",
+    "read_text",
+}
+_PATH_BUILDERS = {
+    "get",
+    "getenv",
+    "Path",
+    "str",
+    "fspath",
+    "resolve",
+    "absolute",
+    "abspath",
+    "basename",
+    "as_posix",
+    "with_suffix",
+}
+
+
+def _not_output(call: ast.Call, kind: str) -> bool:
+    name = _call_name(call)
+    if name in _QUERIES or name in {"print", "mkdir", "makedirs", "dirname", "splitext"}:
+        return True
+    if name == "with_suffix" and call.args and isinstance(call.args[0], ast.Constant):
+        return call.args[0].value != f".{kind}"
+    if name not in {"open", "ZipFile"}:
+        return False
+    mode = next((kw.value for kw in call.keywords if kw.arg == "mode"), None)
+    if mode is None:
+        path_method = (
+            name == "open"
+            and isinstance(call.func, ast.Attribute)
+            and not (
+                isinstance(call.func.value, ast.Name)
+                and call.func.value.id in {"io", "os", "builtins"}
+            )
+        )
+        index = 0 if path_method else 1
+        if len(call.args) <= index:
+            return True
+        mode = call.args[index]
+    return isinstance(mode, ast.Constant) and mode.value in {"r", "rb", "rt"}
+
+
+def _argv(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Name) and node.id == "argv") or (
+        isinstance(node, ast.Attribute) and node.attr == "argv"
+    )
+
+
 def _has_export(tree: ast.Module, kind: str) -> bool:
     """Distinguish the final output from intermediate slide and image files."""
+    tree = _reachable_code(tree)
     paths: set[str] = set()
 
     def destination(expr: ast.AST) -> bool:
-        for node in ast.walk(expr):
+        nodes = [expr]
+        while nodes:
+            node = nodes.pop()
+            if isinstance(node, ast.Attribute) and node.attr in {"parent", "parents", "stem"}:
+                continue
+            if isinstance(node, ast.Call) and _not_output(node, kind):
+                continue
+            if (
+                isinstance(node, ast.Subscript)
+                and isinstance(node.slice, ast.Constant)
+                and node.slice.value == 0
+                and _argv(node.value)
+            ):
+                continue
             if isinstance(node, ast.Constant) and node.value in {"OUTPUT", f"result.{kind}"}:
                 return True
-            if isinstance(node, ast.Attribute) and node.attr == "argv":
+            if _argv(node) or (isinstance(node, ast.Name) and node.id in paths):
                 return True
-            if isinstance(node, ast.Name) and (node.id == "argv" or node.id in paths):
-                return True
+            nodes.extend(ast.iter_child_nodes(node))
         return False
 
     for statement in ast.walk(tree):
@@ -131,7 +219,7 @@ def _has_export(tree: ast.Module, kind: str) -> bool:
     for call in ast.walk(tree):
         if not isinstance(call, ast.Call):
             continue
-        if _call_name(call) in {"get", "getenv", "print", "Path", "str", "fspath"}:
+        if _call_name(call) in _PATH_BUILDERS:
             continue
         if destination(call):
             return True

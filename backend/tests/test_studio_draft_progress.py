@@ -129,10 +129,27 @@ async def test_incomplete_flag_survives_replay_and_later_revision():
         "b=Book()\nb.cover('제목', scene=photo)\nb.summary([1,2])",
         "b=Book()\nb.cover('제목', scene=photo)\ndst=os.environ['OUTPUT']",
         "b=Book()\nb.table(",
+        "b=Book()\nprint(os.path.basename(os.environ['OUTPUT']))",
+        "out = Path(os.getenv('OUTPUT'))\nout.parent.mkdir(exist_ok=True)",
+        "out = os.getenv('OUTPUT')\nprint(os.path.exists(out))",
+        "out = Path(os.environ['OUTPUT'])\nprint(out.stat())",
+        "out = Path(os.environ['OUTPUT'])\nprint(out.read_bytes())",
+        "b = Book()\ndef write_report():\n    b.save(os.environ['OUTPUT'])",
+        "print(Path(sys.argv[0]).resolve())",
+        "out = Path(os.environ['OUTPUT'])\nimage.save(out.parent / 'photo.jpg')",
+        "out = os.path.dirname(os.environ['OUTPUT'])\nimage.save(os.path.join(out, 'a.png'))",
+        "report = Path(os.getenv('OUTPUT'))\nimage.save(report.with_suffix('.png'))",
+        "wb = new_workbook()\nout = os.environ['OUTPUT']\n"
+        "with open(out, 'rb') as f: print(f.read())",
+        "book = Path(os.environ['OUTPUT'])\nwith book.open() as f: print(f.read())",
+        "wb = new_workbook()\n"
+        "with ZipFile('result.xlsx', mode='r') as archive: print(archive.namelist())",
+        "b=Book()\ndef write_report():\n    b.save(os.environ['OUTPUT'])\n"
+        "def main():\n    write_report()",
     ],
 )
 async def test_unfinished_or_no_save_script_never_offers_review_even_if_marked_complete(snippet):
-    kind = "xlsx" if "openpyxl" in snippet else "hwpx"
+    kind = "xlsx" if "openpyxl" in snippet or "new_workbook" in snippet else "hwpx"
     with drafts.chat(str(uuid4()), []):
         result = await drafts.composer({kind}).ainvoke(
             {"kind": kind, "title": "자료", "code": snippet, "complete": True}
@@ -149,6 +166,18 @@ async def test_unfinished_or_no_save_script_never_offers_review_even_if_marked_c
         "p=Presentation()\nmy_export(p,os.environ['OUTPUT'])",
         "b=Book()\npath = os.environ['OUTPUT']\nb.cover('표지')\n"
         "for i in range(2):\n    b.page(i+1)\nb.save(path)",
+        "out = Path(os.environ['OUTPUT'])\nout.parent.mkdir(exist_ok=True)\n"
+        "wb = new_workbook()\nwb.save(str(out.resolve()))",
+        "b = Book()\ndef write_report():\n    b.save(os.environ['OUTPUT'])\n"
+        "if __name__ == '__main__':\n    write_report()",
+        "b = Book()\ndef write_report():\n    b.save(os.environ['OUTPUT'])\n"
+        "callback = write_report\ncallback()",
+        "b = Book()\nPath(os.environ['OUTPUT']).write_bytes(b.as_bytes())",
+        "b = Book()\nwith open(os.environ['OUTPUT'], 'wb') as target:\n    b.save(target)",
+        "b = Book()\nwith Path(os.environ['OUTPUT']).open('wb') as f:\n    b.save(f)",
+        "wb = new_workbook()\nwith ZipFile('result.xlsx', mode='w') as archive: write(wb, archive)",
+        "b=Book()\ndef write_report():\n    b.save(os.environ['OUTPUT'])\n"
+        "def main():\n    write_report()\nmain()",
     ],
 )
 async def test_alternative_save_calls_and_dynamic_pages_remain_reviewable(code):
