@@ -104,6 +104,8 @@ docker compose up -d --build
 (`docker compose down -v`는 볼륨을 지웁니다)은
 [Docker Compose 설치 가이드](docs/docker-quickstart.md)에 있습니다.
 
+첨부 원본을 보존하면서 문서를 편집·변환하려면 [문서 편집 기능 설치와 업데이트](scripts/document-engines/README.md#docker-compose에-문서-편집-추가하기)를 따릅니다.
+
 가입 인증과 비밀번호 재설정 메일은 Resend로 보냅니다. 운영자가 **설정 → 시스템 자격증명 → 계정 메일**에서
 발송 키와 발신 주소를 저장하고, 테스트 메일을 확인해 활성화합니다. 저장한 키는 몰디가 암호화합니다.
 필요한 환경 변수와 HTTPS 설정,

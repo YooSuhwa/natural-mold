@@ -108,15 +108,15 @@ function cushion(
 }
 
 export function loungeSeating(k: ModelKit, lounge: T.Group) {
-  const sofa = k.group(lounge, -0.8, 0, 0);
+  const sofa = k.group(lounge, -0.8, 0, 0.30);
   for (const x of [-1.42, 1.42])
     for (const z of [-0.44, 0.45]) {
       k.cylinder(sofa, "#815631", 0.095, 0.071, 0.25, x, 0.15, z).rotation.z =
         -x * 0.065;
     }
-  k.box(sofa, "#ad7041", 3.19, 0.15, 1.05, 0, 0.28, 0, 0.06);
-  cushion(k, sofa, "linen", "#aa552b", "#935030", 0, 0.42, 0, 3.27, 0.37, 1.1);
-  for (const x of [-0.706, 0.706]) {
+  k.box(sofa, "#ad7041", 3.74, 0.15, 1.47, 0, 0.28, -0.15, 0.06);
+  cushion(k, sofa, "linen", "#aa552b", "#935030", 0, 0.42, -0.15, 3.86, 0.37, 1.55);
+  for (const x of [-0.86, 0.86]) {
     cushion(
       k,
       sofa,
@@ -125,10 +125,10 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
       "#ad5f36",
       x,
       0.645,
-      0.1,
-      1.393,
+      0,
+      1.71,
       0.25,
-      0.96,
+      1.25,
     );
     const back = cushion(
       k,
@@ -138,14 +138,14 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
       "#a45530",
       x,
       1.018,
-      -0.32,
-      1.408,
+      -0.89,
+      1.73,
       0.36,
       0.8,
     );
     back.rotation.x = Math.PI / 2 - 0.135;
   }
-  for (const x of [-1.55, 1.55]) {
+  for (const x of [-1.86, 1.86]) {
     cushion(
       k,
       sofa,
@@ -154,10 +154,10 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
       "#a75934",
       x,
       0.77,
-      0,
-      0.32,
+      -0.12,
+      0.3,
       0.74,
-      1.17,
+      1.5,
     );
   }
   for (const [x, color, seam, tilt] of [
@@ -172,7 +172,7 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
       seam,
       x,
       0.96,
-      -0.018,
+      -0.49,
       0.59,
       0.24,
       0.54,
@@ -183,7 +183,7 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
 
   const recliner = k.group(lounge, 2.35, 0, 0.15);
   k.cylinder(recliner, "#403b36", 0.37, 0.44, 0.12, 0, 0.1, 0.1);
-  k.box(recliner, "#533e32", 0.81, 0.27, 0.86, 0, 0.29, 0.04, 0.115);
+  k.box(recliner, "#533e32", 1.32, 0.27, 0.86, 0, 0.29, 0.04, 0.115);
   cushion(
     k,
     recliner,
@@ -193,11 +193,12 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
     0,
     0.52,
     0.04,
-    0.95,
+    1.52,
     0.34,
     0.9,
   );
-  const carriage = k.group(recliner, 0, 0.55, -0.20);
+  const carriage = k.group(recliner, 0, 0.55, -0.55);
+  carriage.scale.x = 1.55;
   carriage.name = "massage-back-hinge";
   const back = cushion(
     k,
@@ -236,12 +237,12 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
     0,
     0.665,
     0.045,
-    0.66,
+    1.1,
     0.18,
     0.71,
   );
-  for (const x of [-0.411, 0.411]) {
-    cushion(
+  for (const x of [-0.746, 0.746]) {
+    const armrest = cushion(
       k,
       recliner,
       "leather",
@@ -250,10 +251,13 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
       x,
       0.755,
       0.02,
-      0.198,
+      0.26,
       0.45,
       0.89,
     );
+    armrest.name = x < 0 ? "massage-left-armrest" : "massage-right-armrest";
+    const grip = k.group(armrest, Math.sign(x) * 0.016, 0.313, 0.26);
+    grip.name = x < 0 ? "massage-left-grip" : "massage-right-grip";
     k.box(
       recliner,
       "#474641",
@@ -313,10 +317,10 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
 }
 
 export function loungeTable(k: ModelKit, lounge: T.Group, sofaCenterX: number) {
-  const g = k.group(lounge, sofaCenterX, 0, 1.55);
-  k.box(g, honey, 1.68, 0.17, 0.85, 0, 0.59, 0, 0.084);
-  for (const x of [-0.65, 0.65])
-    for (const z of [-0.26, 0.26]) {
+  const g = k.group(lounge, sofaCenterX, 0, 1.75);
+  k.box(g, honey, 1.21, 0.17, 0.66, 0, 0.59, 0, 0.084);
+  for (const x of [-0.46, 0.46])
+    for (const z of [-0.2, 0.2]) {
       const leg = k.cylinder(g, oak, 0.087, 0.055, 0.55, x, 0.285, z);
       leg.rotation.set(z * 0.29, 0, -x * 0.15);
     }

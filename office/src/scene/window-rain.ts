@@ -1,6 +1,6 @@
 import type { MeshBasicMaterial } from "three";
 
-export type Weather = "clear" | "rain";
+export type Weather = "clear" | "rain" | "snow";
 
 export function windowWeather(material: MeshBasicMaterial) {
   const rain = { value: false };
@@ -59,7 +59,9 @@ export function windowWeather(material: MeshBasicMaterial) {
         vec3 light = vec3(.78, .89, .96) * rainBrightness;
         float glint = 1. - smoothstep(.11, .48 + aa, length(local - vec2(-.25,.28)));
         landscape = mix(landscape, landscape * .69 + light * (.14 + .64 * glint), bead);
-        return mix(landscape, light, .25 * distant + .45 * nearRain);
+        float trail = smoothstep(.48, .78, seed) * (1. - smoothstep(.07, .26 + aa, abs(local.x)))
+          * smoothstep(.45, .96, local.y) * (1. - smoothstep(1., 3.9, local.y));
+        return mix(landscape, light, .25 * distant + .45 * nearRain + .12 * trail);
       }
 
       float fallingSnow(vec2 uv, float density, float speed, float size) {
@@ -82,12 +84,14 @@ export function windowWeather(material: MeshBasicMaterial) {
        if (snowEnabled) {
          float snow = .36 * fallingSnow(vMapUv, 100., .82, .088)
            + .64 * fallingSnow(vMapUv + .37, 58., .57, .089);
-         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.83, .92, 1.) * rainBrightness, snow);
+         float frost = .24 * (1. - smoothstep(.0, .065 + .012 * sin(vMapUv.x * 54.), vMapUv.y));
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.83, .92, 1.) * rainBrightness, max(snow, frost));
        }`,
       );
   };
   return {
     set(weather: Weather, snowfall: boolean, night: boolean) {
+      snowfall ||= weather === "snow";
       rain.value = weather === "rain" && !snowfall;
       snow.value = snowfall;
       brightness.value = night ? (snowfall ? 0.68 : 0.43) : 1;

@@ -144,19 +144,33 @@ export function useRoomQuery<T>(
 }
 
 export function useRooms(filter: RoomListFilter = {}) {
-  const normalized = {
+  const page = {
     search: filter.search?.trim() ?? '',
     archived: filter.archived ?? false,
     offset: filter.offset ?? 0,
     limit: filter.limit ?? 50,
     include_room_id: filter.include_room_id,
+  }
+  const normalized = {
+    ...page,
     ...(filter.activity && { activity: true }),
     ...(filter.attention && { attention: true }),
   }
-  return useRoomQuery(
-    filter.activity || filter.attention ? ['list', normalized, 'activity'] : ['list', normalized],
+  const withActivity = Boolean(filter.activity || filter.attention)
+  const result = useRoomQuery(
+    withActivity ? ['list', normalized, 'activity'] : ['list', normalized],
     (signal) => roomsApi.list(normalized, signal),
   )
+  const loading = withActivity && result.isEnabled && result.isPending && !result.isError
+  const initial = useRoomQuery(
+    ['list', page, 'activity', 'initial'],
+    async (signal) => {
+      await waitForRoomRead(250, signal)
+      return roomsApi.list(page, signal)
+    },
+    loading,
+  )
+  return loading && initial.data ? { ...result, data: initial.data, isPending: false } : result
 }
 
 export function useRoom(roomId: string) {
@@ -268,7 +282,22 @@ export function useRoomAgentCandidates(roomId: string, search = '') {
   )
 }
 
-function useRoomMutation<TResult, TInput = void>(write: (input: TInput) => Promise<TResult>) {
+async function refreshRoomSetup(client: QueryClient, assertScope: () => void) {
+  await client.invalidateQueries({
+    queryKey: roomQueryKeys.all,
+    predicate: ({ queryKey }) => !roomQueryKeys.isDirectory(queryKey),
+  })
+  assertScope()
+  void client.invalidateQueries({
+    queryKey: roomQueryKeys.all,
+    predicate: ({ queryKey }) => roomQueryKeys.isDirectory(queryKey),
+  })
+}
+
+function useRoomMutation<TResult, TInput = void>(
+  write: (input: TInput) => Promise<TResult>,
+  refresh: 'all' | 'setup' = 'all',
+) {
   const client = useQueryClient()
   const scope = currentOrgScope()
   const assertScope = () => {
@@ -284,7 +313,8 @@ function useRoomMutation<TResult, TInput = void>(write: (input: TInput) => Promi
     },
     onSuccess: async () => {
       assertScope()
-      await client.invalidateQueries({ queryKey: roomQueryKeys.all })
+      if (refresh === 'setup') await refreshRoomSetup(client, assertScope)
+      else await client.invalidateQueries({ queryKey: roomQueryKeys.all })
       assertScope()
     },
     onError: () => {
@@ -297,7 +327,7 @@ export function isTerminalRoomCreateError(error: unknown) {
   return error instanceof ApiError && [401, 403, 404].includes(error.status)
 }
 
-function waitForRoomProjection(delay: number, signal: AbortSignal) {
+function waitForRoomRead(delay: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted()
     const abort = () => {
@@ -316,7 +346,7 @@ async function createWithOwnerConfirmation(requestId: string, signal: AbortSigna
   let result = await roomsApi.create(requestId, signal)
   for (const delay of [1_000, 2_000, 4_000]) {
     if (result.projection_status !== 'pending') break
-    await waitForRoomProjection(delay, signal)
+    await waitForRoomRead(delay, signal)
     signal.throwIfAborted()
     result = await roomsApi.create(requestId, signal)
   }
@@ -369,7 +399,7 @@ export function useCreateRoom() {
         const result = await createWithOwnerConfirmation(current.requestId, signal)
         signal.throwIfAborted()
         if (result.projection_status === 'confirmed') {
-          await client.invalidateQueries({ queryKey: roomQueryKeys.all })
+          await refreshRoomSetup(client, () => signal.throwIfAborted())
           signal.throwIfAborted()
           current.requestId = undefined
         }
@@ -421,7 +451,7 @@ export function useCreateRoom() {
 }
 
 export function useUpdateRoom(id: string) {
-  return useRoomMutation((body: RoomUpdate) => roomsApi.update(id, body))
+  return useRoomMutation((body: RoomUpdate) => roomsApi.update(id, body), 'setup')
 }
 
 export function useArchiveRoom(id: string) {
@@ -437,11 +467,11 @@ export function useDeleteRoom(id: string) {
 }
 
 export function useInviteRoomAgent(id: string) {
-  return useRoomMutation((body: RoomAgentInvite) => roomsApi.inviteAgent(id, body))
+  return useRoomMutation((body: RoomAgentInvite) => roomsApi.inviteAgent(id, body), 'setup')
 }
 
 export function useUpdateRoomAgent(id: string) {
-  return useRoomMutation((body: RoomAgentUpdate) => roomsApi.updateAgent(id, body))
+  return useRoomMutation((body: RoomAgentUpdate) => roomsApi.updateAgent(id, body), 'setup')
 }
 
 export function useRemoveRoomAgent(id: string) {

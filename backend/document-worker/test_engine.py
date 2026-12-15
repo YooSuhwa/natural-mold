@@ -47,6 +47,46 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[-300:])
         self.assertIn("공고 2026", json.loads(result.stdout)["text"])
 
+    def test_slide_chart_is_read_with_its_categories_and_values(self):
+        source = archive(
+            {
+                "[Content_Types].xml": "<Types/>",
+                "ppt/presentation.xml": '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>',
+                "ppt/slides/slide1.xml": (
+                    '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+                    'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+                    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                    "<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>출고 자료</a:t></a:r></a:p>"
+                    "</p:txBody></p:sp><p:graphicFrame><a:graphic><a:graphicData "
+                    'uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+                    '<c:chart r:id="rId2"/></a:graphicData></a:graphic></p:graphicFrame>'
+                    "</p:spTree></p:cSld></p:sld>"
+                ),
+                "ppt/slides/_rels/slide1.xml.rels": (
+                    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                    '<Relationship Id="rId2" Target="../charts/chart1.xml" '
+                    'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart"/>'
+                    "</Relationships>"
+                ),
+                "ppt/charts/chart1.xml": (
+                    '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+                    '<c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:ser>'
+                    '<c:tx><c:v>수량</c:v></c:tx><c:cat><c:strLit><c:ptCount val="2"/>'
+                    '<c:pt idx="0"><c:v>서울</c:v></c:pt><c:pt idx="1"><c:v>대전</c:v></c:pt>'
+                    '</c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2"/>'
+                    '<c:pt idx="0"><c:v>130</c:v></c:pt><c:pt idx="1"><c:v>85</c:v></c:pt>'
+                    "</c:numLit></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"
+                ),
+            }
+        )
+        result = read_worker(source, ".pptx")
+        self.assertEqual(result.returncode, 0, result.stderr[-300:])
+        actual = json.loads(result.stdout)
+        self.assertEqual(actual["warnings"], 0, actual)
+        for expected in ("출고 자료", "수량", "| 서울 | 130 |", "| 대전 | 85 |"):
+            self.assertIn(expected, actual["text"])
+
     def test_wrong_document_type_is_rejected(self):
         self.assertNotEqual(read_worker(docx(), ".xlsx").returncode, 0)
 

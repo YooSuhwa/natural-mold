@@ -54,6 +54,7 @@ export interface SkillBrief {
 }
 
 export interface ModelParams {
+  reasoning_effort?: string
   temperature?: number
   top_p?: number
   max_tokens?: number

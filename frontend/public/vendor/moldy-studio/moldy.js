@@ -147,6 +147,7 @@
     'uniform vec4 uOfferWrist;', // local wrist and directional grip weight for the envelope presenter
     'uniform vec4 uMassageFace;', // eyelid closure, pursed exhale, cheek lift, commute sigh
     'uniform vec3 uFingerHeart;', // forward reach, crossed fingertips, free side (-1 or +1)
+    'uniform vec4 uLoginArcL,uLoginArcR;',
     'uniform float uPrivacyCover,uPrivacyReveal;', // cupped hands, then a one-handed glance away
     'uniform vec4 uHabit;', // kind, free palm reach, frame lift/crown angle, mug lift
     'uniform vec3 uBubble;', // Jelly-local centre (x,y) and air-pocket radius; zero during ordinary use.
@@ -429,6 +430,17 @@
     '  mitten=smin(mitten,sdEll(thumb,vec3(.065,.084,.069)),.026);',
     '  return smin(sleeve,mitten,.048);',
     '}',
+    // Exact distance to a circular arc with round caps. The fourth component
+    // is signed, so tightly curled arms can extend beyond a semicircle.
+    'float loginArm(vec3 p,vec3 root,vec3 palm,vec4 arc){',
+    '  float radius=length(arc.xyz);vec3 bow=arc.xyz/radius;',
+    '  vec3 axis=normalize(palm-root);vec3 offset=p-(root+palm)*.5+bow*arc.w;',
+    '  vec2 plane=vec2(dot(offset,axis),dot(offset,bow));',
+    '  float radial=length(plane);',
+    '  float d=plane.y*radius>=radial*arc.w ? length(offset-(plane.x*axis+plane.y*bow)*radius/max(radial,.00001)) : min(length(p-root),length(p-palm));',
+    '  float along=clamp(.5+.5*atan(plane.x,plane.y)/atan(.5*length(palm-root),arc.w),0.,1.);',
+    '  float width=mix(.121,.141,smoothstep(0.,1.,along));',
+    '  return smin(d-width,length(p-palm)-.156,.028);}',
     'vec2 map(vec3 p,vec3 world){',
     '  float body=sdBody(p);',
     '  vec3 tl=tipL();vec3 tr=tipR();',
@@ -445,7 +457,8 @@
     '    vec3 reach=heartPalm(side<0.?tl:tr);',
     '    if(side<0.)tl=reach;else tr=reach;}',
     '  float coverL=uPrivacyCover,coverR=uPrivacyCover;',
-    '  if(uPrivacyCover>0.){',
+    '  bool login=dot(uLoginArcL.xyz,uLoginArcL.xyz)>0.;',
+    '  if(!login&&uPrivacyCover>0.){',
     // The hand carrying equipment sets it down before lifting towards the cheek.
     '    coverR=smoothstep(.22*clamp(uHold,0.,1.),1.,uPrivacyCover);',
     '    tl=privacyPalm(tl,-1.,coverL);tr=privacyPalm(tr,1.,coverR);',
@@ -507,7 +520,8 @@
     '    vec3 knuckle=vec3(-.058,.037,.045),arc=mix(knuckle,vec3(-.131,.091,.166),uHeroIndex.w);',
     '    float digit=heartDigit(p-tl,knuckle,arc,uHeroIndex.xyz,.077,.053);',
     '    armL=smin(armL,digit,.034);}',
-    '  if(uPrivacyCover>0.){',
+    '  if(login){armL=loginArm(p,sl,tl,uLoginArcL);armR=loginArm(p,sr,tr,uLoginArcR);}',
+    '  else if(uPrivacyCover>0.){',
     '    armL=mix(armL,privacyArm(p,sl,tl,-1.),coverL);',
     '    armR=mix(armR,privacyArm(p,sr,tr,1.),coverR);}',
     // The shoulder grows out of the body. Farther along, the mitten can slide
@@ -1469,7 +1483,12 @@
     this.reduced = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     var gl = null;
-    try { gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: !!WardrobeRenderer, depth: true, powerPreference: 'low-power' }); } catch (err) { gl = null; }
+    try {
+      gl = canvas.getContext('webgl2', {
+        alpha: true, premultipliedAlpha: true, antialias: !!WardrobeRenderer, depth: true,
+        powerPreference: 'low-power', failIfMajorPerformanceCaveat: !!opts.failIfMajorPerformanceCaveat
+      });
+    } catch { gl = null; }
     this.gl = gl;
     if (gl && !this._init()) this.gl = null;
     if (!this.gl) this._fallback(opts.offscreen);
@@ -1510,7 +1529,7 @@
     this.u = {};
     var names = ['uHandVisibility','uOfficeL','uOfficeR','uOfficeTransform','uNurseryProgress','uNurserySeed','uNurseryCrown','uNurseryBladeHeight','uNurseryGrip','uNurseryActor','uNurseryPot','uNurseryCamera','uNurseryForm','uNurseryHeight','uHabit', 'uTime', 'uOrbit', 'uBubble', 'uPortraitFraming', 'uPx', 'uBlink', 'uSquash', 'uTilt', 'uHop', 'uShake', 'uArmL', 'uArmR', 'uAngL', 'uAngR', 'uHold', 'uEyeS', 'uSweat', 'uBrow', 'uDim', 'uSproutBend', 'uGelLean', 'uFaceCompact', 'uEL', 'uER', 'uMW', 'uGaze', 'uTint', 'uTop', 'uHat', 'uFace', 'uNeck', 'uHand'];
     names.push('uOfficeCamera', 'uOfficeFocus', 'uPalmL', 'uPalmR');
-    names.push('uFingerHeart','uPrivacyCover','uPrivacyReveal');
+    names.push('uFingerHeart','uPrivacyCover','uPrivacyReveal','uLoginArcL','uLoginArcR');
     names.push('uOfficeActing','uOfficeTraits','uMassageFace');
     names.push('uSharedScene', 'uHeroPortrait', 'uPropGrip', 'uHeroIndex', 'uOfferWrist', 'uShoulderL', 'uShoulderR');
     for (var i = 0; i < names.length; i++) this.u[names[i]] = gl.getUniformLocation(pr, names[i]);
@@ -2712,6 +2731,13 @@
     var raisedL=Math.max(-.05,Math.min(1.08,s.armL.x)), raisedR=Math.max(-.05,Math.min(1.08,s.armR.x));
     posePortraitPalm(this,0,raisedL,angL,c01(s.hold.x),habit);
     posePortraitPalm(this,1,raisedR,angR,c01(s.hold.x),habit);
+    if (this.loginPosture?.poseArm) {
+      const { poseArm, arcs, joints } = this.loginPosture;
+      for (let i = 0; i < 2; i++)
+        poseArm(this.posedPalms[i], i, this.privacyPose.cover, this.privacyPose.reveal);
+      gl.uniform3fv(u.uShoulderL, joints[0]); gl.uniform3fv(u.uShoulderR, joints[1]);
+      gl.uniform4fv(u.uLoginArcL, arcs[0]); gl.uniform4fv(u.uLoginArcR, arcs[1]);
+    }
     gl.uniform3fv(u.uPalmL,this.posedPalms[0]); gl.uniform3fv(u.uPalmR,this.posedPalms[1]);
     gl.uniform1f(u.uArmL,raisedL); gl.uniform1f(u.uArmR,raisedR);
     gl.uniform1f(u.uAngL, angL); gl.uniform1f(u.uAngR, angR); gl.uniform1f(u.uHold, c01(s.hold.x));

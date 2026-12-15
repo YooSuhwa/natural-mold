@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +42,7 @@ class AttachmentFile:
     mime_type: str
     path: Path
     digest: str | None = None
+    superseded: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +63,15 @@ class AttachmentInputs:
     hold: Callable[[list[str], dict[str, str], dict[str, list[int]]], Awaitable[None]] | None = None
     skipped: frozenset[str] = frozenset()
     figure: Callable[[AttachmentFile, int, int], Awaitable[str]] | None = None
+    conversion_format: str | None = None
+    propose_word_import: Callable[[str], Awaitable[str]] | None = None
+    propose_conversion: Callable[[str], Awaitable[str]] | None = None
+    propose_edit: Callable[[str, list[dict[str, str]]], Awaitable[str]] | None = None
     image_text: Callable[[AttachmentFile], Awaitable[str]] | None = None
+    working_id: str | None = None
+    propose_pdf: Callable[[str], Awaitable[str]] | None = None
+    propose_sheet: Callable[[str, str], Awaitable[str]] | None = None
+    propose_hangul_import: Callable[[str], Awaitable[str]] | None = None
 
 
 def _refs_of(message: BaseMessage) -> list[Mapping[str, Any]]:

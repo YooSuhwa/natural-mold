@@ -8,10 +8,18 @@ import { ApiError } from '@/lib/api/errors'
 import { roomsApi } from '@/lib/api/rooms'
 import { SESSION_QUERY_KEY } from '@/lib/auth/session'
 import { featureSettingKeys } from '@/lib/hooks/use-feature-settings'
-import { useCreateRoom, useRoom, useRooms, useRoomsAvailability } from '@/lib/hooks/use-rooms'
+import {
+  useCreateRoom,
+  useInviteRoomAgent,
+  useRoom,
+  useRoomParticipants,
+  useRooms,
+  useRoomsAvailability,
+} from '@/lib/hooks/use-rooms'
 import { beginOrgSwitch, finishOrgSwitch } from '@/lib/org-scope/org-scope-signal'
 import { organizationQueryKeys } from '@/lib/query-keys/organizations'
-import type { RoomDetail, RoomPage } from '@/lib/types/room'
+import { refreshRoomMetadata } from '@/lib/rooms/refresh-room-metadata'
+import type { RoomDetail, RoomPage, RoomParticipants } from '@/lib/types/room'
 import { createTestQueryClient } from '../../test-utils'
 import { server } from '../../setup'
 
@@ -154,6 +162,192 @@ describe('room query scope', () => {
     expect(result.current.otherPage.isError).toBe(true)
     expect(result.current.otherPage.data).toBeUndefined()
     next.resolve(empty)
+  })
+
+  it('shows fresh authorized room names while activity loads and clears them on denial', async () => {
+    const activity = Promise.withResolvers<RoomPage>()
+    const list = vi.spyOn(roomsApi, 'list').mockImplementation(async (filter) => {
+      if (filter.activity) return activity.promise
+      return populated
+    })
+    const { wrapper } = setup()
+    const filter = { activity: true, attention: true, limit: 8, include_room_id: room.id }
+    const { result } = renderHook(() => useRooms(filter), { wrapper })
+    await waitFor(() => expect(result.current.data?.pinned?.name).toBe(room.name))
+    expect(result.current.isPending).toBe(false)
+    expect(result.current.isFetching).toBe(true)
+    expect(result.current.data?.items[0]?.activity).toBeUndefined()
+    expect(list.mock.calls[1]?.[0]).toEqual({
+      limit: 8,
+      include_room_id: room.id,
+      offset: 0,
+      archived: false,
+      search: '',
+    })
+    activity.reject(new ApiError(403, 'denied', 'Denied'))
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.data).toBeUndefined()
+  })
+
+  it('shares an initial room list and replaces it when activity arrives', async () => {
+    const activity = Promise.withResolvers<RoomPage>()
+    const list = vi.spyOn(roomsApi, 'list').mockImplementation(async (filter) => {
+      if (filter.activity) return activity.promise
+      return populated
+    })
+    const { wrapper } = setup()
+    const { result } = renderHook(
+      () => ({ sidebar: useRooms({ activity: true }), directory: useRooms({ activity: true }) }),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.directory.data).toEqual(populated))
+    expect(result.current.sidebar.data).toEqual(populated)
+    const badges = { unread: true, running: false, badge_count: 2, decisions: 1 }
+    activity.resolve({ ...populated, items: [{ ...room, activity: badges }] })
+    await waitFor(() => expect(result.current.sidebar.data?.items[0]?.activity).toEqual(badges))
+    expect(result.current.directory.data?.items[0]?.activity).toEqual(badges)
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a pre-rename activity response arriving after the new room title', async () => {
+    const old = Promise.withResolvers<RoomPage>()
+    const next = Promise.withResolvers<RoomPage>()
+    const saved = { ...room, name: 'Saved name', purpose: 'Saved purpose' }
+    const fresh = { ...populated, items: [saved], pinned: saved }
+    const detail = vi.spyOn(roomsApi, 'detail').mockResolvedValue(room)
+    let updated = false
+    vi.spyOn(roomsApi, 'list').mockImplementation(async (filter) => {
+      if (!filter.activity) return updated ? fresh : populated
+      return updated ? next.promise : old.promise
+    })
+    const { wrapper, client } = setup()
+    const { result } = renderHook(
+      () => ({
+        sidebar: useRooms({ activity: true, include_room_id: room.id }),
+        detail: useRoom(room.id),
+      }),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.sidebar.data?.pinned?.name).toBe(room.name))
+    updated = true
+    detail.mockResolvedValue(saved)
+    act(() => {
+      void refreshRoomMetadata(client, 'org-a', 'user-a', room.id)
+    })
+    await waitFor(() => expect(result.current.detail.data?.name).toBe(saved.name))
+    await act(async () => old.resolve(populated))
+    try {
+      await waitFor(() => expect(result.current.sidebar.data?.pinned?.name).toBe(saved.name))
+      expect(result.current.sidebar.data?.items[0]?.purpose).toBe(saved.purpose)
+      expect(result.current.sidebar.isFetching).toBe(true)
+    } finally {
+      next.resolve(fresh)
+    }
+    await waitFor(() => expect(result.current.sidebar.isFetching).toBe(false))
+  })
+
+  it('applies only published fields to the current list while preserving activity', async () => {
+    const next = Promise.withResolvers<RoomPage>()
+    const activity = { unread: true, running: true, decisions: 2, badge_count: 3 }
+    const row = { ...room, activity }
+    const page = { ...populated, items: [row], pinned: row, attention: [row] }
+    vi.spyOn(roomsApi, 'list').mockResolvedValueOnce(page).mockReturnValue(next.promise)
+    const detail = vi.spyOn(roomsApi, 'detail').mockResolvedValue(room)
+    const { wrapper, client } = setup()
+    const { result } = renderHook(
+      () => ({
+        sidebar: useRooms({ activity: true, attention: true, include_room_id: room.id }),
+        detail: useRoom(room.id),
+      }),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.sidebar.data).toEqual(page))
+    detail.mockResolvedValue({
+      ...room,
+      name: null,
+      purpose: 'New purpose',
+      instructions: 'Private detail',
+    })
+    act(() => {
+      void refreshRoomMetadata(client, 'org-a', 'user-a', room.id)
+    })
+    try {
+      await waitFor(() => expect(result.current.detail.data?.name).toBeNull())
+      const expected = { ...row, name: null, purpose: 'New purpose' }
+      await waitFor(() => expect(result.current.sidebar.data?.items).toEqual([expected]))
+      expect(result.current.sidebar.data?.attention).toEqual([expected])
+      expect(result.current.sidebar.data?.pinned).toEqual(expected)
+    } finally {
+      next.resolve(empty)
+    }
+    await waitFor(() => expect(result.current.sidebar.data).toEqual(empty))
+  })
+
+  it('opens a confirmed room while the directory is refreshing activity from other rooms', async () => {
+    const refresh = Promise.withResolvers<RoomPage>()
+    const list = vi
+      .spyOn(roomsApi, 'list')
+      .mockResolvedValueOnce(empty)
+      .mockReturnValue(refresh.promise)
+    vi.spyOn(roomsApi, 'create').mockResolvedValue(confirmed)
+    const { wrapper } = setup()
+    const onSuccess = vi.fn()
+    const { result } = renderHook(
+      () => ({ directory: useRooms({ activity: true, attention: true }), create: useCreateRoom() }),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.directory.data).toEqual(empty))
+    act(() => result.current.create.mutate(undefined, { onSuccess }))
+    try {
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+      expect(result.current.directory.isFetching).toBe(true)
+    } finally {
+      refresh.resolve(populated)
+    }
+    await waitFor(() => expect(result.current.directory.data).toEqual(populated))
+  })
+
+  it('waits for the invited agent on the roster without blocking on sidebar activity', async () => {
+    const refresh = Promise.withResolvers<RoomPage>()
+    const roster = Promise.withResolvers<RoomParticipants>()
+    const agent = {
+      agent_id: 'tori',
+      display_name: 'Tori',
+      role: 'researcher',
+      availability: 'available',
+    } as const
+    vi.spyOn(roomsApi, 'inviteAgent').mockResolvedValue(agent)
+    vi.spyOn(roomsApi, 'list').mockResolvedValueOnce(populated).mockReturnValue(refresh.promise)
+    vi.spyOn(roomsApi, 'participants')
+      .mockResolvedValueOnce({ agents: [], humans: [] })
+      .mockReturnValue(roster.promise)
+    const { wrapper } = setup()
+    const onSuccess = vi.fn()
+    const { result } = renderHook(
+      () => ({
+        sidebar: useRooms({ limit: 8, activity: true, include_room_id: room.id }),
+        roster: useRoomParticipants(room.id),
+        invite: useInviteRoomAgent(room.id),
+      }),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.sidebar.data).toEqual(populated))
+    await waitFor(() => expect(result.current.roster.data?.agents).toEqual([]))
+    act(() =>
+      result.current.invite.mutate({ agent_id: agent.agent_id, role: agent.role }, { onSuccess }),
+    )
+    try {
+      await waitFor(() => expect(result.current.roster.isFetching).toBe(true))
+      expect(onSuccess).not.toHaveBeenCalled()
+      roster.resolve({ agents: [agent], humans: [] })
+      await waitFor(() => expect(result.current.roster.data?.agents).toEqual([agent]))
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+      expect(result.current.sidebar.isFetching).toBe(true)
+    } finally {
+      refresh.resolve(empty)
+    }
+    await waitFor(() => expect(result.current.sidebar.data).toEqual(empty))
   })
 
   it('does not navigate if the organization changes while a create is refreshing the list', async () => {

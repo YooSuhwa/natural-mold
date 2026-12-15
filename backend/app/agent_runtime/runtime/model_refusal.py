@@ -135,9 +135,16 @@ def refusal_in_message(message: BaseMessage) -> Refusal | None:
 
 
 def _filtered_request(error: BaseException) -> Refusal | None:
-    """A request the provider rejected with a content-filter error (HTTP 400)."""
+    """Recognize explicit policy errors even when the gateway uses a server status."""
     code = getattr(error, "code", None)
     body = getattr(error, "body", None)
+    if getattr(error, "status_code", None) == 500 and isinstance(body, dict):
+        payload = body.get("error", body)
+        message = payload.get("message") if isinstance(payload, dict) else None
+        if isinstance(message, str) and message.startswith(
+            "Custom code guardrail execution failed: 보안 정책 위반:"
+        ):
+            return Refusal("content_filter", "gateway_policy")
     inner = body.get("innererror") if isinstance(body, dict) else None
     inner_code = inner.get("code") if isinstance(inner, dict) else None
     if code == "content_filter" or inner_code == "ResponsibleAIPolicyViolation":

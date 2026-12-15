@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.guardrails.public_sources import has_signed_link
 from app.services import research_search_policy
 from app.tools.definitions.search_transport import ResearchSearchError, provider_post
 from app.tools.domain import ToolDefinition, ToolRunContext
@@ -93,6 +94,8 @@ async def _run_tavily_search(ctx: ToolRunContext) -> dict[str, Any]:
     for item in data.get("results") or []:
         if not isinstance(item, dict):
             raise ResearchSearchError("Search provider returned an invalid result.")
+        if has_signed_link(item):
+            continue
         raw_content = item.get("raw_content")
         if isinstance(raw_content, str) and len(raw_content) > 6000:
             raw_content = raw_content[:6000] + "\n...[truncated]"
@@ -109,7 +112,7 @@ async def _run_tavily_search(ctx: ToolRunContext) -> dict[str, Any]:
 
     return {
         "query": data.get("query", query),
-        "answer": data.get("answer"),
+        "answer": None if has_signed_link(data.get("answer")) else data.get("answer"),
         "results": results,
         "response_time": data.get("response_time"),
     }

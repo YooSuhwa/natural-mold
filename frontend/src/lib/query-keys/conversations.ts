@@ -1,4 +1,6 @@
 export const conversationQueryKeys = {
+  files: (conversationId: string | null | undefined) =>
+    ['conversations', conversationId ?? 'none', 'files'] as const,
   transfer: (id: string, generation: number) =>
     ['conversations', id, 'transfer', generation] as const,
   verifiedTitle: (id: string, userId: string | undefined, orgGeneration: number) =>

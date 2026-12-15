@@ -38,7 +38,7 @@ from app.dependencies import (
 from app.main import create_app
 from app.models.marketplace import MarketplaceItem
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
-from tests.conftest import TestSession, override_get_db
+from tests.conftest import TestSession, override_get_db, register_session
 
 REGULAR_ID = uuid.UUID("aaaa1111-aaaa-1111-aaaa-1111aaaa1111")
 SUPER_ID = uuid.UUID("bbbb2222-bbbb-2222-bbbb-2222bbbb2222")
@@ -555,16 +555,20 @@ async def test_listing_failure_rolls_back(seeded, monkeypatch, failure):
         )
 
 
-async def test_listing_requires_csrf(raw_client, seeded):
+@pytest.mark.parametrize(("operator", "expected"), [(False, "forbidden"), (True, "csrf_mismatch")])
+async def test_listing_requires_csrf(raw_client, seeded, operator, expected):
     item = seeded["public_unlisted"]
-    registered = await raw_client.post(
-        "/api/auth/register",
-        json={"name": "Operator", "email": "operator@example.com", "password": str(uuid.uuid4())},
+    await register_session(
+        raw_client,
+        email="operator@example.com",
+        name="Operator",
+        password=str(uuid.uuid4()),
+        super_first=operator,
     )
-    assert registered.status_code == 201
     response = await raw_client.post(
         f"/api/marketplace/admin/items/{item.id}/listed", json={"is_listed": True}
     )
-    assert response.status_code == 403 and "csrf" in response.text.lower()
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == expected
     async with TestSession() as db:
         assert (await db.get_one(MarketplaceItem, item.id)).is_listed is False

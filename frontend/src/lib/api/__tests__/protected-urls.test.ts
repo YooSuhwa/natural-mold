@@ -12,6 +12,10 @@ describe('protected file requests', () => {
     '/api/artifacts/a/content?version_id=abc&full_text=true',
     '/api/rooms/r/files/candidates/v/preview',
     '/api/uploads/u',
+    '/api/uploads/u/metadata',
+    '/api/artifacts/a/versions/v/resources',
+    '/api/artifacts/a/edit-fields?version_id=v',
+    '/api/conversations/c/working-document',
     '/api/auth/me/avatar-image',
     '/api/artifacts/a/proposals/p/preview',
   ])('versions only once and preserves the document reference %s', (path) => {

@@ -14,6 +14,7 @@ import {
   type RoomFollowupStatus,
 } from './room-cards-followup'
 import { useRoomParticipantLabel } from './room-author-label'
+import { RoomPublishedText } from './room-published-text'
 import { RoomResultHandoff, type HandoffAction } from './room-result-handoff'
 
 export interface RoomRequestCardsProps {
@@ -180,7 +181,7 @@ function PublishedItem({
     return (
       <div className="grid gap-0.5 text-sm">
         <span className="text-xs text-muted-foreground">{t('result')}</span>
-        <p className="whitespace-pre-wrap wrap-anywhere">{item.body}</p>
+        <RoomPublishedText text={item.body} />
       </div>
     )
   }

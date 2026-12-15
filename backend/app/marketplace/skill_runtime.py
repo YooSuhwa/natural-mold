@@ -41,11 +41,13 @@ import logging
 import shutil
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from app.agent_runtime.runtime_config import _DATA_DIR
+from app.marketplace.document_skills import DOCUMENT_STUDIOS
 from app.storage.paths import run_data_path_or_none
 
 logger = logging.getLogger(__name__)
@@ -129,6 +131,13 @@ class SkillToolContext:
     run_id: str | None = None
     audit_kind: SkillExecutionAuditKind = "execute_in_skill"
     goal_sandbox_run_id: str | None = field(default=None, kw_only=True)
+    document_publisher: Callable[[Path, str, str], Awaitable[str]] | None = field(
+        default=None, kw_only=True
+    )
+    studio_publishers: dict[str, Callable[[Path, str, str], Awaitable[str]]] = field(
+        default_factory=dict, kw_only=True
+    )
+    document_script: Path | None = field(default=None, kw_only=True)
     requires_sandbox: bool = field(default=False, kw_only=True)
     tenant_id: uuid.UUID = field(kw_only=True)
 
@@ -286,7 +295,34 @@ def build_skill_runtime_context(
             _materialize_skill(descriptor, runtime_root)
             descriptors[descriptor.slug] = descriptor
 
+    from functools import partial
+
+    publisher = None
+    script = None
+    studio_publishers = {}
+    studios = DOCUMENT_STUDIOS.keys() & descriptors.keys()
+    if studios:
+        from app.services import verified_skill
+        from app.services.document_studio import publish
+
+        cid = _uuid_or_none(cfg.thread_id)
+        actor = _uuid_or_none(cfg.credential_subject_user_id or cfg.user_id)
+        if cid and actor == cfg.org_context.user_id and cfg.room_execution is None:
+            for slug in studios:
+                if publish.enabled(slug):
+                    studio_publishers[slug] = partial(publish.publish, cfg.org_context, cid, slug)
+                    script = verified_skill.SCRIPT
+    if "verified-document" in descriptors:
+        from app.services import verified_skill
+
+        if verified_skill.supported():
+            publisher = verified_skill.publish
+            script = verified_skill.SCRIPT
+
     return SkillToolContext(
+        document_publisher=publisher,
+        studio_publishers=studio_publishers,
+        document_script=script,
         thread_id=cfg.thread_id,
         output_dir=output_dir,
         runtime_root=runtime_root,

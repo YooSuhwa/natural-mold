@@ -36,8 +36,8 @@ export function useCredentials(enabled = true) {
   return useQuery({
     queryKey: credentialQueryKeys.all,
     queryFn: credentialsApi.list,
-    staleTime: 30_000,
     enabled,
+    staleTime: 30_000,
   })
 }
 

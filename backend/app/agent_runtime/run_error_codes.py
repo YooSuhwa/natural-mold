@@ -56,6 +56,8 @@ _PROTECTED_RUN_CODES = (
     | {
         REFUSAL_RUN_ERROR_CODE,
         PartialModelStreamError.code,
+        "provider_budget_exceeded",
+        "provider_timeout",
         "recovery_output_started",
         "recovery_policy_changed",
         "recovery_checkpoint_unavailable",
@@ -155,6 +157,18 @@ def run_error_code(error: BaseException | None, default: str) -> str:
         return REFUSAL_RUN_ERROR_CODE
     if any(isinstance(item, PartialModelStreamError) for item in _chain(error)):
         return PartialModelStreamError.code
+    from openai import APIStatusError, APITimeoutError
+
+    for item in _chain(error):
+        if isinstance(item, APITimeoutError):
+            return "provider_timeout"
+        if isinstance(item, APIStatusError):
+            if item.status_code == 504:
+                return "provider_timeout"
+            if item.status_code in (400, 403, 429) and isinstance(item.body, Mapping):
+                detail = item.body.get("error", item.body)
+                if isinstance(detail, Mapping) and detail.get("type") == "budget_exceeded":
+                    return "provider_budget_exceeded"
     return prestart_error_code(error) or default
 
 

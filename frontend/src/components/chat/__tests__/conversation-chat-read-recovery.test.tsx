@@ -134,3 +134,50 @@ it.each(['same', 'changed'] as const)(
     )
   },
 )
+
+it('only loads the working document after the draft conversation has been created', async () => {
+  const { documentKeys } = await import('@/lib/api/document-keys')
+  const client = createTestQueryClient()
+  client.setQueryData(documentKeys.capabilities, {
+    editor_protocol: 1,
+    revisions: true,
+    formats: {},
+  })
+  const fixture = installChatApi({ textOnly: true })
+  const request = globalThis.fetch
+  const reads: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (url.endsWith('/ag-ui/history-page')) {
+      const snapshot = await request(url.replace('/history-page', '/snapshot'), init)
+      const history = {
+        ...(await snapshot.json()),
+        display: { conversation_source: 'ui', total_estimated_cost: 0, messages: [] },
+      }
+      return Response.json({ history, before: null, olderCursor: null, olderTipMessageId: null })
+    }
+    if (new URL(url, 'http://localhost').pathname.endsWith('/working-document')) {
+      reads.push(url)
+      return Response.json({ generation: 0, document: null })
+    }
+    return request(input, init)
+  })
+  const page = (draft: boolean) => (
+    <QueryClientProvider client={client}>
+      <ConversationChat
+        preset="conversation"
+        draft={draft}
+        conversationId={threadId}
+        agentId="synthetic-agent"
+      />
+    </QueryClientProvider>
+  )
+  const ui = render(page(true))
+  await waitFor(() => expect(fixture.snapshotReads).toHaveBeenCalled())
+  expect(await screen.findByRole('textbox')).toBeVisible()
+  expect(reads).toHaveLength(0)
+  ui.rerender(page(false))
+  await waitFor(() =>
+    expect(reads).toEqual([expect.stringContaining(threadId + '/working-document')]),
+  )
+})

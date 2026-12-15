@@ -1,3 +1,5 @@
+import { http, HttpResponse } from 'msw'
+import { server } from '../../../../tests/setup'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, within } from '../../../../tests/test-utils'
 import {
@@ -326,6 +328,20 @@ describe('fileItemToBrief', () => {
 })
 
 describe('MessageAttachmentItem', () => {
+  it.each([
+    ['hml', 'application/x-hwpml'],
+    ['odt', 'application/vnd.oasis.opendocument.text'],
+    ['ppt', 'application/vnd.ms-powerpoint'],
+  ])('keeps %s uploads text-only', async (extension, mime_type) => {
+    const user = userEvent.setup()
+    render(
+      <MessageAttachmentItem brief={brief({ filename: 'attachment.' + extension, mime_type })} />,
+    )
+    await user.click(screen.getByRole('button', { name: /attachment/ }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('hello from a text attachment')).toBeVisible()
+    expect(dialog.queryByRole('button', { name: '문서 보기' })).toBeNull()
+  })
   it('renders an image attachment via the shared ChatImage viewer', () => {
     render(<MessageAttachmentItem brief={brief()} />)
 
@@ -357,17 +373,30 @@ describe('MessageAttachmentItem', () => {
     expect(button).toHaveTextContent('spec.pdf')
   })
 
-  it('opens the artifact preview dialog for a non-image file', async () => {
+  it('opens a PDF preview dialog and hides a missing upload response', async () => {
+    server.use(
+      http.get('*/api/uploads/u3', () =>
+        HttpResponse.json({ detail: 'internal detail' }, { status: 404 }),
+      ),
+    )
     const user = userEvent.setup()
     render(
       <MessageAttachmentItem
-        brief={brief({ id: 'u3', filename: 'spec.pdf', mime_type: 'application/pdf' })}
+        brief={brief({
+          id: 'u3',
+          url: '/api/uploads/u3',
+          filename: 'spec.pdf',
+          mime_type: 'application/pdf',
+        })}
       />,
     )
 
     expect(screen.queryByRole('dialog')).toBeNull()
     await user.click(screen.getByRole('button', { name: /spec\.pdf/ }))
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByRole('alert')).toBeVisible()
+    expect(dialog.querySelector('iframe')).toBeNull()
+    expect(within(dialog).queryByText('internal detail')).toBeNull()
   })
 
   it('renders text content for a text attachment (via /uploads/{id}/content, not artifacts)', async () => {

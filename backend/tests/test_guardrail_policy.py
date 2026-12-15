@@ -416,6 +416,7 @@ async def test_a_running_turn_keeps_its_rules_and_the_next_turn_gets_the_new_pol
         row = await check.get(ConversationRun, first)
         assert row is not None and row.metadata_json is not None
         assert row.metadata_json[RUN_METADATA_KEY]["rules"]["template"] == "builtin:kr-default"
+        assert row.metadata_json[RUN_METADATA_KEY]["document_edits"] == "versioned"
 
     await _set_policy(mode="default", default_template="builtin:kr-observe")
     resumed = await _pin(await _new_run(db, conversation_id, agent), conversation_id, agent, True)

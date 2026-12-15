@@ -15,6 +15,8 @@ PROTECTED_ROUTES = frozenset(
         ("GET", "/api/artifacts/{artifact_id}/proposals/{proposal_id}/preview"),
         ("GET", "/api/artifacts/{artifact_id}/versions"),
         ("GET", "/api/artifacts/{artifact_id}/versions/{version_id}/fields"),
+        ("GET", "/api/artifacts/{artifact_id}/versions/{version_id}/resources"),
+        ("GET", "/api/artifacts/{artifact_id}/edit-fields"),
         ("GET", "/api/auth/me/avatar-image"),
         ("GET", "/api/builder/{session_id}/image/{filename}"),
         ("GET", "/api/conversations/{conversation_id}/artifacts/{artifact_id}/content"),
@@ -26,6 +28,7 @@ PROTECTED_ROUTES = frozenset(
         ),
         ("GET", "/api/conversations/{conversation_id}/messages/{message_id}/evidence"),
         ("GET", "/api/conversations/{conversation_id}/runs/{run_id}/documents"),
+        ("GET", "/api/conversations/{conversation_id}/working-document"),
         ("GET", "/api/documents/attachments"),
         ("GET", "/api/mcp-servers/export"),
         ("GET", "/api/memories/export"),
@@ -48,6 +51,7 @@ PROTECTED_ROUTES = frozenset(
         ("GET", "/api/skills/{skill_id}/files/{file_path:path}"),
         ("GET", "/api/skills/{skill_id}/revisions/{revision_id}/files/content"),
         ("GET", "/api/uploads/{upload_id}"),
+        ("GET", "/api/uploads/{upload_id}/metadata"),
         ("GET", "/api/uploads/{upload_id}/content"),
     }
 )

@@ -390,8 +390,12 @@ FORWARDED = {
         "q.member_period_id == scope.period_id",
         "a.id == scope.assignment_id",
     ),
+    "services.room_timeline_projection.project_room_event": (
+        "await _bundle(db, actor, scope, event, surface='stream')",
+    ),
     "services.room_timeline_projection._bundle": (
         "scope.require_actor(actor)",
+        "await project_assignment(db, actor, scope, event, surface=surface)",
         "event.recipient_user_id == scope.user_id",
         "event.assignment_id != scope.assignment_id",
     ),
@@ -466,14 +470,22 @@ FORWARDED = {
         "(event.request_id, event.attempt_no, scope.period_id) != "
         "(request.id, attempt.attempt_no, work.period_id)",
         "event.audience == 'requester' and (not detail)",
-        "surface == 'timeline'",
+        "surface in ('timeline', 'stream')",
+        "event.seq if surface == 'stream' else None",
+        (
+            "await can_publish_assignment_result(db, actor, room_id=scope.room_id, "
+            "assignment_id=attempt.id, authz=scope.authz, through_seq=through_seq)"
+        ),
         "bool(controls and live and detail and message.author_user_id == actor.user_id "
         "and 'can_request' in scope.permissions "
         "and room_text_commands_available() "
         "and await followup_placement(db, actor, attempt, authz=scope.authz) is not None)",
         "await peer_exchanges(db, actor, scope, attempt, request) "
         "if work.has_text and (collaboration or peer_wait) else []",
-        "await plan_progress(db, request, attempt.id) if collaboration and detail else None",
+        (
+            "await plan_progress(db, request, attempt.id, through_seq=through_seq, "
+            "can_publish=can_publish) if collaboration and detail else None"
+        ),
         "await visible_handoff(db, actor, attempt, scope.authz) if collaboration and detail else None",
     ),
     "services.room_timeline_supplements.project_supplement_review": (

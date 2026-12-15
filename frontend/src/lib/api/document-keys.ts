@@ -1,4 +1,12 @@
 export const documentKeys = {
+  metadata: (id: string) => ['upload-content', id, 'metadata'] as const,
+  pdf: (id: string, version: string, url: string) =>
+    version
+      ? (['artifacts', 'pdf', id, version, url] as const)
+      : (['upload-content', id, 'pdf', url] as const),
+  images: (id: string, version: string | null | undefined) =>
+    ['artifacts', 'image-resources', id, version] as const,
+  draft: (id?: string, proposal?: string) => ['working-draft', id, proposal] as const,
   source: (id: string, version: string, upload: boolean) =>
     upload
       ? (['upload-content', id, 'source'] as const)

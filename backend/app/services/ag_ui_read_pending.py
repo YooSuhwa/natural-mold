@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,11 +74,12 @@ async def constrain_legacy_child_visibility(
     context: OrgContext,
     run: ConversationRun,
     visibility: ChildVisibility,
+    non_delegating: set[tuple[UUID, UUID, str]] | None = None,
 ) -> ChildVisibility:
     """Fence journal replay before its first child frame, also for superseded interrupts."""
     if not visibility.allow_legacy_details or run.status != "interrupted":
         return visibility
-    historical = await historical_child_visibility(db, conversation, context, run)
+    historical = await historical_child_visibility(db, conversation, context, run, non_delegating)
     if historical is not None:
         return historical
     proof = await _read_run_proof(db, conversation, context, run)

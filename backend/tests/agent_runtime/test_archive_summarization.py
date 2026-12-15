@@ -293,3 +293,43 @@ async def test_the_summary_model_never_reads_a_refused_request(
     assert summaries, "the summary call ran"
     assert all("원문-1" not in text for text in model.sent)
     assert any(REFUSED_INPUT_TEXT in text for text in summaries)
+
+
+@pytest.mark.parametrize("stored", [False, True])
+async def test_studio_summary_keeps_the_current_user_brief_on_resume_only(tmp_path, stored):
+    from langchain_core.messages import ToolMessage
+
+    backend = ScopedOffloadBackend(tmp_path, OffloadIdentity("owner", "thread", "run"), uuid4())
+    model = _Recording(messages=itertools.cycle(["자동 요약과 제안"]))
+    model.sent = []
+    agent = _agent(backend, InMemorySaver(), stored=stored, archive=True, model=model)
+    config: Any = {"configurable": {"thread_id": "thread"}}
+    req = "예약은 74, 99, 83, 66명이야. 표는 한 시트에 담아 줘."
+    messages: list[Any] = [HumanMessage(id="brief", content=req)]
+    for i in range(12):
+        token = f"step_{i}"
+        messages.extend(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": token,
+                            "name": "compose_studio_draft",
+                            "args": {"code": "word " * 960},
+                        }
+                    ],
+                ),
+                ToolMessage(
+                    "초안 작성 " + ("part " * 560), name="compose_studio_draft", tool_call_id=token
+                ),
+            ]
+        )
+    await agent.ainvoke({"messages": messages}, config)
+    values = (await agent.aget_state(config)).values
+    summary = values["_summarization_event"]["summary_message"]
+    assert req not in summary.content
+    assert req in model.sent[-1]
+    assert sum(req in str(m.content) for m in values["messages"]) == 1
+    await agent.ainvoke({"messages": [HumanMessage("별 사진을 만들어 줘")]}, config)
+    assert req not in model.sent[-1]

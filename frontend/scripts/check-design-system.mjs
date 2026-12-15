@@ -494,6 +494,16 @@ const INLINE_SVG_ALLOWLIST = [
 
 const STYLE_ATTRIBUTE_ALLOWLIST = [
   {
+    owner: 'Document viewer maintainers',
+    expires: '2027-03-31',
+    removeWhen: 'Replace when the shared workbook viewer supports cell formatting.',
+    filePath: 'src/components/chat/artifacts/providers/xlsx-preview.tsx',
+    reason:
+      'Workbook cells use source alignment, clamped sizes, colors and available adjacent width.',
+    context:
+      /^style=\{(?:cell\?\.style|cell\.overflowStyle|\{ minWidth: activeSheet\.widths\?\.\[i\] \})\}/,
+  },
+  {
     ...legacyReview,
     filePath: 'src/components/chat/context/document-evidence.tsx',
     reason: 'OCR line coordinates as percentages of the source image',

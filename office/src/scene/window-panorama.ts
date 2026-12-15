@@ -93,7 +93,7 @@ export function paintWindowPanorama(
 ): void {
   const base = palettes[period];
   const dark = period === "night" || period === "evening";
-  const winter = skin === "christmas";
+  const winter = skin === "christmas" || (skin === "default" && weather === "snow");
   const autumn = skin === "halloween";
   const p = winter ? {
     ...base,

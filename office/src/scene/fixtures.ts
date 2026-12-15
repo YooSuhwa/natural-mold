@@ -64,7 +64,7 @@ export const workKeyboard = { x: -0.08, z: -0.41 };
 
 export function dispenserFixture(group: Group) {
   return fixture(group, [[0, 0, 0.9, 0.85]], {
-    approach: [0, 0, 1.32],
+    approach: [0, 0, 1.49],
     wait: [1.2, 0, 3.2],
     button: [0.24, 1.04, 0.641],
     nozzle: [0, 1.04, 0.51],

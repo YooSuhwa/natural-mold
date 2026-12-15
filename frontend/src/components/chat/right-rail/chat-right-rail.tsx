@@ -1,8 +1,16 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { useAtom, useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
 import { toolResultTitle } from '@/lib/display/tool-labels'
 import {
@@ -11,6 +19,9 @@ import {
   CopyIcon,
   DownloadIcon,
   EyeIcon,
+  ListIcon,
+  Maximize2Icon,
+  Minimize2Icon,
   MoreHorizontalIcon,
   RefreshCcwIcon,
   StarIcon,
@@ -27,12 +38,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { artifactKeys } from '@/lib/api/artifacts'
-import { copyDocumentSource } from '@/lib/api/document-source'
-import { toast } from 'sonner'
+import { useDocumentCopy } from '@/lib/hooks/use-document-copy'
 import { useSetArtifactFavorite } from '@/lib/hooks/use-artifact-library'
-import { reportClientWarning } from '@/lib/logging/client-logger'
 import { cn, resolveImageUrl } from '@/lib/utils'
-import { chatArtifactsAtom, type ChatArtifactsState } from '@/lib/stores/chat-artifacts'
+import { useRailArtifact } from '@/lib/hooks/use-rail-artifact'
 import {
   chatRightRailAtom,
   chatRightRailWidthAtom,
@@ -49,6 +58,7 @@ import type { ArtifactSummary } from '@/lib/types'
 import { SubagentPanelContent } from './subagent-panel-content'
 import { ToolResultPanelContent } from './tool-result-panel-content'
 import { OutlinePanelContent } from './outline-panel-content'
+import { DocumentEditorHost } from '@/components/artifacts/document-panel'
 import { ArtifactPanelContent } from './artifact-panel-content'
 
 interface Props {
@@ -63,6 +73,15 @@ function conversationIdForState(state: RightRailState): string | null | undefine
   if (state.mode === 'artifacts') return state.artifacts.conversationId
   return undefined
 }
+
+const narrowViewport = '(width < 80rem)'
+function listenViewport(notify: () => void) {
+  const media = window.matchMedia(narrowViewport)
+  media.addEventListener('change', notify)
+  return () => media.removeEventListener('change', notify)
+}
+const isNarrow = () => window.matchMedia(narrowViewport).matches
+const initialViewport = () => false
 
 export function ChatRightRail({ className, conversationId }: Props) {
   const t = useTranslations('chat.rightRail')
@@ -79,19 +98,27 @@ export function ChatRightRail({ className, conversationId }: Props) {
     stateConversationId !== null &&
     stateConversationId !== conversationId
   const isOpen = state.mode !== 'none' && !isStaleConversation
+  const narrow = useSyncExternalStore(listenViewport, isNarrow, initialViewport)
   const isInlineRailAvailable =
-    splitParentWidth === null || splitParentWidth >= RIGHT_RAIL_WIDTH_MIN_PX + CHAT_MIN_WIDTH_PX
+    (state.mode !== 'artifacts' || !narrow) &&
+    (splitParentWidth === null || splitParentWidth >= RIGHT_RAIL_WIDTH_MIN_PX + CHAT_MIN_WIDTH_PX)
   const maxWidth = clampRightRailWidth(RIGHT_RAIL_WIDTH_MAX_PX, splitParentWidth ?? undefined)
   const stableWidth = clampRightRailWidth(storedWidth, splitParentWidth ?? undefined)
+  const wide = state.mode === 'artifacts' && state.artifacts.wide && state.artifacts.view !== 'list'
   const effectiveWidth =
-    isOpen && isInlineRailAvailable ? Math.min(previewWidth ?? stableWidth, maxWidth) : 0
+    !isOpen || !isInlineRailAvailable
+      ? 0
+      : wide && splitParentWidth
+        ? Math.min(1280, splitParentWidth - CHAT_MIN_WIDTH_PX)
+        : Math.min(previewWidth ?? stableWidth, maxWidth)
   const isCollapsePreview = previewWidth !== null && previewWidth < RIGHT_RAIL_COLLAPSE_THRESHOLD_PX
+  const overlay = state.mode === 'artifacts' && isOpen && !isInlineRailAvailable
   const rightRailStyle = useMemo<CSSProperties & { '--chat-right-rail-width': string }>(
     () => ({
       '--chat-right-rail-width': `${effectiveWidth}px`,
-      width: isOpen ? 'var(--chat-right-rail-width)' : 0,
+      width: overlay ? undefined : isOpen ? 'var(--chat-right-rail-width)' : 0,
     }),
-    [effectiveWidth, isOpen],
+    [effectiveWidth, isOpen, overlay],
   )
 
   const previewRightRailWidth = useCallback(
@@ -142,68 +169,72 @@ export function ChatRightRail({ className, conversationId }: Props) {
   }, [])
 
   return (
-    <>
+    <DocumentEditorHost key={conversationId ?? stateConversationId}>
       <aside
         ref={rightRailRef}
         data-slot="chat-right-rail"
         data-collapse-preview={isCollapsePreview ? 'true' : undefined}
         className={cn(
-          'relative hidden shrink-0 overflow-hidden bg-muted/30 transition-[width] duration-200',
+          overlay
+            ? 'fixed inset-0 z-40'
+            : 'relative hidden shrink-0 overflow-hidden bg-muted/30 transition-[width] duration-200',
           isInlineRailAvailable && 'xl:block',
           className,
         )}
         style={rightRailStyle}
-        aria-hidden={!isOpen || !isInlineRailAvailable}
+        aria-hidden={!overlay && (!isOpen || !isInlineRailAvailable)}
       >
-        {isOpen && isInlineRailAvailable ? (
-          <>
-            <HorizontalResizeHandle
-              ariaLabel={t('resizePanel')}
-              className="absolute inset-y-0 left-0 z-20 hidden xl:flex"
-              collapsedValueText={t('collapsedPanel')}
-              collapseThreshold={RIGHT_RAIL_COLLAPSE_THRESHOLD_PX}
-              maxWidth={maxWidth}
-              minWidth={RIGHT_RAIL_WIDTH_MIN_PX}
-              onCancelPreview={cancelRightRailPreview}
-              onCollapse={closeRightRail}
-              onCommitWidth={commitRightRailWidth}
-              onPreviewWidth={previewRightRailWidth}
-              onReset={() => commitRightRailWidth(RIGHT_RAIL_WIDTH_DEFAULT_PX)}
-              side="right"
-              variantClassName="moldy-right-rail-resize-handle"
-              width={effectiveWidth}
-            />
-            <RailFrame state={state} className="w-full" onClose={closeRightRail} />
-          </>
+        {isOpen && isInlineRailAvailable && !wide ? (
+          <HorizontalResizeHandle
+            ariaLabel={t('resizePanel')}
+            className="absolute inset-y-0 left-0 z-20 hidden xl:flex"
+            collapsedValueText={t('collapsedPanel')}
+            collapseThreshold={RIGHT_RAIL_COLLAPSE_THRESHOLD_PX}
+            maxWidth={maxWidth}
+            minWidth={RIGHT_RAIL_WIDTH_MIN_PX}
+            onCancelPreview={cancelRightRailPreview}
+            onCollapse={closeRightRail}
+            onCommitWidth={commitRightRailWidth}
+            onPreviewWidth={previewRightRailWidth}
+            onReset={() => commitRightRailWidth(RIGHT_RAIL_WIDTH_DEFAULT_PX)}
+            side="right"
+            variantClassName="moldy-right-rail-resize-handle"
+            width={effectiveWidth}
+          />
+        ) : null}
+        {isOpen && (isInlineRailAvailable || overlay) ? (
+          <div
+            role={overlay ? 'dialog' : undefined}
+            aria-modal={overlay || undefined}
+            className="h-full w-full"
+          >
+            <div
+              className={overlay ? 'moldy-artifact-mobile-layer absolute inset-0' : 'h-full w-full'}
+            >
+              <RailFrame state={state} className="h-full w-full" onClose={closeRightRail} />
+            </div>
+          </div>
         ) : null}
       </aside>
 
-      {isOpen ? (
+      {isOpen && state.mode !== 'artifacts' ? (
         <div
           className={cn('fixed inset-0 z-40', isInlineRailAvailable && 'xl:hidden')}
           role="dialog"
           aria-modal="true"
         >
-          {state.mode === 'artifacts' ? (
-            <div className="moldy-artifact-mobile-layer absolute inset-0">
-              <RailFrame state={state} className="h-full w-full" onClose={closeRightRail} />
-            </div>
-          ) : (
-            <>
-              <button
-                type="button"
-                aria-label={t('closePanel')}
-                className="absolute inset-0 bg-background/60 backdrop-blur-sm"
-                onClick={closeRightRail}
-              />
-              <div className="moldy-side-panel moldy-right-rail-mobile absolute inset-y-0 right-0">
-                <RailFrame state={state} className="h-full w-full" onClose={closeRightRail} />
-              </div>
-            </>
-          )}
+          <button
+            type="button"
+            aria-label={t('closePanel')}
+            className="absolute inset-0 bg-background/60 backdrop-blur-sm"
+            onClick={closeRightRail}
+          />
+          <div className="moldy-side-panel moldy-right-rail-mobile absolute inset-y-0 right-0">
+            <RailFrame state={state} className="h-full w-full" onClose={closeRightRail} />
+          </div>
         </div>
       ) : null}
-    </>
+    </DocumentEditorHost>
   )
 }
 
@@ -216,9 +247,7 @@ interface RailFrameProps {
 function RailFrame({ state, className, onClose }: RailFrameProps) {
   const t = useTranslations('chat.rightRail')
   const catalog = useTranslations('tool.catalog')
-  const artifactsByConversation = useAtomValue(chatArtifactsAtom)
-  const selectedArtifact =
-    state.mode === 'artifacts' ? artifactForPayload(state.artifacts, artifactsByConversation) : null
+  const selectedArtifact = useRailArtifact(state.mode === 'artifacts' ? state.artifacts : undefined)
   const artifactView =
     state.mode === 'artifacts'
       ? (state.artifacts.view ?? (state.artifacts.selectedArtifactId ? 'preview' : 'list'))
@@ -277,7 +306,7 @@ function RailFrame({ state, className, onClose }: RailFrameProps) {
           </Button>
         </header>
       )}
-      <div className="flex-1 overflow-y-auto px-4 py-4">
+      <div data-slot="chat-right-rail-scroll" className="flex-1 overflow-y-auto px-4 py-4">
         {state.mode === 'subagent' ? <SubagentPanelContent payload={state.subagent} /> : null}
         {state.mode === 'tool-result' ? (
           <ToolResultPanelContent payload={state.toolResult} />
@@ -287,20 +316,6 @@ function RailFrame({ state, className, onClose }: RailFrameProps) {
       </div>
     </div>
   )
-}
-
-function artifactForPayload(
-  payload: ArtifactsPayload,
-  artifactsByConversation: ChatArtifactsState,
-): ArtifactSummary | null {
-  const artifactState = artifactsByConversation[payload.conversationId]
-  const items = artifactState?.items ?? []
-  const selectedIds = [payload.selectedArtifactId, artifactState?.selectedArtifactId]
-  for (const selectedId of selectedIds) {
-    const artifact = items.find((item) => item.id === selectedId)
-    if (artifact) return artifact
-  }
-  return items[0] ?? null
 }
 
 function downloadArtifact(artifact: ArtifactSummary): void {
@@ -327,7 +342,7 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
   const setRightRail = useSetAtom(chatRightRailAtom)
   const favoriteMutation = useSetArtifactFavorite()
   const queryClient = useQueryClient()
-  const [copied, setCopied] = useState(false)
+  const { copy, copying, copied } = useDocumentCopy(artifact, false)
   const previewMode = payload.previewMode ?? 'preview'
   const canShowSource = canShowArtifactSource(artifact)
 
@@ -345,19 +360,6 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
     },
     [artifact.id, payload, setRightRail],
   )
-
-  const handleCopy = useCallback(async () => {
-    if (!canShowSource) return
-    try {
-      await copyDocumentSource(artifact, false)
-      toast.success(tArtifacts('copied'))
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1800)
-    } catch (error) {
-      toast.error(tArtifacts('copyFailed'))
-      reportClientWarning('ArtifactViewerHeader', 'failed to copy artifact text', error)
-    }
-  }, [artifact, canShowSource, tArtifacts])
 
   const handleRefresh = useCallback(() => {
     queryClient.invalidateQueries({
@@ -385,7 +387,7 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
         <XIcon className="size-4" />
       </Button>
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <div className="hidden shrink-0 items-center gap-1 xl:flex">
+        <div className={cn('hidden shrink-0 items-center gap-1', canShowSource && 'xl:flex')}>
           <Button
             variant={previewMode === 'preview' ? 'secondary' : 'ghost'}
             size="icon-sm"
@@ -410,6 +412,23 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={tArtifacts('backToList')}
+          onClick={() =>
+            setRightRail({
+              mode: 'artifacts',
+              artifacts: {
+                conversationId: payload.conversationId,
+                selectedArtifactId: artifact.id,
+                view: 'list',
+              },
+            })
+          }
+        >
+          <ListIcon className="size-4" />
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -440,7 +459,7 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
               {tArtifacts('codeMode')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={!canShowSource} onClick={() => void handleCopy()}>
+            <DropdownMenuItem disabled={!canShowSource || copying} onClick={() => void copy()}>
               <CopyIcon />
               {copied ? tArtifacts('copied') : tArtifacts('copyContents')}
             </DropdownMenuItem>
@@ -462,6 +481,22 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
           onClick={handleRefresh}
         >
           <RefreshCcwIcon className="size-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="hidden xl:inline-flex"
+          aria-label={tArtifacts(payload.wide ? 'restoreWidth' : 'widePreview')}
+          title={tArtifacts(payload.wide ? 'restoreWidth' : 'widePreview')}
+          onClick={() =>
+            setRightRail({ mode: 'artifacts', artifacts: { ...payload, wide: !payload.wide } })
+          }
+        >
+          {payload.wide ? (
+            <Minimize2Icon className="size-4" />
+          ) : (
+            <Maximize2Icon className="size-4" />
+          )}
         </Button>
         <Button
           variant="ghost"

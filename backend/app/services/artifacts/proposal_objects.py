@@ -50,8 +50,21 @@ def _digest(path: Path, key: str) -> str:
 async def persist_preview(
     row: ArtifactProposal, artifact: ConversationArtifact, number: int, data: bytes
 ) -> StoredArtifactObject:
+    return await persist_bytes(artifact, number, version_id(row), data, row.digest)
+
+
+async def persist_bytes(
+    artifact: ConversationArtifact, number: int, vid: uuid.UUID, data: bytes, digest: str
+) -> StoredArtifactObject:
     storage = get_artifact_storage_backend()
-    key = reserved_key(row, artifact, number)
+    key = artifact_object_key(
+        conversation_id=artifact.conversation_id,
+        artifact_id=artifact.id,
+        version_number=number,
+        display_name=artifact.display_name,
+        tenant_id=artifact.tenant_id,
+        object_version_id=vid,
+    )
     with tempfile.TemporaryDirectory() as private:
         path = Path(private) / "result"
         await asyncio.to_thread(path.write_bytes, data)
@@ -63,7 +76,7 @@ async def persist_preview(
                 display_name=artifact.display_name,
                 source_path=path,
                 tenant_id=artifact.tenant_id,
-                object_version_id=version_id(row),
+                object_version_id=vid,
             )
         except FileExistsError:
             local = await storage.local_path(object_key=key, tenant_id=artifact.tenant_id)
@@ -71,7 +84,7 @@ async def persist_preview(
     if (
         stored.object_key != key
         or stored.path is None
-        or await asyncio.to_thread(_digest, stored.path, key) != row.digest
+        or await asyncio.to_thread(_digest, stored.path, key) != digest
     ):
         raise HTTPException(409, "PROPOSAL_OBJECT_MISMATCH")
     return stored

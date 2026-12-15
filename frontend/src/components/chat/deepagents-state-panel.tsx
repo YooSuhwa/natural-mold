@@ -34,6 +34,11 @@ export function DeepAgentsStatePanel({
   const t = useTranslations('chat.deepAgentsState')
   const showTodosSection = showTodos && state.todos.length > 0
   const showFilesSection = state.files.length > 0
+  const officeDocuments = state.files.every(
+    (file) =>
+      /\.(?:xlsx|hwpx|pptx|docx)$/i.test(file.name) ||
+      /\.(?:xlsx|hwpx|pptx|docx)$/i.test(file.path ?? ''),
+  )
   if (!showTodosSection && !showFilesSection) return null
 
   return (
@@ -71,11 +76,13 @@ export function DeepAgentsStatePanel({
               onEditFile={onEditFile}
               onSaveFile={onSaveFile}
             />
-            <p className="text-xs text-muted-foreground">
-              {isLoading || isInterrupted
-                ? t('files.editDisabledRunning')
-                : t('files.editDisabledUnsupported')}
-            </p>
+            {!officeDocuments && (
+              <p className="text-xs text-muted-foreground">
+                {isLoading || isInterrupted
+                  ? t('files.editDisabledRunning')
+                  : t('files.editDisabledUnsupported')}
+              </p>
+            )}
           </div>
         </CollapsiblePill>
       ) : null}

@@ -1,0 +1,54 @@
+export function studioReviewFailure(result: unknown) {
+  if (typeof result !== 'string') return null
+  const line = result.trimStart()
+  const clipped =
+    /^Error: (?:출력 )?(\d{1,3})쪽 (?:하단이 잘립니다|본문이 잘립니다|인쇄 영역을 넘습니다)/.exec(
+      line,
+    )
+  if (clipped) return { kind: 'clipped' as const, page: Number(clipped[1]) }
+  const overlap =
+    /^Error: (\d{1,3})쪽 (?:그림 겹침|표 안의 문단이 겹칩니다|표와 문장이 겹칩니다)/.exec(line)
+  if (overlap) return { kind: 'overlapping' as const, page: Number(overlap[1]) }
+  if (/^Error: 격리 실행 오류 \(출력은 참고 자료\)/.test(line))
+    return { kind: 'buildError' as const }
+  return null
+}
+
+export function webPageReadFailure(toolName: string, result: unknown) {
+  if (toolName !== 'web_scraper' || typeof result !== 'string') return null
+  const match =
+    /^Error: 페이지를 읽지 못했습니다(?: \(HTTP ([45]\d{2})\)|\. HTTP ([45]\d{2}))?(?:\.|$)/.exec(
+      result,
+    )
+  if (!match) return null
+  return { code: match[1] ?? match[2] ?? null }
+}
+
+export function toolResultFailed(toolName: string, result: unknown) {
+  if (
+    typeof result === 'string' &&
+    /^(?:Error: filesystem permission denied|도구 실행에 실패했습니다\.)$/.test(result)
+  )
+    return true
+  if (toolName === 'compose_studio_draft' || toolName === 'read_studio_reference') {
+    let value = result
+    if (typeof result === 'string' && result.length <= 4096) {
+      try {
+        value = JSON.parse(result)
+      } catch {
+        return false
+      }
+    }
+    return !!value && typeof value === 'object' && 'error' in value && !!value.error
+  }
+  if (typeof result !== 'string') return false
+  if (toolName === 'web_scraper') return result.startsWith('Error: ')
+  if (toolName === 'inspect_saved_document')
+    return /^(파일명과 버전을 확인하세요|편집 용량 한도를 초과|문서 구조나 항목 수)/.test(result)
+  if (toolName === 'revise_saved_document')
+    return /^(선택한 곳을 구분할 수 없어|버전이 변경되었습니다|원본을 유지했습니다|수정할 수 없습니다)/.test(
+      result,
+    )
+  if (toolName === 'export_saved_pdf') return /^PDF를 저장하지 못했습니다\./.test(result)
+  return false
+}

@@ -194,3 +194,37 @@ describe('RunSummaryPanel', () => {
     expect(screen.getByText('이전 활동 일부가 생략되었습니다.')).toBeInTheDocument()
   })
 })
+
+it('uses readable activity labels for saved runs, including previously recorded calls', async () => {
+  const user = userEvent.setup()
+  const raw = [
+    ['model_usage', null],
+    ['tool_call', 'read_file'],
+    ['tool_call', 'research_search'],
+    ['tool_call', 'web_scraper'],
+    ['tool_call', 'grep'],
+    ['tool_call', 'private-extension-id'],
+    ['subagent_call', '편집 담당'],
+  ] as const
+  const activities = raw.map(([kind, name], index) => ({
+    key: String(index),
+    kind,
+    namespace: [],
+    callId: 'c' + index,
+    name,
+    elapsedMs: index * 500,
+  }))
+  render(<RunSummaryPanel summary={summary({ activities })} />)
+  await user.click(screen.getByRole('button', { name: '활동 보기' }))
+  const rows = screen.getAllByRole('listitem')
+  expect(rows.map((row) => row.firstElementChild?.textContent)).toEqual([
+    '모델 응답',
+    '파일 읽기',
+    '자료 검색',
+    '웹 페이지 읽기',
+    '파일에서 찾기',
+    '도구 실행',
+    '편집 담당',
+  ])
+  expect(rows[3]).toHaveTextContent('실행 후 1.5초')
+})

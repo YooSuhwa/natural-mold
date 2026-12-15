@@ -7,6 +7,7 @@ const {
   HeadingLevel,
   Packer,
   Paragraph,
+  StringContainer,
   Table,
   TableCell,
   TableRow,
@@ -135,6 +136,7 @@ async function main() {
     sections: [{ properties: {}, children }],
   });
 
+  doc.AppProperties.addChildElement(new StringContainer('Application', '몰디'));
   const buffer = await Packer.toBuffer(doc);
   fs.writeFileSync(outputPath, buffer);
   console.log(JSON.stringify({ ok: true, file: path.basename(outputPath), path: outputPath }));

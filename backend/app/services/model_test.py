@@ -472,7 +472,8 @@ def _provider_wire_shape(
         body["max_completion_tokens"] = TEST_COMPLETION_TOKEN_CAP
     else:
         body["max_tokens"] = TEST_COMPLETION_TOKEN_CAP
-        body["temperature"] = 0
+        if provider != "openai_compatible" or model_name != "claude-opus-5-5":
+            body["temperature"] = 0
     headers: dict[str, str] = {"Content-Type": "application/json"}
 
     if provider == "anthropic":

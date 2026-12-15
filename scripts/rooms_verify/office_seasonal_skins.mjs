@@ -43,7 +43,7 @@ async function observeScene(page) {
           let showcasePoint
           let weather
           let windowPoint
-          const accents = { gifts: 0, wreaths: 0, pumpkins: 0, bats: 0, santa: false, reindeer: false, star: false, plant: false }
+          const accents = { gifts: 0, wreaths: 0, pumpkins: 0, gardenPumpkins: 0, bats: 0, santa: false, reindeer: false, star: false, plant: false }
           const accentNames = {
             'office-christmas-gift': 'gifts', 'office-christmas-wreath': 'wreaths',
             'office-halloween-pumpkin': 'pumpkins', 'office-halloween-bats': 'bats',
@@ -67,7 +67,8 @@ async function observeScene(page) {
               showcaseVisible = document.elementFromPoint(x, y) === canvas
               showcasePoint = screenPoint(object.localToWorld(object.position.clone().set(0, 2.3, 0)))
             }
-            const key = accentNames[object.name]
+            const key = object.name === 'office-halloween-pumpkin' && object.parent.name === 'harvest-conservatory'
+              ? 'gardenPumpkins' : accentNames[object.name]
             if (key) accents[key] = typeof accents[key] === 'number' ? accents[key] + 1 : true
             if (object.name.startsWith('office-tree-twinkle-'))
               treeLights[object.name] = object.material.emissiveIntensity
@@ -76,6 +77,7 @@ async function observeScene(page) {
               actors[object.userData.employeeId] = {
                 seat, appearance,
                 hat: object.getObjectByName('office-santa-hat')?.visible === true,
+                witchHat: object.getObjectByName('office-witch-hat')?.visible === true,
                 lead: object.getObjectByName('room-team-lead-armband').visible,
               }
             }
@@ -116,6 +118,60 @@ async function choose(page, skin, activate = target => target.click(), after) {
     .toEqual(skin === 'default' ? [] : ['office-' + skin + '-lounge'])
   if (skin !== 'default') await expect.poll(async () => (await check(page))?.showcaseVisible, wait).toBe(true)
 }
+
+async function checkRoomWindows(page, skin, activate = target => target.click()) {
+  const room = page.locator('.real-office')
+  assert.equal(await room.getAttribute('data-office-skin'), skin === 'default' ? null : skin)
+  const chat = room.locator('.office-room-console')
+  await expect(chat).toBeVisible(wait)
+  const backdrop = await chat.evaluate(el => getComputedStyle(el).backgroundImage)
+  const emblem = await chat.locator('.office-chat-toolbar').evaluate(el => getComputedStyle(el, '::before').backgroundImage)
+  assert.equal(emblem === 'none', skin === 'default')
+  await activate(room.locator('.office-inbox-toggle'))
+  const dialog = page.getByRole('dialog', { name: '업무함' })
+  await expect(dialog).toBeVisible(wait)
+  const header = dialog.locator('.work-inbox-inner > header')
+  assert.equal(await header.evaluate(el => getComputedStyle(el).backgroundImage), backdrop)
+  assert.equal(await header.locator('h2').evaluate(el => getComputedStyle(el, '::after').backgroundImage), emblem)
+  const close = button(dialog, '업무함 닫기')
+  const [titleBox, closeBox] = await Promise.all([header.locator('h2').boundingBox(), close.boundingBox()])
+  assert.ok(titleBox.x + titleBox.width <= closeBox.x && closeBox.y < titleBox.y + titleBox.height)
+  await activate(close)
+  await expect(dialog).not.toBeVisible(wait)
+  return emblem
+}
+
+const drawerWidths = [761, 850, 851, 1024, 1280, 1440, 1680]
+
+async function checkComposerSpace(page) {
+  const chat = page.locator('.office-room-console')
+  const person = page.locator('[data-office-panel="person"]')
+  const roster = page.locator('.real-office-roster[data-directory-open]')
+  async function alongside(panel) {
+    await expect(panel).toBeVisible(wait)
+    await expect(chat).toBeVisible(wait)
+    const [sheet, field] = await Promise.all([panel.boundingBox(), chat.boundingBox()])
+    const width = page.viewportSize().width
+    const status = await page.locator('.office-room-counts').boundingBox()
+    assert.ok(status.y + status.height <= sheet.y || status.x + status.width <= sheet.x,
+      `work status overlaps drawer at ${width}px`)
+    assert.ok(field.x + field.width <= sheet.x - 10, `chat overlaps drawer at ${width}px`)
+    assert.ok(field.x >= 0 && field.x + field.width <= width)
+    assert.ok(await chat.evaluate(el => el.scrollWidth <= el.clientWidth))
+  }
+  for (const width of drawerWidths) {
+    await page.setViewportSize({ width, height: 900 })
+    await openOfficeDrawer(page, 'roster')
+    await alongside(roster)
+    await page.locator('[data-office-roster-id="' + employees[0] + '"]').click()
+    await alongside(person)
+    await button(person, '패널 닫기').click()
+    await openOfficeDrawer(page, 'menu')
+    await alongside(menu(page))
+    await closeMenu(page, target => target.click())
+  }
+}
+
 async function setTime(page, name) {
   await openOfficeDrawer(page, 'menu')
   const settings = menu(page).locator('.real-office-environment summary')
@@ -165,11 +221,22 @@ try {
   const original = await check(page)
   assert.equal(original.actors[employees[0]].lead, true)
   assert.equal(original.actors[employees[2]].appearance.head, 'ribbon')
-  const normalize = actors => Object.fromEntries(Object.entries(actors).map(([id, { hat, ...look }]) => [id, look]))
+  const normalize = actors => Object.fromEntries(Object.entries(actors).map(([id, { hat, witchHat, ...look }]) => [id, look]))
+  const emblems = new Map()
   for (const [period, name] of [['noon', '점심'], ['evening', '저녁']]) {
     await setTime(page, name)
     for (const skin of Object.keys(skins)) {
       await choose(page, skin)
+      if (period === 'noon') {
+        emblems.set(skin, await checkRoomWindows(page, skin))
+        const toolbar = page.locator('.real-office-tools')
+        const ink = await toolbar.evaluate(el => getComputedStyle(el).color)
+        for (const tool of await toolbar.getByRole('button').all()) {
+          await tool.hover()
+          assert.equal(await tool.locator('span').evaluate(el => getComputedStyle(el).color), ink)
+        }
+        await page.mouse.move(0, 0)
+      }
       const state = await check(page)
       assert.deepEqual(state.camera, original.camera)
       assert.deepEqual(normalize(state.actors), normalize(original.actors))
@@ -179,12 +246,15 @@ try {
       assert.equal(state.accents.star, skin === 'christmas')
       assert.equal(state.accents.gifts, skin === 'christmas' ? 5 : 0)
       assert.equal(state.accents.pumpkins, skin === 'halloween' ? 3 : 0)
+      assert.equal(state.accents.gardenPumpkins, skin === 'halloween' ? 2 : 0)
       assert.deepEqual(state.outfits, [skin])
       assert.deepEqual(Object.keys(state.tables).sort(), skin === 'default' ? [] : ['approvals', 'lounge', 'meeting', 'reception'])
       assert.ok(Object.values(state.tables).every(table => table.skin === skin))
       assert.ok(skin !== 'halloween' || state.accents.bats > 0)
       assert.ok(skin !== 'christmas' || (state.accents.wreaths > 0 && state.accents.santa && state.accents.reindeer))
       assert.equal(state.actors[employees[2]].hat, false)
+      assert.equal(state.actors[employees[2]].witchHat, false)
+      assert.equal(Object.values(state.actors).some(actor => actor.witchHat), skin === 'halloween')
       assert.ok(Object.values(state.actors).some(actor => actor.hat) === (skin === 'christmas'))
       await shot(page, period + '-' + skin)
       if (period === 'noon') {
@@ -197,6 +267,7 @@ try {
       }
     }
   }
+  assert.equal(new Set(emblems.values()).size, Object.keys(skins).length)
   await page.reload()
   await expect.poll(async () => (await check(page))?.decorations, wait).toEqual(['office-halloween-lounge'])
   await choose(page, 'christmas')
@@ -233,6 +304,7 @@ try {
   assert.equal((await check(page)).weather.time, frozen)
   assert.deepEqual((await check(page)).treeLights, steadyLights)
   await shot(page, 'snow-reduced')
+  await checkComposerSpace(page)
   await page.close()
 
   const touch = await loginOfficeContext(browser, fixture, 'manager', {
@@ -244,8 +316,10 @@ try {
   await enterOffice(page, id, origin, tap)
   await expect.poll(async () => Object.keys((await check(page))?.actors ?? {}).length, wait).toBe(6)
   await choose(page, 'christmas', tap)
+  assert.equal(await checkRoomWindows(page, 'christmas', tap), emblems.get('christmas'))
   await shot(page, 'touch-christmas')
   await choose(page, 'halloween', tap, () => shot(page, 'touch-menu'))
+  assert.equal(await checkRoomWindows(page, 'halloween', tap), emblems.get('halloween'))
   await shot(page, 'touch-halloween')
   await openOfficeDrawer(page, 'menu', tap)
   await tap(menu(page).locator('[data-office-reception-request]'))
@@ -254,13 +328,18 @@ try {
   await openOfficeDrawer(page, 'roster', tap)
   await tap(page.locator('[data-office-roster-id="' + employees[0] + '"]'))
   await expect(page.locator('[data-office-panel="person"] [data-office-role="lead"]')).toBeVisible(wait)
+  const person = page.locator('[data-office-panel="person"]')
+  const title = person.locator('[data-office-panel-title]')
+  assert.equal(await title.evaluate(el => getComputedStyle(el, '::after').backgroundImage), emblems.get('halloween'))
+  await expect(console).not.toBeVisible(wait)
   await shot(page, 'touch-halloween-card')
   await page.reload()
   await choose(page, 'default', tap)
+  assert.equal(await checkRoomWindows(page, 'default', tap), emblems.get('default'))
   await shot(page, 'touch-default')
   await touch.close()
   await writeFile(join(output, 'result.json'), JSON.stringify({
-    desktop: { skins: Object.keys(skins), periods: ['noon', 'evening'], sameCamera: true, seats: 6,
+    desktop: { skins: Object.keys(skins), periods: ['noon', 'evening'], sameCamera: true, seats: 6, composerClearAt: drawerWidths,
       savedRibbonPreserved: true, temporaryHatsRemoved: true, teamLeadPreserved: true,
       reloadRestoredSkin: true, windowSnowAdvanced: true, reducedMotionFrozeSnow: true,
       cornerPlantSwappedAndRestored: true, seasonalTrimVisible: true, treeLightsTwinkled: true, reducedMotionSteadyLights: true },

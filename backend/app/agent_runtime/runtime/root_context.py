@@ -52,12 +52,15 @@ class RoomInstructionMiddleware(RootContextMiddleware):
     @classmethod
     def for_config(cls, cfg: AgentConfig) -> tuple[RoomInstructionMiddleware, ...]:
         room = cfg.room_execution
-        if (
-            room is None
-            or room.instruction_version_id is None
-            or cfg.agent_id != str(room.agent_id)
-        ):
+        if room is None or cfg.agent_id != str(room.agent_id):
             return ()
+        if room.instruction_version_id is None:
+            if not cfg.room_instructions:
+                return ()
+            from app.conversation_gate.room_instructions import BUILTIN_DIRECTIONS
+
+            if cfg.room_instructions not in BUILTIN_DIRECTIONS:
+                raise GateRejected(GateReason.INVALID_ADMISSION)
         if not cfg.room_text_only or not cfg.room_instructions:
             raise GateRejected(GateReason.INVALID_ADMISSION)
         return (cls(cfg.room_instructions),)

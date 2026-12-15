@@ -26,6 +26,8 @@ interface FormModeProps {
   onTopPChange: (v: number) => void
   maxTokens: number
   onMaxTokensChange: (v: number) => void
+  highReasoning: boolean
+  onHighReasoningChange: (value: boolean) => void
   onResetModelParams: () => void
   fallbackIds?: string[]
   onFallbackIdsChange?: (ids: string[]) => void
@@ -63,6 +65,8 @@ export function FormMode({
   onTopPChange,
   maxTokens,
   onMaxTokensChange,
+  highReasoning,
+  onHighReasoningChange,
   onResetModelParams,
   fallbackIds,
   onFallbackIdsChange,
@@ -102,6 +106,8 @@ export function FormMode({
         onTopPChange={onTopPChange}
         maxTokens={maxTokens}
         onMaxTokensChange={onMaxTokensChange}
+        highReasoning={highReasoning}
+        onHighReasoningChange={onHighReasoningChange}
         onReset={onResetModelParams}
         fallbackIds={fallbackIds}
         onFallbackIdsChange={onFallbackIdsChange}

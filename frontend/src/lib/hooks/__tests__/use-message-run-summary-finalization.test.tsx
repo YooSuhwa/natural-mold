@@ -55,6 +55,35 @@ describe('useMessageRunSummary finalization', () => {
     vi.useRealTimers()
   })
 
+  it('shows one summary for visible messages linked to a run across two batches', async () => {
+    const ids = ['first', ...Array.from({ length: 49 }, (_, i) => `item-${i}`), 'last']
+    const requested: string[][] = []
+    vi.mocked(apiFetch).mockImplementation(async (request) => {
+      const batch = new URL(String(request), 'https://moldy.localhost').searchParams.getAll(
+        'message_id',
+      )
+      requested.push(batch)
+      return batch
+        .filter((id) => id === 'first' || id === 'last')
+        .map((id) => ({ message_id: id, run_id: RUN_ID }))
+    })
+    vi.mocked(conversationRunsApi.get).mockResolvedValue(completedRun())
+    const { result, rerender } = renderHook(
+      (visible: string[]) => [
+        useMessageRunSummary('conversation-1', 'first', visible),
+        useMessageRunSummary('conversation-1', 'last', visible),
+      ],
+      { initialProps: ids, wrapper: createWrapper() },
+    )
+
+    await waitFor(() => expect(result.current[1].summary?.runId).toBe(RUN_ID))
+    await waitFor(() => expect(result.current[0].summary).toBeNull())
+    rerender([...ids].reverse())
+    await waitFor(() => expect(result.current[0].summary?.runId).toBe(RUN_ID))
+    expect(result.current[1].summary).toBeNull()
+    expect(requested.map((batch) => batch.length).sort((a, b) => b - a)).toEqual([50, 1])
+  })
+
   it('resolves the same live message after its durable link is finalized without remounting', async () => {
     const messageId = 'lc_run--final'
     let finalized = false

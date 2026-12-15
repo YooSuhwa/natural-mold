@@ -75,10 +75,16 @@ documents:
   - path: backend/app/seed/system_skill_packages/docx-document/SKILL.md
     lifecycle: reference/spec
     status: reference
+  - path: backend/app/seed/system_skill_packages/hwpx-studio/SKILL.md
+    lifecycle: reference/spec
+    status: reference
   - path: backend/app/seed/system_skill_packages/image-generation/SKILL.md
     lifecycle: reference/spec
     status: reference
   - path: backend/app/seed/system_skill_packages/image-generation/references/image-studio-prompt.md
+    lifecycle: reference/spec
+    status: reference
+  - path: backend/app/seed/system_skill_packages/markdown-document/SKILL.md
     lifecycle: reference/spec
     status: reference
   - path: backend/app/seed/system_skill_packages/openwiki/SKILL.md
@@ -96,7 +102,19 @@ documents:
   - path: backend/app/seed/system_skill_packages/pptx-presentation/SKILL.md
     lifecycle: reference/spec
     status: reference
+  - path: backend/app/seed/system_skill_packages/pptx-studio/SKILL.md
+    lifecycle: reference/spec
+    status: reference
+  - path: backend/app/seed/system_skill_packages/verified-document/SKILL.md
+    lifecycle: reference/spec
+    status: reference
   - path: backend/app/seed/system_skill_packages/xlsx-spreadsheet/SKILL.md
+    lifecycle: reference/spec
+    status: reference
+  - path: backend/app/seed/system_skill_packages/xlsx-studio/SKILL.md
+    lifecycle: reference/spec
+    status: reference
+  - path: backend/app/services/document_studio/NOTICES.md
     lifecycle: reference/spec
     status: reference
   - path: backend/document-worker/README.md
@@ -698,6 +716,12 @@ documents:
     lifecycle: canonical-current
     status: current
   - path: scripts/conversation_gate_verify/README.md
+    lifecycle: canonical-current
+    status: current
+  - path: scripts/document-engines/README.md
+    lifecycle: canonical-current
+    status: current
+  - path: scripts/document-engines/studio/README.md
     lifecycle: canonical-current
     status: current
   - path: scripts/rooms_contract/entry_http.md

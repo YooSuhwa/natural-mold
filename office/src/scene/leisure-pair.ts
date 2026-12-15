@@ -238,22 +238,37 @@ export function pairLeisureArt(
     });
   }
 
+  let lastRally = -1;
+  let rallyCount = 0;
   function playPingPong(run: LeisureRunView, frame: PairFrame) {
+    if (run.id !== lastRally) {
+      lastRally = run.id;
+      rallyCount++;
+    }
     const seconds = run.seconds;
     const leg = Math.floor(seconds),
       t = seconds - leg;
+    const won = rallyCount % 2;
+    const cheer = T.MathUtils.smoothstep(seconds, 17.08, 17.54);
+    if (cheer > 0) frame.winner = run.actors[won];
+    const clipsTape = rallyCount % 3 === 1 && leg === 7;
+    const surprise = clipsTape ? T.MathUtils.smoothstep(t, 0.5, 0.58) *
+      (1 - T.MathUtils.smoothstep(t, 0.72, 0.95)) : 0;
     for (const [i, actor] of run.actors.entries()) {
       const a = cast[actor],
         other = cast[run.actors[1 - i]];
       faceStation(a, other.root.position);
-      const swing = Math.cos(seconds * Math.PI - i * Math.PI);
+      const swing = Math.cos(seconds * Math.PI - i * Math.PI) *
+        (i !== leg % 2 ? 1 - surprise : 1);
+      a.swaySprout?.(0.13 * Math.sin(seconds * Math.PI - i * Math.PI));
       a.setLeisurePose?.(
-        0.1,
+        0.1 + (i === won ? -0.17 : 0.09) * cheer,
         0.08 * swing,
-        0.025 * Math.abs(swing),
+        0.025 * Math.abs(swing) + (i === won ? 0.085 * Math.sin(cheer * Math.PI) : 0),
         0.22 * swing,
       );
-      a.setExpression?.(run.progress > 0.92 ? (i ? "wink" : "happy") : "focus");
+      a.setExpression?.(surprise > 0.25 ? (i === leg % 2 ? "wink" : "think") :
+        cheer > 0.2 ? (i === won ? "wink" : "sad") : "focus");
       a.setHandOccupied?.(true);
       const q = a.root
         .getWorldQuaternion(new T.Quaternion())
@@ -273,7 +288,7 @@ export function pairLeisureArt(
       poseAtWorld(paddles[i], forehand, q);
       paddles[i].visible = true;
       const handle = world(grips[i]);
-      a.reach?.(actorPoint(a, -0.49, 0.46, 0.18 - 0.08 * swing), handle);
+      a.reach?.(actorPoint(a, -0.49, 0.46 + cheer * (i === won ? 0.42 : -0.2), 0.18 - 0.08 * swing), handle);
       const hand = a.handPoint?.("right", new T.Vector3());
       if (hand) poseAtWorld(paddles[i], forehand.add(hand.sub(handle)), q);
       grip(frame, actor, "right", paddles[i].name, world(grips[i]));
@@ -286,7 +301,19 @@ export function pairLeisureArt(
       q = contactCenter(faces[receiver]);
     const bounce = table.localToWorld(new T.Vector3(0, 1.054 + 0.047, 0)).y;
     const at = p.clone().lerp(q, t);
-    if (t < 0.72) {
+    if (clipsTape && t < 0.72) {
+      const tape = table.localToWorld(new T.Vector3(0, 1.297 + 0.035 / 2 + 0.047, 0));
+      const from = table.worldToLocal(p.clone()).x;
+      const to = table.worldToLocal(q.clone()).x;
+      const across = from / (from - to);
+      const before = t < 0.5;
+      const u = before ? t / 0.5 : (t - 0.5) / 0.22;
+      const distance = before ? u * across : T.MathUtils.lerp(across, 0.72, u);
+      at.copy(p).lerp(q, distance);
+      at.y = before
+        ? T.MathUtils.lerp(p.y, tape.y, u) + 0.31 * 4 * u * (1 - u)
+        : T.MathUtils.lerp(tape.y, bounce, u) + 0.085 * 4 * u * (1 - u);
+    } else if (t < 0.72) {
       const flight = t / 0.72;
       at.y =
         T.MathUtils.lerp(p.y, bounce, flight) +
@@ -297,6 +324,7 @@ export function pairLeisureArt(
         T.MathUtils.lerp(bounce, q.y, flight) +
         0.19 * 4 * flight * (1 - flight);
     }
+    for (const actor of run.actors) cast[actor].lookAtPoint?.(at);
     ball.position.copy(table.worldToLocal(at));
   }
 
@@ -322,28 +350,38 @@ export function pairLeisureArt(
         i === 0
           ? world(knob)
           : buttons[button].localToWorld(new T.Vector3(0, 0.0165, 0));
-      faceStation(a, target);
-      a.setHandOccupied?.(i === 0 && !finished);
+      faceStation(a, cabinet.localToWorld(new T.Vector3(i === 0 ? -0.68 : 0.68, 1.37, 0.4)));
+      a.setHandOccupied?.(i === 1 && !finished);
       if (finished) {
         frame.winner = winner;
         a.setExpression?.(actor === winner ? "happy" : "sad");
+        const release = T.MathUtils.smoothstep(run.progress, 0.82, 0.866);
+        const cheer = T.MathUtils.smoothstep(run.progress, 0.84, 0.89)
+          * (1 - T.MathUtils.smoothstep(run.progress, 0.955, 1));
         a.setLeisurePose?.(
-          actor === winner ? -0.06 : 0.11,
+          0.12 * (1 - release) + (actor === winner ? -0.06 : 0.11) * cheer,
           0,
-          actor === winner ? 0.06 * Math.abs(Math.sin(seconds * 6)) : 0,
-          0,
+          actor === winner ? 0.06 * cheer * Math.abs(Math.sin(seconds * 6)) : 0,
+          0, 0.065 * (1 - release),
         );
-        const y = actor === winner ? 1.04 : 0.3;
-        a.reach?.(actorPoint(a, -0.55, y, 0.28), actorPoint(a, 0.55, y, 0.28));
+        const y = 0.24 + (actor === winner ? 0.72 : 0.06) * cheer;
+        const left = i === 0 ? actorPoint(a, -0.22, y, 0.74) : actorPoint(a, -0.58, y, 0.22);
+        const right = i === 1 ? actorPoint(a, 0.22, y, 0.74) : actorPoint(a, 0.58, y, 0.22);
+        const playingHand = (i === 0 ? left : right).lerp(target, 1 - release);
+        playingHand.addScaledVector(
+          new T.Vector3(0, 0, 1).applyQuaternion(a.root.quaternion),
+          0.105 * Math.sin(Math.PI * release),
+        );
+        a.reach?.(left, right, "contact");
       } else {
         a.setExpression?.("focus");
-        a.setLeisurePose?.(0.12, 0.025 * Math.sin(seconds * 6 + i), 0, 0, 0.325);
-        if (i === 0) a.reach?.(null, target, "contact");
-        else a.reach?.(target, null, "contact");
+        a.setLeisurePose?.(0.12, 0.025 * Math.sin(seconds * 6 + i), 0, 0, 0.065);
+        if (i === 0) a.reach?.(target, null, "contact");
+        else a.reach?.(null, target, "contact");
         grip(
           frame,
           actor,
-          i === 0 ? "right" : "left",
+          i === 0 ? "left" : "right",
           i === 0 ? knob.name : buttons[button].name,
           target,
         );
@@ -356,25 +394,30 @@ export function pairLeisureArt(
     if (sofa) {
       restorePillow();
       restoreOtherPillow();
-      pillow.position.set(-0.24, 0.96, -0.26);
-      otherPillow.position.set(0.31, 0.96, -0.26);
+      const offer = T.MathUtils.smoothstep(run.seconds, 3.2, 4.26);
+      pillow.position.set(-0.14 + 0.14 * offer, 1.06, -0.26);
+      pillow.rotation.set(1.32, Math.PI / 2, 0, "YXZ");
+      otherPillow.position.set(0.31, 0.96, -0.51);
     }
     for (const [i, actor] of run.actors.entries()) {
       const a = cast[actor],
         b = cast[run.actors[1 - i]];
       faceStation(a, b.root.position);
+      a.lookAtPoint?.(actorPoint(b, 0, 0.6, 0));
       const beat = run.seconds * 3.3 + i * Math.PI,
         speaking = Math.sin(beat * 0.52) > 0;
-      a.setExpression?.(speaking ? "happy" : "think");
+      const doze = sofa && i === 1 ? T.MathUtils.smoothstep(run.seconds, 2.2, 2.9) *
+        (1 - T.MathUtils.smoothstep(run.seconds, 3.5, 4.1)) : 0;
+      a.setExpression?.(doze > 0.48 ? "sleep" : speaking ? "happy" : "think");
       a.setLeisurePose?.(
-        0.055 * Math.sin(beat),
+        0.055 * Math.sin(beat) + doze * 0.12,
         0.025 * Math.cos(beat),
         0.014 * Math.abs(Math.sin(beat)),
         0,
       );
       if (hugging && i === 0) {
         const blend = Math.sin((Math.PI * run.progress) / 0.22);
-        const p = world(pillow).lerp(actorPoint(a, 0, 0.45, 0.47), blend);
+        const p = world(pillow).lerp(actorPoint(a, 0, 0.45, 0.59), blend);
         pillow.position.copy(pillow.parent!.worldToLocal(p));
         pillow.scale.y = 1 - 0.14 * blend;
         const left = pillow.localToWorld(new T.Vector3(-0.245, 0, 0)),
@@ -385,9 +428,10 @@ export function pairLeisureArt(
         continue;
       }
       const mug = mugs[actor];
+      const release = sofa && i === 0 ? T.MathUtils.smoothstep(run.progress, 0.22, 0.252) : 1;
       mug.visible = true;
-      const raised = (1 - Math.cos(beat * 0.48)) / 2;
-      const resting = actorPoint(a, 0.42, 0.38, 0.41);
+      const raised = (1 - doze) * (1 - Math.cos(beat * 0.48)) / 2;
+      const resting = actorPoint(a, 0.42, 0.38, 0.43);
       const mouth =
         a.mouthPoint?.(new T.Vector3()) ??
         actorPoint(a, 0, mouthHeight, radiusAt(mouthHeight));
@@ -411,10 +455,15 @@ export function pairLeisureArt(
       poseAtWorld(mug, cupCenter, q);
       const handle = world(named(mug, "mug-grip"));
       a.setHandOccupied?.(true);
-      a.reach?.(
-        actorPoint(a, -0.51, 0.36 + (speaking ? 0.18 : 0) * raised, 0.31),
-        handle,
-      );
+      const free = actorPoint(a, -0.51, 0.36 + (speaking ? 0.18 : 0) * raised, 0.31);
+      if (release < 1) {
+        free.lerp(pillow.localToWorld(new T.Vector3(-0.245, 0, 0)), 1 - release);
+        const start = pillow.localToWorld(new T.Vector3(0.245, 0, 0));
+        const offset = start.sub(handle).multiplyScalar(1 - release);
+        poseAtWorld(mug, cupCenter.add(offset), q);
+        handle.add(offset);
+      }
+      a.reach?.(free, handle, release < 1 ? "contact" : undefined);
       grip(frame, actor, "right", mug.name, handle);
     }
   }
@@ -439,15 +488,20 @@ export function pairLeisureArt(
     frame.bookmark = closure > 0.01;
     const page = world(prop.ribbon);
     faceStation(guest, host.root.position);
-    faceStation(host, marking ? page : guest.root.position);
+    const engage = T.MathUtils.smoothstep(run.progress, 0.23, 0.30) *
+      (1 - T.MathUtils.smoothstep(run.progress, 0.72, 0.79));
+    const turn = T.MathUtils.smoothstep(engage, 0.46, 1);
+    faceStation(host, page.clone().lerp(guest.root.position, turn));
+    host.lookAtPoint?.(engage > 0.48 ? actorPoint(guest, 0, 0.58, 0) : page);
+    guest.lookAtPoint?.(engage > 0.48 ? actorPoint(host, 0, 0.58, 0) : page);
     guest.setExpression?.(marking ? "think" : "happy");
     host.setExpression?.(marking ? "focus" : "happy");
     host.setLeisurePose?.(
-      marking ? 0.14 : 0.05 * Math.sin(run.seconds * 3),
+      T.MathUtils.lerp(0.095, 0.05 * Math.sin(run.seconds * 3), engage),
       0,
       0,
       0,
-      marking ? 0.18 : 0,
+      (1 - engage) * Math.min(0.18, 0.82 / host.root.scale.x - 0.52),
     );
     guest.setLeisurePose?.(
       0.04 * Math.cos(run.seconds * 3),
@@ -459,8 +513,12 @@ export function pairLeisureArt(
       actorPoint(guest, -0.47, 0.46, 0.39),
       actorPoint(guest, 0.47, 0.53 + 0.12 * Math.sin(run.seconds * 3), 0.45),
     );
-    host.setHandOccupied?.(marking);
-    host.reach?.(null, marking ? page : actorPoint(host, 0.48, 0.49, 0.35), marking ? "contact" : undefined);
+    host.setHandOccupied?.(engage < 1);
+    const pull = T.MathUtils.smoothstep(engage, 0, 0.62);
+    const hand = page.clone().lerp(actorPoint(host, 0.48, 0.49, 0.35), pull);
+    hand.addScaledVector(new T.Vector3(0, 0.08, 0.16).applyQuaternion(host.root.quaternion),
+      Math.sin(Math.PI * pull));
+    host.reach?.(null, hand, engage < 1 ? "contact" : undefined);
     if (marking) grip(frame, hostIndex, "right", prop.ribbon.name, page);
   }
 

@@ -14,7 +14,12 @@ function portrait() {
     onDemandUntil = 0
     s = { armL: { x: 0 }, armR: { x: 0 }, squash: { v: 0 }, tilt: { v: 0 } }
     officeHands = [new Float32Array(4), new Float32Array(4)]
-    loginPosture = { beat: vi.fn<(time: number) => number>() }
+    loginPosture!: {
+      beat: (time: number) => number
+      joints: number[][]
+      arcs: Float32Array[]
+      poseArm: (palm: Float32Array, side: number, cover: number, peek: number) => void
+    }
     eyesCovered = false
     lookAt = vi.fn()
     play = vi.fn()
@@ -65,11 +70,36 @@ function portrait() {
   return { model, send, beat: (time: number) => model.loginPosture.beat(time) }
 }
 
+it('bends around fixed shoulders to cover both eyes and only releases the right eye on reveal', () => {
+  const { model, beat } = portrait()
+  beat(0)
+  const { poseArm, joints, arcs } = model.loginPosture
+  for (const [i, rest] of model.officeHands.entries()) {
+    const shoulder = joints[i].slice()
+    const eye = [i ? 0.236 : -0.196, 0.584, 0.705]
+    for (let frame = 0; frame <= 80; frame++) {
+      const cover = Math.min(1, frame / 20, (80 - frame) / 20)
+      const peek = Math.max(0, 1 - Math.abs(frame - 40) / 20)
+      const palm = rest.slice()
+      poseArm(palm, i, cover, peek)
+      expect(joints[i]).toEqual(shoulder)
+      const chord = Math.hypot(...shoulder.map((value, axis) => palm[axis] - value))
+      const [x, y, z, height] = arcs[i]
+      const length = 2 * Math.hypot(x, y, z) * Math.atan2(chord / 2, height)
+      expect(length).toBeCloseTo(0.765, 5)
+      const gap = Math.hypot(...eye.map((value, axis) => palm[axis] - value))
+      if (cover === 1 && (!i || peek === 0)) expect(gap).toBeLessThan(1e-5)
+      if (i && peek === 1) expect(gap).toBeGreaterThan(0.3)
+    }
+  }
+})
+
 it('rests both hands out to the sides above the foot and releases the waving hand', () => {
   const { model, beat } = portrait()
   beat(0)
   for (const [x, y] of model.officeHands) {
-    expect(Math.abs(x)).toBeGreaterThan(0.8)
+    expect(Math.abs(x)).toBeGreaterThan(0.6)
+    expect(Math.abs(x)).toBeLessThan(0.8)
     expect(y).toBeGreaterThan(-0.1)
   }
   model.s.armL.x = 1

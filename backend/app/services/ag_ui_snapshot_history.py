@@ -46,6 +46,7 @@ class SnapshotHistory:
     checkpoint_run_ids: dict[str, UUID] = field(default_factory=dict)
     other_branch_run_ids: frozenset[UUID] = frozenset()
     todos: tuple[dict[str, Any], ...] = ()
+    non_delegating: frozenset[str] = frozenset()
 
 
 def _snapshot_todos(value: Any, secret_values: Collection[str]) -> tuple[dict[str, Any], ...]:
@@ -148,6 +149,7 @@ class _Checkpoint:
     message_writes: list[Any]
     message_version: Any
     todos: Any
+    no_dispatch: bool = False
 
 
 def _root_config(config: dict[str, Any], thread_id: str) -> bool:
@@ -187,6 +189,8 @@ def _run_id(metadata: dict[str, Any], tenant_id: UUID | None) -> UUID | None:
 async def _root_checkpoints(
     saver: Any, thread_id: str, tenant_id: UUID | None
 ) -> dict[str, _Checkpoint]:
+    from app.services.ag_ui_legacy_child_binding import has_child_dispatch
+
     result: dict[str, _Checkpoint] = {}
     async for record in saver.alist(
         {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
@@ -204,9 +208,10 @@ async def _root_checkpoints(
         checkpoint = record.checkpoint
         values = checkpoint.get("channel_values", {})
         snapshot = _messages(values["messages"]) if values.get("messages") is not None else None
+        metadata = getattr(record, "metadata", {}) or {}
         result[cid] = _Checkpoint(
             pid,
-            _run_id(getattr(record, "metadata", {}) or {}, tenant_id),
+            _run_id(metadata, tenant_id),
             snapshot,
             [
                 value
@@ -215,6 +220,10 @@ async def _root_checkpoints(
             ],
             checkpoint.get("channel_versions", {}).get("messages"),
             values.get("todos"),
+            tenant_id is not None
+            and metadata.get(CHECKPOINT_TENANT_KEY) == str(tenant_id)
+            and isinstance(metadata.get("moldy_run_id"), str)
+            and not has_child_dispatch(record),
         )
     return result
 
@@ -339,6 +348,8 @@ async def _live_history(
             if cid not in selected_checkpoints and item.run_id is not None
         ),
         _snapshot_todos(checkpoints[path[-1]].todos, secret_values),
+        frozenset(str(c.run_id) for c in checkpoints.values() if c.run_id is not None)
+        - {str(c.run_id) for c in checkpoints.values() if not c.no_dispatch},
     )
 
 

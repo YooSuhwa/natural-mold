@@ -486,3 +486,126 @@ async def test_parallel_approval_group_requires_every_claim_to_match(
         assert parallel.status == "pending"
     await approved.db.commit()
     assert not await approved.read(checkpoint_id=approved.pin, cache=cache)
+
+
+async def test_snapshot_reuses_verified_approval_only_within_one_request(
+    approved: ApprovedTurn, raw_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.services import ag_ui_tool_continuations as continuations
+
+    issued = AsyncMock(wraps=continuations._issued)
+    monkeypatch.setattr(continuations, "_issued", issued)
+    edges = AsyncMock(wraps=continuations._matching_decision)
+    monkeypatch.setattr(continuations, "_matching_decision", edges)
+    run_id, thread_id = str(approved.child.id), str(approved.room.id)
+    approved.db.add(
+        MessageEvent(
+            conversation_id=approved.room.id,
+            assistant_msg_id=run_id,
+            status="completed",
+            events=[
+                stored_protocol_event(
+                    run_id=run_id,
+                    thread_id=thread_id,
+                    seq=1,
+                    method="messages",
+                    data=approved.result.model_dump(mode="json"),
+                ),
+                lifecycle_protocol_event(
+                    run_id=run_id, thread_id=thread_id, seq=2, event="completed"
+                ),
+            ],
+        )
+    )
+    await approved.db.commit()
+    raw_client.cookies.set(
+        settings.cookie_name_access, await fixture_access(approved.context.user_id)
+    )
+    raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(approved.context.org_id))
+    for count in (1, 2):
+        snapshot = await raw_client.get(f"/api/conversations/{thread_id}/ag-ui/snapshot")
+        assert snapshot.status_code == 200, snapshot.text[:200]
+        assert any(item["role"] == "tool" for item in snapshot.json()["messages"])
+        assert edges.await_count == count * 2
+        assert issued.await_count == 0
+
+
+async def test_long_interrupted_parent_replays_issued_tools_in_a_single_bounded_read(
+    approved: ApprovedTurn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = list(approved.trace.events)
+    approved.trace.events = []
+    await approved.db.flush()
+    for seq in range(16):
+        chunk = stored_protocol_event(
+            thread_id=str(approved.room.id),
+            run_id=str(approved.parent.id),
+            seq=seq,
+            event_id=f"text-{seq}",
+            id=f"text-{seq}",
+            method="messages",
+            data=AIMessage(id=f"assistant-{seq}", content="조사한 내용을 정리합니다.").model_dump(
+                mode="json"
+            ),
+        )
+        await trace_storage.append_events(
+            approved.db,
+            conversation_id=approved.room.id,
+            assistant_msg_id=str(approved.parent.id),
+            events_chunk=[dict(chunk)],
+            status="streaming",
+        )
+    await trace_storage.append_events(
+        approved.db,
+        conversation_id=approved.room.id,
+        assistant_msg_id=str(approved.parent.id),
+        events_chunk=events,
+        status="completed",
+    )
+    await approved.db.commit()
+    read_page = AsyncMock(wraps=ag_ui_tool_continuations.read_journal_page)
+    monkeypatch.setattr(ag_ui_tool_continuations, "read_journal_page", read_page)
+    [call] = await approved.read(checkpoint_id=approved.pin)
+    assert call.public_id == public_tool_call_id(PARENT_PUBLIC, None, ISSUER, RAW_ID)
+    assert read_page.await_count == 1
+
+
+@pytest.mark.parametrize("mutation", ["journal", "secrets", "claim", "unchanged"])
+async def test_snapshot_only_reuses_unmodified_parent_witness(
+    approved: ApprovedTurn, monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    from app.services.ag_ui_snapshot_journal import replay_snapshot_run
+
+    cache = ContinuationCache(snapshot_prefixes={}, snapshot_secrets=frozenset())
+    parent = await replay_snapshot_run(
+        approved.db,
+        conversation=approved.room,
+        context=approved.context,
+        run=approved.parent,
+        public_id=PARENT_PUBLIC,
+        parent_public_id=None,
+        secret_values=(),
+        continuation_cache=cache,
+    )
+    assert parent.complete
+    issued = AsyncMock(wraps=ag_ui_tool_continuations._issued)
+    monkeypatch.setattr(ag_ui_tool_continuations, "_issued", issued)
+    if mutation == "journal":
+        approved.trace.events = approved.trace.events[1:]
+    elif mutation == "secrets":
+        cache.snapshot_secrets = frozenset({"different"})
+    elif mutation == "claim":
+        await approved.db.execute(
+            update(ApprovalRequest)
+            .where(ApprovalRequest.run_id == approved.parent.id)
+            .values(resumed_run_id=approved.parent.id)
+        )
+    await approved.db.commit()
+    calls = await approved.read(checkpoint_id=approved.pin, cache=cache)
+    if mutation in ("journal", "claim"):
+        assert not calls
+    else:
+        assert [call.raw_id for call in calls] == [RAW_ID]
+    assert issued.await_count == int(mutation in ("journal", "secrets"))

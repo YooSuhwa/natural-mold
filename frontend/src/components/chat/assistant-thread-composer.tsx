@@ -1,6 +1,9 @@
 'use client'
 
 import { DocumentRetryActions } from './context/document-retry'
+import { WorkingDocumentBar } from './context/working-document'
+import { useRailArtifact } from '@/lib/hooks/use-rail-artifact'
+import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 import { DocumentEditor } from './context/document-editor'
 import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
@@ -26,7 +29,7 @@ import { ComposerGhostSuggestion } from '@/components/chat/composer-ghost-sugges
 import { useComposerHistory } from '@/components/chat/use-composer-history'
 import { useFollowupGhost } from '@/components/chat/use-followup-ghost'
 import { useFollowupSuggestion } from '@/components/chat/use-followup-suggestion'
-import { useChatConversationId } from '@/components/chat/conversation-context'
+import { DraftConversationId, useChatConversationId } from '@/components/chat/conversation-context'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import { useAgUiQueueComposer } from '@/lib/ag-ui/chat-queue-composer'
 import { useInvalidateFilesOnRunComplete } from '@/components/chat/use-files-run-sync'
@@ -50,6 +53,7 @@ import { ResourceContextChips } from '@/components/chat/context/resource-context
 import { QuoteComposerBridge } from '@/components/chat/side-chat/quote-composer-bridge'
 import { ConnectionComposerBridge } from '@/components/chat/connection/start-connection-card'
 import { useSideChat } from '@/components/chat/side-chat/side-chat-context'
+import { DocumentAnnotationChip } from '@/components/chat/side-chat/document-annotation-chip'
 import { QuoteContextChips, isMessageQuote } from '@/components/chat/side-chat/quote-context-chips'
 import { createChatCommands } from '@/lib/chat/commands/chat-command-catalog'
 import { dispatchChatCommand } from '@/lib/chat/commands/chat-command-dispatch'
@@ -115,9 +119,39 @@ export function ThreadComposer({
   const aui = useAui()
   const isRunning = useAuiState((state) => state.thread.isRunning)
   const sideChat = useSideChat()
+  const isSideChat = !!sideChat?.sideId && conversationId === sideChat.sideId
+  const isDraft = useContext(DraftConversationId) === conversationId
+  const working = useWorkingDocument(
+    isSideChat || isDraft ? '' : (resourceConversationId ?? ''),
+    isRunning,
+  )
+  const rail = useAtomValue(chatRightRailAtom)
+  const preview =
+    rail.mode === 'artifacts' &&
+    rail.artifacts.conversationId === resourceConversationId &&
+    rail.artifacts.view === 'preview'
+      ? rail.artifacts
+      : undefined
+  const opened = useRailArtifact(preview)
+  const implicit =
+    working.loaded &&
+    opened?.version_id &&
+    opened.conversation_id === resourceConversationId &&
+    opened.id === preview?.selectedArtifactId &&
+    ['xlsx', 'docx', 'hwpx', 'pptx'].includes(opened.extension?.toLowerCase() ?? '')
+      ? {
+          kind: 'artifact' as const,
+          id: opened.id,
+          version_id: opened.version_id,
+          label: opened.display_name,
+        }
+      : undefined
+  const hasAttachments = useAuiState((s) => !!s.composer.attachments?.length)
   const resourceContext = useResourceContextComposer(
     resourceContextResetKey,
-    conversationId === sideChat?.sideId ? sideChat?.draft.current?.references : undefined,
+    isSideChat ? sideChat.draft.current?.references : undefined,
+    hasAttachments ? undefined : (working.reference ?? implicit),
+    isSideChat ? sideChat.draft.current?.notes : undefined,
   )
   const queueController = useOptionalServerMessageQueueController()
   const agUi = useContext(AgUiChatActionContext)
@@ -305,11 +339,25 @@ export function ThreadComposer({
       )}
       {enableComposerResources && !isRunning && (
         <>
+          {working.doc && (
+            <WorkingDocumentBar
+              working={working}
+              paused={
+                hasAttachments ||
+                resourceContext.references.length >= 8 ||
+                resourceContext.references.some(
+                  (r) =>
+                    r.kind === 'file' ||
+                    (r.kind === 'artifact' && r.version_id !== working.doc?.version_id),
+                )
+              }
+            />
+          )}
           {resourceConversationId && (
             <DocumentEditor
               key={resourceConversationId}
               conversationId={resourceConversationId}
-              selected={resourceContext.references}
+              selected={resourceContext.regular}
               add={resourceContext.add}
               update={resourceContext.update}
             />
@@ -332,9 +380,7 @@ export function ThreadComposer({
           onResourceSelect={(reference) => resourceContext.add(reference)}
         >
           <ResourceContextChips
-            references={resourceContext.references.filter(
-              (reference) => !isMessageQuote(reference),
-            )}
+            references={resourceContext.regular.filter((reference) => !isMessageQuote(reference))}
             labels={categoryLabels}
             removeLabel={(label) => tContext('remove', { label })}
             onRemove={resourceContext.remove}
@@ -349,6 +395,13 @@ export function ThreadComposer({
             queueSend={serverQueueSend}
             sendQueued={agUi && enableMessageQueue ? sendQueued : undefined}
           />
+          {resourceContext.notes.length > 0 && (
+            <DocumentAnnotationChip
+              notes={resourceContext.notes}
+              onChange={resourceContext.setNotes}
+              host={isSideChat ? null : sideChat?.annotationHost}
+            />
+          )}
           <QuoteContextChips
             references={resourceContext.references}
             onRemove={resourceContext.remove}

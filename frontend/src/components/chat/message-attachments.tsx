@@ -1,4 +1,5 @@
 'use client'
+import { DocumentPanel } from '@/components/artifacts/document-panel'
 
 import { useMemo, useState } from 'react'
 import { useAuiState } from '@assistant-ui/react'
@@ -32,13 +33,17 @@ export function fileItemToBrief(file: FileItem): MessageAttachmentBrief {
 
 export function AttachmentPreviewDialog({
   brief,
+  target,
   open,
   onOpenChange,
 }: {
   brief: MessageAttachmentBrief
+  target?: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const conversation = useChatConversationId()
+  const artifact = attachmentToArtifactSummary(brief)
   const hangul = ['application/x-hwp', 'application/x-hwpx'].includes(brief.mime_type)
   const textOnly = [
     'application/x-hwpml',
@@ -48,10 +53,9 @@ export function AttachmentPreviewDialog({
   const preview = textOnly ? (
     <ExtractedText id={brief.id} />
   ) : (
-    <ArtifactPreview
-      artifact={attachmentToArtifactSummary(brief)}
-      textLoader={() => getAttachmentTextPreview(brief.id)}
-    />
+    <DocumentPanel upload artifact={artifact} target={target ?? conversation}>
+      <ArtifactPreview artifact={artifact} textLoader={() => getAttachmentTextPreview(brief.id)} />
+    </DocumentPanel>
   )
   return (
     <DialogShell

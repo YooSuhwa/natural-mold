@@ -4,6 +4,15 @@
   "preview": "Appearance preview for {name}",
   "noPreview": "The 3D preview is unavailable.",
   "expression": "Expression preview",
+  "manner": {
+    "label": "Mannerism · this browser only",
+    "tidy": "Neaten things",
+    "thoughtful": "Tilt head",
+    "sleepy": "Sleepyhead",
+    "social": "Friendly wave",
+    "bouncy": "Bouncy sprout",
+    "off": "Off"
+  },
   "wardrobe": "Appearance settings",
   "tint": "Body color",
   "presets": "Choose a body color",

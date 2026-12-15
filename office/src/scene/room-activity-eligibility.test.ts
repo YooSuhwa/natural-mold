@@ -6,6 +6,7 @@ import type {
 import {
   canJoinWork,
   RoomAnimationCues,
+  sceneRequestIds,
   type SceneAssignment,
 } from "./room-activity-eligibility";
 
@@ -49,6 +50,16 @@ const snapshot: OfficeRoomCollaboration = {
 };
 
 describe("room action priority", () => {
+  it("keeps the current handoff when a verified reply request starts on the same job", () => {
+    const child = { ...own, requestId: sceneRequestIds(snapshot).get(own.id) };
+    const parent = { ...board, detailAssignmentId: undefined, assignmentId: "handoff" };
+    expect(canJoinWork("running", [child], parent)).toBe(true);
+    expect(canJoinWork("running", [child, unrelated], parent)).toBe(false);
+    const restricted = { ...snapshot, board: [{ ...board, canOpen: false }] };
+    expect(sceneRequestIds(restricted).has(own.id)).toBe(false);
+    expect(sceneRequestIds(undefined).size).toBe(0);
+  });
+
   it("keeps an employee at unrelated work and permits either confirmed participant", () => {
     expect(canJoinWork("idle", [], board)).toBe(true);
     expect(canJoinWork("running", [own], board)).toBe(true);

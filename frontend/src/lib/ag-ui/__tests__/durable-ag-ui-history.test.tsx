@@ -701,6 +701,101 @@ describe('durable official chat history', () => {
     expect(calls.every(({ method }) => method === 'GET')).toBe(true)
   })
 
+  it.each(['interrupted', 'completed'])(
+    'recovers a silent open reader when the same run is %s without resubmitting or canceling',
+    async (status) => {
+      let current = 'running'
+      let submitted!: ReturnType<typeof openSubmission>
+      let runId = ''
+      const calls = intercept((call) => {
+        const path = call.url.pathname
+        if (path.endsWith('/snapshot')) {
+          if (!submitted || current === 'running') return Response.json(savedChat('initial'))
+          return Response.json({
+            ...submitted.snapshot(),
+            ...(status === 'interrupted' && {
+              interruptRunId: runId,
+              physicalInterruptRunId: physicalRunId,
+              interrupts: [
+                { id: 'review-once', reason: 'input_required', message: '검토해 주세요.' },
+              ],
+            }),
+          })
+        }
+        if (path.endsWith('/runs') && call.method === 'POST') {
+          submitted = openSubmission(call)
+          runId = JSON.parse(String(call.body)).runId
+          return submitted.response
+        }
+        if (path.endsWith('/runs/' + physicalRunId))
+          return Response.json({
+            id: physicalRunId,
+            conversation_id: conversationId,
+            status: current,
+          })
+        throw new Error('Unexpected request: ' + path)
+      })
+      const onError = vi.fn()
+      const view = mountChat(false, { onError })
+      const { thread } = view.result.current.runtime
+      await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('initial'))
+      vi.useFakeTimers()
+      await act(async () => {
+        void thread.append('문서를 만들어 줘')
+      })
+      await advance(16000)
+      expect(thread.getState().isRunning).toBe(true)
+      current = status
+      await advance(16000)
+      expect(thread.getState().isRunning).toBe(false)
+      expect(thread.getState().messages.at(-1)?.id).toBe('saved-turn')
+      expect(
+        view.result.current.runtime.unstable_getPendingInterrupts().map((item) => item.id),
+      ).toEqual(status === 'interrupted' ? ['review-once'] : [])
+      expect(calls.find(({ method }) => method === 'POST')?.signal?.aborted).toBe(true)
+      expect(calls.filter(({ method }) => method !== 'GET')).toHaveLength(1)
+      expect(onError).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps a live reader through unavailable, unrelated, and superseded terminal probes', async () => {
+    let submitted!: ReturnType<typeof openSubmission>
+    let probes = 0
+    const calls = intercept((call) => {
+      const path = call.url.pathname
+      if (path.endsWith('/snapshot'))
+        return Response.json(submitted?.snapshot() ?? savedChat('initial'))
+      if (path.endsWith('/runs') && call.method === 'POST') {
+        submitted = openSubmission(call)
+        return submitted.response
+      }
+      if (!path.endsWith('/runs/' + physicalRunId)) throw new Error('Unexpected request: ' + path)
+      probes++
+      if (probes === 1) return snapshotError(404, 'NOT_FOUND')
+      return Response.json({
+        id: probes === 2 ? 'another-run' : physicalRunId,
+        conversation_id: probes === 3 ? 'another-chat' : conversationId,
+        status: 'completed',
+      })
+    })
+    const view = mountChat()
+    const { thread } = view.result.current.runtime
+    await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('initial'))
+    vi.useFakeTimers()
+    await act(async () => {
+      void thread.append('문서를 만들어 줘')
+    })
+    await advance(49000)
+    expect(probes).toBe(4)
+    expect(thread.getState().isRunning).toBe(true)
+    expect(calls.find(({ method }) => method === 'POST')?.signal?.aborted).toBe(false)
+    await act(async () => submitted.close(true))
+    await advance(15000)
+    expect(thread.getState().messages.at(-1)?.id).toBe('saved-turn')
+    expect(probes).toBe(4)
+    expect(calls.filter(({ method }) => method !== 'GET')).toHaveLength(1)
+  })
+
   it('replays the same public run after a truncated stream and keeps a single durable answer', async () => {
     let streamCount = 0
     const calls = intercept(({ url }) => {
@@ -1119,6 +1214,25 @@ describe('durable official chat history', () => {
     expect(calls).toHaveLength(initial + 2)
     view.unmount()
   })
+
+  it.each([physicalRunId, 'resume'])(
+    'does not reload an already completed queue claim after %s but follows a newer run',
+    async (latestPhysicalRunId) => {
+      const calls = intercept(() =>
+        Response.json(savedChat('last', { latestPhysicalRunId, runStatus: 'completed' })),
+      )
+      const view = mountChat()
+      await waitFor(() =>
+        expect(view.result.current.runtime.thread.getState().messages.at(-1)?.id).toBe('last'),
+      )
+      const count = calls.length
+      await act(async () => view.rerender({ serverActiveRunId: physicalRunId }))
+      expect(calls).toHaveLength(count)
+      await act(async () => view.rerender({ serverActiveRunId: 'another' }))
+      await waitFor(() => expect(calls).toHaveLength(count + 1))
+      view.unmount()
+    },
+  )
 
   it('reads once more after server run changes during a pending snapshot', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')

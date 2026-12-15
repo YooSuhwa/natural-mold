@@ -25,6 +25,7 @@ from app.models.message_event import MessageEvent
 from app.models.room_result import RoomAssignmentResult
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.models.room_work_execution import RoomAssignmentRun
+from app.services.room_assignment_status_journal import queue_requester_updates
 from app.services.room_generated_result import enqueue_requested_result_file
 from app.services.room_journal import append_event
 from app.services.room_result_grade import current_room_result_is_public, latest_room_result_run
@@ -103,7 +104,9 @@ async def recover_room_result(actor: OrgContext, run_id: UUID) -> UUID | None:
         source_policy = admission_policy_for_run(run.metadata_json, actor.tenant_id)
         if source_policy is None or source_policy.surface != "room_text":
             return None
-        source = await load_room_run_result_source(db, run_id=run_id, assignment_id=assignment.id)
+        source = await load_room_run_result_source(
+            db, run_id=run_id, assignment_id=assignment.id, actor=actor
+        )
         if source is None:
             return None
         policy = await read_room_text_policy(db, actor.tenant_id)
@@ -136,7 +139,8 @@ async def recover_room_result(actor: OrgContext, run_id: UUID) -> UUID | None:
         )
         if result is None:
             room_safe = (
-                assignment.is_current
+                not source.requires_review
+                and assignment.is_current
                 and await latest_room_result_run(db, assignment, run_id)
                 and await current_room_result_is_public(
                     db, assignment=assignment, physical=physical
@@ -182,6 +186,8 @@ async def recover_room_result(actor: OrgContext, run_id: UUID) -> UUID | None:
                 attempt_no=assignment.attempt_no,
                 is_current=assignment.is_current,
             )
+            if not room_safe and assignment.is_current:
+                await queue_requester_updates(db, actor, room_id, request.id, [assignment.id])
         await enqueue_requested_result_file(db, actor, result=result, assignment=assignment)
         result_id = result.id
         await db.commit()

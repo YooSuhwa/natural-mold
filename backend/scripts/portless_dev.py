@@ -282,6 +282,8 @@ def run_stack(session: Session, should_stop: Callable[[], bool]) -> int:
             "--reload",
             "--reload-dir",
             "app",
+            "--timeout-graceful-shutdown",
+            str(RELOAD_GRACE // 3),
         )
         start("run worker", python, "-m", "app.jobs.worker", "--types", ",".join(RUN_JOBS))
         start("worker", python, "-m", "app.jobs.worker")

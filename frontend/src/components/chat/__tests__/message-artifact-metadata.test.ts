@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { bindExternalStoreMessage } from '@assistant-ui/react'
 import type { ArtifactSummary } from '@/lib/types'
 import {
+  lastLinkedFiles,
   selectMessageArtifactsFromMessage,
   selectMessageArtifactsFromMetadata,
 } from '../message-artifact-metadata'
@@ -40,6 +41,24 @@ function artifact(): ArtifactSummary {
 }
 
 describe('selectMessageArtifactsFromMetadata', () => {
+  it('keeps each file on its last linked assistant message within the same turn', () => {
+    const file = artifact()
+    const image = { ...file, id: 'image' }
+    const other = { ...file, version_id: 'v2' }
+    const answer = (files: ArtifactSummary[]) => ({ role: 'assistant', files })
+    const thread = [
+      answer([file, image, other]),
+      answer([file]),
+      answer([file]),
+      { role: 'user', files: [] },
+      answer([image]),
+    ]
+    const at = (i: number) => lastLinkedFiles(thread[i].files, thread, i, (m) => m.files)
+    expect(at(0)).toEqual([image, other])
+    expect(at(1)).toEqual([])
+    expect(at(2)).toEqual([file])
+    expect(at(4)).toEqual([image])
+  })
   it('returns one stable empty list for messages without artifacts', () => {
     const first = selectMessageArtifactsFromMetadata(undefined)
     const second = selectMessageArtifactsFromMetadata({ custom: {} })

@@ -6,6 +6,7 @@ import type {
   RoomTimelineAssignment,
 } from "@moldy/room-client/room-types";
 import {
+  readWorkPreview,
   resolveApprovalSource,
   resolveBoardSource,
 } from "./collaboration-source";
@@ -98,6 +99,29 @@ const signal = () => new AbortController().signal;
 const expectedThread =
   "/projects/" + roomId + "?thread=" + threadId + "&msg=" + messageId;
 beforeEach(() => vi.resetAllMocks());
+
+it("reads only the selected assignment for a work preview", async () => {
+  const snapshot = page({ assignmentId, assignments: [parent] });
+  vi.mocked(readRoomAssignmentSnapshot).mockResolvedValue(snapshot);
+  const lifetime = signal();
+  expect(await readWorkPreview(roomId, { assignmentId }, lifetime)).toEqual(snapshot);
+  expect(readRoomAssignmentSnapshot).toHaveBeenCalledWith(roomId, assignmentId, lifetime);
+  expect(readRoomHistory).not.toHaveBeenCalled();
+});
+
+it("does not show a partial thread as a completed work preview", async () => {
+  const lifetime = signal();
+  vi.mocked(readRoomHistory)
+    .mockResolvedValueOnce(page({ nextCursor: "before" }))
+    .mockResolvedValueOnce(page({ afterCursor: "after" }))
+    .mockResolvedValueOnce(page({ threadId }));
+  const preview = () => readWorkPreview(roomId, { threadId }, lifetime);
+  expect(await preview()).toBeUndefined();
+  expect(await preview()).toBeUndefined();
+  expect(await preview()).toEqual(page({ threadId }));
+  expect(readRoomHistory).toHaveBeenCalledWith({ roomId, threadId, assignmentId: null }, null, lifetime);
+  expect(readRoomAssignmentSnapshot).not.toHaveBeenCalled();
+});
 
 it("opens the authorized public exchange in its thread, including work beyond the origin page", async () => {
   vi.mocked(readRoomHistory)

@@ -1,12 +1,12 @@
 'use client'
 
 import { useEffect, useMemo } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api/client'
 import { useConversationRun } from '@/lib/hooks/use-conversation-runs'
 import {
   buildPersistedRunSummary,
-  messageIdBatchFor,
+  messageLinkBatchesFor,
   runIdForMessage,
   type RunMessageLink,
   type RunSummary,
@@ -34,7 +34,11 @@ export function useMessageRunSummary(
 ): MessageRunSummaryResult {
   const queryClient = useQueryClient()
   const terminalRunId = runIdForMessage([], messageId)
-  const messageIdBatch = messageIdBatchFor(messageId, visibleMessageIds)
+  const {
+    current: messageIdBatch,
+    following,
+    later,
+  } = messageLinkBatchesFor(messageId, visibleMessageIds)
   const linkQueryEnabled = Boolean(conversationId && !terminalRunId && messageIdBatch.length > 0)
   const resolutionPhase = threadIsRunning ? 'live' : 'terminal'
   const lifecycleKey = useMemo(
@@ -78,20 +82,26 @@ export function useMessageRunSummary(
     })
   }, [conversationId, initialLifecycle, lifecycleKey, queryClient, threadIsRunning])
 
-  const linksQuery = useQuery({
+  const linksFor = (batch: readonly string[]) => ({
     queryKey: conversationQueryKeys.runMessageLinks(
       conversationId,
-      messageIdBatch,
+      batch,
       resolutionPhase,
       terminalGeneration,
     ),
     queryFn: () => {
       const params = new URLSearchParams()
-      for (const id of messageIdBatch) params.append('message_id', id)
+      for (const id of batch) params.append('message_id', id)
       return apiFetch<RunMessageLink[]>(
         `/api/conversations/${conversationId}/run-message-links?${params.toString()}`,
       )
     },
+    refetchOnWindowFocus: false,
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+  const linksQuery = useQuery({
+    ...linksFor(messageIdBatch),
     enabled: linkQueryEnabled,
     placeholderData: (previousLinks, previousQuery) => {
       const previousKey = previousQuery?.queryKey
@@ -101,9 +111,6 @@ export function useMessageRunSummary(
         ? previousLinks
         : undefined
     },
-    refetchOnWindowFocus: false,
-    retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
     refetchInterval: (query) => {
       if (threadIsRunning || runIdForMessage(query.state.data ?? [], messageId)) return false
       const attempts = query.state.dataUpdateCount + query.state.errorUpdateCount
@@ -132,13 +139,20 @@ export function useMessageRunSummary(
     queryClient,
   ])
 
-  const index = messageId ? visibleMessageIds.lastIndexOf(messageId) : -1
+  const hasLaterOwner = (links: readonly RunMessageLink[]) =>
+    later.some((id) => runIdForMessage(links, id) === runId)
+  const siblingLinks = useQueries({
+    queries:
+      runId && conversationId
+        ? following.map((batch) => ({
+            ...linksFor(batch),
+            enabled: false,
+            select: hasLaterOwner,
+          }))
+        : [],
+  })
   const laterOwner =
-    runId &&
-    index >= 0 &&
-    visibleMessageIds
-      .slice(index + 1)
-      .some((id) => runIdForMessage(linksQuery.data ?? [], id) === runId)
+    runId && (hasLaterOwner(linksQuery.data ?? []) || siblingLinks.some((link) => link.data))
   const query = useConversationRun(
     conversationId ?? '',
     runId,

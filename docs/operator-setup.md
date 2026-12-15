@@ -570,7 +570,7 @@ v6부터 새 기능 설정은 환경 변수로 추가하지 않고 설정 등록
 
 ### 14.4 스키마 올리기와 되돌리기
 
-기존 설치도 `alembic upgrade head`로 `i113_tool_conn_wait_indexes`까지 올립니다. 이 기능의 초기 빌드로 `i106_tool_connection_waits`를 적용한 DB에는 `ix_tool_conn_wait_input`·`ix_tool_conn_wait_source_run` 인덱스가 없는데, i113이 이 인덱스를 만들고 이미 있으면 그대로 둡니다.
+기존 설치도 `alembic upgrade head`로 최신 리비전까지 올립니다. 이 기능의 초기 빌드로 `i106_tool_connection_waits`를 적용한 DB에는 `ix_tool_conn_wait_input`·`ix_tool_conn_wait_source_run` 인덱스가 없는데, 그 사이에 있는 `i113_tool_conn_wait_indexes`가 이 인덱스를 만들고 이미 있으면 그대로 둡니다.
 
 `alembic downgrade -1`은 i113에서 병합 버전 `i112_merge_spend_and_waits`까지만 내려갑니다. 병합 버전에서는 Alembic이 상대 단계의 방향을 정하지 못해 `Ambiguous walk`로 멈추므로, 더 내려갈 때는 대상 버전을 이름으로 지정합니다. 스키마까지 이전 릴리스(`i111_spend_breakdown`)로 되돌릴 때는 이 릴리스의 코드에서 다음을 실행합니다.
 

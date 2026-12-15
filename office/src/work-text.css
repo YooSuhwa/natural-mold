@@ -1,0 +1,11 @@
+.work-answer { line-height: 1.68; user-select: text; margin-block: .55rem; font-weight: 400; }
+.work-answer p { white-space: pre-line; }
+.work-answer :is(h1,h2,h3,h4,h5,h6) { font-size: 1rem; line-height: 1.5; margin-block: .65rem .35rem; }
+.work-answer :is(ul,ol) { padding-left: 1.3em; margin: .45rem 0; }
+.work-answer ul { list-style: disc; }
+.work-answer ol { list-style: decimal; }
+.work-answer hr { margin-block: .75rem; color: var(--office-ui-line); }
+.work-answer :is(pre, .work-table) { overflow: auto; max-width: 100%; }
+.work-answer table { border-collapse: collapse; font-size: .84rem; width: 100%; }
+.work-answer :is(th, td) { border: 1px solid var(--office-ui-line); padding: .37rem .45rem; white-space: nowrap; }
+.work-answer th { background: var(--office-ui-paper); }

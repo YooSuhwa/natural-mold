@@ -201,6 +201,67 @@ describe('ChatRightRail', () => {
     expect(detail.mock.calls.every(([id]) => id === 'conversation-1')).toBe(true)
   })
 
+  it('widens a preview without covering the chat or changing its saved panel width', () => {
+    const store = createStore()
+    store.set(chatRightRailWidthAtom, 450)
+    store.set(chatArtifactsAtom, {
+      'conversation-1': {
+        items: [artifact({ id: 'report', display_name: 'report.xlsx', extension: 'xlsx' })],
+        selectedArtifactId: 'report',
+      },
+    })
+    store.set(chatRightRailAtom, {
+      mode: 'artifacts',
+      artifacts: {
+        conversationId: 'conversation-1',
+        selectedArtifactId: 'report',
+        view: 'preview',
+      },
+    })
+    const { container } = render(
+      <Provider store={store}>
+        <div data-testid="rail-split-parent">
+          <ChatRightRail conversationId="conversation-1" />
+        </div>
+      </Provider>,
+    )
+    const aside = container.querySelector('aside')
+    fireEvent.click(screen.getByRole('button', { name: '문서 넓게 보기' }))
+    expect(aside).toHaveStyle({ '--chat-right-rail-width': '846px' })
+    expect(store.get(chatRightRailWidthAtom)).toBe(450)
+    expect(screen.queryByRole('separator')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '이전 너비로 돌아가기' }))
+    expect(aside).toHaveStyle({ '--chat-right-rail-width': '450px' })
+  })
+
+  it.each([390, 1366])('returns from preview to the same file list at %ipx', (width) => {
+    splitParentWidth = width
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    const store = createStore()
+    store.set(chatArtifactsAtom, {
+      'conversation-1': {
+        items: [artifact({ id: 'report' })],
+        selectedArtifactId: 'report',
+      },
+    })
+    store.set(chatRightRailAtom, {
+      mode: 'artifacts',
+      artifacts: {
+        conversationId: 'conversation-1',
+        selectedArtifactId: 'report',
+        previewMode: 'code',
+        wide: true,
+      },
+    })
+    renderInSplitParent(store)
+    fireEvent.click(screen.getByRole('button', { name: '파일 목록으로 돌아가기' }))
+    expect(store.get(chatRightRailAtom)).toEqual({
+      mode: 'artifacts',
+      artifacts: { conversationId: 'conversation-1', selectedArtifactId: 'report', view: 'list' },
+    })
+    expect(screen.getByRole('heading', { name: '파일' })).toBeInTheDocument()
+  })
+
   it('uses the selected file name as the artifact preview title', () => {
     const store = createStore()
     store.set(chatArtifactsAtom, {
@@ -298,12 +359,8 @@ describe('ChatRightRail', () => {
       width: 'var(--chat-right-rail-width)',
     })
     expect(container.querySelector('[data-slot="chat-right-rail-frame"]')).toHaveClass('w-full')
-    expect(container.querySelector('[role="dialog"] > div')).toHaveClass(
-      'moldy-artifact-mobile-layer',
-    )
-    expect(container.querySelector('[role="dialog"] > div')).not.toHaveClass(
-      'moldy-right-rail-mobile',
-    )
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(screen.getAllByTestId('artifact-panel-content')).toHaveLength(1)
   })
 
   it('keeps the artifact rail in the overlay through tablet widths before using the inline desktop split', () => {
@@ -323,7 +380,8 @@ describe('ChatRightRail', () => {
     )
 
     expect(container.querySelector('aside')).toHaveClass('hidden', 'xl:block')
-    expect(container.querySelector('[role="dialog"]')).toHaveClass('xl:hidden')
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(screen.getAllByTestId('artifact-panel-content')).toHaveLength(1)
     expect(screen.getByRole('separator', { name: '파일 패널 크기 조절' })).toHaveClass('xl:flex')
   })
 
@@ -396,6 +454,19 @@ describe('ChatRightRail', () => {
     await waitFor(() => {
       expect(aside).toHaveStyle({ '--chat-right-rail-width': '580px' })
     })
+    const viewer = screen.getByTestId('artifact-panel-content')
+    splitParentWidth = 800
+    act(() => {
+      notifySplitParentResize(splitParent)
+    })
+    expect(container.querySelector('[role="dialog"]')).toContainElement(viewer)
+    expect(screen.getByTestId('artifact-panel-content')).toBe(viewer)
+    splitParentWidth = 1100
+    act(() => {
+      notifySplitParentResize(splitParent)
+    })
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(screen.getByTestId('artifact-panel-content')).toBe(viewer)
     expect(resizeObservers).toHaveLength(1)
     expect(resizeObservers[0]?.observe).toHaveBeenCalledExactlyOnceWith(splitParent)
 
@@ -428,7 +499,7 @@ describe('ChatRightRail', () => {
     const { container } = renderInSplitParent(store)
 
     await waitFor(() => {
-      expect(container.querySelector('aside')).toHaveClass('hidden')
+      expect(container.querySelector('aside')).toHaveClass('fixed', 'inset-0')
       expect(container.querySelector('aside')).not.toHaveClass('xl:block')
       expect(container.querySelector('[role="dialog"]')).not.toHaveClass('xl:hidden')
     })
@@ -479,6 +550,8 @@ describe('ChatRightRail', () => {
   })
 
   it('keeps artifact close controls on the left for overlay list and preview headers', () => {
+    const media = window.matchMedia('(width < 80rem)')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true })
     const listStore = createStore()
     listStore.set(chatRightRailAtom, {
       mode: 'artifacts',
@@ -494,6 +567,10 @@ describe('ChatRightRail', () => {
       </Provider>,
     )
 
+    const layer = listContainer.querySelector('[role="dialog"] > div')
+    expect(layer).toHaveClass('moldy-artifact-mobile-layer')
+    expect(layer).not.toHaveClass('moldy-right-rail-mobile')
+    expect(screen.getAllByTestId('artifact-panel-content')).toHaveLength(1)
     const listHeader = listContainer.querySelector('[role="dialog"] header')
     const listCloseButtons = Array.from(
       listHeader?.querySelectorAll('button[aria-label="패널 닫기"]') ?? [],

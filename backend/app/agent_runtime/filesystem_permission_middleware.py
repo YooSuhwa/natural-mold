@@ -8,7 +8,7 @@ from typing import Any, Final
 from deepagents.backends import CompositeBackend, FilesystemBackend
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission, FsToolName
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.types import Command
 
@@ -18,6 +18,7 @@ from app.agent_runtime.filesystem_permissions import (
     calculate_filesystem_access,
     validate_search_pattern,
 )
+from app.agent_runtime.offload_protocol_string_projection import supplied_result_path
 
 _PATH_ARGUMENTS: Final = {
     "ls": "path",
@@ -83,6 +84,36 @@ def _require_safe_backend(backend: BackendProtocol) -> None:
         raise ValueError("scoped filesystem permissions require a secure runtime backend")
 
 
+def _exact_result(backend: BackendProtocol, path: str, runtime: Any) -> str:
+    """An omitted basename can only refer to an unambiguous pointer supplied in this turn."""
+    if not isinstance(backend, CompositeBackend) or not backend.artifacts_root:
+        return path
+    prefix = f"{backend.artifacts_root}/large_tool_results"
+    if path not in (prefix, prefix + "/"):
+        return path
+    found = None
+    state = getattr(runtime, "state", None)
+    if not isinstance(state, dict):
+        return path
+    messages = state.get("messages")
+    if not isinstance(messages, (list, tuple)):
+        return path
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return found or path
+        if not isinstance(message, ToolMessage) or message.status != "success":
+            continue
+        if not isinstance(message.content, str) or not message.tool_call_id:
+            continue
+        pointer = supplied_result_path(message.content, message.tool_call_id)
+        if not pointer:
+            continue
+        if not pointer.startswith(prefix + "/") or (found and pointer != found):
+            return path
+        found = pointer
+    return path
+
+
 def _guarded_arguments(
     tool_name: str,
     backend: BackendProtocol,
@@ -97,6 +128,8 @@ def _guarded_arguments(
         raw_path = "/"
     if not isinstance(raw_path, str):
         return kwargs, False
+    if tool_name == "grep" and kwargs.get("glob") is None:
+        raw_path = _exact_result(backend, raw_path, kwargs.get("runtime"))
     operation = "write" if tool_name in {"write_file", "edit_file"} else "read"
     try:
         access, canonical = calculate_filesystem_access(permissions, operation, raw_path)
@@ -174,6 +207,13 @@ def _guard_tool(
             return _denial(tool.name, runtime)
         return _safe_result(result, tool.name, runtime, backend, guarded)
 
+    if tool.name == "grep":
+        tool.description = (
+            "For saved large results, search only the exact supplied file path without glob. "
+            "Use output_mode='content' to see matching lines. Never search offload directories "
+            "or conversation history. Use read_file with offset and limit for more context.\n\n"
+            + tool.description.partition("Offloaded large tool results live under")[0].rstrip()
+        )
     tool.func = guarded_sync
     tool.coroutine = guarded_async
     return tool

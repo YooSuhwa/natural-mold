@@ -48,6 +48,26 @@ from app.seed.e2e_examples import EXAMPLES
 logger = logging.getLogger(__name__)
 
 SCRIPTED_DOCUMENT_COMMANDS: dict[str, dict[str, str]] = {
+    "E2E_CHECKED_REPORT": {
+        "skill_directory": "/skills/verified-document",
+        "command": "python scripts/prepare.py --input examples/report.json",
+    },
+    "E2E_CHECKED_SLIDES": {
+        "skill_directory": "/skills/verified-document",
+        "command": "python scripts/prepare.py --input examples/slides.json",
+    },
+    "E2E_CHECKED_SHEET": {
+        "skill_directory": "/skills/verified-document",
+        "command": "python scripts/prepare.py --input examples/sheet.json",
+    },
+    "E2E_CHECKED_FORM": {
+        "skill_directory": "/skills/verified-document",
+        "command": "python scripts/prepare.py --input examples/form.json",
+    },
+    "E2E_MARKDOWN_FILE": {
+        "skill_directory": "/skills/markdown-document",
+        "command": "python scripts/generate.py --input examples/notice.json --output notice.md",
+    },
     "E2E_DOCX": {
         "skill_directory": "/skills/docx-document",
         "command": (
@@ -1499,6 +1519,105 @@ class E2EScriptedChatModel(BaseChatModel):
                 else _document_tool_call("E2E_DOCX", SCRIPTED_DOCUMENT_COMMANDS["E2E_DOCX"])
             )
             message = AIMessage(content="", tool_calls=[tool_call])
+            return ChatResult(generations=[ChatGeneration(message=message)])
+
+        if request := re.search(
+            r"E2E_WORKING_(PDF|SHEET|HANGUL|LEGACY|FORMWORD|REPORT|PRINTFORM|HWPWORD|MDHANGUL)",
+            human_text,
+        ):
+            output = {
+                "PDF": "md",
+                "SHEET": "csv",
+                "HANGUL": "hwp",
+                "LEGACY": "hwpx",
+                "FORMWORD": "docx",
+                "REPORT": "hwpx",
+                "PRINTFORM": "pdf",
+                "HWPWORD": "docx",
+                "MDHANGUL": "hwpx",
+            }[request[1]]
+            version = {"LEGACY": 1, "HWPWORD": 1, "MDHANGUL": 3}.get(request[1], 2)
+            alias = re.search(r"\[(doc\d+)[^\]]*Working document v" + str(version), human_text)
+            if not alias:
+                return ChatResult(
+                    generations=[ChatGeneration(message=AIMessage(content="Missing source"))]
+                )
+            return ChatResult(
+                generations=[
+                    ChatGeneration(
+                        message=AIMessage(
+                            content="",
+                            tool_calls=[
+                                {
+                                    "name": "propose_document_conversion",
+                                    "id": "call_" + output + "_export",
+                                    "args": {"alias": alias.group(1), "target_format": output},
+                                }
+                            ],
+                        )
+                    )
+                ]
+            )
+
+        if "E2E_WORKING_DOC_CONVERT" in human_text:
+            alias = re.search(r"\[(doc\d+)[^\]]*Working document v3", human_text)
+            if not alias or "행사 안내" not in human_text:
+                return ChatResult(
+                    generations=[ChatGeneration(message=AIMessage(content="Missing source"))]
+                )
+            message = AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "propose_word_conversion",
+                        "id": "call_document_convert",
+                        "args": {"alias": alias.group(1)},
+                    }
+                ],
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
+
+        if "E2E_REVISED_QUESTION" in human_text:
+            answer = "Missing revised version"
+            if (
+                re.search(r"\[doc\d+[^\]]*Working document v2", human_text)
+                and "quarterly-review.md" in human_text
+                and "Review date revised" in human_text
+            ):
+                answer = "저장된 첫 줄은 Review date revised입니다."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
+
+        if "E2E_CONVERTED_QUESTION" in human_text:
+            answer = "Missing converted version"
+            if (
+                re.search(r"\[(doc\d+)[^\]]*Working document v1", human_text)
+                and "quarterly-review.md" in human_text
+                and "Review date" in human_text
+            ):
+                answer = "변환본의 첫 줄은 Review date입니다."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
+
+        if "E2E_WORKING_DOC_EDIT" in human_text:
+            alias = re.search(r"\[(doc\d+)[^\]]*Working document v2", human_text)
+            if not alias or "김하늘 · 12월 21일" not in human_text:
+                return ChatResult(
+                    generations=[
+                        ChatGeneration(message=AIMessage(content="Missing working version"))
+                    ]
+                )
+            message = AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "propose_document_edit",
+                        "id": "call_document_edit",
+                        "args": {
+                            "alias": alias.group(1),
+                            "changes": [{"before": "원본 보존 확인", "value": "행사 안내"}],
+                        },
+                    }
+                ],
+            )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         for marker, tool_args in SCRIPTED_DOCUMENT_COMMANDS.items():

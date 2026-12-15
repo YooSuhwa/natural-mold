@@ -18,6 +18,7 @@ export function LoginStudioRenderer({
 }) {
   const t = useTranslations('auth.login')
   const frame = useRef<HTMLIFrameElement>(null)
+  const celebrated = useRef(false)
   const previousFailures = useRef(failures)
   const [state, setState] = useState<'off' | 'loading' | 'ready'>('off')
 
@@ -66,11 +67,24 @@ export function LoginStudioRenderer({
   useEffect(() => {
     const failed = failures > previousFailures.current
     previousFailures.current = failures
-    if (state !== 'ready' || (!signedIn && !failed)) return
-    frame.current?.contentWindow?.postMessage(
-      { type: 'moldy-login-reaction', reaction: signedIn ? 'success' : 'failure' },
-      window.location.origin,
-    )
+    if (state !== 'ready') return
+    const celebrate = () => {
+      if (celebrated.current) return
+      celebrated.current = true
+      frame.current?.contentWindow?.postMessage(
+        { type: 'moldy-login-reaction', reaction: 'success' },
+        window.location.origin,
+      )
+    }
+    if (signedIn) celebrate()
+    else if (failed) {
+      frame.current?.contentWindow?.postMessage(
+        { type: 'moldy-login-reaction', reaction: 'failure' },
+        window.location.origin,
+      )
+    }
+    window.addEventListener('moldy-login-success', celebrate)
+    return () => window.removeEventListener('moldy-login-success', celebrate)
   }, [failures, signedIn, state])
 
   return (

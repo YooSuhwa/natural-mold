@@ -83,7 +83,12 @@ class ChatResourceContextResolver:
             frozen = await self._resolve_one(
                 reference, require_refusal_record=require_refusal_record
             )
-            total_bytes += len(frozen.text.encode("utf-8"))
+            size = len(frozen.text.encode("utf-8"))
+            if frozen.annotations:
+                size += frozen.annotations.byte_size()
+                if size > MAX_RESOURCE_CONTEXT_ITEM_BYTES:
+                    raise ResourceContextLimitError(size, MAX_RESOURCE_CONTEXT_ITEM_BYTES)
+            total_bytes += size
             if total_bytes > MAX_RESOURCE_CONTEXT_TOTAL_BYTES:
                 raise ResourceContextLimitError(total_bytes, MAX_RESOURCE_CONTEXT_TOTAL_BYTES)
             resources.append(frozen)
@@ -99,6 +104,7 @@ class ChatResourceContextResolver:
                 id=resource.id,
                 version_id=resource.version_id,
                 document_selection=resource.document_selection,
+                annotations=resource.annotations,
                 label=resource.label,
                 message_id=resource.message_id,
                 quote=resource.quote,
@@ -195,6 +201,8 @@ class ChatResourceContextResolver:
             loaded.reference.kind in {"artifact", "file"}
             and (settings.document_read_v2 or loaded.path is not None)
         )
+        if self._dependencies.defer_documents and loaded.reference.annotations and not document:
+            raise ResourceContextNotFoundError()
         if loaded.reference.document_selection and (not document or not settings.document_read_v2):
             raise ResourceContextNotFoundError()
         await check_selection(
@@ -222,11 +230,20 @@ class ChatResourceContextResolver:
                 f"mime={loaded.mime_type}; size={loaded.binary_size or 0}; "
                 f"sha256={loaded.content_sha256}"
             )
+        editing = {}
+        if loaded.reference.working_generation:
+            from app.services.artifacts.working_document import freeze
+
+            editing = await freeze(
+                self._db, self._scope.context, self._scope.conversation_id, loaded.reference
+            )
         return FrozenChatResource(
+            **editing,
             kind=loaded.reference.kind,
             id=loaded.reference.id,
             version_id=loaded.reference.version_id,
             document_selection=loaded.reference.document_selection,
+            annotations=loaded.reference.annotations,
             label=loaded.reference.label,
             resolved_label=loaded.resolved_label,
             mime_type=loaded.mime_type,

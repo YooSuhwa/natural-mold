@@ -384,8 +384,8 @@
   {
     "file": "packages/room-client/src/room-client.ts",
     "expression": "const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime",
-    "count": 3,
-    "rooms": "Abort history, inline decisions and read reports when the organization or parent view expires."
+    "count": 4,
+    "rooms": "Abort history, office work details, inline decisions and read reports when the organization or parent view expires."
   },
   {
     "file": "packages/room-client/src/room-client.ts",
@@ -562,6 +562,11 @@
     "file": "frontend/src/lib/chat/commands/failed-input-retry.ts",
     "expression": "candidate.source === 'chat' &&",
     "rooms": "The failed-input shortcut is restricted to ordinary chat queue inputs. Room commands must verify the current assignment before retry."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "notifyApprovals('decision', result.source === 'chat' ? result.conversation_id : null),",
+    "rooms": "Only private chat decisions may identify a conversation in a refresh notification. Room decisions never broadcast a hidden conversation ID or confer access."
   },
   {
     "file": "frontend/src/lib/hooks/use-approvals.ts",

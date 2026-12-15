@@ -345,6 +345,10 @@ async def _prepare_agent(
                 context_window=128000 if cfg.provider == "e2e_scripted" else cfg.context_window,
             )
         )
+    from app.agent_runtime.saved_documents import tools_for
+
+    saved, interruption = tools_for(cfg, run_id, is_trigger_mode, components.interrupt_on)
+    attachments.extend(saved)
     middleware = root_input_stack(
         room_instructions=RoomInstructionMiddleware.for_config(cfg),
         delegated_dispatch=delegated,
@@ -404,7 +408,7 @@ async def _prepare_agent(
             components.tools,
             components.system_prompt,
             middleware=middleware or None,
-            interrupt_on=components.interrupt_on,
+            interrupt_on=interruption,
             checkpointer=saver,
             backend=components.backend,
             skills=components.skills_sources,

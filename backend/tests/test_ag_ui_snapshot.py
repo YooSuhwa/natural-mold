@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -120,6 +121,21 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Case:
         resolve,
         pending,
     )
+
+
+@pytest.mark.asyncio
+async def test_restored_messages_use_their_own_run_time_only_when_no_recorded_time(
+    case: Case,
+) -> None:
+    case.run.created_at = datetime(2026, 3, 1, 6, 15, tzinfo=UTC)
+    view = await case.load()
+    assert view.message_links[-1].created_at == case.run.created_at
+    assert view.message_links[0].created_at is None
+    recorded = datetime(2026, 3, 1, 6, 42, tzinfo=UTC)
+    case.conversation.message_timestamps = {
+        str(parse_msg_id("answer", case.conversation.id, 2)): recorded.isoformat()
+    }
+    assert (await case.load()).message_links[-1].created_at == recorded
 
 
 @pytest.mark.asyncio
@@ -613,3 +629,19 @@ async def test_a_failed_runs_retry_wait_keeps_its_card_with_the_card_flag_off(
     assert [wait.status for wait in view.connection_waits] == statuses
     assert view.failed_physical_run_id == str(case.run.id)
     assert (view.connection is not None) is shown
+
+
+@pytest.mark.asyncio
+async def test_current_run_does_not_restart_an_older_unfinished_plan(
+    case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    previous = uuid4()
+    plan = ({"id": "draft", "content": "Earlier document", "status": "in_progress"},)
+    history = replace(case.history, todos=plan, checkpoint_run_ids={"answer-cp": previous})
+    monkeypatch.setattr(api, "load_snapshot_history", AsyncMock(return_value=history))
+    assert not (await case.load()).todos
+    history.checkpoint_run_ids["answer-cp"] = case.run.id
+    assert [todo.content for todo in (await case.load()).todos] == ["Earlier document"]
+    history.checkpoint_run_ids["answer-cp"] = previous
+    case.selection.public_ids[previous] = "public-r"
+    assert [todo.content for todo in (await case.load()).todos] == ["Earlier document"]

@@ -13,6 +13,7 @@ import orjson
 from ag_ui.core import BaseEvent, SubagentErrorEvent, SubagentFinishedEvent
 
 from app.agent_runtime.ag_ui_v1 import AgUiV1Projector, ProjectionChildStateUnknown
+from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.publication import RecipientPublication
 from app.models.conversation_run import RUN_TERMINAL_STATUSES
@@ -93,6 +94,12 @@ class CommittedProjection:
     @property
     def child_task_handles(self) -> dict[str, str]:
         return self._projector.child_task_handles
+
+    @property
+    def interrupted_calls(self) -> tuple[ToolContinuation, ...]:
+        if self._terminal_witness != "interrupted":
+            return ()
+        return self._projector.unresolved_tool_calls
 
     @property
     def root_issuances(self) -> dict[tuple[str | None, str], str]:

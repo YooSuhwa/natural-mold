@@ -22,6 +22,7 @@ import {
   type Expression,
 } from "@moldy/room-client/appearance";
 const AppearancePreview = lazy(() => import("./appearance-preview"));
+import { mannerFor, manners, saveManner } from "./manner";
 import "./appearance-editor.css";
 
 interface EditorProps {
@@ -81,7 +82,15 @@ function EditSession({
   const responseLost = useRef(false);
   const readSequence = useRef(0);
   const look = draft ?? defaultAppearance(agentId);
-  const dirty = !sameAppearance(draft, base.appearance);
+  const [original] = useState(() => mannerFor(agentId));
+  const [manner, setManner] = useState(original);
+  const changedAppearance = !sameAppearance(draft, base.appearance);
+  const dirty = changedAppearance || manner !== original;
+
+  function finish(record: AppearanceRecord) {
+    if (manner !== original) saveManner(agentId, manner);
+    onSaved(record);
+  }
 
   function revoke() {
     session.current?.abort();
@@ -156,7 +165,7 @@ function EditSession({
         record.version > base.version &&
         sameAppearance(record.appearance, draft)
       ) {
-        onSaved(record);
+        finish(record);
         return;
       }
       if (record.version > base.version) observe(record);
@@ -183,6 +192,10 @@ function EditSession({
       !dirty
     )
       return;
+    if (!changedAppearance) {
+      finish(base);
+      return;
+    }
     writing.current = true;
     ++readSequence.current;
     setPhase("saving");
@@ -197,7 +210,7 @@ function EditSession({
       );
       if (!signal.aborted) {
         if (!record.can_edit) revoke();
-        else onSaved(record);
+        else finish(record);
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -364,6 +377,17 @@ function EditSession({
                 </label>
               ))}
             </div>
+            <label className="appearance-choice">
+              {t("manner.label")}
+              <select value={manner} onChange={(event) => {
+                const next = manners.find((item) => item === event.target.value);
+                if (next) setManner(next);
+              }}>
+                {manners.map((option) => (
+                  <option key={option} value={option}>{t("manner." + option)}</option>
+                ))}
+              </select>
+            </label>
             <div className="appearance-variations">
               <button type="button" onClick={() => edit(randomAppearance())}>
                 {t("random")}

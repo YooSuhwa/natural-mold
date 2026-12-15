@@ -20,11 +20,13 @@ from app.conversation_gate.room_news_fields import (
 )
 from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL, checked_peer_call, peer_arguments
 from app.conversation_gate.room_plan import (
+    ROOM_PLAN_COMPLETED,
     ROOM_PLAN_SAVED,
     ROOM_PLAN_TOOL,
     checked_plan_call,
     plan_args,
     room_write_todos,
+    valid_plan_receipt,
 )
 from app.conversation_gate.room_question_fields import (
     checked_room_question_call,
@@ -33,6 +35,27 @@ from app.conversation_gate.room_question_fields import (
 )
 from app.conversation_gate.stream_text import checked_message_text
 from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION, supports_room_controls
+
+ROOM_QUESTION_GUIDANCE = (
+    "## Room replies\n"
+    "Plain text closes this assignment. The requester sees only the finished answer. When asked "
+    "to check with the requester, confirm or let them choose, call the `ask_user` tool first. "
+    "Also use it if an essential fact is missing. Send one clear question in `question`. Omit "
+    "`options` for free replies. Wait for their response and use it to finish the task. Never "
+    "ask whether more help is needed. Use only tools offered in this turn.\n"
+    "If the facts suffice, deliver the result directly. Omit excluded details and explanations "
+    "of omissions. Verify quantities against units and separate identifiers from amounts. Keep "
+    "qualifications inside the requested length. No editorial notes, promises, new deadlines or "
+    "selection rules.\n"
+    "독자가 읽을 글은 제공된 사실만으로 작성하세요. 직접 정하지 않은 조건을 추가하거나, 인원 "
+    "제한만 보고 선착순 같은 선발 방식을 가정하지 마세요. 제외한 항목은 추정이나 추후 안내로 "
+    "언급하지 말고, 생략했다는 말이나 각주도 남기지 마세요. 별도 지시가 없으면 제목은 주제만 "
+    "짧게 쓰고, 세부 조건은 본문에 한 번씩만 넣으세요. 제목을 제외한 본문에서 문장마다 다른 "
+    "정보를 전하고 요청자가 지정한 줄 수와 문장 수를 지켜 주세요.\n"
+    "수량 계산은 요청 문장에 붙은 단위로 검산하세요. 예를 들어 '주문번호 A번, B상자, 상자당 C원'"
+    "이면 B와 C만 곱하세요. 구입한 물건의 수량과 단가가 각각 명시됐다면 연도, 상품명에 붙은 "
+    "숫자, 기수나 일련번호는 계산에서 빼세요. 총액만 요청받으면 계산 과정은 적지 마세요."
+)
 
 
 def allowed_room_tools(
@@ -99,11 +122,17 @@ def room_history_tool_texts(messages: Sequence[BaseMessage], names: set[str]) ->
     """Only completed calls from this graph's tools can form another provider request."""
     texts: list[str] = []
     pending: tuple[str, str] | None = None
+    pending_args: object = None
     for message in messages:
         if isinstance(message, ToolMessage):
             if pending is None or pending != (message.name, message.tool_call_id):
                 raise GateRejected(GateReason.INVALID_ADMISSION)
+            if message.name == ROOM_PLAN_TOOL and not valid_plan_receipt(
+                message.content, plan_args(pending_args)
+            ):
+                raise GateRejected(GateReason.INVALID_ADMISSION)
             pending = None
+            pending_args = None
         elif pending is not None:
             raise GateRejected(GateReason.INVALID_ADMISSION)
         elif isinstance(message, AIMessage) and message.tool_calls:
@@ -112,6 +141,7 @@ def room_history_tool_texts(messages: Sequence[BaseMessage], names: set[str]) ->
             if not isinstance(call["id"], str):
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             pending = (call["name"], call["id"])
+            pending_args = call["args"]
             texts.extend(room_call_text_fields(call))
     if pending is not None:
         raise GateRejected(GateReason.INVALID_ADMISSION)
@@ -154,9 +184,12 @@ async def checked_room_tool_message(
             raise GateRejected(GateReason.POLICY_BLOCKED)
         await inspect_text(policy, message.id, identifier="runtime", direction=direction)
     if message.name == ROOM_PLAN_TOOL:
-        if message.status != "success" or message.content != ROOM_PLAN_SAVED:
+        if message.status != "success" or message.content not in (
+            ROOM_PLAN_SAVED,
+            ROOM_PLAN_COMPLETED,
+        ):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        content = ROOM_PLAN_SAVED
+        content = message.content
     elif message.name == ROOM_NEWS_TOOL:
         content = checked_room_news_result(message)
         if await checked_message_text(policy, content, direction=direction) != content:

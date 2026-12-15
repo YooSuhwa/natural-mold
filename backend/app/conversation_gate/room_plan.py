@@ -17,6 +17,11 @@ from app.conversation_gate.stream_text import checked_message_text
 
 ROOM_PLAN_TOOL = "write_todos"
 ROOM_PLAN_SAVED = "Plan recorded."
+ROOM_PLAN_COMPLETED = (
+    "Checklist complete. Only your next final response will reach the requester. "
+    "Send the complete deliverable now, even if you wrote it before this tool call. "
+    "Follow the original format. Do not send just a completion note or commentary."
+)
 
 
 class RoomPlanItem(BaseModel):
@@ -39,8 +44,22 @@ class RoomPlanArgs(BaseModel):
 
 @tool(ROOM_PLAN_TOOL, args_schema=RoomPlanArgs)
 async def room_write_todos(todos: list[RoomPlanItem]) -> str:
-    """Replace this assignment's checklist with concise labels and current statuses."""
+    """Update a multi-step assignment's checklist. Skip for simple requests.
+
+    Use concise labels, without the actual deliverable. Finish the checklist before
+    writing your complete response in a separate final message without tool calls.
+    """
+    if todos and all(item.status == "completed" for item in todos):
+        return ROOM_PLAN_COMPLETED
     return ROOM_PLAN_SAVED
+
+
+def valid_plan_receipt(content: object, todos: list[RoomPlanItem]) -> bool:
+    return content == ROOM_PLAN_SAVED or (
+        content == ROOM_PLAN_COMPLETED
+        and bool(todos)
+        and all(item.status == "completed" for item in todos)
+    )
 
 
 def plan_args(value: object) -> list[RoomPlanItem]:

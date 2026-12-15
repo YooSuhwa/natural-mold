@@ -4,6 +4,9 @@ import type { Place } from "./office-floor";
 
 export interface LeisureActor {
   root: Group;
+  lookAtPoint?(target: Vector3 | null): void;
+  compress?(amount: number): void;
+  swaySprout?(angle: number): void;
   reach?(left: Vector3 | null, right: Vector3 | null, contact?: "contact"): void;
   mouthPoint?(out: Vector3): Vector3;
   handPoint?(side: "left" | "right", out: Vector3): Vector3;
@@ -77,6 +80,9 @@ export function handError(
 }
 
 export function resetLeisureActor(actor: LeisureActor) {
+  actor.lookAtPoint?.(null);
+  actor.compress?.(0);
+  actor.swaySprout?.(0);
   actor.setLeisurePose?.(0, 0, 0, 0);
   actor.setExpression?.("neutral");
   actor.reach?.(null, null);

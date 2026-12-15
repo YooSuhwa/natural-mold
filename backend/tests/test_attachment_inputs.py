@@ -744,3 +744,63 @@ async def test_description_expansion_bounds_old_history_and_total_extra_text(
     ]
     assert "생략" in expanded[0].content[-1]["text"]
     assert sum(m.content[-1]["text"].count("■") for m in expanded) <= MAX_DESCRIPTION_INPUT_CHARS
+
+
+@pytest.mark.asyncio
+async def test_only_project_superseded_edits_out_of_history_not_current_or_replay(tmp_path):
+    from dataclasses import replace
+
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    old = replace(_file(tmp_path, "ops.xlsx", "application/xlsx", b"v1"), superseded=True)
+    current = _file(tmp_path, "ops.xlsx", "application/xlsx", b"v2")
+    other = _file(tmp_path, "original.txt", "text/plain", b"uploaded data")
+    files = {file.id: file for file in (old, current, other)}
+    history = _human(
+        "선택한 셀을 수정해 줘",
+        [
+            {**_ref(old, "document"), "document_kind": "artifact", "annotation_scope": "[]"},
+            {**_ref(other, "text"), "document_kind": "file"},
+        ],
+    )
+    parsed = []
+
+    async def parse(key, *args):
+        parsed.append(key)
+        return "v1-reservations" if key == old.id else "v2-reservations"
+
+    async def load(keys):
+        return {key: files[key] for key in keys}
+
+    async def project(turn):
+        layer = AttachmentInputMiddleware(AttachmentInputs({}, False, load=load, parse=parse))
+
+        async def handler(request):
+            return request.messages
+
+        request = ModelRequest(model=FakeListChatModel(responses=["ok"]), messages=turn)
+        return await layer.awrap_model_call(request, handler)
+
+    result = await project([history, AIMessage("수정 완료"), HumanMessage("홍보 사진을 만들어 줘")])
+    assert not parsed
+    assert "uploaded data" in str(result[0].content)
+    assert "v1-reservations" not in str(result[0].content)
+    assert "선택한 셀을 수정해 줘" in str(result[0].content)
+    assert len(history.additional_kwargs[ATTACHMENT_REFS_KEY]) == 2
+
+    replay = await project([history, AIMessage("확인 중")])
+    assert parsed == [old.id]
+    assert "v1-reservations" in str(replay[0].content)
+
+    compare = _human(
+        "두 버전을 비교해 줘",
+        [{**_ref(file, "document"), "document_kind": "artifact"} for file in (old, current)],
+    )
+    portions = (await project([history, AIMessage("수정 완료"), compare]))[-1].content
+    assert "v1-reservations" in str(portions) and "v2-reservations" in str(portions)
+
+    still_active = _human(
+        "현재 자료를 확인해 줘", [{**_ref(current, "document"), "document_kind": "artifact"}]
+    )
+    followup = await project([still_active, AIMessage("확인했어요"), HumanMessage("합계는?")])
+    assert "v2-reservations" in str(followup[0].content)

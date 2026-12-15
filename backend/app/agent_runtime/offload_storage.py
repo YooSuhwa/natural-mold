@@ -32,6 +32,7 @@ from app.agent_runtime.offload_storage_lifecycle import (
     gc_spill_conversation,
     gc_spill_run,
 )
+from app.agent_runtime.offload_storage_secure_bulk import search_one_result
 from app.agent_runtime.offload_storage_types import (
     ARCHIVE_FILE,
     GENERAL_PURPOSE_ACTOR,  # noqa: F401 -- compatibility export
@@ -224,9 +225,7 @@ class ScopedOffloadBackend(CompositeBackend):
         return self.ls(path)
 
     def glob(self, pattern: str, path: str | None = None) -> GlobResult:
-        if path is None or path == "/":
-            return self.default.glob(pattern, path)
-        if path == self.artifacts_root or path.startswith(f"{self.artifacts_root}/"):
+        if path and (path == self.artifacts_root or path.startswith(f"{self.artifacts_root}/")):
             return GlobResult(error="internal offload directories cannot be enumerated")
         return self.default.glob(pattern, path)
 
@@ -241,10 +240,11 @@ class ScopedOffloadBackend(CompositeBackend):
         *,
         max_count: int | None = None,
     ) -> GrepResult:
-        if path is None or path == "/":
-            return self.default.grep(pattern, path, glob, max_count=max_count)
-        if path == self.artifacts_root or path.startswith(f"{self.artifacts_root}/"):
-            return GrepResult(error="internal offload directories cannot be searched")
+        if path and (path == self.artifacts_root or path.startswith(f"{self.artifacts_root}/")):
+            if glob is not None:
+                return GrepResult(error="internal offload directories cannot be searched")
+            prefix = f"{self.artifacts_root}/large_tool_results/"
+            return search_one_result(self, prefix, path, pattern, max_count)
         return self.default.grep(pattern, path, glob, max_count=max_count)
 
     async def agrep(

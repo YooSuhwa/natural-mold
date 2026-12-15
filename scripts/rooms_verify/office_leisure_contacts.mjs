@@ -224,7 +224,7 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
     turnMin = Infinity,
     turnMax = -Infinity;
   function bodyGroup(i) {
-    return handMeshes[i][0].parent;
+    return handMeshes[i][0].parent.parent;
   }
   function checkBodyClearance(i, prop, label, seconds) {
     if (Math.round(seconds * 25) % 8) return;
@@ -319,8 +319,68 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
     const front = inWorld(root, 0, 0, 1).sub(at);
     return front.normalize().distanceTo(expected.normalize());
   }
+  const previousDirections = new Map();
+  function checkHands(actor, peer) {
+    for (const [side, hand] of handMeshes[actor].entries()) {
+      const body = hand.parent.parent;
+      const transform = body.matrixWorld.clone().invert().multiply(hand.matrixWorld);
+      const vertices = hand.geometry.attributes.position;
+      const point = vector.clone();
+      if (peer !== undefined) {
+        const toPeer = bodyGroup(peer).matrixWorld.clone().invert().multiply(hand.matrixWorld);
+        let overlap = 0;
+        for (let i = 0; i < vertices.count; i++) {
+          point.fromBufferAttribute(vertices, i).applyMatrix4(toPeer);
+          if (point.y > 0 && point.y < 1)
+            overlap = Math.max(overlap, radiusAt(point.y) - Math.hypot(point.x, point.z));
+        }
+        measure("arm inside partner", overlap * sizes[peer].widthScale, 0.001);
+      }
+      let exposed = false;
+      for (let i = vertices.count - 1; i >= 0; i--) {
+        point.fromBufferAttribute(vertices, i).applyMatrix4(transform);
+        if (point.y <= 0 || point.y >= 1 ||
+            Math.hypot(point.x, point.z) > radiusAt(point.y)) {
+          exposed = true;
+          break;
+        }
+      }
+      measure("fully hidden hand", exposed ? 0 : 1, 0);
+      const width = sizes[actor].widthScale;
+      const end = tip(actor, side);
+      const start = position(hand);
+      const anchor = body.worldToLocal(start.clone());
+      const joint = vector.clone().set(side ? 0.34 : -0.34, 0.44, 0.276);
+      measure("shoulder drift", anchor.distanceTo(joint), 1e-6);
+      const steps = 24, sides = 16;
+      const at = (i) => hand.localToWorld(vector.clone().fromBufferAttribute(vertices, i));
+      let length = 0, prior = start;
+      for (let row = 1; row < steps; row++) {
+        const index = 1 + (row - 1) * sides;
+        const a = at(index), b = at(index + sides / 2);
+        if (row >= 5 && row <= steps - 5) {
+          const w = at(index + 4).distanceTo(at(index + 12)) / width;
+          const t = row / steps;
+          const diameter = 0.192 + 0.036 * t * t * (3 - 2 * t);
+          measure("palm width drift", Math.max(Math.abs(a.distanceTo(b) / width - diameter),
+            Math.abs(w - diameter)), 1e-5);
+        }
+        const center = a.lerp(b, 0.5);
+        length += center.distanceTo(prior);
+        prior = center;
+      }
+      length = (length + end.distanceTo(prior)) / width;
+      measure("palm length drift", Math.abs(length - 0.70), 0.002);
+      const direction = body.worldToLocal(end.clone()).sub(anchor).normalize();
+      const previous = previousDirections.get(hand);
+      if (previous) measure("palm turn in degrees", previous.angleTo(direction) * 180 / Math.PI, 100);
+      previousDirections.set(hand, direction);
+    }
+  }
   function checkUsing(run) {
     const [i, j] = run.actors;
+    checkHands(i, j);
+    if (j !== undefined) checkHands(j, i);
     seen.add(run.step);
     if (j !== undefined) {
       const a = cast[i].root.position,
@@ -429,7 +489,7 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
     if (key === "stretch" && Math.abs(run.progress - 0.5) < 0.02) {
       for (const [side, label] of ["left", "right"].entries()) {
         const hand = bodyGroup(i).worldToLocal(tip(i, side));
-        measure(label + " palm above crown", Math.max(0, 1.22 - hand.y), 0.01);
+        measure(label + " palm above crown", Math.max(0, 1.03 - hand.y), 0.01);
       }
     }
     if (key === "nap" && run.progress > 0.3 && run.progress < 0.7) {
@@ -466,7 +526,11 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       measure("body reclines", Math.max(0, 0.2 + bodyPitch(i)), 0.01);
       for (const [side, sign] of [-1, 1].entries()) {
         const hand = room.lounge.group.worldToLocal(tip(i, side));
-        const target = vector.clone().set(2.35 + sign * 0.411, 0.97, 0.32);
+        const pad = object(sign < 0 ? "massage-left-armrest" : "massage-right-armrest");
+        const target = room.lounge.group.worldToLocal(
+          pad.localToWorld(vector.clone().set(sign * 0.016, 0.313, 0.26)),
+        );
+        if (sign * (hand.x - 2.35) < 0.70) throw Error("Palm inside recliner");
         measure("armrest " + side, hand.distanceTo(target), 0.015);
       }
     }
@@ -523,14 +587,14 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       }
     }
     if (key === "arcade" && run.progress < 0.8) {
-      handDecoration(i, true);
-      handDecoration(j, false);
+      handDecoration(i, false);
+      handDecoration(j, true);
       const knob = object("arcade-stick-tip");
-      trackTip("joystick", i, 1, position(knob));
+      trackTip("joystick", i, 0, position(knob));
       const button = object(
         "arcade-button-" + (Math.floor(run.seconds * 3) % 2),
       );
-      trackTip("arcade button", j, 0, inWorld(button, 0, 0.0165, 0));
+      trackTip("arcade button", j, 1, inWorld(button, 0, 0.0165, 0));
     }
     if (key === "sofaChat" || key === "pantryChat") {
       for (const actor of run.actors) {

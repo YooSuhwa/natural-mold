@@ -32,7 +32,7 @@ export function RunActivityStrip({ actor, activities, className }: RunActivitySt
 
   return (
     <div className={cn('w-full', className)} data-testid="run-activity-strip">
-      <RunSummaryPanel actor={actor} summary={summary} />
+      <RunSummaryPanel actor={actor} summary={summary} nowMs={nowMs} />
     </div>
   )
 }

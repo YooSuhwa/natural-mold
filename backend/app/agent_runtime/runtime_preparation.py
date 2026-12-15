@@ -7,6 +7,7 @@ reverse import from the implementation boundary.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable, Mapping
 from functools import partial
@@ -51,6 +52,7 @@ from app.agent_runtime.runtime_preparation_support import RuntimePreparationBind
 from app.agent_runtime.tool_manifest import build_tool_manifest_prompt, pinned_tool_manifest
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.approvals.tool_modes import legacy_always_from
+from app.cancel_deferred import finish_then_cancel
 from app.config import settings
 from app.guardrails.legacy import covered_by_guardrails
 from app.guardrails.refusal_audit import record_refusal_resend
@@ -337,10 +339,13 @@ async def prepare_runtime_components_impl(
         execute_skills = not stored_policy and (
             cfg.room_execution is None or settings.skill_sandbox_enabled
         )
-        skill_ctx = bindings.build_skill_runtime_context(
-            cfg,
-            data_dir=bindings.data_dir,
-            output_root=bindings.conversation_output_dir,
+        skill_ctx = await finish_then_cancel(
+            asyncio.to_thread(
+                bindings.build_skill_runtime_context,
+                cfg,
+                data_dir=bindings.data_dir,
+                output_root=bindings.conversation_output_dir,
+            )
         )
         if (
             not stored_policy

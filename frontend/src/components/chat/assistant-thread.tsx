@@ -50,6 +50,7 @@ import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
 import type { SkillBrief } from '@/lib/types'
 import 'katex/dist/katex.min.css'
 import { useSideChat } from '@/components/chat/side-chat/side-chat-context'
+import { ThreadToolProgress } from '@/components/chat/assistant-message-loading'
 import { CanceledRunSummary } from '@/components/chat/run-summary'
 import './markdown-styles.css'
 
@@ -229,7 +230,7 @@ export function AssistantThread({
           {!isRoom && !isBuilder && (
             <>
               {deepAgentsState && deepAgentsState.todos.length > 0 && (
-                <MissionControlBar todos={deepAgentsState.todos} />
+                <MissionControlBar todos={deepAgentsState.todos} live={deepAgentsState.todosLive} />
               )}
               {conversationId ? (
                 <DelegatedChildTasks conversationId={conversationId} />
@@ -335,6 +336,9 @@ export function AssistantThread({
                   return <Component />
                 }}
               </ThreadPrimitive.Messages>
+              {!isRoom && !isBuilder && !readOnlyConversation && (
+                <ThreadToolProgress actor={agentName} activities={activities} />
+              )}
               {!isRoom && <CanceledRunSummary />}
             </div>
             <AuiIf condition={(state) => !state.thread.isEmpty || !!loadOlderHistory}>

@@ -107,6 +107,14 @@ def create_chat_model(
             kwargs[param] = extra[param]
 
     _apply_anthropic_quirks(provider, kwargs)
+    if provider == "openai_compatible" and model_name == "claude-opus-5-5":
+        kwargs.pop("temperature", None)
+        kwargs.pop("top_p", None)
+        if extra.get("reasoning_effort") == "high":
+            kwargs["extra_body"] = {
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": "high"},
+            }
     _apply_gpt5_quirks(
         provider, model_name, kwargs, completion_token_default=_GPT5_DEFAULT_COMPLETION_TOKENS
     )
@@ -184,6 +192,8 @@ def create_chat_model_for_test(
         kwargs["api_key"] = api_key
     if base_url:
         kwargs["base_url"] = base_url
+    if provider == "openai_compatible" and model_name == "claude-opus-5-5":
+        kwargs.pop("temperature", None)
 
     _apply_gpt5_quirks(
         provider, model_name, kwargs, completion_token_default=TEST_COMPLETION_TOKEN_CAP

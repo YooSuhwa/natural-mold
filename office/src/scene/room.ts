@@ -50,12 +50,47 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   const surfaces = interiorSurfaces();
   root.add(floor.mesh);
   k.box(root, honey, 3.65, 0.12, 2.4, -15.8, 0, 0);
+  const porch = k.group(root, -15.88, 0.06, 0);
+  for (const side of [-1, 1]) {
+    k.box(porch, "#c7956c", 3.45, 0.35, 0.1, 0, 0.17, side * 1.165);
+    k.box(porch, "#895637", 3.48, 0.055, 0.14, 0, 0.36, side * 1.165);
+    k.box(porch, "#ffdfa2", 3.34, 0.038, 0.014, 0, 0.28, side * 1.108);
+  }
+  k.box(porch, "#658a75", 1.98, 0.018, 1.76, 0.22, 0.01, 0);
+  for (const side of [-1, 1])
+    k.box(porch, "#cbd3a7", 1.94, 0.004, 0.036, 0.22, 0.02, side * 0.76);
+  const landing = k.group(root, -17.58, 0.06, 0);
+  landing.rotation.y = Math.PI / 2;
+  const garden: T.Mesh = k.shape(landing, "entry-landscape", () => {
+    const pane = new T.PlaneGeometry(2.36, 3.16);
+    const uv = pane.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) uv.setX(i, 0.54 + uv.getX(i) * 0.125);
+    return pane;
+  }, "#abdbbf", 0, 1.6, 0);
+  garden.material = finishes.dayPane;
+  garden.castShadow = garden.receiveShadow = false;
+  k.box(landing, oak, 2.43, 0.12, 0.13, 0, 3.19, 0);
+  k.box(landing, "#815631", 2.42, 0.19, 0.13, 0, 0.095, 0);
+  for (const side of [-1, 1]) {
+    k.box(landing, oak, 0.11, 3.2, 0.12, 1.16 * side, 1.6, 0);
+    k.box(landing, "#e2aa6d", 0.024, 3.05, 0.03, 1.1 * side, 1.6, 0.045);
+  }
   const obstacles: ReturnType<typeof fixture>[] = [];
   const windows: Array<ReturnType<typeof officeWindow>> = [];
   const makeDoor = (kind: DoorKind, z: number) => {
     const group = k.group(root, -14, 0, z);
     group.rotation.y = Math.PI / 2;
     airlock(k, group);
+    if (kind === "entrance") {
+      k.box(group, "#2f594e", 1.06, 0.34, 0.08, 0, 2.91, 0.13, 0.04);
+      for (const side of [-1, 1]) {
+        k.oval(group, "#f6cf80", 0.094, 0.044, 0.024, side * 0.09, 2.92, 0.185).rotation.z =
+          side * 0.47;
+        k.oval(group, "#b89453", 0.02, 0.02, 0.016, side * 0.43, 2.91, 0.17);
+        k.box(group, "#b89453", 0.04, 0.15, 0.045, side * 0.36, 3.13, 0.11);
+      }
+      k.box(group, "#f6cf80", 0.022, 0.095, 0.026, 0, 2.86, 0.185);
+    }
     obstacles.push(
       fixture(
         group,
@@ -74,6 +109,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     entrance: makeDoor("entrance", 0),
     greenhouse: makeDoor("greenhouse", 5.5),
   };
+  const wallPaint = k.surface("wall-plaster", () => new T.MeshStandardMaterial({ color: "#f3dcca", roughness: 0.83 }));
   const walls = [
     { x: 0, z: -9, yaw: 0, w: 28 },
     { x: 14, z: 0, yaw: -Math.PI / 2, w: 18 },
@@ -84,7 +120,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     group.rotation.y = yaw;
     const segment = (width: number, center: number, height = 3.5) => {
       obstacles.push(fixture(group, [[center, 0, width, 0.28]], {}));
-      k.box(group, "#f3dcca", width, height, 0.18, center, height / 2, 0);
+      k.box(group, "#f3dcca", width, height, 0.18, center, height / 2, 0).material = wallPaint;
       k.box(group, "#b38a6b", width, 0.82, 0.055, center, 0.54, 0.112);
       k.box(group, oak, width, 0.085, 0.12, center, 0.98, 0.14);
       for (let u = 0.34; u < width; u += 1.16)
@@ -267,7 +303,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   cornerPlant.name = "office-lounge-corner-plant";
   const loungePlant = placePlant(1.95, 6.98, 1.62, false);
   const meeting = meetingTable(k, k.group(root, 6.3, 0, -4));
-  const board = whiteboard(k, k.group(root, 6.7, 0, -7));
+  const board = whiteboard(k, k.group(root, 6.7, 0, -8.14));
   const printer = k.group(root, -11.8, 0, -8.15);
   printerBench(k, printer);
   obstacles.push(fixture(printer, [[0, 0, 2.7, 1.12]], {}));
@@ -323,11 +359,15 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     [water.position.x, water.position.z, 1.8, 1.45],
   ])
     surfaces.contact(root, x, z, w, d);
-  const glasshouse = greenhouse(k, k.group(root, -15.8, 0, 5.5));
+  const landingShadow = k.group(root);
+  landingShadow.visible = false;
+  surfaces.contact(landingShadow, 0, 0, 1, 1, 0);
+  const glasshouse = greenhouse(k, k.group(root, -15.8, 0, 5.5), finishes.dayPane);
   const seasonal = seasonalRoom(k, {
-    root, back: walls[0], west: walls[3], cornerPlant,
+    root, back: walls[0], west: walls[3], greenhouse: glasshouse.group, cornerPlant, desks: workstations.map((desk) => desk.group),
     tables: { meeting: meeting.group, lounge: lounge.tabletop, approvals: approvals.group, reception: reception.group },
   });
+  let sky: Weather | OfficeSkin = "clear";
   const carpets = {
     default: [workRug.color.getHex(), meetingRug.color.getHex(), loungeRug.color.getHex()],
     christmas: ["#376d56", "#70794e", "#a14c4e"],
@@ -337,11 +377,14 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     root,
     walls,
     doors,
+    entryView: landing,
+    clock: clock.center,
     tickClock: clock.tick,
     tickWindow: finishes.tickWindow,
     tickEquipment: hardware.tick,
     tickSeasonal: seasonal.tick,
     setSkin(skin: OfficeSkin) {
+      wallPaint.color.set({ default: "#f3dcca", christmas: "#aed2be", halloween: "#ac82a3" }[skin]);
       seasonal.setSkin(skin);
       reception.setSkin(skin);
       const [work, meeting, lounge] = carpets[skin];
@@ -349,7 +392,9 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
       meetingRug.color.set(meeting);
       loungeRug.color.set(lounge);
     },
+    get windowScene() { return sky; },
     setSky(period: Daypart, weather: Weather, skin: OfficeSkin) {
+      sky = skin === "default" ? weather : skin;
       finishes.setSky(period, weather, skin);
       surfaces.setDaylight(period, weather === "rain" && skin !== "christmas");
     },
@@ -375,6 +420,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     aquarium,
     lounge,
     glasshouse,
+    landingShadow,
     water: dispenserFixture(water),
     pressWater,
     dispose() {

@@ -1,7 +1,7 @@
 ---
 name: patent-hwpx-generator
 description: Generate Korean patent-style HWPX artifacts from structured JSON.
-version: 0.1.0
+version: 0.2.0
 ---
 
 # Korean Patent HWPX Generator
@@ -17,7 +17,11 @@ Prepare a JSON file with:
 - `abstract`: short invention summary
 - `background`: background and problem statement
 - `claims`: array of claim strings
-- `inventors`: up to five inventors with `kor`, `eng`, `dept`, and `role`
+- `inventors`: one to five inventors in signing order. Require `kor`, `eng`, `dept`, and `role` for each. The first inventor signs the report.
+- Optional `share` per person is a percentage, e.g. `"12.5%"`. Leave it empty unless supplied. Never distribute missing shares.
+- Optional `effects` is a list of strings.
+
+Before generating, ask for missing required facts. If there are more than five inventors, tell the user this form cannot include them all and ask which form to use. Never truncate the list, invent details or substitute sample data for real input.
 
 Use `examples/e2e-patent.json` when the user asks for a sample or E2E patent document.
 

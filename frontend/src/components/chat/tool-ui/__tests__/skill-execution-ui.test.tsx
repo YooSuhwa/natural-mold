@@ -97,6 +97,63 @@ describe('SkillExecutionToolUI render', () => {
     expect(screen.queryByText('python scripts/aggregate.py')).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['Error: 출력 1쪽 하단이 잘립니다. 표지', 'clipped(1)'],
+    ['Error: 2쪽 본문이 잘립니다. 표나 문단을 나눠 주세요.', 'clipped(2)'],
+    ['Error: 3쪽 표와 문장이 겹칩니다. 저장하지 않았습니다.', 'overlapping(3)'],
+    ['Error: 격리 실행 오류 (출력은 참고 자료) Traceback private-data', 'buildError'],
+    [
+      JSON.stringify({ published: false, review: 'abc', structure: { rendered_pages: 12 } }),
+      'reviewedPages(12)',
+    ],
+    [JSON.stringify({ published: false, review: 'abc', structure: {} }), 'reviewed'],
+  ])(
+    'distinguishes pending review from saving and only exposes the safe status for %s',
+    async (result, text) => {
+      await renderCard({
+        args: {
+          skill_directory: 'hwpx-studio',
+          command: 'python scripts/prepare.py --input draft-' + 'k'.repeat(32),
+        },
+        result,
+      })
+      expect(screen.getByText(text)).toBeVisible()
+      expect(screen.queryByText('completed')).toBeNull()
+      expect(screen.queryByText(/private-data/)).toBeNull()
+    },
+  )
+
+  it('does not present a failed publish as a recoverable layout review', async () => {
+    await renderCard({
+      args: {
+        skill_directory: 'hwpx-studio',
+        command: 'python scripts/prepare.py --input draft-' + 'j'.repeat(32) + '-' + 'h'.repeat(64),
+      },
+      result: 'Error: 출력 1쪽 하단이 잘립니다.',
+    })
+    expect(screen.getByText('failed')).toBeVisible()
+  })
+
+  it('keeps a failed studio review distinct from an approved, completed review', async () => {
+    await renderCard({
+      args: {
+        skill_directory: 'xlsx-studio',
+        command: 'python scripts/prepare.py --input draft-' + 'j'.repeat(32),
+      },
+      result: 'Error: formula diagnostics\nOUTPUT_FILES: should-not-open.xlsx',
+    })
+    expect(screen.getByText('failed')).toBeVisible()
+    expect(screen.queryByText('completed')).toBeNull()
+    expect(screen.queryByText('should-not-open.xlsx')).toBeNull()
+    expect(screen.queryByText(/formula diagnostics/)).toBeNull()
+  })
+
+  it('does not mark a cancelled skill as completed', async () => {
+    await renderCard({ args: {}, statusType: 'incomplete' })
+    expect(screen.getByText('cancelled')).toBeVisible()
+    expect(screen.queryByText('completed')).toBeNull()
+  })
+
   it('실행 중에는 running 메타를 보여주고 파일을 파싱하지 않는다', async () => {
     await renderCard({
       args: { skill_directory: '/runtime/t/skills/openwiki', command: 'python x.py' },

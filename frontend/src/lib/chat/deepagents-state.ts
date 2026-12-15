@@ -22,6 +22,7 @@ export interface DeepAgentFile {
 
 export interface DeepAgentsStateSnapshot {
   readonly todos: readonly DeepAgentTodo[]
+  readonly todosLive?: boolean
   readonly files: readonly DeepAgentFile[]
 }
 

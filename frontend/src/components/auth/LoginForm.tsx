@@ -46,6 +46,7 @@ export function LoginForm({
     e.preventDefault()
     setTouched({ email: true, password: true })
     if (!email.includes('@') || password.length === 0) return
+    sprout?.cover(showPassword)
     void onSubmit(email, password).catch(() => {})
   }
 

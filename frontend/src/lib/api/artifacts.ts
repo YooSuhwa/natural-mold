@@ -45,8 +45,11 @@ export function getArtifactTextContent(
   )
 }
 
-export async function getArtifactArrayBuffer(url: string): Promise<ArrayBuffer> {
-  const blob = await apiFetchBinary(url)
+export async function getArtifactArrayBuffer(
+  url: string,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
+  const blob = await apiFetchBinary(url, signal)
   return blob.arrayBuffer()
 }
 
@@ -154,7 +157,13 @@ export interface RevisionProposal {
   digest: string
   mode: RevisionMode
   preview_url: string
-  validation?: { paths?: string[]; preserved_fields?: number }
+  validation?: {
+    paths?: string[]
+    preserved_fields?: number
+    operation?: string
+    filename?: string
+    target_format?: string
+  }
 }
 
 export function requestRevision(

@@ -1,13 +1,15 @@
 'use client'
 
+import { studioReviewFailure } from '@/lib/chat/tool-result-status'
 import { withProtectedFileVersion } from '@/lib/protected-url'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
+import { z } from 'zod'
 import { BookOpenIcon, FileIcon } from 'lucide-react'
 import { CollapsiblePill, pillStatusFromAssistantUi } from './collapsible-pill'
 import { useIsToolGroupChild } from './tool-group-child-context'
 import { useChatConversationId } from '@/components/chat/conversation-context'
-import { displayAction } from '@/lib/display/tool-labels'
+import { displayAction, studioPhase } from '@/lib/display/tool-labels'
 import { API_BASE } from '@/lib/api/client'
 
 interface SkillExecutionArgs {
@@ -35,29 +37,76 @@ export function outputFilesFromResult(result: unknown): string[] {
     .filter(Boolean)
 }
 
+const checkedDraft = z.object({
+  review: z.string().min(1),
+  published: z.literal(false),
+  structure: z.object({ rendered_pages: z.number().int().min(1).max(500).optional() }),
+})
+
+function studioReviewMeta(
+  t: ReturnType<typeof useTranslations<'chat.toolCall.skillExecution'>>,
+  result: unknown,
+  failed: boolean,
+) {
+  if (failed) {
+    const reason = studioReviewFailure(result)
+    if (!reason) return t('failed')
+    return reason.kind === 'buildError' ? t('buildError') : t(reason.kind, { page: reason.page })
+  }
+  let parsed = result
+  if (typeof result === 'string' && result.length < 65536) {
+    try {
+      parsed = JSON.parse(result)
+    } catch {
+      return null
+    }
+  }
+  const checked = checkedDraft.safeParse(parsed)
+  if (!checked.success) return null
+  const count = checked.data.structure.rendered_pages
+  return count ? t('reviewedPages', { count }) : t('reviewed')
+}
+
 function SkillExecutionRender({
   args,
   result,
   status,
+  isError,
 }: {
   args: SkillExecutionArgs
   result?: unknown
+  isError?: boolean
   status: { readonly type: string }
 }) {
   const t = useTranslations('chat.toolCall.skillExecution')
   const isGroupChild = useIsToolGroupChild()
   const conversationId = useChatConversationId()
-  const isRunning = status.type === 'running'
+  const isRunning = status.type === 'running' || status.type === 'requires-action'
+  const failed =
+    isError ||
+    status.type === 'error' ||
+    (!isRunning && typeof result === 'string' && /^Error:/i.test(result.trimStart()))
+  const cancelled = status.type === 'incomplete'
   const skillName = skillNameFromDirectory(args?.skill_directory)
   const catalog = useTranslations('tool.catalog')
-  const files = isRunning ? [] : outputFilesFromResult(result)
+  const files = isRunning || failed || cancelled ? [] : outputFilesFromResult(result)
 
   const title = displayAction('execute_in_skill', args, catalog).display_name
-  const meta = isRunning
-    ? t('running')
-    : files.length > 0
-      ? t('files', { count: files.length })
-      : t('completed')
+  const review =
+    !isRunning && !cancelled && studioPhase(skillName, args?.command) === 'studioReview'
+      ? studioReviewMeta(t, result, !!failed)
+      : null
+  const meta =
+    review ??
+    (failed
+      ? t('failed')
+      : cancelled
+        ? t('cancelled')
+        : isRunning
+          ? t('running')
+          : files.length > 0
+            ? t('files', { count: files.length })
+            : t('completed'))
 
   const hasBody = files.length > 0
   const body = hasBody ? (
@@ -98,7 +147,7 @@ function SkillExecutionRender({
       <CollapsiblePill
         kind="tool"
         leadingIcon={BookOpenIcon}
-        status={pillStatusFromAssistantUi(status.type)}
+        status={failed ? 'error' : pillStatusFromAssistantUi(status.type)}
         title={title}
         meta={meta}
         defaultExpanded={!isGroupChild && files.length > 0}

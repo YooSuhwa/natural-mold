@@ -16,12 +16,13 @@ from zipfile import BadZipFile, ZipFile
 from fastapi import HTTPException
 
 from app.config import settings
+from app.services.artifacts import document_properties
 
 GENERATOR = (
     Path(__file__).resolve().parents[2]
     / "seed/system_skill_packages/docx-document/scripts/create_docx.cjs"
 )
-GENERATOR_SHA256 = "cf3ce3c11203c4ba67c729bcb569936ef69b1f34e87cf5bf0cf6d7de2171a0ab"
+GENERATOR_SHA256 = "34185e1fec0326e4b5c94db3c90381619ff41d7609df1618868a0e9ac61276b4"
 TEXT = re.compile(r'<w:t xml:space="preserve">([^<]*)</w:t>')
 UNSUPPORTED = "DOCX_REQUIRES_COPY"
 
@@ -146,6 +147,16 @@ def edit_docx(
     _, actual, new_body = read_spec(result)
     if expected != actual or TEXT.sub("", body) != TEXT.sub("", new_body):
         raise HTTPException(422, UNSUPPORTED)
+    with ZipFile(io.BytesIO(data)) as src, ZipFile(io.BytesIO(result)) as dst:
+        app = document_properties.PROPERTIES
+        if app in src.namelist() and app in dst.namelist():
+            previous = src.read(app)
+            if (
+                previous.endswith(b"/>")
+                and dst.read(app)
+                == previous[:-2] + "><Application>몰디</Application></Properties>".encode()
+            ):
+                result = document_properties.replace_parts(result, {app: previous})
     with ZipFile(io.BytesIO(data)) as src, ZipFile(io.BytesIO(result)) as dst:
         if set(src.namelist()) != set(dst.namelist()) or any(
             src.read(entry) != dst.read(entry)

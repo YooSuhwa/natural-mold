@@ -733,3 +733,66 @@ async def test_read_artifact_text_content_reads_only_preview_window(
 
     assert preview.text == "abcde"
     assert preview.truncated is True
+
+
+@pytest.mark.asyncio
+async def test_chat_pdf_is_announced_once_only_in_its_authorized_run_without_a_workspace_copy(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from dataclasses import replace
+    from uuid import uuid4
+
+    from app.config import settings
+    from app.services.artifacts import working_copies
+
+    cid, agent = await seed_artifact_conversation()
+    owner, run = unit_context(TEST_USER_ID), uuid4()
+    storage = LocalArtifactStorageBackend(tmp_path / "store")
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "store"))
+    context = ArtifactRuntimeContext(cid, owner, agent, str(run), tmp_path / "workspace")
+    context.output_dir.mkdir()
+    recorder = ArtifactDeltaRecorder(session_factory=TestSession, context=context, storage=storage)
+    await recorder.prepare()
+    async with TestSession() as db:
+        artifact_id = None
+        for target_run in (None, uuid4(), run):
+            version = await working_copies.register_document(
+                db,
+                owner,
+                cid,
+                agent,
+                name="검토.pdf",
+                mime="application/pdf",
+                data=b"%PDF-test",
+                operation="convert",
+                publication_id=uuid4(),
+                metadata={},
+                chat_run_id=target_run,
+            )
+            if target_run == run:
+                artifact_id = version.artifact_id
+        await db.commit()
+
+    assert artifact_id is not None
+    kwargs = {"tool_name": "export_saved_pdf", "tool_call_id": "tool-pdf"}
+    other = ArtifactDeltaRecorder(
+        session_factory=TestSession,
+        context=replace(context, assistant_msg_id=str(uuid4())),
+        storage=storage,
+    )
+    assert not await other.collect_after_tool_result(**kwargs)
+    events = await recorder.collect_after_tool_result(**kwargs)
+    assert len(events) == 1
+    assert events[0]["op"] == "created"
+    assert events[0]["id"] == str(artifact_id)
+    assert events[0]["run_id"] == str(run)
+    assert events[0]["display_name"] == "검토.pdf"
+    assert not await recorder.collect_after_tool_result(**kwargs)
+    assert not list(context.output_dir.iterdir())
+    async with TestSession() as db:
+        all_versions = (
+            await db.scalars(
+                select(ArtifactVersion).where(ArtifactVersion.artifact_id == artifact_id)
+            )
+        ).all()
+        assert len(all_versions) == 1

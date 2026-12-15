@@ -49,7 +49,7 @@ def test_protected_routes_exist():
         if isinstance(route, APIRoute)
         for method in route.methods
     }
-    assert len(PROTECTED_ROUTES) == 39
+    assert len(PROTECTED_ROUTES) == 43
     assert routes >= PROTECTED_ROUTES
 
 
@@ -188,3 +188,22 @@ async def test_docx_fields_cache(client, tmp_path, monkeypatch):
     assert response.status_code == 200
     assert response.headers.get_list("cache-control") == ["private, no-store"]
     assert response.json()["items"][0] == {"path": "/title", "value": "제목"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/conversations/{id}/working-document",
+        "/api/uploads/{id}/metadata",
+        "/api/artifacts/{id}/versions/{id}/resources",
+        "/api/artifacts/{id}/edit-fields?version_id={id}",
+    ],
+)
+async def test_document_denials_are_not_cached(raw_client, path, monkeypatch):
+    from uuid import uuid4
+
+    monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
+    response = await raw_client.get(path.format(id=uuid4()))
+    assert response.status_code == 401
+    assert response.headers.get_list("cache-control") == ["private, no-store"]

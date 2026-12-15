@@ -21,7 +21,11 @@ class RoomQuestionInput(BaseModel):
     options: list[Annotated[str, Field(min_length=1, max_length=MAX_OPTION_CHARS)]] = Field(
         default_factory=list,
         max_length=MAX_OPTIONS,
-        description="At least two distinct suggestions. The requester can choose or write a reply.",
+        description=(
+            "Omit options for an open answer, quantity or date. For a choice, provide at least "
+            "two distinct, concrete alternatives. The form already provides a text field for "
+            "single answers. Never add a placeholder such as 'Other' or 'Enter manually'."
+        ),
     )
 
 
@@ -56,7 +60,11 @@ def _ask(question: str, options: list[str] | None, **selection: object) -> str:
 
 @tool("ask_user", args_schema=RoomQuestionInput)
 def room_ask_user(question: str, options: list[str] | None = None) -> str:
-    """Ask the requester a clarifying question, optionally offering suggested answers."""
+    """Ask the requester when an essential fact is missing or they request a question.
+
+    If the available facts suffice, deliver the requested result and omit optional details.
+    Use this tool for required clarifications. Omit options for a number or a free-form reply.
+    """
     return _ask(question, options)
 
 
@@ -68,7 +76,13 @@ def room_ask_user_with_multiple_choices(
     min_selections: int | None = None,
     max_selections: int | None = None,
 ) -> str:
-    """Ask the requester a clarifying question with optional single or multiple choices."""
+    """Ask for essential missing information or an explicitly requested choice.
+
+    For short writing tasks, draft from the supplied facts and leave out optional details.
+    Ask for concrete values you need. Omit options for a number or a free-form reply.
+    After the answer, finish the requested work. If essential information is still missing,
+    use this tool to ask again.
+    """
     selection = {"mode": mode, "min_selections": min_selections, "max_selections": max_selections}
     return _ask(
         question, options, **{key: value for key, value in selection.items() if value is not None}

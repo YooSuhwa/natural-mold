@@ -132,8 +132,8 @@ export function officeDoor(
 
   return {
     setOpen(fraction: number) {
-      const offset =
-        leafWidth / 2 + openTravel * Math.min(1, Math.max(0, fraction));
+      const t = Math.min(1, Math.max(0, fraction));
+      const offset = leafWidth / 2 + openTravel * t * t * (3 - 2 * t);
       leaves[0].position.x = -offset;
       leaves[1].position.x = offset;
     },

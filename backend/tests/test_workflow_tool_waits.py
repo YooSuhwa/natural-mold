@@ -32,6 +32,8 @@ from tests.test_approval_inbox import _started
 from tests.test_workflow_runs import FakeAgent, _job, _published, _start
 from tests.workflow_fixtures import CLASSIFY_SCHEMA
 
+pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions")
+
 MAIL = {
     "action_requests": [{"name": "send_mail", "args": {"to": "a@example.com"}}],
     "review_configs": [{"action_name": "send_mail", "allowed_decisions": ["approve", "reject"]}],
@@ -68,7 +70,6 @@ async def _waiting_step(client: AsyncClient, db: AsyncSession, fake: FakeAgent) 
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_an_approval_inside_a_step_waits_with_the_step_on_the_request(
     client: AsyncClient, db: AsyncSession, fake: FakeAgent, paused: list[PendingInterrupt]
 ) -> None:

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -16,9 +17,18 @@ from app.schemas.artifact import (
     ArtifactLibraryStats,
     ArtifactSummary,
 )
+from app.schemas.document_editing import DirectEdit
 from app.services import artifact_service, documents
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
-from app.services.artifacts import proposals
+from app.services.artifacts import (
+    conversions,
+    edit_sessions,
+    file_proposals,
+    proposals,
+    structured_edits,
+    working_document,
+)
+from app.services.artifacts.content import hwpx_preview
 from app.services.artifacts.library import _get_owned_artifact_with_version
 from app.services.artifacts.summary import _summary_from_artifact_with_version
 from app.services.documents import list_attachments, list_versions
@@ -80,8 +90,11 @@ async def get_conversation_artifact_content(
     full_text: bool = False,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
+    render_hwpx: bool = False,
 ):
-    return await _artifact_content(db, context, artifact_id, version_id, full_text, conversation_id)
+    return await _artifact_content(
+        db, context, artifact_id, version_id, full_text, conversation_id, render_hwpx=render_hwpx
+    )
 
 
 async def _artifact_content(
@@ -91,6 +104,8 @@ async def _artifact_content(
     version_id: uuid.UUID | None,
     full_text: bool,
     conversation_id: uuid.UUID | None = None,
+    *,
+    render_hwpx: bool = False,
 ):
     try:
         artifact, version = await _get_owned_artifact_with_version(
@@ -120,6 +135,10 @@ async def _artifact_content(
             version_id=version.id,
             conversation_id=conversation_id,
         )
+        if render_hwpx:
+            preview = await hwpx_preview(context, summary, path, version.object_key)
+            if preview is not None:
+                return preview
         headers = {"Cache-Control": "private, no-store"}
         if full_text:
             headers["X-Content-Type-Options"] = "nosniff"
@@ -293,8 +312,11 @@ async def get_artifact_library_content(
     full_text: bool = False,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
+    render_hwpx: bool = False,
 ):
-    return await _artifact_content(db, context, artifact_id, version_id, full_text)
+    return await _artifact_content(
+        db, context, artifact_id, version_id, full_text, render_hwpx=render_hwpx
+    )
 
 
 @router.get("/api/artifacts/{artifact_id}/download")
@@ -444,7 +466,11 @@ async def proposal_preview(
         raise file_not_found()
     return Response(
         content=row.preview,
-        media_type=artifact.mime_type,
+        media_type=conversions.MIMES.get(
+            (row.validation or {}).get("target_format", "docx"), "application/octet-stream"
+        )
+        if row.mode == "convert"
+        else artifact.mime_type,
         headers={
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
@@ -481,3 +507,134 @@ async def cancel_proposal(
     row, artifact, _ = await proposals.lookup(db, context, artifact_id, proposal_id, lock=True)
     await proposals.cancel(db, row, artifact)
     return Response(status_code=204)
+
+
+@router.post("/api/artifacts/{artifact_id}/edit-sessions", status_code=201)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def create_edit_session(
+    artifact_id: uuid.UUID,
+    body: edit_sessions.OpenSession,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    return await edit_sessions.open_session(db, context, artifact_id, body)
+
+
+@router.delete("/api/artifacts/{artifact_id}/edit-sessions/{session_id}", status_code=204)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def close_edit_session(
+    artifact_id: uuid.UUID,
+    session_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> Response:
+    await edit_sessions.close_session(db, context, artifact_id, session_id)
+    return Response(status_code=204)
+
+
+@router.post(
+    "/api/artifacts/{artifact_id}/file-proposals",
+    status_code=202,
+    responses={200: {"description": "Unchanged"}},
+)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def propose_file_change(
+    artifact_id: uuid.UUID,
+    response: Response,
+    file: UploadFile,
+    meta: str = Form(max_length=2048),
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict:
+    try:
+        request = DirectEdit.model_validate_json(meta)
+    except ValidationError:
+        raise HTTPException(422, "INVALID_EDIT") from None
+    result = await file_proposals.propose_file(
+        db, context, artifact_id, request, await file.read(edit_sessions.TEXT_LIMIT + 1)
+    )
+    if result["status"] == "unchanged":
+        response.status_code = 200
+    return result
+
+
+@router.get(
+    "/api/conversations/{conversation_id}/working-document",
+    dependencies=[Depends(owned_conversation)],
+)
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def get_working_document(
+    conversation_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    return await working_document.describe(db, context, conversation_id)
+
+
+@router.put("/api/conversations/{conversation_id}/working-document")
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def bind_working_document(
+    conversation_id: uuid.UUID,
+    body: working_document.Bind,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    _conv: Conversation = Depends(owned_conversation),
+) -> dict:
+    return await working_document.change(
+        db, context, conversation_id, body.expected_generation, body
+    )
+
+
+@router.delete("/api/conversations/{conversation_id}/working-document")
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def clear_working_document(
+    conversation_id: uuid.UUID,
+    expected_generation: int = Query(ge=0),
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    _conv: Conversation = Depends(owned_conversation),
+) -> dict:
+    return await working_document.change(db, context, conversation_id, expected_generation, None)
+
+
+@router.get("/api/artifacts/{artifact_id}/versions/{version_id}/resources")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def document_images(
+    artifact_id: uuid.UUID,
+    version_id: uuid.UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> dict:
+    from app.services.artifacts.document_resources import read_resources
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return await read_resources(db, context, artifact_id, version_id)
+
+
+@router.get("/api/artifacts/{artifact_id}/edit-fields")
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def edit_fields(
+    artifact_id: uuid.UUID,
+    version_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+):
+    return await structured_edits.targets(db, context, artifact_id, version_id)
+
+
+@router.post("/api/artifacts/{artifact_id}/field-proposals", status_code=202)
+@authz_policy(PRIVATE("conversation_artifacts", param="artifact_id"))
+async def propose_fields(
+    artifact_id: uuid.UUID,
+    body: structured_edits.Request,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+):
+    return await structured_edits.stage(db, context, artifact_id, body)

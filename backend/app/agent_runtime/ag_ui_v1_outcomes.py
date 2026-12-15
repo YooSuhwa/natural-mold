@@ -30,6 +30,8 @@ PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
     "worker_shutdown",
     "prepared_run_start_failed",
     "pending_input_unavailable",
+    "provider_budget_exceeded",
+    "provider_timeout",
     "partial_model_stream",
     "model_refused",
     "document_input_incomplete",
@@ -221,6 +223,8 @@ def run_terminal_event(
         messages = {
             "pending_input_unavailable": "The pending request could not be restored.",
             "recovery_effect_unconfirmed": "Confirm whether the previous action took effect.",
+            "provider_budget_exceeded": "The model provider budget is exhausted.",
+            "provider_timeout": "The model provider timed out.",
             "partial_model_stream": "The model response stopped after partial output.",
             "worker_lost": "The worker stopped before this run could finish.",
             "document_input_incomplete": "Required document input was incomplete.",

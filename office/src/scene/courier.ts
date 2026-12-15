@@ -231,9 +231,14 @@ export function pigeon(k: ModelKit, g: T.Group) {
     cheek.rotation.y = side * 0.56;
     k.oval(cheek, "#e6ac9c", 0.074, 0.038, 0.016, 0, 0, 0);
   }
-  k.oval(body, "#c37c52", 0.076, 0.039, 0.083, 0, 0.812, 0.531);
+  const chin = k.oval(body, "#c37c52", 0.076, 0.039, 0.083, 0, 0.812, 0.531);
   k.oval(body, "#f1b971", 0.093, 0.049, 0.103, 0, 0.851, 0.537);
   const cap = postalCap(k, body);
+  const capTilt = cap.rotation.z;
+  const drop = k.oval(body, "#92deed", 0.041, 0.073, 0.037, 0.485, 1.04, 0.25);
+  drop.name = "courier-fluster";
+  drop.rotation.z = 0.34;
+  drop.visible = false;
   cap.name = "office-courier-outfit-default";
   const outfits = new Map<OfficeSkin, T.Group>([["default", cap]]);
   satchel(k, body);
@@ -245,6 +250,19 @@ export function pigeon(k: ModelKit, g: T.Group) {
 
   const beak = k.group(body, 0, 0.835, 0.63);
   beak.name = "courier-beak";
+  function emote(surprise = 0, wink = 0, chirp = 0, tilt = 0) {
+    const blink = eyes[0].scale.y;
+    eyes[0].scale.y = blink * (1 + 0.34 * surprise);
+    eyes[1].scale.y = blink * (1 + 0.34 * surprise) * (1 - 0.87 * wink);
+    chin.position.y = 0.812 - 0.042 * chirp;
+    chin.rotation.x = 0.37 * chirp;
+    drop.visible = surprise > 0.065;
+    drop.position.y = 1.02 + surprise * 0.12;
+    drop.scale.set(0.041, 0.073, 0.037).multiplyScalar(surprise);
+    for (const outfit of outfits.values()) {
+      outfit.rotation.z = (outfit === cap ? capTilt : 0) + tilt;
+    }
+  }
   const tick = (elapsed: number) => {
     body.scale.y = 1 + Math.sin(elapsed * 2.15) * 0.012;
     const phase = elapsed % 4.3;
@@ -254,11 +272,13 @@ export function pigeon(k: ModelKit, g: T.Group) {
       0.105,
     );
     for (const eye of eyes) eye.scale.y = 0.13 + 0.87 * openness;
+    emote();
   };
   return {
     rig: g,
     beak,
     tick,
+    emote,
     sampleLetter: mail,
     setSkin(skin: OfficeSkin) {
       if (skin !== "default" && !outfits.has(skin)) {
@@ -271,12 +291,12 @@ export function pigeon(k: ModelKit, g: T.Group) {
       for (const [season, outfit] of outfits) outfit.visible = season === skin;
       dressPost(k, mail, skin, 0.325);
     },
-    spread(amount: number) {
+    spread(amount: number, inFlight = false) {
       for (const [index, wing] of wings.entries()) {
         const side = index === 0 ? -1 : 1;
-        const extension = index === 0 ? amount * 0.38 : amount;
+        const extension = !inFlight && index === 0 ? amount * 0.38 : amount;
         wing.rotation.y = side * (0.25 - 1.72 * extension);
-        wing.rotation.z = side * (0.16 + 0.45 * extension);
+        wing.rotation.z = side * (0.16 + (inFlight ? 1.08 : 0.45) * extension);
         wing.position.x = side * (0.475 + 0.075 * extension);
         wing.scale.z = 1 + 0.64 * extension;
       }

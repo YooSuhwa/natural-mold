@@ -105,3 +105,34 @@ describe('RunActivityStrip', () => {
     expect(screen.getByText('3.5초')).toBeInTheDocument()
   })
 })
+
+it('times a live wait without timestamps without persisting it as a run duration', () => {
+  vi.useFakeTimers()
+  try {
+    const running = activity({ id: 'compact', kind: 'compaction', title: 'compaction' })
+    const renderStrip = (a: RunActivity) => <RunActivityStrip activities={[{ ...a }]} />
+    const { rerender } = render(renderStrip(running))
+    const announcement = screen.getByRole('status').textContent
+    act(() => vi.advanceTimersByTime(29_000))
+    expect(screen.queryByText(/대기 [0-9]/)).toBeNull()
+    rerender(renderStrip(running))
+    act(() => vi.advanceTimersByTime(1_000))
+    expect(screen.getByText('대기 30초')).toBeVisible()
+    expect(screen.getByRole('status').textContent).toBe(announcement)
+    act(() => vi.advanceTimersByTime(67_000))
+    expect(screen.getByText('대기 1분 37초')).toBeVisible()
+    const tool = activity({ id: 'run-skill', kind: 'tool', title: 'execute_in_skill' })
+    rerender(renderStrip(tool))
+    expect(screen.queryByText(/대기 [0-9]/)).toBeNull()
+    act(() => vi.advanceTimersByTime(32_000))
+    expect(screen.getByText('대기 32초')).toBeVisible()
+    rerender(renderStrip({ ...tool, runId: 'next' }))
+    expect(screen.queryByText(/대기 [0-9]/)).toBeNull()
+    act(() => vi.advanceTimersByTime(32_000))
+    rerender(renderStrip({ ...tool, runId: 'next', status: 'complete' }))
+    expect(screen.queryByText(/대기 [0-9]/)).toBeNull()
+    expect(screen.queryByText('32초')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})

@@ -2245,6 +2245,8 @@
       "modelParams": "모델 파라미터",
       "temperatureLabel": "Temperature",
       "topPLabel": "Top P",
+      "highReasoning": "높은 추론 강도 (High)",
+      "highReasoningDescription": "복잡한 분석과 문서 검토에 더 많은 토큰을 사용합니다. 응답 시간이 길어질 수 있어요.",
       "maxTokensLabel": "최대 토큰 수",
       "temperature": {
         "accurate": "정확",
@@ -2999,6 +3001,102 @@
   },
   "chat": {
     "documentRevision": {
+      "workHere": "이 대화에서 이어서 편집",
+      "selectChat": "선택한 부분을 채팅에서 수정",
+      "working": "작업 문서 · {name} v{number}",
+      "selectedWork": "선택한 범위 · {name} v{number}",
+      "detach": "연결 해제",
+      "agentReview": "제안 검토",
+      "historical": "이전 버전",
+      "paused": "이번 요청에서는 제외돼요.",
+      "conflict": "다른 버전이 저장됐어요. 최신본을 열어 변경 내용을 확인해 주세요.",
+      "expired": "편집 시간이 끝났어요. 수정 내용을 복사한 뒤 다시 열어 주세요.",
+      "tooLarge": "편집 가능한 파일 크기를 넘었어요.",
+      "saveFailed": "저장 결과를 확인하지 못했어요. 다시 시도해 주세요.",
+      "originalText": "변경 전",
+      "editedText": "변경 후",
+      "numericAddress": "{sheet} · {address}",
+      "wordAddress": "본문 {run}번째 텍스트",
+      "slideAddress": "슬라이드 {slide} · {run}번째 텍스트",
+      "pageLine": "{page}쪽 · {content}",
+      "highlight": "강조 표시",
+      "pictureLabel": "{slide}번 슬라이드 · 그림 {shape} · {width}×{height} PNG 한 개, 512 KiB 이하",
+      "originalPicture": "원래 그림",
+      "newPicture": "교체할 그림",
+      "replacePng": "{slide}번 슬라이드 그림 {shape} 교체",
+      "pictureMismatch": "원본과 가로·세로 픽셀 수가 같은 다른 PNG 파일을 선택하세요. 최대 512 KiB까지 가능합니다.",
+      "pdfNoText": "선택할 수 있는 텍스트가 없어요. 스캔 문서는 문자 인식이 필요해요.",
+      "convertTo": "변환 · {format}",
+      "csvLoss": "셀 값만 CSV로 저장해요. 수식, 차트, 그림, 서식은 제외됩니다. 원본은 그대로 남아요.",
+      "chooseSheet": "CSV로 저장할 시트를 선택하세요.",
+      "preparingSheets": "시트 목록을 불러오는 중이에요.",
+      "sourceSheet": "저장할 시트 · {name}",
+      "incompleteText": "모든 쪽의 글자를 확인할 수 없어 변환을 중단했어요. 빈 쪽이나 스캔한 쪽을 확인해 주세요.",
+      "textLoss": "인식된 텍스트만 별도 Markdown 파일로 저장해요. 그림, 표 배치, 스캔 내용은 빠질 수 있어요. 원본은 그대로 남아요.",
+      "officePrintLoss": "간단한 문서를 PDF로 저장해요. 원본은 유지되며 글꼴과 줄바꿈이 바뀌거나 그림이 여백에 맞게 줄어들 수 있어요. 변환에는 약 1분이 걸려요. 내용이 누락되거나 복잡한 요소가 있으면 중단해요.",
+      "printLoss": "한글 문서를 나눔명조로 렌더링해 검색 가능한 PDF로 만들어요. 본문과 표는 페이지 이미지로 저장돼요. 글꼴과 줄바꿈이 바뀔 수 있어요. 복잡한 개체나 빈 쪽이 있으면 중단해요.",
+      "reportLoss": "본문과 함께 단순 표와 그림을 각각 8개까지 한글 문서로 옮겨요. 그림은 별도 문단에 있어야 해요. 큰 그림은 비율을 유지해 줄여요. 글꼴과 쪽 나눔은 달라질 수 있어요.",
+      "formLoss": "본문과 함께 단순 표와 그림을 각각 8개까지 Word로 옮겨요. 그림은 별도 문단에 있어야 해요. 쪽 번호는 아래 가운데의 기본 숫자 형식만 지원해요. 미리보기에서는 쪽 번호가 보이지 않을 수 있어요. 병합 셀은 변환할 수 없고 글꼴과 줄바꿈은 달라질 수 있어요.",
+      "layoutLoss": "원본을 보존하고 새 파일을 만들어요. 글꼴, 공백, 줄바꿈과 쪽 배치가 달라질 수 있어요.",
+      "stopConversion": "변환 중단",
+      "conversionStopped": "변환을 중단했어요. 새 파일을 만들지 않았어요.",
+      "conversionSaved": "이미 저장한 변환본이 있어요.",
+      "stopFailed": "중단 여부를 확인하지 못했어요. 다시 시도해 주세요.",
+      "converting": "파일을 변환하고 내용을 확인하고 있어요.",
+      "converted": "변환본을 새 파일로 저장했어요. 원본은 그대로 남아 있어요.",
+      "conversionUnavailable": "변환 서비스에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.",
+      "convertFailed": "변환 결과를 확인하지 못했어요. 원본 파일과 포함된 그림을 확인해 주세요.",
+      "createCopy": "변환본 만들기",
+      "closeConversion": "닫기",
+      "previewConversion": "변환본 미리보기",
+      "downloadConversion": "변환본 다운로드",
+      "openConversion": "변환본 열기",
+      "openConversionSource": "변환 전 문서 열기",
+      "moreTools": "문서 도구",
+      "useInChat": "이 문서로 대화",
+      "connectedVersion": "대화에 연결됨 · v{number}",
+      "reviewConversion": "변환 검토",
+      "editFields": "항목 편집",
+      "fieldHelp": "수정할 항목을 최대 20개까지 바꾼 뒤 변경 내용을 검토해 주세요.",
+      "findField": "위치, 항목 또는 내용 검색",
+      "noMatchingFields": "일치하는 항목이 없습니다. 다른 검색어를 입력해 주세요.",
+      "fieldCount": "전체 {total}개 중 {shown}개",
+      "pageTable": "{page}쪽 · 표 {table}",
+      "reportText": {
+        "headline": "{page}쪽 · 표지 제목",
+        "summary": "{page}쪽 · 표지 요약",
+        "insight": "{page}쪽 · 분석 요약",
+        "decision": "{page}쪽 · 판단 기준"
+      },
+      "invalidReportText": "앞뒤 공백과 줄바꿈 없이 한 문단으로 입력해 주세요.",
+      "pageCell": "{page}쪽 · 표 {table} · {row}행 {column}열",
+      "changeAlignment": "{location} · 본문 정렬",
+      "slideHeading": "슬라이드 {slide} · 제목",
+      "totalRow": "{sheet} · 합계 행",
+      "justifyLeft": "왼쪽",
+      "justifyRight": "오른쪽",
+      "justifyCenter": "가운데",
+      "showTotal": "표시",
+      "hideTotal": "숨김",
+      "moreThanLimit": "한 번에 20개까지 수정할 수 있습니다.",
+      "invalidCellValue": "이 항목에는 0부터 999999까지 정수를 입력해 주세요.",
+      "fieldTextLimit": "이 항목은 {count}자까지 저장할 수 있어요. 문구를 줄여 주세요.",
+      "reviewCount": "{count}개 변경",
+      "cellAddress": "표 {table} · {row}행 {column}열",
+      "emptyCell": "빈 칸",
+      "editSource": "원문 편집",
+      "editCopy": "작업본 편집",
+      "pickImages": "그림 연결",
+      "newWithImages": "그림을 포함해 새 사본 만들기",
+      "imageHelp": "그림을 선택하고 문서에 적힌 경로를 입력하세요. 예시 assets/card.png. 최대 16개, 합계 4 MiB까지 가능합니다.",
+      "imagePath": "{name}의 상대 경로",
+      "imageError": "그림 형식과 크기, 중복 경로를 확인하세요. 파일 이름은 유지해야 합니다.",
+      "newCopy": "새 사본 만들기",
+      "preparing": "편집기를 여는 중이에요.",
+      "openFailed": "편집기를 열지 못했어요. 문서를 다시 열어 주세요.",
+      "dirty": "저장하지 않은 변경이 있어요.",
+      "keepEditing": "계속 편집",
+      "discard": "변경 사항 버리기",
       "actual": "원래 크기",
       "fit": "너비에 맞추기",
       "compare": "비교할 버전",
@@ -3025,12 +3123,16 @@
       "error": "저장할 수 없어요. 최신 버전인지, 기존 문구가 한 번만 나오는지 확인해 주세요."
     },
     "documentJobs": {
+      "budget": "분량 제한으로 일부 자료가 빠졌어요.",
       "ocrReview": "OCR 인식 위치와 신뢰도",
       "ocrReviewHint": "인식한 줄 중 신뢰도가 낮거나 숫자가 있는 줄을 우선 표시합니다. 위치는 분석 이미지 기준이며 숫자는 원본과 대조하세요.",
       "ocrFigure": "그림 {number}",
       "ocrPosition": "{row}번째 줄 · 위에서 {y}% · 신뢰도 {confidence}%",
       "ocrCheck": "확인 필요",
       "missingPages": " 읽지 못한 쪽 {pages}",
+      "documentNumber": "문서 {number}",
+      "missingCitation": "이 인용의 원문을 확인할 수 없어요.",
+      "previousAnswer": "직전 답변 기준",
       "answerSources": "답변에 사용한 문서",
       "loadingSources": "문서 근거를 불러오는 중이에요.",
       "noSources": "이 답변에 기록된 문서 근거가 없어요.",
@@ -3167,12 +3269,22 @@
       "title": "곁가지 대화",
       "selectShorter": "내용이 길어요. 원래 대화에 가져올 부분을 드래그해 선택해 주세요.",
       "selectionActions": "선택한 텍스트로 질문하기",
+      "documentPage": "{page}쪽",
       "addToChat": "채팅에 추가",
       "explain": "더 자세히",
       "askSide": "곁가지 대화에 질문하기",
       "explainPrompt": "선택한 내용을 더 자세히 설명해 주세요.",
       "emptyDescription": "선택한 내용만 가지고 따로 이야기해 보세요. 원래 대화에는 영향을 주지 않아요.",
       "storageNotice": "이 대화는 서버에 저장돼요. 닫아도 삭제되지 않아요. 목록에 남기려면 저장을 눌러 주세요.",
+      "annotationCount": "주석 {count}개",
+      "clearAnnotations": "주석 모두 지우기",
+      "editAnnotation": "주석 {number} 댓글 편집",
+      "annotationComment": "댓글을 입력하세요 (선택 사항)",
+      "cancelAnnotation": "취소",
+      "saveAnnotation": "저장",
+      "annotationAdded": "채팅에 주석을 추가했어요.",
+      "alreadyAnnotated": "이미 추가한 주석이에요.",
+      "annotationLimit": "주석은 8개까지 추가할 수 있어요. 개수나 내용을 줄여 주세요.",
       "quoteNumber": "주석 {number}",
       "removeQuote": "주석 {number} 제거",
       "sourceConversation": "출처 대화",
@@ -3583,6 +3695,8 @@
       "addKey": "API 키 등록",
       "retryMessage": "이 메시지 다시 보내기",
       "dismissMessage": "메시지 버리기",
+      "providerBudget": "모델 제공사의 사용 한도에 도달했어요. 관리자에게 한도를 확인한 뒤 다시 요청해 주세요.",
+      "providerTimeout": "모델 응답 시간이 초과됐어요. 저장된 파일을 확인한 뒤 이어서 요청해 주세요.",
       "runFailed": "요청을 처리하지 못했어요. 다시 시도해 주세요.",
       "interruptStateLost": "응답이 일시정지되었지만 상세 정보를 불러올 수 없습니다. 새로고침해 주세요.",
       "conversationList": "대화 목록",
@@ -4008,6 +4122,9 @@
       "empty": "추천된 항목이 없습니다."
     },
     "toolCall": {
+      "pageNotFound": "페이지를 찾을 수 없음 (404)",
+      "pageReadError": "원문을 읽지 못함",
+      "pageReadErrorStatus": "원문을 읽지 못함 ({code})",
       "calling": "호출 중...",
       "completed": "완료",
       "parameters": "파라미터",
@@ -4025,8 +4142,15 @@
       },
       "skillExecution": {
         "fallbackTitle": "스킬 실행",
+        "clipped": "{page}쪽 잘림 · 저장 안 됨",
+        "overlapping": "{page}쪽 겹침 · 저장 안 됨",
+        "buildError": "초안 생성 오류 · 저장 안 됨",
+        "reviewed": "검토 완료 · 저장 전",
+        "reviewedPages": "{count}쪽 검토 완료 · 저장 전",
         "running": "실행 중…",
         "completed": "완료",
+        "failed": "실행 실패",
+        "cancelled": "취소됨",
         "files": "파일 {count}개",
         "command": "커맨드",
         "outputFiles": "출력 파일"
@@ -4039,9 +4163,10 @@
         "loading": "계획 수립 중…"
       },
       "file": {
-        "read": "Read",
-        "write": "Write",
-        "edit": "Edit",
+        "read": "파일 읽기",
+        "write": "파일 작성",
+        "edit": "파일 수정",
+        "storedResult": "저장된 자료",
         "permissionDenied": "파일 작업이 현재 실행 동작 설정에 따라 차단되었습니다."
       },
       "expandToPanel": "패널에서 열기"
@@ -4078,14 +4203,16 @@
       "artifacts": {
         "title": "파일",
         "loading": "파일을 불러오는 중...",
-        "emptyPanel": "이 대화에서 생성된 파일이 아직 없습니다.",
+        "emptyPanel": "이 대화에 파일이 없습니다.",
+        "loadFailed": "파일 목록을 불러오지 못했어요.",
+        "generatedLoadFailed": "생성된 파일 목록을 불러오지 못했어요.",
+        "attachedLoadFailed": "첨부한 파일 목록을 불러오지 못했어요.",
         "emptySelection": "미리 볼 파일을 선택해 주세요.",
-        "listTitle": "파일",
-        "listDescription": "{count}개의 생성 파일이 있습니다.",
-        "backToList": "파일 목록",
-        "runLabel": "실행 {run}",
+        "listDescription": "이 대화의 파일 {count}개",
+        "sameNamePosition": "같은 이름 {index}/{count}",
+        "backToList": "파일 목록으로 돌아가기",
         "download": "다운로드",
-        "downloadAll": "모두 다운로드",
+        "downloadAll": "생성 파일 모두 받기",
         "downloadOriginal": "원본 다운로드",
         "favorite": "즐겨찾기",
         "unfavorite": "즐겨찾기 해제",
@@ -4095,9 +4222,14 @@
         "copied": "복사됨",
         "openMenu": "파일 메뉴 열기",
         "refreshPreview": "미리보기 새로고침",
+        "widePreview": "문서 넓게 보기",
+        "restoreWidth": "이전 너비로 돌아가기",
         "sourceUnavailable": "이 파일은 코드 보기로 열 수 없습니다.",
         "imagePreview": "이미지 미리보기",
         "pdfPreviewTitle": "{name} PDF 미리보기",
+        "missingImages": "승인된 이미지가 없어 {count}개를 표시하지 못했어요.",
+        "interactiveMode": "카드 펼치기 사용",
+        "staticMode": "정적 보기",
         "htmlPreviewTitle": "{name} HTML 미리보기",
         "fallbackTitle": "미리보기를 지원하지 않는 파일입니다",
         "fallbackBody": "파일을 다운로드해서 확인해 주세요.",
@@ -4122,6 +4254,9 @@
           "parseError": "파일 구조를 해석하지 못했습니다."
         },
         "documentPreview": {
+          "chartBody": "셀 값과 대조한 차트입니다. 원본과 색상이나 배치가 다를 수 있습니다.",
+          "chartUnavailable": "차트 형식이나 값이 확인되지 않아 표만 표시합니다.",
+          "wordBody": "본문 미리보기입니다. 원본과 쪽 나눔이나 머리글이 다를 수 있습니다.",
           "tableWarning": "중첩 표의 글자가 보이지 않으면 추출한 글을 확인하세요.",
           "extracted": "추출한 글 보기",
           "layout": "문서 보기",
@@ -4129,6 +4264,8 @@
           "errorTitle": "미리보기를 열 수 없습니다",
           "downloadInstead": "다운로드",
           "page": "{current} / {total}",
+          "fitPage": "한 쪽에 맞추기",
+          "fitted": "맞춤",
           "zoomIn": "확대",
           "zoomOut": "축소",
           "previousPage": "이전 페이지",
@@ -4164,7 +4301,7 @@
     "activity": {
       "thinking": "생각을 정리하는 중",
       "planning": "계획을 세우는 중",
-      "tool": "{name} 실행 중",
+      "tool": "{name} 중",
       "subagent": "{name} 작업 중",
       "artifact": "파일을 준비하는 중",
       "memory": "기억을 업데이트하는 중",
@@ -4192,6 +4329,8 @@
       "hideDetails": "활동 닫기",
       "history": "활동 내역",
       "truncated": "이전 활동 일부가 생략되었습니다.",
+      "observedWait": "대기 {duration}",
+      "modelResponse": "모델 응답",
       "activityElapsed": "실행 후 {value}",
       "sinceActivity": "마지막 활동이 시작된 지 {duration} 지났어요."
     },
@@ -4343,6 +4482,14 @@
       },
       "waiting": "응답을 기다리고 있어요.",
       "responding": "답변을 작성하고 있어요.",
+      "lastReference": "최근 작업 · 스킬 자료 확인",
+      "lastDraft": "최근 작업 · 문서 초안 작성",
+      "lastDocument": "최근 작업 · 저장본 확인",
+      "lastRevision": "최근 작업 · 문서 수정",
+      "lastPdf": "최근 작업 · PDF 변환",
+      "lastSkill": "최근 작업 · 스킬 실행",
+      "lastSource": "최근 작업 · 원문 조회",
+      "elapsedMinutes": "{minutes}분 {seconds}초째 실행 중이에요.",
       "elapsed": "{count}초째 실행 중이에요."
     },
     "conversationList": {
@@ -4549,6 +4696,10 @@
           "name": "Google Chat 메시지 보내기",
           "description": "연결한 채팅방에 메시지를 보내요."
         },
+        "edit_file": {
+          "name": "파일 수정",
+          "description": "표시된 파일에서 지정한 내용을 바꿔요."
+        },
         "write_file": {
           "name": "파일 쓰기",
           "description": "파일을 만들거나 내용을 바꿔요."
@@ -4564,6 +4715,22 @@
         "current_datetime": {
           "name": "현재 시각 확인",
           "description": "서울 기준 날짜와 시각, 요일을 확인해요."
+        },
+        "read_file": {
+          "name": "파일 읽기",
+          "description": "접근할 수 있는 파일의 내용을 읽습니다."
+        },
+        "grep": {
+          "name": "파일에서 찾기",
+          "description": "읽을 수 있는 파일에서 일치하는 문구를 찾습니다."
+        },
+        "web_scraper": {
+          "name": "웹 페이지 읽기",
+          "description": "웹 페이지에서 원문을 읽습니다."
+        },
+        "search_memory": {
+          "name": "관련 기억 확인",
+          "description": "현재 요청과 관련된 기억을 찾아요."
         },
         "research_search": {
           "name": "자료 검색",
@@ -4637,6 +4804,46 @@
           "name": "발표 자료 만들기",
           "description": "요청한 내용을 발표용 슬라이드로 만들어요."
         },
+        "compose_studio_draft": {
+          "name": "문서 초안 작성",
+          "description": "채팅에서 내용을 작성합니다. 아직 파일을 만들지 않습니다."
+        },
+        "studioReview": {
+          "name": "검토본 만들기",
+          "description": "격리된 환경에서 제작 코드를 실행해 문서를 검사합니다. 파일 목록에는 아직 저장하지 않습니다."
+        },
+        "studioPublish": {
+          "name": "검토한 문서 저장",
+          "description": "검사한 문서를 이 대화의 파일 목록에 저장합니다. 입력이나 내용이 달라졌다면 저장을 중단합니다."
+        },
+        "read_studio_reference": {
+          "name": "스킬 자료 확인",
+          "description": "연결된 원본 스킬에서 제작 방법을 확인합니다."
+        },
+        "inspect_saved_document": {
+          "name": "문서 확인",
+          "description": "현재 대화의 저장본과 수정할 위치를 확인합니다."
+        },
+        "export_saved_pdf": {
+          "name": "PDF로 변환",
+          "description": "승인하면 원본을 유지하고 PDF를 별도 파일로 저장합니다. 줄바꿈과 페이지 구성이 달라질 수 있습니다."
+        },
+        "revise_saved_document": {
+          "name": "문서 수정",
+          "description": "승인하면 변경 내용을 새 버전으로 저장합니다. 이전 버전은 유지됩니다."
+        },
+        "hangulReport": {
+          "name": "한글 보고서 만들기",
+          "description": "요청하신 자료와 구성에 맞춰 한글 문서를 만들어요."
+        },
+        "diagramExport": {
+          "name": "도식 PNG 저장",
+          "description": "격리된 환경에서 도식의 구조와 배치를 검사한 뒤 이 대화에 PNG 파일로 저장합니다."
+        },
+        "documentPhoto": {
+          "name": "이미지 만들기",
+          "description": "연결한 이미지 모델에 요청한 장면을 전달해요."
+        },
         "patentDocument": {
           "name": "특허 문서 만들기",
           "description": "발명 내용을 한글 특허 문서로 만들어요."
@@ -4652,6 +4859,13 @@
         "end_time": "종료",
         "subject": "메일 제목",
         "query": "검색어",
+        "change": "변경",
+        "order": "정렬",
+        "page": "쪽",
+        "ascending": "오름차순",
+        "descending": "내림차순",
+        "totalOn": "합계 행 추가",
+        "totalOff": "합계 행 삭제",
         "file_path": "파일 이름",
         "to": "받는 사람",
         "method": "요청 방식"
@@ -6227,6 +6441,14 @@
         "disabled": "비활성화"
       },
       "builtins": {
+        "verified-document": {
+          "name": "검증 후 문서 만들기",
+          "description": "Word, Excel, PowerPoint, 한글 문서를 만들고 입력값과 대조해요."
+        },
+        "markdown-document": {
+          "name": "마크다운 문서 만들기",
+          "description": "작성한 초안을 다운로드할 수 있는 마크다운 파일로 만들어요."
+        },
         "docx-document": {
           "name": "워드 문서 만들기",
           "description": "제공한 자료로 DOCX 보고서를 만들어요."

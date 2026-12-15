@@ -735,30 +735,71 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     },
   )
 
-  it('reports a snapshot reset once when its SSE reader aborts before EOF', async () => {
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-    let body!: ReadableStreamDefaultController<Uint8Array>
-    const source = new ReadableStream<Uint8Array>({
-      start(controller) {
-        body = controller
-        const reset = { type: 'RUN_ERROR', message: 'Refresh', code: 'AG_UI_SNAPSHOT_REQUIRED' }
-        controller.enqueue(new TextEncoder().encode(encodeFrames([begin(publicRunId), reset])))
-      },
-    })
-    intercept(() => new Response(source, { headers: stream([]).headers }))
-    const observed = vi.fn((event: { type: string }) => {
-      if (event.type === 'RUN_ERROR') body.error(new DOMException('detached', 'AbortError'))
-    })
-    const agent = new MoldyAgUiAgent({ conversationId: threadId, onPublicEvent: observed })
-    agent.messages = [message]
-    try {
-      await agent.runAgent({ runId: publicRunId })
+  it.each(['run', 'attach'] as const)(
+    'reports cancellation once and rejects a duplicate server frame during %s',
+    async (source) => {
+      const observed = vi.fn()
+      const stop = { type: 'RUN_ERROR', code: 'CANCELED', message: 'Cancelled' }
+      intercept(({ url }) =>
+        url.pathname === base + '/snapshot'
+          ? Response.json(snapshot(publicRunId))
+          : stream([begin(publicRunId), stop, stop]),
+      )
+      const agent = new MoldyAgUiAgent({ conversationId: threadId, onPublicEvent: observed })
+      agent.messages = [message]
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const result =
+          source === 'run'
+            ? agent.runAgent({ runId: publicRunId })
+            : agent.connectAgent({ runId: 'generated-by-sdk' })
+        await expect(result).rejects.toThrow(/already errored/)
+      } finally {
+        logged.mockRestore()
+      }
       expect(observed.mock.calls.map(([event]) => event.type)).toEqual(['RUN_STARTED', 'RUN_ERROR'])
-      expect(logged).not.toHaveBeenCalled()
-    } finally {
-      logged.mockRestore()
-    }
-  })
+      expect(observed).toHaveBeenLastCalledWith(expect.objectContaining(stop), {
+        runId: publicRunId,
+        source,
+      })
+    },
+  )
+
+  it.each(['run', 'attach'] as const)(
+    'reports a snapshot reset once when the %s reader aborts before EOF',
+    async (mode) => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      let body!: ReadableStreamDefaultController<Uint8Array>
+      const source = new ReadableStream<Uint8Array>({
+        start(controller) {
+          body = controller
+          const reset = { type: 'RUN_ERROR', message: 'Refresh', code: 'AG_UI_SNAPSHOT_REQUIRED' }
+          controller.enqueue(new TextEncoder().encode(encodeFrames([begin(publicRunId), reset])))
+        },
+      })
+      intercept(({ url }) =>
+        url.pathname === base + '/snapshot'
+          ? Response.json(snapshot(publicRunId))
+          : new Response(source, { headers: stream([]).headers }),
+      )
+      const observed = vi.fn((event: { type: string }) => {
+        if (event.type === 'RUN_ERROR') body.error(new DOMException('detached', 'AbortError'))
+      })
+      const agent = new MoldyAgUiAgent({ conversationId: threadId, onPublicEvent: observed })
+      agent.messages = [message]
+      try {
+        if (mode === 'run') await agent.runAgent({ runId: publicRunId })
+        else await agent.connectAgent({ runId: 'generated-by-sdk' })
+        expect(observed.mock.calls.map(([event]) => event.type)).toEqual([
+          'RUN_STARTED',
+          'RUN_ERROR',
+        ])
+        expect(logged).not.toHaveBeenCalled()
+      } finally {
+        logged.mockRestore()
+      }
+    },
+  )
 
   it('declines a stale reconnect when the public selection changed', async () => {
     const calls = intercept(() => Response.json(snapshot(nextRunId)))

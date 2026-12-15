@@ -6,21 +6,42 @@ import { useDocumentEvidence } from '@/lib/hooks/use-document-status'
 
 export const EvidenceConversation = createContext<string | null>(null)
 
-export function EvidenceLinks({ evidence }: { evidence: ReturnType<typeof useDocumentEvidence> }) {
+export function EvidenceLinks({
+  evidence,
+  marker,
+}: {
+  evidence: Pick<ReturnType<typeof useDocumentEvidence>, 'data'>
+  marker?: string
+}) {
   const tDocuments = useTranslations('chat.documentJobs')
+  const items = marker
+    ? evidence.data?.items.filter(
+        (source) => source.cited && source.url && source.marker === marker,
+      )
+    : evidence.data?.items
+  if (marker && !items?.length) return <span role="alert">{tDocuments('missingCitation')}</span>
   return (
     <>
-      {evidence.data?.items.map((source) =>
-        source.url ? (
+      {items?.some((item) => item.omitted_reason === 'budget') && (
+        <span className="mr-2">{tDocuments('budget')}</span>
+      )}
+      {items?.map((source) =>
+        source.omitted_reason === 'budget' ? null : source.url ? (
           <div key={source.citation_id}>
             <a
-              className="mr-2 underline"
+              className={
+                marker
+                  ? 'font-medium text-primary-strong-text underline underline-offset-2'
+                  : 'mr-2 underline'
+              }
               href={resolveImageUrl(source.url) ?? undefined}
               target="_blank"
               rel="noopener noreferrer"
             >
-              {source.cited ? tDocuments('cited') + ' ' : null}
-              {source.label} {source.locator ? tDocuments('page', { page: source.locator }) : null}{' '}
+              {!marker && source.cited ? tDocuments('cited') + ' ' : null}
+              {source.label}
+              {source.version_number ? ' v' + source.version_number : null}{' '}
+              {source.locator ? tDocuments('page', { page: source.locator }) : null}{' '}
               {source.partial ? tDocuments('partial') : null}
             </a>
             {source.ocr?.length ? (
@@ -71,7 +92,9 @@ export function EvidenceLinks({ evidence }: { evidence: ReturnType<typeof useDoc
           <span key={source.citation_id}>{tDocuments('unavailable')}</span>
         ),
       )}
-      {evidence.data?.unverified_citation && <span role="alert">{tDocuments('unverified')}</span>}
+      {!marker && evidence.data?.unverified_citation && (
+        <span role="alert">{tDocuments('unverified')}</span>
+      )}
     </>
   )
 }

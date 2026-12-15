@@ -1,10 +1,10 @@
 """Room command adapters for existing work. Assignment controls never accept arbitrary text."""
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,6 +53,26 @@ class RoomAssign(_TaskTarget):
         exclude_if=lambda value: value is None,
     )
     handoff: RoomHandoff | None = Field(default=None, exclude_if=lambda value: value is None)
+    opinion_peer_ids: tuple[UUID, ...] | None = Field(
+        default=None,
+        alias="opinionPeerIds",
+        min_length=1,
+        max_length=7,
+        exclude_if=lambda value: value is None,
+    )
+
+    @model_validator(mode="after")
+    def distinct_contributors(self) -> Self:
+        peers = self.opinion_peer_ids
+        if peers is not None and (
+            self.expected_assignment_id is not None
+            or self.handoff is not None
+            or self.plan_token is not None
+            or len(set(peers)) != len(peers)
+            or self.agent_id in peers
+        ):
+            raise ValueError("Independent opinions need distinct agents on an unassigned task")
+        return self
 
 
 class RoomConfirm(_TaskTarget):
@@ -162,7 +182,7 @@ async def authorize_task_control(
         raise room_not_found()
     if (
         isinstance(command, RoomAssign)
-        and command.plan_token is not None
+        and (command.plan_token is not None or command.opinion_peer_ids is not None)
         and (
             command.handoff is not None
             or attempt_id is not None
@@ -212,6 +232,13 @@ async def authorize_task_control(
         require_room_writable(state)
     if state.period.id != request.member_period_id:
         raise room_not_found()
+    if replay and isinstance(command, RoomAssign) and command.opinion_peer_ids:
+        for peer_id in command.opinion_peer_ids:
+            peer = await load_room_work_actor(
+                db, requester, room_id, peer_id, authz or current_authz(), include_policy=False
+            )
+            if peer.period.id != request.member_period_id:
+                raise room_not_found()
     if isinstance(command, (RoomRetry, RoomConfirm)):
         original_roster = await db.scalar(
             select(RoomAssignment.room_agent_id).where(
@@ -302,11 +329,16 @@ async def execute_task_control(
 ) -> dict[str, object]:
     room = await lock_room_command(db, actor, room_id)
     target = await authorize_task_control(db, actor, room_id, command, authz=authz, replay=False)
-    if isinstance(command, RoomAssign) and command.plan_token is not None:
+    if isinstance(command, RoomAssign) and (
+        command.plan_token is not None or command.opinion_peer_ids is not None
+    ):
         from app.services.room_collaboration import plan_token, start_plan
         from app.services.room_timeline_scope import timeline_scope
 
-        if command.plan_token != plan_token(target.request) or (
+        selected = ()
+        if command.opinion_peer_ids is not None:
+            selected = (command.agent_id, *command.opinion_peer_ids)
+        elif command.plan_token != plan_token(target.request) or (
             target.request.routing_verdict or {}
         ).get("candidate") != str(command.agent_id):
             raise stale()
@@ -320,6 +352,7 @@ async def execute_task_control(
             target.task_id,
             scope,
             automatic=False,
+            selected_opinions=selected,
         )
         return {
             "taskId": str(target.task_id),

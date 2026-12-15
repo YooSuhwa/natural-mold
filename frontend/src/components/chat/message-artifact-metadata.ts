@@ -17,6 +17,34 @@ type ExternalMessageWithArtifacts = {
 
 const EMPTY_MESSAGE_ARTIFACTS: ArtifactSummary[] = []
 
+export function lastLinkedFiles<T extends { readonly role: string }>(
+  files: readonly ArtifactSummary[],
+  thread: readonly T[],
+  index: number,
+  read: (message: T) => readonly ArtifactSummary[],
+): readonly ArtifactSummary[] {
+  if (!files.length) return files
+  let remaining = files
+  for (let i = index + 1; remaining.length && i < thread.length; i++) {
+    const message = thread[i]
+    if (message.role === 'user') break
+    if (message.role !== 'assistant') continue
+    const next = read(message)
+    if (next.length)
+      remaining = remaining.filter(
+        (file) =>
+          !next.some(
+            (later) =>
+              file.conversation_id === later.conversation_id &&
+              file.id === later.id &&
+              file.version_id === later.version_id &&
+              file.run_id === later.run_id,
+          ),
+      )
+  }
+  return remaining
+}
+
 export function selectMessageArtifactsFromMetadata(metadata: unknown): ArtifactSummary[] {
   const artifacts = (metadata as MessageMetadataWithArtifacts | undefined)?.custom?.artifacts
   return Array.isArray(artifacts) ? artifacts : EMPTY_MESSAGE_ARTIFACTS

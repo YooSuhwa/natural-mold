@@ -1,15 +1,16 @@
 'use client'
 
-import { useState } from 'react'
-import { toast } from 'sonner'
+import { useScopedPreview } from '@/lib/hooks/use-preview-page'
+import { useDocumentCopy } from '@/lib/hooks/use-document-copy'
 import { Button } from '@/components/ui/button'
 import { documentKeys } from '@/lib/api/document-keys'
-import { readDocumentSource, copyDocumentSource } from '@/lib/api/document-source'
+import { readDocumentSource } from '@/lib/api/document-source'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { artifactKeys, getArtifactTextContent } from '@/lib/api/artifacts'
 import type { ArtifactSummary, ArtifactTextContent } from '@/lib/types'
+import { DocumentPreviewShell } from './providers/document-preview-shell'
 import { ArtifactCodeBlock } from './artifact-code-block'
 import { getArtifactPreviewProvider } from './preview-registry'
 import { canShowArtifactSource } from './source-capabilities'
@@ -26,6 +27,7 @@ export function ArtifactPreview({
   textLoader,
 }: ArtifactPreviewProps) {
   const t = useTranslations('chat.rightRail.artifacts')
+  const scoped = useScopedPreview()
   const provider = artifact ? getArtifactPreviewProvider(artifact) : null
   const shouldLoadText = Boolean(
     artifact &&
@@ -71,18 +73,35 @@ export function ArtifactPreview({
         </div>
       )
     }
-    return provider.render({
+    const content = provider.render({
       artifact,
       textContent: data,
       isLoadingText: textQuery.isLoading,
       largeText: textQuery.data?.truncated,
     })
+    if (!['markdown', 'html'].includes(provider.id)) return content
+    return (
+      <DocumentPreviewShell
+        artifact={artifact}
+        title={artifact.display_name}
+        isLoading={textQuery.isLoading}
+      >
+        {content}
+      </DocumentPreviewShell>
+    )
   }
 
+  const previewKey = JSON.stringify([
+    !!textLoader,
+    artifact.id,
+    scoped && !textLoader && (provider.id === 'xlsx' || provider.id === 'hwp-hwpx')
+      ? provider.id
+      : (artifact.version_id ?? artifact.sha256),
+  ])
   if (textQuery.data?.truncated) {
     return (
       <PartialPreview
-        key={JSON.stringify([!!textLoader, artifact.id, artifact.version_id])}
+        key={previewKey}
         artifact={artifact}
         upload={!!textLoader}
         preview={textQuery.data}
@@ -90,7 +109,11 @@ export function ArtifactPreview({
       />
     )
   }
-  return <div className="space-y-3">{renderContent(textQuery.data ?? null)}</div>
+  return (
+    <div key={previewKey} className="space-y-3">
+      {renderContent(textQuery.data ?? null)}
+    </div>
+  )
 }
 
 function PartialPreview({
@@ -105,7 +128,6 @@ function PartialPreview({
   renderContent: (data: ArtifactTextContent) => React.ReactNode
 }) {
   const t = useTranslations('chat.rightRail.artifacts')
-  const [copying, setCopying] = useState(false)
   const source = { ...artifact, size_bytes: preview.size_bytes }
   const full = useQuery({
     queryKey: documentKeys.source(artifact.id, artifact.version_id, upload),
@@ -114,17 +136,7 @@ function PartialPreview({
     retry: false,
     gcTime: 0,
   })
-  const copy = async () => {
-    setCopying(true)
-    try {
-      await copyDocumentSource(source, upload)
-      toast.success(t('copied'))
-    } catch {
-      toast.error(t('copyFailed'))
-    } finally {
-      setCopying(false)
-    }
-  }
+  const { copy, copying } = useDocumentCopy(source, upload)
   const canRead = canShowArtifactSource(artifact)
   const expanded = full.data !== undefined
   return (

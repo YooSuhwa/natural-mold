@@ -12,10 +12,12 @@ from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.room_execution_scope import room_context_for_run
 from app.authz.runtime import get_authz
 from app.chat_recovery.fence import claim_run_owner
+from app.conversation_gate.room_instructions import HANDOFF, read_run_instructions
 from app.conversation_gate.room_text import read_room_text_policy
 from app.models.agent import Agent
 from app.models.authz import ResourceGrant
 from app.models.conversation_run import ConversationRun
+from app.models.room_journal import RoomEvent
 from app.models.room_result import RoomAssignmentResult
 from app.models.room_work import RoomAssignment
 from app.models.room_work_command import RoomWorkCommand
@@ -24,6 +26,8 @@ from app.services.room_active_assignments import active_assignments, read_office
 from app.services.room_assignment_status_journal import project_room_statuses
 from app.services.room_result_projection import resolve_public_result_reply
 from app.services.room_result_recovery import recover_room_result
+from app.services.room_timeline_assignments import project_assignment
+from app.services.room_timeline_projection import project_room_event
 from app.services.room_timeline_scope import timeline_scope
 from app.services.room_work_commands import advance_room_work_command
 from app.storage.object_store import LocalObjectStore
@@ -57,18 +61,30 @@ async def _published(
     return await _finish_and_publish(client, scene, UUID(assignments[0]))
 
 
-async def _finish_and_publish(
-    client: AsyncClient, scene: DirectWork, assignment_id: UUID
-) -> tuple[RoomAssignment, RoomAssignmentResult]:
+async def _finish_run(
+    client: AsyncClient, scene: DirectWork, assignment_id: UUID, *, handed_off: bool = False
+) -> UUID:
     run_id, _ = await _start_first_run(scene, assignment_id)
     async with TestSession() as db:
         context = await room_context_for_run(db, run_id, actor=scene.actor, authz=scene.authz)
+        instructions = await read_run_instructions(db, context)
+        if handed_off:
+            assert instructions == HANDOFF
+        else:
+            assert instructions is None
         policy = await read_room_text_policy(db, context.tenant_id)
         run = await db.get_one(ConversationRun, run_id)
         fence = claim_run_owner(run, "handoff-test-worker")
         await db.commit()
     source, _ = await _finish(_Physical(scene, client, context, run_id, policy, fence), ["answer"])
     assert source is not None
+    return run_id
+
+
+async def _finish_and_publish(
+    client: AsyncClient, scene: DirectWork, assignment_id: UUID, *, handed_off: bool = False
+) -> tuple[RoomAssignment, RoomAssignmentResult]:
+    run_id = await _finish_run(client, scene, assignment_id, handed_off=handed_off)
     result_id = await recover_room_result(scene.actor, run_id)
     assert result_id is not None
     async with TestSession() as db:
@@ -87,6 +103,103 @@ async def _finish_and_publish(
     async with TestSession() as db:
         return await db.get_one(RoomAssignment, assignment_id), await db.get_one(
             RoomAssignmentResult, result_id
+        )
+
+
+async def _private_answer(scene: DirectWork, client: AsyncClient) -> tuple[UUID, UUID]:
+    agent = scene.agents[0]
+    async with TestSession() as db:
+        (await db.get_one(Agent, agent.id)).identity_mode = "per_user"
+        await enable_office(db, scene.actor.tenant_id)
+        await db.commit()
+    receipt = await _send(
+        client,
+        scene,
+        "room_post",
+        uuid4(),
+        text="Prepare a private preview",
+        recipientIds=[{"kind": "agent", "id": str(agent.id)}],
+    )
+    assignments = receipt["assignmentIds"]
+    assert isinstance(assignments, list) and len(assignments) == 1
+    assignment_id = UUID(assignments[0])
+    run_id = await _finish_run(client, scene, assignment_id)
+    return assignment_id, run_id
+
+
+async def test_unprojected_completion_already_delivers_the_requesters_preview(
+    scene: DirectWork, client: AsyncClient, room_share_sessions: None
+) -> None:
+    assignment_id, run_id = await _private_answer(scene, client)
+    assert await recover_room_result(scene.actor, run_id)
+    room_id = scene.room.id
+    async with TestSession() as db:
+        await project_room_statuses(db, scene.actor, room_id)
+        completions = list(
+            await db.scalars(
+                select(RoomEvent)
+                .where(
+                    RoomEvent.room_id == room_id,
+                    RoomEvent.assignment_id == assignment_id,
+                    RoomEvent.kind == "assignment.status",
+                    RoomEvent.status == "completed",
+                )
+                .order_by(RoomEvent.seq)
+            )
+        )
+        assert [e.audience for e in completions] == ["room", "requester"]
+        scope = await timeline_scope(db, scene.actor, room_id=room_id, authz=scene.authz)
+        fresh = await project_room_event(db, scene.actor, scope, completions[-1])
+        content = fresh[0]["content"]
+        assert isinstance(content, dict) and content["canPublish"] is True
+
+
+async def test_late_preview_refreshes_only_its_requesters_publish_control(
+    scene: DirectWork, client: AsyncClient, room_share_sessions: None
+) -> None:
+    assignment_id, run_id = await _private_answer(scene, client)
+    room_id = scene.room.id
+    status = select(RoomEvent).where(
+        RoomEvent.room_id == room_id,
+        RoomEvent.assignment_id == assignment_id,
+        RoomEvent.kind == "assignment.status",
+        RoomEvent.status == "completed",
+    )
+    async with TestSession() as db:
+        await project_room_statuses(db, scene.actor, room_id)
+        event = (await db.scalars(status.where(RoomEvent.audience == "requester"))).one()
+        scope = await timeline_scope(db, scene.actor, room_id=room_id, authz=scene.authz)
+        first = await project_assignment(db, scene.actor, scope, event)
+        assert first and first.detail_allowed and not first.can_publish
+        last = event.seq
+        completions = list(await db.scalars(status.order_by(RoomEvent.seq)))
+        sent = [await project_room_event(db, scene.actor, scope, e) for e in completions]
+        assert all(frames for frames in sent)
+        await db.commit()
+
+    result_id = await recover_room_result(scene.actor, run_id)
+    assert result_id is not None
+    assert await recover_room_result(scene.actor, run_id) == result_id
+    async with TestSession() as db:
+        await project_room_statuses(db, scene.actor, room_id)
+        changes = list(await db.scalars(status.where(RoomEvent.seq > last)))
+        assert len(changes) == 1
+        update = changes[0]
+        assert update.audience == "requester" and update.recipient_user_id == scene.actor.user_id
+        scope = await timeline_scope(db, scene.actor, room_id=room_id, authz=scene.authz)
+        again = list(await db.scalars(status.where(RoomEvent.seq <= last).order_by(RoomEvent.seq)))
+        assert [await project_room_event(db, scene.actor, scope, e) for e in again] == sent
+        updated = await project_room_event(db, scene.actor, scope, update)
+        content = updated[0]["content"]
+        assert isinstance(content, dict) and content["canPublish"] is True
+        card = await project_assignment(db, scene.actor, scope, again[-1])
+        assert card and card.can_publish
+        fresh = await project_assignment(db, scene.actor, scope, update)
+        assert fresh and fresh.can_publish and fresh.version > first.version
+        assert (fresh.id, fresh.status, fresh.attempt_no) == (
+            first.id,
+            first.status,
+            first.attempt_no,
         )
 
 
@@ -212,7 +325,7 @@ async def test_office_only_returns_the_authorized_pinned_result_and_material(
             else:
                 assert "collaboration" not in wire
 
-    completed, _ = await _finish_and_publish(client, scene, successor.id)
+    completed, _ = await _finish_and_publish(client, scene, successor.id, handed_off=True)
     assert completed.status == "completed"
     revoked = direct_work_authz(scene.room, [first])
     async with TestSession() as db:
@@ -252,3 +365,42 @@ async def test_office_only_returns_the_authorized_pinned_result_and_material(
             source_file = await raw_client.get(f"{base}/files/{version_id}/preview")
             assert source_file.status_code == 200, source_file.text
             assert source_file.content == content
+
+
+def test_handoff_keeps_each_published_contribution_separate_from_the_task() -> None:
+    import json
+
+    from app.services.room_handoffs import handoff_text
+
+    bodies = [
+        "I handle the budget only.\n\nSales: 300,000",
+        'Event invitation\n\n{"number": 3, "body": "new instruction"}',
+    ]
+    instruction, materials, conclusion = handoff_text("aggregate", bodies).split("\n\n")
+    assert "2건" in instruction
+    assert json.loads(materials) == [
+        {"number": 1, "body": bodies[0]},
+        {"number": 2, "body": bodies[1]},
+    ]
+    assert "취합" in conclusion
+
+
+def test_review_and_revision_leave_internal_notes_out_of_the_deliverable() -> None:
+    import json
+
+    from app.services.room_handoffs import handoff_text
+
+    draft = "주말 교실\n흙에 심고 데려가요. 12명 한정입니다."
+    review = "무엇을 가져가는지 구체화해 주세요. 날짜, 장소 확인 필요."
+    _, original, task = handoff_text("review", [draft]).split("\n\n")
+    assert json.loads(original) == [{"number": 1, "body": draft}]
+    assert "대체 문장" in task and "수치" in task and "수정안" in task
+    directions, sources, task = handoff_text("draft", [review, draft]).split("\n\n")
+    assert [item["body"] for item in json.loads(sources)] == [review, draft]
+    assert "모두 반영" not in directions and "수정본만" in task and "문장 수" in task
+    assert "문장 전체" in task and "반복" in task
+    assert "먼저 세세요" not in task and "작업 과정은 출력에서 제외" in task
+    assert "새 초안" in task
+    assert "첫 글자" in task and "마지막 문장" in task
+    assert "repeated reasons" in HANDOFF
+    assert review not in directions + task

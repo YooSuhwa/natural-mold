@@ -77,7 +77,7 @@ export function ArtifactLibraryContent() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 p-6">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-6">
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold text-foreground">{t('title')}</h1>
         <p className="text-sm text-muted-foreground">{t('description')}</p>
@@ -101,7 +101,7 @@ export function ArtifactLibraryContent() {
         />
       </section>
 
-      <div className="grid min-h-0 flex-1 gap-5 xl:grid-cols-[minmax(360px,0.95fr)_minmax(420px,1.05fr)]">
+      <div className="grid shrink-0 grid-cols-1 gap-5 xl:grid-cols-[minmax(360px,0.95fr)_minmax(420px,1.05fr)]">
         <section className="moldy-panel overflow-hidden xl:min-h-[420px]">
           <div className="moldy-panel-header flex items-center justify-between px-4 py-3">
             <h2 className="text-sm font-semibold text-foreground">{t('listTitle')}</h2>

@@ -477,3 +477,47 @@ async def test_transcript_callback_cannot_override_scope_and_order_checks() -> N
             )
             assert p.gap == (after > 0)
         assert projected == [1]
+
+
+@pytest.mark.parametrize("wire", [False, True])
+async def test_image_tool_replay_keeps_masked_text_and_leaves_the_stored_image_intact(wire: bool):
+    cid, rid = await _seed_conversation(), uuid4()
+    block = {"type": "image", "mime_type": "image/png", "base64": "iVBORw0KGgo" * 1000}
+    content = [{"type": "text", "text": "summary journal-secret-value"}, block]
+    data = {
+        "event": "tool-finished",
+        "name": "read_file",
+        "tool_call_id": "doc",
+        "content": content,
+        "output": {"content": content, "title": "file name"},
+    }
+    row = {**_raw(0, rid, cid), "method": "tools", "data": data}
+    if wire:
+        row["type"] = "event"
+        row["params"] = {"data": row.pop("data"), "namespace": []}
+    async with TestSession() as db:
+        conversation = await _conversation(db, cid)
+        await append_events(db, conversation_id=cid, assistant_msg_id=str(rid), events_chunk=[row])
+        await finalize_turn(db, assistant_msg_id=str(rid))
+        await db.commit()
+        page = await read_journal_page(
+            db,
+            conversation=conversation,
+            physical_run_id=rid,
+            secret_values=("journal-secret-value",),
+        )
+        batch = await read_completed_journal_pages(
+            db,
+            conversation=conversation,
+            physical_run_ids=[rid],
+            secret_values=("journal-secret-value",),
+        )
+        assert not page.gap and page == batch[rid]
+        event = page.entries[0].events[0]
+        assert event["method"] == "tools" and "journal-secret-value" not in str(event)
+        assert "summary" in str(event) and "file name" in str(event)
+        assert "image/png" in str(event) and "iVBORw0KGgo" not in str(event)
+        stored = await db.scalar(
+            select(MessageEventChunk).where(MessageEventChunk.conversation_id == cid)
+        )
+        assert stored is not None and block["base64"] in str(stored.events)

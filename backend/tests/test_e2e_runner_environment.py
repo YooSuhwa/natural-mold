@@ -136,6 +136,73 @@ def test_localized_captures_do_not_silently_replace_the_full_tour(
         _environment(tmp_path, "scripted-capture")
 
 
+def test_engine_images_require_a_complete_pair_and_scripted_full(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pin = "sha256:" + "a" * 64
+    monkeypatch.setenv("E2E_DOCUMENT_ENGINE_IMAGE", pin)
+    for invalid in (None, "repo:latest", pin + " "):
+        if invalid is not None:
+            monkeypatch.setenv("E2E_DOCUMENT_HANGUL_IMAGE", invalid)
+        with pytest.raises(E2eContractError, match="invalid_document_images"):
+            _environment(tmp_path, "scripted-full")
+    monkeypatch.setenv("E2E_DOCUMENT_HANGUL_IMAGE", pin)
+    assert _environment(tmp_path, "scripted-full")["E2E_DOCUMENT_ENGINE_IMAGE"] == pin
+    with pytest.raises(E2eContractError, match="invalid_document_images"):
+        _environment(tmp_path, "scripted-smoke")
+    charts = "E2E_DOCUMENT_SHEET_CHARTS"
+    monkeypatch.setenv(charts, "enabled")
+    assert _environment(tmp_path, "scripted-full")[charts] == "enabled"
+    monkeypatch.setenv(charts, "yes")
+    with pytest.raises(E2eContractError, match="invalid_sheet_charts"):
+        _environment(tmp_path, "scripted-full")
+    monkeypatch.delenv(charts)
+    option = "E2E_DOCUMENT_HANGUL_IMPORT"
+    monkeypatch.setenv(option, "disabled")
+    assert _environment(tmp_path, "scripted-full")[option] == "disabled"
+    monkeypatch.setenv(option, "false")
+    with pytest.raises(E2eContractError, match="invalid_hangul_import"):
+        _environment(tmp_path, "scripted-full")
+    monkeypatch.delenv(option)
+    monkeypatch.setenv("E2E_DOCUMENT_HANGUL_PDF", "enabled")
+    assert _environment(tmp_path, "scripted-full")["E2E_DOCUMENT_HANGUL_PDF"] == "enabled"
+    monkeypatch.setenv("E2E_DOCUMENT_HANGUL_PDF", "on")
+    with pytest.raises(E2eContractError, match="invalid_hangul_pdf"):
+        _environment(tmp_path, "scripted-full")
+
+
+def test_optional_slides_only_in_full_scripted_lane(monkeypatch, tmp_path):
+    monkeypatch.setenv("E2E_DOCUMENT_SLIDES", "enabled")
+    assert _environment(tmp_path, "scripted-full")["E2E_DOCUMENT_SLIDES"] == "enabled"
+    monkeypatch.setenv("E2E_DOCUMENT_SLIDES", "invalid")
+    with pytest.raises(E2eContractError, match="invalid_document_slides"):
+        _environment(tmp_path, "scripted-full")
+
+
+def test_optional_word_only_in_full_scripted_lane(monkeypatch, tmp_path):
+    monkeypatch.setenv("E2E_DOCUMENT_WORD", "enabled")
+    assert _environment(tmp_path, "scripted-full")["E2E_DOCUMENT_WORD"] == "enabled"
+    with pytest.raises(E2eContractError, match="invalid_document_word"):
+        _environment(tmp_path, "scripted-smoke")
+    monkeypatch.setenv("E2E_DOCUMENT_WORD", "invalid")
+    with pytest.raises(E2eContractError, match="invalid_document_word"):
+        _environment(tmp_path, "scripted-full")
+
+
+def test_printer_requires_full_local_image_set(monkeypatch, tmp_path):
+    key = "E2E_DOCUMENT_PRINT_IMAGE"
+    pin = "sha256:" + "d" * 64
+    monkeypatch.setenv(key, pin)
+    with pytest.raises(E2eContractError, match="invalid_document_print_image"):
+        _environment(tmp_path, "scripted-full")
+    monkeypatch.setenv("E2E_DOCUMENT_ENGINE_IMAGE", pin)
+    monkeypatch.setenv("E2E_DOCUMENT_HANGUL_IMAGE", pin)
+    assert _environment(tmp_path, "scripted-full")[key] == pin
+    monkeypatch.setenv(key, "latest")
+    with pytest.raises(E2eContractError, match="invalid_document_print_image"):
+        _environment(tmp_path, "scripted-full")
+
+
 @pytest.mark.parametrize("project", ["scripted-full", "scripted-protected-webkit"])
 def test_protected_lane_owns_https_environment(monkeypatch, tmp_path, project):
     monkeypatch.setenv("E2E_PROTECTED_HTTPS", "1")

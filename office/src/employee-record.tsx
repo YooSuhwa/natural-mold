@@ -1,7 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from "react";
+import { employeeWorkInView, type WorkEntry } from "./work-inbox";
 import { useLocale, useTranslations } from "use-intl";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
-import type { OfficeEmployee } from "@moldy/room-client/office-room";
 import {
   readOfficeAgentHistory,
   readOfficeWorkRecord,
@@ -12,10 +12,14 @@ import {
 type Work = { id: string; attempt: number; label?: string };
 
 export default function EmployeeRecord({
-  roomId, employee, active, verified, tab, visible,
+  roomId, employeeId, active, entries, verified, tab, visible, initialAssignment, onWork, children,
 }: {
   roomId: string;
-  employee: OfficeEmployee;
+  employeeId: string;
+  entries: readonly WorkEntry[];
+  children?: ReactNode;
+  onWork: (assignmentId: string) => void;
+  initialAssignment?: { key: string; attempt: number };
   active: readonly ActiveAssignment[];
   verified: boolean;
   tab: "now" | "log";
@@ -23,56 +27,107 @@ export default function EmployeeRecord({
 }) {
   const t = useTranslations("realRoomPeople");
   const picker = useId();
-  const [selection, select] = useState<string>();
+  const [selection, select] = useState<Pick<Work, "id" | "attempt"> | undefined>(() =>
+    initialAssignment && { id: initialAssignment.key, attempt: initialAssignment.attempt },
+  );
   const [page, setPage] = useState(0);
   const [history, setHistory] = useState<{ items: OfficeHistoryItem[]; more: boolean; page: number }>();
   const [historyError, setHistoryError] = useState(false);
+  useLayoutEffect(() => {
+    if (!verified || !visible) {
+      setHistory(undefined);
+      setHistoryError(false);
+    }
+  }, [verified, visible]);
+  const nextPage = (history?.page ?? -1) + 1;
   useEffect(() => {
-    if (tab !== "log" || !verified || !visible) return;
+    if (tab !== "log" || !verified || !visible || historyError || nextPage > page || history?.more === false) return;
     const controller = new AbortController();
-    Promise.all([true, false].map((current) =>
-      readOfficeAgentHistory(roomId, employee.agentId, current, page * 10, controller.signal),
-    )).then((groups) => {
+    async function load() {
+      const groups = [];
+      for (const current of [true, false]) {
+        controller.signal.throwIfAborted();
+        groups.push(await readOfficeAgentHistory(roomId, employeeId, current, nextPage * 10, controller.signal));
+      }
+      return groups;
+    }
+    load().then((groups) => {
       if (controller.signal.aborted) return;
       const items = groups.flatMap((group) => group.items);
       setHistory((previous) => ({
-        items: page > 0 && previous ? [...new Map([...previous.items, ...items].map((item) => [item.assignment.id, item])).values()] : items,
+        items: [...new Map([...(previous?.items ?? []), ...items].map((item) => [item.assignment.id, item])).values()],
         more: groups.some((group) => group.has_more),
-        page,
+        page: nextPage,
       }));
-      setHistoryError(false);
     }).catch(() => {
       if (!controller.signal.aborted) { setHistory(undefined); setHistoryError(true); }
     });
     return () => controller.abort();
-  }, [tab, verified, visible, roomId, employee.agentId, page]);
-  if (!verified) return null;
+  }, [tab, verified, visible, roomId, employeeId, page, nextPage, history?.more, historyError]);
   const works: Work[] = tab === "now"
     ? active.filter((row) => row.detail_allowed).map((row) => ({ id: row.assignment_id, attempt: row.attempt_no, label: row.message_label }))
     : (history?.items ?? []).map((row) => ({ id: row.assignment.id, attempt: row.assignment.attemptNo, label: row.message_label }));
-  const selected = works.find((row) => row.id === selection) ?? works[0];
+  if (tab === "log" && initialAssignment && !works.some(row => row.id === initialAssignment.key))
+    works.unshift({ id: initialAssignment.key, attempt: initialAssignment.attempt });
+  const viewed = tab === "now" && selection && verified && visible &&
+    !active.some(row => row.assignment_id === selection.id)
+    ? employeeWorkInView(entries, employeeId, selection) : undefined;
+  if (viewed) works.unshift({ ...viewed, label: viewed.label ?? undefined });
+  const selected = works.find(row => row.id === selection?.id && row.attempt === selection.attempt)
+    ?? (tab === "log" && selection ? undefined : works[0]);
+  const id = selected?.id;
+  const attempt = selected?.attempt;
+  useLayoutEffect(() => {
+    if (tab === "log") {
+      if (!selection && visible && verified && id && attempt !== undefined) select({ id, attempt });
+      return;
+    }
+    if (!visible) select(undefined);
+    else if (verified && id && attempt !== undefined &&
+      (selection?.id !== id || selection.attempt !== attempt)) select({ id, attempt });
+  }, [tab, verified, visible, id, attempt, selection]);
+  const target = selected ?? selection;
+  const openable = verified && visible && selected;
+  const openCurrent = tab === "now" && target && (
+    <button key={target.id + "/" + target.attempt} type="button"
+      className={openable ? "office-record-work" : undefined}
+      hidden={!openable} disabled={!openable}
+      onClick={() => openable && onWork(openable.id)}>{openable && t("openWork")}</button>
+  );
+  if (!verified) return <section className="office-employee-record">{openCurrent}</section>;
+  const reading = !historyError && nextPage <= page && history?.more !== false;
+  const missing = tab === "log" && !selected && !reading && !!selection;
   return (
     <section className="office-employee-record">
-      <h3>{t(tab === "now" ? "plan" : "timeline")}</h3>
-      {tab === "log" && historyError && <p role="status">{t("historyUnavailable")}</p>}
-      {tab === "log" && !history && !historyError && <p role="status">{t("loading")}</p>}
-      {tab === "log" && !!history && !selected && <p>{t("noLog")}</p>}
+      {openCurrent}
+      {viewed && <p role="status"><strong>{t("workStatus." + viewed.status)}</strong> {viewed.label}</p>}
+      {children}
+      {!viewed && <h3>{t(tab === "now" ? "plan" : "timeline")}</h3>}
+      {tab === "log" && (historyError || missing) && <p role="status">{t("historyUnavailable")}</p>}
+      {tab === "log" && !selected && reading && <p role="status">{t("loading")}</p>}
+      {tab === "log" && !!history && !selected && !missing && !reading && <p>{t("noLog")}</p>}
       {tab === "now" && !selected && <p>{t("noPlan")}</p>}
+      {(selected || missing) && works.length > 0 && (works.length > 1 || tab === "log") &&
+        <label htmlFor={picker}>{t("chooseAssignment")}
+          <select id={picker} value={selected?.id ?? ""} onChange={(event) => {
+            const next = works.find(item => item.id === event.target.value);
+            if (next) select({ id: next.id, attempt: next.attempt });
+          }}>
+            {missing && <option value="" disabled>{t("chooseAssignment")}</option>}
+            {works.map((row) => <option key={row.id} value={row.id}>
+              {[t("attempt", { number: row.attempt }), row.label].filter(Boolean).join(" · ")}
+            </option>)}
+          </select>
+        </label>}
       {selected && (
         <>
-          {(works.length > 1 || tab === "log") &&
-            <label htmlFor={picker}>{t("chooseAssignment")}
-              <select id={picker} value={selected.id} onChange={(event) => select(event.target.value)}>
-                {works.map((row) => <option key={row.id} value={row.id}>
-                  {[t("attempt", { number: row.attempt }), row.label].filter(Boolean).join(" · ")}
-                </option>)}
-              </select>
-            </label>}
-          <AssignmentRecord key={selected.id + "/" + selected.attempt} roomId={roomId}
-            work={selected} tab={tab} visible={visible} />
+          {tab === "log" && <button className="office-record-work" type="button"
+            onClick={() => onWork(selected.id)}>{t("openWork")}</button>}
+          {!viewed && <AssignmentRecord key={selected.id + "/" + selected.attempt} roomId={roomId}
+            work={selected} tab={tab} visible={visible} />}
         </>
       )}
-      {tab === "log" && history?.more && <button type="button" disabled={history.page !== page} onClick={() => setPage(page + 1)}>{t("more")}</button>}
+      {tab === "log" && history?.more && <button type="button" disabled={reading} onClick={() => setPage(page + 1)}>{t("more")}</button>}
     </section>
   );
 }

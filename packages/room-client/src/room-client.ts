@@ -93,6 +93,24 @@ async function readRoomSnapshot(store: RoomReadScope, path: string, signal: Abor
   return page
 }
 
+export async function readRoomWorkData(
+  roomId: string,
+  query: { agentId: string; current: boolean; offset: number } | { assignmentId: string; attempt: number },
+  lifetime: AbortSignal,
+): Promise<unknown> {
+  const resource = 'agentId' in query
+    ? '/agents/' + encodeURIComponent(query.agentId) + '/assignments?' +
+      new URLSearchParams({ current: String(query.current), offset: String(query.offset), limit: '10' })
+    : '/assignments/' + encodeURIComponent(query.assignmentId) + '/office-record?' +
+      new URLSearchParams({ attempt_no: String(query.attempt) })
+  const path = roomPath(roomId) + resource
+  const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime
+  const response = await retryRoomRead(() => checkedGet(path, signal, 'application/json'), signal)
+  const result: unknown = await response.json()
+  signal.throwIfAborted()
+  return result
+}
+
 export async function readRoomAssignmentSnapshot(
   roomId: string,
   assignmentId: string,
@@ -337,8 +355,13 @@ export async function loadOlderRoomMessages(
     store.getSnapshot().resetGeneration === initial.resetGeneration &&
     store.getSnapshot()[cursor] === position
   try {
-    const page = await readRoomHistory(store, { direction, value: position }, signal)
-    if (stillCurrent()) {
+    const page = await retryRoomRead(
+      async () => stillCurrent()
+        ? readRoomHistory(store, { direction, value: position }, signal)
+        : undefined,
+      signal,
+    )
+    if (page && stillCurrent()) {
       if (direction === 'before') store.prepend(page)
       else store.append(page)
     }

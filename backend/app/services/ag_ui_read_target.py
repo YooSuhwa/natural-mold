@@ -163,7 +163,12 @@ async def resolve_read_target(
         visibility = await load_child_visibility(db, conversation, context, physical_id)
         if visibility.allow_legacy_details and run.status == "interrupted":
             visibility = await constrain_legacy_child_visibility(
-                db, conversation, context, run, visibility
+                db,
+                conversation,
+                context,
+                run,
+                visibility,
+                continuation_cache.non_delegating if continuation_cache is not None else None,
             )
         artifacts = await readable_artifact_versions(
             db, context=context, conversation_id=conversation.id, run_id=physical_id

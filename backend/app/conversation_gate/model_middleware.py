@@ -23,10 +23,12 @@ from langchain.agents.middleware.types import (
     ModelResponse,
     hook_config,
 )
+from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables.config import ensure_config, var_child_runnable_config
 from langchain_core.tools import BaseTool
+from langchain_openai import ChatOpenAI
 from langgraph.runtime import Runtime
 
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
@@ -36,6 +38,7 @@ from app.conversation_gate.history_messages import safe_history_message, tool_hi
 from app.conversation_gate.model_messages import message_text, safe_message
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_model_tools import (
+    ROOM_QUESTION_GUIDANCE,
     allowed_room_tools,
     checked_room_call,
     require_offered_call,
@@ -100,6 +103,8 @@ async def _request(
     request: ModelRequest,
     blocks: Guard | None,
     room: RoomExecutionContext | None,
+    *,
+    provider: bool = False,
 ) -> ModelRequest:
     if request.response_format is not None:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
@@ -119,13 +124,20 @@ async def _request(
     texts = [tool_history_text(m) for m in readable]
     if policy.surface == "room_text":
         texts.extend(room_history_tool_texts(readable, names))
-    if request.system_message:
-        texts.append(message_text(request.system_message))
+    system = request.system_message
+    if provider and "ask_user" in names:
+        if system is None:
+            system = SystemMessage(content=ROOM_QUESTION_GUIDANCE)
+        else:
+            system = system.model_copy(
+                update={"content": message_text(system) + "\n\n" + ROOM_QUESTION_GUIDANCE}
+            )
+    if system:
+        texts.append(message_text(system))
     await _check_blocks(blocks, texts, "llm_send")
     messages = [
         await safe_history_message(policy, message, direction="ingress") for message in readable
     ]
-    system = request.system_message
     if system is not None:
         system = cast(SystemMessage, await safe_message(policy, system, direction="ingress"))
     return request.override(
@@ -329,7 +341,7 @@ class _TextProvider(ModelRefusalMiddleware):
             for k, v in request.model_settings.items()
         ):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        checked = await _request(self.policy, request, self.blocks, self.room)
+        checked = await _request(self.policy, request, self.blocks, self.room, provider=True)
         if checked.tools:
             model = checked.model
             if self._tool_model is None or self._tool_model[0] is not model:
@@ -338,6 +350,20 @@ class _TextProvider(ModelRefusalMiddleware):
                     options["streaming"] = False
                 self._tool_model = model, model.model_copy(update=options)
             checked = checked.override(model=self._tool_model[1])
+            if (
+                self.room is not None
+                and self.policy.surface == "room_text"
+                and (
+                    isinstance(model, ChatAnthropic)
+                    or (
+                        isinstance(model, ChatOpenAI)
+                        and "parallel_tool_calls" not in (model.disabled_params or {})
+                    )
+                )
+            ):
+                checked = checked.override(
+                    model_settings={**checked.model_settings, "parallel_tool_calls": False}
+                )
         config = ensure_config()
         config["run_id"] = call_id or new_model_call_id()
         token = var_child_runnable_config.set(config)

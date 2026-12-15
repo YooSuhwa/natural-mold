@@ -217,8 +217,17 @@ export function messageIdBatchFor(
   messageId: string | null | undefined,
   visibleMessageIds: readonly string[],
 ): readonly string[] {
+  return messageLinkBatchesFor(messageId, visibleMessageIds).current
+}
+
+export function messageLinkBatchesFor(
+  messageId: string | null | undefined,
+  visibleMessageIds: readonly string[],
+) {
   const messageKey = durableMessageKey(messageId)
-  if (!messageKey) return []
+  const index = messageId ? visibleMessageIds.lastIndexOf(messageId) : -1
+  const later = index < 0 ? [] : visibleMessageIds.slice(index + 1)
+  const laterKeys = new Set(later.map(durableMessageKey))
   const ids = [
     ...new Set(
       [...visibleMessageIds, messageKey]
@@ -226,7 +235,12 @@ export function messageIdBatchFor(
         .filter((id): id is string => id !== null),
     ),
   ].sort()
-  const index = ids.indexOf(messageKey)
-  const start = Math.floor(index / 50) * 50
-  return ids.slice(start, start + 50)
+  let current: string[] = []
+  const following: string[][] = []
+  for (let start = 0; start < ids.length; start += 50) {
+    const batch = ids.slice(start, start + 50)
+    if (messageKey && batch.includes(messageKey)) current = batch
+    else if (batch.some((id) => laterKeys.has(id))) following.push(batch)
+  }
+  return { current, following, later }
 }

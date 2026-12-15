@@ -30,6 +30,7 @@ export class LiveRoomCollaboration {
   private readonly history: OfficeHistoricalCollaboration;
   private readonly deniedEnvelopes = new Map<string, number>();
   private readonly liveCompletions = new Map<string, RoomTimelineAssignment>();
+  private historySources = new WeakSet<RoomTimelineAssignment>();
   private readCount = 0;
   private authority = new AbortController();
   private active: readonly ActiveAssignment[] = [];
@@ -57,12 +58,26 @@ export class LiveRoomCollaboration {
     return this.tracker.readStart();
   }
 
-  refreshHistory(
-    timeline: RoomTimelineState,
+  async refreshHistory(
+    snapshot: () => RoomTimelineState,
     active: readonly ActiveAssignment[],
     signal: AbortSignal,
   ) {
-    return this.history.refresh(timeline, active, signal);
+    const completed = (row: RoomTimelineAssignment) =>
+      row.status === "completed" && (row.peerExchanges?.length || row.handoff || row.planStep);
+    const read = async (timeline: RoomTimelineState) => {
+      const versions = new Map(timeline.assignments.filter(completed).map(row => [row.id, row.version]));
+      const live = active.filter(row => row.version >= (versions.get(row.assignment_id) ?? 0));
+      this.historySources = new WeakSet(timeline.assignments);
+      await this.history.refresh(timeline, live, signal);
+      signal.throwIfAborted();
+      return live;
+    };
+    const live = await read(snapshot());
+    const latest = snapshot();
+    if (latest.assignments.some(row => completed(row) && !this.historySources.has(row)))
+      return read(latest);
+    return live;
   }
 
   reset(preserveLiveReplies = false) {
@@ -72,6 +87,7 @@ export class LiveRoomCollaboration {
     this.history.reset();
     this.deniedEnvelopes.clear();
     this.liveCompletions.clear();
+    this.historySources = new WeakSet();
     this.tracker.reset(preserveLiveReplies);
     this.active = [];
     this.members = new Set();
@@ -91,6 +107,23 @@ export class LiveRoomCollaboration {
     projected.handoffs = projected.handoffs.filter(
       (row) => !this.deniedEnvelopes.has(row.id),
     );
+    const liveIds = new Set(this.active.map(row => row.assignment_id));
+    for (const row of timeline.assignments) {
+      if (!row.handoff || !row.detailAllowed || liveIds.has(row.id) ||
+          this.deniedEnvelopes.has(row.id) ||
+          (row.status !== "running" && row.status !== "queued" && row.status !== "waiting") ||
+          row.assignee.kind !== "agent" || !row.assignee.id || !this.members.has(row.assignee.id)) continue;
+      if (timeline.assignments.some(next => next.taskId === row.taskId && next.attemptNo > row.attemptNo) ||
+          this.active.some(next => next.task_id === row.taskId && next.attempt_no > row.attemptNo) ||
+          !timeline.messages.some(message => message.id === row.messageId &&
+            (message.state === "posted" || message.state === "edited") && message.body)) continue;
+      (projected.awaitingHandoffs ??= []).push({
+        assignmentId: row.id, taskId: row.taskId, requestId: row.requestId,
+        version: row.version, attemptNo: row.attemptNo, toId: row.assignee.id,
+        resultId: row.handoff.resultId, resultVersion: row.handoff.version,
+        purpose: row.handoff.purpose, materials: row.handoff.materials ?? [],
+      });
+    }
     return projected;
   }
 
@@ -123,12 +156,13 @@ export class LiveRoomCollaboration {
     const activeIds = new Set(active.map((row) => row.assignment_id));
     const closing = new Set(
       timeline.assignments
-        .filter(
-          (row) =>
-            !activeIds.has(row.id) &&
-            (row.status === "queued" || row.status === "running" || row.status === "waiting") &&
-            row.peerExchanges?.some((peer) => !peer.late),
-        )
+        .filter((row) => {
+          if (!row.peerExchanges?.some(peer => !peer.late)) return false;
+          if (row.status === "completed")
+            return activeIds.has(row.id) || !this.historySources.has(row);
+          return !activeIds.has(row.id) &&
+            (row.status === "queued" || row.status === "running" || row.status === "waiting");
+        })
         .map((row) => row.id),
     );
     projection.cues = this.tracker.take(projection, active, readStart, closing);

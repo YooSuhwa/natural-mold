@@ -37,6 +37,8 @@ export function SettingsFormMode({ agentId, draft, actions, toolManifest }: Sett
         onTopPChange={actions.setTopP}
         maxTokens={draft.maxTokens}
         onMaxTokensChange={actions.setMaxTokens}
+        highReasoning={draft.highReasoning}
+        onHighReasoningChange={actions.setHighReasoning}
         onResetModelParams={actions.resetModelParams}
         fallbackIds={draft.fallbackIds}
         onFallbackIdsChange={actions.setFallbackIds}

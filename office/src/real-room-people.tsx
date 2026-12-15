@@ -8,7 +8,10 @@ import type {
 } from "@moldy/room-client/office-room";
 import type { ActiveAssignment } from "@moldy/room-client/room-active";
 import type { RoomRosterEntry } from "@moldy/room-client/room-types";
+import { BreakSuggestion } from "./break-suggestion";
+import type { RealRoomCameraControls } from "./real-room-canvas";
 import EmployeeRecord from "./employee-record";
+import type { WorkEntry } from "./work-inbox";
 import { OfficeIcon } from "./office-icon";
 import { representativeWork } from "./room-work";
 import "./real-room-people.css";
@@ -17,17 +20,23 @@ type Staff = OfficeRoster & { assignments: readonly ActiveAssignment[] };
 
 interface PeopleProps {
   roomId: string;
-  staff: Staff;
+  staff?: Staff;
+  entries: readonly WorkEntry[];
   selectedId: string | null;
   seats: readonly (string | null)[] | null;
+  afterHours?: boolean;
   workKnown: boolean;
   verified: boolean;
   panelHidden: boolean;
   directoryVisible: boolean;
   canRequest: boolean;
+  report?: { key: string; attempt: number };
+  clearReport?: () => void;
   onSelect: (id: string, opener: HTMLButtonElement) => void;
   onClose: () => void;
   onEdit: (id: string) => void;
+  onWork: (assignmentId: string) => void;
+  suggestBreak?: RealRoomCameraControls["suggestBreak"];
   onRequest: (employee: OfficeEmployee) => void;
   onDecide?: (row: ActiveAssignment) => void;
 }
@@ -146,12 +155,14 @@ function EmployeeTools({ id, visible }: { id: string; visible: boolean }) {
 
 function EmployeeMeta({
   employee,
+  afterHours,
   seats,
   id,
   work,
 }: {
   employee: OfficeEmployee;
   seats: PeopleProps["seats"];
+  afterHours?: boolean;
   id?: string;
   work?: ReturnType<typeof representativeWork>;
 }) {
@@ -168,14 +179,16 @@ function EmployeeMeta({
       </span>
       {seat !== undefined && (
         <span>
-          {seat < 0 ? p("outsideDesks") : p("seat", { number: seat + 1 })}
+          {seat < 0 ? afterHours && work === "idle" ? rt("hours.away") : p("outsideDesks") : p("seat", { number: seat + 1 })}
         </span>
       )}
       {work && (
-        <span data-office-work={work}>
-          {work === "unknown"
-            ? p("unknownWork")
-            : t(work === "idle" ? "noWork" : work)}
+        <span className="office-work-line">
+          <span data-office-work={work}>
+            {work === "unknown"
+              ? p("unknownWork")
+              : t(work === "idle" ? "noWork" : work)}
+          </span>
         </span>
       )}
     </span>
@@ -185,16 +198,21 @@ function EmployeeMeta({
 export default function RealRoomPeople({
   roomId,
   staff,
+  entries,
   selectedId,
   seats,
+  afterHours,
   workKnown,
   verified,
   panelHidden,
   directoryVisible,
   canRequest,
+  report, clearReport,
   onSelect,
   onEdit,
   onClose,
+  suggestBreak,
+  onWork,
   onRequest,
   onDecide,
 }: PeopleProps) {
@@ -204,31 +222,35 @@ export default function RealRoomPeople({
   const panelHeading = useId();
   const panelId = useId();
   const [tabs, setTabs] = useState<Record<string, "now" | "log">>({});
+  const employees = staff?.employees ?? [];
   const rowsByAgent = new Map(
-    staff.employees.map((agent) => [agent.agentId, [] as ActiveAssignment[]]),
+    employees.map((agent) => [agent.agentId, [] as ActiveAssignment[]]),
   );
   const unlinked: ActiveAssignment[] = [];
-  for (const row of staff.assignments) {
+  for (const row of staff?.assignments ?? []) {
     const id = row.assignee.kind === "agent" && row.assignee.id;
     const rows = id && rowsByAgent.get(id);
     (rows || unlinked).push(row);
   }
-  const selected = staff.employees.find(
+  const selected = employees.find(
     (agent) => agent.agentId === selectedId,
   );
+  const panelAgent = selected?.agentId ?? (!staff ? selectedId : null);
   const selectedWork = selected ? rowsByAgent.get(selected.agentId) ?? [] : [];
-  const members = staff.authors.filter((author) => author.kind === "user");
+  const members = staff?.authors.filter((author) => author.kind === "user") ?? [];
   const workProps = { roomId, workKnown, verified, onDecide };
-  const tab = selected ? tabs[selected.agentId] ?? "now" : "now";
+  const tab = report ? "log" : panelAgent ? tabs[panelAgent] ?? "now" : "now";
   const setTab = (next: "now" | "log") => {
+    clearReport?.();
     if (selected) setTabs((previous) => ({ ...previous, [selected.agentId]: next }));
   };
   return (
     <div className="real-room-people">
-      {selected && (
+      {panelAgent && (
         <section
           className="office-side-panel office-paper office-staff-card"
           data-office-panel="person"
+          aria-busy={!staff || undefined}
           hidden={panelHidden}
           id={panelId}
           aria-labelledby={panelHeading}
@@ -244,11 +266,11 @@ export default function RealRoomPeople({
           }}
         >
           <div className="real-person-panel-heading office-paper-heading">
-            <Avatar author={selected.author} />
+            {selected && <Avatar author={selected.author} />}
             <div className="office-staff-identity">
-              <h2 id={panelHeading} data-office-panel-title tabIndex={-1}>{selected.name}</h2>
-              {selected.author.description && <p className="office-staff-description">{selected.author.description}</p>}
-              <EmployeeMeta employee={selected} seats={seats} work={representativeWork(selectedWork, selected.agentId, workKnown)} />
+              <h2 id={panelHeading} data-office-panel-title tabIndex={-1}>{selected?.name ?? p("loading")}</h2>
+              {selected?.author.description && <p className="office-staff-description">{selected.author.description}</p>}
+              {selected && <EmployeeMeta afterHours={afterHours} employee={selected} seats={seats} work={representativeWork(selectedWork, selected.agentId, workKnown)} />}
             </div>
             <button type="button" className="office-paper-close" onClick={onClose} aria-label={p("close")}>
               <OfficeIcon name="close" />
@@ -256,7 +278,7 @@ export default function RealRoomPeople({
           </div>
           <div className="office-staff-tabs" role="tablist" aria-label={p("employeeTabs")}>
             {(["now", "log"] as const).map((item) => (
-              <button type="button" role="tab" key={item} id={panelId + "-" + item}
+              <button type="button" role="tab" key={item} id={panelId + "-" + item} disabled={!selected}
                 aria-selected={item === tab} aria-controls={panelId + "-contents"} tabIndex={item === tab ? 0 : -1}
                 onClick={() => setTab(item)} onKeyDown={(event) => {
                   if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
@@ -268,13 +290,21 @@ export default function RealRoomPeople({
             ))}
           </div>
           <div className="office-paper-body" id={panelId + "-contents"} role="tabpanel" aria-labelledby={panelId + "-" + tab}>
-            {tab === "now" && selectedWork.length > 0 && <WorkList {...workProps} rows={selectedWork} />}
-            <EmployeeRecord key={selected.agentId + "/" + tab} roomId={roomId} employee={selected}
-              active={selectedWork} verified={verified} tab={tab} visible={!panelHidden} />
-            {tab === "now" && verified && <EmployeeTools key={selected.agentId} id={selected.agentId} visible={!panelHidden} />}
+            <EmployeeRecord onWork={onWork} initialAssignment={report}
+              key={roomId + "/" + panelAgent + "/" + tab + "/" + (report?.key ?? "")}
+              roomId={roomId} employeeId={panelAgent} active={selectedWork} entries={entries}
+              verified={verified} tab={tab} visible={!panelHidden}>
+              {tab === "now" && selectedWork.length > 0 && <WorkList {...workProps} rows={selectedWork} />}
+            </EmployeeRecord>
+            {selected && tab === "now" && verified && workKnown && !selectedWork.length &&
+              seats?.includes(selected.agentId) && suggestBreak &&
+              <BreakSuggestion key={"break/" + selected.agentId} id={selected.agentId} suggest={suggestBreak}
+                partners={employees.filter(person => person.agentId !== selected.agentId &&
+                  seats.includes(person.agentId) && !rowsByAgent.get(person.agentId)?.length)} />}
+            {selected && tab === "now" && verified && <EmployeeTools key={"tools/" + selected.agentId} id={selected.agentId} visible={!panelHidden} />}
           </div>
           <div className="real-person-actions office-paper-actions">
-            {selected.record.can_edit && !staff.readOnly && (
+            {selected?.record.can_edit && staff && !staff.readOnly && (
               <button data-office-person-edit
                 type="button"
                 disabled={!verified}
@@ -283,10 +313,10 @@ export default function RealRoomPeople({
                 {t("studioRoster.wardrobe")}
               </button>
             )}
-            {verified && canRequest && selected.author.canRequest && (
+            {verified && canRequest && selected?.author.canRequest && (
               <button type="button" data-office-person-request data-office-open-conversation onClick={() => onRequest(selected)}><OfficeIcon name="chat" />{p("directRequest")}</button>
             )}
-            {verified && (
+            {verified && selected && (
               <a
                 href={`/projects/${roomId}?${new URLSearchParams({ panel: "agent:" + selected.agentId })}`}
               >
@@ -296,13 +326,13 @@ export default function RealRoomPeople({
           </div>
         </section>
       )}
-      <section className="real-people-directory" aria-labelledby={listHeading} hidden={!directoryVisible}>
+      <section className="real-people-directory" aria-labelledby={listHeading} hidden={!staff || !directoryVisible}>
         <h2 id={listHeading}>{t("people")}</h2>
-        {staff.employees.length === 0 && (
+        {employees.length === 0 && (
           <div className="real-work-empty">{t("noStaff")}</div>
         )}
         <ul className="real-employee-list">
-          {staff.employees.map((employee) => (
+          {employees.map((employee) => (
             <li key={employee.agentId}>
               <button
                 type="button"
@@ -324,6 +354,7 @@ export default function RealRoomPeople({
                   <EmployeeMeta
                     employee={employee}
                     seats={seats}
+                    afterHours={afterHours}
                     id={`${listHeading}-${employee.agentId}`}
                     work={representativeWork(
                       rowsByAgent.get(employee.agentId)!,

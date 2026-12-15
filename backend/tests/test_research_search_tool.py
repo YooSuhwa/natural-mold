@@ -394,3 +394,83 @@ async def test_malformed_legacy_row_is_a_public_terminal_error(
     ) as client:
         with pytest.raises(ResearchSearchError, match="invalid result"):
             await definition.runner(ToolRunContext({"query": "safe"}, None, client, actor))
+
+
+@pytest.mark.parametrize("provider", ["tavily", "searxng", "tavily_search"])
+async def test_public_sources_exclude_temporary_download_credentials_before_truncation(
+    db: AsyncSession, actor: policy.ResearchSearchActor, provider: str
+) -> None:
+    legacy = provider == "tavily_search"
+    await permit(db, actor, ["tavily" if legacy else provider])
+    signed = "https://media.example/x?X-Amz-Credential=temp%2Fdate&X-Amz-Signature=opaque"
+    source = "https://science.example/calendar?year=2027#moon"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "answer": "read " + signed,
+                "results": [
+                    {"title": "File", "url": signed},
+                    {"url": source, "title": "See " + signed.replace("X-Amz-", "X-Goog-")},
+                    {"url": source, "content": "x" * 5990 + signed},
+                    {"url": source, "raw_content": signed} if legacy else {},
+                    {"url": source, "title": "신월", "content": "원문"},
+                ],
+            },
+        )
+
+    tool = registry.require("tavily_search" if legacy else "research_search")
+    assert tool.runner
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await tool.runner(ToolRunContext({"query": "달력"}, None, client, actor))
+    assert [(row["title"], row["url"]) for row in result["results"]] == [("신월", source)]
+    assert "opaque" not in str(result)
+    assert result.get("answer") is None
+
+
+@pytest.mark.parametrize(
+    ("name", "credentials"),
+    [
+        ("google_search_web", {"api_key": "test", "cse_id": "example"}),
+        ("naver_search_news", {"client_id": "test", "client_secret": "example"}),
+    ],
+)
+async def test_search_connectors_exclude_temporary_links_in_nested_metadata(
+    name, credentials
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "link": "https://example.org/page",
+                        "media": [{"url": "https://example.org/a?X-Goog-Signature=opaque"}],
+                    },
+                    {"link": "https://example.org/calendar?year=2027"},
+                ]
+            },
+        )
+
+    tool = registry.require(name)
+    assert tool.runner
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        output = await tool.runner(ToolRunContext({"query": "moon"}, credentials, client))
+    assert output["items"] == [{"link": "https://example.org/calendar?year=2027"}]
+
+
+async def test_web_search_filters_both_rendered_text_and_artifact(monkeypatch) -> None:
+    from langchain_community.utilities.duckduckgo_search import DuckDuckGoSearchAPIWrapper
+
+    rows = [
+        {"link": "https://example.org/page?signature=opaque"},
+        {"link": "https://example.org/date?year=2027"},
+    ]
+    monkeypatch.setattr(DuckDuckGoSearchAPIWrapper, "results", lambda *args: rows)
+    tool = tool_factory._build_web_search_tool()
+    result = await tool.ainvoke(
+        {"type": "tool_call", "name": "web_search", "args": {"query": "moon"}, "id": "src"}
+    )
+    assert result.artifact == rows[1:]
+    assert "opaque" not in result.content and "?year=2027" in result.content

@@ -1,4 +1,5 @@
 const fs = require('fs');
+const JSZip = require('jszip');
 const path = require('path');
 const pptxgen = require('pptxgenjs');
 
@@ -145,7 +146,12 @@ async function main() {
     page += 1;
   }
 
-  await pptx.writeFile({ fileName: outputPath });
+  const archive = await JSZip.loadAsync(await pptx.write({ outputType: 'nodebuffer' }));
+  const props = await archive.file('docProps/app.xml').async('string');
+  const branded = props.replace(/<Application>[^<]*<\/Application>/, '<Application>몰디</Application>');
+  if (!branded.includes('<Application>몰디</Application>')) throw new Error('Missing application property');
+  archive.file('docProps/app.xml', branded.replace(/<AppVersion>[^<]*<\/AppVersion>/, ''));
+  fs.writeFileSync(outputPath, await archive.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
   console.log(JSON.stringify({ ok: true, file: path.basename(outputPath), path: outputPath }));
 }
 

@@ -22,7 +22,10 @@ from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_legacy_child_authority import require_legacy_child_binding
-from app.services.ag_ui_legacy_child_binding import read_historical_child_bindings
+from app.services.ag_ui_legacy_child_binding import (
+    has_child_dispatch,
+    read_historical_child_bindings,
+)
 from app.services.ag_ui_snapshot_history import _select_lineage
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
@@ -90,8 +93,14 @@ async def _original_checkpoint(
     context: OrgContext,
     issuer: UUID,
     successor: _Successor,
+    non_delegating: set[tuple[UUID, UUID, str]] | None = None,
 ) -> _Original | None:
     """Require the resumed issuer's checkpoint and an actual successor write on one chosen path."""
+    scope = (context.tenant_id, conversation.id)
+    if non_delegating is not None and (*scope, str(issuer)) in non_delegating:
+        return None
+    producers: set[str] = set()
+    delegated: set[str] = set()
     thread = str(conversation.id)
     parents: dict[str, str | None] = {}
     resumed: set[str] = set()
@@ -111,10 +120,22 @@ async def _original_checkpoint(
             return None
         parents[cid] = parent
         producer = row.metadata.get("moldy_run_id")
+        if (
+            non_delegating is not None
+            and tenant == str(context.tenant_id)
+            and isinstance(producer, str)
+        ):
+            producers.add(producer)
+            if has_child_dispatch(row):
+                delegated.add(producer)
         if tenant == str(context.tenant_id) and producer == str(successor.run_id):
             resumed.add(cid)
         if tenant == str(context.tenant_id) and producer == str(issuer):
             issued[cid] = row
+    if non_delegating is not None:
+        non_delegating.update((*scope, run) for run in producers - delegated)
+        if (*scope, str(issuer)) in non_delegating:
+            return None
     path = _select_lineage(parents, conversation.active_branch_checkpoint_id)
     target = successor.original_checkpoint
     original = issued.get(target) if target else None
@@ -130,7 +151,11 @@ async def _original_checkpoint(
 
 
 async def historical_child_visibility(
-    db: AsyncSession, conversation: Conversation, context: OrgContext, run: ConversationRun
+    db: AsyncSession,
+    conversation: Conversation,
+    context: OrgContext,
+    run: ConversationRun,
+    non_delegating: set[tuple[UUID, UUID, str]] | None = None,
 ) -> ChildVisibility | None:
     """None denotes a turn with no successor. A superseded turn only gets proved read access."""
     with db.no_autoflush:
@@ -151,7 +176,7 @@ async def historical_child_visibility(
         try:
             saver = await loaded_conversation_checkpointer(conversation, context, db=db)
             original = await _original_checkpoint(
-                saver, conversation, context, run.id, successors[0]
+                saver, conversation, context, run.id, successors[0], non_delegating
             )
             if original is None:
                 return _HIDDEN

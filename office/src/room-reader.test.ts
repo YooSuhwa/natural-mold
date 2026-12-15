@@ -169,6 +169,7 @@ describe("real-room office reader", () => {
       new TypeError("offline"),
     );
     await enter();
+    expect(reader.getSnapshot().activity).toBeUndefined();
     expect(reader.getSnapshot()).toMatchObject({
       workKnown: false,
       staff: { employees: [{ agentId, record }], assignments: [] },
@@ -184,6 +185,69 @@ describe("real-room office reader", () => {
         deliveries: [],
       }),
     );
+  });
+
+  it("rechecks an admitted roster after a busy assignment read without waiting for the 15s poll", async () => {
+    await enter();
+    vi.useFakeTimers();
+    try {
+      const busy = new ApiError(429, "ROOM_READ_BUSY", "Busy");
+      vi.mocked(readOfficeActiveAssignments).mockRejectedValueOnce(busy).mockRejectedValueOnce(busy);
+      await reader.refresh();
+      expect(reader.getSnapshot()).toMatchObject({
+        status: "retrying", workKnown: false, staff: { assignments: [] },
+      });
+      expect(reader.getSnapshot().activeReadBusy).toBe(true);
+      expect(reader.getSnapshot().activity).toBe(timeline.getSnapshot());
+      await vi.advanceTimersByTimeAsync(999);
+      expect(readOfficeActiveAssignments).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(readOfficeActiveAssignments).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(reader.getSnapshot().workKnown).toBe(false);
+      expect(reader.getSnapshot().activity).toBe(timeline.getSnapshot());
+      await vi.advanceTimersByTimeAsync(1);
+      expect(readOfficeActiveAssignments).toHaveBeenCalledTimes(4);
+      expect(reader.getSnapshot().activeReadBusy).toBeUndefined();
+      expect(reader.getSnapshot()).toMatchObject({
+        status: "ready", workKnown: true, staff: { assignments: [active] },
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(readOfficeActiveAssignments).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops the live inbox if a busy read is followed by a timeline reset or loss of roster access", async () => {
+    await enter();
+    vi.mocked(readOfficeActiveAssignments).mockRejectedValueOnce(new ApiError(429, "ROOM_READ_BUSY", "Busy"));
+    await reader.refresh();
+    expect(reader.getSnapshot().activity).toBe(timeline.getSnapshot());
+    timeline.clear("retrying", "snapshot-required");
+    expect(reader.getSnapshot().activeReadBusy).toBeUndefined();
+    expect(reader.getSnapshot().activity).toBeUndefined();
+    timeline.replace(snapshot());
+    vi.mocked(readOfficeRoster).mockRejectedValueOnce(new ApiError(403, "FORBIDDEN", "Denied"));
+    markLive();
+    await vi.waitFor(() => expect(reader.getSnapshot().replacingRoster).not.toBe(true));
+    expect(reader.getSnapshot().activity).toBeUndefined();
+    expect(reader.getSnapshot().staff).toBeUndefined();
+  });
+
+  it("cancels the pending busy retry if the room is closed", async () => {
+    await enter();
+    vi.useFakeTimers();
+    try {
+      vi.mocked(readOfficeActiveAssignments).mockRejectedValueOnce(new ApiError(429, "ROOM_READ_BUSY", "Busy"));
+      await reader.refresh();
+      close();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(readOfficeActiveAssignments).toHaveBeenCalledTimes(2);
+      expect(reader.getSnapshot().staff).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("waits through the initial snapshot and a 429 retry until the subscription is admitted", async () => {

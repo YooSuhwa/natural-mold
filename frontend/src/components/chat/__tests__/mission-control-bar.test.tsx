@@ -47,3 +47,15 @@ describe('MissionControlBar', () => {
     expect(screen.getByText('tasks.progress(3/3)')).toBeInTheDocument()
   })
 })
+
+it('완료된 응답에 남은 미완료 계획은 진행 중으로 표시하지 않는다', () => {
+  const { container, rerender } = render(<MissionControlBar todos={TODOS} live={false} />)
+  expect(container.querySelector('[data-moldy-mission-control]')).toBeNull()
+  rerender(
+    <MissionControlBar
+      todos={TODOS.map((todo) => ({ ...todo, status: 'completed' as const }))}
+      live={false}
+    />,
+  )
+  expect(screen.getByText('tasks.progress(3/3)')).toBeInTheDocument()
+})

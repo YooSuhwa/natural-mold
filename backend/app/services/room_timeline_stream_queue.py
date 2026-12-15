@@ -36,6 +36,7 @@ class RoomOutboundQueue[T]:
             raise ValueError("Invalid Room outbound queue limits")
         self._entries: deque[_Entry[T]] = deque()
         self._changed = asyncio.Event()
+        self._drained = asyncio.Event()
         self._closed: str | None = None
         self._clock = clock
         self._close_reader = close_reader
@@ -52,6 +53,18 @@ class RoomOutboundQueue[T]:
         self._entries.clear()
         self.queued_bytes = 0
         self._changed.set()
+        self._drained.set()
+
+    async def wait_empty(self) -> None:
+        """Pause the producer without holding a database session."""
+        while self._entries:
+            self.check_age()
+            if self._closed:
+                break
+            self._drained.clear()
+            await self._drained.wait()
+        if self._closed:
+            raise RoomStreamClosed(self._closed)
 
     def check_age(self) -> None:
         if self._entries and self._clock() - self._entries[0].queued >= self._max_age:
@@ -92,6 +105,8 @@ class RoomOutboundQueue[T]:
             if self._entries:
                 entry = self._entries.popleft()
                 self.queued_bytes -= entry.size
+                if not self._entries:
+                    self._drained.set()
                 return entry.value
             self._changed.clear()
             await self._changed.wait()

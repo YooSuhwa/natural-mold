@@ -68,6 +68,38 @@ class _Range:
     events: Sequence[JsonValue]
 
 
+def _display_content(payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """Tool results display text blocks. Drop image bytes only in the projection copy."""
+    content = payload.get("content")
+    if not isinstance(content, list):
+        return payload
+    blocks = content
+    for index, block in enumerate(content):
+        if isinstance(block, dict) and block.get("type") == "image" and "base64" in block:
+            if blocks is content:
+                blocks = content.copy()
+            blocks[index] = {key: value for key, value in block.items() if key != "base64"}
+    return payload if blocks is content else {**payload, "content": blocks}
+
+
+def _display_event(raw: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    if raw.get("method") != "tools":
+        return raw
+    params = raw.get("params") if raw.get("type") == "event" else None
+    data = (params if isinstance(params, dict) else raw).get("data")
+    if not isinstance(data, dict):
+        return raw
+    display = _display_content(data)
+    output = data.get("output")
+    if isinstance(output, dict) and (result := _display_content(output)) is not output:
+        display = {**display, "output": result}
+    if display is data:
+        return raw
+    if isinstance(params, dict):
+        return {**raw, "params": {**params, "data": display}}
+    return {**raw, "data": display}
+
+
 def _entry(
     record: MessageEvent,
     raw: JsonValue,
@@ -138,7 +170,9 @@ def _entry(
             return None
         try:
             events = tuple(
-                stored_events_from_raw(RawEventProjectionRequest(raw, record, ordinal, secrets))
+                stored_events_from_raw(
+                    RawEventProjectionRequest(_display_event(raw), record, ordinal, secrets)
+                )
             )
         except (TypeError, ValueError):
             return None
@@ -238,17 +272,27 @@ async def read_journal_page(
     conversation: Conversation,
     physical_run_id: UUID,
     after: int = 0,
-    limit: int = _SNAPSHOT_PAGE,
+    limit: int | None = None,
     secret_values: Collection[str] = (),
+    snapshot: bool = False,
 ) -> JournalPage:
     """Return only committed source rows. The caller reauthorizes before each page."""
+    if limit is None:
+        limit = _MAX_PAGE if snapshot else _SNAPSHOT_PAGE
     if after < 0 or not 1 <= limit <= _MAX_PAGE:
         raise ValueError("invalid journal position or page size")
     record = MessageEvent(conversation_id=conversation.id, assistant_msg_id=str(physical_run_id))
     with db.no_autoflush:
         if conversation.agent_lifecycle_state == "purged":
             return await _retained_page(db, record, after, limit, secret_values)
-        return await _live_page(db, record, after, limit, secret_values)
+        return await _live_page(
+            db,
+            record,
+            after,
+            limit,
+            secret_values,
+            chunk_limit=32 if snapshot else _CHUNKS_PER_PAGE,
+        )
 
 
 def _chunk_range(
@@ -417,6 +461,8 @@ async def _live_page(
     limit: int,
     secrets: Collection[str],
     legacy_projector: EntryProjector | None = None,
+    *,
+    chunk_limit: int = _CHUNKS_PER_PAGE,
 ) -> JournalPage:
     chunk = MessageEventChunk
     run_scope = (
@@ -463,7 +509,7 @@ async def _live_page(
                 chunk.seq_start <= min(horizon, after + limit),
             )
             .order_by(chunk.seq_start, chunk.created_at, chunk.id)
-            .limit(_CHUNKS_PER_PAGE)
+            .limit(chunk_limit)
         )
         for first, last, events, ids in parts:
             item = _chunk_range(first, last, events, ids, prefix_size)

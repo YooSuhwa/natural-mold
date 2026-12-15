@@ -15,15 +15,15 @@ vi.mock('next-intl', () => ({
 }))
 
 type EditToolRenderer = (props: {
-    readonly args: {
-      readonly file_path?: string
-      readonly path?: string
-      readonly old_string?: string
-      readonly new_string?: string
-    }
-    readonly result: unknown
-    readonly status: { readonly type: string }
-  }) => ReactNode
+  readonly args: {
+    readonly file_path?: string
+    readonly path?: string
+    readonly old_string?: string
+    readonly new_string?: string
+  }
+  readonly result: unknown
+  readonly status: { readonly type: string }
+}) => ReactNode
 
 const renderEditTool = EditFileToolUI as unknown as EditToolRenderer
 
@@ -31,7 +31,7 @@ describe('code tool UI expansion policy', () => {
   it('keeps read_file results collapsed by default', () => {
     expect(
       shouldFileToolDefaultExpand({
-        label: 'Read',
+        operation: 'read' as const,
         status: 'success',
         hasPreview: true,
       }),
@@ -41,7 +41,7 @@ describe('code tool UI expansion policy', () => {
   it('expands a read_file error when it has a safe user-facing preview', () => {
     expect(
       shouldFileToolDefaultExpand({
-        label: 'Read',
+        operation: 'read' as const,
         status: 'error',
         hasPreview: true,
       }),
@@ -51,14 +51,14 @@ describe('code tool UI expansion policy', () => {
   it('keeps write/edit previews expanded by default', () => {
     expect(
       shouldFileToolDefaultExpand({
-        label: 'Write',
+        operation: 'write' as const,
         status: 'success',
         hasPreview: true,
       }),
     ).toBe(true)
     expect(
       shouldFileToolDefaultExpand({
-        label: 'Edit',
+        operation: 'edit' as const,
         status: 'success',
         hasPreview: true,
       }),
@@ -105,4 +105,16 @@ describe('code tool UI expansion policy', () => {
     expect(isWriteFileUnavailable('Error: read_file is not a valid tool')).toBe(false)
     expect(isWriteFileUnavailable('wrote /conversations/thread/report.md')).toBe(false)
   })
+})
+
+it('keeps working drafts closed while ordinary files and failures stay reviewable', () => {
+  const args = {
+    operation: 'write' as const,
+    filePath: '/conversations/123/.moldy-work/analysis.json',
+    status: 'success' as const,
+    hasPreview: true,
+  }
+  expect(shouldFileToolDefaultExpand(args)).toBe(false)
+  expect(shouldFileToolDefaultExpand({ ...args, status: 'error' })).toBe(true)
+  expect(shouldFileToolDefaultExpand({ ...args, filePath: '/report.json' })).toBe(true)
 })

@@ -507,6 +507,8 @@ const standardErrors = new Set([
   'worker_shutdown',
   'prepared_run_start_failed',
   'pending_input_unavailable',
+  'provider_budget_exceeded',
+  'provider_timeout',
   'partial_model_stream',
   'tenant_suspended',
   'forbidden',

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { apiFetch } from './api-client'
+import { readRoomWorkData } from './room-client'
 import { roomAssignment } from './room-types'
 
 const id = z.guid()
@@ -36,20 +36,16 @@ export type OfficeHistoryItem = z.infer<typeof history>['items'][number]
 export async function readOfficeAgentHistory(
   room: string, agent: string, current: boolean, offset: number, signal: AbortSignal,
 ) {
-  return history.parse(await apiFetch(
-    '/api/rooms/' + id.parse(room) + '/agents/' + id.parse(agent) + '/assignments?' +
-      new URLSearchParams({ current: String(current), offset: String(offset), limit: '10' }),
-    { signal, cache: 'no-store' },
+  return history.parse(await readRoomWorkData(
+    id.parse(room), { agentId: id.parse(agent), current, offset }, signal,
   ))
 }
 
 export async function readOfficeWorkRecord(
   room: string, assignment: string, attempt: number, signal: AbortSignal,
 ): Promise<OfficeWorkRecord> {
-  const result = record.parse(await apiFetch(
-    '/api/rooms/' + id.parse(room) + '/assignments/' + id.parse(assignment) +
-      '/office-record?' + new URLSearchParams({ attempt_no: String(attempt) }),
-    { signal, cache: 'no-store' },
+  const result = record.parse(await readRoomWorkData(
+    id.parse(room), { assignmentId: id.parse(assignment), attempt }, signal,
   ))
   if (result.assignment_id !== assignment || result.attempt_no !== attempt)
     throw new Error('Unexpected office assignment record')

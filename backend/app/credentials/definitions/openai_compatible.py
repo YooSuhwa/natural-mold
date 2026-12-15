@@ -39,6 +39,14 @@ definition = CredentialDefinition(
                 "Bearer token for the endpoint. Leave blank for unauthenticated deployments."
             ),
         ),
+        FieldDef(
+            name="image_model",
+            display_name="이미지 생성 모델 (선택)",
+            kind=FieldKind.STRING,
+            required=False,
+            placeholder="gpt-image-2",
+            description="비워 두면 기본 이미지 모델을 사용합니다.",
+        ),
     ],
     authenticate=GenericAuth(
         properties={

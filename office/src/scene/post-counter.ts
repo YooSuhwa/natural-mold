@@ -62,7 +62,7 @@ export function receptionDesk(
   sign.add(finishes.placard);
 
   const mailboxes = receptionMail(k, g);
-  const perch = k.group(g, 1.93, 1.306, -0.5);
+  const perch = k.group(g, 2.26, 1.306, -0.5);
   perch.rotation.y = 1.94;
   k.box(perch, walnut, 0.59, 0.077, 0.37, 0, 0.042, 0, 0.034);
   for (const x of [-0.21, 0.21])
@@ -72,7 +72,7 @@ export function receptionDesk(
     Math.PI / 2;
   const bird = pigeon(k, k.group(perch, 0, 0.348, 0));
 
-  const bell = k.group(g, 2.77, 1.306, -0.42);
+  const bell = k.group(g, 2.86, 1.306, -0.42);
   k.cylinder(bell, "#483d34", 0.231, 0.25, 0.058, 0, 0.029, 0);
   k.cylinder(bell, brass, 0.211, 0.229, 0.029, 0, 0.071, 0);
   k.cylinder(bell, "#6d573b", 0.186, 0.201, 0.016, 0, 0.093, 0);

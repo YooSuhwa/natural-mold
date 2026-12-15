@@ -19,10 +19,11 @@ from app.conversation_gate.room_instructions import read_run_instructions
 from app.dependencies import CurrentUser
 from app.exceptions import NotFoundError
 from app.models.organization import Tenant
-from app.models.room import Room, RoomInstructionVersion, RoomMemberPeriod
+from app.models.room import Room, RoomAgent, RoomInstructionVersion, RoomMemberPeriod
 from app.models.room_work import RoomAssignment
 from app.models.room_work_execution import RoomDelivery
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
+from app.schemas.room_collaboration import RoomPlanStep
 from app.schemas.room_metadata_commands import RoomInstructionsCommand
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.room_journal import claim_command, command_digests, finish_command
@@ -211,3 +212,127 @@ async def test_instruction_reaches_the_protected_root_model_but_not_its_checkpoi
     assert named == [("moldy_room_instructions", note), (None, "Draft a report.")]
     state = await graph.aget_state(config)
     assert [msg.content for msg in state.values["messages"]] == ["Draft a report.", "Ready"]
+
+
+async def test_team_step_is_delivered_even_without_room_wide_instructions(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+    work = await make_direct_work(db)
+    actor, agent = work.actor, work.agents[0]
+    authz = direct_work_authz(
+        work.room,
+        work.agents,
+        extra=allow(("can_use", f"llm_model:{agent.model_id}")),
+    )
+    await bind_request_authz(authz)
+    request = await admit_room_request(
+        db, actor, message_id=work.message.id, agent_ids=[agent.id], authz=authz
+    )
+    attempt = await db.scalar(select(RoomAssignment).where(RoomAssignment.request_id == request.id))
+    assert attempt and attempt.instruction_version_id is None
+    input_id = await db.scalar(
+        select(RoomDelivery.input_id).where(RoomDelivery.assignment_id == attempt.id)
+    )
+    assert input_id
+    await db.commit()
+    ctx = await room_context_for_input(db, input_id, actor=actor, authz=authz)
+    monkeypatch.setattr(
+        "app.services.conversation_stream_service.resolve_llm_api_key_for_agent",
+        AsyncMock(return_value="test-only-key"),
+    )
+    cfg = await resolve_agent_context(
+        db,
+        ctx.conversation_id,
+        CurrentUser(actor.user_id, "tester@example.test", "Tester"),
+        context=ctx,
+        include_subagents=False,
+    )
+    cfg.conversation_gate = await read_room_publication_policy(db, actor.tenant_id)
+    assert not RoomInstructionMiddleware.for_config(cfg)
+    cfg.room_instructions = "Unversioned free text must never become a room instruction."
+    with pytest.raises(GateRejected):
+        RoomInstructionMiddleware.for_config(cfg)
+    from app.conversation_gate.room_instructions import STEP_INSTRUCTIONS
+
+    cfg.room_instructions = STEP_INSTRUCTIONS["draft"]
+    assert [note.block for note in RoomInstructionMiddleware.for_config(cfg)] == [
+        cfg.room_instructions
+    ]
+
+
+@pytest.mark.parametrize("role", ["researcher", "reviewer", "writer", "member"])
+async def test_individual_opinion_identifies_the_assigned_room_role(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    from app.conversation_gate.room_instructions import BUILTIN_DIRECTIONS
+
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+    work = await make_direct_work(db)
+    actor, agent = work.actor, work.agents[0]
+    authz = direct_work_authz(
+        work.room,
+        work.agents,
+        extra=allow(("can_use", f"llm_model:{agent.model_id}")),
+    )
+    await bind_request_authz(authz)
+    seat = await db.scalar(
+        select(RoomAgent).where(RoomAgent.room_id == work.room.id, RoomAgent.agent_id == agent.id)
+    )
+    assert seat
+    seat.role = role
+    await db.flush()
+    request = await admit_room_request(
+        db, actor, message_id=work.message.id, agent_ids=[agent.id], authz=authz
+    )
+    attempt = await db.scalar(select(RoomAssignment).where(RoomAssignment.request_id == request.id))
+    assert attempt
+    input_id = await db.scalar(
+        select(RoomDelivery.input_id).where(RoomDelivery.assignment_id == attempt.id)
+    )
+    assert input_id
+    await db.commit()
+    ctx = await room_context_for_input(db, input_id, actor=actor, authz=authz)
+    step = RoomPlanStep(agent_id=agent.id, purpose="opinion")
+    monkeypatch.setattr(
+        "app.services.room_collaboration.planned_step", AsyncMock(return_value=step)
+    )
+    note = await read_run_instructions(db, ctx)
+    assert note and note in BUILTIN_DIRECTIONS
+    assert f"Room role is {role}." in note
+    assert "individual opinion" in note
+    assert "exactly one sentence" in note
+    assert "without inventing statistics" in note
+    assert agent.name not in note
+
+
+@pytest.mark.parametrize(
+    ("role", "purpose"),
+    [
+        ("writer", "draft"),
+        ("reviewer", "review"),
+        ("researcher", "investigate"),
+        ("member", "investigate"),
+    ],
+)
+def test_mentioned_contributor_uses_current_room_role(role: str, purpose: str) -> None:
+    from app.schemas.room_authors import RoomRosterEntry
+    from app.services.room_collaboration import _direct_contribution
+
+    agent = RoomRosterEntry(
+        kind="agent",
+        id=uuid4(),
+        display_name="Member",
+        role_label=role,
+        can_request=True,
+        can_mention=True,
+    )
+    step = _direct_contribution(agent)
+    assert (step.agent_id, step.purpose) == (agent.id, purpose)
+    for excluded in (
+        None,
+        agent.model_copy(update={"can_request": False}),
+        agent.model_copy(update={"kind": "user"}),
+    ):
+        with pytest.raises(NotFoundError):
+            _direct_contribution(excluded)

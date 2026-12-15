@@ -82,6 +82,7 @@ export interface OfficeRoomCollaboration {
   steps?: OfficePlanStep[];
   board: OfficeBoardExchange[];
   handoffs: OfficeHandoff[];
+  awaitingHandoffs?: Omit<OfficeHandoff, "id" | "status" | "canOpen" | "fromId">[];
   publications: OfficePublication[];
   approvals: { items: OfficeApproval[]; total: number; complete: boolean };
   cues: OfficeCollaborationCue[];
@@ -355,14 +356,22 @@ export function projectRoomCollaboration(
       });
     }
     if (!detailAllowed) continue;
-    if (planStep)
+    if (planStep) {
+      const awaiting = planStep.output === "contribution" && [...items.values()].some(item =>
+        item.kind === "result" && item.assignmentId === origin.assignmentId &&
+        item.status === "preview" && item.canPublish);
       result.steps!.push({
         id: origin.assignmentId,
         assignmentId: origin.assignmentId,
         requestId: origin.requestId,
         agentId,
         ...planStep,
+        state: planStep.state === "stopped" || ["failed", "canceled", "rejected"].includes(origin.status)
+          ? "stopped" : origin.status === "completed"
+            ? awaiting ? "awaiting_publication" : "completed"
+            : planStep.state,
       });
+    }
     if (handoff) {
       const materials = (handoff.materials ?? []).map(
         ({ resultId, version }) => ({ resultId, version }),

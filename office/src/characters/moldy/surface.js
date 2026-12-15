@@ -115,7 +115,7 @@ function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
 }
 
 
-export function paintFace(canvas, base, blink = false, expression = 'neutral', elapsed = 0) {
+export function paintFace(canvas, base, blink = false, expression = 'neutral', elapsed = 0, gazeX = 0, gazeY = 0) {
   if (canvas.width !== TEX_W) canvas.width = TEX_W;
   if (canvas.height !== TEX_H) canvas.height = TEX_H;
   const ctx = canvas.getContext('2d');
@@ -130,5 +130,5 @@ export function paintFace(canvas, base, blink = false, expression = 'neutral', e
     for (const [u, v, r] of [[0.15, 0.62, 9], [0.82, 0.55, 12], [0.7, 0.8, 7], [0.3, 0.85, 10], [0.95, 0.7, 6], [0.05, 0.75, 8]]) {
       ctx.beginPath(); ctx.arc(u * TEX_W, v * TEX_H, r, 0, Math.PI * 2); ctx.fill();
     }
-    drawFace(ctx, expression, {blink, t: elapsed});
+    drawFace(ctx, expression, {blink, t: elapsed, gazeX, gazeY});
 }

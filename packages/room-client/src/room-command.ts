@@ -113,17 +113,25 @@ const commandSchema = z.discriminatedUnion('operation', [
     messageId: id,
     expectedVersion: revision.max(2_147_483_647),
   }),
-  z.strictObject({
-    operation: z.literal('room_assign'),
-    handoff: roomHandoff.optional(),
-    planToken: z
-      .string()
-      .regex(/^[0-9a-f]{64}$/)
-      .optional(),
-    taskId: id,
-    expectedAssignmentId: id.nullable(),
-    agentId: id,
-  }),
+  z
+    .strictObject({
+      operation: z.literal('room_assign'),
+      handoff: roomHandoff.optional(),
+      planToken: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
+      opinionPeerIds: z.array(id).min(1).max(7).optional(),
+      taskId: id,
+      expectedAssignmentId: id.nullable(),
+      agentId: id,
+    })
+    .refine(({ opinionPeerIds, agentId, handoff, planToken, expectedAssignmentId }) =>
+      !opinionPeerIds || (
+        !handoff && !planToken && expectedAssignmentId === null &&
+        new Set([agentId, ...opinionPeerIds]).size === opinionPeerIds.length + 1
+      ),
+    ),
   z.strictObject({
     operation: z.literal('room_confirm'),
     taskId: id,

@@ -23,7 +23,7 @@ async def _create_artifact_for_conversation(
     agent_id,
     assistant_msg_id: str,
     filename: str,
-    content: str,
+    content: str | bytes,
     linked_message_ids: list[str] | None = None,
 ) -> tuple[str, str]:
     output_dir = tmp_path / "outputs" / assistant_msg_id
@@ -41,7 +41,7 @@ async def _create_artifact_for_conversation(
         storage=LocalArtifactStorageBackend(),
     )
     await recorder.prepare()
-    (output_dir / filename).write_text(content, encoding="utf-8")
+    (output_dir / filename).write_bytes(content if isinstance(content, bytes) else content.encode())
     events = await recorder.collect_after_tool_result(
         tool_name="execute_in_skill",
         tool_call_id="call-share",
@@ -105,6 +105,49 @@ async def _create_shared_artifact(tmp_path: Path, client: AsyncClient) -> tuple[
     share = await client.post(f"/api/conversations/{conv_id}/share")
     assert share.status_code == 200
     return share.json()["share_token"], artifact_id, conv_id
+
+
+@pytest.mark.asyncio
+async def test_legacy_hwpx_layout_is_preview_only_and_requires_current_access(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.artifacts import document_properties, hangul
+    from tests.test_studio_hangul_layout import TAB, package
+
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "artifacts"))
+    conv_id, agent_id = await seed_artifact_conversation()
+    visible = str(uuid.uuid4())
+    raw = document_properties.hangul(package(TAB), b'<version application="Studio"/>')
+    cid, aid = await _create_artifact_for_conversation(
+        tmp_path,
+        conv_id=conv_id,
+        agent_id=agent_id,
+        assistant_msg_id="labels",
+        filename="도식.hwpx",
+        content=raw,
+        linked_message_ids=[visible],
+    )
+    await _stub_public_share_messages(
+        monkeypatch, conversation_id=cid, visible_message_ids=[visible]
+    )
+    token = (await client.post(f"/api/conversations/{cid}/share")).json()["share_token"]
+    owner = f"/api/conversations/{cid}/artifacts/{aid}"
+    public = f"/api/shares/{token}/artifacts/{aid}"
+    preview = {"render_hwpx": True}
+    for base in (owner, f"/api/artifacts/{aid}", public):
+        assert (await client.get(base + "/content")).content == raw
+        rendered = await client.get(base + "/content", params=preview)
+        assert rendered.status_code == 200
+        assert "no-store" in rendered.headers["cache-control"]
+        result, parts = hangul.section(rendered.content)
+        assert result.find(".//{*}drawText//{*}lineseg") is not None
+        assert parts == hangul.section(raw)[1]
+        assert (await client.get(base + "/download", params=preview)).content == raw
+        assert (await client.get(base + "/content")).content == raw
+    bad = await client.get(owner + "/content", params={**preview, "version_id": str(uuid.uuid4())})
+    assert bad.status_code == 404
+    assert (await client.delete(f"/api/conversations/{cid}/share")).status_code == 204
+    assert (await client.get(public + "/content", params=preview)).status_code == 404
 
 
 @pytest.mark.asyncio

@@ -11,7 +11,7 @@ import type { ModelKit } from "./model";
 import type { createRoom } from "./room";
 import type { OfficeTraffic } from "./traffic";
 import { createPeerMeeting } from "./peer-meeting";
-import { createLiveHandoff } from "./live-handoff";
+import { createLiveHandoff, type CompletedReport } from "./live-handoff";
 import { createReviewStations } from "./room-review-stations";
 import { ReviewTraffic } from "./review-traffic";
 import { approvalPose, type ApprovalPose } from "./approval-pose";
@@ -50,9 +50,11 @@ export function createRoomCollaborationScene(
   const poses = traffic.members.map(() => approvalPose(kit, room));
   const stamped = new Set<string>();
   let stampAt = -Infinity;
+  let lastApproval: string | undefined;
   let stampCount = 0;
   let stampMark = false;
   let data: OfficeRoomCollaboration | undefined;
+  let finishingId: string | undefined;
   let animated = false;
   let ready = false;
   const waiting = new Set<string>();
@@ -101,6 +103,7 @@ export function createRoomCollaborationScene(
       reduced: boolean,
       reading?: ApprovalReading,
       approvedIds?: readonly string[],
+      reports?: readonly CompletedReport[],
     ) {
       data = synchronized ? projection : undefined;
       ready = Boolean(data);
@@ -109,6 +112,7 @@ export function createRoomCollaborationScene(
       if (!synchronized) {
         stages.clear();
         stampAt = -Infinity;
+        lastApproval = undefined;
       }
       const approvals =
         ready && data?.approvals.complete ? data.approvals : undefined;
@@ -120,19 +124,33 @@ export function createRoomCollaborationScene(
         if (stamped.has(id)) continue;
         stamped.add(id);
         stampAt = now;
+        lastApproval = id;
         stampCount++;
       }
       stages.sync(approvals, reading, now);
       stages.tick(now);
       const cues = history.consume(data, animated);
-      stations.sync(data, stages.queue);
+      finishingId = animated ? handoff.finishing(data, reports) : undefined;
+      stations.sync(data, stages.queue, finishingId);
       line.update(animated ? stages.queue.items : [], waiter);
-      meeting.sync(data?.board ?? [], cues, animated, replacingRoster && animated);
-      handoff.sync(data && { ...data, cues }, animated);
+      meeting.sync(data?.board ?? [], cues, animated, replacingRoster && !reduced);
+      if (animated && data) {
+        for (const cue of cues) {
+          if (cue.kind !== "handoff") continue;
+          const row = data.handoffs.find((item) => item.id === cue.id);
+          if (!row?.canOpen || row.fromId !== cue.fromId || row.toId !== cue.toId ||
+            !["queued", "running", "waiting"].includes(row.status)) continue;
+          const slots = [row.fromId, row.toId].map((id) =>
+            traffic.members.findIndex((member) => member.active && member.id === id));
+          if (slots.every((slot) => slot >= 0 && available(slot, row) && !meeting.owns(slot)))
+            slots.forEach(releaseLeisure);
+        }
+      }
+      handoff.sync(data && { ...data, cues }, animated, finishingId, replacingRoster && !reduced);
     },
     tick(dt: number, now: number, reduced: boolean) {
       if (stages.tick(now)) {
-        stations.sync(data, stages.queue);
+        stations.sync(data, stages.queue, finishingId);
         line.update(animated ? stages.queue.items : [], waiter);
       }
       line.tick();
@@ -156,8 +174,10 @@ export function createRoomCollaborationScene(
       return line.owns(slot) || meeting.owns(slot) || handoff.owns(slot) ||
         (member.active && raised(member.id, slot));
     },
-    blocksLeisure: (slot: number) => meeting.reservesTime(slot),
+    blocksLeisure: (slot: number) => meeting.reservesTime(slot) || handoff.owns(slot) || line.owns(slot),
     meetingState: () => meeting.state(),
+    handoffState: () => handoff.snapshot(),
+    stampTime: (id: string) => id === lastApproval ? stampAt : -Infinity,
     approvalState: () => ({
       line: line.snapshot(),
       slots: Math.min(stages.queue.items.length, traffic.floor.approval.length),

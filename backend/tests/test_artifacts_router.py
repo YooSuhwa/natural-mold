@@ -83,6 +83,28 @@ async def test_same_run_write_then_edit_remains_recordable(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
+async def test_hwpx_preview_verifies_the_version_even_for_unmodified_documents(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_studio_hangul_layout import TAB, package
+
+    root = tmp_path / "artifacts"
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(root))
+    data = package(TAB)
+    cid, aid = await _create_artifact(tmp_path, name="form.hwpx", text=data)
+    url = f"/api/conversations/{cid}/artifacts/{aid}/content?render_hwpx=true"
+    assert (await client.get(url)).content == data
+    (stored,) = root.rglob("form.hwpx")
+    stored.write_bytes(data[:-1] + b"!")
+    assert (await client.get(url)).status_code == 404
+    other = stored.with_name("other.hwpx")
+    other.write_bytes(data)
+    stored.unlink()
+    stored.symlink_to(other)
+    assert (await client.get(url)).status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_conversation_artifact_content_and_download(
     client: AsyncClient,
     tmp_path: Path,

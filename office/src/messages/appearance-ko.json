@@ -4,6 +4,15 @@
   "preview": "{name} 외형 미리보기",
   "noPreview": "3D 미리보기를 열 수 없습니다.",
   "expression": "표정 미리보기",
+  "manner": {
+    "label": "버릇 · 이 브라우저에서만",
+    "tidy": "가지런히 정리하기",
+    "thoughtful": "고개 갸웃하기",
+    "sleepy": "꾸벅꾸벅 잠꾸러기",
+    "social": "먼저 손 흔들기",
+    "bouncy": "새싹이 통통",
+    "off": "끄기"
+  },
   "wardrobe": "외형 설정",
   "tint": "몸 색",
   "presets": "몸 색 고르기",

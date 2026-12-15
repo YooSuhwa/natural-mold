@@ -52,6 +52,37 @@ const basic: RoomMessageRowProps = {
 }
 
 describe('projected room messages', () => {
+  it('formats published agent results without loading media or turning requests into markup', () => {
+    const body = [
+      '**Budget**',
+      '',
+      '| Pots | Cost |',
+      '| --- | --- |',
+      '| 1~2 | 3,000~6,000 |',
+      '',
+      '[Guide](https://example.org) ![Cover](https://example.org/cover.png)',
+      '',
+      '<img src="/remote.png">',
+    ].join('\n')
+    const view = render(
+      <RoomMessageRow
+        {...basic}
+        message={{ ...message, author: writer, body, canEdit: false, assignmentId: 'assigned' }}
+      />,
+    )
+    const result = document.querySelector('[data-room-message-body]')
+    if (!result) throw new Error('Missing published agent response')
+    expect(result.querySelector('strong')).toHaveTextContent('Budget')
+    expect(screen.getByRole('cell', { name: '1~2' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '3,000~6,000' })).toBeInTheDocument()
+    expect(result.querySelector('del, img, a')).toBeNull()
+    expect(result).toHaveTextContent('https://example.org')
+    expect(result).toHaveTextContent('Cover')
+    view.rerender(<RoomMessageRow {...basic} message={{ ...message, body }} />)
+    expect(document.querySelector('[data-room-message-body]')).toHaveTextContent('**Budget**')
+    expect(document.querySelector('[data-room-message-body] table')).toBeNull()
+  })
+
   it('replaces revoked or failed photos with projected initials and color', () => {
     const personId = '1c8647f7-abdd-4f1d-a99b-677d68366453'
     const roomId = '10260a7a-d999-4298-b4c7-f965193f60dc'

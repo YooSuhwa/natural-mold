@@ -83,24 +83,44 @@ function liveActivityText(
   return labels[activity.kind] ?? name
 }
 
+function ObservedWait({ nowMs }: { nowMs: number }) {
+  const t = useTranslations('chat.activity')
+  const [firstSeen] = useState(() => Date.now())
+  const wait = nowMs - firstSeen
+  if (wait < 30_000) return null
+  return (
+    <span className="inline-flex items-center gap-1 tabular-nums" aria-live="off">
+      <Clock3Icon className="size-3.5" aria-hidden />
+      {t('observedWait', { duration: formatRunDuration(wait, t) ?? '' })}
+    </span>
+  )
+}
+
 export function RunSummaryPanel({
   actor,
   summary,
+  nowMs,
 }: {
+  readonly nowMs?: number
   readonly actor?: string
   readonly summary: RunSummary
 }) {
+  const t = useTranslations('chat.activity')
   const catalog = useTranslations('tool.catalog')
   const tAgent = useTranslations('chat.toolUi.subAgent')
   const defaultAgent = useTranslations('chat')('defaultAgentName')
   function displayName(activity: RunSummaryActivity) {
-    if (activity.kind === 'tool')
+    if (activity.kind === 'model_usage') return t('modelResponse')
+    if (activity.kind === 'tool' || activity.kind === 'tool_call')
       return describeTool(activity.name ?? undefined, catalog).display_name
-    if (activity.kind === 'subagent' || activity.kind === 'background_subagent')
+    if (
+      activity.kind === 'subagent' ||
+      activity.kind === 'background_subagent' ||
+      activity.kind === 'subagent_call'
+    )
       return resolveSubagentDisplayName(undefined, activity.name ?? '', tAgent('fallbackName'))
     return activityName(activity)
   }
-  const t = useTranslations('chat.activity')
   const conversationId = useChatConversationId()
   const tRecovery = useTranslations('chat.page.recovery')
   const [expanded, setExpanded] = useState(false)
@@ -143,6 +163,9 @@ export function RunSummaryPanel({
       data-testid="run-summary"
     >
       <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs text-muted-foreground">
+        {currentActivity && summary.elapsedMs === null && nowMs !== undefined ? (
+          <ObservedWait key={JSON.stringify([summary.runId, currentActivity.key])} nowMs={nowMs} />
+        ) : null}
         {elapsed && (
           <span className="inline-flex items-center gap-1 tabular-nums">
             <Clock3Icon className="size-3.5" aria-hidden />
@@ -177,7 +200,9 @@ export function RunSummaryPanel({
           currentActivity &&
           !['interrupt', 'error', 'reconnecting'].includes(currentActivity.kind) && (
             <span aria-live="off">
-              {t('sinceActivity', { duration: formatRunDuration(idleMs, t) ?? '' })}
+              {t('sinceActivity', {
+                duration: formatRunDuration(idleMs, t) ?? '',
+              })}
             </span>
           )}
         {hasDetails && (
@@ -239,9 +264,8 @@ export function RunSummaryPanel({
               const activityElapsed = formatRunDuration(activity.elapsedMs, t)
               const label =
                 activity.name === activity.kind &&
-                activity.kind !== 'tool' &&
-                activity.kind !== 'subagent' &&
-                activity.kind !== 'background_subagent'
+                activity.status !== undefined &&
+                !['tool', 'subagent', 'background_subagent'].includes(activity.kind)
                   ? (liveActivityText(t, activity) ?? activityName(activity))
                   : displayName(activity)
               return (
