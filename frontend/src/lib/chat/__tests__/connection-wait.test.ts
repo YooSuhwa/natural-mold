@@ -575,6 +575,110 @@ describe('connection wait store', () => {
     })
   })
 
+  describe('a conversation that became protected while a wait was open (C03)', () => {
+    const hidden = { requirements: [], input_text: null }
+
+    it('drops the tools the wait API no longer shows, on GET, check and cancel', async () => {
+      for (const call of ['refresh', 'check', 'cancel'] as const) {
+        const { store } = setup(reply(hidden))
+        store.announce({
+          waitId,
+          inputId: 'input-1',
+          requirements: [connectionRequirement({}, { kind: 'oauth', credential_id: 'cred-1' })],
+        })
+        expect(store.getSnapshot()[0].requirements).toHaveLength(1)
+        await store[call](waitId)
+        expect(store.getSnapshot()[0].requirements).toEqual([])
+      }
+    })
+
+    it('takes an empty requirement list in a snapshot item as the answer, not a gap', async () => {
+      const { store } = setup()
+      store.sync(snapshotItem())
+      store.sync(snapshotItem({ requirements: [] }))
+      expect(store.getSnapshot()[0].requirements).toEqual([])
+    })
+
+    it('shows the open tab the same queued wait a reload shows', async () => {
+      const protectedSnapshot = parseWireChatSnapshot(envelope, threadId).connectionWaits ?? []
+      const row = queuedInput({
+        id: 'input-1',
+        connection_wait: { wait_id: waitId, status: 'waiting' },
+      })
+      const visible = (store: ReturnType<typeof setup>['store']) =>
+        store
+          .getSnapshot()
+          .map(({ waitId, targetKind, status, inputId, requirements, inputText }) => ({
+            waitId,
+            targetKind,
+            status,
+            inputId,
+            requirements,
+            inputText,
+          }))
+
+      const open = setup(reply(hidden))
+      open.store.sync(snapshotItem())
+      open.store.sync(protectedSnapshot)
+      open.store.observeQueue([row])
+      await open.store.refresh(waitId)
+
+      const reloaded = setup(reply(hidden))
+      reloaded.store.sync(protectedSnapshot)
+      reloaded.store.observeQueue([row])
+      await vi.waitFor(() => expect(reloaded.api.get).toHaveBeenCalledOnce())
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(visible(reloaded.store)).toEqual([
+        expect.objectContaining({ waitId, status: 'waiting', requirements: [], inputText: null }),
+      ])
+      expect(visible(open.store)).toEqual(visible(reloaded.store))
+    })
+
+    it('forgets a sent text the server now hides, so an ended wait does not show it', async () => {
+      const text = '비공개로 쓴 초안'
+      let protectedNow = false
+      const { callbacks, store } = setup(async () =>
+        parseConnectionWaitResponse(
+          restWait({ status: 'canceled', ...(protectedNow ? hidden : { input_text: text }) }),
+        ),
+      )
+      callbacks.restoreText.mockImplementation((value) => ({
+        kind: 'textNotRestored',
+        text: value,
+      }))
+      store.sync(snapshotItem())
+      await store.refresh(waitId)
+      expect(store.getSnapshot()[0].restore).toEqual({ kind: 'textNotRestored', text })
+
+      protectedNow = true
+      await store.refresh(waitId)
+      expect(JSON.stringify(store.getSnapshot())).not.toContain(text)
+      expect(callbacks.restoreText).toHaveBeenCalledOnce()
+    })
+
+    it('puts nothing back when a wait ends after its conversation became protected', async () => {
+      const { callbacks, store } = setup(reply({ status: 'expired', ...hidden }))
+      store.sync(snapshotItem())
+      await store.refresh(waitId)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(store.getSnapshot()[0]).toMatchObject({ status: 'expired', requirements: [] })
+      expect(store.getSnapshot()[0].restore).toBeNull()
+      expect(callbacks.restoreText).not.toHaveBeenCalled()
+    })
+
+    it('keeps what a queue row or the snapshot cannot know', async () => {
+      const { store } = setup(reply({ status: 'canceled', input_text: '이번 주 일정 정리' }))
+      store.sync(snapshotItem())
+      await store.refresh(waitId)
+      store.sync(snapshotItem({ status: 'canceled' }))
+      expect(store.getSnapshot()[0]).toMatchObject({
+        inputText: '이번 주 일정 정리',
+        requirements: [{ resource: { name: 'Confluence' } }],
+      })
+    })
+  })
+
   it('forgets a wait the server no longer shows and lets the queue read again', async () => {
     const gone = new ApiError(404, 'TOOL_CONNECTION_WAIT_NOT_FOUND', 'Not found')
     const { callbacks, store } = setup(() => Promise.reject(gone))

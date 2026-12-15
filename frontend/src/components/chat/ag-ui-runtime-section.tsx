@@ -55,6 +55,7 @@ import {
   StartConnectionComposerContext,
   useStartConnectionCard,
 } from '@/components/chat/connection/start-connection-card'
+import { ConnectionCardsArea } from '@/components/chat/connection/connection-cards-area'
 import { ConnectionWaitCards } from '@/components/chat/connection/connection-wait-card'
 import {
   ConnectionWaitContext,
@@ -391,7 +392,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         composerHint: (
           <>
             {(waitCards.length > 0 || connection.card) && (
-              <div className="min-h-0 max-h-72 overflow-y-auto">
+              <ConnectionCardsArea>
                 <ConnectionWaitCards
                   store={connectionWaits.store}
                   waits={waitCards}
@@ -407,7 +408,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                     onDismiss={connection.clear}
                   />
                 )}
-              </div>
+              </ConnectionCardsArea>
             )}
             {!historyWithheld &&
               !isDedicated &&

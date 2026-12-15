@@ -52,8 +52,13 @@ export interface ConnectionWaitStore {
   ) => void
 }
 
-type Incoming = ConnectionWaitUpdate &
-  Partial<Pick<ConnectionWait, 'sourceRunId' | 'inputId' | 'slots'>> & {
+type WaitState = Omit<ConnectionWaitUpdate, 'requirements' | 'inputText'>
+type WaitDetails = Partial<
+  Pick<ConnectionWait, 'sourceRunId' | 'inputId' | 'slots' | 'requirements' | 'inputText'>
+>
+
+type Incoming = WaitState &
+  WaitDetails & {
     readonly alreadyContinuing?: boolean
   }
 
@@ -137,9 +142,10 @@ export function createConnectionWaitStore(
       existing.lastOutcome !== incoming.lastOutcome ||
       existing.continuation !== incoming.continuation ||
       existing.checkRequested !== checkRequested
-    const requirements = incoming.requirements.length
-      ? incoming.requirements
-      : (existing?.requirements ?? [])
+    const requirements = incoming.requirements ?? existing?.requirements ?? []
+    const inputText =
+      incoming.inputText !== undefined ? incoming.inputText : (existing?.inputText ?? null)
+    const hidden = existing?.inputText && !inputText
     const next: TrackedConnectionWait = {
       waitId: incoming.waitId,
       targetKind: incoming.targetKind,
@@ -150,12 +156,12 @@ export function createConnectionWaitStore(
       sourceRunId: incoming.sourceRunId ?? existing?.sourceRunId ?? null,
       inputId: incoming.inputId ?? existing?.inputId ?? null,
       requirements,
-      inputText: incoming.inputText ?? existing?.inputText ?? null,
+      inputText,
       checkRequested,
       slots: incoming.slots ?? existing?.slots ?? [],
       revision: existing ? existing.revision + Number(moved) : 0,
       seenActive: (existing?.seenActive ?? false) || active,
-      restore: existing?.restore,
+      restore: hidden && existing.restore?.kind === 'textNotRestored' ? null : existing?.restore,
       alreadyContinuing: incoming.alreadyContinuing ?? existing?.alreadyContinuing,
       dismissed:
         existing?.dismissed ??
@@ -225,7 +231,7 @@ export function createConnectionWaitStore(
       })
     },
     sync: (snapshotWaits) => {
-      for (const wait of snapshotWaits) apply({ ...wait, inputText: null })
+      for (const wait of snapshotWaits) apply(wait)
     },
     refresh,
     check: async (waitId) => {
@@ -273,8 +279,6 @@ export function createConnectionWaitStore(
           continuation: null,
           lastOutcome: null,
           continuationRunId: null,
-          requirements: [],
-          inputText: null,
           checkRequested: false,
           inputId: item.id,
         })

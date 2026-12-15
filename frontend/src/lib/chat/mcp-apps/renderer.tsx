@@ -16,6 +16,17 @@ async function denyBrowserCapability(): Promise<never> {
   throw new Error('MCP App capability is not granted')
 }
 
+const refusals = new WeakMap<Error, ReturnType<typeof connectionRequirementsOf>>()
+
+function refusalOf(error: Error) {
+  let requirements = refusals.get(error)
+  if (!requirements) {
+    requirements = connectionRequirementsOf(error)
+    refusals.set(error, requirements)
+  }
+  return requirements
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -51,7 +62,7 @@ export function createMoldyMcpAppRenderer({
     fallback: resolvedFallback,
     loadingFallback: resolvedFallback,
     errorFallback: (error: Error) => (
-      <McpAppConnectionFallback requirements={connectionRequirementsOf(error)}>
+      <McpAppConnectionFallback requirements={refusalOf(error)}>
         {resolvedFallback}
       </McpAppConnectionFallback>
     ),

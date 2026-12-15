@@ -10,6 +10,7 @@ import {
   claimConnectionRetry,
   type ConnectionCommand,
 } from '@/lib/chat/connection-required-signal'
+import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 
 import messages from '../../../../../messages/ko.json'
 import { useStartConnectionCard } from '../start-connection-card'
@@ -37,6 +38,8 @@ function fakeRuntime({
     composer: {
       text,
       attachments: Array.from({ length: attachments }, (_, i) => ({ id: `a${i}` })),
+      quote: undefined as { readonly text: string; readonly messageId: string } | undefined,
+      runConfig: { custom: {} as Record<string, unknown> },
     },
     messages: [
       { id: 'local-user', metadata: { custom: {} } },
@@ -79,6 +82,24 @@ function fakeRuntime({
     },
     type(next: string) {
       state.composer = { ...state.composer, text: next }
+    },
+    attach(id: string) {
+      state.composer = { ...state.composer, attachments: [...state.composer.attachments, { id }] }
+    },
+    detach(id: string) {
+      state.composer = {
+        ...state.composer,
+        attachments: state.composer.attachments.filter((item) => item.id !== id),
+      }
+    },
+    quote(next: { readonly text: string; readonly messageId: string } | undefined) {
+      state.composer = { ...state.composer, quote: next }
+    },
+    refer(references: readonly object[]) {
+      state.composer = {
+        ...state.composer,
+        runConfig: { custom: references.length ? { resource_context: references } : {} },
+      }
     },
   }
 }
@@ -123,12 +144,25 @@ const owner = connectionRequirement(
   { id: null, name: 'Slack' },
 )
 
-const send = (text: string, attachmentIds: string[] = [], activate = true): ConnectionCommand => ({
+const send = (
+  text: string,
+  attachmentIds: string[] = [],
+  activate = true,
+  resourceContext: ResourceContextReference[] = [],
+): ConnectionCommand => ({
   kind: 'send',
   activate,
   text,
   attachmentIds,
-  resourceContext: [],
+  resourceContext,
+})
+
+const quoted = (comment?: string): ResourceContextReference => ({
+  kind: 'conversation',
+  id: '00000000-0000-4000-8000-000000000001',
+  message_id: 'message-1',
+  quote: '지난주 회의 결과',
+  ...(comment ? { comment } : {}),
 })
 
 describe('useStartConnectionCard', () => {
@@ -185,6 +219,149 @@ describe('useStartConnectionCard', () => {
     act(() => hook.result.current.resend(shownCard(hook), 'auto'))
     expect(fake.composer.send).not.toHaveBeenCalled()
     expect(hook.result.current.card?.status).toBe('connectedEdited')
+  })
+
+  it('does not send when a file or a quote was added to the restored text while waiting (1-A3, C01)', () => {
+    for (const change of [
+      (fake: ReturnType<typeof fakeRuntime>) => fake.attach('local-new'),
+      (fake: ReturnType<typeof fakeRuntime>) => fake.quote({ text: '인용', messageId: 'm-1' }),
+      (fake: ReturnType<typeof fakeRuntime>) => fake.refer([quoted()]),
+    ]) {
+      const fake = fakeRuntime()
+      const { hook } = mount(fake)
+      announce(send('회의록 요약해 줘'))
+      change(fake)
+      act(() => hook.result.current.resend(shownCard(hook), 'auto'))
+      expect(fake.composer.send).not.toHaveBeenCalled()
+      expect(hook.result.current.card?.status).toBe('connectedEdited')
+      hook.unmount()
+    }
+  })
+
+  it('does not send a queued draft whose files were added, removed or replaced while waiting (1-A3, C01)', () => {
+    for (const change of [
+      (fake: ReturnType<typeof fakeRuntime>) => fake.attach('local-new'),
+      (fake: ReturnType<typeof fakeRuntime>) => fake.detach('a0'),
+      (fake: ReturnType<typeof fakeRuntime>) => {
+        fake.detach('a0')
+        fake.attach('local-new')
+      },
+    ]) {
+      const fake = fakeRuntime({ text: '이 파일 요약해 줘', attachments: 1 })
+      const sendQueued = vi.fn(async () => {})
+      const { hook } = mount(fake)
+      hook.result.current.composerSlot.current = { addReferences: vi.fn(), sendQueued }
+      announce(send('이 파일 요약해 줘', ['file-1'], false))
+      change(fake)
+      act(() => hook.result.current.resend(shownCard(hook), 'auto'))
+      expect(sendQueued).not.toHaveBeenCalled()
+      expect(hook.result.current.card?.status).toBe('connectedEdited')
+      hook.unmount()
+    }
+  })
+
+  it('does not send a queued draft whose quote was removed or commented while waiting (1-A3, C01)', () => {
+    for (const change of [
+      (fake: ReturnType<typeof fakeRuntime>) => fake.refer([]),
+      (fake: ReturnType<typeof fakeRuntime>) => fake.refer([quoted('표로 정리')]),
+    ]) {
+      const fake = fakeRuntime({ text: '이 부분 설명해 줘' })
+      fake.refer([quoted()])
+      const sendQueued = vi.fn(async () => {})
+      const { hook } = mount(fake)
+      hook.result.current.composerSlot.current = { addReferences: vi.fn(), sendQueued }
+      announce(send('이 부분 설명해 줘', [], false, [quoted()]))
+      change(fake)
+      act(() => hook.result.current.resend(shownCard(hook), 'auto'))
+      expect(sendQueued).not.toHaveBeenCalled()
+      expect(hook.result.current.card?.status).toBe('connectedEdited')
+      hook.unmount()
+    }
+  })
+
+  it('sends a restored quote once it is back in the composer (C01)', () => {
+    const fake = fakeRuntime()
+    const { hook } = mount(fake)
+    const addReferences = vi.fn()
+    hook.result.current.composerSlot.current = { addReferences }
+    announce(send('이 부분 설명해 줘', [], true, [quoted()]))
+    expect(addReferences).toHaveBeenCalledWith([quoted()])
+    fake.refer([quoted()])
+    act(() => hook.result.current.resend(shownCard(hook), 'auto'))
+    expect(fake.composer.send).toHaveBeenCalledOnce()
+  })
+
+  it('never sends a file added while a queued send was in flight (C01)', () => {
+    const fake = fakeRuntime({ text: '이 파일 요약해 줘', attachments: 2 })
+    const sendQueued = vi.fn(async () => {})
+    const { hook } = mount(fake)
+    hook.result.current.composerSlot.current = { addReferences: vi.fn(), sendQueued }
+    announce(send('이 파일 요약해 줘', ['file-1'], false))
+    expect(shownCard(hook).baseline).toBeNull()
+    act(() => hook.result.current.resend(shownCard(hook), 'auto'))
+    expect(sendQueued).not.toHaveBeenCalled()
+  })
+
+  it('never sends a quote added while a queued send was in flight (C01, S09)', () => {
+    const fake = fakeRuntime({ text: '이 부분 설명해 줘' })
+    fake.refer([quoted()])
+    const sendQueued = vi.fn(async () => {})
+    const { hook } = mount(fake)
+    hook.result.current.composerSlot.current = { addReferences: vi.fn(), sendQueued }
+    announce(send('이 부분 설명해 줘', [], false, []))
+    act(() => hook.result.current.resend(shownCard(hook), 'auto'))
+    expect(sendQueued).not.toHaveBeenCalled()
+    expect(hook.result.current.card?.status).toBe('connectedSend')
+  })
+
+  it('never sends a queued draft whose quote was removed while the send was in flight (C01, S09)', () => {
+    const fake = fakeRuntime({ text: '이 부분 설명해 줘' })
+    const sendQueued = vi.fn(async () => {})
+    const { hook } = mount(fake)
+    hook.result.current.composerSlot.current = { addReferences: vi.fn(), sendQueued }
+    announce(send('이 부분 설명해 줘', [], false, [quoted()]))
+    act(() => hook.result.current.resend(shownCard(hook), 'auto'))
+    expect(sendQueued).not.toHaveBeenCalled()
+    expect(hook.result.current.card?.status).toBe('connectedSend')
+  })
+
+  it('restores the text but never sends a chip added while the send was in flight (C01, S09)', () => {
+    const fake = fakeRuntime()
+    fake.refer([quoted()])
+    const { hook } = mount(fake)
+    hook.result.current.composerSlot.current = { addReferences: vi.fn() }
+    announce(send('회의록 요약해 줘'))
+    expect(fake.composer.setText).toHaveBeenCalledWith('회의록 요약해 줘')
+    act(() => hook.result.current.resend(shownCard(hook), 'auto'))
+    expect(fake.composer.send).not.toHaveBeenCalled()
+    expect(hook.result.current.card?.status).toBe('connectedEdited')
+  })
+
+  it('sends once when the text and files went back to how they were (1-A3, C01)', () => {
+    const fake = fakeRuntime()
+    const { hook } = mount(fake)
+    announce(send('회의록 요약해 줘'))
+    fake.type('회의록 요약해 줘, 표로')
+    fake.attach('local-new')
+    fake.quote({ text: '인용', messageId: 'm-1' })
+    fake.type('회의록 요약해 줘')
+    fake.detach('local-new')
+    fake.quote(undefined)
+    act(() => {
+      hook.result.current.resend(shownCard(hook), 'auto')
+      hook.result.current.resend(shownCard(hook), 'auto')
+    })
+    expect(fake.composer.send).toHaveBeenCalledOnce()
+
+    const queued = fakeRuntime({ text: '이 파일 요약해 줘', attachments: 1 })
+    const sendQueued = vi.fn(async () => {})
+    const second = mount(queued)
+    second.hook.result.current.composerSlot.current = { addReferences: vi.fn(), sendQueued }
+    announce(send('이 파일 요약해 줘', ['file-1'], false))
+    queued.attach('local-new')
+    queued.detach('local-new')
+    act(() => second.hook.result.current.resend(shownCard(second.hook), 'auto'))
+    expect(sendQueued).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   it('re-runs an edit under the thread id of its parent, after the current run settles (1-A14)', () => {

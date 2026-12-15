@@ -303,7 +303,8 @@ it('keeps the start card in a bounded area that scrolls, with the composer outsi
 
   const shown = await card('Confluence 연결이 필요해요')
   const area = shown.closest('.max-h-72')
-  expect(area).toHaveClass('min-h-0', 'overflow-y-auto')
+  expect(area).toHaveClass('overflow-y-auto')
+  expect(area).not.toHaveClass('min-h-0')
   expect(area?.contains(composer)).toBe(false)
   expect(area?.parentElement).toHaveClass('flex', 'min-h-0', 'flex-col')
   expect(area?.parentElement?.contains(composer)).toBe(true)

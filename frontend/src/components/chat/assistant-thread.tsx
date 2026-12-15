@@ -35,6 +35,7 @@ import {
 } from '@/components/chat/assistant-thread-context'
 import { ASSISTANT_THREAD_MESSAGE_COMPONENTS } from '@/components/chat/assistant-thread-message-renderers'
 import { ThreadComposer } from '@/components/chat/assistant-thread-composer'
+import { ComposerColumn } from '@/components/chat/composer-column'
 import type { DictationAvailability } from '@/components/chat/use-browser-dictation'
 import {
   BuilderComposer,
@@ -354,7 +355,7 @@ export function AssistantThread({
                   <BuilderComposer modelLabel={builderModelLabel} />
                 </Suspense>
               ) : (
-                <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-col px-4 pb-4">
+                <ComposerColumn>
                   {composerHint}
                   <ThreadComposer
                     modelName={modelName}
@@ -377,7 +378,7 @@ export function AssistantThread({
                     retryLastFailedInput={retryLastFailedInput}
                     resourceContextResetKey={resourceContextResetKey}
                   />
-                </div>
+                </ComposerColumn>
               )))}
         </ThreadPrimitive.Root>
       </ThreadScope>

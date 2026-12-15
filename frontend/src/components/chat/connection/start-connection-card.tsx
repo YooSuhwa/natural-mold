@@ -14,9 +14,12 @@ import type { AssistantRuntime, CompleteAttachment } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
-import type {
-  AddResourceContextResult,
-  ResourceContextReference,
+import {
+  addResourceContextReference,
+  parseResourceContextReferences,
+  resourceContextReferenceSchema,
+  type AddResourceContextResult,
+  type ResourceContextReference,
 } from '@/lib/chat/context/resource-context'
 import {
   refusalStatusOf,
@@ -90,7 +93,7 @@ export interface StartConnectionCardState {
   readonly conversationId: string
   readonly signal: ConnectionRequiredSignal
   readonly restored: ConnectionRestoredText | null
-  readonly baseline: string | null
+  readonly baseline: ComposerBaseline | null
   readonly refusal: ConnectionCheckFailedStatus | null
   readonly editParent?: { readonly id: string | null } | null
   readonly status?: 'connectedEdited' | 'connectedSend'
@@ -100,6 +103,61 @@ export interface StartConnectionCardState {
 type ResendReason = 'auto' | 'recheck' | 'retry'
 
 type Runtime = Pick<AssistantRuntime, 'thread'>
+
+interface ComposerBaseline {
+  readonly text: string
+  readonly attachmentIds: readonly string[]
+  readonly quote: { readonly text: string; readonly messageId: string } | undefined
+  readonly references: string
+}
+
+type ComposerDraft = ReturnType<Runtime['thread']['composer']['getState']>
+
+function draftReferences(draft: ComposerDraft): readonly ResourceContextReference[] {
+  const parsed = parseResourceContextReferences(draft.runConfig.custom?.resource_context)
+  return parsed.success ? parsed.data : []
+}
+
+function referencesKey(references: readonly ResourceContextReference[]) {
+  return JSON.stringify(
+    references
+      .map((reference) => {
+        const parsed = resourceContextReferenceSchema.safeParse(reference)
+        return JSON.stringify(parsed.success ? parsed.data : reference)
+      })
+      .sort(),
+  )
+}
+
+function baselineOf(
+  draft: ComposerDraft,
+  text: string,
+  sentReferences: readonly ResourceContextReference[],
+): ComposerBaseline {
+  const references = sentReferences.reduce<readonly ResourceContextReference[]>(
+    (current, reference) => addResourceContextReference(current, reference).refs,
+    [],
+  )
+  return {
+    text,
+    attachmentIds: draft.attachments.map((attachment) => attachment.id),
+    quote: draft.quote,
+    references: referencesKey(references),
+  }
+}
+
+function unchanged(draft: ComposerDraft, baseline: ComposerBaseline) {
+  return (
+    draft.text === baseline.text &&
+    referencesKey(draftReferences(draft)) === baseline.references &&
+    draft.attachments.length === baseline.attachmentIds.length &&
+    draft.attachments.every(
+      (attachment, index) => attachment.id === baseline.attachmentIds[index],
+    ) &&
+    draft.quote?.text === baseline.quote?.text &&
+    draft.quote?.messageId === baseline.quote?.messageId
+  )
+}
 
 function attachmentOf(file: ConnectionCommandFile): CompleteAttachment {
   const mimeType = file.mimeType ?? 'application/octet-stream'
@@ -169,20 +227,27 @@ export function useStartConnectionCard({
         const { command } = signal
         if (command.kind === 'retry' && isConnectionRetryClaimed(command.retryInputId)) return
         let restored: ConnectionRestoredText | null = null
-        let baseline: string | null = null
+        let baseline: ComposerBaseline | null = null
         let editParent: StartConnectionCardState['editParent']
         if (command.kind === 'send') {
           const composer = runtime.thread.composer
           const draft = composer.getState()
           const hadAttachments = command.attachmentIds.length > 0
           if (!command.activate) {
-            baseline = draft.text === command.text ? command.text : null
+            baseline =
+              draft.text === command.text &&
+              draft.attachments.length === command.attachmentIds.length &&
+              referencesKey(draftReferences(draft)) === referencesKey(command.resourceContext)
+                ? baselineOf(draft, command.text, command.resourceContext)
+                : null
           } else if (!draft.text.trim() && draft.attachments.length === 0) {
             composer.setText(command.text)
             if (command.resourceContext.length)
               composerSlot.current?.addReferences(command.resourceContext)
             restored = { kind: 'restored', hadAttachments }
-            baseline = hadAttachments ? null : command.text
+            baseline = hadAttachments
+              ? null
+              : baselineOf(draft, command.text, command.resourceContext)
           } else {
             restored = { kind: 'textNotRestored', text: command.text, hadAttachments }
           }
@@ -255,7 +320,7 @@ export function useStartConnectionCard({
       }
       if (command.kind === 'send') {
         const composer = runtime.thread.composer
-        if (current.baseline === null || composer.getState().text !== current.baseline) {
+        if (current.baseline === null || !unchanged(composer.getState(), current.baseline)) {
           edited()
           return
         }
