@@ -82,6 +82,7 @@ export default function ManualCreationPage() {
   const [temperature, setTemperature] = useState(0.7)
   const [topP, setTopP] = useState(1.0)
   const [maxTokens, setMaxTokens] = useState(4096)
+  const [highReasoning, setHighReasoning] = useState(false)
   const [selectedMiddlewareTypes, setSelectedMiddlewareTypes] = useState<Set<string>>(new Set())
   const [openerQuestions, setOpenerQuestions] = useState<string[]>([])
   const [runtimePolicy, setRuntimePolicy] = useState<RuntimePolicyV1 | null>(null)
@@ -112,6 +113,7 @@ export default function ManualCreationPage() {
     setTemperature(0.7)
     setTopP(1.0)
     setMaxTokens(4096)
+    setHighReasoning(false)
   }, [])
 
   const visualControlledState = useMemo(
@@ -124,6 +126,7 @@ export default function ManualCreationPage() {
       temperature,
       topP,
       maxTokens,
+      highReasoning,
       selectedToolIds,
       selectedMcpToolIds,
       selectedSkillIds,
@@ -139,6 +142,7 @@ export default function ManualCreationPage() {
       temperature,
       topP,
       maxTokens,
+      highReasoning,
       selectedToolIds,
       selectedMcpToolIds,
       selectedSkillIds,
@@ -157,6 +161,7 @@ export default function ManualCreationPage() {
       onTemperatureChange: setTemperature,
       onTopPChange: setTopP,
       onMaxTokensChange: setMaxTokens,
+      onHighReasoningChange: setHighReasoning,
       onToggleTool: handleToggleTool,
       onToggleMcpTool: handleToggleMcpTool,
       onToggleSkill: handleToggleSkill,
@@ -205,6 +210,7 @@ export default function ManualCreationPage() {
       temperature,
       topP,
       maxTokens,
+      highReasoning,
       openerQuestions,
       runtimePolicy,
     })
@@ -337,6 +343,8 @@ export default function ManualCreationPage() {
                 onTopPChange={setTopP}
                 maxTokens={maxTokens}
                 onMaxTokensChange={setMaxTokens}
+                highReasoning={highReasoning}
+                onHighReasoningChange={setHighReasoning}
                 onResetModelParams={handleResetModelParams}
                 selectedToolIds={selectedToolIds}
                 onToggleTool={handleToggleTool}

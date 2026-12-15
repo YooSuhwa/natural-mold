@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 
 import { DialogShell } from '@/components/shared/dialog-shell'
+import { ModelSamplingSettings } from '@/components/agent/model-sampling-settings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
@@ -31,6 +32,8 @@ interface ModelDialogProps {
   onTopPChange: (v: number) => void
   maxTokens: number
   onMaxTokensChange: (v: number) => void
+  highReasoning: boolean
+  onHighReasoningChange: (value: boolean) => void
   onReset: () => void
   fallbackIds?: string[]
   onFallbackIdsChange?: (ids: string[]) => void
@@ -47,6 +50,8 @@ export function ModelDialog({
   onTopPChange,
   maxTokens,
   onMaxTokensChange,
+  highReasoning,
+  onHighReasoningChange,
   onReset,
   fallbackIds = [],
   onFallbackIdsChange,
@@ -114,7 +119,10 @@ export function ModelDialog({
           <label className="text-sm font-medium">{t('model')}</label>
           <ModelSelect
             value={modelId}
-            onValueChange={onModelIdChange}
+            onValueChange={(value) => {
+              if (value !== modelId) onHighReasoningChange(false)
+              onModelIdChange(value)
+            }}
             allowCustomId
             className="rounded-lg border p-2"
           />
@@ -123,40 +131,45 @@ export function ModelDialog({
         <div className="space-y-5 rounded-lg border p-4">
           <label className="text-sm font-medium">{t('modelParams')}</label>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">{t('temperatureLabel')}</span>
-              <span className="font-mono text-xs tabular-nums">{temperature.toFixed(1)}</span>
+          <ModelSamplingSettings
+            model={models?.find((m) => m.id === modelId)}
+            highReasoning={highReasoning}
+            onHighReasoningChange={onHighReasoningChange}
+          >
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">{t('temperatureLabel')}</span>
+                <span className="font-mono text-xs tabular-nums">{temperature.toFixed(1)}</span>
+              </div>
+              <Slider
+                value={[temperature]}
+                onValueChange={(val) =>
+                  onTemperatureChange(Array.isArray(val) ? val[0] : (val as number))
+                }
+                min={0}
+                max={2}
+                step={0.1}
+              />
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>{t('temperature.accurate')}</span>
+                <span>{t('temperature.creative')}</span>
+              </div>
             </div>
-            <Slider
-              value={[temperature]}
-              onValueChange={(val) =>
-                onTemperatureChange(Array.isArray(val) ? val[0] : (val as number))
-              }
-              min={0}
-              max={2}
-              step={0.1}
-            />
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>{t('temperature.accurate')}</span>
-              <span>{t('temperature.creative')}</span>
-            </div>
-          </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">{t('topPLabel')}</span>
-              <span className="font-mono text-xs tabular-nums">{topP.toFixed(1)}</span>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">{t('topPLabel')}</span>
+                <span className="font-mono text-xs tabular-nums">{topP.toFixed(1)}</span>
+              </div>
+              <Slider
+                value={[topP]}
+                onValueChange={(val) => onTopPChange(Array.isArray(val) ? val[0] : (val as number))}
+                min={0}
+                max={1}
+                step={0.1}
+              />
             </div>
-            <Slider
-              value={[topP]}
-              onValueChange={(val) => onTopPChange(Array.isArray(val) ? val[0] : (val as number))}
-              min={0}
-              max={1}
-              step={0.1}
-            />
-          </div>
-
+          </ModelSamplingSettings>
           <div className="space-y-2">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">{t('maxTokensLabel')}</span>

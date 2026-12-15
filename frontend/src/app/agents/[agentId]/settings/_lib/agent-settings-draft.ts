@@ -28,6 +28,7 @@ export type AgentSettingsDraft = {
   temperature: number
   topP: number
   maxTokens: number
+  highReasoning: boolean
   selectedMiddlewareTypes: Set<string>
   openerQuestions: string[]
   runtimePolicy: RuntimePolicyV1 | null
@@ -101,6 +102,7 @@ export function createEmptyAgentSettingsDraft(): AgentSettingsDraft {
     temperature: DEFAULT_TEMPERATURE,
     topP: DEFAULT_TOP_P,
     maxTokens: DEFAULT_MAX_TOKENS,
+    highReasoning: false,
     selectedMiddlewareTypes: new Set(),
     openerQuestions: [],
     runtimePolicy: null,
@@ -125,6 +127,7 @@ export function buildAgentSettingsDraftFromAgent(agent: Agent): AgentSettingsDra
     temperature: agent.model_params?.temperature ?? DEFAULT_TEMPERATURE,
     topP: agent.model_params?.top_p ?? DEFAULT_TOP_P,
     maxTokens: agent.model_params?.max_tokens ?? DEFAULT_MAX_TOKENS,
+    highReasoning: agent.model_params?.reasoning_effort === 'high',
     selectedMiddlewareTypes: new Set(
       agent.middleware_configs?.map((middleware) => middleware.type) ?? [],
     ),
@@ -149,6 +152,7 @@ export function isAgentSettingsDraftDirty(
     draft.temperature !== baseline.temperature ||
     draft.topP !== baseline.topP ||
     draft.maxTokens !== baseline.maxTokens ||
+    draft.highReasoning !== baseline.highReasoning ||
     !setsEqual(draft.selectedToolIds, baseline.selectedToolIds) ||
     !setsEqual(draft.selectedMcpToolIds, baseline.selectedMcpToolIds) ||
     !setsEqual(draft.selectedSkillIds, baseline.selectedSkillIds) ||
@@ -206,6 +210,10 @@ export function mergeUntouchedAgentSettingsDraft(
         ? nextBaseline.temperature
         : draft.temperature,
     topP: draft.topP === previousBaseline.topP ? nextBaseline.topP : draft.topP,
+    highReasoning:
+      draft.highReasoning === previousBaseline.highReasoning
+        ? nextBaseline.highReasoning
+        : draft.highReasoning,
     maxTokens:
       draft.maxTokens === previousBaseline.maxTokens ? nextBaseline.maxTokens : draft.maxTokens,
     selectedMiddlewareTypes: setsEqual(

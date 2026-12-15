@@ -2234,6 +2234,8 @@
       "modelParams": "모델 파라미터",
       "temperatureLabel": "Temperature",
       "topPLabel": "Top P",
+      "highReasoning": "높은 추론 강도 (High)",
+      "highReasoningDescription": "복잡한 분석과 문서 검토에 더 많은 토큰을 사용합니다. 응답 시간이 길어질 수 있어요.",
       "maxTokensLabel": "최대 토큰 수",
       "temperature": {
         "accurate": "정확",

@@ -41,6 +41,7 @@ interface ControlledVisualState {
   temperature: number
   topP: number
   maxTokens: number
+  highReasoning: boolean
   selectedToolIds: Set<string>
   selectedMcpToolIds: Set<string>
   selectedSkillIds: Set<string>
@@ -57,6 +58,7 @@ interface ControlledVisualHandlers {
   onTemperatureChange: (v: number) => void
   onTopPChange: (v: number) => void
   onMaxTokensChange: (v: number) => void
+  onHighReasoningChange: (value: boolean) => void
   onToggleTool: (id: string) => void
   onToggleMcpTool: (id: string) => void
   onToggleSkill: (id: string) => void
@@ -160,6 +162,9 @@ export function VisualSettingsFlow({
     agent?.model_params?.temperature ?? 0.7,
   )
   const [internalTopP, setInternalTopP] = useState(agent?.model_params?.top_p ?? 1.0)
+  const [internalHighReasoning, setInternalHighReasoning] = useState(
+    agent?.model_params?.reasoning_effort === 'high',
+  )
   const [internalMaxTokens, setInternalMaxTokens] = useState(
     agent?.model_params?.max_tokens ?? 4096,
   )
@@ -192,6 +197,9 @@ export function VisualSettingsFlow({
   const temperature = controlledEditor ? controlledEditor.state.temperature : internalTemperature
   const topP = controlledEditor ? controlledEditor.state.topP : internalTopP
   const maxTokens = controlledEditor ? controlledEditor.state.maxTokens : internalMaxTokens
+  const highReasoning = controlledEditor
+    ? controlledEditor.state.highReasoning
+    : internalHighReasoning
   const selectedToolIds = controlledEditor
     ? controlledEditor.state.selectedToolIds
     : internalSelectedToolIds
@@ -222,6 +230,9 @@ export function VisualSettingsFlow({
     ? controlledEditor.handlers.onTemperatureChange
     : setInternalTemperature
   const setTopP = controlledEditor ? controlledEditor.handlers.onTopPChange : setInternalTopP
+  const setHighReasoning = controlledEditor
+    ? controlledEditor.handlers.onHighReasoningChange
+    : setInternalHighReasoning
   const setMaxTokens = controlledEditor
     ? controlledEditor.handlers.onMaxTokensChange
     : setInternalMaxTokens
@@ -238,6 +249,7 @@ export function VisualSettingsFlow({
     setInternalTemperature(agent.model_params?.temperature ?? 0.7)
     setInternalTopP(agent.model_params?.top_p ?? 1.0)
     setInternalMaxTokens(agent.model_params?.max_tokens ?? 4096)
+    setInternalHighReasoning(agent.model_params?.reasoning_effort === 'high')
     setInternalSelectedToolIds(new Set(agent.tools.map((tl) => tl.id)))
     setInternalSelectedMcpToolIds(new Set(agent.mcp_tools?.map((mt) => mt.id) ?? []))
     setInternalSelectedSkillIds(new Set(agent.skills?.map((s) => s.id) ?? []))
@@ -325,6 +337,7 @@ export function VisualSettingsFlow({
       temperature: number
       topP: number
       maxTokens: number
+      highReasoning: boolean
     }) => {
       setName(data.name)
       setDescription(data.description)
@@ -333,8 +346,18 @@ export function VisualSettingsFlow({
       setTemperature(data.temperature)
       setTopP(data.topP)
       setMaxTokens(data.maxTokens)
+      setHighReasoning(data.highReasoning)
     },
-    [setName, setDescription, setModelId, setSystemPrompt, setTemperature, setTopP, setMaxTokens],
+    [
+      setName,
+      setDescription,
+      setModelId,
+      setSystemPrompt,
+      setTemperature,
+      setTopP,
+      setMaxTokens,
+      setHighReasoning,
+    ],
   )
 
   async function handleSave() {
@@ -352,6 +375,7 @@ export function VisualSettingsFlow({
       temperature,
       topP,
       maxTokens,
+      highReasoning,
       saved: mode === 'edit' ? agent : undefined,
     })
 
@@ -411,6 +435,7 @@ export function VisualSettingsFlow({
           temperature,
           topP,
           maxTokens,
+          highReasoning,
           models,
           onUpdate: handleAgentNodeUpdate,
         },
@@ -537,6 +562,7 @@ export function VisualSettingsFlow({
               temperature,
               topP,
               maxTokens,
+              highReasoning,
               models,
               onUpdate: handleAgentNodeUpdate,
             },
@@ -608,6 +634,7 @@ export function VisualSettingsFlow({
     temperature,
     topP,
     maxTokens,
+    highReasoning,
     models,
     handleAgentNodeUpdate,
     tools,

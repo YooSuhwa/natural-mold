@@ -2234,6 +2234,8 @@
       "modelParams": "Model Params",
       "temperatureLabel": "Temperature",
       "topPLabel": "Top P",
+      "highReasoning": "High reasoning effort",
+      "highReasoningDescription": "Use more tokens for complex analysis and document review. Responses may take longer.",
       "maxTokensLabel": "Max Tokens",
       "temperature": {
         "accurate": "Accurate",
