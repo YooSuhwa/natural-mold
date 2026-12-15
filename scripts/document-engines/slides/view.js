@@ -8,6 +8,9 @@ import {
 import { collectSlideImageUrls } from '../apps/slides/src/renderer/slide-image-urls.ts'
 import { renderSlidesToPngBase64 } from '../apps/slides/src/renderer/export-render.tsx'
 
+import { displayFontFamily, konvaBaselineDrop } from '../apps/slides/src/renderer/konva-adapter.ts'
+import { browserMetrics } from './slide-text.mjs'
+
 async function open(data) {
   if (!(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength > 4 * 1024 ** 2)
     throw Error()
@@ -21,7 +24,12 @@ async function open(data) {
   const count = deck.slides.length
   const aspect = deck.size.cx / deck.size.cy
   if (!count || count > 30 || !(aspect >= 0.67 && aspect <= 3)) throw Error()
-  const metrics = new HeuristicMetrics()
+  const metrics = browserMetrics(
+    new HeuristicMetrics(),
+    document.createElement('canvas').getContext('2d'),
+    displayFontFamily,
+    konvaBaselineDrop,
+  )
   return async function render(index) {
     if (!Number.isInteger(index) || index < 0 || index >= count) throw Error()
     let pixels = 0
@@ -53,7 +61,8 @@ async function open(data) {
       await img.decode()
       images.set(url, img)
     }
-    const [encoded] = await renderSlidesToPngBase64([slide], images, 1)
+    const ratio = slide.widthPx <= 1024 && slide.heightPx <= 680 ? 1.5 : 1
+    const [encoded] = await renderSlidesToPngBase64([slide], images, ratio)
     const bitmap = await createImageBitmap(
       new Blob([Buffer.from(encoded, 'base64')], { type: 'image/png' }),
     )

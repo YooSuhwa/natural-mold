@@ -1,10 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { slideFrame, startSlideViewer } from '../slide-preview'
+import { fitsSlideBitmap, slideFrame, startSlideViewer } from '../slide-preview'
 import pin from '../slides-engine.json'
 import word from '../word-engine.json'
 import { viewerFrame } from '../document-viewer'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('accepts high density landscape slides within the existing pixel budget', () => {
+  expect(fitsSlideBitmap(1536, 864)).toBe(true)
+  expect(fitsSlideBitmap(1536, 1020)).toBe(true)
+  expect(fitsSlideBitmap(1025, 1530)).toBe(true)
+  expect(fitsSlideBitmap(1537, 864)).toBe(false)
+  expect(fitsSlideBitmap(1536, 1021)).toBe(false)
+  expect(fitsSlideBitmap(1025, 1531)).toBe(false)
+  expect(fitsSlideBitmap(0, 800)).toBe(false)
+  expect(fitsSlideBitmap(1024, NaN)).toBe(false)
+})
 
 it('refuses unavailable or substituted presentation code', async () => {
   const fetch = vi

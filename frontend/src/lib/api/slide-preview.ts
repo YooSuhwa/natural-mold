@@ -4,6 +4,16 @@ export function slideFrame(signal: AbortSignal) {
   return viewerFrame('slides', signal)
 }
 
+export function fitsSlideBitmap(width: number, height: number) {
+  return (
+    Number.isInteger(width) &&
+    Number.isInteger(height) &&
+    width > 0 &&
+    height > 0 &&
+    ((width <= 1025 && height <= 1530) || (width <= 1536 && height <= 1020))
+  )
+}
+
 export function startSlideViewer(
   frame: HTMLIFrameElement,
   bytes: ArrayBuffer,
@@ -47,10 +57,7 @@ export function startSlideViewer(
             data.count <= index ||
             data.count > 30 ||
             (total && total !== data.count) ||
-            !bitmap.width ||
-            !bitmap.height ||
-            bitmap.width > 1025 ||
-            bitmap.height > 1530
+            !fitsSlideBitmap(bitmap.width, bitmap.height)
           )
             return fail()
           total = data.count

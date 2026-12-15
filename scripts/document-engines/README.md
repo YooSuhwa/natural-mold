@@ -212,7 +212,7 @@ E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted 
 (cd "$OUT" && node "$ROOT/scripts/document-engines/pack-word.mjs" "$GENOFFICE_CHECKOUT")
 node scripts/document-engines/install-word.mjs "$OUT/moldy-document-word-0.14.625-1.tgz"
 (cd "$OUT" && node "$ROOT/scripts/document-engines/pack-slides.mjs" "$GENOFFICE_CHECKOUT")
-node scripts/document-engines/install-slides.mjs "$OUT/moldy-document-slides-0.14.625-1.tgz"
+node scripts/document-engines/install-slides.mjs "$OUT/moldy-document-slides-0.14.625-2.tgz"
 python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-word --with-slides --with-hangul-pdf
 E2E_DOCUMENT_WORD=enabled E2E_DOCUMENT_SLIDES=enabled E2E_DOCUMENT_HANGUL_PDF=enabled bash scripts/run-isolated-e2e-tests.sh scripted --project scripted-full -- e2e/document-artifact-viewers.spec.ts
 ```
