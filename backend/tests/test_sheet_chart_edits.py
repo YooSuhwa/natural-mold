@@ -156,7 +156,14 @@ def test_read_only_sheet_context_includes_labels_and_verified_caches_without_edi
         office_fields.sheet_context(package(total=10))
 
 
-def test_repair_dependent_absolute_share_only_when_unchanged_cache():
+def test_guarded_ratio_checks_the_actual_denominator():
+    assert office_checks.evaluate("IF($E$9=0,0,E6/E9)", {"E6": "1", "E9": "0"}) == 0
+    with pytest.raises(ValueError, match="Unsupported formula"):
+        office_checks.evaluate("IF(E8=0,0,E6/E9)", {"E8": "0", "E6": "1", "E9": "2"})
+
+
+@pytest.mark.parametrize("formula", ["IFERROR(B1/$B$3,0)", "IF($B$3=0,0,B1/$B$3)"])
+def test_repair_dependent_absolute_share_only_when_unchanged_cache(formula):
     path = "xl/worksheets/sheet1.xml"
 
     def workbook(booked, ratio):
@@ -167,7 +174,7 @@ def test_repair_dependent_absolute_share_only_when_unchanged_cache():
             z.writestr(
                 path,
                 f'<worksheet><c r="B1"><v>{booked}</v></c>'
-                f'<c r="C1"><f>IFERROR(B1/$B$3,0)</f><v>{ratio}</v></c>'
+                f'<c r="C1"><f>{formula}</f><v>{ratio}</v></c>'
                 '<c r="B2"><v>75</v></c>'
                 f'<c r="B3"><f>SUM(B1:B2)</f><v>{booked + 75}</v></c></worksheet>',
             )

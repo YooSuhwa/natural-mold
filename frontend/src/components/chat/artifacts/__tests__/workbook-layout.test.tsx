@@ -59,3 +59,24 @@ it('preserves blank rows, cell coordinates, merged headers and formula text', as
   expect(screen.getByRole('rowheader', { name: '4' }).parentElement).toHaveTextContent('74')
   expect(screen.getByTitle('C4 · =A4/B4')).toBeVisible()
 })
+
+it('renders won prices, negative values and formula totals in the saved number format', async () => {
+  const z = '₩#,##0;(₩#,##0);"-"'
+  const sheet = Xlsx.utils.aoa_to_sheet([
+    [
+      { t: 'n', v: 89000, z },
+      { t: 'n', v: -89000, z },
+      { t: 'n', v: 0, z },
+    ],
+    [{ t: 'n', v: 19758000, f: 'A1*222', z }, 89000],
+  ])
+  const workbook = Xlsx.utils.book_new()
+  Xlsx.utils.book_append_sheet(workbook, sheet, '실적')
+  data.data = Xlsx.write(workbook, { type: 'array', bookType: 'xlsx' })
+  render(<XlsxPreview {...props} />)
+  expect(await screen.findByText('₩89,000')).toBeVisible()
+  expect(screen.getByText('(₩89,000)')).toBeVisible()
+  expect(screen.getByText('-')).toBeVisible()
+  expect(screen.getByTitle('A2 · =A1*222')).toHaveTextContent('₩19,758,000')
+  expect(screen.getByText('89000')).toBeVisible()
+})

@@ -80,6 +80,7 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
           cellDates: true,
           bookFiles: true,
           cellStyles: true,
+          cellNF: true,
         })
         const hasChart =
           showCharts &&
@@ -107,6 +108,15 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
             range: visible,
           })
           const rows = normalizeRows(rawRows)
+          // SheetJS needs a quoted won sign for the Korean accounting format.
+          rows.forEach((row, r) => {
+            row.forEach((_, c) => {
+              const cell = sheet[XLSX.utils.encode_cell({ r: range.s.r + r, c: range.s.c + c })]
+              if (cell?.t === 'n' && cell.z === '₩#,##0;(₩#,##0);"-"') {
+                row[c] = XLSX.SSF.format('"₩"#,##0;("₩"#,##0);"-"', cell.v)
+              }
+            })
+          })
           return {
             name,
             hasChart,

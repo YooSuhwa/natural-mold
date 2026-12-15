@@ -88,6 +88,10 @@ def operands(expr: str) -> tuple[str, list[str]]:
         return match[2], [match[i].replace("$", "") for i in (1, 3)]
     if match := re.fullmatch(rf"IFERROR\(({_REF})/({_REF}),0\)", expr):
         return "ratio", [match[i].replace("$", "") for i in (1, 2)]
+    if match := re.fullmatch(rf"IF\(({_REF})=0,0,({_REF})/({_REF})\)", expr):
+        guard, numerator, denominator = (ref.replace("$", "") for ref in match.groups())
+        if guard == denominator:
+            return "ratio", [numerator, denominator]
     raise ValueError("Unsupported formula")
 
 
