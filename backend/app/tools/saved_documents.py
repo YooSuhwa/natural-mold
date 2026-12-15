@@ -122,7 +122,8 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
         workspace. Report only checks in the receipt from reopening the actual PDF.
         For a confirmed slide-by-slide text match, use inspect_saved_document on
         the same source version to quote specific titles if needed. Don't use glob,
-        ask the user to repeat a completed check, or export again to verify it.
+        repeat speculative warnings from earlier turns, delegate verification
+        to the user or export again to verify it. Page bounds do not prove layout quality.
         Stop on user rejection. Never retry automatically or use uploaded attachments.
         """
         try:

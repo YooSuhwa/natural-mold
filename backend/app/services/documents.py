@@ -172,6 +172,15 @@ async def run_documents(
                     saved = {k: v for k, v in job.items() if k in fields}
                     items.append({**saved, "filename": name, "retryable": False})
                     continue
+                if (
+                    run.source == "resume"
+                    and run.is_active
+                    and run.status == "running"
+                    and "document_evidence" not in (run.metadata_json or {})
+                    and not (run.metadata_json or {}).get("document_hold")
+                ):
+                    items.append({"status": "parsing", "retryable": False})
+                    continue
                 if key in omitted and job.get("status") == "ready":
                     redundant[len(items)] = omitted[key]
             items.append({"status": "unavailable", "retryable": False})

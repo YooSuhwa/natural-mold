@@ -104,6 +104,19 @@ describe('StreamingMessageLoadingIndicator', () => {
     }
   })
 
+  it('bridges the wait from a resumed PDF result to the next answer without reporting completion', () => {
+    const step = activity({ status: 'complete', title: 'export_saved_pdf' })
+    const { rerender } = render(<ThreadToolProgress activities={[step]} />)
+    expect(screen.getByTestId('witty-loading')).toHaveAttribute('data-last', 'export_saved_pdf')
+    expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+    mocks.state.thread.messages = [{ role: 'assistant', status: { type: 'running' } }]
+    rerender(<ThreadToolProgress activities={[step]} />)
+    expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
+    mocks.state.thread.messages = []
+    rerender(<ThreadToolProgress activities={[{ ...step, terminalRunStatus: 'completed' }]} />)
+    expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
+  })
+
   it('shows witty loading when no semantic activity exists', () => {
     render(<StreamingMessageLoadingIndicator activities={[]} />)
 

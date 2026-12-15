@@ -233,6 +233,7 @@ async def test_pdf_confirmation_checks_each_slide_against_the_pinned_version(mon
 
     report = await check("모의매출", "예상탑승인원")
     assert "2쪽" in report and "각 장" in report and "제목" in report and "일치합니다" in report
+    assert "글자 위치" in report and "쪽 경계" in report
     assert "매출" not in report and "탑승" not in report
     read.assert_any_await(target, saved, saved.sha256)
     read.assert_any_await(ref, base, base.sha256)

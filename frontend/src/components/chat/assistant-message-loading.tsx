@@ -66,13 +66,15 @@ export function ThreadToolProgress({
   actor?: string
   activities: readonly RunActivity[]
 }) {
-  if (
-    !activities.some(
-      (a) => a.kind === 'tool' && (a.status === 'running' || a.status === 'pending'),
-    ) ||
-    activities.some((a) => a.status === 'requires_action' || a.terminalRunStatus)
+  if (activities.some((a) => a.status === 'requires_action' || a.terminalRunStatus)) return null
+  const pending = activities.some(
+    (a) => a.kind === 'tool' && (a.status === 'running' || a.status === 'pending'),
   )
-    return null
+  const last = activities.findLast((a) => a.kind === 'tool' && a.namespace.length === 0)
+  const preparingAnswer =
+    last?.status === 'complete' &&
+    (last.title === 'export_saved_pdf' || last.title === 'compose_studio_draft')
+  if (!pending && !preparingAnswer) return null
   return (
     <AuiIf
       condition={(s) =>
@@ -82,9 +84,18 @@ export function ThreadToolProgress({
         )
       }
     >
-      <div data-slot="streaming-status-panel" className="min-w-0 pl-10" role="status">
-        <RunActivityStrip actor={actor} activities={activities} />
-      </div>
+      {pending ? (
+        <div data-slot="streaming-status-panel" className="min-w-0 pl-10" role="status">
+          <RunActivityStrip actor={actor} activities={activities} />
+        </div>
+      ) : last ? (
+        <WittyLoadingMessage
+          key={last.id}
+          runKey={last.runId}
+          lastTool={last.title}
+          className="pl-10"
+        />
+      ) : null}
     </AuiIf>
   )
 }

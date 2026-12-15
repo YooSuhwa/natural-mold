@@ -627,11 +627,24 @@ async def test_resumed_job_shows_its_verified_document_without_granting_retry(
         "document_kind": "file",
     }
     job = {"status": "ready", "ref_key": key, "retryable": False}
+    run.source = "resume"
+    run.status = "running"
+    run.is_active = True
+    run.metadata_json = {"document_jobs": {key: job}}
+    await db.flush()
+    assert (await run_documents(db, context, cid, rid))["items"] == [
+        {"status": "parsing", "retryable": False}
+    ]
     run.metadata_json = {"document_evidence": [{"ref": ref}], "document_jobs": {key: job}}
     await db.flush()
     status = (await run_documents(db, context, cid, rid))["items"][0]
     assert status == {**job, "filename": rec.filename}
     hidden = {"status": "unavailable", "retryable": False}
+    run.status = "completed"
+    run.is_active = False
+    run.metadata_json = {"document_jobs": {key: job}}
+    await db.flush()
+    assert (await run_documents(db, context, cid, rid))["items"] == [hidden]
     for evidence in [
         [],
         [{"ref": ref, "omitted_reason": "budget"}],
