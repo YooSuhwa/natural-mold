@@ -43,7 +43,6 @@ function sheetBounds(sheet: Element, range: Range, first: HTMLElement, last: HTM
 function selectedQuote(selection: Selection, range: Range, page: HTMLElement | null) {
   const rendered = selection.toString()
   if (!page?.dataset.hangulPage || !rendered.includes('\n')) return rendered
-  // Chromium inserts breaks between adjacent SVG runs even inside a styled word.
   const raw = range.toString()
   if (raw.replace(/\s/g, '') !== rendered.replace(/\s/g, '')) return rendered
   let previous: DOMRect | undefined
