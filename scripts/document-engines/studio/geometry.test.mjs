@@ -41,6 +41,20 @@ test('a label contained in a sibling shape still checks the actual shape boundar
   assert.equal(cellOverflow({...label,y:22},cell,[shape]),true)
 })
 
+test('a label inside a polygon can still be clipped by the next row of its own column', () => {
+  const head = { ...cell, y: 415.7, h: 21.9 }
+  const sibling = { ...head, cellIdx: 2, x: 127, h: 32 }
+  const cells = new Map([[1, head], [2, sibling]])
+  const shape = { secIdx: 0, paraIdx: 41, outerTableControlIdx: 0, cellIdx: 1,
+    x: 10, y: 419.4, w: 113, h: 21.9 }
+  const label = { ...run, y: 430.4, h: 12.8 }
+  assert.equal(cellOverflow(label,head,[shape],cells),true)
+  assert.equal(cellOverflow({...label,y:424},head,[shape],cells),false)
+  const other = { ...shape, cellIdx: 2, x: 130 }
+  assert.equal(cellOverflow({...label,x:151},head,[other],cells),false)
+  assert.equal(cellOverflow({...label,x:151},head,[other],new Map([[2,{ ...sibling, h:21.9 }]])),true)
+})
+
 test('page excerpts distinguish line breaks and table cells from styled inline text', () => {
   const run = { x: 143.6, y: 783.7, h: 12.5, w: 20, paraIdx: 0, cellIdx: 1, text: '협의' }
   assert.equal(excerptText([

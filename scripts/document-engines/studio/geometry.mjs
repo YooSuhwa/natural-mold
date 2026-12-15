@@ -29,10 +29,14 @@ export function imageOverlaps(box,body,objects){
     inside(r,background.cell,1)))
 }
 
-export function cellOverflow(r,cell,shapes){
+export function cellOverflow(r,cell,shapes,cells){
   if(r.y+r.h<=cell.y+cell.h+3 && r.x+r.w<=cell.x+cell.w+3)return false
-  return !shapes.some(s=>s.secIdx===r.secIdx && s.paraIdx===r.parentParaIdx &&
-    s.outerTableControlIdx===r.controlIdx && inside(r,s,3))
+  return !shapes.some(s=>{
+    if(s.secIdx!==r.secIdx || s.paraIdx!==r.parentParaIdx ||
+       s.outerTableControlIdx!==r.controlIdx || !inside(r,s,3))return false
+    const owner=cells?.get(s.cellIdx) ?? (s.cellIdx===cell.cellIdx ? cell : null)
+    return !owner || inside(r,owner,3)
+  })
 }
 
 export function excerptText(runs) {

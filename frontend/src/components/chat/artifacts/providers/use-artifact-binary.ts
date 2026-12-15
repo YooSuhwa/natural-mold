@@ -5,11 +5,14 @@ import type { ArtifactSummary } from '@/lib/types'
 
 export function useArtifactArrayBuffer(artifact: ArtifactSummary) {
   const privateUpload = !artifact.version_id && !artifact.conversation_id
+  const renderHwpx = artifact.extension === 'hwpx' && !!artifact.version_id
+  const key = artifactKeys.binary(artifact.id, artifact.version_id)
   const query = useQuery({
-    queryKey: artifactKeys.binary(artifact.id, artifact.version_id),
+    queryKey: renderHwpx ? [...key, 'hwpx-preview'] : key,
     queryFn: async (ctx) => {
       const url = resolveImageUrl(artifact.preview_url) ?? artifact.preview_url
-      return getArtifactArrayBuffer(url, privateUpload ? ctx.signal : undefined)
+      const preview = renderHwpx ? url + (url.includes('?') ? '&' : '?') + 'render_hwpx=true' : url
+      return getArtifactArrayBuffer(preview, privateUpload ? ctx.signal : undefined)
     },
     ...(privateUpload ? { gcTime: 0, retry: false, staleTime: 0 } : { staleTime: 30_000 }),
   })

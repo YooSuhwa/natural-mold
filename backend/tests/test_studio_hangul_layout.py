@@ -156,3 +156,58 @@ def test_legacy_diagram_print_supplies_the_missing_label_without_rewriting_saved
     assert list(source.itertext()) == list(output.itertext())
     assert len(source.findall(".//{*}lineseg")) == 1
     assert len(output.findall(".//{*}lineseg")) == 2
+
+
+TAB = f"""
+<p><run><tbl><sz width="12756" height="5600"/><pos treatAsChar="1"/>
+<tr><tc><subList vertAlign="CENTER"><p><run><polygon>
+  <curSz width="12529" height="1644"/><pos treatAsChar="1"/>
+  <drawText><textMargin left="85" right="85" top="0" bottom="0"/>
+  <subList vertAlign="CENTER">{TEXT}</subList></drawText>
+</polygon><t/></run></p></subList><cellSz width="12756" height="1644"/>
+<cellSpan rowSpan="1"/></tc></tr>
+<tr><tc><subList>{TEXT}</subList><cellSz width="12756" height="3956"/>
+<cellSpan rowSpan="1"/></tc></tr></tbl></run></p>
+"""
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_inline_polygon_label_is_measured_before_the_following_row(legacy):
+    from app.services.artifacts import document_properties
+    from app.services.document_studio import hangul_layout
+
+    raw = package(TAB)
+    assert hangul_layout.print_source(raw) == raw
+    source = document_properties.hangul(raw, b'<version application="Studio"/>')
+    fixed = hangul_layout.print_source(source) if legacy else authored.inspect(source, "hwpx")[0]
+    original, parts = hangul.section(source)
+    output, result = hangul.section(fixed)
+    assert parts == result
+    assert list(original.itertext()) == list(output.itertext())
+    assert original.find(".//{*}lineseg") is None
+    (label,) = output.findall(".//{*}lineseg")
+    assert output.find(".//{*}drawText//{*}lineseg") is label
+    assert label.get("vertsize") == "920"
+    assert label.get("horzsize") == str(12529 - 170)
+    assert hangul_layout.print_source(fixed) == fixed
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('<curSz width="12529"', '<curSz width="900"'),
+        ('<curSz width="12529" height="1644"', '<curSz width="12529" height="900"'),
+        ('height="1644"/><pos treatAsChar="1"', 'height="1644"/><pos treatAsChar="0"'),
+        ("운행 일정", "운행<lineBreak/>일정"),
+        (TEXT, TEXT + TEXT),
+        (TEXT, TEXT.replace("</p>", '<linesegarray><lineseg vertsize="711"/></linesegarray></p>')),
+    ],
+)
+def test_tab_layout_preserves_wrapped_floating_or_measured_shapes(old, new):
+    from app.services.artifacts import document_properties
+    from app.services.document_studio import hangul_layout
+
+    data = document_properties.hangul(
+        package(TAB.replace(old, new)), b'<version application="Studio"/>'
+    )
+    assert hangul_layout.print_source(data) == data

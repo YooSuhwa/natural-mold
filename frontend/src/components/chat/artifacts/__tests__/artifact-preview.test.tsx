@@ -127,7 +127,13 @@ describe('ArtifactPreview data viewers', () => {
     })
     const view = (version_id: string) => (
       <PreviewPageScope documentKey="same">
-        <ArtifactPreview artifact={{ ...file, version_id }} />
+        <ArtifactPreview
+          artifact={{
+            ...file,
+            version_id,
+            preview_url: file.preview_url + '?version_id=' + version_id,
+          }}
+        />
       </PreviewPageScope>
     )
     const url = vi.fn(() => 'blob:page')
@@ -142,11 +148,19 @@ describe('ArtifactPreview data viewers', () => {
     try {
       const { rerender } = render(view('v1'))
       await user.click(await screen.findByRole('button', { name: '다음 페이지' }))
+      expect(getArtifactArrayBuffer).toHaveBeenCalledWith(
+        expect.stringContaining(file.preview_url + '?version_id=v1&cv=2&render_hwpx=true'),
+        undefined,
+      )
       await screen.findByText('2 / 3')
       const page = screen.getByRole('img', { name: '문서.hwpx' })
       url.mockClear()
       rerender(view('v2'))
       await waitFor(() => expect(url).toHaveBeenCalled())
+      expect(getArtifactArrayBuffer).toHaveBeenCalledWith(
+        expect.stringContaining(file.preview_url + '?version_id=v2&cv=2&render_hwpx=true'),
+        undefined,
+      )
       expect(screen.getByRole('img', { name: '문서.hwpx' })).toBe(page)
       expect(screen.getByText('2 / 3')).toBeVisible()
       vi.mocked(getArtifactArrayBuffer).mockRejectedValueOnce(new Error('denied'))

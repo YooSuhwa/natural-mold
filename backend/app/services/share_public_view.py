@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.message_utils import parse_msg_id
@@ -26,6 +26,7 @@ from app.schemas.share import SharedAgentBrief, SharedConversationView
 from app.services import artifact_service, chat_service, share_cache, share_service, trace_storage
 from app.services.agent_image_paths import build_agent_image_url
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
+from app.services.artifacts.content import hwpx_preview
 from app.services.chat import secrets as chat_secrets
 from app.services.share_service import PublicShare
 
@@ -196,7 +197,8 @@ async def public_artifact_file(
     artifact_id: uuid.UUID,
     *,
     download: bool,
-) -> ArtifactTextContent | FileResponse:
+    render_hwpx: bool = False,
+) -> ArtifactTextContent | Response:
     """Body of a shared artifact: text preview / inline file, or the download."""
     summary = await _get_public_share_visible_artifact(db, share, artifact_id)
     context, conversation = share.context, share.conversation
@@ -208,7 +210,7 @@ async def public_artifact_file(
             conversation_id=conversation.id,
             version_id=summary.version_id,
         )
-    _, _version, path = await artifact_service.get_artifact_download_path(
+    _, version, path = await artifact_service.get_artifact_download_path(
         db,
         context=context,
         artifact_id=summary.id,
@@ -216,6 +218,10 @@ async def public_artifact_file(
         version_id=summary.version_id,
     )
     if not download:
+        if render_hwpx:
+            preview = await hwpx_preview(context, summary, path, version.object_key)
+            if preview is not None:
+                return preview
         return FileResponse(
             path,
             media_type=summary.mime_type,

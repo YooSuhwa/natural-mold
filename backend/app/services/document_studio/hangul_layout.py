@@ -167,35 +167,49 @@ def _table(table, fonts: dict[str, int]):
 
 
 def _diagram(shape, fonts: dict[str, int], *, legacy: bool) -> bool:
-    """An icon with a line box hides the following unmeasured shape label in rhwp."""
+    """Measure single-line diagram labels before rhwp centers them within the shape."""
     box = shape.find("./{*}drawText/{*}subList[@vertAlign='CENTER']")
-    if box is None or len(box) != 2:
+    if box is None or len(box) not in (1, 2):
         return False
-    icon, label = box
-    pic = icon.find("./{*}run/{*}pic")
+    label = box[-1]
     texts = label.findall("./{*}run/{*}t")
     if (
-        pic is None
-        or pic.find("./{*}pos[@treatAsChar='1']") is None
-        or len(icon.findall("./{*}run")) != 1
-        or any(t.text or len(t) for t in icon.findall("./{*}run/{*}t"))
-        or not texts
+        not texts
         or label.find("./{*}linesegarray") is not None
         or any(len(run) != 1 for run in label)
         or len(texts) != len(label)
         or not all(hangul.plain_text(t) for t in texts)
     ):
         return False
-    size = pic.find("./{*}sz")
-    w, h = _amount(size, "width"), _amount(size, "height")
     outer = shape.find("./{*}curSz")
     margin = shape.find("./{*}drawText/{*}textMargin")
     width = _amount(outer, "width") - _amount(margin, "left") - _amount(margin, "right")
     height = _amount(outer, "height") - _amount(margin, "top") - _amount(margin, "bottom")
     font = max(fonts.get(run.get("charPrIDRef"), 0) for run in label)
-    gap = min(font // 2, height - h - font)
     length = len("".join(label.itertext())) + len(label.findall(".//{*}nbSpace"))
-    if not (0 < w <= width and h and gap >= 0 and 0 < length * font <= width):
+    if not (0 < length * font <= width and font <= height):
+        return False
+    if len(box) == 1:
+        if (
+            shape.find("./{*}pos[@treatAsChar='1']") is None
+            or box.get("textDirection", "HORIZONTAL") != "HORIZONTAL"
+            or next(shape.iterancestors("{*}tc"), None) is None
+        ):
+            return False
+        return _reserve(label, width, font)
+    icon = box[0]
+    pic = icon.find("./{*}run/{*}pic")
+    if (
+        pic is None
+        or pic.find("./{*}pos[@treatAsChar='1']") is None
+        or len(icon.findall("./{*}run")) != 1
+        or any(t.text or len(t) for t in icon.findall("./{*}run/{*}t"))
+    ):
+        return False
+    size = pic.find("./{*}sz")
+    w, h = _amount(size, "width"), _amount(size, "height")
+    gap = min(font // 2, height - h - font)
+    if not (0 < w <= width and h and gap >= 0):
         return False
     if legacy:
         row = icon.find("./{*}linesegarray/{*}lineseg")

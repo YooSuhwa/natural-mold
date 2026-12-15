@@ -65,7 +65,7 @@ try {
       for(const r of body){
         if(r.parentParaIdx!==box.paraIdx||r.controlIdx!==box.controlIdx||r.cellPath?.length!==1)continue
         const cell=cells.get(r.cellIdx)
-        if(cell && cellOverflow(r,cell,shapes))issues.add('cell_overflow')
+        if(cell && cellOverflow(r,cell,shapes,cells))issues.add('cell_overflow')
       }
     }
     if(/단위\s*[:：]\s*단위\s*[:：]/.test(text))issues.add('duplicate_unit')

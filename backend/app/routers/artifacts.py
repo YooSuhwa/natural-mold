@@ -28,6 +28,7 @@ from app.services.artifacts import (
     structured_edits,
     working_document,
 )
+from app.services.artifacts.content import hwpx_preview
 from app.services.artifacts.library import _get_owned_artifact_with_version
 from app.services.artifacts.summary import _summary_from_artifact_with_version
 from app.services.documents import list_attachments, list_versions
@@ -89,8 +90,11 @@ async def get_conversation_artifact_content(
     full_text: bool = False,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
+    render_hwpx: bool = False,
 ):
-    return await _artifact_content(db, context, artifact_id, version_id, full_text, conversation_id)
+    return await _artifact_content(
+        db, context, artifact_id, version_id, full_text, conversation_id, render_hwpx=render_hwpx
+    )
 
 
 async def _artifact_content(
@@ -100,6 +104,8 @@ async def _artifact_content(
     version_id: uuid.UUID | None,
     full_text: bool,
     conversation_id: uuid.UUID | None = None,
+    *,
+    render_hwpx: bool = False,
 ):
     try:
         artifact, version = await _get_owned_artifact_with_version(
@@ -129,6 +135,10 @@ async def _artifact_content(
             version_id=version.id,
             conversation_id=conversation_id,
         )
+        if render_hwpx:
+            preview = await hwpx_preview(context, summary, path, version.object_key)
+            if preview is not None:
+                return preview
         headers = {"Cache-Control": "private, no-store"}
         if full_text:
             headers["X-Content-Type-Options"] = "nosniff"
@@ -302,8 +312,11 @@ async def get_artifact_library_content(
     full_text: bool = False,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
+    render_hwpx: bool = False,
 ):
-    return await _artifact_content(db, context, artifact_id, version_id, full_text)
+    return await _artifact_content(
+        db, context, artifact_id, version_id, full_text, render_hwpx=render_hwpx
+    )
 
 
 @router.get("/api/artifacts/{artifact_id}/download")
