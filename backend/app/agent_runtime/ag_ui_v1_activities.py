@@ -81,6 +81,11 @@ def _custom(event: StoredProtocolEvent) -> tuple[str, Mapping[str, Any]] | None:
     return (name.removeprefix("moldy."), payload) if isinstance(payload, Mapping) else None
 
 
+def is_file_event(event: StoredProtocolEvent) -> bool:
+    custom = _custom(event)
+    return custom is not None and custom[0] == "file_event"
+
+
 def _public_card(
     name: str,
     payload: Mapping[str, Any],
