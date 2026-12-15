@@ -457,12 +457,45 @@ class AttachmentInputMiddleware(AgentMiddleware):
             )
         return expanded
 
+    def _project_history(self, request: ModelRequest) -> ModelRequest:
+        """Only suppress obsolete artifact bytes in the model view of older questions.
+
+        Preserve the submitted references on the checkpoint. The current question can
+        intentionally pin an older version, including after a tool approval or replay.
+        """
+        if not any(file.superseded for file in self._files.values()):
+            return request
+        messages = list(request.messages)
+        seen_question = False
+        for index in reversed(range(len(messages))):
+            message = messages[index]
+            if message.type != "human":
+                continue
+            if not seen_question:
+                seen_question = True
+                continue
+            refs = _refs_of(message)
+            kept = [
+                dict(ref)
+                for ref in refs
+                if not (
+                    ref.get("document_kind") == "artifact"
+                    and (file := self._files.get(str(ref["id"])))
+                    and file.superseded
+                )
+            ]
+            if len(kept) != len(refs):
+                messages[index] = _with_refs(message, kept) if kept else _strip_refs(message)
+        return request.override(messages=messages)
+
     def wrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
+        request = self._project_history(request)
         expanded = self._expand(request.messages)
         return handler(request if expanded is None else request.override(messages=expanded))
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
         await self._load_new_files(request.messages)
+        request = self._project_history(request)
         image_text = self._documents.inputs.image_text
         if image_text and self._receipt:
             latest_images: dict[str, AttachmentFile] = {}

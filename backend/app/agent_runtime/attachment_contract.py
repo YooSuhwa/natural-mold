@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +42,7 @@ class AttachmentFile:
     mime_type: str
     path: Path
     digest: str | None = None
+    superseded: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

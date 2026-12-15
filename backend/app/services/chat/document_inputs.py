@@ -235,6 +235,7 @@ async def _resolve_versions(
     for ref in refs:
         source_id = uuid.UUID(ref["source_id"])
         cid = uuid.UUID(ref["source_conversation"])
+        superseded = False
         if ref["document_kind"] == "file":
             attachment = await db.scalar(
                 select(MessageAttachment)
@@ -271,6 +272,7 @@ async def _resolve_versions(
             if pair is None:
                 raise ResourceContextNotFoundError()
             artifact, version = pair
+            superseded = artifact.current_version_id not in (None, version.id)
             number = version.version_number
             path = await get_artifact_storage_backend().local_path(
                 object_key=version.object_key, tenant_id=artifact.tenant_id
@@ -278,7 +280,14 @@ async def _resolve_versions(
             mime = version.media_type(artifact)
         if mime != ref["mime_type"] or await _sha256_file(path) != ref.get("content_sha256"):
             raise ResourceContextNotFoundError()
-        file = AttachmentFile(ref["id"], ref["filename"], mime, path, ref["content_sha256"])
+        file = AttachmentFile(
+            ref["id"],
+            ref["filename"],
+            mime,
+            path,
+            ref["content_sha256"],
+            superseded=superseded,
+        )
         files[ref["id"]] = (file, number)
     return files
 

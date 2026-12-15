@@ -86,7 +86,7 @@ async def test_resolve_binary_file_uses_metadata_descriptor_not_raw_bytes(
 
 @pytest.mark.asyncio
 async def test_resolve_artifact_freezes_exact_version_and_does_not_substitute_latest(
-    db: AsyncSession, tmp_path: Path
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seeded = await seed_resource_context(db)
     artifact = ConversationArtifact(
@@ -137,6 +137,35 @@ async def test_resolve_artifact_freezes_exact_version_and_does_not_substitute_la
 
     assert frozen.resources[0].version_id == old.id
     assert frozen.resources[0].text == "old"
+
+    from app.services.artifact_storage import LocalArtifactStorageBackend
+    from app.services.chat import document_inputs
+    from tests.authz.unit_scope_fixture import unit_context
+
+    monkeypatch.setattr(
+        document_inputs,
+        "get_artifact_storage_backend",
+        lambda: LocalArtifactStorageBackend(tmp_path),
+    )
+    versions = await document_inputs.resolve_documents(
+        db,
+        unit_context(seeded.user.id),
+        [
+            {
+                "id": str(version.id),
+                "source_id": str(artifact.id),
+                "source_conversation": str(seeded.conversation.id),
+                "filename": "report.txt",
+                "document_kind": "artifact",
+                "mime_type": "text/plain",
+                "content_sha256": version.sha256,
+            }
+            for version in (old, new)
+        ],
+    )
+    assert versions[str(old.id)].superseded
+    assert not versions[str(new.id)].superseded
+    assert versions[str(old.id)].path.read_text() == "old"
 
     from app.services.chat_resource_context_errors import ResourceContextNotFoundError
 
