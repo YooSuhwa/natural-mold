@@ -482,6 +482,25 @@ describe('ServerMessageQueuePanel', () => {
     expect(within(row('input-2')).getByRole('button', { name: 'Steer' })).toBeVisible()
   })
 
+  it('shows the connection wait of a queued input as a status that needs a connection (2-7)', () => {
+    const queue = controller()
+    const [waiting, behind] = queue.getSnapshot().items
+    vi.spyOn(queue, 'getSnapshot').mockReturnValue({
+      ...queue.getSnapshot(),
+      items: [{ ...waiting, connection_wait: { wait_id: 'wait-1', status: 'waiting' } }, behind],
+    })
+    const { container } = render(
+      <ServerMessageQueueProvider controller={queue}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+
+    const mark = container.querySelector('[data-moldy-queue-connection-wait="input-1"]')
+    const chip = mark?.querySelector('[data-status]')
+    expect(chip).toHaveAttribute('data-status', 'needs_connection')
+    expect(chip).toHaveTextContent('연결 기다리는 중')
+  })
+
   it('marks the inputs held behind a failed input whose retry wait is active (2-4)', () => {
     const queue = controller()
     const [first, second] = queue.getSnapshot().items

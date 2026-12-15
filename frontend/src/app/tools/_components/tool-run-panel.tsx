@@ -39,15 +39,17 @@ export function ToolRunPanel({ toolId }: ToolRunPanelProps) {
     try {
       const out = await run.mutateAsync({ id: toolId, runtime_args: parsed })
       setResult(JSON.stringify(out, null, 2))
-      setConnection(parseConnectionDetails(out))
+      const needs = parseConnectionDetails(out)
+      setConnection(needs)
       if (out.success) {
         toast.success(t('ranIn', { duration: out.duration_ms }))
-      } else {
+      } else if (needs.length === 0) {
         toast.error(out.error ?? t('failed'))
       }
     } catch (e) {
-      setConnection(connectionRequirementsOf(e))
-      toast.error(e instanceof Error ? e.message : t('failed'))
+      const needs = connectionRequirementsOf(e)
+      setConnection(needs)
+      if (needs.length === 0) toast.error(e instanceof Error ? e.message : t('failed'))
     }
   }
 

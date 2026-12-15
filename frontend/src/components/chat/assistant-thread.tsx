@@ -354,7 +354,7 @@ export function AssistantThread({
                   <BuilderComposer modelLabel={builderModelLabel} />
                 </Suspense>
               ) : (
-                <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+                <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-col px-4 pb-4">
                   {composerHint}
                   <ThreadComposer
                     modelName={modelName}

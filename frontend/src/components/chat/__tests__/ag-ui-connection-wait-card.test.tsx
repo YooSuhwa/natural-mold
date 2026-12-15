@@ -294,6 +294,24 @@ it('restores the wait card from the snapshot after a reload or on another device
   expect(api.posts).toEqual([])
 })
 
+it('keeps the wait card in a bounded area that scrolls, with the composer outside it (composer-hint-cards-unbounded)', async () => {
+  installChatApi({ textOnly: true })
+  serve({
+    wait: () => restWait({ last_outcome: 'check_unavailable' }),
+    waits: () => [snapshotWait({ lastOutcome: 'check_unavailable' })],
+    inputs: () => [pendingInput('waiting')],
+  })
+  openChat()
+
+  const shown = await card('Confluence 연결이 필요해요')
+  const composer = await screen.findByRole('textbox')
+  const area = shown.closest('.max-h-72')
+  expect(area).toHaveClass('min-h-0', 'overflow-y-auto')
+  expect(area?.contains(composer)).toBe(false)
+  expect(area?.parentElement).toHaveClass('flex', 'min-h-0', 'flex-col')
+  expect(area?.parentElement?.contains(composer)).toBe(true)
+})
+
 it('puts the text of a retry wait that another request overtook back into the composer (2-A22)', async () => {
   installChatApi({ textOnly: true })
   serve({

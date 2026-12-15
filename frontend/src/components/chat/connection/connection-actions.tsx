@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Loader2Icon } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 
 import { CredentialBindingDialog } from '@/components/readiness/credential-binding-dialog'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { SkillCredentialBindingsPanel } from '@/components/skill/skill-credential-bindings-panel'
+import { Button } from '@/components/ui/button'
 import { watchWindowClosed } from '@/lib/browser/window-open'
 import {
   bindingTargetOf,
@@ -31,7 +33,11 @@ import {
 import { useSkillRunKeysCheck } from '@/lib/hooks/use-skill-credential-bindings'
 import { cn } from '@/lib/utils'
 
-import { useConnectionCopy, type ConnectionStatus } from './use-connection-copy'
+import {
+  useConnectionCopy,
+  type ConnectionStatus,
+  type SkillKeyContinuation,
+} from './use-connection-copy'
 import { useConnectionReadinessCheck } from './use-connection-readiness'
 
 export interface ConnectionActionsProps {
@@ -71,7 +77,7 @@ const WINDOW_STATUSES = new Set<ConnectionStatus>([
 ])
 
 const buttonBase =
-  'flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium transition-[background-color,color,opacity] disabled:cursor-not-allowed disabled:opacity-60'
+  'flex max-w-full items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium break-keep transition-[background-color,color,opacity] pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-60'
 const primaryButton = 'bg-primary text-primary-foreground hover:bg-primary/90'
 const secondaryButton = 'bg-muted text-foreground hover:bg-muted/80'
 
@@ -121,6 +127,7 @@ export function ConnectionActions({
   }, [oauthSlot])
 
   const continues = surface !== 'skipped' && surface !== 'noContinue'
+  const cancelShown = !!onCancel && surface !== 'skipped'
   const live = () => mounted.current && canContinue?.() !== false
   const actions = items.map(connectionPrimaryAction)
   const rows = items.length > 1 || surface === 'skipped'
@@ -178,6 +185,7 @@ export function ConnectionActions({
           emphasized={emphasized}
           canContinue={live}
           continues={continues}
+          continuation={!continues ? 'none' : onCheck ? 'onSave' : 'onClose'}
           target={skill}
           onAttempt={() => setAttempted(true)}
           onStatus={(next) => {
@@ -235,7 +243,8 @@ export function ConnectionActions({
     !allDone &&
     (attempted || !!onCheck || actions.some((action) => action === 'recheck'))
   const showRetry = continues && !!onRetry && actions.some((action) => action === 'retry')
-  const single = rows || items.length === 0 ? null : connectButton(items[0], 0, true)
+  const settled = (index: number) => !continues && completed.has(index)
+  const single = rows || items.length === 0 || settled(0) ? null : connectButton(items[0], 0, true)
   const listKeyWarning = rows && hasApiKeyItem(items)
 
   return (
@@ -248,7 +257,7 @@ export function ConnectionActions({
               className="flex flex-wrap items-center justify-between gap-2"
             >
               <ConnectionRowText req={req} surface={surface} done={completed.has(index)} />
-              {!(surface === 'skipped' && completed.has(index)) &&
+              {!settled(index) &&
                 (surface !== 'skipped' || skippedItemKind(req) === 'connect') &&
                 connectButton(req, index, false)}
             </li>
@@ -260,10 +269,10 @@ export function ConnectionActions({
       )}
       {shownStatus && (
         <p role="status" className="text-xs text-muted-foreground break-keep">
-          {copy.status(shownStatus, items[0]?.resource.name ?? '')}
+          {copy.status(shownStatus, items[0]?.resource.name ?? '', { canCancel: cancelShown })}
         </p>
       )}
-      {(single || showRecheck || showRetry || onSkip || (onCancel && surface !== 'skipped')) && (
+      {(single || showRecheck || showRetry || onSkip || cancelShown) && (
         <div className="flex flex-wrap justify-end gap-2">
           {single}
           {showRetry && (
@@ -307,12 +316,12 @@ export function ConnectionActions({
               {copy.secondary('skip')}
             </button>
           )}
-          {onCancel && surface !== 'skipped' && (
+          {cancelShown && (
             <button
               type="button"
               disabled={disabled}
               onClick={() => {
-                if (live()) onCancel()
+                if (live()) onCancel?.()
               }}
               className={cn(buttonBase, secondaryButton)}
             >
@@ -340,10 +349,12 @@ function ConnectionRowText({
     const kind = skippedItemKind(req)
     if (done) text = copy.skippedConnectedTitle(req.resource.name)
     else text = kind === 'connect' ? req.resource.name : copy.skippedItem(kind, req.resource.name)
+  } else if (done && surface === 'noContinue') {
+    text = copy.skippedConnectedTitle(req.resource.name)
   } else {
     text = copy.title(connectionReasonCopyKey(req, surface), req.resource.name)
   }
-  return <span className="min-w-0 flex-1 text-sm break-words">{text}</span>
+  return <span className="min-w-0 flex-1 basis-40 text-sm break-keep break-words">{text}</span>
 }
 
 function createOAuthSlot() {
@@ -558,6 +569,7 @@ function SkillKeyDialogButton({
   emphasized,
   canContinue,
   continues,
+  continuation,
   target,
   onAttempt,
   onStatus,
@@ -568,12 +580,14 @@ function SkillKeyDialogButton({
   readonly emphasized: boolean
   readonly canContinue: () => boolean
   readonly continues: boolean
+  readonly continuation: SkillKeyContinuation
   readonly target: SkillConnectionTarget
   readonly onAttempt: () => void
   readonly onStatus: (status: ConnectionStatus) => void
   readonly onCompleted: () => void
 }) {
   const copy = useConnectionCopy()
+  const tCommon = useTranslations('common')
   const keysBound = useSkillRunKeysCheck(target.skillId)
   const [open, setOpen] = useState(false)
   const shown = useRef(false)
@@ -658,7 +672,7 @@ function SkillKeyDialogButton({
         >
           <DialogShell.Header
             title={copy.skillKeyDialogTitle(target.skillName)}
-            description={copy.skillKeyDialogBody(continues)}
+            description={copy.skillKeyDialogBody(continuation)}
           />
           <DialogShell.Body>
             <SkillCredentialBindingsPanel
@@ -666,10 +680,16 @@ function SkillKeyDialogButton({
               allowCreate
               createNotice={copy.apiKeyWarning()}
               usableOnly
+              showIntro={false}
               onBindingSave={reported}
             />
             <p className="text-xs text-muted-foreground break-keep">{copy.apiKeyWarning()}</p>
           </DialogShell.Body>
+          <DialogShell.Footer>
+            <Button variant="outline" onClick={close}>
+              {tCommon('close')}
+            </Button>
+          </DialogShell.Footer>
         </DialogShell>
       ) : null}
     </>

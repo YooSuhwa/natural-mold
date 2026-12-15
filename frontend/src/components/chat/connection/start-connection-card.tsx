@@ -93,7 +93,7 @@ export interface StartConnectionCardState {
   readonly baseline: string | null
   readonly refusal: ConnectionCheckFailedStatus | null
   readonly editParent?: { readonly id: string | null } | null
-  readonly status?: 'connectedEdited'
+  readonly status?: 'connectedEdited' | 'connectedSend'
   readonly deferred?: ResendReason
 }
 
@@ -242,7 +242,11 @@ export function useStartConnectionCard({
       const edited = () =>
         setCard((shown) =>
           shown?.id === current.id
-            ? { ...shown, status: 'connectedEdited', deferred: undefined }
+            ? {
+                ...shown,
+                status: current.baseline === null ? 'connectedSend' : 'connectedEdited',
+                deferred: undefined,
+              }
             : shown,
         )
       if (command.kind === 'edit' && !current.editParent) {

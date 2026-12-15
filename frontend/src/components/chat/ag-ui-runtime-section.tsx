@@ -390,20 +390,24 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         ...threadProps,
         composerHint: (
           <>
-            <ConnectionWaitCards
-              store={connectionWaits.store}
-              waits={waitCards}
-              agentId={agentId}
-              failedRunId={currentFailure ?? null}
-            />
-            {connection.card && (
-              <StartConnectionCard
-                key={connection.card.id}
-                card={connection.card}
-                agentId={agentId}
-                onResend={connection.resend}
-                onDismiss={connection.clear}
-              />
+            {(waitCards.length > 0 || connection.card) && (
+              <div className="min-h-0 max-h-72 overflow-y-auto">
+                <ConnectionWaitCards
+                  store={connectionWaits.store}
+                  waits={waitCards}
+                  agentId={agentId}
+                  failedRunId={currentFailure ?? null}
+                />
+                {connection.card && (
+                  <StartConnectionCard
+                    key={connection.card.id}
+                    card={connection.card}
+                    agentId={agentId}
+                    onResend={connection.resend}
+                    onDismiss={connection.clear}
+                  />
+                )}
+              </div>
             )}
             {!historyWithheld &&
               !isDedicated &&

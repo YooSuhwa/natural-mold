@@ -1,12 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CopyIcon, KeyRoundIcon } from 'lucide-react'
 
 import { copyTextToClipboard } from '@/components/chat/message-copy'
 import {
   connectionBodyKey,
   connectionReasonCopyKey,
+  connectionRequirementKey,
   hasApiKeyItem,
   skippedItemKind,
   sortConnectionRequirements,
@@ -33,22 +34,39 @@ export function ConnectionRequiredCard({
   const copy = useConnectionCopy()
   const { surface, requirements } = actions
   const items = sortConnectionRequirements(requirements)
-  const [doneNames, setDoneNames] = useState<ReadonlySet<string>>(() => new Set())
+  const [doneKeys, setDoneKeys] = useState<ReadonlySet<string>>(() => new Set())
+  const sectionRef = useRef<HTMLElement>(null)
+  const multi = items.length > 1
+  const keyOf = (req: (typeof items)[number]) => connectionRequirementKey(req, items.indexOf(req))
+  const allDone = items.length > 0 && items.every((req) => doneKeys.has(keyOf(req)))
+  const finished =
+    doneKeys.size > 0 &&
+    ((!multi && (surface === 'skipped' || surface === 'noContinue')) ||
+      (multi && surface === 'noContinue' && allDone))
+  useEffect(() => {
+    if (!finished) return
+    const section = sectionRef.current
+    const active = document.activeElement
+    if (section && (!active || active === document.body || section.contains(active))) {
+      section.focus()
+    }
+  }, [finished])
   if (items.length === 0) return null
   const [first] = items
-  const multi = items.length > 1
-
   let title: string
   let body: string | null
   if (surface === 'skipped') {
     const connectable = items.some((req) => skippedItemKind(req) === 'connect')
-    if (!multi && doneNames.size > 0) {
+    if (finished) {
       title = copy.skippedConnectedTitle(first.resource.name)
       body = copy.skippedConnectedBody()
     } else {
       title = multi ? copy.skippedMultiTitle() : copy.skippedTitle(first.resource.name)
       body = connectable ? (multi ? copy.skippedMultiBody() : copy.skippedBody()) : null
     }
+  } else if (finished) {
+    title = multi ? copy.multiConnectedTitle() : copy.skippedConnectedTitle(first.resource.name)
+    body = copy.connectedNoContinueBody()
   } else {
     title = multi
       ? copy.multiTitle(items.length)
@@ -58,26 +76,32 @@ export function ConnectionRequiredCard({
 
   return (
     <section
+      ref={sectionRef}
       aria-label={title}
+      tabIndex={finished ? -1 : undefined}
       className={cn(
-        'moldy-chat-card moldy-status-warn w-full overflow-hidden border border-border bg-card text-foreground',
+        'moldy-chat-card moldy-status-warn w-full overflow-hidden border border-border bg-card text-foreground wrap-anywhere',
         className,
       )}
     >
       <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
         <KeyRoundIcon className="moldy-status-icon size-4 shrink-0" />
-        <h3 className="text-sm font-medium break-keep">{title}</h3>
+        <h3 className="min-w-0 flex-1 text-sm font-medium break-keep">{title}</h3>
       </div>
       <div className="space-y-3 p-4 text-sm">
-        {body && <p className="text-muted-foreground break-keep">{body}</p>}
-        {!multi && surface !== 'skipped' && hasApiKeyItem(items) && (
+        {body && (
+          <p role={finished ? 'status' : undefined} className="text-muted-foreground break-keep">
+            {body}
+          </p>
+        )}
+        {!multi && !finished && surface !== 'skipped' && hasApiKeyItem(items) && (
           <p className="text-muted-foreground break-keep">{copy.apiKeyWarning()}</p>
         )}
         {restored && <RestoredNote restored={restored} />}
         <ConnectionActions
           {...actions}
           onItemDone={(req) => {
-            setDoneNames((prev) => new Set(prev).add(req.resource.name))
+            setDoneKeys((prev) => new Set(prev).add(keyOf(req)))
             actions.onItemDone?.(req)
           }}
         />
@@ -98,7 +122,9 @@ export function RestoredNote({ restored }: { readonly restored: ConnectionRestor
       {restored.kind === 'textNotRestored' && (
         <div className="space-y-2 rounded-md border border-border bg-muted/40 p-3">
           <p className="font-medium text-foreground">{copy.sentText()}</p>
-          <p className="whitespace-pre-wrap break-words text-foreground">{restored.text}</p>
+          <p className="max-h-24 overflow-auto whitespace-pre-wrap wrap-anywhere text-foreground">
+            {restored.text}
+          </p>
           <div className="flex items-center justify-end gap-2">
             {copied && <span role="status">{copy.copied()}</span>}
             <button
@@ -109,7 +135,7 @@ export function RestoredNote({ restored }: { readonly restored: ConnectionRestor
                   () => setCopied(false),
                 )
               }}
-              className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 font-medium text-foreground transition-[background-color] hover:bg-muted/80"
+              className="flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 font-medium text-foreground transition-[background-color] hover:bg-muted/80 pointer-coarse:min-h-11"
             >
               <CopyIcon className="size-3" />
               {copy.copyText()}

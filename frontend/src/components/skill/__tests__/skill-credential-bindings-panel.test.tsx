@@ -1,5 +1,7 @@
+import { NextIntlClientProvider } from 'next-intl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import enMessages from '../../../../messages/en.json'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import type { CredentialRequirement, SkillCredentialBinding } from '@/lib/types/marketplace'
 
@@ -254,12 +256,12 @@ describe('SkillCredentialBindingsPanel', () => {
   })
 
   it.each([
-    ['is not active', { status: 'auth_needed' }],
-    ['is of another kind', { definition_key: 'other_api' }],
-    ['is a system key', { is_system: true }],
+    ['is not active', { status: 'auth_needed' }, '인증 필요'],
+    ['is of another kind', { definition_key: 'other_api' }, '미연결'],
+    ['is a system key', { is_system: true }, '미연결'],
   ])(
     'counts a binding whose key %s as missing where only usable keys count (3-6)',
-    (_case, overrides) => {
+    (_case, overrides, rowLabel) => {
       mockUseSkillCredentialRequirements.mockReturnValue({
         data: [buildRequirement({ key: 'weather_key', required: true })],
         isLoading: false,
@@ -285,10 +287,87 @@ describe('SkillCredentialBindingsPanel', () => {
 
       expect(mockUseCredentials).toHaveBeenLastCalledWith(true)
       expect(screen.getByText('필수 자격증명 1개 미연결')).toBeInTheDocument()
-      expect(screen.getByText('미연결')).toBeInTheDocument()
+      expect(screen.getByText(rowLabel)).toBeInTheDocument()
       expect(screen.queryByText('연결됨')).toBeNull()
     },
   )
+
+  it.each([
+    ['expired', '만료됨'],
+    ['auth_needed', '인증 필요'],
+    ['disabled', '비활성'],
+  ])(
+    'names the state of a bound %s key instead of calling it not connected where only usable keys count',
+    (status, label) => {
+      mockUseSkillCredentialRequirements.mockReturnValue({
+        data: [buildRequirement({ key: 'weather_key', required: true })],
+        isLoading: false,
+      })
+      mockUseSkillCredentialBindings.mockReturnValue({
+        data: [buildBinding({ requirement_key: 'weather_key', credential_id: 'credential-1' })],
+        isLoading: false,
+      })
+      mockUseCredentials.mockReturnValue({
+        data: [
+          {
+            id: 'credential-1',
+            name: 'Weather',
+            definition_key: 'weather_api',
+            status,
+            is_system: false,
+          },
+        ],
+      })
+
+      render(<SkillCredentialBindingsPanel skillId="skill-1" usableOnly />)
+
+      const row = screen.getByText('Weather API').closest('div')
+      if (row === null) throw new Error('Weather requirement row was not rendered')
+      expect(within(row).getByText(label)).toHaveAttribute('data-status', status)
+      expect(within(row).queryByText('미연결')).toBeNull()
+      expect(screen.getByText('필수 자격증명 1개 미연결')).toBeInTheDocument()
+    },
+  )
+
+  it('leaves out its own title and description where the caller explains the keys itself', () => {
+    mockUseSkillCredentialRequirements.mockReturnValue({
+      data: [buildRequirement({ key: 'weather_key', required: true })],
+      isLoading: false,
+    })
+    mockUseSkillCredentialBindings.mockReturnValue({ data: [], isLoading: false })
+
+    const { unmount } = render(<SkillCredentialBindingsPanel skillId="skill-1" />)
+    expect(screen.getByText('자격증명 연결')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        '이 스킬이 실행될 때 사용할 자격증명을 선택하세요. 변경사항은 다음 실행부터 적용됩니다.',
+      ),
+    ).toBeInTheDocument()
+    unmount()
+
+    render(<SkillCredentialBindingsPanel skillId="skill-1" showIntro={false} />)
+    expect(screen.queryByText('자격증명 연결')).toBeNull()
+    expect(screen.queryByText(/변경사항은 다음 실행부터 적용됩니다/)).toBeNull()
+    expect(screen.getByText('Weather API')).toBeInTheDocument()
+  })
+
+  it('names what a new registration adds in English', () => {
+    mockUseSkillCredentialRequirements.mockReturnValue({
+      data: [buildRequirement({ key: 'weather_key', required: true })],
+      isLoading: false,
+    })
+    mockUseSkillCredentialBindings.mockReturnValue({ data: [], isLoading: false })
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SkillCredentialBindingsPanel skillId="skill-1" allowCreate />
+      </NextIntlClientProvider>,
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Register a new key for Weather API' }),
+    ).toHaveTextContent('Register a new key')
+  })
 
   it('does not call a bound key connected while the keys are not known where only usable keys count', () => {
     mockUseSkillCredentialRequirements.mockReturnValue({

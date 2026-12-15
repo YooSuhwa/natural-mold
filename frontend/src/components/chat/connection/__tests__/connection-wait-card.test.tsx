@@ -1,8 +1,10 @@
 import { useMemo } from 'react'
 import type { AssistantRuntime } from '@assistant-ui/react'
 import { act, fireEvent } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ThreadScope } from '@/components/chat/approval-navigation'
 import type { ConversationRunInput } from '@/lib/api/conversation-run-inputs'
 import { csrfStore } from '@/lib/auth/csrf'
 import {
@@ -91,7 +93,7 @@ const waitingInput = (overrides: Partial<ConversationRunInput> = {}) =>
 
 function serve() {
   const waits = new Map<string, Wire>()
-  const cancels = new Map<string, () => Response>()
+  const cancels = new Map<string, () => Response | Promise<Response>>()
   const checks = new Map<string, () => Response>()
   const gets = new Map<string, () => Response | undefined>()
   let inputs: readonly ConversationRunInput[] = []
@@ -571,8 +573,101 @@ describe('connection wait card (2-7)', () => {
     )
     expect(api.count('GET', queuePath)).toBe(2)
 
-    await click(within(ended).getByRole('button', { name: '닫기' }))
+    await click(within(ended).getByRole('button', { name: '연결 안내 닫기' }))
     expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('wraps an ended notice and closes it from a touch-sized button that names what it closes', async () => {
+    const api = serve()
+    const retry = { wait_id: 'wait-retry', target_kind: 'retry', status: 'canceled' }
+    api.waits.set('wait-retry', restWait(retry))
+    render(
+      <Harness
+        waits={snapshotWaits({
+          waitId: 'wait-retry',
+          targetKind: 'retry',
+          status: 'canceled',
+          sourceRunId: 'run-failed',
+          inputId: 'input-failed',
+        })}
+        composer={fakeComposer()}
+      />,
+    )
+    await flush()
+    const ended = card('이 요청을 취소했어요')
+    expect(ended).toHaveClass('wrap-anywhere')
+    expect(within(ended).queryByRole('button', { name: '닫기' })).toBeNull()
+    const close = within(ended).getByRole('button', { name: '연결 안내 닫기' })
+    expect(close).toHaveClass('size-7', 'pointer-coarse:size-11')
+
+    await click(close)
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('shows the cancel while it runs, sends it once, and announces the canceled request', async () => {
+    const api = serve()
+    const answer = Promise.withResolvers<Response>()
+    api.waits.set(waitId, restWait())
+    api.cancels.set(waitId, () => answer.promise)
+    api.setInputs([waitingInput()])
+    render(
+      <ThreadScope conversationId={conversationId}>
+        <Harness waits={snapshotWaits()} composer={fakeComposer()} />
+      </ThreadScope>,
+    )
+    await flush()
+    const shown = card('Confluence 연결이 필요해요')
+    const cancel = within(shown).getByRole('button', { name: '작업 취소' })
+
+    act(() => {
+      fireEvent.click(cancel)
+      fireEvent.click(cancel)
+    })
+    await flush()
+    expect(api.count('POST', waitPath(waitId) + '/cancel')).toBe(1)
+    expect(within(shown).getByRole('status')).toHaveTextContent('작업을 취소하고 있어요.')
+    expect(cancel).toBeDisabled()
+    expect(within(shown).getByRole('button', { name: 'Confluence 연결하기' })).toBeDisabled()
+
+    await act(async () => {
+      answer.resolve(Response.json(restWait({ status: 'canceled', input_text: sentText })))
+    })
+    await flush()
+    expect(card('이 요청을 취소했어요')).toBeVisible()
+    expect(
+      screen.getByText('이 요청을 취소했어요', { selector: 'span[role="status"]' }),
+    ).toBeInTheDocument()
+    expect(api.count('POST', waitPath(waitId) + '/cancel')).toBe(1)
+  })
+
+  it('says in the card that the cancel failed, without a toast, and lets the user cancel again', async () => {
+    const api = serve()
+    let refusals = 1
+    api.waits.set(waitId, restWait())
+    api.cancels.set(waitId, () =>
+      refusals-- > 0
+        ? Response.json({ detail: 'Bad gateway' }, { status: 502 })
+        : Response.json(restWait({ status: 'canceled', input_text: sentText })),
+    )
+    api.setInputs([waitingInput()])
+    render(<Harness waits={snapshotWaits()} composer={fakeComposer()} />)
+    await flush()
+    const shown = card('Confluence 연결이 필요해요')
+
+    await click(within(shown).getByRole('button', { name: '작업 취소' }))
+    await flush()
+    expect(within(shown).getByRole('status')).toHaveTextContent(
+      '작업을 취소하지 못했어요. 다시 시도해 주세요.',
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+    const again = within(shown).getByRole('button', { name: '작업 취소' })
+    expect(again).toBeEnabled()
+
+    await click(again)
+    await flush()
+    expect(api.count('POST', waitPath(waitId) + '/cancel')).toBe(2)
+    expect(card('이 요청을 취소했어요')).toBeVisible()
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it('says the request already continues when the cancel came too late, and attaches through the queue', async () => {

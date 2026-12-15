@@ -3413,12 +3413,14 @@
         "item": "{name}: 소유자가 다시 연결해야 해요"
       },
       "multi": {
-        "title": "연결이 필요한 도구가 {count}개 있어요"
+        "title": "연결이 필요한 도구가 {count}개 있어요",
+        "connectedTitle": "필요한 연결을 모두 마쳤어요"
       },
       "apiKeyWarning": "키는 채팅에 붙여 넣지 마세요.",
       "skillKey": {
         "title": "{name} 키 등록",
-        "body": "이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 창을 닫으면 이어서 진행할게요.",
+        "body": "이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 대화상자를 닫으면 이어서 진행할게요.",
+        "bodyOnSave": "이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 필요한 키를 모두 저장하면 바로 이어서 진행해요.",
         "bodyNoContinue": "이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 다시 요청해 주세요."
       },
       "sentText": "보낸 글",
@@ -3432,13 +3434,16 @@
         "retry": "다시 시도",
         "cancel": "작업 취소",
         "skip": "연결 없이 계속",
-        "copyText": "보낸 글 복사"
+        "copyText": "보낸 글 복사",
+        "closeNotice": "연결 안내 닫기"
       },
       "status": {
         "popupOpen": "열린 창에서 연결을 마쳐 주세요.",
         "dialogOpen": "연결 대화상자에서 연결을 마쳐 주세요.",
         "popupClosed": "로그인 창이 닫혔어요. 다시 연결하거나 작업을 취소할 수 있어요.",
         "dialogClosed": "연결 대화상자를 닫았어요. 다시 연결하거나 작업을 취소할 수 있어요.",
+        "popupClosedRetry": "로그인 창이 닫혔어요. 다시 연결할 수 있어요.",
+        "dialogClosedRetry": "연결 대화상자를 닫았어요. 다시 연결할 수 있어요.",
         "popupBlocked": "로그인 창이 차단됐어요. 브라우저에서 팝업을 허용한 뒤 연결 버튼을 다시 눌러 주세요.",
         "startFailed": "로그인 창을 열지 못했어요. 연결 버튼을 다시 눌러 주세요.",
         "checking": "연결을 확인하고 있어요.",
@@ -3453,11 +3458,15 @@
         "textNotRestored": "입력창에 쓰던 글이 있어서 보낸 글은 넣지 않았어요. 아래에서 복사할 수 있어요.",
         "copied": "보낸 글을 복사했어요.",
         "connectedEdited": "연결됐어요. 고친 내용을 확인하고 보내기를 눌러 주세요.",
+        "connectedSend": "연결됐어요. 보낼 내용을 확인한 뒤 직접 보내 주세요.",
         "retrying": "다시 시도할게요.",
         "skipping": "{name} 없이 이어서 답할게요.",
         "skippedConnected": {
           "title": "{name} 연결을 마쳤어요",
           "body": "다음 요청부터 함께 쓸게요."
+        },
+        "connectedNoContinue": {
+          "body": "다시 요청해 주세요."
         },
         "canceled": {
           "title": "이 요청을 취소했어요",
@@ -3489,6 +3498,8 @@
         "queueWaiting": "연결 기다리는 중",
         "sharedRecord": "연결이 필요해 멈춘 요청이에요.",
         "sent": "응답을 보냈어요.",
+        "canceling": "작업을 취소하고 있어요.",
+        "cancelFailed": "작업을 취소하지 못했어요. 다시 시도해 주세요.",
         "resumeFailed": "응답을 보내지 못했어요. 다시 시도해 주세요."
       }
     },

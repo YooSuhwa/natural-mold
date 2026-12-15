@@ -163,7 +163,7 @@ describe('useStartConnectionCard', () => {
     })
     act(() => hook.result.current.resend(shownCard(hook), 'auto'))
     expect(fake.composer.send).not.toHaveBeenCalled()
-    expect(hook.result.current.card?.status).toBe('connectedEdited')
+    expect(hook.result.current.card?.status).toBe('connectedSend')
   })
 
   it('asks the user to send again when the blocked send had attachments', () => {
@@ -174,7 +174,7 @@ describe('useStartConnectionCard', () => {
     expect(card?.restored).toEqual({ kind: 'restored', hadAttachments: true })
     act(() => hook.result.current.resend(shownCard(hook), 'auto'))
     expect(fake.composer.send).not.toHaveBeenCalled()
-    expect(hook.result.current.card?.status).toBe('connectedEdited')
+    expect(hook.result.current.card?.status).toBe('connectedSend')
   })
 
   it('does not send when the restored text was edited (1-A3)', () => {
@@ -336,7 +336,7 @@ describe('useStartConnectionCard', () => {
     expect(shownCard(hook).baseline).toBeNull()
     act(() => hook.result.current.resend(shownCard(hook), 'auto'))
     expect(sendQueued).not.toHaveBeenCalled()
-    expect(hook.result.current.card?.status).toBe('connectedEdited')
+    expect(hook.result.current.card?.status).toBe('connectedSend')
   })
 
   it('re-runs an edit under the parent the thread holds, past a tool result record (start-edit-parent-wire-record)', () => {
@@ -377,7 +377,7 @@ describe('useStartConnectionCard', () => {
     })
     act(() => hook.result.current.resend(shownCard(hook), 'auto'))
     expect(fake.thread.append).not.toHaveBeenCalled()
-    expect(hook.result.current.card?.status).toBe('connectedEdited')
+    expect(hook.result.current.card?.status).toBe('connectedSend')
   })
 
   it('ignores signals of another conversation', () => {

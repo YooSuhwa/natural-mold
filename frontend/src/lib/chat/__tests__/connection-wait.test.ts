@@ -693,8 +693,9 @@ describe('connection wait copy in every catalog (2-7)', () => {
     'chat.connection.action.copyText',
     'chat.connection.action.recheck',
     'chat.connection.action.cancel',
-    'chat.page.runFailed',
-    'common.close',
+    'chat.connection.action.closeNotice',
+    'chat.connection.status.canceling',
+    'chat.connection.status.cancelFailed',
   ]
   const lookup = (catalog: unknown, key: string) =>
     key

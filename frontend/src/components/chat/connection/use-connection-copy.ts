@@ -26,14 +26,19 @@ export type ConnectionStatus =
   | 'checkUnavailable'
   | 'continueUnavailable'
   | 'connectedEdited'
+  | 'connectedSend'
   | 'retrying'
   | 'skipping'
   | 'otherSlots'
   | 'sent'
   | 'resumeFailed'
   | 'alreadyContinuing'
+  | 'canceling'
+  | 'cancelFailed'
 
 export type ConnectionSecondaryAction = 'recheck' | 'retry' | 'cancel' | 'skip'
+
+export type SkillKeyContinuation = 'onSave' | 'onClose' | 'none'
 
 export function useConnectionCopy() {
   const t = useTranslations('chat.connection')
@@ -96,6 +101,7 @@ export function useConnectionCopy() {
         }
       },
       multiTitle: (count: number) => t('multi.title', { count }),
+      multiConnectedTitle: () => t('multi.connectedTitle'),
       skippedTitle: (name: string) => t('skipped.title', { name }),
       skippedBody: () => t('skipped.body'),
       skippedMultiTitle: () => t('skippedMulti.title'),
@@ -107,12 +113,22 @@ export function useConnectionCopy() {
       },
       skippedConnectedTitle: (name: string) => t('status.skippedConnected.title', { name }),
       skippedConnectedBody: () => t('status.skippedConnected.body'),
+      connectedNoContinueBody: () => t('status.connectedNoContinue.body'),
       apiKeyWarning: () => t('apiKeyWarning'),
       skillKeyDialogTitle: (name: string) => t('skillKey.title', { name }),
-      skillKeyDialogBody: (continues: boolean) =>
-        continues ? t('skillKey.body') : t('skillKey.bodyNoContinue'),
+      skillKeyDialogBody(continuation: SkillKeyContinuation): string {
+        switch (continuation) {
+          case 'onSave':
+            return t('skillKey.bodyOnSave')
+          case 'onClose':
+            return t('skillKey.body')
+          case 'none':
+            return t('skillKey.bodyNoContinue')
+        }
+      },
       sentText: () => t('sentText'),
       copyText: () => t('action.copyText'),
+      closeNotice: () => t('action.closeNotice'),
       primary(action: ConnectionPrimaryAction, name: string): string {
         switch (action) {
           case 'oauth':
@@ -143,16 +159,20 @@ export function useConnectionCopy() {
             return t('action.skip')
         }
       },
-      status(status: ConnectionStatus, name: string): string {
+      status(
+        status: ConnectionStatus,
+        name: string,
+        { canCancel = true }: { readonly canCancel?: boolean } = {},
+      ): string {
         switch (status) {
           case 'popupOpen':
             return t('status.popupOpen')
           case 'dialogOpen':
             return t('status.dialogOpen')
           case 'popupClosed':
-            return t('status.popupClosed')
+            return canCancel ? t('status.popupClosed') : t('status.popupClosedRetry')
           case 'dialogClosed':
-            return t('status.dialogClosed')
+            return canCancel ? t('status.dialogClosed') : t('status.dialogClosedRetry')
           case 'popupBlocked':
             return t('status.popupBlocked')
           case 'startFailed':
@@ -173,6 +193,8 @@ export function useConnectionCopy() {
             return t('status.continueUnavailable')
           case 'connectedEdited':
             return t('status.connectedEdited')
+          case 'connectedSend':
+            return t('status.connectedSend')
           case 'retrying':
             return t('status.retrying')
           case 'skipping':
@@ -185,6 +207,10 @@ export function useConnectionCopy() {
             return t('status.resumeFailed')
           case 'alreadyContinuing':
             return t('status.alreadyContinuing')
+          case 'canceling':
+            return t('status.canceling')
+          case 'cancelFailed':
+            return t('status.cancelFailed')
         }
       },
       endedTitle(ending: ConnectionWaitEnding): string {

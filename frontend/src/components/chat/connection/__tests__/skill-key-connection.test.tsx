@@ -27,6 +27,7 @@ const panel = vi.hoisted(() => ({
     allowCreate?: boolean
     createNotice?: unknown
     usableOnly?: boolean
+    showIntro?: boolean
   }[],
   finish: (() => {}) as (saved: boolean) => void,
   report: (() => {}) as (saved: Promise<boolean>) => void,
@@ -41,15 +42,17 @@ vi.mock('@/components/skill/skill-credential-bindings-panel', () => ({
     allowCreate,
     createNotice,
     usableOnly,
+    showIntro,
     onBindingSave,
   }: {
     readonly skillId: string
     readonly allowCreate?: boolean
     readonly createNotice?: ReactNode
     readonly usableOnly?: boolean
+    readonly showIntro?: boolean
     readonly onBindingSave?: (saved: Promise<boolean>) => void
   }) => {
-    panel.shown.push({ skillId, allowCreate, createNotice, usableOnly })
+    panel.shown.push({ skillId, allowCreate, createNotice, usableOnly, showIntro })
     panel.report = (saved) => onBindingSave?.(saved)
     return (
       <>
@@ -139,6 +142,51 @@ function renderCard(onAllDone = vi.fn(), surface: ConnectionSurface = 'failed') 
   return onAllDone
 }
 
+function skillWaitStore() {
+  const skillWire = wireRequirement(
+    { phase: 'launch', tool_names: [] },
+    { kind: 'api_key', definition_key: null },
+    { type: 'skill', id: 'skill-1', name: 'CRM 보고서' },
+  )
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        wait_id: 'wait-skill',
+        target_kind: 'retry',
+        status: 'waiting',
+        continuation: null,
+        last_outcome: null,
+        continuation_run_id: null,
+        requirements: [skillWire],
+        expires_at: '2026-12-15T09:00:00Z',
+        input_text: null,
+      }),
+    ),
+  )
+  const store = createConnectionWaitStore('conversation-1', () => ({
+    onEnded: vi.fn(),
+    onGone: vi.fn(),
+    restoreText: () => ({ kind: 'restored', hadAttachments: false }),
+  }))
+  store.sync(
+    connectionWaitListSchema.parse([
+      {
+        waitId: 'wait-skill',
+        targetKind: 'retry',
+        status: 'waiting',
+        continuation: null,
+        lastOutcome: null,
+        sourceRunId: 'run-failed',
+        inputId: 'input-failed',
+        continuationRunId: null,
+        requirements: [skillWire],
+      },
+    ]),
+  )
+  return store
+}
+
 async function saveAndClose() {
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: '키 등록하기' }))
@@ -171,7 +219,7 @@ describe('skill key requirement (3-6)', () => {
     expect(within(dialog).getByText('CRM 보고서 키 등록')).toBeInTheDocument()
     expect(
       within(dialog).getByText(
-        '이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 창을 닫으면 이어서 진행할게요.',
+        '이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 대화상자를 닫으면 이어서 진행할게요.',
       ),
     ).toBeInTheDocument()
     expect(panel.shown.at(-1)).toEqual({
@@ -179,6 +227,7 @@ describe('skill key requirement (3-6)', () => {
       allowCreate: true,
       createNotice: '키는 채팅에 붙여 넣지 마세요.',
       usableOnly: true,
+      showIntro: false,
     })
     await user.click(within(dialog).getByRole('button', { name: 'save binding' }))
     expect(onAllDone).not.toHaveBeenCalled()
@@ -187,6 +236,64 @@ describe('skill key requirement (3-6)', () => {
     await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(skillKeys.listBindings).toHaveBeenCalledWith('skill-1')
+  })
+
+  it('closes the key dialog from a close button at its bottom and goes on as Escape does', async () => {
+    const user = userEvent.setup()
+    const onAllDone = renderCard()
+
+    await user.click(screen.getByRole('button', { name: '키 등록하기' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'save binding' }))
+    const footerClose = within(dialog)
+      .getAllByRole('button', { name: '닫기' })
+      .find((button) => button.getAttribute('data-slot') !== 'dialog-close')
+    if (!footerClose) throw new Error('the key dialog has no close button at its bottom')
+    await user.click(footerClose)
+
+    await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('says a wait goes on as soon as the key is saved where the server continues it', async () => {
+    const store = skillWaitStore()
+    function WaitCard({ waits }: { readonly waits: ConnectionWaitStore }) {
+      const [wait] = useSyncExternalStore(waits.subscribe, waits.getSnapshot)
+      return wait ? (
+        <ConnectionWaitCard store={waits} wait={wait} agentId="agent-1" surface="failed" />
+      ) : null
+    }
+    const user = userEvent.setup()
+    render(<WaitCard waits={store} />)
+
+    await user.click(screen.getByRole('button', { name: '키 등록하기' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      within(dialog).getByText(
+        '이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 필요한 키를 모두 저장하면 바로 이어서 진행해요.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(/대화상자를 닫으면/)).toBeNull()
+  })
+
+  it('shows a saved key as finished on a card that does not continue and drops its button', async () => {
+    const done = vi.fn()
+    render(
+      <ConnectionRequiredCard
+        requirements={[skillKey]}
+        surface="noContinue"
+        agentId="agent-1"
+        onItemDone={done}
+      />,
+    )
+
+    await saveAndClose()
+
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1))
+    const card = screen.getByRole('region', { name: 'CRM 보고서 연결을 마쳤어요' })
+    expect(within(card).getByText('다시 요청해 주세요.')).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: '키 등록하기' })).toBeNull()
   })
 
   it('does not continue when the panel is closed without a saved binding', async () => {
@@ -700,7 +807,18 @@ describe('skill key requirement (3-6)', () => {
   )
 
   it('decides again at a later opening after the card already continued', async () => {
-    const done = renderNoContinue()
+    const done = vi.fn()
+    render(
+      <ConnectionRequiredCard
+        requirements={[skillKey]}
+        surface="failed"
+        agentId="agent-1"
+        onItemDone={done}
+        onAllDone={vi.fn()}
+        onRecheck={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    )
     await saveAndClose()
     await waitFor(() => expect(done).toHaveBeenCalledTimes(1))
 

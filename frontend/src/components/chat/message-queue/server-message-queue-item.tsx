@@ -12,6 +12,7 @@ import {
   XIcon,
 } from 'lucide-react'
 
+import { StatusChip } from '@/components/shared/status-chip'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-context'
@@ -114,9 +115,9 @@ export function ServerMessageQueueItem({
         )}
         {connection && !editing ? (
           connection.waiting ? (
-            <Badge variant="outline" className="mt-1" data-moldy-queue-connection-wait={id}>
-              {connection.label}
-            </Badge>
+            <span className="mt-1 inline-flex" data-moldy-queue-connection-wait={id}>
+              <StatusChip variant="needs_connection" label={connection.label} />
+            </span>
           ) : (
             <p className="mt-1 text-xs text-muted-foreground break-keep">{connection.label}</p>
           )

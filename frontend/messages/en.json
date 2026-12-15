@@ -3413,12 +3413,14 @@
         "item": "{name}: the owner needs to reconnect it"
       },
       "multi": {
-        "title": "{count, plural, one {# tool needs a connection} other {# tools need a connection}}"
+        "title": "{count, plural, one {# tool needs a connection} other {# tools need a connection}}",
+        "connectedTitle": "All the connections are set up"
       },
       "apiKeyWarning": "Don’t paste keys into the chat.",
       "skillKey": {
         "title": "Register a key for {name}",
-        "body": "Choose a key for this skill or register a new one. Close this window when you’re done, and we’ll continue.",
+        "body": "Choose a key for this skill or register a new one. Close this dialog when you’re done, and we’ll continue.",
+        "bodyOnSave": "Choose a key for this skill or register a new one. Once every key it needs is saved, we’ll continue right away.",
         "bodyNoContinue": "Choose a key for this skill or register a new one, then send your request again."
       },
       "sentText": "Your message",
@@ -3432,13 +3434,16 @@
         "retry": "Try again",
         "cancel": "Cancel task",
         "skip": "Continue without connecting",
-        "copyText": "Copy message"
+        "copyText": "Copy message",
+        "closeNotice": "Close connection notice"
       },
       "status": {
         "popupOpen": "Finish connecting in the window that opened.",
         "dialogOpen": "Finish connecting in the connection dialog.",
         "popupClosed": "The sign-in window was closed. You can connect again or cancel the task.",
         "dialogClosed": "You closed the connection dialog. You can connect again or cancel the task.",
+        "popupClosedRetry": "The sign-in window was closed. You can connect again.",
+        "dialogClosedRetry": "You closed the connection dialog. You can connect again.",
         "popupBlocked": "The sign-in window was blocked. Allow pop-ups in your browser, then select the connect button again.",
         "startFailed": "Couldn’t open the sign-in window. Select the connect button again.",
         "checking": "Checking the connection.",
@@ -3452,12 +3457,16 @@
         "attachmentsNotRestored": "Attach your files again.",
         "textNotRestored": "You were already typing, so we didn’t put your sent message back. You can copy it below.",
         "copied": "Message copied.",
-        "connectedEdited": "Connected. Review your changes, then select Send.",
+        "connectedEdited": "Connected. Review your changes, then send your message.",
+        "connectedSend": "Connected. Check what you want to send, then send it.",
         "retrying": "Trying again.",
         "skipping": "Continuing without {name}.",
         "skippedConnected": {
           "title": "{name} is connected",
           "body": "We’ll use it from your next request."
+        },
+        "connectedNoContinue": {
+          "body": "Send your request again."
         },
         "canceled": {
           "title": "Request canceled",
@@ -3489,6 +3498,8 @@
         "queueWaiting": "Waiting for connection",
         "sharedRecord": "This request stopped because it needed a connection.",
         "sent": "Response sent.",
+        "canceling": "Canceling the task.",
+        "cancelFailed": "Couldn’t cancel the task. Try again.",
         "resumeFailed": "Couldn’t send your response. Try again."
       }
     },
@@ -6006,8 +6017,8 @@
       "credentialBindingsTitle": "Credential bindings",
       "credentialBindingsDescription": "Choose the credential this skill should use when it runs. Changes apply from the next run.",
       "credentialPlaceholder": "Select a credential",
-      "createCredential": "Register new",
-      "createCredentialFor": "Register new {name}",
+      "createCredential": "Register a new key",
+      "createCredentialFor": "Register a new key for {name}",
       "requiredCredential": "Required",
       "optionalCredential": "Optional",
       "missingRequiredCredentials": "{count} required credentials missing",

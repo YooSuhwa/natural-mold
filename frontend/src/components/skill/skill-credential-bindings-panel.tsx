@@ -29,6 +29,7 @@ export function SkillCredentialBindingsPanel({
   allowCreate = false,
   createNotice,
   usableOnly = false,
+  showIntro = true,
 }: {
   readonly skillId: string
   readonly emptyFallback?: ReactNode
@@ -36,6 +37,7 @@ export function SkillCredentialBindingsPanel({
   readonly allowCreate?: boolean
   readonly createNotice?: ReactNode
   readonly usableOnly?: boolean
+  readonly showIntro?: boolean
 }) {
   const t = useTranslations('skill.detailDialog')
   const { data: requirements, isLoading: requirementsLoading } =
@@ -103,10 +105,12 @@ export function SkillCredentialBindingsPanel({
 
   return (
     <section className="rounded-lg border border-border/70 bg-muted/20 p-3">
-      <div className="mb-3 space-y-0.5">
-        <h3 className="text-sm font-semibold text-foreground">{t('credentialBindingsTitle')}</h3>
-        <p className="text-xs text-muted-foreground">{t('credentialBindingsDescription')}</p>
-      </div>
+      {showIntro ? (
+        <div className="mb-3 space-y-0.5">
+          <h3 className="text-sm font-semibold text-foreground">{t('credentialBindingsTitle')}</h3>
+          <p className="text-xs text-muted-foreground">{t('credentialBindingsDescription')}</p>
+        </div>
+      ) : null}
       {requiredItems.length > 0 && (missingRequiredItems.length > 0 || requiredKnown) ? (
         <div className="mb-3">
           <StatusChip
@@ -123,6 +127,7 @@ export function SkillCredentialBindingsPanel({
         {requirementItems.map((requirement) => {
           const current = bindingByKey.get(requirement.key) ?? null
           const state = connected(requirement)
+          const bound = current ? credentialById.get(current) : undefined
           return (
             <div key={requirement.key} className="space-y-1.5">
               <div className="flex min-h-5 items-center gap-2">
@@ -132,7 +137,9 @@ export function SkillCredentialBindingsPanel({
                 <Badge variant={requirement.required ? 'default' : 'secondary'} className="h-5">
                   {requirement.required ? t('requiredCredential') : t('optionalCredential')}
                 </Badge>
-                {state === null ? null : (
+                {state === null ? null : state === false && bound && bound.status !== 'active' ? (
+                  <StatusChip variant={bound.status} />
+                ) : (
                   <Badge variant={state ? 'secondary' : 'outline'} className="h-5">
                     {state ? t('credentialConnected') : t('credentialMissing')}
                   </Badge>

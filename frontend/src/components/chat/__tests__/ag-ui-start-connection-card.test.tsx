@@ -286,10 +286,27 @@ it('keeps a new draft and offers the sent text when the composer was not empty (
   await user.click(within(shown).getByRole('button', { name: 'Confluence 연결하기' }))
   completeOAuth()
   expect(
-    await within(shown).findByText('연결됐어요. 고친 내용을 확인하고 보내기를 눌러 주세요.'),
+    await within(shown).findByText('연결됐어요. 보낼 내용을 확인한 뒤 직접 보내 주세요.'),
   ).toBeVisible()
   expect(api.posts).toHaveLength(1)
   expect(composer).toHaveValue('새로 쓰던 글')
+})
+
+it('keeps the start card in a bounded area that scrolls, with the composer outside it (composer-hint-cards-unbounded)', async () => {
+  installChatApi({ textOnly: true })
+  serve([() => refusal([oauthItem])])
+  const user = userEvent.setup()
+  openChat()
+  const composer = await screen.findByRole('textbox')
+  await waitFor(() => expect(composer).toBeEnabled())
+  await user.type(composer, question + '{Enter}')
+
+  const shown = await card('Confluence 연결이 필요해요')
+  const area = shown.closest('.max-h-72')
+  expect(area).toHaveClass('min-h-0', 'overflow-y-auto')
+  expect(area?.contains(composer)).toBe(false)
+  expect(area?.parentElement).toHaveClass('flex', 'min-h-0', 'flex-col')
+  expect(area?.parentElement?.contains(composer)).toBe(true)
 })
 
 it('closes the card on cancel and leaves the composer as it is', async () => {
@@ -700,7 +717,7 @@ it('never sends text typed while the queued send was in flight (start-queue-base
   await user.click(within(shown).getByRole('button', { name: 'Confluence 연결하기' }))
   completeOAuth()
   expect(
-    await within(shown).findByText('연결됐어요. 고친 내용을 확인하고 보내기를 눌러 주세요.'),
+    await within(shown).findByText('연결됐어요. 보낼 내용을 확인한 뒤 직접 보내 주세요.'),
   ).toBeVisible()
   expect(api.posts).toHaveLength(1)
   expect(composer).toHaveValue(question + ' 추가')

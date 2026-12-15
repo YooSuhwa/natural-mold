@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { KeyRoundIcon, XIcon } from 'lucide-react'
-import { useTranslations } from 'next-intl'
-import { toast } from 'sonner'
 
+import { useApprovalNavigation } from '@/components/chat/approval-navigation'
+import { IconButton } from '@/components/shared/icon-button'
 import { ApiError } from '@/lib/api/client'
 import type { ConnectionSurface } from '@/lib/chat/connection-requirement'
 import {
@@ -60,7 +60,8 @@ export function useConnectionWaitActions(
     onCancelFallback,
   }: { readonly onCanceled?: () => void; readonly onCancelFallback?: () => void } = {},
 ) {
-  const t = useTranslations('chat.page')
+  const copy = useConnectionCopy()
+  const navigation = useApprovalNavigation()
   const [statusEvent, setStatusEvent] = useState(() => ({
     id: 0,
     status: waitStatus(wait),
@@ -70,31 +71,49 @@ export function useConnectionWaitActions(
     setRevision(wait.revision)
     setStatusEvent((shown) => ({ id: shown.id + 1, status: waitStatus(wait) }))
   }
+  const [canceling, setCanceling] = useState(false)
+  const pendingCancel = useRef<Promise<void> | null>(null)
   const active = isActiveConnectionWait(wait)
   useConnectionWaitPolling(store, wait.waitId, active)
 
+  const show = (status: ConnectionStatus) =>
+    setStatusEvent((shown) => ({ id: shown.id + 1, status }))
   const check = () => {
     store.check(wait.waitId).catch((error: unknown) => {
       reportClientWarning('ConnectionWaitCard', 'Could not request a connection check', error)
-      setStatusEvent((shown) => ({ id: shown.id + 1, status: 'checkUnavailable' }))
+      show('checkUnavailable')
     })
   }
-  const cancel = () =>
-    store.cancel(wait.waitId).then(
-      (ended) => {
-        if (ended?.status === 'canceled') onCanceled?.()
-        else if (!ended?.alreadyContinuing) onCancelFallback?.()
-      },
-      (error: unknown) => {
-        if (error instanceof ApiError && error.code === CHECKPOINT_CANCEL_UNAVAILABLE) {
-          onCancelFallback?.()
-          return
-        }
-        reportClientWarning('ConnectionWaitCard', 'Could not cancel the connection wait', error)
-        toast.error(t('runFailed'))
-      },
-    )
-  return { active, statusEvent, check, cancel }
+  const cancel = (): Promise<void> => {
+    if (pendingCancel.current) return pendingCancel.current
+    setCanceling(true)
+    show('canceling')
+    const request = store
+      .cancel(wait.waitId)
+      .then(
+        (ended) => {
+          if (ended?.status === 'canceled') {
+            navigation?.announce(copy.endedTitle('canceled'))
+            onCanceled?.()
+          } else if (!ended?.alreadyContinuing) onCancelFallback?.()
+        },
+        (error: unknown) => {
+          if (error instanceof ApiError && error.code === CHECKPOINT_CANCEL_UNAVAILABLE) {
+            onCancelFallback?.()
+            return
+          }
+          reportClientWarning('ConnectionWaitCard', 'Could not cancel the connection wait', error)
+          show('cancelFailed')
+        },
+      )
+      .finally(() => {
+        pendingCancel.current = null
+        setCanceling(false)
+      })
+    pendingCancel.current = request
+    return request
+  }
+  return { active, canceling, statusEvent, check, cancel }
 }
 
 export function ConnectionWaitCard({
@@ -114,7 +133,7 @@ export function ConnectionWaitCard({
   readonly onCancelFallback?: () => void
   readonly className?: string
 }) {
-  const { active, statusEvent, check, cancel } = useConnectionWaitActions(store, wait, {
+  const { active, canceling, statusEvent, check, cancel } = useConnectionWaitActions(store, wait, {
     onCanceled,
     onCancelFallback,
   })
@@ -123,7 +142,7 @@ export function ConnectionWaitCard({
       requirements={wait.requirements}
       surface={surface}
       agentId={agentId}
-      disabled={!active}
+      disabled={!active || canceling}
       canContinue={() => stillWaiting(store, wait.waitId)}
       initialStatus={statusEvent.status}
       statusEvent={statusEvent}
@@ -149,7 +168,6 @@ export function EndedConnectionWaitCard({
   readonly className?: string
 }) {
   const copy = useConnectionCopy()
-  const close = useTranslations('common')('close')
   useConnectionWaitPolling(
     store,
     wait.waitId,
@@ -192,21 +210,21 @@ export function EndedConnectionWaitCard({
     <section
       aria-label={title}
       className={cn(
-        'moldy-chat-card moldy-status-warn w-full overflow-hidden border border-border bg-card text-foreground',
+        'moldy-chat-card moldy-status-warn w-full overflow-hidden border border-border bg-card text-foreground wrap-anywhere',
         className,
       )}
     >
       <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
         <KeyRoundIcon className="moldy-status-icon size-4 shrink-0" />
         <h3 className="min-w-0 flex-1 text-sm font-medium break-keep">{title}</h3>
-        <button
-          type="button"
-          aria-label={close}
+        <IconButton
+          label={copy.closeNotice()}
+          size="icon-sm"
+          className="pointer-coarse:size-11"
           onClick={onClose}
-          className="rounded-full p-1 text-muted-foreground transition-[background-color,color] hover:bg-muted hover:text-foreground"
         >
           <XIcon className="size-3.5" />
-        </button>
+        </IconButton>
       </div>
       {body && <div className="space-y-3 p-4 text-sm">{body}</div>}
     </section>

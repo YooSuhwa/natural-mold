@@ -204,7 +204,14 @@ describe('OAuth button', () => {
   })
 
   it('reports a closed window and lets the user connect again (1-A6e)', async () => {
-    render(<ConnectionRequiredCard requirements={[oauthItem()]} surface="start" agentId="a" />)
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem()]}
+        surface="start"
+        agentId="a"
+        onCancel={vi.fn()}
+      />,
+    )
     const button = screen.getByRole('button', { name: 'Confluence 연결하기' })
     await userEvent.click(button)
     await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
@@ -544,6 +551,219 @@ describe('skipped card (1-A15)', () => {
   })
 })
 
+describe('closed window on a card without 작업 취소', () => {
+  it('names only connecting again when the sign-in window closes on the skipped card', async () => {
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem({ required: false })]}
+        surface="skipped"
+        agentId="agent-1"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Confluence 연결하기' }))
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+    popup.closed = true
+    expect(
+      await screen.findByText(
+        '로그인 창이 닫혔어요. 다시 연결할 수 있어요.',
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/작업을 취소/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '작업 취소' })).toBeNull()
+  })
+
+  it('names only connecting again when the dialog closes on a card that does not continue', async () => {
+    render(
+      <ConnectionRequiredCard
+        requirements={[req({}, { kind: 'binding' })]}
+        surface="noContinue"
+        agentId="agent-1"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Confluence 연결하기' }))
+    await screen.findByRole('dialog')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '연결 대화상자를 닫았어요. 다시 연결할 수 있어요.',
+    )
+    expect(screen.queryByRole('button', { name: '작업 취소' })).toBeNull()
+  })
+
+  it('keeps the spec copy where the card offers 작업 취소', async () => {
+    render(
+      <ConnectionRequiredCard
+        requirements={[req({}, { kind: 'binding' })]}
+        surface="noContinue"
+        agentId="agent-1"
+        onCancel={vi.fn()}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Confluence 연결하기' }))
+    await screen.findByRole('dialog')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '연결 대화상자를 닫았어요. 다시 연결하거나 작업을 취소할 수 있어요.',
+    )
+    expect(screen.getByRole('button', { name: '작업 취소' })).toBeInTheDocument()
+  })
+})
+
+describe('finished connection on a card that does not continue', () => {
+  it('says the connection is done, asks for the request again, and stops offering the connect button', async () => {
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem({ phase: 'in_run' })]}
+        surface="noContinue"
+        agentId={null}
+      />,
+    )
+    expect(screen.getByRole('region', { name: 'Confluence 연결이 필요해요' })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Confluence 연결하기' }))
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+    completeOAuth('cred-1')
+
+    const done = await screen.findByRole('region', { name: 'Confluence 연결을 마쳤어요' })
+    expect(within(done).getByText('다시 요청해 주세요.')).toBeVisible()
+    expect(within(done).queryByText(/계정을 연결한 뒤/)).toBeNull()
+    expect(within(done).queryByRole('button')).toBeNull()
+    expect(within(done).getByRole('status')).toHaveTextContent('다시 요청해 주세요.')
+    expect(done).toHaveFocus()
+    expect(readiness.get).not.toHaveBeenCalled()
+  })
+
+  it('says every connection is done once the last item of several finishes, and keeps focus on the card', async () => {
+    const jira = oauthItem({}, { credential_id: 'cred-2' }, { id: 'srv-2', name: 'Jira' })
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem(), jira]}
+        surface="noContinue"
+        agentId="agent-1"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Confluence 연결하기' }))
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+    completeOAuth('cred-1')
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Confluence 연결하기' })).toBeNull(),
+    )
+    expect(screen.getByRole('region', { name: '연결이 필요한 도구가 2개 있어요' })).toBeVisible()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Jira 연결하기' }))
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+    completeOAuth('cred-2')
+
+    const done = await screen.findByRole('region', { name: '필요한 연결을 모두 마쳤어요' })
+    expect(within(done).getByRole('status')).toHaveTextContent('다시 요청해 주세요.')
+    expect(within(done).queryByRole('button')).toBeNull()
+    expect(done).toHaveFocus()
+  })
+
+  it('keeps waiting for a second item that shares the first one’s name', async () => {
+    const twin = oauthItem({}, { credential_id: 'cred-2' }, { id: 'srv-2' })
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem(), twin]}
+        surface="noContinue"
+        agentId="agent-1"
+      />,
+    )
+    const [firstRow] = screen.getAllByRole('listitem')
+    await userEvent.click(within(firstRow).getByRole('button', { name: 'Confluence 연결하기' }))
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+    completeOAuth('cred-1')
+
+    await waitFor(() => expect(firstRow).toHaveTextContent('Confluence 연결을 마쳤어요'))
+    expect(screen.getByRole('region', { name: '연결이 필요한 도구가 2개 있어요' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: '필요한 연결을 모두 마쳤어요' })).toBeNull()
+    const [, secondRow] = screen.getAllByRole('listitem')
+    expect(within(secondRow).getByRole('button', { name: 'Confluence 연결하기' })).toBeEnabled()
+  })
+
+  it('marks a finished item of several as done and keeps the button of the other', async () => {
+    const jira = oauthItem({}, { credential_id: 'cred-2' }, { id: 'srv-2', name: 'Jira' })
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem(), jira]}
+        surface="noContinue"
+        agentId="agent-1"
+      />,
+    )
+    const [confluenceRow] = screen.getAllByRole('listitem')
+    await userEvent.click(
+      within(confluenceRow).getByRole('button', { name: 'Confluence 연결하기' }),
+    )
+    await screen.findByText('열린 창에서 연결을 마쳐 주세요.')
+    completeOAuth('cred-1')
+
+    await waitFor(() => expect(confluenceRow).toHaveTextContent('Confluence 연결을 마쳤어요'))
+    expect(within(confluenceRow).queryByRole('button')).toBeNull()
+    const [, jiraRow] = screen.getAllByRole('listitem')
+    expect(within(jiraRow).getByRole('button', { name: 'Jira 연결하기' })).toBeEnabled()
+  })
+})
+
+describe('long names and touch targets', () => {
+  const longName = 'acme_confluence_search_production_index'
+
+  it('keeps a long unbroken name inside the card and its buttons', () => {
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem({}, {}, { name: longName })]}
+        surface="start"
+        agentId="agent-1"
+        onCancel={vi.fn()}
+      />,
+    )
+    const title = screen.getByRole('heading', { name: `${longName} 연결이 필요해요` })
+    expect(title).toHaveClass('min-w-0', 'break-keep')
+    expect(screen.getByRole('region', { name: `${longName} 연결이 필요해요` })).toHaveClass(
+      'wrap-anywhere',
+    )
+    for (const name of [`${longName} 연결하기`, '작업 취소']) {
+      expect(screen.getByRole('button', { name })).toHaveClass(
+        'max-w-full',
+        'break-keep',
+        'pointer-coarse:min-h-11',
+      )
+    }
+  })
+
+  it('lets the button of a row move under its text before Korean words break', () => {
+    render(
+      <ConnectionRequiredCard
+        requirements={[oauthItem(), oauthItem({}, {}, { id: 'srv-2', name: longName })]}
+        surface="start"
+        agentId="agent-1"
+      />,
+    )
+    for (const row of screen.getAllByRole('listitem')) {
+      const [text] = row.children
+      expect(text).toHaveClass('min-w-0', 'flex-1', 'basis-40', 'break-keep', 'break-words')
+    }
+  })
+
+  it('bounds a long sent text that was not restored and keeps its copy button touch-sized', () => {
+    const sent = '지난주 회의록 요약해 줘\n'.repeat(40)
+    render(
+      <ConnectionRequiredCard
+        requirements={[req()]}
+        surface="start"
+        agentId="agent-1"
+        restored={{ kind: 'textNotRestored', text: sent, hadAttachments: false }}
+      />,
+    )
+    const text = screen.getByText((_, element) => element?.textContent === sent, {
+      selector: 'p',
+    })
+    expect(text).toHaveClass('max-h-24', 'overflow-auto', 'whitespace-pre-wrap', 'wrap-anywhere')
+    expect(screen.getByRole('button', { name: '보낸 글 복사' })).toHaveClass(
+      'pointer-coarse:min-h-11',
+    )
+  })
+})
+
 describe('api key warning on the card (copy-5)', () => {
   it('shows the warning once, under the list, when one of several items needs a key', () => {
     const key = req(
@@ -592,6 +812,7 @@ describe('recheck that cannot verify (inrun-recheck-unverified-retry)', () => {
         surface="inrun"
         agentId="agent-1"
         onRecheck={onRecheck}
+        onCancel={vi.fn()}
       />,
     )
     await userEvent.click(screen.getByRole('button', { name: '권한 허용하기' }))

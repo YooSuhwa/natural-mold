@@ -58,4 +58,53 @@ describe('chat.connection copy', () => {
     expect(koCopy.get('status.skippedConnected.title')).toBe('{name} 연결을 마쳤어요')
     expect(enCopy.get('multi.title')).toContain('plural')
   })
+
+  it.each([
+    ['action.closeNotice', '연결 안내 닫기', 'Close connection notice'],
+    ['status.canceling', '작업을 취소하고 있어요.', 'Canceling the task.'],
+    [
+      'status.cancelFailed',
+      '작업을 취소하지 못했어요. 다시 시도해 주세요.',
+      'Couldn’t cancel the task. Try again.',
+    ],
+    [
+      'status.popupClosedRetry',
+      '로그인 창이 닫혔어요. 다시 연결할 수 있어요.',
+      'The sign-in window was closed. You can connect again.',
+    ],
+    [
+      'status.dialogClosedRetry',
+      '연결 대화상자를 닫았어요. 다시 연결할 수 있어요.',
+      'You closed the connection dialog. You can connect again.',
+    ],
+    [
+      'status.connectedSend',
+      '연결됐어요. 보낼 내용을 확인한 뒤 직접 보내 주세요.',
+      'Connected. Check what you want to send, then send it.',
+    ],
+    [
+      'status.connectedEdited',
+      '연결됐어요. 고친 내용을 확인하고 보내기를 눌러 주세요.',
+      'Connected. Review your changes, then send your message.',
+    ],
+    ['status.connectedNoContinue.body', '다시 요청해 주세요.', 'Send your request again.'],
+    [
+      'status.resumeFailed',
+      '응답을 보내지 못했어요. 다시 시도해 주세요.',
+      'Couldn’t send your response. Try again.',
+    ],
+    [
+      'skillKey.body',
+      '이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 대화상자를 닫으면 이어서 진행할게요.',
+      'Choose a key for this skill or register a new one. Close this dialog when you’re done, and we’ll continue.',
+    ],
+    [
+      'skillKey.bodyOnSave',
+      '이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 필요한 키를 모두 저장하면 바로 이어서 진행해요.',
+      'Choose a key for this skill or register a new one. Once every key it needs is saved, we’ll continue right away.',
+    ],
+  ])('keeps the reviewed copy of %s in both languages', (key, koText, enText) => {
+    expect(koCopy.get(key)).toBe(koText)
+    expect(enCopy.get(key)).toBe(enText)
+  })
 })
