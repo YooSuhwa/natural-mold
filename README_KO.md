@@ -545,6 +545,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | 실행 중인 런에 바로 반영하는 지시("지금 반영")에 첨부와 자료 참조를 함께 보낼 수 있게 합니다. 런의 입력과 같은 방식으로 처리합니다. 모든 API와 워커가 이를 읽는 버전이 된 뒤 켭니다(`docs/operator-setup.md` 10절). `false`는 비상 정지로, 새 지시는 거절하고 이미 받은 지시는 첨부와 함께 다음 런으로 넘깁니다. |
 | `INBOX_AGENT_SOURCES_ENABLED` | `true` | 에이전트가 대화에 입력을 넣을 수 있게 합니다(백그라운드 서브에이전트 결과, 부모의 후속 지시, 다른 대화의 요청과 회신). 구버전 서버가 남아 있는 롤링 업그레이드 동안에는 `false`로 두었다가 모든 서버가 이 행을 읽는 버전이 되면 지웁니다(`docs/operator-setup.md` 9.2). 긴급 정지로도 씁니다. 다른 대화의 요청은 사용자가 수신을 켠 뒤 받습니다. |
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | 사용자가 입력하지 않았는데 한 대화가 연달아 시작할 수 있는 런 수와 그 비용 합계 상한입니다(`0`은 상한 없음). 조직은 횟수를 더 낮출 수 있습니다. |
+| `TOOL_CONNECTION_CARD_ENABLED`, `TOOL_CONNECTION_WAIT_ENABLED`, `TOOL_CONNECTION_RUNTIME_ENABLED`, `TOOL_MANIFEST_PROMPT_ENABLED` | `false` | 도구 연결 카드, 연결을 기다렸다가 이어서 실행하기, 실행 중 연결 문제 처리, 도구 정보 블록을 켜는 설치 전체 배포 스위치입니다. 회사 설정이 아니어서 기능 화면에는 나오지 않습니다. 모든 API와 워커에 같은 값을 적용하고, 카드를 먼저 켠 뒤 대기와 실행 중 스위치를 켭니다(`docs/operator-setup.md` 14절). |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | 공식 OpenAI API 캐시 키를 사용할 조직의 초기 목록. 회사 설정 → 모델에서 이 회사에 해당하는 조직을 확인하고 저장하면 다음 런부터 회사 목록을 쓴다. 빈 목록도 회사 설정으로 적용한다. 같은 선택을 다시 저장해도 변경 이력이 늘지 않는다. ‘설치 설정 따르기’로 되돌릴 수 있다. |
 | `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 호출마다 새 OpenSandbox 샌드박스에서 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, 빈 값 | 샌드박스 서버 주소와 키. Docker 스택이 둘 다 설정합니다(`opensandbox:8090`, 생성된 키). |

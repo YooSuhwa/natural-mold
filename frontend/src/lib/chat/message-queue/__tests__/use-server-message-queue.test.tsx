@@ -262,6 +262,104 @@ describe('useServerMessageQueue', () => {
     }
   })
 
+  it('reads only the card while a connection wait holds the queue, and attaches the run once after one refresh on release (2-A28)', async () => {
+    vi.useFakeTimers()
+    mocks.accepting.mockReturnValue(true)
+    const waiting = queuedInput({ connection_wait: { wait_id: 'wait-1', status: 'waiting' } })
+    const behind = queuedInput({ id: 'input-behind', position: 2 })
+    let serverReleased = false
+    mocks.list.mockImplementation(async () =>
+      serverReleased
+        ? queueList([
+            {
+              ...waiting,
+              status: 'claimed',
+              run_id: 'run-1',
+              claimed_at: '2026-09-06T00:00:01Z',
+              connection_wait: null,
+            },
+            behind,
+          ])
+        : queueList([waiting, behind]),
+    )
+    const onClaimedRun = vi.fn()
+    const hook = renderHook(
+      (status: ConnectionWaitStatus) => {
+        const connectionWaits = [
+          { waitId: 'wait-1', targetKind: 'input' as const, inputId: waiting.id, status },
+        ]
+        const queue = useServerMessageQueue({
+          conversationId: 'conversation-1',
+          submit: vi.fn(),
+          onClaimedRun,
+          connectionWaits,
+        })
+        useWatchForQueueArrivals(
+          'conversation-1',
+          queue.controller,
+          queue.snapshot,
+          connectionWaits,
+        )
+        return queue
+      },
+      { initialProps: 'waiting' as ConnectionWaitStatus },
+    )
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(600_000))
+      expect(mocks.list).toHaveBeenCalledTimes(1)
+      serverReleased = true
+      hook.rerender('released')
+      await act(async () => {
+        await hook.result.current.controller.refresh()
+      })
+      expect(onClaimedRun).toHaveBeenCalledExactlyOnceWith('run-1')
+      expect(mocks.list).toHaveBeenCalledTimes(2)
+    } finally {
+      hook.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not watch for arrivals while an active retry wait holds the queue, and watches again once it ends', async () => {
+    vi.useFakeTimers()
+    mocks.accepting.mockReturnValue(true)
+    mocks.list.mockResolvedValue(
+      queueList([
+        queuedInput({ id: 'input-failed', status: 'failed', run_id: 'run-failed', position: 1 }),
+      ]),
+    )
+    const hook = renderHook(
+      (status: ConnectionWaitStatus) => {
+        const connectionWaits = [
+          { waitId: 'wait-retry', targetKind: 'retry' as const, inputId: 'input-failed', status },
+        ]
+        const queue = useServerMessageQueue({
+          conversationId: 'conversation-1',
+          submit: vi.fn(),
+          onClaimedRun: vi.fn(),
+          connectionWaits,
+        })
+        useWatchForQueueArrivals(
+          'conversation-1',
+          queue.controller,
+          queue.snapshot,
+          connectionWaits,
+        )
+      },
+      { initialProps: 'waiting' as ConnectionWaitStatus },
+    )
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(600_000))
+      expect(mocks.list).toHaveBeenCalledTimes(1)
+      hook.rerender('canceled')
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(mocks.list).toHaveBeenCalledTimes(2)
+    } finally {
+      hook.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('polls for the claim once the tracked wait ended, even while the queue list still shows it waiting', async () => {
     vi.useFakeTimers()
     const waiting = queuedInput({ connection_wait: { wait_id: 'wait-1', status: 'waiting' } })

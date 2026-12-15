@@ -4,7 +4,12 @@ import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react
 
 import { useAgentInboxAccepting } from '@/lib/hooks/use-feature-settings'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
-import { connectionHeldInputIds, type QueueHoldingWait } from '@/lib/chat/connection-wait'
+import {
+  awaitsOwnConnection,
+  connectionHeldInputIds,
+  isActiveConnectionWait,
+  type QueueHoldingWait,
+} from '@/lib/chat/connection-wait'
 import { createServerMessageQueue } from './server-message-queue'
 import type {
   ServerMessageQueueController,
@@ -102,6 +107,17 @@ function isAwaitingClaim(
   )
 }
 
+function holdsArrivals(
+  snapshot: ServerMessageQueueSnapshot,
+  connectionWaits: readonly QueueHoldingWait[],
+): boolean {
+  return (
+    connectionWaits.some(
+      (wait) => wait.targetKind === 'retry' && !!wait.inputId && isActiveConnectionWait(wait),
+    ) || snapshot.items.some((item) => awaitsOwnConnection(item, connectionWaits))
+  )
+}
+
 export function useWatchForQueueArrivals(
   conversationId: string | null | undefined,
   controller: ServerMessageQueueController,
@@ -109,7 +125,11 @@ export function useWatchForQueueArrivals(
   connectionWaits: readonly QueueHoldingWait[] = NO_WAITS,
 ) {
   const enabled = useAgentInboxAccepting()
-  const watch = Boolean(conversationId) && enabled && !isAwaitingClaim(snapshot, connectionWaits)
+  const watch =
+    Boolean(conversationId) &&
+    enabled &&
+    !isAwaitingClaim(snapshot, connectionWaits) &&
+    !holdsArrivals(snapshot, connectionWaits)
   useEffect(() => {
     if (!watch) return
     const refreshVisible = () => {

@@ -5,6 +5,8 @@ from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import ProgrammingError
 
@@ -20,6 +22,7 @@ from tests.authz.head_template_database import alembic_config
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.integration.room_work_graph import insert_work_graph
 from tests.integration.test_room_schema_migration import _reject
+from tests.integration.test_tool_receipt_auth_rejected_migration import _receipt
 
 BEFORE = "i105_email_verify_attempts"
 TARGET = "i106_tool_connection_waits"
@@ -254,3 +257,134 @@ def test_a_deleted_run_or_input_finds_its_waits_by_an_index(
             db.exec_driver_sql("DEALLOCATE wait_cascade")
             assert "Seq Scan" not in plan, plan
             assert "Index" in plan, plan
+
+
+MERGE = "i112_merge_spend_and_waits"
+MAIN_PARENT = "i111_spend_breakdown"
+WAIT_PARENT = "i110_merge_logins_and_waits"
+_LOOKUP_INDEXES = ("ix_tool_conn_wait_input", "ix_tool_conn_wait_source_run")
+_CATALOG = {
+    "columns": "SELECT table_name, column_name, data_type, is_nullable, column_default, "
+    "row_number() OVER (PARTITION BY table_name ORDER BY ordinal_position) "
+    "FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 6",
+    "indexes": "SELECT tablename, indexname, indexdef FROM pg_indexes "
+    "WHERE schemaname = 'public' ORDER BY 1, 2",
+    "constraints": "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) "
+    "FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2",
+    "policies": "SELECT tablename, policyname, cmd, qual, with_check FROM pg_policies "
+    "WHERE schemaname = 'public' ORDER BY 1, 2",
+    "row_security": "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class "
+    "WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY 1",
+    "grants": "SELECT table_name, grantee, privilege_type "
+    "FROM information_schema.role_table_grants WHERE table_schema = 'public' ORDER BY 1, 2, 3",
+}
+
+
+def _schema(lab: RlsLab) -> dict[str, list[tuple[object, ...]]]:
+    """The catalog rows a schema dump compares, with this lab's own app role made generic."""
+    with lab.admin.connect() as db:
+        return {
+            name: sorted(
+                (
+                    tuple("APP_ROLE" if value == lab.role else value for value in row)
+                    for row in db.exec_driver_sql(query)
+                ),
+                key=repr,
+            )
+            for name, query in _CATALOG.items()
+        }
+
+
+def _version(lab: RlsLab) -> list[str]:
+    with lab.admin.connect() as db:
+        return sorted(db.scalars(sa.text("SELECT version_num FROM alembic_version")))
+
+
+def _use(lab: RlsLab, monkeypatch: pytest.MonkeyPatch) -> Config:
+    monkeypatch.setattr(settings, "database_url", async_url(lab.app_url))
+    monkeypatch.setattr(settings, "migration_database_url", async_url(lab.admin_url))
+    monkeypatch.setattr(settings, "db_rls_enabled", True)
+    return alembic_config(lab.admin_url)
+
+
+def test_an_install_from_the_early_waits_revision_gets_the_lookup_indexes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C13: the first i106 build had no input_id/source_run_id indexes; upgrading such an
+    install to head creates them, and a fresh install is left as it is."""
+    with rls_lab(revision=MERGE) as lab:
+        _early_install_gets_the_indexes(lab, _use(lab, monkeypatch))
+
+
+def _early_install_gets_the_indexes(lab: RlsLab, config: Config) -> None:
+    fresh = _schema(lab)
+    assert {name for _, name, _ in fresh["indexes"]} >= set(_LOOKUP_INDEXES)
+    with lab.admin.begin() as db:
+        for name in _LOOKUP_INDEXES:
+            db.exec_driver_sql(f"DROP INDEX {name}")
+    command.upgrade(config, "head")
+    assert _schema(lab) == fresh
+    command.upgrade(config, "head")
+    command.downgrade(config, "-1")
+    command.upgrade(config, "head")
+    assert _schema(lab) == fresh
+
+
+def test_the_merge_downgrades_to_either_parent_schema_and_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C13: one step down from head works; the documented named steps take the waits branch
+    (or the spend branch) out to exactly a fresh install of that parent, refuse while active
+    waits or auth_rejected receipts exist, and either path upgrades back to the head schema."""
+    with rls_lab(revision=MAIN_PARENT) as lab:
+        main_parent = _schema(lab)
+    with rls_lab(revision=WAIT_PARENT) as lab:
+        wait_parent = _schema(lab)
+    with rls_lab() as lab:
+        _merge_downgrades_both_ways(lab, _use(lab, monkeypatch), main_parent, wait_parent)
+
+
+def _merge_downgrades_both_ways(
+    lab: RlsLab,
+    config: Config,
+    main_parent: dict[str, list[tuple[object, ...]]],
+    wait_parent: dict[str, list[tuple[object, ...]]],
+) -> None:
+    head = ScriptDirectory.from_config(config).get_current_head()
+    at_head = _schema(lab)
+
+    command.downgrade(config, "-1")
+    assert _version(lab) == [MERGE]
+    command.upgrade(config, "head")
+    assert _version(lab) == [head]
+    assert _schema(lab) == at_head
+
+    with lab.admin.begin() as db:
+        graph = _graph(db, lab.tenant_a)
+        db.execute(_wait(graph))
+        db.execute(_receipt(graph, "call-rejected", "auth_rejected"))
+    with pytest.raises(RuntimeError, match="i107_tool_receipt_auth_rejected"):
+        command.downgrade(config, TARGET)
+    assert _version(lab) == [head]
+    with lab.admin.begin() as db:
+        db.exec_driver_sql("UPDATE conversation_run_tool_receipts SET status = 'completed'")
+    command.downgrade(config, TARGET)
+    assert _version(lab) == [TARGET, MAIN_PARENT]
+    with pytest.raises(RuntimeError, match=TARGET):
+        command.downgrade(config, f"{TARGET}@-1")
+    assert _version(lab) == [TARGET, MAIN_PARENT]
+    with lab.admin.begin() as db:
+        db.execute(sa.update(ToolConnectionWait).values(status="expired"))
+    command.downgrade(config, f"{TARGET}@-1")
+    assert _version(lab) == [MAIN_PARENT]
+    assert _schema(lab) == main_parent
+    command.upgrade(config, "head")
+    assert _schema(lab) == at_head
+
+    command.downgrade(config, "i110_spend_events")
+    command.downgrade(config, "i110_spend_events@-1")
+    assert _version(lab) == [WAIT_PARENT]
+    assert _schema(lab) == wait_parent
+    command.upgrade(config, "head")
+    assert _version(lab) == [head]
+    assert _schema(lab) == at_head
