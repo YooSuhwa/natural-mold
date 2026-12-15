@@ -6,6 +6,7 @@ export type GridCell = {
   formula?: string
   colSpan?: number
   rowSpan?: number
+  overflowWidth?: number
   skip?: boolean
   style?: CSSProperties
 }
@@ -20,13 +21,17 @@ type DisplayCell = {
 type SheetData = {
   range: Region
   merges?: Region[]
+  widths?: (number | undefined)[]
   cellAt: (position: Position) => { address: string; cell?: DisplayCell }
 }
 type FileStyles = {
   SheetNames: string[]
   files?: Record<string, { content?: Uint8Array }>
   Styles?: {
-    CellXf?: { fontId?: number; alignment?: { horizontal?: string } }[]
+    CellXf?: {
+      fontId?: number
+      alignment?: { horizontal?: string; wrapText?: boolean; shrinkToFit?: boolean }
+    }[]
     Fonts?: { color?: { rgb?: string }; bold?: number; sz?: number }[]
   }
 }
@@ -76,7 +81,7 @@ function cellFonts(book: FileStyles) {
 export function sheetFormat(
   book: FileStyles,
   rows: string[][],
-  { range, merges: merged = [], cellAt }: SheetData,
+  { range, merges: merged = [], widths, cellAt }: SheetData,
 ) {
   if (!rows.length || rows.length > 200) return []
   const cols = Math.max(...rows.map((r) => r.length))
@@ -93,6 +98,7 @@ export function sheetFormat(
           },
         )
       : undefined
+  const titles: Position[] = []
   const grid: GridCell[][] = rows.map((_, r) =>
     Array.from({ length: cols }, (_, c) => {
       const { address, cell } = cellAt({ r: r + range.s.r, c: c + range.s.c })
@@ -101,6 +107,16 @@ export function sheetFormat(
       const xf = index === undefined ? undefined : book.Styles?.CellXf?.[index]
       const font = xf?.fontId === undefined ? undefined : book.Styles?.Fonts?.[xf.fontId]
       const align = xf?.alignment?.horizontal
+      if (
+        widths?.[c] &&
+        cell.t === 's' &&
+        !cell.f &&
+        align === 'left' &&
+        !xf?.alignment?.wrapText &&
+        !xf?.alignment?.shrinkToFit &&
+        rows[r][c]
+      )
+        titles.push({ r, c })
       const fill = cell.s?.patternType === 'solid' ? color(cell.s?.fgColor?.rgb) : undefined
       const style: CSSProperties = {
         textAlign:
@@ -166,6 +182,29 @@ export function sheetFormat(
       colSpan: right - left + 1,
       rowSpan: bottom - top + 1,
     })
+  }
+  if (widths) {
+    for (const { r, c } of titles) {
+      const title = grid[r][c]
+      if (title.skip || title.colSpan) continue
+      const current = cellAt({ r: r + range.s.r, c: c + range.s.c }).cell
+      let extra = 0
+      for (let i = c + 1; i < cols; i++) {
+        const next = grid[r][i]
+        const width = widths[i]
+        if (!width || rows[r][i] || next.skip || next.colSpan || next.formula) break
+        const adjacent = cellAt({ r: r + range.s.r, c: i + range.s.c }).cell
+        if (
+          (adjacent && adjacent.t !== 'z') ||
+          current?.s?.patternType !== adjacent?.s?.patternType ||
+          current?.s?.fgColor?.rgb !== adjacent?.s?.fgColor?.rgb ||
+          title.style?.backgroundColor !== next.style?.backgroundColor
+        )
+          break
+        extra += width
+      }
+      if (extra) title.overflowWidth = extra
+    }
   }
   return grid
 }

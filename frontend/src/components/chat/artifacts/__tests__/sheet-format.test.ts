@@ -210,3 +210,46 @@ it.each([
     expect(result[0][0].style).toMatchObject({ color: ink, backgroundColor: fill })
   },
 )
+
+it.each([
+  ['plain', 90],
+  ['wrap', 0],
+  ['formula', 0],
+  ['number', 0],
+  ['painted', 0],
+  ['merged', 0],
+  ['value', 0],
+  ['hidden-width', 0],
+  ['different-style', 0],
+] as const)('only lets a left-aligned title use empty neighbours with room (%s)', (mode, extra) => {
+  const files = { 'xl/worksheets/sheet1.xml': { content: new TextEncoder().encode(valid) } }
+  const result = sheetFormat(
+    {
+      SheetNames: ['분석'],
+      files,
+      Styles: { CellXf: [{}, { alignment: { horizontal: 'left', wrapText: mode === 'wrap' } }] },
+    },
+    [['A very long title', mode === 'value' ? 'occupied' : '', 'End']],
+    {
+      range: { s: { r: 0, c: 0 }, e: { r: 0, c: 2 } },
+      widths: [80, mode === 'hidden-width' ? undefined : 90, 110],
+      merges: mode === 'merged' ? [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }] : [],
+      cellAt: ({ c }) => ({
+        address: 'ABC'[c] + '1',
+        cell:
+          c === 0
+            ? mode === 'number'
+              ? { t: 'n', v: 42 }
+              : { t: 's', v: 'A very long title' }
+            : mode === 'formula'
+              ? { t: 'str', v: '', f: 'IF(TRUE,"","")' }
+              : mode === 'painted'
+                ? { t: 'z', s: { patternType: 'solid', fgColor: { rgb: '101030' } } }
+                : mode === 'different-style'
+                  ? { t: 'z', s: { patternType: 'gray125' } }
+                  : undefined,
+      }),
+    },
+  )
+  expect(result[0][0].overflowWidth ?? 0).toBe(extra)
+})

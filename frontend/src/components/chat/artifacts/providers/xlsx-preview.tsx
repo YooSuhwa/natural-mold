@@ -40,6 +40,7 @@ interface SheetPreview {
   name: string
   firstRow: number
   columns: string[]
+  widths?: (number | undefined)[]
   rows: string[][]
   format: GridCell[][]
   totalRows: number
@@ -114,6 +115,13 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
             blankrows: true,
             range: visible,
           })
+          const widths = Array.from({ length: Math.min(MAX_COLUMNS, totalColumns) }, (_, i) => {
+            const col = sheet['!cols']?.[range.s.c + i]
+            const px = col?.wpx
+            return !col?.hidden && typeof px === 'number' && Number.isFinite(px) && px > 0
+              ? Math.min(256, Math.max(16, Math.round(px)))
+              : undefined
+          })
           const rows = normalizeRows(rawRows)
           rows.forEach((row, r) => {
             row.forEach((_, c) => {
@@ -144,6 +152,7 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
             name,
             hasChart,
             firstRow: range.s.r + 1,
+            widths,
             columns: Array.from({ length: Math.min(MAX_COLUMNS, totalColumns) }, (_, i) =>
               XLSX.utils.encode_col(range.s.c + i),
             ),
@@ -152,6 +161,7 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
               ? sheetFormat(workbook, rows, {
                   range: visible,
                   merges: sheet['!merges'],
+                  widths,
                   cellAt: (position) => {
                     const address = XLSX.utils.encode_cell(position)
                     return { address, cell: sheet[address] }
@@ -222,7 +232,12 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
               <tr>
                 <th aria-hidden="true" />
                 {columnIndexes.map((i) => (
-                  <th key={i} scope="col" className="border border-border/60 py-1 font-medium">
+                  <th
+                    key={i}
+                    style={{ minWidth: activeSheet.widths?.[i] }}
+                    scope="col"
+                    className="border border-border/60 py-1 font-medium"
+                  >
                     {activeSheet.columns[i]}
                   </th>
                 ))}
@@ -256,7 +271,21 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
                         rowSpan={cell?.rowSpan}
                         className="max-w-64 border border-border/60 px-1.5 py-2 align-middle text-foreground last:border-r-0"
                       >
-                        <span className="break-keep break-words">{row[columnIndex] ?? ''}</span>
+                        {cell?.overflowWidth ? (
+                          <div style={{ contain: 'inline-size' }}>
+                            <span
+                              className="relative block w-max break-keep break-words"
+                              style={{
+                                maxWidth: `calc(100% + ${cell.overflowWidth}px)`,
+                                backgroundColor: cell.style?.backgroundColor ?? 'var(--card)',
+                              }}
+                            >
+                              {row[columnIndex]}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="break-keep break-words">{row[columnIndex] ?? ''}</span>
+                        )}
                       </td>
                     )
                   })}
