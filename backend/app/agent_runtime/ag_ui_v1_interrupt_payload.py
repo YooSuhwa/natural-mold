@@ -204,7 +204,7 @@ def _auth_item(value: object, reason: object, *, card: bool) -> JsonObject | Non
     shown = value.get("connection")
     if isinstance(shown, Mapping) and "resource_id" not in value:
         item["connection"] = dict(shown)
-    else:
+    elif "resource_id" in value:
         item["connection"] = _connection(value, reason)
     return item
 

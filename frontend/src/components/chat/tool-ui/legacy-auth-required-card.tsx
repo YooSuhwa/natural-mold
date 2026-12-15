@@ -1,6 +1,14 @@
 'use client'
 
-import { useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from 'react'
 import { useParams } from 'next/navigation'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { KeyRoundIcon, Loader2Icon } from 'lucide-react'
@@ -47,12 +55,14 @@ export function LegacyAuthRequiredCard({
 type AuthRequiredFormProps = Pick<ToolCallMessagePartProps<AuthRequiredArgs, unknown>, 'args'> & {
   allowConnections?: boolean
   resolved?: boolean
+  connectedSlot?: boolean
 }
 
 export function LegacyAuthRequiredForm({
   args,
   allowConnections = true,
   resolved = false,
+  connectedSlot = false,
 }: AuthRequiredFormProps) {
   const hitl = useHiTL()
   const generation = useApprovalGeneration(hitl)
@@ -72,6 +82,7 @@ export function LegacyAuthRequiredForm({
       resolved={resolved}
       agentId={agentId}
       allowConnections={allowConnections}
+      connectedSlot={connectedSlot}
       hitl={hitl}
     />
   )
@@ -82,6 +93,7 @@ function AuthRequiredAttempt({
   resolved,
   agentId,
   allowConnections,
+  connectedSlot,
   hitl,
 }: AuthRequiredFormProps & { agentId?: string; hitl: HiTLContextValue | null }) {
   const t = useTranslations('chat.authRequired')
@@ -133,6 +145,10 @@ function AuthRequiredAttempt({
     submitted.current = true
     setState('sending')
     setFailed(false)
+    await decide(response)
+  }
+
+  async function decide(response: AuthRequiredResponse) {
     try {
       const attempt = typeof args?.attempt === 'number' ? args.attempt : undefined
       const decision = authRequiredDecision(response, attempt)
@@ -153,6 +169,15 @@ function AuthRequiredAttempt({
       setFailed(true)
     }
   }
+
+  const registerConnectedSlot = useEffectEvent(() => {
+    if (!mayAct()) return
+    submitted.current = true
+    void decide('retry')
+  })
+  useEffect(() => {
+    if (connectedSlot && canRespond) registerConnectedSlot()
+  }, [connectedSlot, canRespond])
 
   return (
     <div className="moldy-chat-card moldy-status-warn w-full overflow-hidden border border-border bg-card text-foreground">

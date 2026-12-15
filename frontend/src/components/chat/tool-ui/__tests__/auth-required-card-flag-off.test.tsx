@@ -203,6 +203,55 @@ describe('AuthRequiredCard when no item carries a connection requirement (card f
   })
 })
 
+describe('AuthRequiredCard of a run paused before this release (S13, 1-A10b, 1-A26)', () => {
+  const stored = {
+    resource_name: 'crm_lookup',
+    resource_type: 'tool',
+    tool_names: ['crm_lookup'],
+    fixable_by: 'me',
+    connect: { kind: 'binding' },
+  }
+
+  it('opens the agent’s connection dialog from the restored card and answers its decisions', async () => {
+    route.params = { agentId: 'agent-1' }
+    readiness.get.mockResolvedValue({
+      overall: 'needs_connection',
+      items: [
+        {
+          kind: 'tool',
+          id: 'tool-1',
+          name: 'crm_lookup',
+          required: true,
+          result: 'connect_by_me',
+          credential: { mode: 'per_user', status: 'missing', definition_key: 'http_bearer' },
+        },
+      ],
+    })
+    const { registerDecision } = renderWith(cardArgs([stored], { reason: 'auth_needed' }), {
+      agentId: 'agent-1',
+    })
+    expect(await screen.findByRole('button', { name: '연결하기' })).toBeEnabled()
+    expect(readiness.get).toHaveBeenCalledWith('agent-1')
+    expect(buttonNames()).toEqual(['연결하기', '건너뛰기', '다시 시도', '실행 취소'].sort())
+    await userEvent.click(screen.getByRole('button', { name: '실행 취소' }))
+    await waitFor(() =>
+      expect(registerDecision).toHaveBeenCalledWith(
+        0,
+        { type: 'respond', message: 'cancel', attempt: 1 },
+        '실행 취소',
+        'int-1',
+      ),
+    )
+  })
+
+  it('links to the settings when the agent has nothing to connect for it', async () => {
+    route.params = { agentId: 'agent-1' }
+    renderWith(cardArgs([stored], { reason: 'auth_needed' }), { agentId: 'agent-1' })
+    expect(await screen.findByRole('link')).toHaveAttribute('href', '/settings/credentials')
+    expect(screen.queryByRole('heading')).toBeNull()
+  })
+})
+
 describe('AuthRequiredCard when an item carries a connection requirement (card flag on)', () => {
   const requirement = wireRequirement(
     { phase: 'in_run' },

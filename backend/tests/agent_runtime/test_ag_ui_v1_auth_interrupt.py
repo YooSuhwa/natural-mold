@@ -180,3 +180,64 @@ async def test_the_snapshot_shows_a_paused_runs_card_as_the_card_flag_says(
             "name": tool.name,
         }
     assert item == previous
+
+
+def _stored_before_this_release() -> dict[str, Any]:
+    """The guard's payload as the previous release stored it: no ``resource_id`` and no
+    ``definition_key``, so nothing names the exact resource to connect."""
+    payload = _guard_payload()
+    for item in payload["items"]:
+        item.pop("resource_id")
+        item.pop("definition_key", None)
+        item["connect"].pop("scope", None)
+    return payload
+
+
+@pytest.mark.usefixtures("card_on")
+@pytest.mark.parametrize("projected", [False, True])
+def test_with_the_card_flag_on_an_item_stored_before_this_release_keeps_the_previous_card(
+    projected: bool,
+) -> None:
+    """S13, 1-A10b, 1-A26: an interrupt the previous release stored (or projected) names no
+    resource to connect, so its items stay the previous card's items: the client shows the
+    previous card with its connect paths (the agent's connection dialog, the OAuth
+    reconnect, the settings link) and its retry, skip and cancel answers, instead of a
+    connection card with nothing to connect."""
+    stored = _stored_before_this_release()
+
+    card = _card(PREVIOUS_CARD if projected else stored)
+
+    assert all("connection" not in item for item in card["items"])
+    assert card == PREVIOUS_CARD
+
+
+@pytest.mark.asyncio
+async def test_the_snapshot_restores_a_card_stored_before_this_release_as_the_previous_card(
+    chat: PausedChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S13: history restore of a run paused by the previous release, with the card flag on."""
+    monkeypatch.setattr(checkpointer, "_checkpointer", chat.saver)
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
+    chat.run.source, chat.run.run_source = "chat", "CHAT"
+    await chat.db.commit()
+    tool = await _tool(chat.db, chat.conversation.id)
+    old = _auth(tool)
+    for item in old["items"]:
+        item.pop("resource_id")
+        item.pop("definition_key")
+    ids = await _pause(chat, guard=old)
+    conversation = await chat.db.get_one(Conversation, chat.conversation.id)
+
+    snapshot = await load_ag_ui_snapshot(chat.db, conversation, chat.context)
+
+    dumped = snapshot.model_dump(by_alias=True, mode="json")
+    (shown,) = [item for item in dumped["interrupts"] if item["id"] == ids["guard"]]
+    assert shown["metadata"]["moldy"]["items"] == [
+        {
+            "resource_name": tool.name,
+            "resource_type": "tool",
+            "tool_names": [tool.name],
+            "fixable_by": "me",
+            "connect": {"kind": "binding"},
+        }
+    ]

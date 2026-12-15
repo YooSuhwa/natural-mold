@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NextIntlClientProvider } from 'next-intl'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useAgUiHitlActions } from '@/lib/ag-ui/chat-actions-interrupts'
 import { csrfStore } from '@/lib/auth/csrf'
@@ -44,11 +44,21 @@ const slack = wireRequirement(
   { kind: 'oauth', credential_id: 'cred-1' },
   { id: 'srv-slack', name: 'Slack' },
 )
-const items = [
+const items: readonly Record<string, unknown>[] = [
   { resource_name: 'Slack', resource_type: 'mcp_server', fixable_by: 'me', connection: slack },
 ]
+const previousItems: readonly Record<string, unknown>[] = [
+  {
+    resource_name: 'Slack',
+    resource_type: 'mcp_server',
+    tool_names: ['post_message'],
+    fixable_by: 'me',
+    credential_id: 'cred-1',
+    connect: { kind: 'oauth' },
+  },
+]
 
-function authSlot(attempt: number) {
+function authSlot(attempt: number, cardItems = items) {
   return {
     id: authId,
     reason: 'moldy.auth_required',
@@ -57,7 +67,7 @@ function authSlot(attempt: number) {
         type: 'auth_required',
         auth_request_id: 'auth-request-1',
         reason: 'auth_needed',
-        items,
+        items: cardItems,
         attempt,
       },
     },
@@ -233,20 +243,21 @@ function openChat(
   cardAttempt: number,
   waits: ReturnType<typeof checkpointWaits>,
   cancel = () => Response.json(restWait({ status: 'canceled' })),
+  cardItems = items,
 ) {
   const posts = interceptRuns(cancel)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <NextIntlClientProvider locale="ko" messages={messages}>
       <QueryClientProvider client={client}>
-        <Chat interrupts={[authSlot(cardAttempt), approvalSlot]} waits={waits}>
+        <Chat interrupts={[authSlot(cardAttempt, cardItems), approvalSlot]} waits={waits}>
           {(approve) => (
             <>
               <AuthRequiredCard
                 {...({
                   args: {
                     reason: 'auth_needed',
-                    items,
+                    items: cardItems,
                     attempt: cardAttempt,
                     hitl_action_index: 0,
                     hitl_total_actions: 1,
@@ -337,4 +348,55 @@ it('sends the cancel with the approval, not the connected retry, when the cancel
     },
     { interruptId: approvalId, status: 'resolved', payload: { decisions: [{ type: 'approve' }] } },
   ])
+})
+
+describe('the previous card while the card flag is off (rollback; 3-A4, 3-A5b)', () => {
+  const keep = () => Response.json(restWait({ status: 'released' }))
+
+  it('sends the connected auth retry with the approval in one resume once the approval is decided', async () => {
+    const posts = openChat(1, releasedWait(1), keep, previousItems)
+    await settle()
+    expect(screen.getByText('연결이 필요합니다')).toBeVisible()
+    expect(posts).toEqual([])
+
+    await userEvent.click(screen.getByRole('button', { name: '메시지 보내기 승인' }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0].resume).toEqual([
+      {
+        interruptId: authId,
+        status: 'resolved',
+        payload: { decisions: [{ type: 'respond', message: 'retry', attempt: 1 }] },
+      },
+      {
+        interruptId: approvalId,
+        status: 'resolved',
+        payload: { decisions: [{ type: 'approve' }] },
+      },
+    ])
+    await settle()
+    expect(posts).toHaveLength(1)
+  })
+
+  it('leaves a card of another attempt to the user, so the approval alone does not resume', async () => {
+    const posts = openChat(2, releasedWait(1), keep, previousItems)
+    await waitFor(() => expect(screen.getByRole('button', { name: '다시 시도' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: '메시지 보내기 승인' }))
+    await settle()
+    expect(posts).toEqual([])
+
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0].resume).toEqual([
+      {
+        interruptId: authId,
+        status: 'resolved',
+        payload: { decisions: [{ type: 'respond', message: 'retry', attempt: 2 }] },
+      },
+      {
+        interruptId: approvalId,
+        status: 'resolved',
+        payload: { decisions: [{ type: 'approve' }] },
+      },
+    ])
+  })
 })

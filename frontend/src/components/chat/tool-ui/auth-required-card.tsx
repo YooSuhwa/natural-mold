@@ -80,11 +80,27 @@ export function AuthRequiredForm(props: AuthRequiredFormProps) {
   if (authRequiredItems(props.args).some((item) => item.hasConnection)) {
     return <ConnectionAuthRequiredForm {...props} />
   }
+  if (props.checkpointWait && !props.resolved)
+    return <LegacyCheckpointAuthRequiredForm {...props} />
   return (
     <LegacyAuthRequiredForm
       args={props.args}
       allowConnections={props.allowConnections}
       resolved={props.resolved}
+    />
+  )
+}
+
+function LegacyCheckpointAuthRequiredForm({ args, allowConnections }: AuthRequiredFormProps) {
+  const waiting = useCheckpointConnectionWait()
+  const attempt = typeof args?.attempt === 'number' ? args.attempt : undefined
+  return (
+    <LegacyAuthRequiredForm
+      args={args}
+      allowConnections={allowConnections}
+      connectedSlot={
+        !!waiting && awaitsOtherSlotsFor(waiting.wait, args?.hitl_interrupt_id, attempt)
+      }
     />
   )
 }

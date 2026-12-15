@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.executor import execute_agent_stream_langgraph, resume_agent_stream_langgraph
+from app.agent_runtime.runtime.connection_guard_items import decision_of
 from app.agent_runtime.runtime_config import AgentConfig
 from app.approvals.emergency import refuse_run
 from app.authz.conversation_agent_checks import require_agent_run
@@ -177,7 +178,13 @@ async def _prepare(
     ):
         await require_agent_ready(db, context, row.agent_id)
     restricted = bool((run.metadata_json or {}).get("goal_followup_input_id"))
-    left_out = await resume_left_out(db, run.id) if run.source == "resume" else None
+    cancels = (
+        run.source == "resume"
+        and isinstance(answers, dict)
+        and abandons_run(answers.values())
+        and any(decision_of(answer) == "cancel" for answer in answers.values())
+    )
+    left_out = await resume_left_out(db, run.id) if run.source == "resume" and not cancels else None
     with connections_strict(left_out):
         cfg = await queue_worker.resolve_agent_context(
             db,
@@ -186,6 +193,7 @@ async def _prepare(
             context=context,
             checkpoint_id=checkpoint_id,
             include_subagents=not restricted,
+            connection_mode="collect" if cancels else "raise",
         )
     if cfg.checkpoint_id != checkpoint_id:
         raise InvalidDelivery
