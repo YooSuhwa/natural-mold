@@ -130,6 +130,25 @@ describe('public shared record of a request stopped for a connection (stage 5)',
     expect(screen.getAllByText(STOPPED)).toHaveLength(1)
   })
 
+  it('sets the trailing line apart from the last answer as a note for the whole record', () => {
+    const answered = [message('u-1', 'user', '안녕'), message('a-1', 'assistant', '안녕하세요.')]
+    render(
+      <MoldySharedTranscript
+        connection_stop_notice
+        connection_stopped
+        agent={agent}
+        messages={answered}
+        traces={[]}
+      />,
+    )
+
+    const note = screen.getAllByRole('listitem').at(-1)
+    expect(note).toHaveTextContent(STOPPED)
+    expect(note).not.toHaveTextContent(agent.name)
+    expect(note).not.toHaveClass('pl-8')
+    expect(note).toHaveClass('text-center', 'break-keep')
+  })
+
   it('shows no line for a stop before the run with the card flag off', () => {
     const answered = [message('u-1', 'user', '안녕'), message('a-1', 'assistant', '안녕하세요.')]
     render(

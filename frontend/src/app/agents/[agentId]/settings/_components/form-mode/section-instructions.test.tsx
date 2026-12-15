@@ -1,6 +1,8 @@
 import { fireEvent } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiFetch } from '@/lib/api/client'
+import enMessages from '../../../../../../../messages/en.json'
 import { render, screen, userEvent, waitFor } from '../../../../../../../tests/test-utils'
 import { SectionInstructions } from './section-instructions'
 
@@ -123,5 +125,128 @@ describe('SectionInstructions tool information (4-3, 4-4)', () => {
     await waitFor(() =>
       expect(screen.getByText('도구 정보를 불러오지 못했어요.')).toBeInTheDocument(),
     )
+  })
+
+  it('opens from a full-size header on the muted panel the other settings boxes use', () => {
+    mount(procedureOnly, { agentId, savedSystemPrompt: procedureOnly })
+
+    const box = screen.getByTestId('tool-manifest-preview')
+    const toggle = screen.getByText('실행할 때 붙는 도구 정보')
+    expect(toggle.tagName).toBe('SUMMARY')
+    expect(toggle).toHaveClass('px-3', 'py-2', 'pointer-coarse:py-3.5')
+    expect(toggle).not.toHaveClass('flex')
+    expect(box).toHaveClass('moldy-muted-panel')
+    for (const own of ['border', 'bg-muted/30', 'rounded-md', 'px-2.5', 'py-2']) {
+      expect(box).not.toHaveClass(own)
+    }
+  })
+
+  it('offers a retry after a failed preview and shows the block it then loads', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('temporarily_unavailable'))
+    fetchMock.mockResolvedValueOnce({ prompt: block })
+    const user = mount(procedureOnly, { agentId, savedSystemPrompt: procedureOnly })
+
+    await user.click(screen.getByText('실행할 때 붙는 도구 정보'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('도구 정보를 불러오지 못했어요.')
+    await user.click(screen.getByRole('button', { name: '다시 시도' }))
+
+    expect((await screen.findByTestId('tool-manifest-preview-prompt')).textContent).toBe(block)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(previewCalls()).toHaveLength(2)
+  })
+
+  it('sends no second request while a retry is still loading', async () => {
+    let answer: (value: { prompt: string }) => void = () => {}
+    fetchMock.mockResolvedValueOnce({ prompt: block })
+    fetchMock.mockRejectedValueOnce(new Error('temporarily_unavailable'))
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+    )
+    const user = mount(procedureOnly, { agentId, savedSystemPrompt: procedureOnly })
+    const toggle = screen.getByText('실행할 때 붙는 도구 정보')
+
+    await user.click(toggle)
+    await screen.findByTestId('tool-manifest-preview-prompt')
+    await user.click(toggle)
+    await user.click(toggle)
+    const retry = await screen.findByRole('button', { name: '다시 시도' })
+    expect(previewCalls()).toHaveLength(2)
+
+    await user.click(retry)
+    await waitFor(() => expect(retry).toBeDisabled())
+    await user.click(retry)
+    expect(previewCalls()).toHaveLength(3)
+
+    answer({ prompt: block })
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getByTestId('tool-manifest-preview-prompt').textContent).toBe(block)
+    expect(previewCalls()).toHaveLength(3)
+  })
+
+  it('keeps Korean words whole in the notice and in every preview line', async () => {
+    let fail: (reason: Error) => void = () => {}
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject
+        }),
+    )
+    fetchMock.mockResolvedValueOnce({ prompt: '' })
+    const user = mount(withTools, { agentId, savedSystemPrompt: withTools })
+
+    expect(screen.getByTestId('tool-manifest-notice')).toHaveClass('break-keep', 'text-pretty')
+    await user.click(screen.getByText('실행할 때 붙는 도구 정보'))
+    expect(screen.getByText(/지침 뒤에 자동으로 붙는 내용이에요/)).toHaveClass(
+      'break-keep',
+      'text-pretty',
+    )
+    expect(screen.getByText('도구 정보를 불러오는 중이에요.')).toHaveClass(
+      'break-keep',
+      'text-pretty',
+    )
+    fail(new Error('temporarily_unavailable'))
+    expect(await screen.findByText('도구 정보를 불러오지 못했어요.')).toHaveClass(
+      'break-keep',
+      'text-pretty',
+    )
+    await user.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(await screen.findByText('지금 구성에서는 붙는 도구 정보가 없어요.')).toHaveClass(
+      'break-keep',
+      'text-pretty',
+    )
+  })
+
+  it('says the box shows what a new conversation started now would get', () => {
+    const { unmount } = render(
+      <SectionInstructions
+        systemPrompt={procedureOnly}
+        onSystemPromptChange={() => {}}
+        toolManifest={{ agentId, savedSystemPrompt: procedureOnly }}
+      />,
+    )
+    expect(
+      screen.getByText(
+        '지침 뒤에 자동으로 붙는 내용이에요. 지금 내 계정으로 새 대화를 시작하면 붙을 내용을 보여 줘요.',
+      ),
+    ).toBeInTheDocument()
+    unmount()
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SectionInstructions
+          systemPrompt={procedureOnly}
+          onSystemPromptChange={() => {}}
+          toolManifest={{ agentId, savedSystemPrompt: procedureOnly }}
+        />
+      </NextIntlClientProvider>,
+    )
+    expect(
+      screen.getByText(
+        'Added automatically after the instructions. Shows what would be added if you started a new conversation now.',
+      ),
+    ).toBeInTheDocument()
   })
 })

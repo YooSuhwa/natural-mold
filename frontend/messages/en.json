@@ -1802,7 +1802,7 @@
         "required_unavailable": "a required connection can't be used",
         "auth_required": "a connection needs authentication",
         "authz_unavailable": "skipped because permissions couldn't be checked",
-        "connection_unavailable": "a tool was briefly unreachable, so it didn't run. Run it again in a moment"
+        "connection_unavailable": "a tool was briefly unreachable, so it didn't run. Run it again in a moment."
       }
     },
     "context": {
@@ -2075,7 +2075,7 @@
       "toolManifestNotice": "The tool list is now added automatically when the agent runs. You can remove the tool list from these instructions.",
       "toolManifestPreview": {
         "title": "Tool information added at run time",
-        "description": "This is added after the instructions automatically, shown as it would be for a conversation you start now.",
+        "description": "Added automatically after the instructions. Shows what would be added if you started a new conversation now.",
         "loading": "Loading tool information.",
         "error": "Couldn't load the tool information.",
         "empty": "No tool information is added with the current setup."

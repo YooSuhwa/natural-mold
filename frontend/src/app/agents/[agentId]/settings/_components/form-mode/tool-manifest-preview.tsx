@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { Button } from '@/components/ui/button'
 import { useToolManifestPreview } from '@/lib/hooks/use-agents'
 
 interface ToolManifestPreviewBoxProps {
@@ -10,26 +11,41 @@ interface ToolManifestPreviewBoxProps {
 
 export function ToolManifestPreviewBox({ agentId }: ToolManifestPreviewBoxProps) {
   const t = useTranslations('agent.settings.toolManifestPreview')
+  const tApiError = useTranslations('common.apiError')
   const [open, setOpen] = useState(false)
   const preview = useToolManifestPreview(agentId, open)
 
   return (
     <details
-      className="rounded-md border bg-muted/30 px-2.5 py-2"
+      className="moldy-muted-panel"
       data-testid="tool-manifest-preview"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="cursor-pointer text-xs font-medium">{t('title')}</summary>
-      <div className="mt-2 flex flex-col gap-1.5">
-        <p className="text-xs text-muted-foreground">{t('description')}</p>
+      <summary className="cursor-pointer px-3 py-2 text-xs font-medium pointer-coarse:py-3.5">
+        {t('title')}
+      </summary>
+      <div className="flex flex-col gap-1.5 px-3 pb-3">
+        <p className="text-xs text-muted-foreground break-keep text-pretty">{t('description')}</p>
         {preview.isPending ? (
-          <p role="status" className="text-xs text-muted-foreground">
+          <p role="status" className="text-xs text-muted-foreground break-keep text-pretty">
             {t('loading')}
           </p>
         ) : preview.isError ? (
-          <p role="status" className="text-xs text-muted-foreground">
-            {t('error')}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p role="alert" className="text-xs text-muted-foreground break-keep text-pretty">
+              {t('error')}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="pointer-coarse:min-h-11"
+              disabled={preview.isFetching}
+              onClick={() => void preview.refetch()}
+            >
+              {tApiError('retry')}
+            </Button>
+          </div>
         ) : preview.data.prompt ? (
           <pre
             data-testid="tool-manifest-preview-prompt"
@@ -38,7 +54,7 @@ export function ToolManifestPreviewBox({ agentId }: ToolManifestPreviewBoxProps)
             {preview.data.prompt}
           </pre>
         ) : (
-          <p className="text-xs text-muted-foreground">{t('empty')}</p>
+          <p className="text-xs text-muted-foreground break-keep text-pretty">{t('empty')}</p>
         )}
       </div>
     </details>

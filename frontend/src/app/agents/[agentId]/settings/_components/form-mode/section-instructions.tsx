@@ -72,7 +72,7 @@ export function SectionInstructions({
             <p
               role="note"
               data-testid="tool-manifest-notice"
-              className="flex items-start gap-1 text-xs leading-5 text-muted-foreground"
+              className="flex items-start gap-1 text-xs leading-5 text-muted-foreground break-keep text-pretty"
             >
               <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               <span>{t('toolManifestNotice')}</span>

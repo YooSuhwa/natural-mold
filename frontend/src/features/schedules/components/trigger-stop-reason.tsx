@@ -39,8 +39,8 @@ export function TriggerStopReason({
   const reason = stopReasonOf(reasonCode, lastError)
   if (!reason) return null
   return (
-    <p className="flex items-center gap-1 text-xs text-status-danger">
-      <CircleSlashIcon className="size-3" aria-hidden="true" />
+    <p className="flex items-start gap-1 text-xs text-status-danger break-keep">
+      <CircleSlashIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
       {t('label', { reason: t(`reasons.${reason}`) })}
     </p>
   )

@@ -61,7 +61,9 @@ export function MoldySharedTranscript({
           ),
         )}
         {trailingStop && (
-          <li className="pl-8 text-sm text-muted-foreground">{status('sharedRecord')}</li>
+          <li className="text-center text-sm text-muted-foreground break-keep">
+            {status('sharedRecord')}
+          </li>
         )}
       </ol>
     </section>
