@@ -402,6 +402,8 @@ async def test_pdf_error_identifies_recoverable_stage_without_leaking_details(
     assert result.startswith("PDF를 저장하지 못했습니다.")
     assert expected in result
     assert detail not in result
+    if detail == "CONVERSION_LOSS":
+        assert "추측하지" in result and "확인해 주세요" not in result
 
 
 @pytest.mark.asyncio
@@ -624,3 +626,30 @@ def test_styled_replacements_keep_spaces_intact_and_reject_changes_across_contro
     assert p[1][0][1].tail == "기준  "
     with pytest.raises(ValueError, match="control"):
         replace_run(ElementTree.fromstring(xml), {**edit, "after": "삭제"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("available", [True, False])
+async def test_current_pdf_support_is_visible_when_checking_a_slide_title(monkeypatch, available):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from app.services.artifacts import chat_revisions as chat
+
+    version = SimpleNamespace(id=uuid4(), version_number=3)
+    file = SimpleNamespace(id=uuid4(), display_name="제안.pptx", current_version_id=version.id)
+    fields = [{"kind": "slide", "slide": 3, "value": "일정"}]
+    monkeypatch.setattr(chat, "active", AsyncMock(return_value=[]))
+    monkeypatch.setattr(chat, "find_one", AsyncMock(return_value=file))
+    monkeypatch.setattr(chat.proposals, "version", AsyncMock(return_value=version))
+    monkeypatch.setattr(
+        chat.structured_edits, "targets", AsyncMock(return_value={"fields": fields})
+    )
+    monkeypatch.setattr(chat.conversions, "targets", lambda fmt: ["pdf"] if available else [])
+    args = MagicMock(), MagicMock(), uuid4(), uuid4(), "pptx", "", 3
+    full = json.loads(await chat.inspect(*args))
+    assert full["pdf"] is available
+    assert full.pop("fields") == fields
+    assert full == json.loads(await chat.inspect(*args, metadata_only=True))

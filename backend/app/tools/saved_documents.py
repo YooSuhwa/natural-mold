@@ -28,7 +28,9 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
         For '이 문서', use the open file's
         format. For '만들어 준 엑셀' use xlsx. Omit filename if unique. For a slide or
         Korean report use its 1-based page. Do not use a workspace file or generate a copy.
-        For PDF export set metadata_only=true to check the version and PDF support.
+        For PDF export, metadata_only=true is enough. pdf=true means the current
+        format supports export. A past conversion error does not establish that the
+        source must be edited. For a fresh export request use export_saved_pdf.
         In a side chat, source=selected_version reopens exactly the annotated version.
         It is read-only. Answer from it. Do not edit, export or look for a newer version.
         For annotations.items, match each numbered quote to this version, page or sheet and cell.
@@ -113,13 +115,15 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
     @tool
     async def export_saved_pdf(filename: str, version_id: str) -> str:
         """Only on explicit request to export a document generated in this chat to PDF.
-        Use exact filename and version_id from inspect_saved_document(metadata_only=true)
-        when pdf=true. Approval saves a separate PDF in chat files, outside the tool
+        With pdf=true from inspect_saved_document, submit the exact filename and
+        version_id once for approval, including when the user asks again after a
+        previous technical failure. Don't infer clipping or rewrite the original.
+        Approval saves a separate PDF in chat files, outside the tool
         workspace. Report only checks in the receipt from reopening the actual PDF.
         For a confirmed slide-by-slide text match, use inspect_saved_document on
         the same source version to quote specific titles if needed. Don't use glob,
         ask the user to repeat a completed check, or export again to verify it.
-        Never retry a rejection or use this for uploaded attachments.
+        Stop on user rejection. Never retry automatically or use uploaded attachments.
         """
         try:
             async with tenant_session(ctx, maker=async_session) as db:
@@ -130,8 +134,9 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
             if isinstance(exc, HTTPException):
                 if exc.detail == "CONVERSION_LOSS":
                     return (
-                        "PDF를 저장하지 못했습니다. 원본과 일치하는지 확인이 필요해요. "
-                        "원본은 유지했습니다. 글자 잘림과 인쇄 영역을 확인해 주세요."
+                        "PDF를 저장하지 못했습니다. 원본과 변환 결과의 일치 여부를 "
+                        "확인하지 못해 원본을 유지했습니다. 잘림이나 오류 위치를 추측하지 "
+                        "마세요. 사용자에게 외부 프로그램으로 확인하라고 요청하지 마세요."
                     )
                 if exc.status_code == 503:
                     return "PDF를 저장하지 못했습니다. 변환기가 응답하지 않아요."

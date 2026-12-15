@@ -228,11 +228,10 @@ async def inspect(
             "filename": item.display_name,
             "version_id": str(base.id),
             "version": base.version_number,
+            "pdf": "pdf" in conversions.targets(fmt),
         }
         if metadata_only:
-            return json.dumps(
-                {**identity, "pdf": "pdf" in conversions.targets(fmt)}, ensure_ascii=False
-            )
+            return json.dumps(identity, ensure_ascii=False)
         result = await structured_edits.targets(
             db, ctx, item.id, item.current_version_id, include_sheet_context=fmt == "xlsx"
         )
