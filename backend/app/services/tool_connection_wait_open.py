@@ -113,7 +113,9 @@ async def open_input_wait(
     input_id: uuid.UUID,
     items: Sequence[Mapping[str, Any]],
 ) -> ToolConnectionWait:
-    """2-2: wait the start's pending input, in the transaction that saves it."""
+    """2-2: wait the start's pending input, in the transaction that saves it. Its
+    requirements are counted when that transaction commits."""
+    requirements.count_on_commit(db.sync_session, items)
     wait = _new_wait(
         context=context,
         conversation_id=conversation_id,

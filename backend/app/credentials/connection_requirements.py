@@ -30,7 +30,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import event, select
-from sqlalchemy.orm import object_session
+from sqlalchemy.orm import Session, object_session
 from sqlalchemy.orm.exc import UnmappedInstanceError
 
 from app.config import settings
@@ -526,12 +526,19 @@ def _count_on_commit(run: Any, items: list[Mapping[str, Any]]) -> None:
     start that falls back to the legacy path) drops them. A run outside a session counts
     now."""
 
-    if not items or _UNCOUNTED.get():
-        return
     try:
         session = object_session(run)
     except UnmappedInstanceError:
         session = None
+    count_on_commit(session, items)
+
+
+def count_on_commit(session: Session | None, items: Sequence[Mapping[str, Any]]) -> None:
+    """Count ``items`` when ``session``'s outer transaction commits, not when it rolls
+    back; with no session, count now."""
+
+    if not items or _UNCOUNTED.get():
+        return
     if session is None:
         count(items)
         return
@@ -544,12 +551,14 @@ def _count_on_commit(run: Any, items: list[Mapping[str, Any]]) -> None:
     pending.extend(dict(item) for item in items)
 
 
-def _flush_counts(session: Any) -> None:
-    _log_counts(session.info.pop(_PENDING_COUNTS, ()))
+def _flush_counts(session: Session) -> None:
+    if not session.in_nested_transaction():
+        _log_counts(session.info.pop(_PENDING_COUNTS, ()))
 
 
-def _drop_counts(session: Any) -> None:
-    session.info.pop(_PENDING_COUNTS, None)
+def _drop_counts(session: Session) -> None:
+    if not session.in_nested_transaction():
+        session.info.pop(_PENDING_COUNTS, None)
 
 
 REFUSED_KEY = "connection_refused"

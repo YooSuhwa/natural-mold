@@ -337,8 +337,7 @@ class RunCredentialResolver:
         tool_names: Sequence[str],
         collected: list[dict[str, Any]],
     ) -> None:
-        """One entry per resource and fixing user, whichever agent of the run needs it;
-        each entry is counted once, when it is added."""
+        """One entry per resource and fixing user, whichever agent of the run needs it."""
         self._skipped.add((kind, resource_id))
         seen = {_collected_key(item) for item in collected}
         for req in found:
@@ -348,7 +347,6 @@ class RunCredentialResolver:
             if _collected_key(item) not in seen:
                 seen.add(_collected_key(item))
                 collected.append(item)
-                requirements.count([item])
 
     def _unrepairable(self, kind: str, row: Resource) -> dict[str, Any]:
         """A left-out link no one can reconnect from a card (a company credential): the

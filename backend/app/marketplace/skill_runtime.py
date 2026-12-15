@@ -439,9 +439,11 @@ async def resolve_runtime_credentials(
             "missing required credential bindings: " + ", ".join(aggregated_missing)
         )
         if not room and requirements.runtime_enabled():
-            requirements.attach(error, needed)
+            with requirements.uncounted():
+                requirements.attach(error, needed)
             if collect_waitable(needed):
                 return
+            requirements.count(needed)
         raise error
 
     if room:

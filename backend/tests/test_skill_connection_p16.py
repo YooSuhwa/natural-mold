@@ -31,6 +31,7 @@ and stops there.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -46,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import scheduler_tool_connection_waits as job
 from app.config import settings
 from app.credentials import connection_requirements as requirements
+from app.credentials import run_resolution
 from app.error_codes import marketplace_credential_required
 from app.exceptions import AppError
 from app.marketplace import credential_requirements
@@ -223,6 +225,44 @@ async def test_a_missing_skill_binding_refuses_with_its_key_requirement(
     public = requirements.to_public(item, viewer_user_id=TEST_USER_ID, can_view_config=False)
     assert public["resource"]["id"] == str(skill.id)
     assert "subject_user_id" not in public
+
+
+def _metric_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith("metric=tool_connection_requirement")
+    ]
+
+
+async def test_a_skill_key_refusal_is_counted_once(
+    db: AsyncSession, tmp_path: Path, scope: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    skill = _new_skill()
+    db.add(skill)
+    await db.commit()
+    await _refusal(db, skill, tmp_path)
+    assert _metric_lines(caplog) == [
+        "metric=tool_connection_requirement phase=launch reason=missing required=true "
+        "resource_type=skill fixable_by=me"
+    ]
+
+
+async def test_a_skill_key_two_agents_wait_for_is_not_counted_while_collecting(
+    db: AsyncSession, tmp_path: Path, scope: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The start counts its one wait entry when it opens the wait."""
+    caplog.set_level(logging.INFO)
+    skill = _new_skill()
+    db.add(skill)
+    await db.commit()
+    collected: list[dict[str, Any]] = []
+    with run_resolution.connections_collected(collected):
+        await resolve_runtime_credentials(_context(skill, tmp_path), db=db, cfg=_cfg(skill))
+        await resolve_runtime_credentials(_context(skill, tmp_path), db=db, cfg=_cfg(skill))
+    assert [item["resource"]["type"] for item in collected] == ["skill"]
+    assert _metric_lines(caplog) == []
 
 
 async def test_two_skills_give_one_requirement_each(
