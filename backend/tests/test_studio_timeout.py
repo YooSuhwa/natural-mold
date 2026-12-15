@@ -246,3 +246,45 @@ async def test_retrying_the_same_question_after_reference_calls_retains_the_budg
     policy = _build_default_reliability_middleware([model], configured_types=set())[1]
     await policy.awrap_model_call(request, first)
     assert seen == [0 if repeated else model.root_async_client.max_retries]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "expected"), [(500, 1), (504, 3)])
+async def test_research_checks_the_first_gateway_response_before_resending(status, expected):
+    sends = []
+
+    async def gateway(req):
+        sends.append(req)
+        detail = (
+            "Custom code guardrail execution failed: 보안 정책 위반: 인증 정보"
+            if status == 500
+            else "temporary"
+        )
+        return httpx.Response(status, json={"error": {"code": str(status), "message": detail}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(gateway)) as http:
+        model = ChatOpenAI(
+            model="test",
+            api_key=SecretStr("synthetic"),
+            base_url="https://gateway.invalid/v1",
+            metadata={"moldy_model_provider": "openai_compatible"},
+            max_retries=2,
+            http_async_client=http,
+        )
+        messages = [
+            HumanMessage("원문을 찾아 줘"),
+            AIMessage("", tool_calls=[{"name": "research_search", "args": {}, "id": "web"}]),
+            ToolMessage("원문", name="research_search", tool_call_id="web"),
+        ]
+        request = make_request(model).override(messages=messages, tools=[])
+        retry = _build_default_reliability_middleware([model], configured_types=set())[1]
+        retry.initial_delay = 0
+
+        async def send(attempt):
+            assert attempt.system_message == request.system_message
+            return await attempt.model.ainvoke([attempt.system_message, *attempt.messages])
+
+        with pytest.raises(openai.APIStatusError):
+            await retry.awrap_model_call(request, send)
+        assert len(sends) == expected
+        assert model.root_async_client.max_retries == 2

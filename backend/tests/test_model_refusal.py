@@ -499,3 +499,42 @@ async def test_same_provider_policy_does_not_cross_custom_endpoints() -> None:
     agent, config = await _ask([first, other], retry=RefusalRetry("same_provider"))
     assert other.seen == []
     assert "모델의 안전 정책" in str((await _last(agent, config)).content)
+
+
+def test_gateway_policy_denial_is_not_a_transient_500() -> None:
+    import httpx
+    import openai
+
+    from app.agent_runtime.runtime.models import _is_retryable_model_error
+
+    def rejected(details: str):
+        return openai.InternalServerError(
+            "failed",
+            response=httpx.Response(500, request=httpx.Request("POST", "https://llm.example")),
+            body={"code": "500", "message": "Custom code guardrail execution failed: " + details},
+        )
+
+    error = rejected("보안 정책 위반: 인증 정보가 포함된 요청은 처리할 수 없습니다.")
+    assert classify_refusal(error) == Refusal("content_filter", "gateway_policy")
+    assert not _is_retryable_model_error(error)
+    assert classify_refusal(rejected("temporary service failure")) is None
+
+
+@pytest.mark.parametrize("name", ["research_search", "tavily_search", "web_scraper", "web_search"])
+def test_stored_signed_search_does_not_reenter_the_model_or_break_tool_pairs(name: str) -> None:
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    from app.guardrails.history import model_copy, viewer_copy
+
+    signed = "https://example.org/x?AWSAccessKeyId=old&Signature=opaque"
+    old = ToolMessage(signed, name=name, tool_call_id="src", id="result", artifact={"url": signed})
+    public = ToolMessage("https://example.org/?date=2027", name=name, tool_call_id="ok")
+    plain = ToolMessage(signed, name="read_file", tool_call_id="raw")
+    messages = [HumanMessage("조사"), old, public, plain]
+    for project in (model_copy, viewer_copy):
+        copied = project(messages)
+        assert isinstance(copied[1], ToolMessage)
+        assert copied[1].tool_call_id == "src" and copied[1].id == old.id
+        assert "opaque" not in str(copied[1])
+        assert copied[2] is public and copied[3] is plain
+    assert old.content == signed

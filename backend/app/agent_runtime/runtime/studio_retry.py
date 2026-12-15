@@ -1,10 +1,10 @@
-"""Use the existing attempt budget for timeouts while drafting a document."""
+"""Bound model sends during research and drafting without replaying a partial stream."""
 
 import logging
 from copy import copy
 
 from langchain.agents.middleware import ModelRequest, ModelRetryMiddleware
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI
 
@@ -16,6 +16,7 @@ from app.agent_runtime.runtime.model_refusal import (
     resending_refused_request,
 )
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError, room_dispatch_denied
+from app.guardrails.public_sources import PUBLIC_WEB_TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -47,11 +48,20 @@ def _authoring(request: ModelRequest) -> bool:
     return False
 
 
+def _after_research(request: ModelRequest) -> bool:
+    for message in reversed(request.messages):
+        if not isinstance(message, ToolMessage):
+            break
+        if message.name in PUBLIC_WEB_TOOLS:
+            return True
+    return False
+
+
 def _single_attempt(request: ModelRequest):
     model = getattr(request, "model", None)
     if type(model) is not ChatOpenAI or provider_of(model) != "openai_compatible":
         return None
-    if not _authoring(request):
+    if not _authoring(request) and not _after_research(request):
         return None
     root = model.root_async_client
     if (
@@ -129,9 +139,10 @@ class StudioAwareRetry(ModelRetryMiddleware):
             updated = current.override(model=boundary.attach(single))
             if timeouts:
                 logger.info("studio_model_retry prior_timeouts=%d", timeouts)
-                updated = updated.override(
-                    system_message=_next_step(current.system_message, timeouts)
-                )
+                if _authoring(current):
+                    updated = updated.override(
+                        system_message=_next_step(current.system_message, timeouts)
+                    )
             try:
                 return await handler(updated)
             except Exception as exc:

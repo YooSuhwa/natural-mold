@@ -190,3 +190,31 @@ async def test_unavailable_public_article_gives_safe_recovery_without_url_or_res
     assert "근거" in result and "검색" in result
     for desc in (_build_web_scraper_tool().description, web_scraper.description):
         assert "추측" in desc and "주소" in desc
+
+
+async def test_scraper_omits_signed_download_without_losing_public_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            text=(
+                "<p>원문</p><p>https://media.example/?X-Amz-Security-Token=ephemeral</p>"
+                "<p>https://example.org/?date=2027</p><p>한국 시간</p>"
+            ),
+        )
+
+    text = await _run_scraper(monkeypatch, handler, f"http://{PUBLIC_IP}/")
+    assert "원문" in text and "한국 시간" in text and "?date=2027" in text
+    assert "ephemeral" not in text
+
+
+async def test_signed_public_link_is_never_fetched_or_echoed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        pytest.fail("signed link was sent")
+
+    url = f"http://{PUBLIC_IP}/?%58-amz-credential=ephemeral"
+    text = await _run_scraper(monkeypatch, handler, url)
+    assert "인증" in text and "ephemeral" not in text

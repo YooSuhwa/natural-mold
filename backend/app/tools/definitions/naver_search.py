@@ -14,6 +14,7 @@ from typing import Any
 
 from app.credentials.authenticate import apply_authentication
 from app.credentials.registry import registry as credential_registry
+from app.guardrails.public_sources import has_signed_link
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.parameters import FieldDef, FieldKind
 
@@ -69,7 +70,9 @@ def _make_runner(endpoint: str):
         return {
             "http_status": response.status_code,
             "total": body.get("total", 0),
-            "items": _format_items(body.get("items", [])),
+            "items": [
+                item for item in _format_items(body.get("items", [])) if not has_signed_link(item)
+            ],
         }
 
     return _runner

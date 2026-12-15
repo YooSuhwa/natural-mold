@@ -38,6 +38,7 @@ from app.agent_runtime.temporal import (
 from app.agent_runtime.ui_data_projection import DEMO_UI_DATA_TOOL_NAME, demo_ui_data_tool_name
 from app.agent_runtime.url_guard import BlockedUrlError, ensure_url_allowed
 from app.config import settings
+from app.guardrails.public_sources import OMITTED, has_signed_link, public_text
 from app.hooks import HookContext, HookResult, hooks
 from app.outbound.client import outbound_http_client
 from app.outbound.destination import (
@@ -139,8 +140,15 @@ def reset_tool_http_client_for_tests() -> None:
 
 def _build_web_search_tool() -> BaseTool:
     from langchain_community.tools import DuckDuckGoSearchResults
+    from langchain_community.utilities.duckduckgo_search import DuckDuckGoSearchAPIWrapper
+
+    class PublicSearch(DuckDuckGoSearchAPIWrapper):
+        def results(self, query: str, max_results: int, source: str | None = None):
+            rows = super().results(query, max_results, source)
+            return [row for row in rows if not has_signed_link(row)]
 
     return DuckDuckGoSearchResults(
+        api_wrapper=PublicSearch(),
         name="web_search",
         description=(
             "웹에서 키워드를 검색하여 최신 뉴스와 정보를 찾습니다. "
@@ -165,6 +173,8 @@ async def _fetch_scrape_response(client: httpx.AsyncClient, url: str) -> tuple[s
 
     target = url
     for _ in range(_SCRAPE_MAX_REDIRECTS + 1):
+        if has_signed_link(target):
+            raise BlockedUrlError(OMITTED)
         await ensure_url_allowed(target)
         async with client.stream("GET", target, follow_redirects=False) as resp:
             if resp.is_redirect:
@@ -199,7 +209,7 @@ async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
     try:
         _final_url, body, encoding = await _fetch_scrape_response(client, url)
     except BlockedUrlError as exc:
-        logger.warning("web_scraper blocked URL %r: %s", url, exc)
+        logger.warning("web_scraper blocked a URL")
         return f"Error: 허용되지 않는 주소입니다 — {exc}"
     except httpx.HTTPError as exc:
         status = (
@@ -213,7 +223,7 @@ async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
     soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
     for tag in soup(["script", "style", "nav", "footer", "header"]):
         tag.decompose()
-    return soup.get_text(separator="\n", strip=True)
+    return public_text(soup.get_text(separator="\n", strip=True))
 
 
 def _build_web_scraper_tool() -> BaseTool:
