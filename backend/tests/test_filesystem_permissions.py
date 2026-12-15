@@ -1313,7 +1313,18 @@ async def test_scoped_offload_permissions_follow_actor_backend(tmp_path: Path) -
 
     search = _tool_by_name(middleware, "grep")
     assert "read_file" in search.description and "offset" in search.description
-    for path in (own_spill, sibling_spill):
+    result = await tool_coroutine(search)(
+        path=own_spill, pattern="spill", runtime=runtime, output_mode="content"
+    )
+    assert result.status == "success" and "spill" in result.content
+    assert "grep that directory" not in search.description
+    for path in (
+        own_history,
+        sibling_spill,
+        f"{own.artifacts_root}/large_tool_results",
+        own_spill + "/child",
+        own_spill + "/../tool-result",
+    ):
         blocked = await tool_coroutine(search)(path=path, pattern="spill", runtime=runtime)
         assert blocked.status == "error"
         assert blocked.content == "Error: filesystem permission denied"

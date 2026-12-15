@@ -176,9 +176,10 @@ def _guard_tool(
 
     if tool.name == "grep":
         tool.description = (
-            "Saved large tool results and conversation history cannot be searched. "
-            "Use read_file on the exact supplied reference with offset and limit instead.\n\n"
-            + tool.description
+            "For saved large results, search only the exact supplied file path without glob. "
+            "Use output_mode='content' to see matching lines. Never search offload directories "
+            "or conversation history. Use read_file with offset and limit for more context.\n\n"
+            + tool.description.partition("Offloaded large tool results live under")[0].rstrip()
         )
     tool.func = guarded_sync
     tool.coroutine = guarded_async
