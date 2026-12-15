@@ -3121,6 +3121,7 @@
       "missingPages": " Unread pages {pages}",
       "documentNumber": "Document {number}",
       "missingCitation": "The source for this citation is unavailable.",
+      "previousAnswer": "In the last answer",
       "answerSources": "Documents used in this answer",
       "loadingSources": "Loading sources…",
       "noSources": "No document sources recorded for this answer.",

@@ -40,6 +40,30 @@ function sheetBounds(sheet: Element, range: Range, first: HTMLElement, last: HTM
   }
 }
 
+function selectedQuote(selection: Selection, range: Range, page: HTMLElement | null) {
+  const rendered = selection.toString()
+  if (!page?.dataset.hangulPage || !rendered.includes('\n')) return rendered
+  // Chromium inserts breaks between adjacent SVG runs even inside a styled word.
+  const raw = range.toString()
+  if (raw.replace(/\s/g, '') !== rendered.replace(/\s/g, '')) return rendered
+  let previous: DOMRect | undefined
+  for (const run of page.querySelectorAll('svg text')) {
+    if (!range.intersectsNode(run)) continue
+    const rect = run.getBoundingClientRect()
+    if (!rect.height || !rect.width) return rendered
+    if (previous) {
+      const tolerance = Math.min(rect.height, previous.height) / 4
+      if (
+        Math.abs(rect.bottom - previous.bottom) > tolerance ||
+        Math.abs(rect.left - previous.right) > tolerance
+      )
+        return rendered
+    }
+    previous = rect
+  }
+  return previous ? raw : rendered
+}
+
 export function readDocumentQuote(
   root: HTMLElement,
   selection: Selection | null,
@@ -79,7 +103,7 @@ export function readDocumentQuote(
   const first = sheet ? cell(start) : (page ?? body)
   const last = sheet ? cell(end) : (page ?? body)
   if (!first || !last) return null
-  const quote = selection.toString().trim().replace(/\s+/g, ' ')
+  const quote = selectedQuote(selection, range, page).trim().replace(/\s+/g, ' ')
   if (!quote || quote.length > 2000) return null
   const bounds = sheet
     ? sheetBounds(sheet, range, first, last)

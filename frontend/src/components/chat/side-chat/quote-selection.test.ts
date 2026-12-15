@@ -185,3 +185,50 @@ it('limits an Excel annotation to cells containing selected text at browser rang
     end: 6,
   })
 })
+
+it('keeps split Hangul styling contiguous without joining other rows or columns', () => {
+  const { root, paragraph, selection } = selectedText()
+  Object.assign(root.dataset, {
+    documentChat: id,
+    documentSource: id,
+    documentVersion: id,
+    documentNumber: '2',
+    documentName: '계획.hwpx',
+  })
+  const body = paragraph.parentElement
+  if (!body || !selection) throw Error('missing body')
+  body.dataset.slot = 'document-body'
+  paragraph.dataset.hangulPage = '3'
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  const nodes = ['표 Ⅱ-', '1', '과 같은 순서'].map((text, i) => {
+    const run = document.createElementNS(svg.namespaceURI, 'text')
+    run.textContent = text
+    run.getBoundingClientRect = () => new DOMRect(20 * i, 25, 20, 14)
+    svg.append(run)
+    return run
+  })
+  paragraph.replaceChildren(svg)
+  const range = document.createRange()
+  const start = nodes[0].firstChild
+  const end = nodes[2].firstChild
+  if (!start || !end) throw Error('missing SVG text')
+  range.setStart(start, 2)
+  range.setEnd(end, 4)
+  Object.defineProperty(range, 'getBoundingClientRect', {
+    value: () => new DOMRect(10, 25, 45, 14),
+  })
+  selection.removeAllRanges()
+  selection.addRange(range)
+  const rendered = Object.create(selection, {
+    rangeCount: { value: 1 },
+    isCollapsed: { value: false },
+    getRangeAt: { value: () => range },
+    toString: { value: () => 'Ⅱ-\n1\n과 같은' },
+  }) as Selection
+  const read = () => readDocumentQuote(root, rendered, id)?.annotation.selection.quote
+  expect(read()).toBe('Ⅱ-1과 같은')
+  nodes[2].getBoundingClientRect = () => new DOMRect(130, 25, 20, 14)
+  expect(read()).toBe('Ⅱ- 1 과 같은')
+  nodes[2].getBoundingClientRect = () => new DOMRect(40, 45, 20, 14)
+  expect(read()).toBe('Ⅱ- 1 과 같은')
+})

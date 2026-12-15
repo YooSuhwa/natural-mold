@@ -96,3 +96,13 @@ it('keeps skipped pages and source warnings visible next to the composer', () =>
   expect(screen.getByText('분량 제한으로 일부 자료가 빠졌어요.')).toBeVisible()
   expect(screen.queryByText(/예약표.xlsx v1/)).toBeNull()
 })
+
+it('labels the answer that used a partial version instead of suggesting an old edit target', () => {
+  const item = documentStatus(true)
+  const source = item.evidence.data?.items[0]
+  if (!source) throw Error('missing source')
+  source.partial = true
+  render(<DocumentStatusNotice {...item} active={false} />)
+  expect(screen.getByRole('status')).toHaveTextContent('직전 답변 기준')
+  expect(screen.getByRole('link')).toHaveTextContent('예약표.xlsx v1 일부 내용만 읽었어요')
+})
