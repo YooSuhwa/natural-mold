@@ -31,7 +31,12 @@ from app.services.ag_ui_read_pending import CurrentReadInterrupts, current_read_
 from app.services.ag_ui_read_projection import CommittedProjection
 from app.services.ag_ui_read_target import ReadTarget, resolve_read_target, snapshot_required
 from app.services.ag_ui_snapshot_projection import AgUiRunSnapshot, Row
-from app.services.ag_ui_tool_continuation_cache import ContinuationCache
+from app.services.ag_ui_tool_continuation_cache import (
+    ContinuationCache,
+    IssuanceScope,
+    committed_source_digest,
+    redaction_digest,
+)
 
 
 @dataclass(slots=True)
@@ -160,6 +165,14 @@ async def replay_snapshot_run(
         or (parent_public_id is not None and parent_public_id != target.parent_public_id)
     ):
         raise resume_not_found()
+    digest = (
+        await committed_source_digest(db, conversation.id, run.id)
+        if continuation_cache is not None
+        and initial_page is None
+        and run.status == "interrupted"
+        and not target.delegated
+        else None
+    )
     projection = CommittedProjection(target, secret_values)
     fold = AgUiRunSnapshot(public_activity_types=PUBLIC_ACTIVITY_TYPES, physical_run_id=str(run.id))
     owners = _ObservedOwners()
@@ -221,6 +234,28 @@ async def replay_snapshot_run(
         owners.observe(page)
         if last:
             break
+    if (
+        continuation_cache is not None
+        and digest is not None
+        and not page.has_more
+        and not owners.namespaces
+        and len(owners.tool_approval_ids) == 1
+        and not owners.other_interrupt_ids
+        and (calls := projection.interrupted_calls)
+    ):
+        scope = IssuanceScope(
+            context.user_id,
+            context.tenant_id,
+            context.org_id,
+            conversation.id,
+            target.public_id,
+            next(iter(owners.tool_approval_ids)),
+            target.visibility,
+            digest,
+            redaction_digest(secret_values),
+            target.tool_continuations,
+        )
+        continuation_cache.replayed[run.id] = (scope, calls)
     result.messages = fold.messages()
     result.message_links = fold.links_by_id()
     result.root_issuances = projection.root_issuances

@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass
-from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
-import orjson
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from sqlalchemy import select
@@ -29,7 +27,13 @@ from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_commands import PROJECTION_VERSION, load_run_identities
 from app.services.ag_ui_journal import read_journal_page
 from app.services.ag_ui_read_access import load_child_visibility, require_read_run
-from app.services.ag_ui_tool_continuation_cache import ContinuationCache, committed_source_digest
+from app.services.ag_ui_read_pending import constrain_legacy_child_visibility
+from app.services.ag_ui_tool_continuation_cache import (
+    ContinuationCache,
+    IssuanceScope,
+    committed_source_digest,
+    redaction_digest,
+)
 from app.services.chat.secrets import collect_conversation_secret_values
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
@@ -241,6 +245,7 @@ async def _issued(
             physical_run_id=predecessor.run.id,
             after=after,
             secret_values=secrets,
+            snapshot=True,
         )
         shape = (page.generation, page.high_water)
         if page.gap or not page.entries or boundary is not None and boundary != shape:
@@ -279,22 +284,31 @@ async def _verified_issuance(
         return await _issued(db, conversation, origin, prior, secrets)
     run = origin.run.id
     digest = await committed_source_digest(db, conversation.id, run)
-    identity = (
+    visibility = origin.visibility
+    if cache.snapshot_prefixes is not None:
+        visibility = await constrain_legacy_child_visibility(
+            db, conversation, context, origin.run, origin.visibility, cache.non_delegating
+        )
+    scope = IssuanceScope(
         context.user_id,
         context.tenant_id,
         context.org_id,
         conversation.id,
         origin.public_id,
         origin.interrupt_id,
-        origin.checkpoint_id,
-        origin.visibility,
+        visibility,
         digest,
         redaction,
         prior,
     )
+    identity = (scope, origin.checkpoint_id, origin.visibility)
     stored = cache.entries.get(run)
     if stored is not None and stored[0] == identity:
         return stored[1]
+    replayed = cache.replayed.pop(run, None)
+    if replayed is not None and replayed[0] == scope:
+        cache.entries[run] = (identity, replayed[1])
+        return replayed[1]
     issued = await _issued(db, conversation, origin, prior, secrets)
     if not issued or digest != await committed_source_digest(db, conversation.id, run):
         cache.entries.pop(run, None)
@@ -340,7 +354,7 @@ async def read_tool_continuations(
         secrets = cache.snapshot_secrets if cache else None
         if secrets is None:
             secrets = await collect_conversation_secret_values(db, conversation, context)
-        redaction = sha256(orjson.dumps(sorted(secrets))).digest() if cache else b""
+        redaction = redaction_digest(secrets) if cache else b""
         for origin in reversed(chain):
             pending = await _verified_issuance(
                 db, conversation, context, origin, pending, secrets, redaction, cache
