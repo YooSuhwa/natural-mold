@@ -16,6 +16,7 @@ from app.services.artifacts import (
     office_fields,
     print_charts,
     print_html,
+    print_sheet,
     print_word,
     report_layout,
 )
@@ -82,7 +83,8 @@ def prepare(
             text, chart = workbook.print_layout(parts)
             return data, {}, [PageContent(text, 0, chart)]
         bars = print_charts.sheet(parts, cells)
-        return data, {}, [PageContent("".join(cells.values()), 0, bars)]
+        copy, text = print_sheet.layout(data, parts, cells, fit=bars is None)
+        return copy, {}, [PageContent(text, 0, bars)]
     contents = []
     index = 0
     for path in office_fields.slides(parts, "pptx"):

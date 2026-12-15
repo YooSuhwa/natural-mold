@@ -337,3 +337,38 @@ async def test_chat_resume_keeps_selected_document_scope_across_approvals(monkey
         db.scalar = AsyncMock(side_effect=[second, invalid])
         with pytest.raises(ValueError, match="active chat"):
             await chat.active(db, ctx, cid, second.id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "detail", "expected"),
+    [
+        (422, "CONVERSION_LOSS", "일치"),
+        (503, "DOCUMENT_ENGINE_INTERRUPTED", "변환기"),
+        (409, "SOURCE_CHANGED", "버전"),
+        (404, "hidden other filename", "확인"),
+    ],
+)
+async def test_pdf_error_identifies_recoverable_stage_without_leaking_details(
+    status, detail, expected, monkeypatch
+):
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+
+    from app.authz.org_context import OrgContext
+    from app.tools import saved_documents
+
+    monkeypatch.setattr(saved_documents, "tenant_session", MagicMock())
+    monkeypatch.setattr(
+        saved_documents.chat_revisions,
+        "export_pdf",
+        AsyncMock(side_effect=HTTPException(status, detail)),
+    )
+    tools = saved_documents.revision_tools(OrgContext(uuid4(), uuid4(), uuid4()), uuid4(), uuid4())
+    export = next(tool for tool in tools if tool.name == "export_saved_pdf")
+    result = await export.ainvoke({"filename": "운행.xlsx", "version_id": str(uuid4())})
+    assert result.startswith("PDF를 저장하지 못했습니다.")
+    assert expected in result
+    assert detail not in result

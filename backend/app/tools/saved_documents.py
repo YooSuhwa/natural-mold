@@ -97,7 +97,17 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
                     db, ctx, cid, run, filename, UUID(version_id)
                 )
             return f"파일 목록에 {name} 저장 완료. 원본은 유지됩니다."
-        except (AppError, HTTPException, ValueError, KeyError):
+        except (AppError, HTTPException, ValueError, KeyError) as exc:
+            if isinstance(exc, HTTPException):
+                if exc.detail == "CONVERSION_LOSS":
+                    return (
+                        "PDF를 저장하지 못했습니다. 원본과 일치하는지 확인이 필요해요. "
+                        "원본은 유지했습니다. 글자 잘림과 인쇄 영역을 확인해 주세요."
+                    )
+                if exc.status_code == 503:
+                    return "PDF를 저장하지 못했습니다. 변환기가 응답하지 않아요."
+                if exc.detail == "SOURCE_CHANGED":
+                    return "PDF를 저장하지 못했습니다. 문서 버전이 바뀌었어요."
             return "PDF를 저장하지 못했습니다. 최신 버전과 PDF 변환 지원 여부를 확인하세요."
 
     return [inspect_saved_document, revise_saved_document, export_saved_pdf]
