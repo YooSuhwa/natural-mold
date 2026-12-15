@@ -53,18 +53,38 @@ async def active(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UU
     row = await db.scalar(
         stmt.with_for_update().execution_options(populate_existing=True) if lock else stmt
     )
-    if (
-        not row
-        or row.user_id != ctx.user_id
-        or row.run_source != "CHAT"
-        or row.credential_subject_user_id not in (None, ctx.user_id)
-    ):
-        raise ValueError("Not the calling user's active chat")
-    return ((row.metadata_json or {}).get("attachment_inputs") or {}).get("items", [])
+    visited: set[uuid.UUID] = set()
+    while row and row.id not in visited:
+        if (
+            row.user_id != ctx.user_id
+            or row.run_source != "CHAT"
+            or row.credential_subject_user_id not in (None, ctx.user_id)
+        ):
+            break
+        if row.source != "resume":
+            return ((row.metadata_json or {}).get("attachment_inputs") or {}).get("items", [])
+        if not row.parent_run_id:
+            break
+        visited.add(row.id)
+        row = await db.scalar(
+            select(ConversationRun).where(
+                ConversationRun.id == row.parent_run_id,
+                ConversationRun.conversation_id == cid,
+                private_run_predicate(ctx),
+            )
+        )
+    raise ValueError("Not the calling user's active chat")
 
 
 async def find_one(
-    db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, refs: list, fmt: Format, name: str
+    db: AsyncSession,
+    ctx: OrgContext,
+    cid: uuid.UUID,
+    refs: list,
+    fmt: Format,
+    name: str,
+    *,
+    verify_run: uuid.UUID | None = None,
 ):
     stmt = select(ConversationArtifact).where(
         private_artifact_predicate(ctx),
@@ -84,8 +104,19 @@ async def find_one(
         raise ValueError("No unique document")
     item = await proposals.source(db, ctx, candidates[0].id)
     ref = ids.get(str(item.id))
-    if ref and (ref.get("id") != str(item.current_version_id) or ref.get("edit_target_id")):
+    if ref and ref.get("edit_target_id"):
         raise ValueError("Selected version is not editable")
+    if ref and ref.get("id") != str(item.current_version_id):
+        if not verify_run or not item.current_version_id:
+            raise ValueError("Selected version is not editable")
+        current = await proposals.version(db, item, item.current_version_id)
+        meta = current.metadata_json or {}
+        if (
+            meta.get("mode") != "edit"
+            or meta.get("parent_version_id") != ref.get("id")
+            or meta.get("revision_run_id") != str(verify_run)
+        ):
+            raise ValueError("Selected version is not editable")
     return item
 
 
@@ -100,7 +131,7 @@ async def inspect(
     metadata_only: bool = False,
 ):
     refs = await active(db, ctx, cid, run)
-    item = await find_one(db, ctx, cid, refs, fmt, name)
+    item = await find_one(db, ctx, cid, refs, fmt, name, verify_run=run)
     if not item.current_version_id:
         raise ValueError
     if metadata_only:
@@ -205,6 +236,7 @@ async def revise(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UU
         proposals.Confirmation(
             base_version_id=edit.version_id, request_id=request_id, digest=proposal["digest"]
         ),
+        revision_run_id=run,
     )
     return result
 

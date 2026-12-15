@@ -315,6 +315,8 @@ async def confirm(
     artifact_id: uuid.UUID,
     proposal_id: uuid.UUID,
     body: Confirmation,
+    *,
+    revision_run_id: uuid.UUID | None = None,
 ) -> tuple[dict, bool]:
     row, artifact, target = await lookup(db, context, artifact_id, proposal_id, lock=True)
     if (row.base_version_id, row.request_id, row.digest) != (
@@ -395,6 +397,7 @@ async def confirm(
                 "target_conversation_id": str(target.id),
                 **(row.validation or {}),
                 **resource_meta,
+                **({"revision_run_id": str(revision_run_id)} if revision_run_id else {}),
             },
         )
     )

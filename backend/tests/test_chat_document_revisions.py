@@ -251,3 +251,89 @@ def test_caption_requires_rendered_text_match_in_single_run():
     assert (target["index"], target["page"], target["value"]) == (627, 3, label["text"])
     label["text"] = "<표 2> 인원 적은 순"
     assert caption_fields(root, geometry, 627) == []
+
+
+@pytest.mark.asyncio
+async def test_chat_can_check_only_its_own_direct_revision_of_pinned_selection(monkeypatch):
+    import json
+    import uuid
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.services.artifacts import chat_revisions as chat
+
+    run, other, cid, pinned, saved = (uuid.uuid4() for _ in range(5))
+    db = MagicMock()
+    item = SimpleNamespace(id=uuid.uuid4(), current_version_id=saved, display_name="계획.hwpx")
+    db.scalars = AsyncMock(return_value=MagicMock())
+    db.scalars.return_value.all.return_value = [item]
+    ref = {"id": str(pinned), "source_id": str(item.id), "document_kind": "hwpx"}
+    ctx = MagicMock()
+    metadata = {"mode": "edit", "revision_run_id": str(run), "parent_version_id": str(pinned)}
+    base = SimpleNamespace(id=saved, version_number=2, metadata_json=metadata)
+    monkeypatch.setattr(chat, "active", AsyncMock(return_value=[ref]))
+    monkeypatch.setattr(chat, "private_artifact_predicate", lambda ctx: True)
+    monkeypatch.setattr(chat.proposals, "source", AsyncMock(return_value=item))
+    monkeypatch.setattr(chat.proposals, "version", AsyncMock(return_value=base))
+
+    async def inspect(caller):
+        return json.loads(
+            await chat.inspect(db, ctx, cid, caller, "hwpx", item.display_name, 3, True)
+        )
+
+    assert (await inspect(run))["version_id"] == str(saved)
+    with pytest.raises(ValueError, match="Selected version"):
+        await chat.find_one(db, ctx, cid, [ref], "hwpx", item.display_name)
+    with pytest.raises(ValueError, match="Selected version"):
+        await inspect(other)
+    ref["edit_target_id"] = str(uuid.uuid4())
+    with pytest.raises(ValueError, match="Selected version"):
+        await inspect(run)
+    del ref["edit_target_id"]
+    for key, value in (
+        ("mode", "restore"),
+        ("parent_version_id", str(other)),
+        ("revision_run_id", None),
+    ):
+        base.metadata_json = {**metadata, key: value}
+        with pytest.raises(ValueError, match="Selected version"):
+            await inspect(run)
+
+
+@pytest.mark.asyncio
+async def test_chat_resume_keeps_selected_document_scope_across_approvals(monkeypatch):
+    import uuid
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.services.artifacts import chat_revisions as chat
+
+    user, cid = uuid.uuid4(), uuid.uuid4()
+    ctx = SimpleNamespace(user_id=user)
+    ref = {"id": str(uuid.uuid4()), "annotation_scope": [{"page": 3}]}
+
+    def row(parent=None):
+        return SimpleNamespace(
+            id=uuid.uuid4(),
+            user_id=user,
+            run_source="CHAT",
+            source="resume" if parent else "chat",
+            parent_run_id=parent.id if parent else None,
+            credential_subject_user_id=user,
+            metadata_json={} if parent else {"attachment_inputs": {"items": [ref]}},
+        )
+
+    original = row()
+    first = row(original)
+    second = row(first)
+    monkeypatch.setattr(chat, "private_run_predicate", lambda ctx: True)
+    monkeypatch.setattr(chat, "require_private_actor", AsyncMock())
+    monkeypatch.setattr(chat.proposals, "destination", AsyncMock())
+    db = SimpleNamespace(scalar=AsyncMock(side_effect=[second, first, original]))
+    assert await chat.active(db, ctx, cid, second.id) == [ref]
+    for invalid in (None, second, row()):
+        if invalid is not None and invalid is not second:
+            invalid.user_id = uuid.uuid4()
+        db.scalar = AsyncMock(side_effect=[second, invalid])
+        with pytest.raises(ValueError, match="active chat"):
+            await chat.active(db, ctx, cid, second.id)
