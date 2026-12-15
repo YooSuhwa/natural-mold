@@ -248,6 +248,7 @@ def test_caption_requires_rendered_text_match_in_single_run():
     label = {"paragraph": 0, "page": 3, "text": "<표 2> 인원 많은 순"}
     geometry = [{"captions": [label]}]
     [target] = caption_fields(root, geometry, 627)
+    assert target["limit"] == 120
     assert (target["index"], target["page"], target["value"]) == (627, 3, label["text"])
     label["text"] = "<표 2> 인원 적은 순"
     assert caption_fields(root, geometry, 627) == []
@@ -372,3 +373,63 @@ async def test_pdf_error_identifies_recoverable_stage_without_leaking_details(
     assert result.startswith("PDF를 저장하지 못했습니다.")
     assert expected in result
     assert detail not in result
+
+
+@pytest.mark.asyncio
+async def test_title_growth_needs_a_render_check_before_saving(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+
+    from app.models.conversation_artifact import ConversationArtifact
+    from app.services.artifacts import structured_edits as edits
+
+    fields: list[dict] = [
+        {
+            "index": 3,
+            "value": "관측지 비교",
+            "kind": "cell",
+            "page": 3,
+            "cell_index": 1,
+            "cell_paragraph": 0,
+        },
+        {
+            "index": 4,
+            "value": "<표 2> 모의 예약 인원",
+            "kind": "paragraph",
+            "page": 3,
+            "paragraph": 7,
+            "role": "caption",
+            "limit": 120,
+        },
+    ]
+    monkeypatch.setattr(edits, "read", AsyncMock(return_value=fields))
+    renderer = AsyncMock(return_value=b"reopened")
+    verify = Mock()
+    monkeypatch.setattr(edits.document_engine, "run", renderer)
+    monkeypatch.setattr(edits.hangul, "check_edit", verify)
+    body = edits.Request(
+        base_version_id=uuid4(),
+        base_sha256="a" * 64,
+        request_id=uuid4(),
+        changes=[
+            edits.FieldEdit(index=3, before=fields[0]["value"], after="관측지별 예약 실적"),
+            edits.FieldEdit(index=4, before=fields[1]["value"], after="<표 2> 예약·매출 현황"),
+        ],
+    )
+    item = ConversationArtifact(extension="hwpx")
+    assert await edits.apply(item, b"original", body) == b"reopened"
+    args = renderer.await_args
+    assert args is not None and args.args == ("checked_edit", "hwpx", "hwpx", b"original")
+    changes = args.kwargs["changes"]
+    assert [c["page"] for c in changes] == [3, 3]
+    assert changes[0]["cell_index"] == 1 and changes[1]["role"] == "caption"
+    verify.assert_called_once_with(b"original", b"reopened", changes)
+    renderer.reset_mock()
+    verify.reset_mock()
+    renderer.side_effect = HTTPException(422, "DOCUMENT_ENGINE_FAILED")
+    with pytest.raises(HTTPException):
+        await edits.apply(item, b"original", body)
+    renderer.assert_awaited_once()
+    verify.assert_not_called()

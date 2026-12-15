@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { verifyPositions } from './verify-positions.mjs'
 import { imageEvidence } from './image-evidence.mjs'
 import { HwpDocument, initSync } from './rhwp/rhwp.js'
 initSync({ module: readFileSync(new URL('./rhwp/rhwp_bg.wasm', import.meta.url)) })
@@ -32,6 +33,15 @@ function inspect(path, exportHwp=false) {
     doc.setDpi(96)
     const pages = doc.pageCount()
     if (pages < 1 || pages > 50) throw Error('page limit')
+    if (existsSync('verify-positions.json')) {
+      const source = new HwpDocument(readFileSync('source.hwpx'))
+      try {
+        source.setDpi(96)
+        verifyPositions(source, doc, JSON.parse(readFileSync('verify-positions.json', 'utf8')))
+      } finally {
+        source.free()
+      }
+    }
     const content = []
     const tables = []
     const paragraphs = new Map()

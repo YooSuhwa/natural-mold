@@ -15,7 +15,7 @@ from lxml import etree
 STUDIO = Path("/engine/studio/tools")
 
 
-def edit(changes):
+def edit(changes, *, checked=False):
     with (
         zipfile.ZipFile("source.hwpx") as src,
         zipfile.ZipFile("result.hwpx", "w") as dst,
@@ -24,7 +24,8 @@ def edit(changes):
         xml = etree.fromstring(src.read("Contents/section0.xml"), parser=parser)
         cells = xml.findall(".//{*}tc")
         prose = [change for change in changes if change.get("kind") == "paragraph"]
-        if prose:
+        layout = [change for change in prose if change.get("role") == "caption"]
+        if len(prose) > len(layout):
             Path("check-report").touch()
             Path("report-edits.json").write_text(json.dumps(prose))
         for change in changes:
@@ -43,6 +44,19 @@ def edit(changes):
             else:
                 if "cell_paragraph" in change:
                     cell = cells[change["cell_index"]]
+                    if "page" in change:
+                        table = cell.getparent().getparent()
+                        host = table.getparent().getparent()
+                        layout.append(
+                            {
+                                "paragraph": xml.index(host),
+                                "cell": table.findall("{*}tr/{*}tc").index(cell),
+                                "part": change["cell_paragraph"],
+                                "page": change["page"],
+                                "before": change["before"],
+                                "after": change["after"],
+                            }
+                        )
                     p = cell.findall("{*}subList/{*}p")[change["cell_paragraph"]]
                     if len(p) != 1 or len(p[0]) != 1:
                         raise ValueError("Unsupported cell paragraph")
@@ -60,6 +74,10 @@ def edit(changes):
                 raise ValueError("Incorrect target")
             target[0][:] = []
             target[0].text = change["after"]
+        if checked and not layout:
+            raise ValueError("Missing layout proof")
+        if layout:
+            Path("verify-positions.json").write_text(json.dumps(layout))
         for entry in src.infolist():
             if entry.filename.startswith("Preview/"):
                 continue
@@ -182,7 +200,10 @@ def main():
             call("node", "/engine/export-pdf.mjs")
             sys.stdout.buffer.write(make_pdf())
             return
-        if job.get("target") == job.get("source") == "pdf" and action in ("audit", "render"):
+        if job.get("target") == job.get("source") == "pdf" and action in (
+            "audit",
+            "render",
+        ):
             from printed_pages import inspect
 
             sys.stdout.buffer.write(inspect(data, action == "render"))
@@ -230,9 +251,9 @@ def main():
         elif action == "convert":
             Path("input.hwp").write_bytes(data)
             call(sys.executable, STUDIO / "hwp2hwpx.py", "input.hwp", "result.hwpx")
-        elif action == "edit":
+        elif action in {"edit", "checked_edit"}:
             Path("source.hwpx").write_bytes(data)
-            edit(job["changes"])
+            edit(job["changes"], checked=action == "checked_edit")
         else:
             raise ValueError("Invalid job")
         call("node", "/engine/reopen.mjs")

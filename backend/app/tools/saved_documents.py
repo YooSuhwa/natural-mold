@@ -81,6 +81,11 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
                 return "이미 요청한 순서입니다. 새 버전을 저장하지 않았습니다."
             if exc.status_code == 409:
                 return "버전이 변경되었습니다. 최신 버전을 다시 확인하고 사용자에게 물어보세요."
+            if exc.detail == "DOCUMENT_ENGINE_FAILED":
+                return (
+                    "수정 후 문서를 다시 열어 배치를 확인하지 못해 저장하지 않았습니다. "
+                    "원인이나 글자 수 제한을 추측하지 마세요."
+                )
             return "원본을 유지했습니다. 쪽·표·문구와 제목 길이를 확인하세요."
         except (AppError, ValueError, KeyError):
             return "수정할 수 없습니다. 원본을 유지합니다. 대상 문서와 수정할 위치를 확인하세요."

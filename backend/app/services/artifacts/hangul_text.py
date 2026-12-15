@@ -105,7 +105,7 @@ def caption_fields(root: Element, geometry: list[dict], start: int) -> list[dict
                 "page": label["page"],
                 "role": "caption",
                 "value": value,
-                "limit": len(value),
+                "limit": 120,
             }
         )
     return result
