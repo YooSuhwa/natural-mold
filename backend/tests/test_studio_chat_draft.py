@@ -177,3 +177,27 @@ async def test_report_catches_missing_values_before_asking_to_run_a_review():
             {**args, "code": "# ○○ 기호 대신 미정이라고 적는다\nholder = '미정'"}
         )
         assert "command" in note
+
+
+@pytest.mark.asyncio
+async def test_punctuated_slide_title_keeps_display_text_and_restores_a_safe_file_name():
+    room = str(uuid4())
+    tool = drafts.composer({"pptx"})
+    title = "오르빗 21, 밤을 달리는 열차"
+    args = {"kind": "pptx", "title": title, "code": f"title = {title!r}"}
+    with drafts.chat(room, []):
+        first = await tool.ainvoke(args)
+    assert first["filename"] == "오르빗 21 밤을 달리는 열차.pptx"
+    messages = [
+        AIMessage(content="", tool_calls=[{"name": tool.name, "id": "call", "args": args}]),
+        ToolMessage(content=json.dumps(first), name=tool.name, tool_call_id="call"),
+    ]
+    with drafts.chat(room, messages):
+        draft = drafts.prepare("pptx-studio", first["command"].split()[-1])
+        assert draft.job.title == "오르빗 21 밤을 달리는 열차"
+        assert draft.code.decode() == args["code"]
+        following = await tool.ainvoke({"base": first["draft"], "title": title, "code": "next = 2"})
+        assert "draft" in following
+        for unsafe in ("쉼표, ../발표", "쉼표, 다른/발표", "안건; echo 1", "제목\n명령", "A" * 81):
+            refusal = await tool.ainvoke({**args, "title": unsafe})
+            assert "error" in refusal and "draft" not in refusal

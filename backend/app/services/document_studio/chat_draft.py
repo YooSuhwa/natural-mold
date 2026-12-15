@@ -63,6 +63,13 @@ class Draft[T: Project | DiagramJob]:
         return sha256(room.encode() + b"\0" + header + b"\0" + self.code).hexdigest()[:32]
 
 
+def _file_stem(title: str) -> str:
+    if not isinstance(title, str) or len(title) > 80:
+        raise ValueError
+    cleaned = re.sub(r"[,，·:：!?！？‘’“”–—…]+", " ", title)
+    return title if cleaned == title else re.sub(" +", " ", cleaned).strip(" ")
+
+
 def _apply(
     known: dict[str, Draft[Project | DiagramJob]],
     *,
@@ -75,12 +82,13 @@ def _apply(
 ) -> Draft[Project | DiagramJob]:
     if not isinstance(code, str) or len(code.encode()) > 512 * 1024:
         raise ValueError
+    stem = _file_stem(title)
     if base:
         previous = known[base]
         job = previous.job
         if (
             (kind and kind != job.kind)
-            or (title and title != job.title)
+            or (title and stem != job.title)
             or (inputs is not None and inputs != job.inputs)
         ):
             raise ValueError
@@ -95,13 +103,13 @@ def _apply(
         if old:
             raise ValueError
         job = (
-            DiagramJob(kind="diagram", title=title, inputs=inputs or [])
+            DiagramJob(kind="diagram", title=stem, inputs=inputs or [])
             if kind == "diagram"
             else Project.model_validate(
                 {
                     "studio": 2,
                     "kind": kind,
-                    "title": title,
+                    "title": stem,
                     "inputs": inputs or [],
                     "program": "chat.py",
                 }
@@ -170,7 +178,9 @@ def composer(kinds: set[str]):
         For diagram-design PNG, use kind="diagram" with standalone HTML/SVG as code, no inputs.
         Its export command performs self_check and geometry checks together before rendering.
         For Python use kind (xlsx, hwpx, pptx), title without extension, inputs (file names), code.
-        Save to os.environ["OUTPUT"]. XLSX uses wb.save(os.environ["OUTPUT"]).
+        Common punctuation in title becomes spaces in the filename. Keep the original
+        display title in the document. Save to os.environ["OUTPUT"].
+        XLSX uses wb.save(os.environ["OUTPUT"]).
         No LibreOffice. Use one sheet with integers, cell products, vertical SUM and ratios.
         For a long draft, keep each call under 2500 characters to avoid gateway timeouts.
         Continue with only base (last draft ID) and code to append. To replace a unique
@@ -222,11 +232,13 @@ def composer(kinds: set[str]):
             command = (
                 f'python scripts/export_png.py draft-{key} "$OUTPUTS_DIR/{draft.job.title}.png" 2'
             )
+        ext = "png" if isinstance(draft.job, DiagramJob) else draft.job.kind
         return {
             "draft": key,
             "bytes": len(draft.code),
             "published": False,
             "command": command,
+            "filename": f"{draft.job.title}.{ext}",
         }
 
     return compose_studio_draft
