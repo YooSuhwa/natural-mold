@@ -21,3 +21,20 @@
 .page {
   aspect-ratio: 210 / 297;
 }
+
+.selectable {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: transparent;
+  user-select: text;
+}
+.selectable text {
+  cursor: text;
+  white-space: pre;
+}
+.selectable text::selection {
+  background: rgb(78 148 240 / 32%);
+  color: transparent;
+}

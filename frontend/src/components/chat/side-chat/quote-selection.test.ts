@@ -1,3 +1,4 @@
+import { readDocumentQuote } from './document-quote'
 import { describe, expect, it } from 'vitest'
 import { readQuoteSelection } from './quote-selection'
 import {
@@ -71,5 +72,50 @@ describe('selected message provenance', () => {
     )
     expect(addResourceContextReference([one], one).kind).toBe('duplicate')
     expect(addResourceContextReference([one], { ...one, quote: '다른 문장' }).kind).toBe('added')
+  })
+})
+
+describe('document selections', () => {
+  it('identifies the version, worksheet and cell and rejects other conversations and pending views', () => {
+    const { root, paragraph, selection } = selectedText()
+    const source = paragraph.parentElement
+    if (!source) throw Error('missing source')
+    Object.assign(root.dataset, {
+      documentChat: id,
+      documentSource: id,
+      documentVersion: id,
+      documentNumber: '4',
+      documentName: '예약.xlsx',
+    })
+    source.dataset.slot = 'document-body'
+    paragraph.dataset.sheetName = '실적'
+    paragraph.dataset.cell = 'C8'
+    const quote = readDocumentQuote(root, selection, id)
+    expect(quote?.excerpt).toContain('v4 · 실적!C8')
+    expect(quote?.reference).toEqual({ kind: 'artifact', id, version_id: id, label: '예약.xlsx' })
+    expect(readDocumentQuote(root, selection, 'other')).toBeNull()
+    source.setAttribute('aria-busy', 'true')
+    expect(readDocumentQuote(root, selection, id)).toBeNull()
+    source.removeAttribute('aria-busy')
+    delete paragraph.dataset.cell
+    expect(readDocumentQuote(root, selection, id)).toBeNull()
+  })
+  it('uses the displayed page and limits the size of quoted material', () => {
+    const { root, paragraph, selection } = selectedText()
+    Object.assign(root.dataset, {
+      documentChat: id,
+      documentSource: id,
+      documentVersion: id,
+      documentNumber: '3',
+      documentName: '계획.hwpx',
+    })
+    const body = paragraph.parentElement
+    if (!body) throw Error('missing body')
+    body.dataset.slot = 'document-body'
+    paragraph.dataset.hangulPage = '3'
+    expect(readDocumentQuote(root, selection, id, (n) => n + '쪽')?.excerpt).toContain('v3 · 3쪽')
+    paragraph.textContent = '가'.repeat(2001)
+    selection?.selectAllChildren(paragraph)
+    expect(readDocumentQuote(root, selection, id)).toBeNull()
   })
 })

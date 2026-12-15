@@ -248,7 +248,13 @@ export function ArtifactPanelContent({ payload }: Props) {
   }
 
   return (
-    <section>
+    <section
+      data-document-source={selected.id}
+      data-document-chat={payload.conversationId}
+      data-document-version={selected.version_id}
+      data-document-number={selected.version_number}
+      data-document-name={selected.display_name}
+    >
       <ChatConversationContext.Provider value={payload.conversationId}>
         <DocumentPanel artifact={selected} target={payload.conversationId}>
           <ArtifactPreview artifact={selected} previewMode={payload.previewMode ?? 'preview'} />

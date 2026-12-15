@@ -34,7 +34,15 @@ export function QuoteComposerBridge({
     const result = context.add(request.reference)
     if (result.kind === 'limit') toast.error(t('limit'))
     else {
-      if (request.prompt && !aui.composer.getState().text.trim()) {
+      if (request.reference.kind === 'artifact' && request.excerpt) {
+        const next = request.excerpt + '\n' + aui.composer.getState().text
+        aui.composer.setText(next)
+        const input = inputRef.current
+        requestAnimationFrame(() => {
+          if (input && input === document.activeElement && input.value === next)
+            input.setSelectionRange(next.length, next.length)
+        })
+      } else if (request.prompt && !aui.composer.getState().text.trim()) {
         aui.composer.setRunConfig({
           custom: mergeResourceContextMetadata(
             aui.composer.getState().runConfig.custom ?? {},

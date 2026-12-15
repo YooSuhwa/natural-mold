@@ -2,6 +2,7 @@
 import styles from './document-preview.module.css'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState, useLayoutEffect, useRef } from 'react'
+import { layoutHangulText } from './hangul-text-layer'
 import { usePreviewPage } from '@/lib/hooks/use-preview-page'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 import { DocumentPreviewShell, PageButtons } from './document-preview-shell'
@@ -105,7 +106,10 @@ export function HangulPages({
     const urls: Record<number, string> = {}
     try {
       for (let i = Math.max(0, pageIndex - 1); i < Math.min(pageCount, pageIndex + 2); i++) {
-        urls[i] = URL.createObjectURL(new Blob([doc.renderPageSvg(i)], { type: 'image/svg+xml' }))
+        const svg = doc.renderPageSvg(i)
+        const layer = viewport.current?.children[i]?.querySelector('svg')
+        if (layer) layoutHangulText(layer, svg, () => doc.getPageTextLayout(i))
+        urls[i] = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
       }
       for (const [index, url] of Object.entries(urls)) {
         const img = viewport.current?.children[Number(index)]?.querySelector('img')
@@ -165,13 +169,17 @@ export function HangulPages({
             <div
               key={i}
               data-hangul-page={i + 1}
-              className={`${styles.page} mb-3 w-full border border-border bg-paper`}
+              className={`${styles.page} relative mb-3 w-full border border-border bg-paper`}
             >
               {Math.abs(i - pageIndex) <= 1 && (
-                <img
-                  alt={i === pageIndex ? title : t('page', { current: i + 1, total: pageCount })}
-                  className="size-full object-contain"
-                />
+                <>
+                  <img
+                    draggable={false}
+                    alt={i === pageIndex ? title : t('page', { current: i + 1, total: pageCount })}
+                    className="size-full object-contain select-none"
+                  />
+                  {artifact?.version_id && <svg aria-hidden="true" className={styles.selectable} />}
+                </>
               )}
             </div>
           ))

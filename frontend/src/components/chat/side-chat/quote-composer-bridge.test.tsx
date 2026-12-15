@@ -137,3 +137,26 @@ describe('quote delivery through official composer', () => {
     expect(screen.getByTestId('refs')).toHaveTextContent('선택한 문장')
   })
 })
+
+it('adds an exact document version and location without auto-sending or replacing the draft', async () => {
+  const value = workspace()
+  const run = vi.fn()
+  const { rerender } = render(<Harness value={value} run={run} />)
+  const input = screen.getByLabelText('draft')
+  fireEvent.change(input, { target: { value: '여기만 바꿔 줘' } })
+  const reference = {
+    kind: 'artifact' as const,
+    id: quote.id,
+    version_id: '11111111-1111-4111-8111-111111111112',
+    label: '예약.xlsx',
+  }
+  rerender(
+    <Harness
+      value={{ ...value, delivery: { id: 33, target: 'side', reference, excerpt: 'v3 · 예약!C8' } }}
+      run={run}
+    />,
+  )
+  await waitFor(() => expect(input).toHaveValue('v3 · 예약!C8\n여기만 바꿔 줘'))
+  expect(JSON.parse(screen.getByTestId('refs').textContent ?? '[]')).toEqual([reference])
+  expect(run).not.toHaveBeenCalled()
+})

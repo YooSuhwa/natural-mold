@@ -114,7 +114,6 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
             range: visible,
           })
           const rows = normalizeRows(rawRows)
-          // SheetJS needs a quoted won sign for the Korean accounting format.
           rows.forEach((row, r) => {
             row.forEach((_, c) => {
               const cell = sheet[XLSX.utils.encode_cell({ r: range.s.r + r, c: range.s.c + c })]
@@ -197,7 +196,10 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
     >
       {activeSheet && columnCount > 0 ? (
         <div className="overflow-auto">
-          <table className="w-full border-collapse text-left text-xs">
+          <table
+            data-sheet-name={activeSheet.name}
+            className="w-full border-collapse text-left text-xs"
+          >
             <thead className="bg-muted text-center font-mono text-xs text-muted-foreground">
               <tr>
                 <th aria-hidden="true" />
@@ -222,6 +224,9 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
                     if (cell?.skip) return null
                     return (
                       <td
+                        data-cell={
+                          activeSheet.columns[columnIndex] + (activeSheet.firstRow + rowIndex)
+                        }
                         key={columnIndex}
                         title={
                           activeSheet.columns[columnIndex] +

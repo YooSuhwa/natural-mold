@@ -10,7 +10,8 @@ export type MessageQuote = Extract<ResourceContextReference, { kind: 'conversati
 export type QuoteDelivery = {
   readonly id: number
   readonly target: 'main' | 'side'
-  readonly reference: MessageQuote
+  readonly reference: MessageQuote | Extract<ResourceContextReference, { kind: 'artifact' }>
+  readonly excerpt?: string
   readonly prompt?: string
 }
 export type SideChatContextValue = {

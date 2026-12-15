@@ -3255,6 +3255,7 @@
       "title": "곁가지 대화",
       "selectShorter": "내용이 길어요. 원래 대화에 가져올 부분을 드래그해 선택해 주세요.",
       "selectionActions": "선택한 텍스트로 질문하기",
+      "documentPage": "{page}쪽",
       "addToChat": "채팅에 추가",
       "explain": "더 자세히",
       "askSide": "곁가지 대화에 질문하기",

@@ -167,6 +167,7 @@ export function PdfReview({
       {document && (
         <div
           key={pageIndex}
+          data-pdf-page={pageIndex + 1}
           className={
             artifact ? 'max-h-[620px] overflow-auto bg-paper' : 'max-h-96 overflow-auto bg-paper'
           }

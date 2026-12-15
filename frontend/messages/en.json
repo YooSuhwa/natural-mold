@@ -3255,6 +3255,7 @@
       "title": "Side chat",
       "selectShorter": "This answer is long. Select the excerpt you want to bring into the main chat.",
       "selectionActions": "Ask about selected text",
+      "documentPage": "Page {page}",
       "addToChat": "Add to chat",
       "explain": "Explain more",
       "askSide": "Ask in side chat",
