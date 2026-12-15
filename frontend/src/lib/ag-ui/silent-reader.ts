@@ -6,9 +6,6 @@ const QUIET_MS = 12_000
 const DRAIN_MS = 1_500
 const SETTLED = new Set(['completed', 'interrupted', 'failed', 'canceled', 'stale'])
 
-// A live fetch can stop delivering frames without closing the reader. Only
-// detach the local SDK reader for a confirmed, settled physical run. Normal
-// history reconciliation then restores the authorized branch and interrupts.
 export function watchSilentReader(
   agent: MoldyAgUiAgent,
   session: ReturnType<typeof createAgUiChatSession>,
@@ -51,37 +48,32 @@ export function watchSilentReader(
     const controller = new AbortController()
     probe = controller
     const timeout = setTimeout(() => controller.abort(), QUIET_MS)
-    try {
-      const run = await conversationRunsApi.get(conversationId, physicalRunId, controller.signal)
-      controller.signal.throwIfAborted()
-      if (observed !== revision) return
-      if (
-        run?.id === physicalRunId &&
-        run.conversation_id === conversationId &&
-        SETTLED.has(run.status)
-      ) {
-        timer = setTimeout(() => {
-          const current = session.getSnapshot()
-          if (observed !== revision) return
-          if (
-            !available() ||
-            current.activeRunId !== activeRunId ||
-            current.physicalRunId !== physicalRunId
-          )
-            return progress()
-          // Unsubscribe before releasing the fetch. An intentional disconnect
-          // must not surface as a failed chat or call the server cancel endpoint.
-          void agent.detachActiveRun()
-          agent.abortRun()
-        }, DRAIN_MS)
-        return
-      }
-    } catch {
-      // A failed status read is not evidence of completion.
-    } finally {
-      clearTimeout(timeout)
+    const run = await conversationRunsApi
+      .get(conversationId, physicalRunId, controller.signal)
+      .catch(() => null)
+      .finally(() => clearTimeout(timeout))
+    if (observed !== revision) return
+    if (controller.signal.aborted) return progress()
+    if (
+      run?.id === physicalRunId &&
+      run.conversation_id === conversationId &&
+      SETTLED.has(run.status)
+    ) {
+      timer = setTimeout(() => {
+        const current = session.getSnapshot()
+        if (observed !== revision) return
+        if (
+          !available() ||
+          current.activeRunId !== activeRunId ||
+          current.physicalRunId !== physicalRunId
+        )
+          return progress()
+        void agent.detachActiveRun()
+        agent.abortRun()
+      }, DRAIN_MS)
+      return
     }
-    if (observed === revision) progress()
+    progress()
   }
 
   const events = agent.subscribe({

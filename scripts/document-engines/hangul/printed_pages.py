@@ -20,14 +20,8 @@ _LIGATURES = str.maketrans({"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi",
 
 
 def verified_text(rendered, extracted):
-    # PDFium marks a hyphen across lines with STX. The other reader must
-    # independently find a literal hyphen at exactly the same position.
     value = compact(rendered).replace("\x02", "-").translate(_LIGATURES)
-    if (
-        not value
-        or value != compact(extracted).translate(_LIGATURES)
-        or "\ufffd" in value
-    ):
+    if not value or value != compact(extracted).translate(_LIGATURES) or "\ufffd" in value:
         raise ValueError("Incomplete text")
     return value
 
@@ -39,8 +33,7 @@ def inspect(data, include_png):
 
     reader = PdfReader(io.BytesIO(data))
     if reader.is_encrypted or any(
-        key in reader.root_object
-        for key in ("/AcroForm", "/OpenAction", "/AA", "/Names")
+        key in reader.root_object for key in ("/AcroForm", "/OpenAction", "/AA", "/Names")
     ):
         raise ValueError("Interactive PDF")
     pages = []
@@ -50,11 +43,7 @@ def inspect(data, include_png):
             raise ValueError("Invalid page count")
         for i, page in enumerate(doc):
             width, height = page.get_size()
-            if (
-                not 48 <= width <= 2048
-                or not 48 <= height <= 2048
-                or page.get_rotation()
-            ):
+            if not 48 <= width <= 2048 or not 48 <= height <= 2048 or page.get_rotation():
                 raise ValueError("Unexpected page geometry")
             src = reader.pages[i]
             if src.annotations or "/AA" in src:
@@ -79,11 +68,7 @@ def inspect(data, include_png):
                     if not inside(box, width, height):
                         raise ValueError("Clipped picture")
                     images.append(box)
-                elif (
-                    box[2] - box[0] > 3
-                    and box[3] - box[1] > 1
-                    and box[2] - box[0] < width * 0.85
-                ):
+                elif box[2] - box[0] > 3 and box[3] - box[1] > 1 and box[2] - box[0] < width * 0.85:
                     bars.append(box)
                 if len(images) > 40 or len(bars) > 2048:
                     raise ValueError("Too many objects")

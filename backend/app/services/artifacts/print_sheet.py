@@ -115,7 +115,6 @@ def layout(
         if not re.fullmatch("[A-Z]{1,3}[1-9][0-9]{0,6}", key):
             raise ValueError("Invalid cell reference")
         col = xl_cell_to_rowcol(key)[1] + 1
-        # GenOffice clips single-line Korean labels rather than wrapping them.
         pixels = sum(14 if ord(c) > 255 else xl_pixel_width(c) for c in value)
         widths[col] = max(widths.get(col, 0), math.ceil((pixels + 9) / 7))
     return _fit_labels(sheet, data, widths), "".join(text)

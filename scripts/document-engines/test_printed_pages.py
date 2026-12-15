@@ -6,9 +6,7 @@ from hangul.printed_pages import verified_text
 class TestPrintedText(unittest.TestCase):
     def test_url_line_joins_and_ligatures_need_independent_agreement(self):
         self.assertEqual(
-            verified_text(
-                "solar\x02system/how-to-find office", "solar- system/how-to-ﬁnd oﬃce"
-            ),
+            verified_text("solar\x02system/how-to-find office", "solar- system/how-to-ﬁnd oﬃce"),
             "solar-system/how-to-findoffice",
         )
 
