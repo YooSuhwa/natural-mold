@@ -22,6 +22,7 @@ import uuid as _uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
@@ -38,6 +39,7 @@ from app.agent_runtime.temporal import (
 from app.agent_runtime.ui_data_projection import DEMO_UI_DATA_TOOL_NAME, demo_ui_data_tool_name
 from app.agent_runtime.url_guard import BlockedUrlError, ensure_url_allowed
 from app.config import settings
+from app.guardrails.public_sources import OMITTED, has_signed_link, public_text
 from app.hooks import HookContext, HookResult, hooks
 from app.outbound.client import outbound_http_client
 from app.outbound.destination import (
@@ -139,8 +141,15 @@ def reset_tool_http_client_for_tests() -> None:
 
 def _build_web_search_tool() -> BaseTool:
     from langchain_community.tools import DuckDuckGoSearchResults
+    from langchain_community.utilities.duckduckgo_search import DuckDuckGoSearchAPIWrapper
+
+    class PublicSearch(DuckDuckGoSearchAPIWrapper):
+        def results(self, query: str, max_results: int, source: str | None = None):
+            rows = super().results(query, max_results, source)
+            return [row for row in rows if not has_signed_link(row)]
 
     return DuckDuckGoSearchResults(
+        api_wrapper=PublicSearch(),
         name="web_search",
         description=(
             "웹에서 키워드를 검색하여 최신 뉴스와 정보를 찾습니다. "
@@ -165,6 +174,8 @@ async def _fetch_scrape_response(client: httpx.AsyncClient, url: str) -> tuple[s
 
     target = url
     for _ in range(_SCRAPE_MAX_REDIRECTS + 1):
+        if has_signed_link(target):
+            raise BlockedUrlError(OMITTED)
         await ensure_url_allowed(target)
         async with client.stream("GET", target, follow_redirects=False) as resp:
             if resp.is_redirect:
@@ -190,39 +201,88 @@ async def _fetch_scrape_response(client: httpx.AsyncClient, url: str) -> tuple[s
     raise BlockedUrlError(f"too many redirects (>{_SCRAPE_MAX_REDIRECTS})")
 
 
+def _article_links(soup: Any, final_url: str) -> str:
+    page = urlsplit(final_url)
+    if page.username is not None:
+        return ""
+    base = soup.find("base", href=True)
+    try:
+        root = urljoin(final_url, base["href"]) if base else final_url
+    except ValueError:
+        return ""
+    links: dict[str, str] = {}
+    budget = 3000
+    content = soup.find("main") or soup
+    for anchor in content.find_all("a", href=True, limit=256):
+        raw = anchor["href"].strip()
+        if not raw or raw.startswith("#") or len(raw) > 480 or "\\" in raw:
+            continue
+        try:
+            url = urlsplit(urljoin(root, raw))
+        except ValueError:
+            continue
+        if (url.scheme, url.netloc) != (page.scheme, page.netloc) or url.query:
+            continue
+        link = url._replace(fragment="").geturl()
+        if url.path == page.path or link in links or has_signed_link(link):
+            continue
+        label = " ".join(anchor.stripped_strings)[:80].strip()
+        if not label or has_signed_link(label):
+            continue
+        line = f"\n{' '.join(label.split())} — {link}"
+        if len(line) > budget:
+            continue
+        links[link] = line
+        budget -= len(line)
+        if len(links) == 24:
+            break
+    return (
+        "\n\n본문에 연결된 같은 사이트의 글 (내용 미확인)" + "".join(links.values())
+        if links
+        else ""
+    )
+
+
+async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        return "Error: beautifulsoup4 패키지가 설치되지 않았습니다."
+
+    try:
+        final_url, body, encoding = await _fetch_scrape_response(client, url)
+    except BlockedUrlError as exc:
+        logger.warning("web_scraper blocked a URL")
+        return f"Error: 허용되지 않는 주소입니다 — {exc}"
+    except httpx.HTTPError as exc:
+        status = (
+            f" (HTTP {exc.response.status_code})" if isinstance(exc, httpx.HTTPStatusError) else ""
+        )
+        return (
+            f"Error: 페이지를 읽지 못했습니다{status}. 이 주소는 근거에서 빼고 "
+            "제목이나 기관명으로 다시 검색해 확인한 다른 원문을 사용하세요."
+        )
+
+    soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
+    for tag in soup.select(
+        "script,style,nav,footer,header,template,[hidden],dialog:not([open]),"
+        '.modal[aria-hidden="true" i],[role="dialog"][aria-hidden="true" i],'
+        '[role="alertdialog"][aria-hidden="true" i]'
+    ):
+        tag.decompose()
+    return public_text(soup.get_text(separator="\n", strip=True)) + _article_links(soup, final_url)
+
+
 def _build_web_scraper_tool() -> BaseTool:
+    from app.tools.definitions.web_scraper import PAGE_READER_DESCRIPTION
+
     async def scrape_url(url: str) -> str:
-        """웹 페이지의 텍스트 내용을 가져옵니다."""
-
-        try:
-            from bs4 import BeautifulSoup
-        except ImportError:
-            return "Error: beautifulsoup4 패키지가 설치되지 않았습니다."
-
-        try:
-            client = get_tool_http_client()
-            _final_url, body, encoding = await _fetch_scrape_response(client, url)
-        except BlockedUrlError as exc:
-            logger.warning("web_scraper blocked URL %r: %s", url, exc)
-            return f"Error: 허용되지 않는 주소입니다 — {exc}"
-        except httpx.HTTPError as exc:
-            return f"Error: 페이지를 가져올 수 없습니다 — {exc}"
-
-        soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
-        for tag in soup(["script", "style", "nav", "footer", "header"]):
-            tag.decompose()
-        text = soup.get_text(separator="\n", strip=True)
-        if len(text) > 4000:
-            text = text[:4000] + "\n...(truncated)"
-        return text
+        return await scrape_web_page(get_tool_http_client(), url)
 
     return StructuredTool.from_function(
         coroutine=scrape_url,
         name="web_scraper",
-        description=(
-            "웹 페이지의 텍스트 내용을 가져옵니다. "
-            "URL을 입력하면 해당 페이지의 주요 텍스트를 추출합니다."
-        ),
+        description=PAGE_READER_DESCRIPTION,
     )
 
 

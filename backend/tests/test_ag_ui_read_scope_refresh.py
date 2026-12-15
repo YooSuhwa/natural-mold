@@ -377,3 +377,38 @@ async def test_reader_revalidates_before_delivering_prefetched_file(
     assert after_revocation[-1]["type"] == "RUN_ERROR"
     assert after_revocation[-1]["code"] == "AG_UI_SNAPSHOT_REQUIRED"
     assert str(turn.file_id).encode() not in orjson.dumps(after_revocation)
+
+
+@pytest.mark.parametrize("wrapped", [True, False])
+async def test_file_registered_during_poll_precedes_following_text_without_reset(
+    db: AsyncSession, child_case: ChildCase, monkeypatch, wrapped: bool
+) -> None:
+    turn = LiveTurn(db, child_case)
+    await turn.append(turn.message("before save"))
+    stream = await turn.attach()
+    first = await _through(stream, "before save")
+    notice = turn.file_notice()
+    if wrapped:
+        notice["method"] = "custom"
+        notice["data"] = {"name": "file_event", "payload": notice["data"]}
+    await turn.append(notice, turn.message("saved the report"))
+    read_page = ag_ui_read.read_journal_page
+    registered = False
+
+    async def race(*args, **kwargs):
+        nonlocal registered
+        if not registered:
+            registered = True
+            await turn.grant_file()
+            await turn.finish()
+        return await read_page(*args, **kwargs)
+
+    monkeypatch.setattr(ag_ui_read, "read_journal_page", race)
+    remaining = [event async for event in stream]
+    assert registered
+    assert remaining[-1]["type"] == "RUN_FINISHED"
+    assert [
+        e["content"]["id"] for e in remaining if e.get("activityType") == "moldy.file_event"
+    ] == [str(turn.file_id)]
+    cold = await turn.attach()
+    assert first + remaining == [event async for event in cold]

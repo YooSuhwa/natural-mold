@@ -258,3 +258,32 @@ def test_build_agent_scopes_parent_linked_and_general_purpose_actors(
         )
         assert isinstance(summary, RefusalCopySummarizationMiddleware)
         assert cast(Any, summary.inner)._backend is filesystem.backend
+
+
+def test_find_lines_in_one_exact_result_after_resume_without_directory_search(tmp_path):
+    first = _storage(tmp_path).for_actor(_actor())
+    target = f"{first.artifacts_root}/large_tool_results/call-secret"
+    assert first.write(target, "other\n2027 A\nplain\n2027 B\n2027 C\n").error is None
+    resumed = _storage(tmp_path, run="run-b").for_actor(_actor())
+    hits = resumed.grep("2027", target, max_count=2)
+    assert hits.error is None and hits.truncated
+    assert hits.matches == [
+        {"path": target, "line": 2, "text": "2027 A"},
+        {"path": target, "line": 4, "text": "2027 B"},
+    ]
+    assert resumed.grep("202.", target).matches == []
+    assert resumed.grep("2027", target, glob="*").error
+    assert resumed.grep("2027", target + "/").error
+    assert resumed.grep("2027", target.rsplit("/", 1)[0] + "/*").error
+    assert resumed.grep("2027", target + "/../call-secret").error
+    assert resumed.grep("2027", target.replace("large_tool_results", "conversation_history")).error
+    assert resumed.grep("2027", "/").matches == []
+    for other in (
+        _storage(tmp_path, owner="user-b").for_actor(_actor()),
+        _storage(tmp_path, conversation="conversation-b").for_actor(_actor()),
+        resumed.for_actor(GENERAL_PURPOSE_ACTOR),
+    ):
+        assert not other.grep("2027", target).matches
+        assert not other.grep(
+            "2027", target.replace(first.artifacts_root, other.artifacts_root)
+        ).matches

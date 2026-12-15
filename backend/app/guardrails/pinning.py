@@ -53,6 +53,7 @@ class PinnedGuardrails:
     rules: RuleSet | None
     tool_risk: ToolRiskPolicy | None
     conversation_gate: GatePolicy | None = None
+    legacy_document_approval: bool = False
 
 
 def pin_admission_guardrails(row: ConversationRunInput, admitted: Admitted) -> None:
@@ -191,6 +192,7 @@ def _from_snapshot(record: dict[str, Any], tenant_id: uuid.UUID | None = None) -
         snapshot_from_json(rules) if isinstance(rules, dict) else None,
         policy_from_actions(tool_risk, always_ask, tools) if isinstance(tool_risk, dict) else None,
         gate,
+        legacy_document_approval=record.get("document_edits") != "versioned",
     )
 
 
@@ -335,6 +337,8 @@ async def pin_run_guardrails(
             await resolve_tool_risk(db, context.tenant_id, runtime_profile),
             admitted or admission_policy,
         )
+        if not resume and runtime_profile == "standard":
+            record["document_edits"] = "versioned"
     elif (
         admitted is not None
         and _from_snapshot(record, context.tenant_id).conversation_gate != admitted

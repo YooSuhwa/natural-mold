@@ -242,10 +242,13 @@ async def get_public_share_artifact_content(
     artifact_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     _rate: None = Depends(public_share_rate_scope),
+    render_hwpx: bool = False,
 ):
     share = await require_public_share(db, share_token)
     try:
-        return await public_artifact_file(db, share, artifact_id, download=False)
+        return await public_artifact_file(
+            db, share, artifact_id, download=False, render_hwpx=render_hwpx
+        )
     except ArtifactNotFoundError as exc:
         raise share_not_found() from exc
 

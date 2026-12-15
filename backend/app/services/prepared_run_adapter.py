@@ -210,6 +210,7 @@ class PreparedRunResolver:
             runtime_profile=cfg.runtime_profile,
         )
         cfg.guardrail_rules, cfg.tool_risk = pinned.rules, pinned.tool_risk
+        cfg.legacy_document_approval = pinned.legacy_document_approval
         cfg.conversation_gate = (
             pinned.conversation_gate if cfg.run_path in {"chat", "channel"} else None
         )

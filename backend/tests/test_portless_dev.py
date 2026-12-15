@@ -80,6 +80,9 @@ def test_stack_uses_one_origin_and_stops_on_worker_exit() -> None:
         ]
         assert sorted(workers) == [worker, (*worker, "--types", ",".join(RUN_JOBS))]
         assert spawn.call_count == 5
+        api = next(c.args[0] for c in spawn.call_args_list if "uvicorn" in c.args[0])
+        timeout = int(api[api.index("--timeout-graceful-shutdown") + 1])
+        assert 0 < timeout <= dev.RELOAD_GRACE // 2
         assert os.environ["COOKIE_DOMAIN"] == ""
         assert os.environ["COOKIE_SECURE"] == "true"
         assert os.environ["ACCOUNT_PUBLIC_ORIGIN"] == url

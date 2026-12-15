@@ -91,7 +91,8 @@ export function useDecideApproval() {
         throw new Error('Unconfirmed approval decision')
       return result
     },
-    onSuccess: () => notifyApprovals('decision'),
+    onSuccess: (result) =>
+      notifyApprovals('decision', result.source === 'chat' ? result.conversation_id : null),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: approvalQueryKeys.all })
     },

@@ -49,6 +49,8 @@ export function prependHistoryPage(
   return {
     ...current,
     messages: [...history.messages, ...current.messages],
+    approvalDecisions: [...(history.approvalDecisions ?? []), ...(current.approvalDecisions ?? [])],
+    subagents: [...history.subagents, ...current.subagents],
     activities: [...history.activities, ...current.activities],
     messageLinks: [
       ...history.messageLinks,

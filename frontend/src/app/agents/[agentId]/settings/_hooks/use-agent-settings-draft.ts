@@ -35,6 +35,7 @@ type DraftAction =
   | { type: 'setTemperature'; value: number }
   | { type: 'setTopP'; value: number }
   | { type: 'setMaxTokens'; value: number }
+  | { type: 'setHighReasoning'; value: boolean }
   | { type: 'resetModelParams' }
   | { type: 'toggleMiddleware'; middlewareType: string }
   | { type: 'setOpenerQuestions'; value: string[] }
@@ -55,6 +56,7 @@ export type AgentSettingsDraftActions = {
   setTemperature: (value: number) => void
   setTopP: (value: number) => void
   setMaxTokens: (value: number) => void
+  setHighReasoning: (value: boolean) => void
   resetModelParams: () => void
   toggleMiddleware: (middlewareType: string) => void
   setOpenerQuestions: (value: string[]) => void
@@ -142,6 +144,8 @@ function agentSettingsDraftReducer(state: DraftState, action: DraftAction): Draf
       return { ...state, draft: { ...state.draft, topP: action.value } }
     case 'setMaxTokens':
       return { ...state, draft: { ...state.draft, maxTokens: action.value } }
+    case 'setHighReasoning':
+      return { ...state, draft: { ...state.draft, highReasoning: action.value } }
     case 'resetModelParams':
       return {
         ...state,
@@ -150,6 +154,7 @@ function agentSettingsDraftReducer(state: DraftState, action: DraftAction): Draf
           temperature: DEFAULT_TEMPERATURE,
           topP: DEFAULT_TOP_P,
           maxTokens: DEFAULT_MAX_TOKENS,
+          highReasoning: false,
         },
       }
     case 'toggleMiddleware':
@@ -194,6 +199,7 @@ export function useAgentSettingsDraft(agent: Agent | undefined) {
       setTemperature: (value) => dispatch({ type: 'setTemperature', value }),
       setTopP: (value) => dispatch({ type: 'setTopP', value }),
       setMaxTokens: (value) => dispatch({ type: 'setMaxTokens', value }),
+      setHighReasoning: (value) => dispatch({ type: 'setHighReasoning', value }),
       resetModelParams: () => dispatch({ type: 'resetModelParams' }),
       toggleMiddleware: (middlewareType) => dispatch({ type: 'toggleMiddleware', middlewareType }),
       setOpenerQuestions: (value) => dispatch({ type: 'setOpenerQuestions', value }),

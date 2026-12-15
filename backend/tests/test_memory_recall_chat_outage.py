@@ -32,6 +32,7 @@ from tests.test_memory_vectors import _embedding, _tenant
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_outage(
     client: AsyncClient,
     db: AsyncSession,

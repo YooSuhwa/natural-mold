@@ -1,0 +1,64 @@
+.body {
+  --page-zoom: 1;
+}
+
+.body[data-zoom='75'] {
+  --page-zoom: 0.75;
+}
+
+.body[data-zoom='125'] {
+  --page-zoom: 1.25;
+}
+
+.body[data-zoom='150'] {
+  --page-zoom: 1.5;
+}
+
+.viewport {
+  max-height: calc(68dvh / var(--page-zoom));
+}
+
+.page {
+  aspect-ratio: 210 / 297;
+}
+
+.body[data-zoom='0'] .page {
+  max-width: calc((68dvh - 0.25rem) * 210 / 297);
+  margin-inline: auto;
+}
+
+.body[data-zoom='0'] [data-slot='pdf-surface'] {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.body[data-zoom='0'] [data-slot='pdf-surface'] canvas {
+  width: auto;
+  max-width: 100%;
+  max-height: 68dvh;
+}
+
+.annotations {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: clip;
+}
+
+.selectable {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: transparent;
+  user-select: text;
+}
+.selectable text {
+  cursor: text;
+  white-space: pre;
+}
+.selectable text::selection {
+  background: color-mix(in srgb, var(--status-info) 32%, transparent);
+  color: transparent;
+}

@@ -193,10 +193,14 @@ function AssistantMessage() {
       (s.message?.metadata as { custom?: { terminalNotice?: TerminalNoticeStatus } } | undefined)
         ?.custom?.terminalNotice,
   )
+  const providerFailure = useAuiState((s) => s.message?.metadata?.custom?.providerFailure)
   const gateNotice = useAuiState(
     (s) => s.message?.metadata?.custom?.gateNotice as ConversationGateNotice | undefined,
   )
   const hasMessageContent = useAuiState((s) => Boolean(s.message?.content.length))
+  const hasAnswer = useAuiState((s) =>
+    s.message?.content.some((part) => part.type === 'text' && part.text.trim().length > 0),
+  )
   const liveSteerIds = useContext(AgUiSteerMessageContext)
   const steer = useAuiState((s) => isSteerBubble(s.message, liveSteerIds))
   const position = useAuiState((s) =>
@@ -245,11 +249,6 @@ function AssistantMessage() {
         publicAsset={agentImagePublicAsset}
       />
       <div className="min-w-0 flex-1">
-        <StreamingMessageLoadingIndicator
-          actor={agentName ?? tChat('defaultAgentName')}
-          activities={activities}
-          deepAgentsState={deepAgentsState}
-        />
         {isFailedNotice ? (
           <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 leading-normal">
             <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
@@ -257,21 +256,40 @@ function AssistantMessage() {
               {hasMessageContent ? (
                 <AssistantMessageParts />
               ) : (
-                <p>{tChat(gateNotice ? `page.recovery.${gateNotice}` : 'page.runFailed')}</p>
+                <p>
+                  {tChat(
+                    providerFailure === 'provider_budget_exceeded'
+                      ? 'page.providerBudget'
+                      : providerFailure === 'provider_timeout'
+                        ? 'page.providerTimeout'
+                        : gateNotice
+                          ? `page.recovery.${gateNotice}`
+                          : 'page.runFailed',
+                  )}
+                </p>
               )}
               <MessageRunSummary />
-              {!readOnlyConversation && <RetryButton />}
+              {!readOnlyConversation && providerFailure !== 'provider_budget_exceeded' && (
+                <RetryButton />
+              )}
             </div>
           </div>
         ) : (
           <>
             <AssistantMessageParts />
             <AssistantArtifactCards />
-            {!readOnlyConversation && storedId && <MessageEvidence messageId={storedId} />}
+            {!readOnlyConversation && hasAnswer && storedId && (
+              <MessageEvidence messageId={storedId} />
+            )}
             <AssistantCompactionMarker />
             {position !== 'earlier' && <MessageRunSummary showTokenUsage={position === 'final'} />}
           </>
         )}
+        <StreamingMessageLoadingIndicator
+          actor={agentName ?? tChat('defaultAgentName')}
+          activities={activities}
+          deepAgentsState={deepAgentsState}
+        />
         {metaRow}
       </div>
     </div>

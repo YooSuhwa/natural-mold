@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, type RefObject } from 'react'
+import type { DocumentNote } from '@/lib/chat/context/document-annotations'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 
 export type MessageQuote = Extract<ResourceContextReference, { kind: 'conversation' }> & {
@@ -10,14 +11,18 @@ export type MessageQuote = Extract<ResourceContextReference, { kind: 'conversati
 export type QuoteDelivery = {
   readonly id: number
   readonly target: 'main' | 'side'
-  readonly reference: MessageQuote
+  readonly reference: MessageQuote | Extract<ResourceContextReference, { kind: 'artifact' }>
+  readonly annotation?: DocumentNote
   readonly prompt?: string
 }
 export type SideChatContextValue = {
   readonly draft: RefObject<{
     text: string
+    notes?: readonly DocumentNote[]
     references: readonly ResourceContextReference[]
   } | null>
+  readonly annotationHost?: HTMLElement | null
+  readonly registerAnnotationHost?: (host: HTMLElement | null) => void
   readonly mainId: string | null
   readonly mainTitle: string
   readonly sideId: string | null

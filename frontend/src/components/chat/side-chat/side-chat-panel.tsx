@@ -5,6 +5,7 @@ import { Provider as JotaiProvider } from 'jotai'
 import { MessageSquarePlusIcon, LoaderCircleIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { MoldyChat } from '@/components/chat/moldy-chat'
+import { PreviewPageHost } from '@/lib/hooks/use-preview-page'
 import { ChatRightRail } from '@/components/chat/right-rail/chat-right-rail'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { IconButton } from '@/components/shared/icon-button'
@@ -138,6 +139,11 @@ export function ConversationDetailRail({
   readonly conversationId: string | null
 }) {
   const workspace = useSideChat()
-  if (workspace?.open) return null
-  return <ChatRightRail conversationId={conversationId} className="moldy-panel overflow-hidden" />
+  return (
+    <PreviewPageHost key={conversationId}>
+      {!workspace?.open && (
+        <ChatRightRail conversationId={conversationId} className="moldy-panel overflow-hidden" />
+      )}
+    </PreviewPageHost>
+  )
 }

@@ -122,14 +122,20 @@ def _sanitize_tool_call_id(tool_call_id: str) -> str:
     return tool_call_id.replace(".", "_").replace("/", "_").replace("\\", "_")
 
 
+def supplied_result_path(value: str, tool_call_id: str) -> str | None:
+    match = _TOOL_POINTER_RE.match(value)
+    if (
+        match
+        and match.group("message_id") == tool_call_id
+        and match.group("leaf") == _sanitize_tool_call_id(tool_call_id)
+    ):
+        return match.group("path")
+    return None
+
+
 def _replace_tool_pointers(value: str, tool_call_id: str | None) -> str:
     def replace(match: re.Match[str]) -> str:
-        valid_pointer = (
-            tool_call_id is not None
-            and match.group("message_id") == tool_call_id
-            and match.group("leaf") == _sanitize_tool_call_id(tool_call_id)
-        )
-        if not valid_pointer:
+        if not tool_call_id or not supplied_result_path(match.group(0), tool_call_id):
             return match.group(0)
         path = match.group("path")
         return match.group(0).replace(path, logical_offload_id(OffloadKind.SPILL, path), 1)

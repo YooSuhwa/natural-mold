@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
@@ -13,14 +14,39 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
+from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.models.message_event import MessageEvent, MessageEventChunk
+
+
+def redaction_digest(secrets: Collection[str]) -> bytes:
+    return sha256(orjson.dumps(sorted(secrets))).digest()
+
+
+@dataclass(frozen=True, slots=True)
+class IssuanceScope:
+    user_id: UUID
+    tenant_id: UUID
+    org_id: UUID
+    conversation_id: UUID
+    public_id: str
+    interrupt_id: str
+    visibility: ChildVisibility
+    digest: bytes
+    redaction: bytes
+    prior: tuple[ToolContinuation, ...]
 
 
 @dataclass(slots=True)
 class ContinuationCache:
-    entries: dict[UUID, tuple[tuple[object, ...], tuple[ToolContinuation, ...]]] = field(
-        default_factory=dict
+    snapshot_secrets: frozenset[str] | None = field(default=None, repr=False)
+    snapshot_prefixes: dict[tuple[object, ...], tuple[ToolContinuation, ...]] | None = None
+    non_delegating: set[tuple[UUID, UUID, str]] = field(default_factory=set)
+    replayed: dict[UUID, tuple[IssuanceScope, tuple[ToolContinuation, ...]]] = field(
+        default_factory=dict, repr=False
     )
+    entries: dict[
+        UUID, tuple[tuple[IssuanceScope, str, ChildVisibility], tuple[ToolContinuation, ...]]
+    ] = field(default_factory=dict)
 
 
 async def committed_source_digest(db: AsyncSession, room: UUID, run: UUID) -> bytes:

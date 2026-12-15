@@ -2,27 +2,26 @@ from __future__ import annotations
 
 import argparse
 import copy
+import io
 import json
 import os
 import re
 import struct
 import sys
+import tempfile
 import zipfile
-from html import escape as xml_escape
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import cast
+from xml.etree import ElementTree as ET
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_DIR = SCRIPT_DIR.parent
 TEMPLATE_PATH = SKILL_DIR / "assets" / "template.hwpx"
 
-GENERIC_TEAM = [
-    {"kor": "김 민 준", "eng": "Kim Min Jun", "dept": "기술개발팀", "role": "책임"},
-    {"kor": "이 서 연", "eng": "Lee Seo Yeon", "dept": "기술개발팀", "role": "선임"},
-    {"kor": "박 지 훈", "eng": "Park Ji Hoon", "dept": "플랫폼팀", "role": "선임"},
-    {"kor": "최 은 지", "eng": "Choi Eun Ji", "dept": "플랫폼팀", "role": "책임"},
-    {"kor": "정 도 윤", "eng": "Jung Do Yun", "dept": "품질검증팀", "role": "선임"},
-]
+NS = {"hp": "http://www.hancom.co.kr/hwpml/2011/paragraph"}
+HP = "{" + NS["hp"] + "}"
 
 
 def is_inside(root: Path, candidate: Path) -> bool:
@@ -59,250 +58,168 @@ def resolve_output(candidate: str) -> Path:
     return resolved
 
 
-def make_paragraph(text: str, char_pr: str, para_pr: str, style_id: str = "0") -> str:
-    escaped = xml_escape(str(text), quote=True)
-    return (
-        f'<hp:p id="0" paraPrIDRef="{para_pr}" styleIDRef="{style_id}" '
-        f'pageBreak="0" columnBreak="0" merged="0">'
-        f'<hp:run charPrIDRef="{char_pr}"><hp:t>{escaped}</hp:t></hp:run></hp:p>'
-    )
+def required(data: dict, key: str, label: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label}을 확인해 주세요.")
+    return value
 
 
-def make_empty_paragraph() -> str:
-    return (
-        '<hp:p id="0" paraPrIDRef="20" styleIDRef="0" '
-        'pageBreak="0" columnBreak="0" merged="0">'
-        '<hp:run charPrIDRef="13"/></hp:p>'
-    )
-
-
-def normalize_inventors(data: dict[str, Any]) -> list[dict[str, str]]:
-    raw = data.get("inventors")
-    inventors: list[dict[str, str]] = []
-    if isinstance(raw, list):
-        for index, item in enumerate(raw[:5]):
-            if not isinstance(item, dict):
-                continue
-            fallback = GENERIC_TEAM[min(index, len(GENERIC_TEAM) - 1)]
-            inventors.append(
-                {
-                    "kor": str(item.get("kor") or fallback["kor"]),
-                    "eng": str(item.get("eng") or fallback["eng"]),
-                    "dept": str(item.get("dept") or fallback["dept"]),
-                    "role": str(item.get("role") or fallback["role"]),
-                }
+def normalize_inventors(data: dict) -> list[dict[str, str]]:
+    people = data.get("inventors")
+    if not isinstance(people, list) or not 1 <= len(people) <= 5:
+        raise ValueError("이 양식에는 발명자 1~5명을 적을 수 있습니다. 인원을 확인해 주세요.")
+    result = []
+    total = Decimal(0)
+    for i, person in enumerate(people, 1):
+        if not isinstance(person, dict):
+            raise ValueError(f"{i}번째 발명자 정보를 확인해 주세요.")
+        fields = {
+            key: required(person, key, f"{i}번째 발명자의 {label}")
+            for key, label in (
+                ("kor", "한글 이름"),
+                ("eng", "영문 이름"),
+                ("dept", "소속"),
+                ("role", "직책"),
             )
-    while len(inventors) < 5:
-        inventors.append(GENERIC_TEAM[len(inventors)])
-    return inventors
+        }
+        share = person.get("share")
+        percent = ""
+        if share is not None and share != "":
+            raw = str(share).strip().removesuffix("%")
+            if not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,12})?", raw):
+                raise ValueError(f"{i}번째 발명자의 지분율을 확인해 주세요.")
+            total += Decimal(raw)
+            percent = raw + "%"
+        result.append({**fields, "share": percent})
+    if total > 100:
+        raise ValueError("발명자 지분율의 합이 100%를 넘습니다.")
+    return result
 
 
-def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
-    title = str(data.get("title") or data.get("invention_title") or "AI 에이전트 문서 검증 방법")
-    abstract = str(data.get("abstract") or "AI 에이전트가 생성한 문서를 검증하는 방법이다.")
-    default_background = "문서 생성 결과와 미리보기 결과를 함께 검증할 필요가 있다."
-    background = str(data.get("background") or default_background)
-    claims = data.get("claims")
-    if not isinstance(claims, list) or not claims:
-        claims = ["문서 파일을 생성하는 단계", "artifact viewer에서 표시하는 단계"]
-    effects = data.get("effects")
-    if not isinstance(effects, list) or not effects:
-        effects = ["문서 생성과 미리보기 검증을 하나의 자동화 흐름으로 확인할 수 있다."]
+def normalize_data(data: dict) -> dict:
+    title = required(data, "title" if "title" in data else "invention_title", "발명의 명칭")
+    abstract = required(data, "abstract", "발명 요약")
+    background = required(data, "background", "배경 설명")
+    date_text = required(data, "date", "신고일")
+    try:
+        report_date = date.fromisoformat(date_text.replace(" ", "").rstrip(".").replace(".", "-"))
+    except ValueError as exc:
+        raise ValueError("신고일을 연월일 형식으로 입력해 주세요.") from exc
+    for key in ("claims", "effects"):
+        items = data.get(key, [])
+        if (
+            not isinstance(items, list)
+            or (key == "claims" and not items)
+            or any(not isinstance(x, str) or not x.strip() for x in items)
+        ):
+            raise ValueError(f"{key} 목록을 확인해 주세요.")
     return {
-        "date": str(data.get("date") or "2026. 06. 07."),
-        "invention_title": title,
-        "invention_content": f"{abstract}\n\n{background}",
-        "purpose": [
-            "AI 에이전트가 생성한 문서 파일의 실제 활용 가능성을 검증한다.",
-            "문서 생성, artifact 수집, viewer 렌더링, 화면 캡처를 단일 흐름으로 연결한다.",
-        ],
-        "system_modules": [
-            {
-                "title": "(1) 문서 생성 모듈",
-                "descriptions": ["선택된 skill을 실행하여 DOCX, XLSX, PPTX, HWPX 파일을 생성한다."],
-            },
-            {
-                "title": "(2) Artifact 수집 모듈",
-                "descriptions": [
-                    "생성된 파일을 conversation artifact로 수집하고 미리보기 URL을 제공한다."
-                ],
-            },
-            {
-                "title": "(3) Viewer 검증 모듈",
-                "descriptions": [
-                    "파일 형식별 client-side viewer를 열고 Playwright 캡처로 결과를 검증한다."
-                ],
-            },
-        ],
-        "methodology_sections": [
-            {
-                "title": "(1) 검증 절차",
-                "paragraphs": [abstract, background],
-                "steps": [
-                    {"title": f"청구항 {idx + 1}", "paragraphs": [str(claim)]}
-                    for idx, claim in enumerate(claims)
-                ],
-            }
-        ],
-        "effects": [str(effect) for effect in effects],
+        "title": title,
+        "abstract": abstract,
+        "background": background,
+        "claims": data["claims"],
+        "effects": data.get("effects", []),
+        "date": report_date,
         "inventors": normalize_inventors(data),
     }
 
 
-def build_specification_body(data: dict[str, Any]) -> str:
-    paragraphs: list[str] = [make_empty_paragraph()]
-    paragraphs.append(make_paragraph("발명의 목적", "14", "20"))
-    purpose_intro = "본 발명은 다음과 같은 기술적 과제를 해결하는 것을 목적으로 한다."
-    paragraphs.append(make_paragraph(purpose_intro, "12", "0"))
-    for purpose in data["purpose"]:
-        paragraphs.append(make_paragraph(purpose, "12", "28"))
-
-    paragraphs.append(make_empty_paragraph())
-    paragraphs.append(make_paragraph("시스템 구성", "14", "20"))
-    module_count = len(data["system_modules"])
-    paragraphs.append(
-        make_paragraph(f"본 발명의 시스템은 다음 {module_count}개 모듈로 구성된다.", "12", "0")
-    )
-    for module in data["system_modules"]:
-        paragraphs.append(make_paragraph(module["title"], "24", "0"))
-        for desc in module["descriptions"]:
-            paragraphs.append(make_paragraph(desc, "12", "29"))
-
-    paragraphs.append(make_empty_paragraph())
-    paragraphs.append(make_paragraph("발명의 방법론", "15", "21"))
-    for section in data["methodology_sections"]:
-        paragraphs.append(make_paragraph(section["title"], "23", "23", "16"))
-        for para_text in section.get("paragraphs", []):
-            paragraphs.append(make_paragraph(para_text, "10", "25"))
-        for step in section.get("steps", []):
-            paragraphs.append(make_paragraph(step["title"], "20", "26", "17"))
-            for step_para in step.get("paragraphs", []):
-                paragraphs.append(make_paragraph(step_para, "10", "25"))
-
-    paragraphs.append(make_empty_paragraph())
-    paragraphs.append(make_paragraph("발명의 효과", "15", "21"))
-    for effect in data["effects"]:
-        paragraphs.append(make_paragraph(effect, "10", "24"))
-    return "".join(paragraphs)
+def child(node: ET.Element, path: str) -> ET.Element:
+    found = node.find(path)
+    if found is None:
+        raise ValueError("특허 양식의 구조를 확인해 주세요.")
+    return found
 
 
-def modify_part1(xml_content: str, data: dict[str, Any]) -> str:
-    inventors = data["inventors"]
-    replacements: list[tuple[int, int, str]] = []
-    for index, original in enumerate(GENERIC_TEAM):
-        new_member = inventors[index]
-        for prefix, key in (("(한글) ", "kor"), ("(영문) ", "eng")):
-            old = f"{prefix}{original[key]}"
-            new = f"{prefix}{new_member[key]}"
-            pos = xml_content.find(old)
-            if pos != -1:
-                replacements.append((pos, len(old), new))
-    for pos, length, new_text in sorted(replacements, key=lambda item: item[0], reverse=True):
-        xml_content = xml_content[:pos] + new_text + xml_content[pos + length :]
-
-    for index, original in enumerate(GENERIC_TEAM):
-        current = inventors[index]
-        original_role = f"<hp:t>{original['role']}</hp:t>"
-        current_role = f"<hp:t>{current['role']}</hp:t>"
-        xml_content = xml_content.replace(original_role, current_role, 1)
-
-    escaped_title = xml_escape(data["invention_title"], quote=True)
-    title_pattern = re.compile(r'(charPrIDRef="11"><hp:t>)(.*?)(</hp:t></hp:run>)')
-    xml_content = title_pattern.sub(rf"\g<1>{escaped_title}\3", xml_content)
-
-    escaped_content = xml_escape(data["invention_content"], quote=True)
-    content_pattern = re.compile(
-        r'(charPrIDRef="0"><hp:ctrl>.*?</hp:ctrl></hp:run>'
-        r'<hp:run charPrIDRef="0"><hp:t>)(.*?)(</hp:t></hp:run>)',
-        re.DOTALL,
-    )
-    xml_content = content_pattern.sub(rf"\g<1>{escaped_content}\3", xml_content, count=1)
-    xml_content = re.sub(
-        r"신고연월일 \d{4}\. \d{2}\. \d{2}\.",
-        f"신고연월일 {data['date']}",
-        xml_content,
-        count=1,
-    )
-    xml_content = re.sub(
-        r"(신  고  인    ).*?( \(인\))",
-        rf"\g<1>{inventors[0]['kor']}\2",
-        xml_content,
-        count=1,
-    )
-    return xml_content
+def fill_inventors(table: ET.Element, people: list[dict[str, str]]) -> None:
+    rows = table.findall("hp:tr", NS)
+    if len(rows) != 16:
+        raise ValueError("발명자 표의 행 수를 확인해 주세요.")
+    unused = rows[1 + 3 * len(people) :]
+    removed = 0
+    for row in unused:
+        removed += int(child(row[-1], "{*}cellSz").attrib["height"])
+        table.remove(row)
+    table.set("rowCnt", str(1 + 3 * len(people)))
+    child(rows[1][0], "{*}cellSpan").set("rowSpan", str(3 * len(people)))
+    for size in (child(table, "{*}sz"), child(rows[1][0], "{*}cellSz")):
+        size.set("height", str(int(size.attrib["height"]) - removed))
+    for i, person in enumerate(people):
+        name, _, job = rows[1 + 3 * i : 4 + 3 * i]
+        kor, eng = name[-3].findall(".//hp:t", NS)
+        kor.text = "(한글) " + person["kor"]
+        eng.text = "(영문) " + person["eng"]
+        for cell, key in ((name[-1], "share"), (job[-3], "dept"), (job[-1], "role")):
+            child(cell, ".//{*}t").text = person[key]
 
 
-def modify_part2_title(xml_content: str, data: dict[str, Any]) -> str:
-    marker = "발명(고안)의 명칭"
-    marker_pos = xml_content.find(marker)
-    if marker_pos == -1:
-        raise ValueError("발명(고안)의 명칭 마커를 찾을 수 없습니다")
-    search_area = xml_content[marker_pos:]
-    title_pattern = re.compile(r'(charPrIDRef="6"><hp:t>)(.*?)(</hp:t></hp:run>)')
-    match = title_pattern.search(search_area)
-    if not match:
-        return xml_content
-    escaped_title = xml_escape(data["invention_title"], quote=True)
-    replacement = f"{match.group(1)}{escaped_title}{match.group(3)}"
-    new_search_area = search_area[: match.start()] + replacement + search_area[match.end() :]
-    return xml_content[:marker_pos] + new_search_area
+def check_inventors(xml: bytes, people: list[dict[str, str]]) -> None:
+    table = child(ET.fromstring(xml), ".//{*}tbl")  # noqa: S314 - bundled template or its own serialized output
+    rows = table.findall("hp:tr", NS)
+    if len(rows) != 1 + 3 * len(people):
+        raise ValueError("발명자 인원이 입력과 다릅니다.")
+    for i, person in enumerate(people):
+        name, _, job = rows[1 + 3 * i : 4 + 3 * i]
+        values = ["".join(c.itertext()) for c in (name[-3], name[-1], job[-3], job[-1])]
+        if values != [
+            f"(한글) {person['kor']}(영문) {person['eng']}",
+            person["share"],
+            person["dept"],
+            person["role"],
+        ]:
+            raise ValueError(f"{i + 1}번째 발명자 정보가 입력과 다릅니다.")
 
 
-def modify_part2_body(xml_content: str, data: dict[str, Any]) -> str:
-    spec_title = "발  명  명  세  서"
-    spec_pos = xml_content.find(spec_title)
-    if spec_pos == -1:
-        raise ValueError("발  명  명  세  서 마커를 찾을 수 없습니다")
-    tbl_start = xml_content.rfind("<hp:tbl", 0, spec_pos)
-    tr_positions: list[int] = []
-    pos = tbl_start
-    while True:
-        found = xml_content.find("<hp:tr>", pos + 1)
-        if found == -1 or len(tr_positions) >= 3:
-            break
-        tr_positions.append(found)
-        pos = found
-    if len(tr_positions) < 3:
-        raise ValueError("Part 2 테이블에서 Row 2를 찾을 수 없습니다")
-    row2_start = tr_positions[2]
-    sublist_start = xml_content.find("<hp:subList", row2_start)
-    if sublist_start == -1:
-        raise ValueError("Row 2에서 subList를 찾을 수 없습니다")
-    sublist_tag_end = xml_content.find(">", sublist_start) + 1
-    depth = 0
-    scan_pos = sublist_start
-    sublist_end = -1
-    while True:
-        open_pos = xml_content.find("<hp:subList", scan_pos + 1)
-        close_pos = xml_content.find("</hp:subList>", scan_pos + 1)
-        if close_pos == -1:
-            break
-        if open_pos != -1 and open_pos < close_pos:
-            depth += 1
-            scan_pos = open_pos
-        elif depth == 0:
-            sublist_end = close_pos
-            break
-        else:
-            depth -= 1
-            scan_pos = close_pos
-    if sublist_end == -1:
-        raise ValueError("매칭되는 </hp:subList>를 찾을 수 없습니다")
-    return (
-        xml_content[:sublist_tag_end] + build_specification_body(data) + xml_content[sublist_end:]
-    )
+def fill_section(xml: bytes, data: dict) -> bytes:
+    # Preserve the template's namespace prefixes for HWPX readers.
+    for _, namespace in ET.iterparse(io.BytesIO(xml), events=["start-ns"]):  # noqa: S314 - bundled template or its own serialized output
+        prefix, uri = cast(tuple[str, str], namespace)
+        ET.register_namespace(prefix, uri)
+    root = ET.fromstring(xml)  # noqa: S314 - bundled template or its own serialized output
+    people, report, spec = root.findall(".//hp:tbl", NS)
+    fill_inventors(people, data["inventors"])
+    rows = report.findall("hp:tr", NS)
+    child(rows[1][-1], ".//{*}t").text = data["title"]
+    child(rows[2][-1], ".//{*}t").text = data["abstract"] + " " + data["background"]
+    _, _, when, signer = rows[3].findall(".//hp:t", NS)
+    when.text = "신고연월일 " + data["date"].strftime("%Y. %m. %d.")
+    signer.text = f"신  고  인    {data['inventors'][0]['kor']} (인)  "
+    _, heading, body = spec.findall("hp:tr", NS)
+    _, title = heading.findall(".//hp:t", NS)
+    title.text = data["title"]
+    paragraphs = child(body, ".//{*}subList")
+    paragraphs[:] = []
 
+    def add(text: str, char: str, para: str) -> None:
+        p = ET.SubElement(
+            paragraphs,
+            HP + "p",
+            id="0",
+            paraPrIDRef=para,
+            styleIDRef="0",
+            pageBreak="0",
+            columnBreak="0",
+            merged="0",
+        )
+        run = ET.SubElement(p, HP + "run", charPrIDRef=char)
+        ET.SubElement(run, HP + "t").text = text
 
-def update_content_hpf(hpf_content: str, date_str: str) -> str:
-    parts = date_str.replace(".", "").split()
-    iso_date = "2026-06-07T00:00:00Z"
-    if len(parts) >= 3:
-        iso_date = f"{parts[0]}-{parts[1]}-{parts[2]}T00:00:00Z"
-    return re.sub(
-        r'(name="ModifiedDate"[^>]*>)[^<]*(</opf:meta>)',
-        rf"\g<1>{iso_date}\2",
-        hpf_content,
-    )
+    add("발명의 개요", "14", "20")
+    add(data["abstract"], "12", "0")
+    add("배경기술", "14", "20")
+    add(data["background"], "12", "0")
+    for i, claim in enumerate(data["claims"], 1):
+        add(f"청구항 {i}", "20", "26")
+        add(claim, "10", "25")
+    if data["effects"]:
+        add("발명의 효과", "15", "21")
+        for effect in data["effects"]:
+            add(effect, "10", "24")
+    for p in root.iter(HP + "p"):
+        for layout in p.findall("hp:linesegarray", NS):
+            p.remove(layout)
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
 def patch_local_header_flags(zip_path: Path, flag_bits_map: dict[str, int]) -> None:
@@ -346,21 +263,27 @@ def package_hwpx(
 def generate(input_path: Path, output_path: Path) -> None:
     data = normalize_data(json.loads(input_path.read_text(encoding="utf-8")))
     with zipfile.ZipFile(TEMPLATE_PATH, "r") as archive:
-        xml_content = archive.read("Contents/section0.xml").decode("utf-8")
-        hpf_content = archive.read("Contents/content.hpf").decode("utf-8")
-    xml_content = modify_part1(xml_content, data)
-    xml_content = modify_part2_title(xml_content, data)
-    xml_content = modify_part2_body(xml_content, data)
-    xml_content = re.sub(r"<hp:linesegarray>.*?</hp:linesegarray>", "", xml_content)
-    hpf_content = update_content_hpf(hpf_content, data["date"])
-    package_hwpx(
-        TEMPLATE_PATH,
-        {
-            "Contents/section0.xml": xml_content.encode("utf-8"),
-            "Contents/content.hpf": hpf_content.encode("utf-8"),
-        },
-        output_path,
-    )
+        section = fill_section(archive.read("Contents/section0.xml"), data)
+        hpf = archive.read("Contents/content.hpf")
+        version = archive.read("version.xml").decode()
+    version = re.sub(r'application="[^"]*"', 'application="몰디"', version)
+    version = re.sub(r'appVersion="[^"]*"', 'appVersion="0.1.2"', version)
+    iso = data["date"].isoformat().encode() + b"T00:00:00Z"
+    hpf = re.sub(rb'(name="ModifiedDate"[^>]*>)[^<]*', lambda m: m[1] + iso, hpf)
+    with tempfile.TemporaryDirectory(dir=output_path.parent) as work:
+        candidate = Path(work) / "candidate.hwpx"
+        package_hwpx(
+            TEMPLATE_PATH,
+            {
+                "Contents/section0.xml": section,
+                "Contents/content.hpf": hpf,
+                "version.xml": version.encode(),
+            },
+            candidate,
+        )
+        with zipfile.ZipFile(candidate) as archive:
+            check_inventors(archive.read("Contents/section0.xml"), data["inventors"])
+        candidate.replace(output_path)
 
 
 def main(argv: list[str]) -> int:

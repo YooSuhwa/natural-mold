@@ -27,6 +27,7 @@ function McpAppStandardToolFallback() {
       toolName={part.toolName}
       args={isRecord(part.args) ? part.args : {}}
       result={part.result}
+      isError={part.isError}
       status={part.status}
     />
   )

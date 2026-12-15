@@ -2,12 +2,12 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { render, screen } from '../../../../tests/test-utils'
-import { StreamingMessageLoadingIndicator } from '../assistant-message-loading'
+import { ThreadToolProgress, StreamingMessageLoadingIndicator } from '../assistant-message-loading'
 import type { RunActivity } from '@/lib/chat/activity-types'
 
 const mocks = vi.hoisted(() => ({
   state: {
-    thread: { isRunning: true },
+    thread: { isRunning: true, messages: [] as unknown[] },
     message: {
       id: 'current-message',
       metadata: { custom: { isStreamingMessage: true as boolean | undefined } } as
@@ -32,7 +32,11 @@ vi.mock('@assistant-ui/react', () => ({
 }))
 
 vi.mock('@/components/chat/witty-loading', () => ({
-  WittyLoadingMessage: () => <div data-testid="witty-loading">witty</div>,
+  WittyLoadingMessage: ({ lastTool }: { lastTool?: string }) => (
+    <div data-testid="witty-loading" data-last={lastTool}>
+      witty
+    </div>
+  ),
 }))
 
 vi.mock('@/lib/chat/langgraph-runtime/subagent-runtime', () => ({
@@ -55,6 +59,7 @@ describe('StreamingMessageLoadingIndicator', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.state.thread.isRunning = true
+    mocks.state.thread.messages = []
     mocks.state.message.metadata = { custom: { isStreamingMessage: true } }
     mocks.state.message.status = undefined
     mocks.state.message.parts = []
@@ -65,6 +70,55 @@ describe('StreamingMessageLoadingIndicator', () => {
       failed: 0,
     })
   })
+
+  it('keeps a resumed tool visible after the pending assistant message disappears', () => {
+    const tool = activity({ title: 'export_saved_pdf' })
+    const view = <ThreadToolProgress activities={[tool]} />
+    mocks.state.thread.messages = [{ role: 'assistant', status: { type: 'complete' } }]
+    const { rerender } = render(view)
+    expect(screen.getByTestId('run-activity-strip')).toHaveTextContent('PDF로 변환 중')
+    mocks.state.thread.messages.push({ role: 'assistant', status: { type: 'running' } })
+    rerender(<ThreadToolProgress activities={[tool]} />)
+    expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+    mocks.state.thread.messages = [
+      { role: 'assistant', metadata: { custom: { isStreamingMessage: true } } },
+    ]
+    rerender(<ThreadToolProgress activities={[tool]} />)
+    expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+    mocks.state.thread.messages = []
+    mocks.state.thread.isRunning = false
+    rerender(view)
+    expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+  })
+
+  it('does not carry running status across approvals, cancellation, or completion', () => {
+    const { rerender } = render(<ThreadToolProgress activities={[]} />)
+    for (const acts of [
+      [activity({ status: 'complete' })],
+      [activity(), activity({ kind: 'interrupt', status: 'requires_action' })],
+      [activity({ status: 'cancelled' })],
+      [activity({ terminalRunStatus: 'canceled' })],
+    ]) {
+      rerender(<ThreadToolProgress activities={acts} />)
+      expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+    }
+  })
+
+  it.each(['export_saved_pdf', 'compose_studio_draft', 'execute_in_skill'])(
+    'bridges the wait from a resumed %s result to the next answer without reporting completion',
+    (title) => {
+      const step = activity({ status: 'complete', title })
+      const { rerender } = render(<ThreadToolProgress activities={[step]} />)
+      expect(screen.getByTestId('witty-loading')).toHaveAttribute('data-last', title)
+      expect(screen.queryByTestId('run-activity-strip')).not.toBeInTheDocument()
+      mocks.state.thread.messages = [{ role: 'assistant', status: { type: 'running' } }]
+      rerender(<ThreadToolProgress activities={[step]} />)
+      expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
+      mocks.state.thread.messages = []
+      rerender(<ThreadToolProgress activities={[{ ...step, terminalRunStatus: 'completed' }]} />)
+      expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
+    },
+  )
 
   it('shows witty loading when no semantic activity exists', () => {
     render(<StreamingMessageLoadingIndicator activities={[]} />)
@@ -88,6 +142,47 @@ describe('StreamingMessageLoadingIndicator', () => {
 
     expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
     expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
+  })
+
+  it('keeps the clock after an unsuccessful tool while the model continues working', () => {
+    render(
+      <StreamingMessageLoadingIndicator
+        activities={[
+          activity({ status: 'error', toolCallId: 'failed' }),
+          activity({
+            id: 'second',
+            title: 'read_studio_reference',
+            toolCallId: 'ok',
+            status: 'complete',
+          }),
+        ]}
+      />,
+    )
+    expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
+    expect(screen.getByTestId('witty-loading')).toBeInTheDocument()
+  })
+
+  it('does not describe an earlier completed edit while the latest tool has failed', () => {
+    const earlier = activity({
+      id: 'first',
+      title: 'revise_saved_document',
+      toolCallId: 'saved',
+      status: 'complete',
+    })
+    const later = activity({
+      id: 'second',
+      title: 'inspect_saved_document',
+      toolCallId: 'failed',
+      status: 'error',
+    })
+    const view = render(<StreamingMessageLoadingIndicator activities={[earlier]} />)
+    expect(screen.getByTestId('witty-loading')).toHaveAttribute(
+      'data-last',
+      'revise_saved_document',
+    )
+    view.rerender(<StreamingMessageLoadingIndicator activities={[earlier, later]} />)
+    expect(screen.getByTestId('witty-loading')).not.toHaveAttribute('data-last')
+    expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
   })
 
   it('hides playful progress while waiting for a decision', () => {
@@ -166,6 +261,14 @@ describe('StreamingMessageLoadingIndicator', () => {
     expect(screen.getByTestId('witty-loading')).toBeInTheDocument()
   })
 
+  it.each([
+    ['execute_in_skill', '스킬 실행 중'],
+    ['custom_task', '도구 실행 중'],
+  ])('names a running action once for %s', (title, label) => {
+    render(<StreamingMessageLoadingIndicator activities={[activity({ title })]} />)
+    expect(screen.getByText('에이전트 · ' + label)).toBeInTheDocument()
+  })
+
   it('keeps non-text progress visible while assistant text is streaming', () => {
     mocks.state.message.parts = [{ type: 'text', text: 'Partial assistant response' }]
 
@@ -183,7 +286,7 @@ describe('StreamingMessageLoadingIndicator', () => {
     )
 
     expect(screen.getByTestId('run-activity-strip')).toBeInTheDocument()
-    expect(screen.getByText('에이전트 · 웹 검색 실행 중')).toBeInTheDocument()
+    expect(screen.getByText('에이전트 · 웹 검색 중')).toBeInTheDocument()
     expect(screen.queryByTestId('witty-loading')).not.toBeInTheDocument()
   })
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -57,6 +58,48 @@ def _optional_frontend_controls(project: Project) -> dict[str, str]:
         if project != "scripted-full" or goal_notifications != "1":
             raise E2eContractError("invalid_chat_goal_notifications")
         controls["E2E_CHAT_GOAL_NOTIFICATIONS"] = goal_notifications
+    images = {
+        key: os.environ.get(key, "")
+        for key in ("E2E_DOCUMENT_ENGINE_IMAGE", "E2E_DOCUMENT_HANGUL_IMAGE")
+    }
+    if any(images.values()):
+        if project != "scripted-full" or not all(
+            re.fullmatch(r"sha256:[a-f0-9]{64}", pin) for pin in images.values()
+        ):
+            raise E2eContractError("invalid_document_images")
+        controls.update(images)
+    option = "E2E_DOCUMENT_HANGUL_IMPORT"
+    if option in os.environ:
+        if not all(images.values()) or os.environ[option] != "disabled":
+            raise E2eContractError("invalid_hangul_import")
+        controls[option] = "disabled"
+    print_image = "E2E_DOCUMENT_PRINT_IMAGE"
+    if print_image in os.environ:
+        if not all(images.values()) or not re.fullmatch(
+            r"sha256:[a-f0-9]{64}", os.environ[print_image]
+        ):
+            raise E2eContractError("invalid_document_print_image")
+        controls[print_image] = os.environ[print_image]
+    pdf_option = "E2E_DOCUMENT_HANGUL_PDF"
+    if pdf_option in os.environ:
+        if not all(images.values()) or os.environ[pdf_option] != "enabled":
+            raise E2eContractError("invalid_hangul_pdf")
+        controls[pdf_option] = "enabled"
+    charts = "E2E_DOCUMENT_SHEET_CHARTS"
+    if charts in os.environ:
+        if not all(images.values()) or os.environ[charts] != "enabled":
+            raise E2eContractError("invalid_sheet_charts")
+        controls[charts] = "enabled"
+    word = "E2E_DOCUMENT_WORD"
+    if word in os.environ:
+        if project != "scripted-full" or os.environ[word] != "enabled":
+            raise E2eContractError("invalid_document_word")
+        controls[word] = "enabled"
+    slides = "E2E_DOCUMENT_SLIDES"
+    if slides in os.environ:
+        if project != "scripted-full" or os.environ[slides] != "enabled":
+            raise E2eContractError("invalid_document_slides")
+        controls[slides] = "enabled"
     protected = os.environ.get("E2E_PROTECTED_HTTPS")
     if project == "scripted-protected-webkit" or protected is not None:
         if protected != "1" or project not in {

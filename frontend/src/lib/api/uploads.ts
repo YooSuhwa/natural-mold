@@ -7,6 +7,9 @@ export async function uploadFile(file: File, signal?: AbortSignal): Promise<Uplo
   return apiUpload<UploadResponse>('/api/uploads', fd, signal)
 }
 
-export function getUploadTextContent(uploadId: string): Promise<ArtifactTextContent> {
-  return apiFetch<ArtifactTextContent>(`/api/uploads/${uploadId}/content`)
+export function getUploadTextContent(
+  uploadId: string,
+  signal?: AbortSignal,
+): Promise<ArtifactTextContent> {
+  return apiFetch<ArtifactTextContent>(`/api/uploads/${uploadId}/content`, { signal })
 }

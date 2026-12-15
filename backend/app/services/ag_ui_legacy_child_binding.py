@@ -55,6 +55,18 @@ def _contains_task(calls: list[Any]) -> bool:
     return any(isinstance(call, Mapping) and call.get("name") == "task" for call in calls)
 
 
+def has_child_dispatch(saved: CheckpointTuple) -> bool:
+    """Only a stored task dispatch can produce a historical child binding."""
+    tasks = saved.checkpoint.get("channel_values", {}).get(TASKS)
+    return isinstance(tasks, (list, tuple)) and any(
+        isinstance(packet, Send)
+        and packet.node == "tools"
+        and isinstance(packet.arg, list)
+        and _contains_task(packet.arg)
+        for packet in tasks
+    )
+
+
 def _pending(saved: CheckpointTuple) -> dict[str, tuple[str, Interrupt]]:
     found: dict[str, tuple[str, Interrupt]] = {}
     try:

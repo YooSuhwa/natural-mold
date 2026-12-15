@@ -382,3 +382,13 @@ async def test_trace_span_attaches_to_the_run_trace(monkeypatch: pytest.MonkeyPa
             "metadata": {"skill_slug": "demo"},
         }
     ]
+
+
+async def test_only_new_images_are_reported_as_output(fake: FakeSandbox, tmp_path: Path):
+    fake.run_stdout = '{"output_path":"/workspace/outputs/image-2718.png"}'
+    fake.outputs = {"image-2718.png": b"png-bytes"}
+    tool, directory = _tool(tmp_path, slug="image-generation")
+    (directory / "old.png").write_bytes(b"older")
+    result = await _invoke(tool, slug="image-generation")
+    assert result.split("OUTPUT_FILES: ")[-1] == "image-2718.png"
+    assert (directory / "old.png").read_bytes() == b"older"

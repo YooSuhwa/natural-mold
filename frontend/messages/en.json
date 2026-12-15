@@ -2234,6 +2234,8 @@
       "modelParams": "Model Params",
       "temperatureLabel": "Temperature",
       "topPLabel": "Top P",
+      "highReasoning": "High reasoning effort",
+      "highReasoningDescription": "Use more tokens for complex analysis and document review. Responses may take longer.",
       "maxTokensLabel": "Max Tokens",
       "temperature": {
         "accurate": "Accurate",
@@ -2988,6 +2990,102 @@
   },
   "chat": {
     "documentRevision": {
+      "workHere": "Continue in this conversation",
+      "selectChat": "Edit selection in chat",
+      "working": "Working document · {name} v{number}",
+      "selectedWork": "Selection · {name} v{number}",
+      "detach": "Disconnect",
+      "agentReview": "Review suggestion",
+      "historical": "Earlier version",
+      "paused": "Excluded from this request.",
+      "conflict": "A newer version was saved. Check the latest version.",
+      "expired": "This edit session expired. Copy your changes before reopening.",
+      "tooLarge": "The edited file exceeds the size limit.",
+      "saveFailed": "Could not verify the save. Try again.",
+      "originalText": "Before",
+      "editedText": "After",
+      "numericAddress": "{sheet} · {address}",
+      "wordAddress": "Text run {run}",
+      "slideAddress": "Slide {slide} · text run {run}",
+      "pageLine": "Page {page} · {content}",
+      "highlight": "Highlight",
+      "pictureLabel": "Slide {slide} · Picture {shape} · One {width}×{height} PNG up to 512 KiB",
+      "originalPicture": "Original image",
+      "newPicture": "Replacement image",
+      "replacePng": "Replace picture {shape} on slide {slide}",
+      "pictureMismatch": "Choose a different PNG with the same pixel dimensions, up to 512 KiB.",
+      "pdfNoText": "No selectable text. Scanned pages need text recognition.",
+      "convertTo": "Convert to {format}",
+      "csvLoss": "Only the cell values are saved as CSV. Formulas, charts, images and formatting are omitted. The original stays unchanged.",
+      "chooseSheet": "Choose a sheet to save as CSV.",
+      "preparingSheets": "Loading sheets…",
+      "sourceSheet": "Sheet to save · {name}",
+      "incompleteText": "Conversion stopped because text could not be verified on every page. Check for blank or scanned pages.",
+      "textLoss": "Only extracted text is saved in Markdown. Images, table layout and scans may be missing. The original stays unchanged.",
+      "officePrintLoss": "Save a simple document as PDF. The original stays unchanged. Fonts and line breaks may change, and pictures may shrink to fit the page. Conversion takes about a minute and stops if content is missing or too complex.",
+      "printLoss": "Save Hangul pages as images with searchable text in a PDF. Nanum Myeongjo may change fonts and line breaks. Blank pages and complex objects prevent conversion.",
+      "reportLoss": "Copy text, up to 8 simple tables and up to 8 pictures in separate paragraphs to a new Hangul file. Large pictures shrink proportionally. Fonts and page breaks may change.",
+      "formLoss": "Copy text, up to 8 simple tables and up to 8 pictures in separate paragraphs to a new Word file. Only standard bottom-centered numeric page numbers are supported. They may be hidden in the preview. Merged cells prevent conversion. Fonts and line breaks may change.",
+      "layoutLoss": "Create a separate copy. Fonts, spacing, line breaks and page layout may change.",
+      "stopConversion": "Stop conversion",
+      "conversionStopped": "Conversion stopped. No file was created.",
+      "conversionSaved": "The converted file was already saved.",
+      "stopFailed": "Could not confirm cancellation. Try again.",
+      "converting": "Converting and checking the document…",
+      "converted": "Saved a new document. The original stays unchanged.",
+      "conversionUnavailable": "The conversion service is unavailable. Try again in a moment.",
+      "convertFailed": "Could not verify the result. Check the source file and its images.",
+      "createCopy": "Create converted copy",
+      "closeConversion": "Close",
+      "previewConversion": "Preview converted file",
+      "downloadConversion": "Download converted file",
+      "openConversion": "Open converted file",
+      "openConversionSource": "Open original file",
+      "moreTools": "Document tools",
+      "useInChat": "Use in chat",
+      "connectedVersion": "Connected to chat · v{number}",
+      "reviewConversion": "Review conversion",
+      "editFields": "Edit fields",
+      "fieldHelp": "Edit up to 20 fields and review your changes.",
+      "findField": "Find a position, field or value",
+      "noMatchingFields": "No matching fields. Try another search.",
+      "fieldCount": "Showing {shown} of {total}",
+      "pageTable": "Page {page} · table {table}",
+      "reportText": {
+        "headline": "Page {page} · Cover title",
+        "summary": "Page {page} · Cover summary",
+        "insight": "Page {page} · Analysis summary",
+        "decision": "Page {page} · Decision criteria"
+      },
+      "invalidReportText": "Enter one paragraph without leading or trailing spaces or line breaks.",
+      "pageCell": "Page {page} · table {table} · row {row}, column {column}",
+      "changeAlignment": "{location} · body alignment",
+      "slideHeading": "Slide {slide} · title",
+      "totalRow": "{sheet} · total row",
+      "justifyLeft": "Left",
+      "justifyRight": "Right",
+      "justifyCenter": "Center",
+      "showTotal": "Show",
+      "hideTotal": "Hide",
+      "moreThanLimit": "You can change up to 20 fields at a time.",
+      "invalidCellValue": "Enter a whole number between 0 and 999999.",
+      "fieldTextLimit": "Shorten the text to {count} characters or fewer to save this field.",
+      "reviewCount": "{count} changed",
+      "cellAddress": "Table {table} · row {row}, column {column}",
+      "emptyCell": "Empty",
+      "editSource": "Edit source",
+      "editCopy": "Edit working copy",
+      "pickImages": "Link images",
+      "newWithImages": "Create copy with images",
+      "imageHelp": "Select up to 16 images (4 MiB total) and enter their relative paths, such as assets/card.png.",
+      "imagePath": "Relative path for {name}",
+      "imageError": "Check the image format, size and duplicate paths. Keep each original filename.",
+      "newCopy": "Create new copy",
+      "preparing": "Opening editor…",
+      "openFailed": "Could not start editing. Reopen the document and try again.",
+      "dirty": "Unsaved changes",
+      "keepEditing": "Keep editing",
+      "discard": "Discard changes",
       "actual": "Actual size",
       "fit": "Fit width",
       "compare": "Compare with",
@@ -3014,12 +3112,16 @@
       "error": "Unable to save. Check the current version and use text that occurs exactly once."
     },
     "documentJobs": {
+      "budget": "Some material was omitted due to length limits.",
       "ocrReview": "OCR locations and confidence",
       "ocrReviewHint": "Low-confidence lines and numbers are shown first. Positions refer to the analyzed image. Verify figures against the original.",
       "ocrFigure": "Figure {number}",
       "ocrPosition": "Line {row} · {y}% from top · {confidence}% confidence",
       "ocrCheck": "Check original",
       "missingPages": " Unread pages {pages}",
+      "documentNumber": "Document {number}",
+      "missingCitation": "The source for this citation is unavailable.",
+      "previousAnswer": "In the last answer",
       "answerSources": "Documents used in this answer",
       "loadingSources": "Loading sources…",
       "noSources": "No document sources recorded for this answer.",
@@ -3156,12 +3258,22 @@
       "title": "Side chat",
       "selectShorter": "This answer is long. Select the excerpt you want to bring into the main chat.",
       "selectionActions": "Ask about selected text",
+      "documentPage": "Page {page}",
       "addToChat": "Add to chat",
       "explain": "Explain more",
       "askSide": "Ask in side chat",
       "explainPrompt": "Please explain the selected text in more detail.",
       "emptyDescription": "Explore part of the conversation separately. Only your selection is shared, keeping the main conversation on track.",
       "storageNotice": "A separate conversation with the same agent. Stored on the server; closing does not delete it. Save to keep it in your conversation list.",
+      "annotationCount": "{count, plural, one {# annotation} other {# annotations}}",
+      "clearAnnotations": "Clear all annotations",
+      "editAnnotation": "Edit comment on annotation {number}",
+      "annotationComment": "Add a comment (optional)",
+      "cancelAnnotation": "Cancel",
+      "saveAnnotation": "Save",
+      "annotationAdded": "Added an annotation to chat.",
+      "alreadyAnnotated": "This selection is already in your draft.",
+      "annotationLimit": "You can add up to 8 annotations. Try fewer or shorter selections and comments.",
       "quoteNumber": "Note {number}",
       "removeQuote": "Remove note {number}",
       "sourceConversation": "Source conversation",
@@ -3413,6 +3525,8 @@
       "addKey": "Add API key",
       "retryMessage": "Resend this message",
       "dismissMessage": "Discard message",
+      "providerBudget": "The model provider budget is exhausted. Check with your administrator before trying again.",
+      "providerTimeout": "The model request timed out. Check saved files before continuing.",
       "runFailed": "The request couldn't be completed. Please try again.",
       "interruptStateLost": "The response paused, but the details could not be loaded. Refresh the page.",
       "conversationList": "Conversation List",
@@ -3838,6 +3952,9 @@
       "empty": "No items yet."
     },
     "toolCall": {
+      "pageNotFound": "Page not found (404)",
+      "pageReadError": "Could not read the source",
+      "pageReadErrorStatus": "Could not read the source ({code})",
       "calling": "Calling",
       "completed": "Done",
       "parameters": "Parameters",
@@ -3855,8 +3972,15 @@
       },
       "skillExecution": {
         "fallbackTitle": "Skill run",
+        "clipped": "Clipped on page {page} · Not saved",
+        "overlapping": "Overlap on page {page} · Not saved",
+        "buildError": "Draft failed · Not saved",
+        "reviewed": "Checked · Not yet saved",
+        "reviewedPages": "{count, plural, one {# page} other {# pages}} checked · Not yet saved",
         "running": "Running…",
         "completed": "Done",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
         "files": "{count} files",
         "command": "Command",
         "outputFiles": "Output files"
@@ -3872,6 +3996,7 @@
         "read": "Read",
         "write": "Write",
         "edit": "Edit",
+        "storedResult": "Saved result",
         "permissionDenied": "This file operation was blocked by the current runtime behavior settings."
       },
       "expandToPanel": "Expand to panel"
@@ -3908,14 +4033,16 @@
       "artifacts": {
         "title": "Files",
         "loading": "Loading files...",
-        "emptyPanel": "No files have been generated in this conversation yet.",
+        "emptyPanel": "There are no files in this chat.",
+        "loadFailed": "Couldn’t load the file list.",
+        "generatedLoadFailed": "Couldn’t load the list of generated files.",
+        "attachedLoadFailed": "Couldn’t load the list of attachments.",
         "emptySelection": "Select a file to preview.",
-        "listTitle": "Files",
-        "listDescription": "{count} generated files.",
-        "backToList": "File list",
-        "runLabel": "Run {run}",
+        "listDescription": "{count, plural, one {# file} other {# files}} in this chat",
+        "sameNamePosition": "Same name {index}/{count}",
+        "backToList": "Back to file list",
         "download": "Download",
-        "downloadAll": "Download all",
+        "downloadAll": "Download generated files",
         "downloadOriginal": "Download original",
         "favorite": "Favorite",
         "unfavorite": "Remove favorite",
@@ -3925,9 +4052,14 @@
         "copied": "Copied",
         "openMenu": "Open file menu",
         "refreshPreview": "Refresh preview",
+        "widePreview": "Widen document preview",
+        "restoreWidth": "Restore previous width",
         "sourceUnavailable": "This file cannot be opened in code view.",
         "imagePreview": "Image preview",
         "pdfPreviewTitle": "{name} PDF preview",
+        "missingImages": "{count} images have no approved source.",
+        "interactiveMode": "Enable card controls",
+        "staticMode": "Static preview",
         "htmlPreviewTitle": "{name} HTML preview",
         "fallbackTitle": "Preview is not available for this file",
         "fallbackBody": "Download the file to inspect it.",
@@ -3952,6 +4084,9 @@
           "parseError": "Could not parse this file structure."
         },
         "documentPreview": {
+          "chartBody": "Chart checked against the cells. Colors and layout may differ.",
+          "chartUnavailable": "The chart format or values could not be verified. Only the table is shown.",
+          "wordBody": "Body preview. Page breaks and headers may differ from the original.",
           "tableWarning": "If text is missing from nested tables, check the extracted text.",
           "extracted": "Show extracted text",
           "layout": "Show document",
@@ -3959,6 +4094,8 @@
           "errorTitle": "Preview unavailable",
           "downloadInstead": "Download",
           "page": "{current} / {total}",
+          "fitPage": "Fit page",
+          "fitted": "Fit",
           "zoomIn": "Zoom in",
           "zoomOut": "Zoom out",
           "previousPage": "Previous page",
@@ -3994,7 +4131,7 @@
     "activity": {
       "thinking": "Thinking through it",
       "planning": "Planning",
-      "tool": "Running {name}",
+      "tool": "In progress · {name}",
       "subagent": "{name} is working",
       "artifact": "Preparing files",
       "memory": "Updating memory",
@@ -4022,6 +4159,8 @@
       "hideDetails": "Hide activity",
       "history": "Activity history",
       "truncated": "Some earlier activity was omitted.",
+      "observedWait": "Waiting for {duration}",
+      "modelResponse": "Model response",
       "activityElapsed": "At {value}",
       "sinceActivity": "Last activity started {duration} ago."
     },
@@ -4173,6 +4312,14 @@
       },
       "waiting": "Waiting for a reply.",
       "responding": "Writing the response.",
+      "lastReference": "Last step · Skill reference",
+      "lastDraft": "Last step · Document draft",
+      "lastDocument": "Last step · Saved document check",
+      "lastRevision": "Last step · Document edit",
+      "lastPdf": "Last step · PDF conversion",
+      "lastSkill": "Last step · Skill run",
+      "lastSource": "Last step · Source lookup",
+      "elapsedMinutes": "Running for {minutes}m {seconds}s.",
       "elapsed": "Running for {count} seconds."
     },
     "conversationList": {
@@ -4379,6 +4526,10 @@
           "name": "Send a Google Chat message",
           "description": "Post a message to the connected space."
         },
+        "edit_file": {
+          "name": "Edit file",
+          "description": "Change the specified content in the displayed file."
+        },
         "write_file": {
           "name": "Write file",
           "description": "Create a file or change its contents."
@@ -4394,6 +4545,22 @@
         "current_datetime": {
           "name": "Check the current time",
           "description": "Check the date, time and day of the week in Seoul."
+        },
+        "read_file": {
+          "name": "Read file",
+          "description": "Reads a file you can access."
+        },
+        "grep": {
+          "name": "Find in files",
+          "description": "Find matching text in readable files."
+        },
+        "web_scraper": {
+          "name": "Read web page",
+          "description": "Read the original content of a web page."
+        },
+        "search_memory": {
+          "name": "Check related memories",
+          "description": "Find saved memories related to this request."
         },
         "research_search": {
           "name": "Research search",
@@ -4467,6 +4634,46 @@
           "name": "Create a presentation",
           "description": "Create slides from the requested content."
         },
+        "compose_studio_draft": {
+          "name": "Draft document",
+          "description": "Prepare the content in chat without writing files."
+        },
+        "studioReview": {
+          "name": "Build preview",
+          "description": "Run the document code in isolation and check the result. The file will stay out of the file list."
+        },
+        "studioPublish": {
+          "name": "Save reviewed document",
+          "description": "Save the checked document to this chat only if its inputs and contents are unchanged."
+        },
+        "read_studio_reference": {
+          "name": "Read skill reference",
+          "description": "Check the instructions for an attached skill."
+        },
+        "inspect_saved_document": {
+          "name": "Inspect document",
+          "description": "Check the saved version and editable fields in this conversation."
+        },
+        "export_saved_pdf": {
+          "name": "Export as PDF",
+          "description": "Approval saves a separate PDF. Line breaks and pagination may change."
+        },
+        "revise_saved_document": {
+          "name": "Revise document",
+          "description": "Approval saves a new version and keeps the previous one."
+        },
+        "hangulReport": {
+          "name": "Create a Hangul report",
+          "description": "Create a Hangul document using the requested content and layout."
+        },
+        "diagramExport": {
+          "name": "Save diagram as PNG",
+          "description": "Check the diagram’s structure and layout in an isolated environment and save the PNG in this conversation."
+        },
+        "documentPhoto": {
+          "name": "Generate an image",
+          "description": "Send the requested scene to the connected image model."
+        },
         "patentDocument": {
           "name": "Create a patent document",
           "description": "Create a Korean patent document from the invention details."
@@ -4482,6 +4689,13 @@
         "end_time": "Ends",
         "subject": "Subject",
         "query": "Search terms",
+        "change": "Change",
+        "order": "Sort",
+        "page": "Page",
+        "ascending": "Ascending",
+        "descending": "Descending",
+        "totalOn": "Add totals row",
+        "totalOff": "Remove totals row",
         "file_path": "File name",
         "to": "Recipient",
         "method": "Method"
@@ -6047,6 +6261,14 @@
         "disabled": "Disabled"
       },
       "builtins": {
+        "verified-document": {
+          "name": "Create a verified document",
+          "description": "Create a Word, Excel, PowerPoint or Hangul file and check it against the supplied data."
+        },
+        "markdown-document": {
+          "name": "Markdown Document",
+          "description": "Create a downloadable Markdown document from a finished draft."
+        },
         "docx-document": {
           "name": "DOCX Document",
           "description": "Generate DOCX report artifacts from structured content."

@@ -1,10 +1,10 @@
 const protectedPaths = [
   /^admin\/tenants\/[^/]+\/exports\/[^/]+\/download$/,
   /^agents\/[^/]+\/image$/,
-  /^artifacts\/[^/]+\/(content|download|versions|versions\/[^/]+\/fields|proposals\/[^/]+(\/preview)?)$/,
+  /^artifacts\/[^/]+\/(content|download|edit-fields|versions|versions\/[^/]+\/(fields|resources)|proposals\/[^/]+(\/preview)?)$/,
   /^auth\/me\/avatar-image$/,
   /^builder\/[^/]+\/image\/[^/]+$/,
-  /^conversations\/[^/]+\/(artifacts\/[^/]+\/(content|download)|files\/.+|messages\/[^/]+\/evidence|runs\/[^/]+\/documents)$/,
+  /^conversations\/[^/]+\/(artifacts\/[^/]+\/(content|download)|working-document|files\/.+|messages\/[^/]+\/evidence|runs\/[^/]+\/documents)$/,
   /^conversations\/[^/]+\/goal\/artifacts\/[^/]+\/versions\/[^/]+\/download$/,
   /^(documents\/attachments|mcp-servers\/export|memories\/export)$/,
   /^notifications\/[^/]+\/result$/,
@@ -13,7 +13,7 @@ const protectedPaths = [
   /^shares\/[^/]+(\/messages|\/artifacts(\/[^/]+(\/content|\/download)?)?)?$/,
   /^skill-builder\/[^/]+\/files\/content$/,
   /^skills\/[^/]+\/(export|content|files\/.+|revisions\/[^/]+\/files\/content)$/,
-  /^uploads\/[^/]+(\/content)?$/,
+  /^uploads\/[^/]+(\/(content|metadata))?$/,
 ]
 
 export function versionProtectedUrl(

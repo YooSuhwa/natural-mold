@@ -5,7 +5,8 @@ import { useDocumentStatus } from '@/lib/hooks/use-document-status'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { useChatHistoryDisplay } from '@/lib/ag-ui/use-chat-history-display'
-import { EvidenceConversation, EvidenceLinks } from '../context/document-evidence'
+import { DocumentStatusNotice } from '../context/document-status-notice'
+import { EvidenceConversation } from '../context/document-evidence'
 import { useSession } from '@/lib/auth/session'
 import { useDocumentUploads } from '@/lib/chat/use-document-uploads'
 import { useLangGraphDraftConversation } from '@/lib/chat/langgraph-runtime/use-langgraph-draft-conversation'
@@ -15,7 +16,7 @@ import { useSkillBuilderSession } from '@/lib/hooks/use-skill-builder'
 import type { Message } from '@/lib/types'
 import type { SkillBuilderSession } from '@/lib/types/skill-builder'
 import { Button } from '@/components/ui/button'
-import { AgentSettingsTarget } from '../conversation-context'
+import { AgentSettingsTarget, DraftConversationId } from '../conversation-context'
 import { ToolIconProvider } from '../tool-ui/tool-icon-context'
 import { SkillBuilderTryHint } from './skill-builder-try-hint'
 import { ChatRuntimeSection } from '../chat-runtime-section'
@@ -95,7 +96,6 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
   )
   const attachments = preset !== 'quote' && (props.features?.attachments ?? true)
   const uploadAdapter = useDocumentUploads(attachments && conversation && !readOnly)
-  const tDocuments = useTranslations('chat.documentJobs')
   const { jobs, evidence } = useDocumentStatus(
     conversationId,
     runId,
@@ -110,20 +110,9 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
       <SkillBuilderAutoRequest key={conversationId} text={firstRequest} />
       <SkillBuilderTryHint />
     </>
-  ) : jobs.data?.items.length || evidence.data?.items.length ? (
-    <div role="status" className="text-xs text-muted-foreground">
-      <EvidenceLinks evidence={evidence} />
-      {jobs.data?.items.map((job, index) => (
-        <span className="mr-2" key={job.job_id ?? index}>
-          {job.filename ? job.filename + ' · ' : null}
-          {tDocuments(job.status)}
-          {job.missing_pages?.length
-            ? tDocuments('missingPages', { pages: job.missing_pages.join(', ') })
-            : null}
-        </span>
-      ))}
-    </div>
-  ) : undefined
+  ) : (
+    <DocumentStatusNotice jobs={jobs} evidence={evidence} active={!!envelope?.active_run} />
+  )
   return (
     <EvidenceConversation
       value={conversation && !readOnly && source === 'ui' ? conversationId : null}
@@ -221,7 +210,9 @@ function ChatWithAgent(props: BoundOptions & { agentId: string }) {
 
   return (
     <ToolIconProvider iconIds={toolIconIds} mcpServers={mcpServerNames}>
-      <BoundChat {...props} agent={agent} />
+      <DraftConversationId value={props.draft ? props.conversationId : null}>
+        <BoundChat {...props} agent={agent} />
+      </DraftConversationId>
     </ToolIconProvider>
   )
 }

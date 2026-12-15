@@ -525,6 +525,7 @@ async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession
         "ref": ref,
         "partial": False,
         "selection": "L2–2",
+        "alias": "doc2",
         "page": None,
         "cited": True,
         "range_sha256": hashlib.sha256(b"RIGHT HERE").hexdigest(),
@@ -532,6 +533,7 @@ async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession
     run.metadata_json = {"document_evidence": [item]}
     await db.flush()
     source = (await message_evidence(db, context, cid, rid))["items"][0]
+    assert source["marker"] == "[doc2:L2–2]"
     from app.services.chat.document_inputs import read_evidence_excerpt
 
     with pytest.raises(NotFoundError):
@@ -564,6 +566,8 @@ async def test_range_link_reads_only_the_pinned_excerpt(client, db: AsyncSession
     ] == "RIGHT HERE"
     await db.delete(rec)
     await db.flush()
+    gone = (await message_evidence(db, context, cid, rid))["items"][0]
+    assert "marker" not in gone and "url" not in gone and "label" not in gone
     with pytest.raises(NotFoundError):
         await message_evidence(db, context, cid, rid, uuid.UUID(source["citation_id"]))
 
@@ -594,3 +598,103 @@ async def test_stop_new_binary_reads_but_resume_accepted_ones(
     assert (await resolver.reauthorize(old)).resources[0].document
     fresh = await resolver.resolve(req)
     assert not fresh.resources[0].document and not fresh.resources[0].content_available
+
+
+async def test_resumed_job_shows_its_verified_document_without_granting_retry(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.services.documents import run_documents
+    from tests.integration._seed import seed_conversation_with_agent
+    from tests.test_attachment_inputs import _seed_run
+
+    cid = await seed_conversation_with_agent()
+    rid = await _seed_run(cid, supports_vision=False)
+    context = unit_context(TEST_USER_ID)
+    rec = await seed_context_attachment(db, cid, tmp_path)
+    key = str(rec.id)
+    run = await db.get(ConversationRun, rid)
+    assert run
+    path = Path(rec.storage_path)
+    ref = {
+        "id": key,
+        "filename": rec.filename,
+        "form": "document",
+        "mime_type": rec.mime_type,
+        "content_sha256": hashlib.sha256(await asyncio.to_thread(path.read_bytes)).hexdigest(),
+        "source_id": key,
+        "source_conversation": str(cid),
+        "document_kind": "file",
+    }
+    job = {"status": "ready", "ref_key": key, "retryable": False}
+    run.source = "resume"
+    run.status = "running"
+    run.is_active = True
+    run.metadata_json = {"document_jobs": {key: job}}
+    await db.flush()
+    assert (await run_documents(db, context, cid, rid))["items"] == [
+        {"status": "parsing", "retryable": False}
+    ]
+    run.metadata_json = {"document_evidence": [{"ref": ref}], "document_jobs": {key: job}}
+    await db.flush()
+    status = (await run_documents(db, context, cid, rid))["items"][0]
+    assert status == {**job, "filename": rec.filename}
+    hidden = {"status": "unavailable", "retryable": False}
+    run.status = "completed"
+    run.is_active = False
+    run.metadata_json = {"document_jobs": {key: job}}
+    await db.flush()
+    assert (await run_documents(db, context, cid, rid))["items"] == [hidden]
+    for evidence in [
+        [],
+        [{"ref": ref, "omitted_reason": "budget"}],
+        [{"ref": {**ref, "id": str(uuid.uuid4())}}],
+    ]:
+        run.metadata_json = {"document_jobs": {key: job}, "document_evidence": evidence}
+        await db.flush()
+        assert (await run_documents(db, context, cid, rid))["items"] == [hidden]
+    run.metadata_json = {"document_evidence": [{"ref": ref}], "document_jobs": {key: job}}
+    await db.flush()
+    await asyncio.to_thread(path.write_bytes, b"changed")
+    assert (await run_documents(db, context, cid, rid))["items"] == [hidden]
+
+
+@pytest.mark.asyncio
+async def test_history_budget_does_not_report_duplicate_artifacts_as_unavailable(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.services.chat import document_inputs
+    from app.services.documents import run_documents
+    from tests.integration._seed import seed_conversation_with_agent
+    from tests.test_attachment_inputs import _seed_run
+
+    cid = await seed_conversation_with_agent()
+    rid = await _seed_run(cid, supports_vision=False)
+    run = await db.get(ConversationRun, rid)
+    assert run
+    old, current, unrelated = [str(uuid.uuid4()) for _ in range(3)]
+    ref = {"document_kind": "artifact", "source_id": str(uuid.uuid4())}
+    run.metadata_json = {
+        "document_evidence": [
+            {"ref": {**ref, "id": old}, "omitted_reason": "budget"},
+            {"ref": {**ref, "id": current}},
+            {"ref": {**ref, "id": unrelated, "source_id": unrelated}, "omitted_reason": "budget"},
+        ],
+        "document_jobs": {key: {"status": "ready"} for key in (old, current, unrelated)},
+    }
+    await db.flush()
+    visible = True
+
+    async def verified_name(*args: object) -> str | None:
+        return "report.xlsx" if visible and args[-1] == current else None
+
+    monkeypatch.setattr(document_inputs, "delivered_document_name", verified_name)
+    hidden = {"status": "unavailable", "retryable": False}
+    ctx = unit_context(TEST_USER_ID)
+    assert (await run_documents(db, ctx, cid, rid))["items"] == [
+        {"filename": "report.xlsx", "status": "ready", "retryable": False},
+        hidden,
+    ]
+    visible = False
+    assert (await run_documents(db, ctx, cid, rid))["items"] == [hidden] * 3

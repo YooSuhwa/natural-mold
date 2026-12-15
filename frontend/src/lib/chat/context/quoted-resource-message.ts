@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import { documentAnnotationsSchema } from './document-annotations'
 
 const quoteItem = z.object({
   kind: z.enum(['conversation', 'file', 'artifact', 'skill']),
   id: z.string().uuid(),
   label: z.string(),
+  annotations: documentAnnotationsSchema.optional(),
   message_id: z.string().min(1).optional(),
   message_role: z.enum(['user', 'assistant']).nullable().optional(),
   quote: z.string().min(1).max(8000).optional(),

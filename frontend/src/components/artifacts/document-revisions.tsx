@@ -1,4 +1,5 @@
 'use client'
+import { DocumentPanel } from '@/components/artifacts/document-panel'
 
 import { useState } from 'react'
 import { DocumentVersionActions } from './document-version-actions'
@@ -219,7 +220,22 @@ export function DocumentRevisions({
               {t('number', { number: selected.version_number })}
             </h4>
           )}
-          <ArtifactPreview key={selected.version_id} artifact={pin && !old ? null : selected} />
+          <DocumentPanel
+            artifact={selected}
+            target={
+              isOld ||
+              compare ||
+              edit ||
+              proposal ||
+              !versions.data?.revisions_enabled ||
+              (pin && !old)
+                ? null
+                : (targetConversationId ?? current.conversation_id)
+            }
+            onSaved={onSaved}
+          >
+            <ArtifactPreview key={selected.version_id} artifact={pin && !old ? null : selected} />
+          </DocumentPanel>
         </div>
         {compare && (
           <div className="min-w-0 overflow-auto border-t pt-2 xl:border-l xl:border-t-0 xl:pl-3 xl:pt-0">

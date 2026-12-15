@@ -1,4 +1,5 @@
 'use client'
+import { workingKey } from '@/lib/hooks/use-working-document'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { documentKeys } from '@/lib/api/document-keys'
@@ -64,7 +65,12 @@ export function useDocumentRevisions(
           setBefore('')
           setFieldPath('')
           setValue('')
-          await cache.invalidateQueries({ queryKey: artifactKeys.all })
+          await Promise.all([
+            cache.invalidateQueries({ queryKey: artifactKeys.all }),
+            cache.invalidateQueries({
+              queryKey: workingKey(targetConversationId ?? current.conversation_id),
+            }),
+          ])
           onSaved(saved.artifact_id, saved.version_id, saved.version_number)
         }
       } else {

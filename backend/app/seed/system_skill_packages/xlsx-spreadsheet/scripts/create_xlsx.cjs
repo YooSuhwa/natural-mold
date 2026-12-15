@@ -1,4 +1,5 @@
 const fs = require('fs');
+const JSZip = require('jszip');
 const path = require('path');
 const XLSX = require('xlsx');
 
@@ -46,7 +47,7 @@ function resolveOutput(candidate) {
   return resolved;
 }
 
-function main() {
+async function main() {
   const args = parseArgs(process.argv);
   const inputPath = resolveInput(args.input);
   const outputPath = resolveOutput(args.output);
@@ -76,13 +77,16 @@ function main() {
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Sheet1');
   }
 
-  XLSX.writeFile(workbook, outputPath);
+  const archive = await JSZip.loadAsync(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }));
+  const props = await archive.file('docProps/app.xml').async('string');
+  const branded = props.replace(/<Application>[^<]*<\/Application>/, '<Application>몰디</Application>');
+  if (!branded.includes('<Application>몰디</Application>')) throw new Error('Missing application property');
+  archive.file('docProps/app.xml', branded.replace(/<AppVersion>[^<]*<\/AppVersion>/, ''));
+  fs.writeFileSync(outputPath, await archive.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
   console.log(JSON.stringify({ ok: true, file: path.basename(outputPath), path: outputPath }));
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error) => {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
-}
+});

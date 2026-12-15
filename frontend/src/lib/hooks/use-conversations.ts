@@ -52,8 +52,7 @@ export const conversationKeys = {
   messages: (conversationId: string) => ['conversations', conversationId, 'messages'] as const,
   exportMessages: (conversationId: string) =>
     ['conversations', conversationId, 'export-messages'] as const,
-  files: (conversationId: string | null | undefined) =>
-    ['conversations', conversationId ?? 'none', 'files'] as const,
+  files: conversationQueryKeys.files,
   debugTraces: (conversationId: string) =>
     ['conversations', conversationId, 'debug-traces'] as const,
   debugTraceDetail: (conversationId: string, traceId: string) =>

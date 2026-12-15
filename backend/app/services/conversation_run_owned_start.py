@@ -150,6 +150,7 @@ async def prepare_owned_start(
         guardrail_rules=pinned.rules,
         guardrail_resolved=True,
         tool_risk=pinned.tool_risk,
+        legacy_document_approval=pinned.legacy_document_approval,
         conversation_gate=pinned.conversation_gate if cfg.run_path in {"chat", "channel"} else None,
     )
     configure_room_text(cfg)

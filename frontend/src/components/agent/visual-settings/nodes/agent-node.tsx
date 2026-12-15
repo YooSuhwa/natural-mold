@@ -6,6 +6,7 @@ import type { NodeProps } from '@xyflow/react'
 import { PencilIcon, CheckIcon, ChevronDownIcon, ExternalLinkIcon, SearchIcon } from 'lucide-react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
+import { ModelSamplingSettings } from '@/components/agent/model-sampling-settings'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -23,6 +24,7 @@ interface AgentNodeData {
   temperature: number
   topP: number
   maxTokens: number
+  highReasoning: boolean
   models: Model[]
   onUpdate: (data: {
     name: string
@@ -32,6 +34,7 @@ interface AgentNodeData {
     temperature: number
     topP: number
     maxTokens: number
+    highReasoning: boolean
   }) => void
   [key: string]: unknown
 }
@@ -48,6 +51,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
   const [editTemp, setEditTemp] = useState(data.temperature)
   const [editTopP, setEditTopP] = useState(data.topP)
   const [editMaxTokens, setEditMaxTokens] = useState(data.maxTokens)
+  const [editHighReasoning, setEditHighReasoning] = useState(data.highReasoning)
   const [modelSearch, setModelSearch] = useState('')
 
   const filteredModels = useMemo(() => {
@@ -64,6 +68,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
       setEditTemp(data.temperature)
       setEditTopP(data.topP)
       setEditMaxTokens(data.maxTokens)
+      setEditHighReasoning(data.highReasoning)
     }
     setDialogOpen(open)
     if (open) setModelSearch('')
@@ -78,6 +83,7 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
       temperature: editTemp,
       topP: editTopP,
       maxTokens: editMaxTokens,
+      highReasoning: editHighReasoning,
     })
     setDialogOpen(false)
   }
@@ -138,7 +144,10 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                     <button
                       key={model.id}
                       type="button"
-                      onClick={() => setEditModelId(model.id)}
+                      onClick={() => {
+                        if (model.id !== editModelId) setEditHighReasoning(false)
+                        setEditModelId(model.id)
+                      }}
                       className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2.5 text-left text-sm ${
                         editModelId === model.id ? 'bg-muted/60' : 'hover:bg-muted/30'
                       }`}
@@ -169,42 +178,48 @@ export function AgentNode({ data }: NodeProps & { data: AgentNodeData }) {
                     <ChevronDownIcon className="size-3.5 rotate-180 transition-transform group-open:rotate-0" />
                   </summary>
                   <div className="space-y-3 border-t border-border px-3 py-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">{ts('temperatureLabel')}</span>
-                        <span className="font-mono text-xs tabular-nums">
-                          {editTemp.toFixed(1)}
-                        </span>
+                    <ModelSamplingSettings
+                      model={data.models.find((m) => m.id === editModelId)}
+                      highReasoning={editHighReasoning}
+                      onHighReasoningChange={setEditHighReasoning}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">{ts('temperatureLabel')}</span>
+                          <span className="font-mono text-xs tabular-nums">
+                            {editTemp.toFixed(1)}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="2"
+                          step="0.1"
+                          aria-label={ts('temperatureLabel')}
+                          value={editTemp}
+                          onChange={(e) => setEditTemp(Number(e.target.value))}
+                          className="w-full accent-primary"
+                        />
                       </div>
-                      <input
-                        type="range"
-                        min="0"
-                        max="2"
-                        step="0.1"
-                        aria-label={ts('temperatureLabel')}
-                        value={editTemp}
-                        onChange={(e) => setEditTemp(Number(e.target.value))}
-                        className="w-full accent-primary"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">{ts('topPLabel')}</span>
-                        <span className="font-mono text-xs tabular-nums">
-                          {editTopP.toFixed(1)}
-                        </span>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">{ts('topPLabel')}</span>
+                          <span className="font-mono text-xs tabular-nums">
+                            {editTopP.toFixed(1)}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="1"
+                          step="0.1"
+                          aria-label={ts('topPLabel')}
+                          value={editTopP}
+                          onChange={(e) => setEditTopP(Number(e.target.value))}
+                          className="w-full accent-primary"
+                        />
                       </div>
-                      <input
-                        type="range"
-                        min="0"
-                        max="1"
-                        step="0.1"
-                        aria-label={ts('topPLabel')}
-                        value={editTopP}
-                        onChange={(e) => setEditTopP(Number(e.target.value))}
-                        className="w-full accent-primary"
-                      />
-                    </div>
+                    </ModelSamplingSettings>
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-muted-foreground">{ts('maxTokensLabel')}</span>

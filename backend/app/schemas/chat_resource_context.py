@@ -6,6 +6,8 @@ from typing import Annotated, Final, Literal, NotRequired, Self, TypedDict
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 
+from app.schemas.document_annotations import DocumentAnnotations
+
 ResourceKind = Literal["file", "artifact", "skill", "conversation"]
 
 MAX_RESOURCE_CONTEXT_ITEMS = 8
@@ -24,7 +26,10 @@ class DocumentSelection(BaseModel):
 
 
 class PublicChatResourceReference(TypedDict):
+    working_generation: NotRequired[int]
+    edit_target_id: NotRequired[str]
     document_selection: NotRequired[dict]
+    annotations: NotRequired[dict]
     kind: ResourceKind
     id: str
     version_id: NotRequired[str]
@@ -42,7 +47,10 @@ class ChatResourceReference(BaseModel):
 
     kind: ResourceKind
     id: uuid.UUID
+    working_generation: int | None = Field(default=None, ge=1, strict=True)
+    edit_target_id: uuid.UUID | None = None
     document_selection: DocumentSelection | None = None
+    annotations: DocumentAnnotations | None = None
     version_id: uuid.UUID | None = None
     label: str | None = Field(default=None, min_length=1, max_length=255)
     message_id: str | None = Field(default=None, min_length=1, max_length=255)
@@ -64,12 +72,33 @@ class ChatResourceReference(BaseModel):
             public["comment"] = self.comment
         if self.message_role is not None:
             public["message_role"] = self.message_role
+        if self.working_generation is not None:
+            public["working_generation"] = self.working_generation
+        if self.edit_target_id:
+            public["edit_target_id"] = str(self.edit_target_id)
         if self.document_selection:
             public["document_selection"] = self.document_selection.model_dump(mode="json")
+        if self.annotations:
+            public["annotations"] = self.annotations.public()
         return public
 
     @model_validator(mode="after")
     def version_is_artifact_only(self) -> Self:
+        if self.annotations and (
+            self.kind != "artifact"
+            or not self.version_id
+            or self.document_selection
+            or self.annotations.byte_size() > MAX_RESOURCE_CONTEXT_ITEM_BYTES
+        ):
+            raise ValueError(
+                "Annotations require one pinned document version within the size limit"
+            )
+        if self.working_generation and (
+            self.kind != "artifact" or not self.version_id or self.document_selection
+        ):
+            raise ValueError("A working document requires one artifact version")
+        if self.edit_target_id and not self.working_generation:
+            raise ValueError("A selection requires a working document")
         if self.document_selection and self.kind not in {"file", "artifact"}:
             raise ValueError("Only documents support block selections")
         if self.version_id is not None and self.kind != "artifact":
@@ -106,6 +135,14 @@ class ChatResourceContextRequest(BaseModel):
 
     @model_validator(mode="after")
     def references_are_unique(self) -> Self:
+        numbers = sorted(
+            note.number
+            for item in self.resources
+            if item.annotations
+            for note in item.annotations.items
+        )
+        if numbers != list(range(1, len(numbers) + 1)):
+            raise ValueError("Number document annotations consecutively")
         identities = {
             (item.kind, item.id, item.version_id, item.message_id, item.quote)
             for item in self.resources
@@ -125,7 +162,10 @@ class FrozenChatResource(BaseModel):
 
     kind: ResourceKind
     id: uuid.UUID
+    working_generation: int | None = Field(default=None, ge=1, strict=True)
+    edit_target_id: uuid.UUID | None = None
     document_selection: DocumentSelection | None = None
+    annotations: DocumentAnnotations | None = None
     version_id: uuid.UUID | None = None
     label: str | None = None
     message_id: str | None = None
@@ -140,12 +180,17 @@ class FrozenChatResource(BaseModel):
     content_available: bool = True
     document: bool = False
     source_conversation: uuid.UUID | None = None
+    working_branch: str | None = None
+    edit_hint: str | None = None
 
     def to_public_reference(self) -> PublicChatResourceReference:
         return ChatResourceReference(
             kind=self.kind,
             id=self.id,
             document_selection=self.document_selection,
+            annotations=self.annotations,
+            working_generation=self.working_generation,
+            edit_target_id=self.edit_target_id,
             version_id=self.version_id,
             label=self.resolved_label if self.quote else self.label,
             message_id=self.message_id,

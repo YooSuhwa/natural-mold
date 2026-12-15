@@ -29,6 +29,7 @@ from langchain_core.messages import (
 )
 from langgraph.config import get_config
 
+from app.guardrails.public_sources import OMITTED, PUBLIC_WEB_TOOLS, has_signed_link
 from app.schemas.conversation_graph_input import (
     CHECKPOINT_BLOCK_MARKER,
     STEER_INPUT_MARKER,
@@ -331,13 +332,18 @@ def viewer_copy(
             elif refs:
                 safe[index] = HumanMessage(content=PLACEHOLDER, id=message.id)
             continue
-        if (
-            isinstance(message, ToolMessage)
-            and message.tool_call_id in denied_results
-            and not message.response_metadata.get(BLOCKED_RESULT)
+        if isinstance(message, ToolMessage) and (
+            (
+                message.tool_call_id in denied_results
+                and not message.response_metadata.get(BLOCKED_RESULT)
+            )
+            or (
+                message.name in PUBLIC_WEB_TOOLS
+                and (has_signed_link(message.content) or has_signed_link(message.artifact))
+            )
         ):
             safe[index] = ToolMessage(
-                content=PLACEHOLDER,
+                content=PLACEHOLDER if message.tool_call_id in denied_results else OMITTED,
                 id=message.id,
                 tool_call_id=message.tool_call_id,
                 name=message.name,

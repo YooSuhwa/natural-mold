@@ -15,7 +15,7 @@ from deepagents.middleware.summarization import (
     SummarizationMiddleware,
 )
 from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest, ModelResponse
-from langchain_core.messages import AnyMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.offload_storage_types import ARCHIVE_FILE, rollback_session_id
@@ -108,6 +108,48 @@ def _archive(backend: BackendProtocol, selected_count: int) -> str:
     )
 
 
+def _preserve_studio_request(source: ModelRequest, compact: ModelRequest) -> ModelRequest:
+    """Keep the active brief in the provider call only, without copying files or raw state."""
+    if not compact.messages:
+        return compact
+    summary, *recent = compact.messages
+    if (
+        not isinstance(summary, HumanMessage)
+        or summary.additional_kwargs.get("lc_source") != "summarization"
+        or not isinstance(summary.content, str)
+        or any(isinstance(m, HumanMessage) for m in recent)
+    ):
+        return compact
+    drafting = False
+    for message in reversed(source.messages):
+        if isinstance(message, AIMessage) and any(
+            call["name"] in {"read_studio_reference", "compose_studio_draft"}
+            for call in message.tool_calls
+        ):
+            drafting = True
+        if isinstance(message, HumanMessage):
+            if (
+                not drafting
+                or message.additional_kwargs.get("lc_source")
+                or not isinstance(message.content, str)
+                or not message.content.strip()
+                or message.content in summary.content
+            ):
+                break
+            profile = getattr(source.model, "profile", None) or {}
+            window = profile.get("max_input_tokens") or 0
+            if not isinstance(window, int) or len(message.content.encode()) > window // 20:
+                break
+            prompt = (
+                summary.content + "\n\n진행 중인 문서 작업의 사용자 요청 원문입니다. "
+                "위 요약에 있는 제작 제안과 사용자가 지정한 조건을 구분하세요.\n" + message.content
+            )
+            return compact.override(
+                messages=[summary.model_copy(update={"content": prompt}), *recent]
+            )
+    return compact
+
+
 class ArchiveSummarizationMiddleware(PolicyAwareSummarizer):
     """Replace the Deep Agents 0.7.42 markdown append while keeping its policy, model and media.
 
@@ -126,7 +168,9 @@ class ArchiveSummarizationMiddleware(PolicyAwareSummarizer):
     ) -> ModelResponse | ExtendedModelResponse:
         handle = _compaction.set(_Compaction(request))
         try:
-            return super().wrap_model_call(request, handler)
+            return super().wrap_model_call(
+                request, lambda inner: handler(_preserve_studio_request(request, inner))
+            )
         finally:
             _compaction.reset(handle)
 
@@ -135,7 +179,9 @@ class ArchiveSummarizationMiddleware(PolicyAwareSummarizer):
     ) -> ModelResponse | ExtendedModelResponse:
         handle = _compaction.set(_Compaction(request))
         try:
-            return await super().awrap_model_call(request, handler)
+            return await super().awrap_model_call(
+                request, lambda inner: handler(_preserve_studio_request(request, inner))
+            )
         finally:
             _compaction.reset(handle)
 

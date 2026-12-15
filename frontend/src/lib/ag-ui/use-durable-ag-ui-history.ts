@@ -11,6 +11,7 @@ import {
 import { reportClientWarning } from '@/lib/logging/client-logger'
 import { SupersededHistoryRead, type createAgUiChatSession } from './chat-history'
 import type { MoldyAgUiAgent } from './moldy-agent'
+import { watchSilentReader } from './silent-reader'
 
 interface HistoryOptions {
   readonly runtime: AssistantRuntime
@@ -392,6 +393,7 @@ export function useDurableAgUiHistory({
       },
     })
     const offThread = thread.subscribe(threadChanged)
+    const stopWatching = watchSilentReader(agent, session, conversationId)
     const agentEvents = agent.subscribe({ onRunFinalized: schedule })
     window.addEventListener(MOLDY_BRANCH_SWITCHED_EVENT, branchChanged)
     window.addEventListener('pagehide', pageHidden)
@@ -410,6 +412,7 @@ export function useDurableAgUiHistory({
       offSession()
       offLocalInput()
       offThread()
+      stopWatching()
       agentEvents.unsubscribe()
       window.removeEventListener(MOLDY_BRANCH_SWITCHED_EVENT, branchChanged)
       window.removeEventListener('pagehide', pageHidden)
@@ -426,9 +429,20 @@ export function useDurableAgUiHistory({
       previousRevision.current === refreshRevision
     )
       return
+    const current = session.getSnapshot()
+    const snapshot = current.snapshot
+    const alreadyLoaded =
+      previousRevision.current === refreshRevision &&
+      !!serverActiveRunId &&
+      !current.activeRunId &&
+      !current.readPaused &&
+      !current.readDenied &&
+      snapshot?.runStatus === 'completed' &&
+      (snapshot.latestPhysicalRunId === serverActiveRunId ||
+        snapshot.messageLinks.some((link) => link.physicalRunId === serverActiveRunId))
     previousRevision.current = refreshRevision
     previousServerRun.current = serverActiveRunId
-    refresh.current?.()
-  }, [serverActiveRunId, refreshRevision])
+    if (!alreadyLoaded) refresh.current?.()
+  }, [serverActiveRunId, refreshRevision, session])
   return isRunning || (!readOnly && hasActiveRun)
 }

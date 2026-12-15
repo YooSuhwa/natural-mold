@@ -17,6 +17,8 @@ interface SectionModelProps {
   onTopPChange: (v: number) => void
   maxTokens: number
   onMaxTokensChange: (v: number) => void
+  highReasoning: boolean
+  onHighReasoningChange: (value: boolean) => void
   onReset: () => void
   fallbackIds?: string[]
   onFallbackIdsChange?: (ids: string[]) => void

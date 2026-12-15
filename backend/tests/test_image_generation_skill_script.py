@@ -5,6 +5,8 @@ import io
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def _load_script_module():
     root = Path(__file__).resolve().parents[1]
@@ -26,13 +28,15 @@ def _load_script_module():
     return module
 
 
+@pytest.mark.parametrize("configured", ["", "gpt-image-2.6-sunburst"])
 def test_generate_image_uses_images_generations_for_gpt_image_model(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, configured: str
 ) -> None:
     module = _load_script_module()
     monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1")
     monkeypatch.setenv("IMAGE_API_KEY", "secret-key")
 
+    monkeypatch.setenv("IMAGE_MODEL", configured)
     calls: list[dict] = []
 
     def fake_post_json(url: str, headers: dict, payload: dict, timeout: float):
@@ -54,6 +58,7 @@ def test_generate_image_uses_images_generations_for_gpt_image_model(
         }
 
     monkeypatch.setattr(module, "_post_json", fake_post_json)
+    monkeypatch.setattr(module.time, "time_ns", lambda: 1797311016357889000)
 
     result = module.generate_image(
         prompt="A small teal robot icon",
@@ -65,11 +70,13 @@ def test_generate_image_uses_images_generations_for_gpt_image_model(
     output_path = Path(result["output_path"])
     assert output_path.read_bytes() == b"image-bytes"
     assert output_path.suffix == ".png"
+    name = output_path.stem.removeprefix("image-")
+    assert len(name) >= 16 and name.isascii() and name.isalpha() and name.islower()
     assert calls[0]["url"] == "https://image.example/v1/images/generations"
     assert calls[0]["headers"]["Authorization"] == "Bearer secret-key"
-    assert calls[0]["payload"]["model"] == "gpt-image-2"
+    assert calls[0]["payload"]["model"] == (configured or "gpt-image-2")
     assert calls[0]["payload"]["prompt"] == "A small teal robot icon"
-    assert calls[0]["payload"]["size"] == "1024x1536"
+    assert calls[0]["payload"]["size"] == "1008x1344"
     assert "modalities" not in calls[0]["payload"]
     assert calls[0]["timeout"] == 360.0
 
@@ -331,3 +338,106 @@ def test_prepare_prompt_rewrites_english_travel_guide_to_korean() -> None:
     assert "대표 랜드마크" in prompt
     assert "한글 라벨" in prompt
     assert "영어 문구" in prompt
+
+
+def test_travel_photos_and_diagrams_are_not_replaced_by_tourist_maps() -> None:
+    module = _load_script_module()
+    for prompt in (
+        "제주 여행 특집용 충전 라운지 실내 사진. 일러스트 금지.",
+        "충전 라운지 이용 흐름을 설명하는 여행 서비스 다이어그램 이미지",
+        "제주 여행 사진에 지도나 글자 넣지 마세요.",
+        "서울 여행 가이드북 표지에 쓸 한강 야경 사진",
+        "Interior photo for a Jeju travel magazine. No maps or text.",
+        "An illustrated travel itinerary timeline for the airport, no guide map.",
+    ):
+        assert module.prepare_prompt(prompt) == prompt
+
+
+def test_edit_sends_selected_file_and_preserves_original(tmp_path, monkeypatch):
+    module = _load_script_module()
+    monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1")
+    monkeypatch.setenv("IMAGE_MODEL", "gpt-image-2.6-sunburst")
+    raw = b"\x89PNG\r\n\x1a\n" + b"example original"
+    source = tmp_path / "표지.png"
+    source.write_bytes(raw)
+    calls = []
+
+    def send(url, **kwargs):
+        calls.append((url, kwargs))
+        return {"data": [{"b64_json": "aW1hZ2UtYnl0ZXM="}]}
+
+    monkeypatch.setattr(module, "_post_json", send)
+    result = module.generate_image(
+        prompt="구도를 유지하고 하늘만 바꿔 줘", output_dir=tmp_path, references=[source.name]
+    )
+    assert source.read_bytes() == raw
+    assert Path(result["output_path"]).read_bytes() == b"image-bytes"
+    url, request = calls[0]
+    assert url == "https://image.example/v1/images/edits"
+    assert request["max_attempts"] == 1
+    assert request["headers"]["Content-Type"].startswith("multipart/form-data; boundary=")
+    assert b"gpt-image-2.6-sunburst" in request["payload"]
+    assert raw in request["payload"]
+    assert b'name="image"' in request["payload"]
+
+
+def test_edit_never_falls_back_or_sends_unrelated_files(tmp_path, monkeypatch):
+
+    module = _load_script_module()
+    monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1")
+    monkeypatch.setattr(module, "_post_json", lambda *a, **kw: pytest.fail("unexpected upload"))
+    root = tmp_path / "chat"
+    root.mkdir()
+    (tmp_path / "private.png").write_bytes(b"\x89PNG\r\n\x1a\nsecret")
+    (root / "link.png").symlink_to(tmp_path / "private.png")
+    (root / "bad.png").write_bytes(b"text")
+    for name in ["../private.png", "link.png", "no.png", "bad.png", str(tmp_path / "private.png")]:
+        with pytest.raises(module.SkillError):
+            module.generate_image(prompt="수정", output_dir=root, references=[name])
+    with pytest.raises(module.SkillError):
+        module.generate_image(
+            prompt="수정", output_dir=root, model="chat-only", references=["a.png"]
+        )
+
+
+@pytest.mark.parametrize(
+    ("model", "ratio", "preset", "size"),
+    [
+        ("gpt-image-2.6-sunburst", "16:9", "2K", "2048x1152"),
+        ("openai/gpt-image-2", "9:16", "2k", "1152x2048"),
+        ("gpt-image-2", "16:9", None, "1536x864"),
+        ("gpt-image-2", "3:4", "1K", "1008x1344"),
+        ("gpt-image-2", "1:1", "2K", "2048x2048"),
+        ("gpt-image-2", "3:2", "1K", "1536x1024"),
+        ("gpt-image-2", "16:9", "1536x1024", "1536x1024"),
+        ("gpt-image-1.5", "16:9", "2K", "1536x1024"),
+    ],
+)
+def test_sends_supported_pixel_dimensions_and_reports_actual_png(
+    tmp_path: Path, monkeypatch, model, ratio, preset, size
+):
+    import base64
+    import io
+
+    from PIL import Image
+
+    module = _load_script_module()
+    monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1/")
+    monkeypatch.setenv("IMAGE_MODEL", model)
+    data = io.BytesIO()
+    Image.new("RGB", (1536, 1024), "navy").save(data, format="PNG")
+    requests = []
+
+    def reply(url, *, payload, **kwargs):
+        requests.append(payload)
+        return {"data": [{"b64_json": base64.b64encode(data.getvalue()).decode()}]}
+
+    monkeypatch.setattr(module, "_post_json", reply)
+    result = module.generate_image(
+        prompt="야간 열차", output_dir=tmp_path, aspect_ratio=ratio, image_size=preset
+    )
+    assert [call["size"] for call in requests] == [size]
+    assert result["pixel_width"] == 1536 and result["pixel_height"] == 1024
+    assert result["aspect_ratio_matched"] is (ratio == "3:2")
+    assert result["aspect_ratio"] == ratio
+    assert Path(result["output_path"]).read_bytes() == data.getvalue()

@@ -1,12 +1,58 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { useOfficeFrame } from '@/lib/hooks/use-office-frame'
 import { Button } from '@/components/ui/button'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 import styles from './docx-preview.module.css'
 import { DocumentPreviewShell } from './document-preview-shell'
 import { useArtifactArrayBuffer } from './use-artifact-binary'
 
-export function DocxPreview({ artifact }: ArtifactPreviewProps) {
+export function DocxPreview(props: ArtifactPreviewProps) {
+  if (process.env.NEXT_PUBLIC_MOLDY_WORD === 'true')
+    return <WordBody key={props.artifact.version_id ?? props.artifact.id} {...props} />
+  return <BuiltinDocx {...props} />
+}
+
+function WordBody({ artifact }: ArtifactPreviewProps) {
+  const t = useTranslations('chat.rightRail.artifacts.documentPreview')
+  const zoom = useTranslations('chat.documentRevision')
+  const [fit, setFit] = useState(true)
+  const binary = useArtifactArrayBuffer(artifact)
+  const { frame, ready } = useOfficeFrame('word', binary.data, fit)
+  return (
+    <DocumentPreviewShell
+      artifact={artifact}
+      title={artifact.display_name}
+      toolbar={
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-pressed={!fit}
+          onClick={() => setFit(!fit)}
+        >
+          {fit ? zoom('actual') : zoom('fit')}
+        </Button>
+      }
+      isLoading={binary.isLoading}
+      error={binary.error || ready === false ? t('errorTitle') : null}
+    >
+      <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
+        {ready ? t('wordBody') : t('loading')}
+      </div>
+      <iframe
+        ref={frame}
+        data-testid="word-body"
+        title={artifact.display_name}
+        className="block h-96 max-h-screen md:h-144 w-full border-0"
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+      />
+    </DocumentPreviewShell>
+  )
+}
+
+function BuiltinDocx({ artifact }: ArtifactPreviewProps) {
   const [original, setOriginal] = useState(false)
   const t = useTranslations('chat.documentRevision')
   const binary = useArtifactArrayBuffer(artifact)

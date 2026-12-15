@@ -10,6 +10,7 @@ from time import monotonic
 from typing import Any
 from urllib.parse import urlsplit
 
+from app.guardrails.public_sources import has_signed_link
 from app.schemas.research_search import SearchProvider
 from app.services import research_search_policy
 from app.tools.definitions.search_transport import (
@@ -92,7 +93,7 @@ def _normalized_results(
     results = []
     seen: set[str] = set()
     for item in items:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or has_signed_link(item):
             continue
         url = _source_url(item.get("url"))
         if not url or url in seen:

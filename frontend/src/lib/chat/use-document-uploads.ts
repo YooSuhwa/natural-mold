@@ -1,3 +1,4 @@
+import type { DocumentCapabilities } from '@/lib/api/document-editing'
 import { documentKeys } from '@/lib/api/document-keys'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
@@ -8,10 +9,7 @@ export function useDocumentCapabilities(enabled: boolean) {
   return useQuery({
     queryKey: documentKeys.capabilities,
     enabled,
-    queryFn: () =>
-      apiFetch<{ formats: Record<string, string>; read_v2?: boolean }>(
-        '/api/documents/capabilities',
-      ),
+    queryFn: () => apiFetch<DocumentCapabilities>('/api/documents/capabilities'),
     retry: false,
     staleTime: 60000,
   })

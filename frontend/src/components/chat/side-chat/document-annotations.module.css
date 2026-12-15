@@ -1,0 +1,32 @@
+.panel {
+  max-height: min(60dvh, var(--available-height, 60dvh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mark,
+.pin {
+  position: absolute;
+  left: var(--note-left);
+  top: var(--note-top);
+}
+.mark {
+  width: var(--note-width);
+  height: var(--note-height);
+  background-color: color-mix(in srgb, var(--status-info) 17%, transparent);
+}
+.mark[data-active='true'] {
+  background-color: color-mix(in srgb, var(--status-info) 36%, transparent);
+}
+.pin {
+  pointer-events: auto;
+  color: var(--status-info-bg);
+  background-color: var(--status-info-text);
+  border-color: var(--background);
+  border-radius: 50% 50% 50% 0;
+}
+.pin:hover,
+.pin[data-active='true'] {
+  outline: 2px solid var(--status-info-text);
+  outline-offset: 1px;
+}

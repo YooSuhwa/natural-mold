@@ -103,9 +103,10 @@ describe('restoring pending AG-UI interrupts', () => {
       content: [
         head.content[0],
         {
-          toolCallId: 'approved',
+          toolCallId: 'approval:0',
           toolName: 'request_approval',
           args: {
+            approval_id: 'approved',
             hitl_interrupt_id: 'approval',
             hitl_action_index: 0,
             tool_args: { recipients: ['recipient'] },
@@ -146,11 +147,13 @@ describe('restoring pending AG-UI interrupts', () => {
         completed,
         {
           toolName: 'request_approval',
-          toolCallId: 'candidate',
+          toolCallId: 'approval:0',
           args: { approval_id: 'candidate', hitl_interrupt_id: 'approval' },
         },
       ],
     })
+    expect(restoreAgUiInterrupts(matched, [approval], rootContext)).toEqual(matched)
+    expect(restoreAgUiInterrupts([head], [], rootContext)).toEqual([head])
     const duplicate = { ...raw, toolCallId: 'second' }
     const ambiguous = restoreAgUiInterrupts(
       [{ ...head, content: [raw, duplicate] }],

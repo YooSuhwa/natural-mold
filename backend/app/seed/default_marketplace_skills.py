@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import shutil
+import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,12 +33,13 @@ IMAGE_SKILL_REQUIREMENTS: list[dict[str, Any]] = [
         "required": True,
         "label": "Image generation endpoint",
         "description": "OpenAI-compatible image generation endpoint.",
-        "fields": ["base_url", "api_key"],
+        "fields": ["base_url", "api_key", "image_model"],
         "injection": "env",
         "scope": "user",
         "env_map": {
             "base_url": "IMAGE_API_BASE_URL",
             "api_key": "IMAGE_API_KEY",
+            "image_model": "IMAGE_MODEL",
         },
     }
 ]
@@ -73,7 +75,7 @@ JS_DOCUMENT_EXECUTION_PROFILE: dict[str, Any] = {
     "timeout_seconds": 120,
 }
 
-PATENT_HWPX_EXECUTION_PROFILE: dict[str, Any] = {
+PYTHON_DOCUMENT_EXECUTION_PROFILE: dict[str, Any] = {
     "support_level": "ready_python",
     "runners": ["python"],
     "requires_python": True,
@@ -93,6 +95,18 @@ OPENWIKI_EXECUTION_PROFILE: dict[str, Any] = {
 }
 
 DOCUMENT_SKILL_SPECS: list[dict[str, Any]] = [
+    {
+        "slug": "markdown-document",
+        "name": "Markdown Document",
+        "description": "Create a downloadable Markdown document from a finished draft.",
+        "skill_dir": _PACKAGE_ROOT / "markdown-document",
+        "categories": ["document"],
+        "tags": ["markdown", "document"],
+        "runtime": "python",
+        "artifact_extensions": ["md"],
+        "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
+        "release_notes": "Publish validated Markdown drafts as new documents.",
+    },
     {
         "slug": "docx-document",
         "name": "DOCX Document",
@@ -140,7 +154,7 @@ DOCUMENT_SKILL_SPECS: list[dict[str, Any]] = [
         "tags": ["hwpx", "patent", "korean"],
         "runtime": "python",
         "artifact_extensions": ["hwpx"],
-        "execution_profile": PATENT_HWPX_EXECUTION_PROFILE,
+        "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
         "release_notes": "Initial built-in Korean patent HWPX generation skill.",
     },
     {
@@ -230,7 +244,25 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
             storage_root=_system_storage_root(),
         )
     )
-    for spec in DOCUMENT_SKILL_SPECS:
+    from app.services.artifacts import document_engine
+
+    specs = list(DOCUMENT_SKILL_SPECS)
+    if document_engine.enabled("docx") and document_engine.enabled("hwpx"):
+        specs.append(
+            {
+                "slug": "verified-document",
+                "name": "Verified Document",
+                "description": "Create and verify Word, Excel, PowerPoint or Hangul files.",
+                "skill_dir": _PACKAGE_ROOT / "verified-document",
+                "categories": ["document"],
+                "tags": ["docx", "xlsx", "pptx", "hwpx"],
+                "runtime": "python",
+                "artifact_extensions": ["docx", "xlsx", "pptx", "hwpx"],
+                "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
+                "release_notes": "Validate draft content before publishing a new file.",
+            }
+        )
+    for spec in specs:
         seeded.append(
             await _seed_document_skill(
                 db,
@@ -238,6 +270,56 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
                 storage_root=_system_storage_root(),
             )
         )
+    from app.services import verified_skill
+    from app.services.artifacts import document_engine
+    from app.services.document_studio import SKILLS, originals, publish
+
+    descriptions = {
+        "xlsx-studio": ("엑셀 스튜디오", "수식, 합계, 차트가 연결된 엑셀 분석표를 만듭니다."),
+        "hwpx-studio": (
+            "한글 스튜디오",
+            "조사와 분석표로 한글 요약 3쪽 또는 공문서형 검토안 10쪽을 만듭니다.",
+        ),
+        "pptx-studio": (
+            "발표 스튜디오",
+            "분석표와 한글 보고서를 바탕으로 차트와 표를 편집할 수 있는 발표 자료를 만듭니다.",
+        ),
+    }
+    for slug, ext in SKILLS.items():
+        if not publish.enabled(slug):
+            continue
+        name, description = descriptions[slug]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / slug
+            original = document_engine.enabled("studio")
+            if original:
+                await originals.stage(root, slug, ext)
+                description = f"{originals.NAMES[ext]} 원본 스킬로 {ext.upper()} 문서를 만듭니다."
+            else:
+                await asyncio.to_thread(shutil.copytree, _PACKAGE_ROOT / slug, root)
+            (root / "scripts").mkdir()
+            await asyncio.to_thread(
+                shutil.copyfile, verified_skill.SCRIPT, root / "scripts/prepare.py"
+            )
+            seeded.append(
+                await _seed_document_skill(
+                    db,
+                    spec={
+                        "name": name,
+                        "slug": slug,
+                        "description": description,
+                        "skill_dir": root,
+                        "categories": ["document"],
+                        "tags": [ext, "studio"],
+                        "runtime": "python",
+                        "artifact_extensions": [ext],
+                        "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
+                        "release_notes": description,
+                        "version": "2.1.0" if original else "1.1.1",
+                    },
+                    storage_root=_system_storage_root(),
+                )
+            )
     return seeded
 
 
@@ -276,7 +358,7 @@ async def _seed_image_generation_skill(
             is_listed=True,
             name="Image Generation",
             slug="image-generation",
-            description="Generate images through a user-provided OpenAI-compatible endpoint.",
+            description="연결한 모델로 이미지를 만들고 대화 속 이미지를 수정합니다.",
             visibility="system",
             status="published",
             moderation_status="approved",
@@ -290,7 +372,7 @@ async def _seed_image_generation_skill(
         await db.flush()
     else:
         item.name = "Image Generation"
-        item.description = "Generate images through a user-provided OpenAI-compatible endpoint."
+        item.description = "연결한 모델로 이미지를 만들고 대화 속 이미지를 수정합니다."
         item.is_listed = True
         item.source_kind = "system_seed"
         item.source_external_id = "image-generation"
@@ -321,14 +403,14 @@ async def _seed_image_generation_skill(
     version = MarketplaceVersion(
         id=version_id,
         item_id=item.id,
-        version_label="0.1.0",
+        version_label="0.4.1",
         version_number=version_number,
         resource_type="skill",
         payload_kind="skill_package",
         payload={
             "kind": "package",
             "name": "image-generation",
-            "version": "0.1.0",
+            "version": "0.4.1",
             "model": "auto",
             "model_defaults": {
                 "openai_compatible": "gpt-image-2",
@@ -341,7 +423,7 @@ async def _seed_image_generation_skill(
         size_bytes=total_bytes,
         credential_requirements=IMAGE_SKILL_REQUIREMENTS,
         execution_profile=IMAGE_SKILL_EXECUTION_PROFILE,
-        release_notes="Initial built-in image generation skill.",
+        release_notes="이미지 편집을 지원하는 모델로 대화 속 이미지를 수정합니다.",
         source_path="image-generation",
         created_by=None,
     )
@@ -474,6 +556,7 @@ async def _seed_document_skill(
     db: AsyncSession, *, spec: dict[str, Any], storage_root: Path
 ) -> MarketplaceItem:
     slug = str(spec["slug"])
+    label = str(spec.get("version", "0.1.0"))
     skill_dir = Path(spec["skill_dir"])
     findings = await asyncio.to_thread(scan_package, skill_dir)
     if findings:
@@ -549,14 +632,14 @@ async def _seed_document_skill(
     version = MarketplaceVersion(
         id=version_id,
         item_id=item.id,
-        version_label="0.1.0",
+        version_label=label,
         version_number=version_number,
         resource_type="skill",
         payload_kind="skill_package",
         payload={
             "kind": "package",
             "name": slug,
-            "version": "0.1.0",
+            "version": label,
             "runtime": spec["runtime"],
             "artifact_extensions": list(spec["artifact_extensions"]),
         },
@@ -586,6 +669,6 @@ __all__ = [
     "IMAGE_SKILL_REQUIREMENTS",
     "JS_DOCUMENT_EXECUTION_PROFILE",
     "OPENWIKI_EXECUTION_PROFILE",
-    "PATENT_HWPX_EXECUTION_PROFILE",
+    "PYTHON_DOCUMENT_EXECUTION_PROFILE",
     "seed_default_marketplace_skills",
 ]

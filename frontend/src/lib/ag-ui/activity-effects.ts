@@ -6,6 +6,8 @@ import { useStore } from 'jotai'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { parseExcludedCapabilities } from '@/lib/chat/excluded-capabilities'
+import { artifactKeys } from '@/lib/api/artifacts'
+import type { RunActivity } from '@/lib/chat/activity-types'
 import { memoryKeys } from '@/lib/hooks/use-memory'
 import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
@@ -45,6 +47,7 @@ import type { AgUiActivitySnapshot } from './chat-history-types'
 
 interface ActivityEffectOptions {
   readonly runId?: string | null
+  readonly nativeActivities?: readonly RunActivity[]
   readonly liveActivityIds?: ReadonlySet<string>
   readonly serverMessages?: readonly Message[]
 }
@@ -145,7 +148,12 @@ function sameValue(left: unknown, right: unknown): boolean {
 export function useMoldyAgUiActivityEffects(
   conversationId: string,
   wireActivities: readonly AgUiActivitySnapshot[],
-  { runId, liveActivityIds, serverMessages = NO_MESSAGES }: ActivityEffectOptions = {},
+  {
+    runId,
+    nativeActivities,
+    liveActivityIds,
+    serverMessages = NO_MESSAGES,
+  }: ActivityEffectOptions = {},
 ): void {
   const store = useStore()
   const client = useQueryClient()
@@ -158,11 +166,17 @@ export function useMoldyAgUiActivityEffects(
       org: currentOrgScope(),
       seen: new Map<string, string>(),
       previewed: new Map<string, string>(),
+      saves: new Set<string>(),
       dismissedRuns: new Set<string>(),
     }),
     [conversationId],
   )
-  const automaticPreview = useRef<{ conversationId: string; state: RightRailState } | null>(null)
+  const automaticPreview = useRef<{
+    conversationId: string
+    runId: string
+    artifactId: string
+    state: RightRailState
+  } | null>(null)
   const latestRun =
     runId ??
     activities.findLast(
@@ -171,6 +185,30 @@ export function useMoldyAgUiActivityEffects(
         belongsToConversation(activity, conversationId) &&
         activity.physicalRunId,
     )?.physicalRunId
+  useEffect(() => {
+    if (!conversationId || !runId || !nativeActivities || !isOrgScopeCurrent(scope.org)) return
+    let saved = false
+    for (const tool of nativeActivities) {
+      if (
+        tool.runId !== runId ||
+        tool.kind !== 'tool' ||
+        tool.status !== 'complete' ||
+        tool.title !== 'revise_saved_document' ||
+        !tool.toolCallId
+      )
+        continue
+      const key = JSON.stringify([runId, tool.namespace, tool.toolCallId])
+      if (scope.saves.has(key)) continue
+      scope.saves.add(key)
+      saved = true
+    }
+    if (saved) {
+      void client.invalidateQueries({
+        queryKey: artifactKeys.conversation(conversationId),
+        exact: true,
+      })
+    }
+  }, [client, conversationId, nativeActivities, runId, scope])
   const usage = useMemo(
     () => scopedUsage(conversationId, activities, serverMessages, latestRun),
     [activities, conversationId, latestRun, serverMessages],
@@ -239,19 +277,33 @@ export function useMoldyAgUiActivityEffects(
         const rail = store.get(chatRightRailAtom)
         const followed =
           automaticPreview.current?.conversationId === conversationId
-            ? automaticPreview.current.state
+            ? automaticPreview.current
             : null
+        const newFile =
+          file.op === 'created' &&
+          file.version_number === 1 &&
+          file.id !== followed?.artifactId &&
+          file.run_id !== followed?.runId
         const firstLiveVersion = fresh && scope.previewed.get(key) !== file.version_id
         if (fresh) scope.previewed.set(key, file.version_id)
         if (
           firstLiveVersion &&
-          ((rail.mode === 'none' && followed === null) || rail === followed)
+          ((rail.mode === 'none' && (!followed || newFile)) || rail === followed?.state)
         ) {
           const preview: RightRailState = {
             mode: 'artifacts',
-            artifacts: { conversationId, selectedArtifactId: file.id, view: 'preview' },
+            artifacts: {
+              conversationId,
+              selectedArtifactId: file.id,
+              view: 'preview',
+            },
           }
-          automaticPreview.current = { conversationId, state: preview }
+          automaticPreview.current = {
+            conversationId,
+            runId: file.run_id,
+            artifactId: file.id,
+            state: preview,
+          }
           store.set(selectChatArtifactAtom, { conversationId, artifactId: file.id })
           store.set(chatRightRailAtom, preview)
         }

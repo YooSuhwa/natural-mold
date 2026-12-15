@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import time
@@ -29,6 +30,8 @@ from app.agent_runtime.skill_executor_audit import (
 )
 from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
 from app.config import settings
+from app.marketplace.diagram_export import export_png
+from app.marketplace.document_skills import DOCUMENT_STUDIOS
 from app.marketplace.skill_runtime import (
     ResolvedCredential,
     SkillRuntimeDescriptor,
@@ -43,6 +46,22 @@ __all__ = [
     "_prepare_skill_subprocess_args",
     "_skill_timeout_seconds",
 ]
+
+
+_DOCUMENT_HELPERS = {"diagram-design", "chester-korean-style", "humanize-korean"}
+
+
+def _output_signatures(root: Path) -> dict[str, tuple[int, int, int]]:
+    snapshot = {}
+    for entry in root.iterdir():
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            info = entry.stat()
+        except FileNotFoundError:
+            continue
+        snapshot[entry.name] = info.st_ino, info.st_size, info.st_mtime_ns
+    return snapshot
 
 
 async def _run_on_host(
@@ -208,6 +227,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             "SKILL_OUTPUT_DIR": out,
             "OUTPUTS_DIR": out,
         }
+        if descriptor.slug == "markdown-document" and ctx.goal_sandbox_run_id and not sandboxed:
+            env["MOLDY_DOCUMENT_RUN"] = ctx.goal_sandbox_run_id
         if not sandboxed:
             env["PATH"] = os.environ.get("PATH", "/usr/bin:/usr/local/bin")
             node_modules = _resolve_skill_node_modules()
@@ -231,7 +252,16 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             if injected:
                 injected_credentials.append((requirement_key, rc))
 
+        document_helper = descriptor.slug in _DOCUMENT_HELPERS
+        if document_helper and command.startswith("python3 "):
+            command = "python " + command.removeprefix("python3 ")
         args, error = _prepare_skill_subprocess_args(command, resolved=resolved, env=env)
+        if (
+            args
+            and descriptor.slug == "diagram-design"
+            and any(part in {"&&", "||", ";", "|"} for part in args)
+        ):
+            return "Error: 도식 스크립트는 한 번에 하나씩 실행하세요."
         if error is not None or args is None:
             denial = sandbox_denial_for_prepare_error(command, error or "")
             if denial is not None:
@@ -270,9 +300,55 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             timeout_seconds=timeout_seconds,
         )
 
+        studio = descriptor.slug in DOCUMENT_STUDIOS
+        verified = studio or descriptor.slug == "verified-document"
+        publisher = ctx.studio_publishers.get(descriptor.slug) if studio else ctx.document_publisher
+        if verified and (
+            not ctx.goal_sandbox_run_id
+            or ctx.requires_sandbox
+            or not output_dir
+            or not ctx.user_id
+            or injected_env
+            or ctx.audit_kind != "execute_in_skill"
+            or not publisher
+            or not ctx.document_script
+            or len(args) != 4
+            or args[1:3] != ["scripts/prepare.py", "--input"]
+            or not (resolved / args[1]).is_file()
+            or (resolved / args[1]).read_bytes() != ctx.document_script.read_bytes()
+        ):
+            return "Error: 이 채팅에서는 검증 후 문서 만들기를 사용할 수 없습니다."
+
+        if verified:
+            args[3] = args[3].removeprefix(f"/conversations/{ctx.thread_id}/")
+
         if output_dir is not None:
             await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
-        if sandboxed:
+        diagram = (
+            descriptor.slug == "diagram-design"
+            and len(args) > 1
+            and Path(args[1]).name == "export_png.py"
+        )
+        prior_outputs = (
+            await asyncio.to_thread(_output_signatures, output_dir)
+            if output_dir and (document_helper or descriptor.slug == "image-generation")
+            else None
+        )
+        if studio and args[3].startswith("draft-"):
+            run = SkillRunResult(stdout=args[3], stderr="", returncode=0)
+        elif diagram and not sandboxed:
+            if (
+                not output_dir
+                or not ctx.goal_sandbox_run_id
+                or injected_env
+                or args[1] != "scripts/export_png.py"
+            ):
+                return "Error: 개인 채팅에서 연결된 도식 스킬의 내보내기 명령을 확인하세요."
+            filename = await export_png(resolved, output_dir, args[2:])
+            if filename.startswith("Error:"):
+                return filename
+            run = SkillRunResult(stdout=filename, stderr="", returncode=0)
+        elif sandboxed:
             try:
                 run = await _run_sandboxed(
                     ctx,
@@ -291,6 +367,17 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             return f"Error: script execution timed out ({timeout_seconds:g}s)."
 
         result = run.stdout
+        if verified:
+            if (
+                run.returncode != 0
+                or not output_dir
+                or not ctx.goal_sandbox_run_id
+                or not publisher
+            ):
+                return "Error: 문서 초안의 위치와 내용을 확인해 주세요."
+            result = await publisher(output_dir, ctx.goal_sandbox_run_id, result)
+            if result.startswith("Error:"):
+                return result
         if run.returncode != 0:
             result += f"\nSTDERR: {run.stderr}"
         if sandboxed and output_dir is not None:
@@ -312,10 +399,33 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
         def _collect_outputs() -> list[str]:
             if output_dir is not None and output_dir.exists():
+                if prior_outputs is not None:
+                    if run.returncode:
+                        return []
+                    return [
+                        name
+                        for name, signature in _output_signatures(output_dir).items()
+                        if prior_outputs.get(name) != signature
+                        and (
+                            descriptor.slug != "image-generation"
+                            or Path(name).suffix.lower()
+                            in {".png", ".jpeg", ".jpg", ".webp", ".gif"}
+                        )
+                    ]
                 return [f.name for f in output_dir.iterdir() if f.is_file()]
             return []
 
-        files = await asyncio.to_thread(_collect_outputs)
+        if studio:
+            outcome = json.loads(result)
+            if not isinstance(outcome, dict) or (
+                outcome.get("published") is not False and not outcome.get("file")
+            ):
+                return (
+                    "Error: 최종 파일명을 확인하지 못했습니다. 파일 목록과 검토 상태를 확인하세요."
+                )
+            files = [] if outcome.get("published") is False else [outcome["file"]]
+        else:
+            files = await asyncio.to_thread(_collect_outputs)
         if files:
             result += "\n\nOUTPUT_FILES: " + ", ".join(files)
 
@@ -329,6 +439,22 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
     async def execute_in_skill(skill_directory: str, command: str) -> str:
         return await dispatch(ctx, skill_directory, command)
 
+    helper_hint = ""
+    if output_dir and _DOCUMENT_HELPERS.intersection(ctx.descriptors):
+        helper_hint = (
+            " For installed writing and diagram skills, use write_file to create "
+            "/conversations/<thread_id>/.moldy-work/<file> then use "
+            "$OUTPUTS_DIR/.moldy-work/<file> as the script input."
+        )
+        if "diagram-design" in ctx.descriptors:
+            helper_hint += (
+                " For diagram-design PNG when compose_studio_draft is available, instead compose "
+                "HTML with kind='diagram' and use its single returned command. The app runs "
+                "self_check.py and verify-geometry.py in isolation, then exports the PNG. "
+                "No &&. For existing HTML files use python scripts/export_png.py "
+                "$OUTPUTS_DIR/.moldy-work/diagram.html $OUTPUTS_DIR/diagram.png 2. "
+                "Use a new output name."
+            )
     tool_type = RootGoalSkillTool if ctx.goal_sandbox_run_id else StructuredTool
     tool = tool_type.from_function(
         coroutine=execute_in_skill,
@@ -339,7 +465,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             + (
                 "Use write_file for room result files."
                 if output_dir is None
-                else "Output files (images etc.) will be in OUTPUT_FILES."
+                else "Output files (images etc.) will be in OUTPUT_FILES." + helper_hint
             )
         ),
     )

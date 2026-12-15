@@ -58,14 +58,14 @@ def _build_default_reliability_middleware(
     *,
     configured_types: set[str],
 ) -> list[Any]:
-    from langchain.agents.middleware import ModelRetryMiddleware
+    from app.agent_runtime.runtime.studio_retry import StudioAwareRetry
 
     middleware: list[Any] = [RefusalNoticeMiddleware()]
     if len(model_candidates) > 1:
         middleware.append(RefusalAwareFallbackMiddleware(*model_candidates[1:]))
     if "model_retry" not in configured_types:
         middleware.append(
-            ModelRetryMiddleware(
+            StudioAwareRetry(
                 max_retries=2,
                 retry_on=_is_retryable_model_error,
                 on_failure="error",

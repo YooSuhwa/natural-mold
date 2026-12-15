@@ -21,6 +21,7 @@ type AgentCreateRequestInput = {
   temperature: number
   topP: number
   maxTokens: number
+  highReasoning?: boolean
   openerQuestions?: string[]
   runtimePolicy?: RuntimePolicyV1 | null
   saved?: Pick<Agent, 'middleware_configs' | 'model_params'>
@@ -38,11 +39,15 @@ export function buildMiddlewareConfigs(
 }
 
 export function buildModelParams(
-  values: { temperature: number; topP: number; maxTokens: number },
+  values: { temperature: number; topP: number; maxTokens: number; highReasoning?: boolean },
   saved: ModelParams | null | undefined,
 ): ModelParams {
+  const params = structuredClone(saved ?? {})
+  if (values.highReasoning) params.reasoning_effort = 'high'
+  else if (values.highReasoning === false && params.reasoning_effort === 'high')
+    delete params.reasoning_effort
   return {
-    ...structuredClone(saved ?? {}),
+    ...params,
     temperature: values.temperature,
     top_p: values.topP,
     max_tokens: values.maxTokens,

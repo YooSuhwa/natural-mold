@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass
-from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
-import orjson
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from sqlalchemy import select
@@ -29,7 +27,13 @@ from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_commands import PROJECTION_VERSION, load_run_identities
 from app.services.ag_ui_journal import read_journal_page
 from app.services.ag_ui_read_access import load_child_visibility, require_read_run
-from app.services.ag_ui_tool_continuation_cache import ContinuationCache, committed_source_digest
+from app.services.ag_ui_read_pending import constrain_legacy_child_visibility
+from app.services.ag_ui_tool_continuation_cache import (
+    ContinuationCache,
+    IssuanceScope,
+    committed_source_digest,
+    redaction_digest,
+)
 from app.services.chat.secrets import collect_conversation_secret_values
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
@@ -125,6 +129,20 @@ async def _matching_decision(
     )
 
 
+def _prefix_key(context: OrgContext, run: ConversationRun, checkpoint_id: str | None):
+    return (
+        context.tenant_id,
+        context.org_id,
+        context.user_id,
+        run.conversation_id,
+        run.agent_id,
+        run.id,
+        run.parent_run_id,
+        run.interrupt_id,
+        checkpoint_id,
+    )
+
+
 async def _predecessors(
     db: AsyncSession,
     conversation: Conversation,
@@ -132,7 +150,8 @@ async def _predecessors(
     run: ConversationRun,
     checkpoint_id: str | None,
     saver: BaseCheckpointSaver[Any],
-) -> list[_Predecessor]:
+    prefixes: dict[tuple[object, ...], tuple[ToolContinuation, ...]] | None,
+) -> tuple[list[_Predecessor], tuple[ToolContinuation, ...]]:
     chain: list[_Predecessor] = []
     seen = {run.id}
     current = run
@@ -188,7 +207,15 @@ async def _predecessors(
             )
         )
         current = parent
-    return chain
+        identity = identities.get(parent.id)
+        if prefixes and parent.source == "resume":
+            pin = identity[1] if identity else (parent.metadata_json or {}).get("checkpoint_id")
+            prefix = prefixes.get(
+                _prefix_key(context, parent, pin if isinstance(pin, str) else None)
+            )
+            if prefix is not None:
+                return chain, prefix
+    return chain, ()
 
 
 async def _issued(
@@ -218,6 +245,7 @@ async def _issued(
             physical_run_id=predecessor.run.id,
             after=after,
             secret_values=secrets,
+            snapshot=True,
         )
         shape = (page.generation, page.high_water)
         if page.gap or not page.entries or boundary is not None and boundary != shape:
@@ -256,22 +284,31 @@ async def _verified_issuance(
         return await _issued(db, conversation, origin, prior, secrets)
     run = origin.run.id
     digest = await committed_source_digest(db, conversation.id, run)
-    identity = (
+    visibility = origin.visibility
+    if cache.snapshot_prefixes is not None:
+        visibility = await constrain_legacy_child_visibility(
+            db, conversation, context, origin.run, origin.visibility, cache.non_delegating
+        )
+    scope = IssuanceScope(
         context.user_id,
         context.tenant_id,
         context.org_id,
         conversation.id,
         origin.public_id,
         origin.interrupt_id,
-        origin.checkpoint_id,
-        origin.visibility,
+        visibility,
         digest,
         redaction,
         prior,
     )
+    identity = (scope, origin.checkpoint_id, origin.visibility)
     stored = cache.entries.get(run)
     if stored is not None and stored[0] == identity:
         return stored[1]
+    replayed = cache.replayed.pop(run, None)
+    if replayed is not None and replayed[0] == scope:
+        cache.entries[run] = (identity, replayed[1])
+        return replayed[1]
     issued = await _issued(db, conversation, origin, prior, secrets)
     if not issued or digest != await committed_source_digest(db, conversation.id, run):
         cache.entries.pop(run, None)
@@ -297,9 +334,15 @@ async def read_tool_continuations(
         run = await require_read_run(db, conversation=conversation, context=context, run_id=run.id)
         if conversation.agent_lifecycle_state == "purged":
             return ()
+        prefixes = cache.snapshot_prefixes if cache else None
+        key = _prefix_key(context, run, checkpoint_id)
+        if prefixes is not None and key in prefixes:
+            return prefixes[key]
         try:
             saver = await loaded_conversation_checkpointer(conversation, context, db=db)
-            chain = await _predecessors(db, conversation, context, run, checkpoint_id, saver)
+            chain, pending = await _predecessors(
+                db, conversation, context, run, checkpoint_id, saver, prefixes
+            )
         except AppError as error:
             if error.status not in (403, 404):
                 raise
@@ -308,9 +351,10 @@ async def read_tool_continuations(
             return ()
         if not chain:
             return ()
-        secrets = await collect_conversation_secret_values(db, conversation, context)
-        redaction = sha256(orjson.dumps(sorted(secrets))).digest() if cache else b""
-        pending: tuple[ToolContinuation, ...] = ()
+        secrets = cache.snapshot_secrets if cache else None
+        if secrets is None:
+            secrets = await collect_conversation_secret_values(db, conversation, context)
+        redaction = redaction_digest(secrets) if cache else b""
         for origin in reversed(chain):
             pending = await _verified_issuance(
                 db, conversation, context, origin, pending, secrets, redaction, cache
@@ -325,4 +369,6 @@ async def read_tool_continuations(
                     != origin.visibility
                 ):
                     return ()
+        if prefixes is not None:
+            prefixes[key] = pending
         return pending

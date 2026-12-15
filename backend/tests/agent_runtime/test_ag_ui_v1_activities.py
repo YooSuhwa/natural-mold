@@ -576,3 +576,42 @@ def test_only_a_visible_tool_can_surface_its_otherwise_textless_model_id(
         ]
         == 7
     )
+
+
+def test_old_checkpoint_plan_is_not_the_new_user_turns_progress() -> None:
+    from app.agent_runtime.ag_ui_v1 import AgUiV1Projector
+
+    projector = AgUiV1Projector(thread_id=THREAD, run_id=PHYSICAL)
+    projector.start()
+    prior = [{"id": "a", "type": "ai"}, {"id": "h", "type": "human"}]
+    event = _event("values", {"messages": prior, "todos": [TODO]})
+    frames = projector.project(event)
+    assert [frame.model_dump().get("snapshot") for frame in frames] == [{"todos": []}]
+    assert event["data"]["todos"] == [TODO]
+    next_event = _event(
+        "values", {"messages": [*prior, {"id": "b", "type": "ai"}], "todos": [TODO]}, event_id="two"
+    )
+    assert not projector.project(next_event)
+    current = {**TODO, "content": "새 요청"}
+    fresh = _event("values", {"todos": [current]}, event_id="three")
+    assert projector.project(fresh)[0].model_dump()["snapshot"]["todos"] == [current]
+    assert projector.project(_event("updates", {"todos": [TODO]}))[0].model_dump()["snapshot"][
+        "todos"
+    ] == [TODO]
+
+
+def test_resume_preserves_same_plan_and_explicit_update_can_repeat_old_list() -> None:
+    from app.agent_runtime.ag_ui_v1 import AgUiV1Projector
+
+    prior = [{"type": "tool", "id": "a"}, {"type": "human", "id": "h"}]
+    old = _event("values", {"messages": prior, "todos": [TODO]})
+    for run_id in (PUBLIC, PHYSICAL):
+        projector = AgUiV1Projector(thread_id=THREAD, run_id=run_id, source_run_id=PHYSICAL)
+        projector.start()
+        snapshot = projector.project(old)[0].model_dump()["snapshot"]
+        if run_id == PUBLIC:
+            assert snapshot["todos"] == [TODO]
+        else:
+            assert snapshot["todos"] == []
+            updates = projector.project(_event("updates", {"todos": [TODO]}))
+            assert updates[0].model_dump()["snapshot"]["todos"] == [TODO]

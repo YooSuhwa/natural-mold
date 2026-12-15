@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { artifactKeys, listConversationArtifacts } from '@/lib/api/artifacts'
+import { useConversationFileDenial } from '@/lib/hooks/use-conversation-file-access'
 import { fileActivityPointer, fileActivitySummary } from './activity-values'
 import type { AgUiActivitySnapshot } from './chat-history-types'
 
@@ -46,8 +47,9 @@ export function useMoldyAgUiFileActivities(
     }
   }, [client, conversationId, enabled, revision])
 
+  const denied = useConversationFileDenial(conversationId)
   const authorized =
-    files.isSuccess && files.isFetchedAfterMount && !files.isFetching ? files.data : undefined
+    !denied && files.isSuccess && files.isFetchedAfterMount ? files.data : undefined
   return useMemo(() => {
     const byId = new Map(
       (authorized ?? [])

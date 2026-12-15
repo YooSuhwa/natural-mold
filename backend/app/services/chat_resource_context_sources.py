@@ -110,6 +110,8 @@ async def load_artifact_source(
     if artifact is None:
         raise ResourceContextNotFoundError()
     version = await _artifact_version(db, artifact, reference.version_id)
+    if reference.annotations and reference.annotations.version_number != version.version_number:
+        raise ResourceContextNotFoundError()
     try:
         path = await request.storage.local_path(
             object_key=version.object_key, tenant_id=artifact.tenant_id

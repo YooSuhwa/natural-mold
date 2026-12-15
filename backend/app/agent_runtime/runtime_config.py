@@ -134,6 +134,7 @@ class AgentConfig:
     guardrail_rules: RuleSet | None = None
     guardrail_resolved: bool = False
     tool_risk: ToolRiskPolicy | None = None
+    legacy_document_approval: bool = field(default=False, kw_only=True)
     unattended_approval: Literal["wait", "block"] | None = None
     run_path: str = field(default="chat", kw_only=True)
     independent_job: bool = field(default=False, kw_only=True)

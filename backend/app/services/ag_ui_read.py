@@ -18,6 +18,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.ag_ui_v1_activities import is_file_event
 from app.authz.org_context import OrgContext
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.ingress import inspect_public_run_id
@@ -27,6 +28,7 @@ from app.exceptions import AppError
 from app.jobs import wake
 from app.models.conversation import Conversation
 from app.services import conversation_stream_service
+from app.services.ag_ui_attachment_access import readable_artifact_versions
 from app.services.ag_ui_journal import JournalPage, read_journal_page
 from app.services.ag_ui_read_access import require_read_conversation, require_read_run
 from app.services.ag_ui_read_cursor import CursorPosition, InvalidReadCursor, parse_cursor
@@ -298,6 +300,17 @@ class _Reader:
                     limit=32,
                     secret_values=self.secrets,
                 )
+                if any(is_file_event(e) for item in page.entries for e in item.events):
+                    grants = await readable_artifact_versions(
+                        db,
+                        context=source.context,
+                        conversation_id=conversation.id,
+                        run_id=target.run.id,
+                    )
+                    if grants != target.artifacts:
+                        if after is not None or not target.artifacts <= grants:
+                            raise snapshot_required()
+                        return FrameBatch(extra, True, False)
                 if not page.has_more:
                     pending = await current_read_interrupts(
                         db, conversation, source.context, target

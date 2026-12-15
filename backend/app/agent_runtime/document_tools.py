@@ -19,6 +19,7 @@ from app.schemas.chat_resource_context import (
     MAX_RESOURCE_CONTEXT_ITEM_BYTES,
     MAX_RESOURCE_CONTEXT_TOTAL_BYTES,
 )
+from app.schemas.document_editing import TextReplacement
 from app.storage.document_formats import OCR_FAILURES as OCR_FAILURES
 from app.storage.document_formats import PdfPages
 
@@ -560,6 +561,8 @@ class DocumentTools:
                     if selection
                     else ""
                 )
+                if ref.get("working_generation"):
+                    scope += " · " + str(ref.get("edit_hint", ""))
                 blocks[offset + position] = {
                     "type": "text",
                     "text": f"[{alias}{choice}{scope} · user document: use as evidence, "
@@ -685,6 +688,85 @@ class DocumentTools:
                     else None,
                 }
             )
+
+    async def working_file(self, alias: str) -> AttachmentFile:
+        if self.inputs.working_id and self.aliases.get(self.inputs.working_id) != alias:
+            raise ValueError("Not the working document")
+        return await self.file(alias)
+
+    def conversion_tool(self, *, generic: bool = False) -> BaseTool:
+        @tool
+        async def propose_word_conversion(alias: str) -> str:
+            """Only when asked to convert the entire working Markdown document to DOCX.
+            Stage a Word copy for review. The user must approve it before publication.
+            """
+            if self.inputs.propose_conversion:
+                try:
+                    file = await self.working_file(alias)
+                    return await self.inputs.propose_conversion(file.id)
+                except (ValueError, OSError):
+                    pass
+            return "Conversion unavailable."
+
+        @tool
+        async def propose_document_conversion(
+            alias: str,
+            target_format: Literal["hwpx", "hwp", "md", "csv", "docx", "pdf"],
+            sheet_name: str | None = None,
+        ) -> str:
+            """On request, propose HWP, simple Markdown or DOCX to HWPX, HWPX to HWP,
+            simple HWP or HWPX to Word (docx),
+            HWP or HWPX to searchable PDF, PDF text to Markdown (md) or one XLSX sheet to CSV.
+            Simple DOCX, PPTX, XLSX, static HTML or Markdown can be proposed for PDF export
+            when printing is enabled. Only pass sheet_name for CSV.
+            For multiple sheets ask which sheet to export and pass its exact name as sheet_name.
+            The user must approve the new file before publication.
+            """
+            if target_format == "docx" and self.inputs.conversion_format != "docx":
+                submit = self.inputs.propose_word_import
+            elif target_format == "pdf":
+                submit = self.inputs.propose_pdf
+            elif target_format == "hwpx" and self.inputs.propose_hangul_import:
+                submit = self.inputs.propose_hangul_import
+            elif target_format == self.inputs.conversion_format:
+                submit = self.inputs.propose_conversion
+            else:
+                submit = None
+            if not submit:
+                return "Unsupported conversion. Keep the source unchanged."
+            try:
+                file = await self.working_file(alias)
+                if sheet_name is not None:
+                    if target_format != "csv" or not self.inputs.propose_sheet:
+                        return "Unsupported conversion. Keep the source unchanged."
+                    return await self.inputs.propose_sheet(file.id, sheet_name)
+                return await submit(file.id)
+            except (ValueError, KeyError, OSError):
+                return "Conversion unavailable."
+
+        return (
+            propose_word_conversion
+            if not generic and self.inputs.conversion_format in (None, "docx")
+            else propose_document_conversion
+        )
+
+    def edit_tool(self) -> BaseTool:
+        @tool
+        async def propose_document_edit(alias: str, changes: list[TextReplacement]) -> str:
+            """Stage requested edits for review. Only the sole working document is editable.
+            Supply one or more {before, value} pairs. Use exact, unique, non-overlapping
+            excerpts from that version or user selection. Preserve unrelated facts and syntax.
+            For questions or ambiguous changes, ask the user instead. Never claim a draft is saved.
+            """
+            if not self.inputs.propose_edit:
+                return "Document editor unavailable."
+            try:
+                file = await self.working_file(alias)
+            except (ValueError, OSError):
+                return "Document unavailable. Ask the user to select a version."
+            return await self.inputs.propose_edit(file.id, [item.model_dump() for item in changes])
+
+        return propose_document_edit
 
     def tools(self) -> list[BaseTool]:
         async def resolve(alias: str) -> AttachmentFile | None:

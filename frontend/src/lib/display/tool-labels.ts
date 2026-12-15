@@ -6,6 +6,7 @@ const fields = {
   send_to_conversation: [],
   gmail_send: ['to', 'subject'],
   send_email: ['to', 'subject'],
+  edit_file: ['file_path', 'path'],
   write_file: ['file_path', 'path'],
   google_calendar_event: ['title', 'start_time', 'end_time'],
   google_chat_message: [],
@@ -13,8 +14,19 @@ const fields = {
   current_datetime: [],
   resolve_relative_date: [],
   research_search: ['query'],
+  web_scraper: [],
+  read_file: [],
+  grep: [],
+  search_memory: [],
   tavily_search: ['query'],
   web_search: ['query'],
+  compose_studio_draft: [],
+  studioReview: [],
+  studioPublish: [],
+  read_studio_reference: ['path'],
+  inspect_saved_document: ['filename'],
+  export_saved_pdf: ['filename'],
+  revise_saved_document: ['filename'],
   execute_in_skill: [],
   test_skill_draft: [],
   finalize_skill: [],
@@ -22,6 +34,9 @@ const fields = {
   spreadsheet: [],
   presentation: [],
   patentDocument: [],
+  hangulReport: [],
+  documentPhoto: [],
+  diagramExport: [],
   naver_search_blog: ['query'],
   naver_search_news: ['query'],
   naver_search_image: ['query'],
@@ -36,7 +51,8 @@ type Action = keyof typeof fields
 
 function actionKey(name?: string): Action | 'unknown' {
   if (name === 'builtin:current_datetime') return 'current_datetime'
-  if (name === 'docx-document') return 'document'
+  if (name === 'docx-document' || name === 'markdown-document' || name === 'verified-document')
+    return 'document'
   return name && Object.hasOwn(fields, name) ? (name as Action) : 'unknown'
 }
 
@@ -57,6 +73,17 @@ export function toolResultTitle(payload: { toolName: string; args?: unknown }, t
   return displayAction(payload.toolName, args, t).display_name
 }
 
+export function studioPhase(slug: string | null | undefined, command: unknown) {
+  if (
+    !slug ||
+    !['xlsx-studio', 'hwpx-studio', 'pptx-studio'].includes(slug) ||
+    typeof command !== 'string'
+  )
+    return null
+  const draft = /^python scripts\/prepare\.py --input draft-[g-v]{32}(-[g-v]{64})?$/.exec(command)
+  return draft ? (draft[1] ? 'studioPublish' : 'studioReview') : null
+}
+
 export function displayAction(
   name: string | undefined,
   args: Record<string, unknown> | undefined,
@@ -64,11 +91,37 @@ export function displayAction(
 ) {
   const skill = args?.skill_directory ?? args?.skill ?? args?.skill_name
   if (name === 'execute_in_skill' && typeof skill === 'string') {
-    switch (skill.split('/').filter(Boolean).at(-1)) {
+    const slug = skill.split('/').filter(Boolean).at(-1)
+    const phase = studioPhase(slug, args?.command)
+    if (slug && phase) {
+      const label = describeTool(phase, t)
+      return {
+        ...label,
+        display_name: slug.split('-')[0].toUpperCase() + ' · ' + label.display_name,
+      }
+    }
+    switch (slug) {
+      case 'diagram-design':
+        if (
+          typeof args?.command === 'string' &&
+          /^python scripts\/export_png\.py draft-[g-v]{32} "\$OUTPUTS_DIR\/[\uac00-\ud7a3A-Za-z0-9][\uac00-\ud7a3A-Za-z0-9 _()-]{0,79}\.png" 2$/.test(
+            args.command,
+          )
+        )
+          return describeTool('diagramExport', t)
+        break
+      case 'verified-document':
+      case 'markdown-document':
       case 'docx-document':
         return describeTool('document', t)
+      case 'hwpx-studio':
+        return describeTool('hangulReport', t)
+      case 'image-generation':
+        return describeTool('documentPhoto', t)
+      case 'xlsx-studio':
       case 'xlsx-spreadsheet':
         return describeTool('spreadsheet', t)
+      case 'pptx-studio':
       case 'pptx-presentation':
         return describeTool('presentation', t)
       case 'patent-hwpx-generator':
@@ -85,7 +138,7 @@ export function publicArguments(
 ) {
   const key = actionKey(name)
   if (!args || key === 'unknown') return []
-  return fields[key].flatMap((field) => {
+  const shown = fields[key].flatMap((field) => {
     const value = Object.hasOwn(args, field) ? args[field] : undefined
     if (typeof value !== 'string' || !value.trim()) return []
     const file = field === 'file_path' || field === 'path'
@@ -95,13 +148,41 @@ export function publicArguments(
     return [
       {
         field,
-        label: t(`fields.${file ? 'file_path' : field}`),
+        label: t(`fields.${file || field === 'filename' ? 'file_path' : field}`),
         value: text,
         editable:
           file || field === 'subject' || field === 'query' || field === 'title' || field === 'to',
       },
     ]
   })
+  if (key !== 'revise_saved_document') return shown
+  const changes = []
+  if (Array.isArray(args.updates)) {
+    for (const [i, entry] of args.updates.slice(0, 20).entries()) {
+      if (typeof entry?.before !== 'string' || typeof entry.after !== 'string') continue
+      const total =
+        entry.index === 0 &&
+        typeof args.filename === 'string' &&
+        args.filename.endsWith('.xlsx') &&
+        ['on', 'off'].includes(entry.after)
+      const value = total
+        ? t(entry.after === 'on' ? 'fields.totalOn' : 'fields.totalOff')
+        : redactSensitiveText(entry.before + ' → ' + entry.after)
+      changes.push({ field: 'update-' + i, label: t('fields.change'), value, editable: false })
+    }
+  }
+  const sort = args.sort as Record<string, unknown> | undefined
+  if (
+    sort &&
+    typeof sort.column === 'string' &&
+    typeof sort.page === 'number' &&
+    (sort.order === 'ascending' || sort.order === 'descending')
+  ) {
+    const page = t('fields.page') + ' ' + sort.page
+    const value = [page, redactSensitiveText(sort.column), t('fields.' + sort.order)].join(' · ')
+    changes.push({ field: 'order', label: t('fields.order'), value, editable: false })
+  }
+  return [...shown, ...changes]
 }
 
 export type ReviewField = ReturnType<typeof publicArguments>[number]

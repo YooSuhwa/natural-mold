@@ -34,9 +34,29 @@ if (configuredE2eLane && e2eLane !== 'scripted' && e2eLane !== 'live') {
   throw new Error('E2E_LANE must be scripted or live.')
 }
 const e2eProject = resolveConfiguredE2EProject(e2eLane, process.env, process.argv.slice(2))
+const office = process.env.E2E_DOCUMENT_ENGINE_IMAGE
+const hangul = process.env.E2E_DOCUMENT_HANGUL_IMAGE
+const requireEngines = Boolean(office || hangul)
+const printImage = process.env.E2E_DOCUMENT_PRINT_IMAGE
+if (printImage !== undefined && (!requireEngines || !/^sha256:[a-f0-9]{64}$/.test(printImage))) {
+  throw new Error('Printing requires a local print image and both document engines.')
+}
+const word = e2eProject === 'scripted-full' && process.env.E2E_DOCUMENT_WORD === 'enabled'
+const slides = e2eProject === 'scripted-full' && process.env.E2E_DOCUMENT_SLIDES === 'enabled'
+const sheetCharts = requireEngines && process.env.E2E_DOCUMENT_SHEET_CHARTS === 'enabled'
+const hangulPdf = requireEngines && process.env.E2E_DOCUMENT_HANGUL_PDF === 'enabled'
+const hangulImport = requireEngines && process.env.E2E_DOCUMENT_HANGUL_IMPORT !== 'disabled'
+if (requireEngines && (e2eProject !== 'scripted-full' ||
+  ![office, hangul].every(pin => pin && /^sha256:[0-9a-f]{64}$/.test(pin)))) {
+  throw new Error('Two local image IDs are required in scripted-full.')
+}
+const documentEditorEnv = e2eLane === 'scripted' && e2eProject === 'scripted-full'
+  ? { ARTIFACT_REVISIONS: 'true', DOCUMENT_EDITOR_ENABLED: 'true',
+    ...(office && hangul ? { ...(printImage ? { DOCUMENT_PRINT_IMAGE: printImage } : {}), DOCUMENT_ENGINE_IMAGE: office, DOCUMENT_HANGUL_IMAGE: hangul, DOCUMENT_WORD_IMPORT_ENABLED: 'true', DOCUMENT_SHEET_CHARTS_ENABLED: String(sheetCharts), DOCUMENT_SLIDE_CHARTS_ENABLED: String(slides), DOCUMENT_HANGUL_IMPORT_ENABLED: String(hangulImport), DOCUMENT_HANGUL_PDF_ENABLED: String(hangulPdf), DOCUMENT_READ_V2:'true', DOCUMENT_PARSE_FORMATS: 'pptx,docx,xlsx,hwp,hwpx' } : {}) }
+  : undefined
 const args = process.argv.slice(2)
 const independentJobEnv = independentJobBackendEnvironment(e2eProject, args)
-const backendEnv = { ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args) }
+const backendEnv = { ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args), ...documentEditorEnv }
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
@@ -92,6 +112,7 @@ if (
   )
 }
 
+const frontendEnv: Record<string, string> = { NEXT_PUBLIC_MOLDY_CHART: String(sheetCharts), NEXT_PUBLIC_MOLDY_SLIDES: String(slides), NEXT_PUBLIC_MOLDY_WORD: String(word) }
 const runtimeWebServers = [
   ...(portless ? [{
     command: 'node "$MOLDY_BACKEND_SOURCE_ROOT/../scripts/portless-test.mjs"',
@@ -128,6 +149,7 @@ const runtimeWebServers = [
       ]),
   {
     command: buildFrontendWebServerCommand(apiBaseURL, frontendPort) + (portless ? ' --hostname 127.0.0.1' : ''),
+    env: frontendEnv,
     port: frontendPort,
     reuseExistingServer: false,
     timeout: webServerTimeout,
@@ -213,6 +235,7 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
+  metadata: { officePrint: Boolean(printImage), requireEngines, hangulImport, hangulPdf, slides, word, sheetCharts },
   outputDir: playwrightArtifactsDirectory,
   timeout: testTimeout,
   globalSetup: selectionOnly ? undefined : './e2e/global-setup.mjs',

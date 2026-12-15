@@ -51,6 +51,7 @@ async def gc_orphan_attachments(db: AsyncSession, *, retention_hours: int) -> in
     never sent (composer abandoned) — invisible to every read path and never
     cleaned up, so both the DB row and its on-disk blob accumulate.
 
+    Retains upload references of saved document versions.
     Removes rows that are **both** ``message_id IS NULL`` AND older than the
     cutoff. The on-disk file is unlinked first (best-effort, off the event
     loop) so a delete failure can't strand bytes after the row is gone.
@@ -62,13 +63,32 @@ async def gc_orphan_attachments(db: AsyncSession, *, retention_hours: int) -> in
         raise ValueError(f"retention_hours must be >= 1, got {retention_hours}")
 
     cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=retention_hours)
+    from app.models.document_editing import DocumentImageLink
+
+    linked = (
+        select(DocumentImageLink.version_id)
+        .where(DocumentImageLink.attachment_id == MessageAttachment.id)
+        .exists()
+    )
     result = await db.execute(
-        select(MessageAttachment).where(
+        select(MessageAttachment)
+        .where(
             MessageAttachment.message_id.is_(None),
             MessageAttachment.created_at < cutoff,
+            ~linked,
         )
+        .with_for_update(skip_locked=True)
     )
     orphans = list(result.scalars().all())
+    if orphans:
+        referenced = set(
+            await db.scalars(
+                select(DocumentImageLink.attachment_id).where(
+                    DocumentImageLink.attachment_id.in_([o.id for o in orphans])
+                )
+            )
+        )
+        orphans = [o for o in orphans if o.id not in referenced]
     if not orphans:
         return 0
 

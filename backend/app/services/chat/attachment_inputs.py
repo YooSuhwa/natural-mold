@@ -252,6 +252,9 @@ async def prepare_attachment_inputs(
         supports_vision,
         files,
         prior,
+        allow_edit=len(docs) == 1
+        and not attachment_ids
+        and bool(docs[0].get("working_generation")),
         required=frozenset(required),
         skipped=frozenset(failed),
     )
@@ -267,9 +270,23 @@ def scoped_attachment_loader(
     *,
     required: frozenset[str] = frozenset(),
     skipped: frozenset[str] = frozenset(),
+    allow_edit: bool = False,
 ) -> AttachmentInputs:
     """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
+    from pathlib import Path
+
+    from app.services.artifacts.agent_edits import converter, editor
+    from app.services.artifacts.conversions import targets
+    from app.services.artifacts.edit_sessions import TEXT_FORMATS
+
+    source = (
+        files.get(next(iter(required))) if allow_edit and files and len(required) == 1 else None
+    )
+    ext = Path(source.filename).suffix.lower().lstrip(".") if source else ""
+    formats = targets(ext)
+    output = formats[0] if formats else None
+
     jobs = DocumentJobs(context, conversation_id, run_id)
     return AttachmentInputs(
         files or {},
@@ -279,6 +296,24 @@ def scoped_attachment_loader(
         skipped=skipped,
         hold=jobs.hold,
         receipt=jobs.receipt,
+        conversion_format=output,
+        propose_pdf=converter(context, conversation_id, run_id, "pdf")
+        if "pdf" in formats
+        else None,
+        working_id=source.id if source else None,
+        propose_word_import=converter(context, conversation_id, run_id, "docx")
+        if ext in ("hwp", "hwpx") and "docx" in formats
+        else None,
+        propose_hangul_import=converter(context, conversation_id, run_id, "hwpx")
+        if ext in ("md", "markdown") and "hwpx" in formats
+        else None,
+        propose_sheet=converter(context, conversation_id, run_id, "csv")
+        if output == "csv"
+        else None,
+        propose_conversion=converter(context, conversation_id, run_id, output) if output else None,
+        propose_edit=editor(context, conversation_id, run_id)
+        if allow_edit and ext in TEXT_FORMATS
+        else None,
         render=render_pdf_page,
         figure=render_document_figure,
         recognize=jobs.recognize,

@@ -352,7 +352,17 @@ export function buildAgUiChatRepository(
             id,
             role: 'assistant',
             content: [],
-            metadata: { custom: { terminalNotice: 'failed', gateNotice } },
+            metadata: {
+              custom: {
+                terminalNotice: 'failed',
+                gateNotice,
+                providerFailure:
+                  snapshot.errorCode === 'provider_budget_exceeded' ||
+                  snapshot.errorCode === 'provider_timeout'
+                    ? snapshot.errorCode
+                    : undefined,
+              },
+            },
           },
           id,
           { type: 'incomplete', reason: 'error' },

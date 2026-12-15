@@ -1,3 +1,6 @@
+import { http, HttpResponse } from 'msw'
+import { server } from '../../../../tests/setup'
+import { ConvertDocument } from '../convert-document'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent } from '../../../../tests/test-utils'
 import type { ArtifactSummary } from '@/lib/types'
@@ -35,7 +38,9 @@ vi.mock('@/lib/hooks/use-artifact-library', () => ({
 
 vi.mock('@/components/chat/artifacts/artifact-preview', () => ({
   ArtifactPreview: ({ artifact }: { artifact: ArtifactSummary | null }) => (
-    <div data-testid="artifact-preview">{artifact?.display_name ?? 'empty'}</div>
+    <div data-testid="artifact-preview" data-src={artifact?.preview_url}>
+      {artifact?.display_name ?? 'empty'}
+    </div>
   ),
 }))
 
@@ -260,4 +265,125 @@ describe('chat document references', () => {
       }),
     )
   })
+})
+
+it('reopens the conversion receipt version even if the result already has a newer edit', async () => {
+  server.use(
+    http.get('*/api/documents/capabilities', () =>
+      HttpResponse.json({ conversions: { pdf: ['md'] }, formats: {}, read_v2: false }),
+    ),
+    http.post('*/api/documents/convert', () =>
+      HttpResponse.json({ artifact_id: 'copy', version_id: 'created' }),
+    ),
+  )
+  const current = artifact({
+    id: 'copy',
+    version_id: 'edited',
+    version_number: 2,
+    display_name: 'report.md',
+  })
+  vi.mocked(listArtifactVersions).mockResolvedValueOnce({
+    current,
+    items: [
+      { ...current, is_current: true, original_filename: 'report.md' },
+      {
+        ...artifact({ id: 'copy', version_id: 'created' }),
+        original_filename: 'report.md',
+        is_current: false,
+      },
+    ],
+    next_cursor: null,
+    read_enabled: true,
+    revisions_enabled: true,
+  })
+  render(
+    <ConvertDocument
+      artifact={artifact({
+        extension: 'pdf',
+        artifact_kind: 'pdf',
+        display_name: 'report.pdf',
+        mime_type: 'application/pdf',
+      })}
+      target="conversation-1"
+    />,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: '변환 · MD' }))
+  await userEvent.click(await screen.findByRole('button', { name: '변환본 만들기' }))
+  expect(await screen.findByTestId('artifact-preview')).toHaveAttribute(
+    'data-src',
+    '/api/artifacts/copy/content?version_id=created',
+  )
+})
+
+it('connects the displayed version only on request and shows which version chat follows', async () => {
+  const current = artifact({
+    display_name: '현황.xlsx',
+    extension: 'xlsx',
+    version_id: 'rev3',
+    version_number: 3,
+  })
+  const linked = {
+    generation: 5,
+    document: {
+      id: current.id,
+      name: current.display_name,
+      version_id: current.version_id,
+      version_number: 3,
+      policy: 'follow',
+      current: true,
+      edit_target_id: null,
+      proposal: null,
+    },
+  }
+  let requested: unknown
+  const url = '*/api/conversations/conversation-1/working-document'
+  server.use(
+    http.get('*/api/documents/capabilities', () =>
+      HttpResponse.json({
+        conversions: { xlsx: ['pdf'] },
+        formats: { xlsx: 'application/xlsx' },
+        read_v2: true,
+        editor_protocol: 1,
+        revisions: true,
+      }),
+    ),
+    http.get(url, () => HttpResponse.json(requested ? linked : { generation: 4, document: null })),
+    http.put(url, async ({ request }) => {
+      requested = await request.json()
+      return HttpResponse.json(linked)
+    }),
+  )
+  render(<ConvertDocument artifact={current} target={current.conversation_id} />)
+  const connect = await screen.findByRole('button', { name: '이 문서로 대화' })
+  expect(requested).toBeUndefined()
+  await userEvent.click(connect)
+  expect(await screen.findByRole('button', { name: '대화에 연결됨 · v3' })).toBeDisabled()
+  expect(requested).toEqual({
+    artifact_id: current.id,
+    pinned_version_id: 'rev3',
+    policy: 'follow',
+    expected_generation: 4,
+  })
+})
+
+it('offers a retry when conversion is interrupted without blaming the file', async () => {
+  server.use(
+    http.get('*/api/documents/capabilities', () =>
+      HttpResponse.json({ conversions: { pptx: ['pdf'] }, formats: {}, read_v2: false }),
+    ),
+    http.post('*/api/documents/convert', () =>
+      HttpResponse.json(
+        { error: { code: 'HTTP_503', message: 'DOCUMENT_ENGINE_INTERRUPTED' } },
+        { status: 503 },
+      ),
+    ),
+  )
+  const source = artifact({ display_name: 'proposal.pptx', extension: 'pptx' })
+  render(<ConvertDocument artifact={source} target={source.conversation_id} />)
+  await userEvent.click(await screen.findByRole('button', { name: '변환 · PDF' }))
+  await userEvent.click(await screen.findByRole('button', { name: '변환본 만들기' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '변환 서비스에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  )
+  expect(screen.getByRole('button', { name: '변환본 만들기' })).toBeEnabled()
 })

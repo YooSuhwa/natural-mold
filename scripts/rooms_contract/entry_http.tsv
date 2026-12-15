@@ -26,6 +26,11 @@ GET	/api/artifacts/stats	related	omit-room
 PATCH	/api/artifacts/{artifact_id}	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/content	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/download	related	deny-related-row
+GET	/api/artifacts/{artifact_id}/edit-fields	related	deny-related-row
+POST	/api/artifacts/{artifact_id}/edit-sessions	related	deny-related-row
+DELETE	/api/artifacts/{artifact_id}/edit-sessions/{session_id}	related	deny-related-row
+POST	/api/artifacts/{artifact_id}/field-proposals	related	deny-related-row
+POST	/api/artifacts/{artifact_id}/file-proposals	related	deny-related-row
 POST	/api/artifacts/{artifact_id}/opened	related	deny-related-row
 POST	/api/artifacts/{artifact_id}/proposals	body.target_conversation_id,related	deny-room-id
 DELETE	/api/artifacts/{artifact_id}/proposals/{proposal_id}	related	deny-related-row
@@ -34,6 +39,7 @@ POST	/api/artifacts/{artifact_id}/proposals/{proposal_id}/commit	related	deny-re
 GET	/api/artifacts/{artifact_id}/proposals/{proposal_id}/preview	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/versions	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/versions/{version_id}/fields	related	deny-related-row
+GET	/api/artifacts/{artifact_id}/versions/{version_id}/resources	related	deny-related-row
 GET	/api/audit-events	query.run_id,related	safe-room-audit
 POST	/api/builder	related	separate-resource
 GET	/api/builder/{session_id}	related	separate-resource
@@ -106,7 +112,15 @@ GET	/api/conversations/{conversation_id}/tool-grants	path.conversation_id	deny-r
 POST	/api/conversations/{conversation_id}/tool-grants	path.conversation_id	deny-room-id
 DELETE	/api/conversations/{conversation_id}/tool-grants/{tool}	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/traces	path.conversation_id	deny-room-id
+DELETE	/api/conversations/{conversation_id}/working-document	path.conversation_id	deny-room-id
+GET	/api/conversations/{conversation_id}/working-document	path.conversation_id	deny-room-id
+PUT	/api/conversations/{conversation_id}/working-document	path.conversation_id	deny-room-id
 GET	/api/credentials/{credential_id}/audit-logs	related	safe-room-audit
+POST	/api/documents/convert	body.target_conversation_id	deny-room-id
+POST	/api/documents/convert/cancel	body.target_conversation_id	deny-room-id
+POST	/api/documents/generate-hwpx	body.target_conversation_id	deny-room-id
+POST	/api/documents/generate-office	body.target_conversation_id	deny-room-id
+POST	/api/documents/working-copies	body.target_conversation_id	deny-room-id
 PATCH	/api/e2e/conversations/{conversation_id}/activity	path.conversation_id	deny-room-id
 POST	/api/e2e/conversations/{conversation_id}/mcp-apps/fixture	path.conversation_id	deny-room-id
 POST	/api/e2e/conversations/{conversation_id}/runs	path.conversation_id	deny-room-id
@@ -185,6 +199,7 @@ POST	/api/triggers/{trigger_id}/run-now	related	separate-resource
 GET	/api/triggers/{trigger_id}/runs	related	separate-resource
 GET	/api/uploads/{upload_id}	related	deny-related-row
 GET	/api/uploads/{upload_id}/content	related	deny-related-row
+GET	/api/uploads/{upload_id}/metadata	related	deny-related-row
 GET	/api/workflow-runs/by-tool-call	query.conversation_id,related	deny-room-id
 GET	/api/workflow-runs/{run_id}	related	separate-resource
 POST	/api/workflow-runs/{run_id}/cancel	related	separate-resource

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { documentAnnotationsSchema } from './document-annotations'
 
 export const MAX_RESOURCE_CONTEXT_REFERENCES = 8
 
@@ -29,11 +30,15 @@ export const resourceContextReferenceSchema = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('artifact'),
+      annotations: documentAnnotationsSchema.optional(),
+      working_generation: z.number().int().positive().optional(),
+      edit_target_id: z.uuid().optional(),
       document_selection: documentSelection,
       ...baseReferenceShape,
       version_id: z.string().uuid().optional(),
     })
     .strict()
+    .refine((r) => !r.annotations || (r.version_id && !r.document_selection))
     .readonly(),
   z
     .object({ kind: z.literal('skill'), ...baseReferenceShape })
@@ -66,6 +71,13 @@ function rejectDuplicateReferences(
   references: readonly z.infer<typeof resourceContextReferenceSchema>[],
   context: z.RefinementCtx,
 ): void {
+  const numbers = references
+    .flatMap((r) =>
+      r.kind === 'artifact' ? (r.annotations?.items.map((n) => n.number) ?? []) : [],
+    )
+    .sort((a, b) => a - b)
+  if (numbers.some((n, i) => n !== i + 1))
+    context.addIssue({ code: 'custom', message: 'Document notes must have consecutive numbers' })
   const identities = new Set<string>()
   references.forEach((reference, index) => {
     const identity = resourceContextReferenceKey(reference)

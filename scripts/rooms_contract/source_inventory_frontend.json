@@ -565,6 +565,11 @@
   },
   {
     "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "notifyApprovals('decision', result.source === 'chat' ? result.conversation_id : null),",
+    "rooms": "Only private chat decisions may identify a conversation in a refresh notification. Room decisions never broadcast a hidden conversation ID or confer access."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
     "expression": "result.source !== 'room' ||",
     "rooms": "Check the returned approval's Room source before completing an inline decision."
   },

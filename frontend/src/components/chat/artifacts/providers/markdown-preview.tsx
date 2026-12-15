@@ -1,3 +1,4 @@
+import { useDocumentImages } from '@/lib/hooks/use-document-images'
 import { memo, useMemo, useState } from 'react'
 import { parseMarkdownIntoBlocks } from 'streamdown'
 import { Button } from '@/components/ui/button'
@@ -5,12 +6,26 @@ import { useTranslations } from 'next-intl'
 import { MarkdownContent } from '@/components/chat/markdown-content'
 import type { ArtifactPreviewProvider, ArtifactPreviewProps } from '../preview-registry'
 
-export function MarkdownPreview({ textContent, isLoadingText, largeText }: ArtifactPreviewProps) {
+export function MarkdownPreview({
+  artifact,
+  textContent,
+  isLoadingText,
+  largeText,
+}: ArtifactPreviewProps) {
   const t = useTranslations('chat.rightRail.artifacts')
-  if (isLoadingText) return <div className="text-sm text-muted-foreground">{t('loading')}</div>
+  const { images, loading, failed } = useDocumentImages(
+    artifact,
+    !!textContent?.text.includes('!['),
+  )
+  if (failed) return <p role="alert">{t('fullFailed')}</p>
+  if (isLoadingText || loading)
+    return <div className="text-sm text-muted-foreground">{t('loading')}</div>
   const text = textContent?.text ?? ''
-  if (!largeText || text.length <= 24_000) return <MarkdownContent content={text} />
-  return <PagedMarkdown key={textContent?.truncated ? 'prefix' : 'full'} text={text} />
+  if (!largeText || text.length <= 24_000)
+    return <MarkdownContent documentImages={images} content={text} />
+  return (
+    <PagedMarkdown images={images} key={textContent?.truncated ? 'prefix' : 'full'} text={text} />
+  )
 }
 
 function markdownPages(text: string) {
@@ -31,7 +46,13 @@ function markdownPages(text: string) {
   return pages
 }
 
-const PagedMarkdown = memo(function PagedMarkdown({ text }: { text: string }) {
+const PagedMarkdown = memo(function PagedMarkdown({
+  text,
+  images,
+}: {
+  text: string
+  images: ReadonlyMap<string, string>
+}) {
   const t = useTranslations('chat.rightRail.artifacts')
   const pages = useMemo(() => markdownPages(text), [text])
   const [index, setIndex] = useState(0)
@@ -71,7 +92,7 @@ const PagedMarkdown = memo(function PagedMarkdown({ text }: { text: string }) {
         </div>
       )}
       <div key={page} className="max-h-96 overflow-auto wrap-anywhere sm:max-h-128">
-        <MarkdownContent content={pages[page] ?? ''} />
+        <MarkdownContent documentImages={images} content={pages[page] ?? ''} />
       </div>
     </div>
   )

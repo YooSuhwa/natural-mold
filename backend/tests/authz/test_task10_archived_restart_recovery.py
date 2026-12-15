@@ -40,6 +40,7 @@ async def _recover(mode: str) -> Any:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 @pytest.mark.parametrize("mode", ["queue_recovery", "orphan_sweep"])
 @pytest.mark.parametrize("archived", [False, True])
 async def test_lost_lease_is_terminalized_without_reconstruction(

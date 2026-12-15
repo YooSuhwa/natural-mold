@@ -282,6 +282,19 @@ async def lookup(
     *,
     lock: bool = False,
 ) -> tuple[ArtifactProposal, ConversationArtifact, Conversation]:
+    if lock and settings.document_editor_enabled:
+        target_id = await db.scalar(
+            select(ArtifactProposal.target_id)
+            .join(ConversationArtifact, ConversationArtifact.id == ArtifactProposal.artifact_id)
+            .where(
+                private_artifact_predicate(context),
+                ArtifactProposal.artifact_id == artifact_id,
+                ArtifactProposal.id == proposal_id,
+            )
+        )
+        if target_id is None:
+            raise file_not_found()
+        await destination(db, context, target_id, lock=True)
     artifact = await source(db, context, artifact_id, lock=lock)
     stmt = (
         select(ArtifactProposal)
@@ -302,6 +315,8 @@ async def confirm(
     artifact_id: uuid.UUID,
     proposal_id: uuid.UUID,
     body: Confirmation,
+    *,
+    revision_run_id: uuid.UUID | None = None,
 ) -> tuple[dict, bool]:
     row, artifact, target = await lookup(db, context, artifact_id, proposal_id, lock=True)
     if (row.base_version_id, row.request_id, row.digest) != (
@@ -316,6 +331,26 @@ async def confirm(
         raise HTTPException(503, "ARTIFACT_REVISIONS_DISABLED")
     if row.preview is None or hashlib.sha256(row.preview).hexdigest() != body.digest:
         raise HTTPException(409, "PROPOSAL_MISMATCH")
+    from app.services.artifacts.file_proposals import check_confirmation
+
+    await check_confirmation(db, artifact, row)
+    if (row.validation or {}).get("operation") in ("agent_edit", "agent_convert"):
+        from app.services.artifacts.working_document import check_agent_edit
+
+        await check_agent_edit(db, context, artifact, row)
+    if row.mode == "convert":
+        from app.services.artifacts.conversions import commit_agent
+
+        return await commit_agent(db, context, artifact, row, target.agent_id)
+    resource_meta = {}
+    if artifact.extension in ("md", "markdown", "html", "htm"):
+        source_id = (row.validation or {}).get("source_version_id") or str(row.base_version_id)
+        chosen = await version(db, artifact, uuid.UUID(source_id))
+        if images := (chosen.metadata_json or {}).get("resources"):
+            from app.services.artifacts.document_resources import ImageResource, resolve
+
+            await resolve(db, context, [ImageResource.model_validate(image) for image in images])
+            resource_meta = {"resources": images}
     if row.mode == "copy":
         artifact = ConversationArtifact(
             id=proposal_objects.copy_id(row),
@@ -359,10 +394,17 @@ async def confirm(
                 "proposal_id": str(row.id),
                 "parent_version_id": str(row.base_version_id) if row.mode != "copy" else None,
                 "mode": row.mode,
+                "target_conversation_id": str(target.id),
                 **(row.validation or {}),
+                **resource_meta,
+                **({"revision_run_id": str(revision_run_id)} if revision_run_id else {}),
             },
         )
     )
+    if resource_meta:
+        from app.services.artifacts.document_resources import retain
+
+        await retain(db, vid, resource_meta["resources"])
     artifact.current_version_id = vid
     artifact.sha256 = row.digest
     artifact.size_bytes = len(row.preview)

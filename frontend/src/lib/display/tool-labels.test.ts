@@ -5,6 +5,40 @@ import en from '../../../messages/en.json'
 import { describeTool, displayAction, toolCategory, publicArguments } from './tool-labels'
 
 it.each([
+  ['ko', ko, '도식 PNG 저장'],
+  ['en', en, 'Save diagram as PNG'],
+] as const)(
+  'describes the checked diagram export without surfacing the command in %s',
+  (locale, messages, title) => {
+    const translate = createTranslator({ locale, messages, namespace: 'tool.catalog' })
+    const t = (key: string) => translate(key as Parameters<typeof translate>[0])
+    const args = {
+      skill_directory: '/runtime/private/skills/diagram-design',
+      command:
+        'python scripts/export_png.py draft-' + 'g'.repeat(32) + ' "$OUTPUTS_DIR/승객 여정.png" 2',
+    }
+    const label = displayAction('execute_in_skill', args, t)
+    expect(label.display_name).toBe(title)
+    expect(label.description).toContain('PNG')
+    expect(publicArguments('execute_in_skill', args, t)).toEqual([])
+    for (const unsafe of ['private', '승객 여정', 'draft-', 'export_png.py']) {
+      expect(JSON.stringify(label)).not.toContain(unsafe)
+    }
+    for (const unknown of [
+      { ...args, skill_directory: 'other' },
+      { ...args, command: args.command + ' && echo another' },
+      { ...args, command: args.command.replace('/승객', '/../승객') },
+      { ...args, command: 'python scripts/self_check.py local.html' },
+      { ...args, command: null },
+    ]) {
+      expect(displayAction('execute_in_skill', unknown, t)).toEqual(
+        describeTool('execute_in_skill', t),
+      )
+    }
+  },
+)
+
+it.each([
   ['ko', ko],
   ['en', en],
 ] as const)('labels catalog entries and omits non-public fields in %s', (locale, messages) => {
@@ -12,6 +46,8 @@ it.each([
   const t = (key: string) => translate(key as Parameters<typeof translate>[0])
   const tool = (skill: string) =>
     displayAction('execute_in_skill', { skill_directory: '/isolated/' + skill }, t)
+  expect(tool('verified-document')).toEqual(describeTool('document', t))
+  expect(tool('markdown-document')).toEqual(describeTool('document', t))
   const kinds = ['docx-document', 'xlsx-spreadsheet', 'pptx-presentation', 'patent-hwpx-generator']
   expect(new Set(kinds.map((slug) => tool(slug).display_name)).size).toBe(4)
   for (const slug of kinds) {
@@ -46,4 +82,43 @@ it.each([
   expect(rows.map((row) => row.value)).toEqual(['회의'])
   expect(JSON.stringify(rows)).not.toContain('내부')
   expect(args.extra).toBe('내부')
+})
+
+it('shows the proposed sort or cell change without exposing internal handles', () => {
+  const translate = createTranslator({ locale: 'ko', messages: ko, namespace: 'tool.catalog' })
+  const show = (args: Record<string, unknown>) =>
+    publicArguments(
+      'revise_saved_document',
+      { filename: '조사.hwpx', version_id: 'private', ...args },
+      (key) => translate(key as Parameters<typeof translate>[0]),
+    ).map((row) => row.value)
+  expect(show({ sort: { page: 3, column: '인원', order: 'ascending' } })).toEqual([
+    '조사.hwpx',
+    '쪽 3 · 인원 · 오름차순',
+  ])
+  expect(show({ updates: [{ index: 5, before: '6', after: '9' }] })).toEqual(['조사.hwpx', '6 → 9'])
+})
+
+it('separates preparing a review from publishing a document without exposing code', () => {
+  const t = (key: string) => key
+  const args = {
+    skill_directory: 'xlsx-studio',
+    command: 'python scripts/prepare.py --input draft-' + 'g'.repeat(32),
+  }
+  const prepare = displayAction('execute_in_skill', args, t)
+  const publish = displayAction(
+    'execute_in_skill',
+    { ...args, command: args.command + '-' + 'h'.repeat(64) },
+    t,
+  )
+  expect(prepare.display_name).not.toEqual(publish.display_name)
+  expect(publicArguments('compose_studio_draft', { code: 'private' }, t)).toEqual([])
+})
+
+it('distinguishes a page read and memory lookup without displaying addresses or private queries', () => {
+  const t = (key: string) => key
+  for (const name of ['web_scraper', 'search_memory']) {
+    expect(describeTool(name, t).display_name).toBe('builtins.' + name + '.name')
+    expect(publicArguments(name, { url: 'private', queries: ['private'] }, t)).toEqual([])
+  }
 })

@@ -646,3 +646,30 @@ describe('agent settings draft helpers', () => {
     expect(visualRequest.description).toBe('  visual description  ')
   })
 })
+
+it('saves explicit High, can turn it off and preserves unrelated stored parameters', () => {
+  const baseline = buildAgentSettingsDraftFromAgent(makeAgent())
+  const high = { ...baseline, highReasoning: true }
+  expect(isAgentSettingsDraftDirty(high, baseline)).toBe(true)
+  expect(buildAgentUpdateRequest(high).model_params).toMatchObject({ reasoning_effort: 'high' })
+  const reloaded = buildAgentSettingsDraftFromAgent(
+    makeAgent({
+      model_params: {
+        max_tokens: 16000,
+        reasoning_effort: 'high',
+      },
+    }),
+  )
+  expect(reloaded.highReasoning).toBe(true)
+  expect(buildAgentUpdateRequest({ ...reloaded, highReasoning: false }).model_params).toEqual({
+    max_tokens: 16000,
+    temperature: DEFAULT_TEMPERATURE,
+    top_p: DEFAULT_TOP_P,
+  })
+  const custom = buildAgentSettingsDraftFromAgent(
+    makeAgent({ model_params: { reasoning_effort: 'medium' } }),
+  )
+  expect(buildAgentUpdateRequest({ ...custom, name: '보존' }).model_params?.reasoning_effort).toBe(
+    'medium',
+  )
+})

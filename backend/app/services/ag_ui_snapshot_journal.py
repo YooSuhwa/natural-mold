@@ -31,6 +31,12 @@ from app.services.ag_ui_read_pending import CurrentReadInterrupts, current_read_
 from app.services.ag_ui_read_projection import CommittedProjection
 from app.services.ag_ui_read_target import ReadTarget, resolve_read_target, snapshot_required
 from app.services.ag_ui_snapshot_projection import AgUiRunSnapshot, Row
+from app.services.ag_ui_tool_continuation_cache import (
+    ContinuationCache,
+    IssuanceScope,
+    committed_source_digest,
+    redaction_digest,
+)
 
 
 @dataclass(slots=True)
@@ -147,15 +153,26 @@ async def replay_snapshot_run(
     secret_values: Collection[str],
     completed_root: ReadTarget | None = None,
     initial_page: JournalPage | None = None,
+    continuation_cache: ContinuationCache | None = None,
 ) -> SnapshotRunReplay:
     """Materialize a finite committed prefix for a single authorized physical/public pair."""
-    target = completed_root or await resolve_read_target(db, conversation, context, public_id)
+    target = completed_root or await resolve_read_target(
+        db, conversation, context, public_id, continuation_cache=continuation_cache
+    )
     if (
         target.run is None
         or target.run.id != run.id
         or (parent_public_id is not None and parent_public_id != target.parent_public_id)
     ):
         raise resume_not_found()
+    digest = (
+        await committed_source_digest(db, conversation.id, run.id)
+        if continuation_cache is not None
+        and initial_page is None
+        and run.status == "interrupted"
+        and not target.delegated
+        else None
+    )
     projection = CommittedProjection(target, secret_values)
     fold = AgUiRunSnapshot(public_activity_types=PUBLIC_ACTIVITY_TYPES, physical_run_id=str(run.id))
     owners = _ObservedOwners()
@@ -167,6 +184,7 @@ async def replay_snapshot_run(
             conversation=conversation,
             physical_run_id=run.id,
             after=projection.source_ordinal,
+            snapshot=True,
             secret_values=secret_values,
         )
         initial_page = None
@@ -184,7 +202,9 @@ async def replay_snapshot_run(
             and projection.source_ordinal == 0
             and not page.has_more
             and page.trace_status == "completed"
-            else await resolve_read_target(db, conversation, context, public_id)
+            else await resolve_read_target(
+                db, conversation, context, public_id, continuation_cache=continuation_cache
+            )
         )
         if current.scope != target.scope or current.visibility != target.visibility:
             raise snapshot_required()
@@ -214,6 +234,28 @@ async def replay_snapshot_run(
         owners.observe(page)
         if last:
             break
+    if (
+        continuation_cache is not None
+        and digest is not None
+        and not page.has_more
+        and not owners.namespaces
+        and len(owners.tool_approval_ids) == 1
+        and not owners.other_interrupt_ids
+        and (calls := projection.interrupted_calls)
+    ):
+        scope = IssuanceScope(
+            context.user_id,
+            context.tenant_id,
+            context.org_id,
+            conversation.id,
+            target.public_id,
+            next(iter(owners.tool_approval_ids)),
+            target.visibility,
+            digest,
+            redaction_digest(secret_values),
+            target.tool_continuations,
+        )
+        continuation_cache.replayed[run.id] = (scope, calls)
     result.messages = fold.messages()
     result.message_links = fold.links_by_id()
     result.root_issuances = projection.root_issuances

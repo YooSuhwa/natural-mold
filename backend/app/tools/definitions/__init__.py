@@ -31,10 +31,12 @@ from app.tools.definitions.naver_search import (
 )
 from app.tools.definitions.research_search import definition as research_search
 from app.tools.definitions.tavily_search import definition as tavily_search
+from app.tools.definitions.web_scraper import definition as web_scraper
 from app.tools.registry import registry
 
 for _definition in (
     current_datetime,
+    web_scraper,
     http_request,
     tavily_search,
     research_search,
@@ -55,6 +57,7 @@ for _definition in (
 
 __all__ = [
     "current_datetime",
+    "web_scraper",
     "gmail_send",
     "google_calendar_event",
     "google_chat_message",

@@ -4004,6 +4004,16 @@
               "title": "Full Text",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "render_hwpx",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Render Hwpx",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -4085,6 +4095,267 @@
           }
         },
         "summary": "Download Artifact Library Item",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/artifacts/{artifact_id}/edit-fields": {
+      "get": {
+        "operationId": "edit_fields_api_artifacts__artifact_id__edit_fields_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Fields",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/artifacts/{artifact_id}/edit-sessions": {
+      "post": {
+        "operationId": "create_edit_session_api_artifacts__artifact_id__edit_sessions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Edit Session Api Artifacts  Artifact Id  Edit Sessions Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Edit Session",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/artifacts/{artifact_id}/edit-sessions/{session_id}": {
+      "delete": {
+        "operationId": "close_edit_session_api_artifacts__artifact_id__edit_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Edit Session",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/artifacts/{artifact_id}/field-proposals": {
+      "post": {
+        "operationId": "propose_fields_api_artifacts__artifact_id__field_proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Fields",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/artifacts/{artifact_id}/file-proposals": {
+      "post": {
+        "operationId": "propose_file_change_api_artifacts__artifact_id__file_proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_propose_file_change_api_artifacts__artifact_id__file_proposals_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Unchanged"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Propose File Change Api Artifacts  Artifact Id  File Proposals Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose File Change",
         "tags": [
           "artifacts"
         ]
@@ -4528,6 +4799,61 @@
           }
         },
         "summary": "Editable Version Fields",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/artifacts/{artifact_id}/versions/{version_id}/resources": {
+      "get": {
+        "operationId": "document_images_api_artifacts__artifact_id__versions__version_id__resources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Document Images Api Artifacts  Artifact Id  Versions  Version Id  Resources Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Document Images",
         "tags": [
           "artifacts"
         ]
@@ -6719,6 +7045,16 @@
             "schema": {
               "default": false,
               "title": "Full Text",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "render_hwpx",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Render Hwpx",
               "type": "boolean"
             }
           }
@@ -9720,6 +10056,157 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/working-document": {
+      "delete": {
+        "operationId": "clear_working_document_api_conversations__conversation_id__working_document_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_generation",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Expected Generation",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Clear Working Document Api Conversations  Conversation Id  Working Document Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Working Document",
+        "tags": [
+          "artifacts"
+        ]
+      },
+      "get": {
+        "operationId": "get_working_document_api_conversations__conversation_id__working_document_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Working Document Api Conversations  Conversation Id  Working Document Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Working Document",
+        "tags": [
+          "artifacts"
+        ]
+      },
+      "put": {
+        "operationId": "bind_working_document_api_conversations__conversation_id__working_document_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bind"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Bind Working Document Api Conversations  Conversation Id  Working Document Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bind Working Document",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
     "/api/credential-bindings": {
       "get": {
         "operationId": "list_credential_bindings_api_credential_bindings_get",
@@ -10486,6 +10973,221 @@
           }
         },
         "summary": "Document Capabilities",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/documents/convert": {
+      "post": {
+        "operationId": "convert_document_api_documents_convert_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Conversion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Convert Document Api Documents Convert Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Convert Document",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/documents/convert/cancel": {
+      "post": {
+        "operationId": "cancel_document_conversion_api_documents_convert_cancel_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Document Conversion Api Documents Convert Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Document Conversion",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/documents/generate-hwpx": {
+      "post": {
+        "operationId": "generate_hwpx_api_documents_generate_hwpx_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HangulRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Generate Hwpx Api Documents Generate Hwpx Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Hwpx",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/documents/generate-office": {
+      "post": {
+        "operationId": "generate_office_api_documents_generate_office_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfficeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Generate Office Api Documents Generate Office Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Office",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/documents/working-copies": {
+      "post": {
+        "operationId": "working_copies_api_documents_working_copies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkingCopyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Working Copies Api Documents Working Copies Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Working Copies",
         "tags": [
           "uploads"
         ]
@@ -24019,6 +24721,16 @@
               "title": "Artifact Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "render_hwpx",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Render Hwpx",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -32644,6 +33356,49 @@
         ]
       }
     },
+    "/api/uploads/{upload_id}/metadata": {
+      "get": {
+        "operationId": "attachment_metadata_api_uploads__upload_id__metadata_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attachment Metadata",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
     "/api/usage-limits": {
       "get": {
         "operationId": "get_usage_limit_api_usage_limits_get",
@@ -40837,6 +41592,52 @@
       "title": "BillingMonthTotals",
       "type": "object"
     },
+    "Bind": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "format": "uuid",
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "expected_generation": {
+          "minimum": 0.0,
+          "title": "Expected Generation",
+          "type": "integer"
+        },
+        "pinned_version_id": {
+          "format": "uuid",
+          "title": "Pinned Version Id",
+          "type": "string"
+        },
+        "policy": {
+          "enum": [
+            "follow",
+            "pinned"
+          ],
+          "title": "Policy",
+          "type": "string"
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Selection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "artifact_id",
+        "policy",
+        "pinned_version_id",
+        "expected_generation"
+      ],
+      "title": "Bind",
+      "type": "object"
+    },
     "Body_create_upload_api_uploads_post": {
       "properties": {
         "file": {
@@ -40849,6 +41650,26 @@
         "file"
       ],
       "title": "Body_create_upload_api_uploads_post",
+      "type": "object"
+    },
+    "Body_propose_file_change_api_artifacts__artifact_id__file_proposals_post": {
+      "properties": {
+        "file": {
+          "contentMediaType": "application/octet-stream",
+          "title": "File",
+          "type": "string"
+        },
+        "meta": {
+          "maxLength": 2048,
+          "title": "Meta",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "meta"
+      ],
+      "title": "Body_propose_file_change_api_artifacts__artifact_id__file_proposals_post",
       "type": "object"
     },
     "Body_upload_avatar_image_endpoint_api_auth_me_avatar_image_post": {
@@ -42019,6 +42840,37 @@
         "op"
       ],
       "title": "Clause",
+      "type": "object"
+    },
+    "ColumnChart": {
+      "additionalProperties": false,
+      "properties": {
+        "end_row": {
+          "maximum": 13.0,
+          "minimum": 3.0,
+          "title": "End Row",
+          "type": "integer"
+        },
+        "series": {
+          "maximum": 2.0,
+          "minimum": 1.0,
+          "title": "Series",
+          "type": "integer"
+        },
+        "title": {
+          "maxLength": 28,
+          "minLength": 1,
+          "pattern": "^[가-힣a-zA-Z0-9 _()-]+$",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "series",
+        "end_row"
+      ],
+      "title": "ColumnChart",
       "type": "object"
     },
     "CompanyExecutionSettings": {
@@ -44228,6 +45080,92 @@
         "agent"
       ],
       "title": "ConversationWithAgentResponse",
+      "type": "object"
+    },
+    "Conversion": {
+      "additionalProperties": false,
+      "properties": {
+        "accept_layout_changes": {
+          "const": true,
+          "title": "Accept Layout Changes",
+          "type": "boolean"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "sheet_name": {
+          "anyOf": [
+            {
+              "maxLength": 31,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sheet Name"
+        },
+        "source": {
+          "enum": [
+            "attachment",
+            "artifact"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "source_id": {
+          "format": "uuid",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Source Sha256",
+          "type": "string"
+        },
+        "source_version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Version Id"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        },
+        "target_format": {
+          "enum": [
+            "docx",
+            "hwpx",
+            "hwp",
+            "csv",
+            "md",
+            "pdf"
+          ],
+          "title": "Target Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_conversation_id",
+        "request_id",
+        "source",
+        "source_id",
+        "source_sha256",
+        "target_format",
+        "accept_layout_changes"
+      ],
+      "title": "Conversion",
       "type": "object"
     },
     "CreateAgentFromBlueprintIn": {
@@ -46691,6 +47629,47 @@
       "title": "FgaHealthView",
       "type": "object"
     },
+    "FieldEdit": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "maxLength": 1000,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "After",
+          "type": "string"
+        },
+        "before": {
+          "maxLength": 1000,
+          "title": "Before",
+          "type": "string"
+        },
+        "index": {
+          "exclusiveMaximum": 10000.0,
+          "minimum": 0.0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "png": {
+          "anyOf": [
+            {
+              "maxLength": 699052,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Png"
+        }
+      },
+      "required": [
+        "index",
+        "before",
+        "after"
+      ],
+      "title": "FieldEdit",
+      "type": "object"
+    },
     "FileItem": {
       "description": "Unified conversation file-list entry (D12): generated artifact OR sent\nattachment, normalized to one shape.\n\n``GET /api/conversations/{id}/files`` merges generated artifacts and sent\nattachments into a single created_at-sorted stream. ``source`` tags the\norigin and ``editable`` is false for attachments (read-only, D5). Both\nsurfaces dispatch through the same frontend preview registry via\n``mime_type`` / ``extension`` / ``preview_url`` (unsupported → download\nfallback).",
       "properties": {
@@ -46899,6 +47878,21 @@
         "suggestion"
       ],
       "title": "FollowupSuggestionResponse",
+      "type": "object"
+    },
+    "Formula": {
+      "additionalProperties": false,
+      "properties": {
+        "formula": {
+          "pattern": "^([A-Z]\\d{1,3}\\*[A-Z]\\d{1,3}|SUM\\([A-Z]\\d{1,3}:[A-Z]\\d{1,3}\\))$",
+          "title": "Formula",
+          "type": "string"
+        }
+      },
+      "required": [
+        "formula"
+      ],
+      "title": "Formula",
       "type": "object"
     },
     "FunctionCall": {
@@ -48332,6 +49326,72 @@
       "title": "HTTPValidationError",
       "type": "object"
     },
+    "HangulRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "items": {
+            "maxLength": 45,
+            "pattern": "^[^\\x00-\\x1f]*$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Headers",
+          "type": "array"
+        },
+        "paragraphs": {
+          "items": {
+            "maxLength": 400,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f]+$",
+            "type": "string"
+          },
+          "maxItems": 15,
+          "minItems": 1,
+          "title": "Paragraphs",
+          "type": "array"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 45,
+              "pattern": "^[^\\x00-\\x1f]*$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "maxItems": 50,
+          "title": "Rows",
+          "type": "array"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 48,
+          "minLength": 1,
+          "pattern": "^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]*$",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_conversation_id",
+        "request_id",
+        "title",
+        "paragraphs"
+      ],
+      "title": "HangulRequest",
+      "type": "object"
+    },
     "HealthHistoryEntry": {
       "properties": {
         "checked_at": {
@@ -48844,6 +49904,34 @@
         "source"
       ],
       "title": "ImagePart",
+      "type": "object"
+    },
+    "ImageResource": {
+      "additionalProperties": false,
+      "properties": {
+        "attachment_id": {
+          "format": "uuid",
+          "title": "Attachment Id",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "attachment_id",
+        "sha256"
+      ],
+      "title": "ImageResource",
       "type": "object"
     },
     "InboxDecision": {
@@ -57106,6 +58194,58 @@
       "title": "OfficePlanItem",
       "type": "object"
     },
+    "OfficeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "discriminator": {
+            "mapping": {
+              "docx": "#/components/schemas/Word",
+              "pptx": "#/components/schemas/Slides",
+              "xlsx": "#/components/schemas/Sheet"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/Word"
+            },
+            {
+              "$ref": "#/components/schemas/Slides"
+            },
+            {
+              "$ref": "#/components/schemas/Sheet"
+            }
+          ],
+          "title": "Document"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]*$",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_conversation_id",
+        "request_id",
+        "title",
+        "document"
+      ],
+      "title": "OfficeRequest",
+      "type": "object"
+    },
     "OfficeRoomRoster": {
       "properties": {
         "agents": {
@@ -57378,6 +58518,26 @@
         "client_secret"
       ],
       "title": "OidcConnectionCreate",
+      "type": "object"
+    },
+    "OpenSession": {
+      "additionalProperties": false,
+      "properties": {
+        "base_version_id": {
+          "format": "uuid",
+          "title": "Base Version Id",
+          "type": "string"
+        },
+        "client_protocol": {
+          "title": "Client Protocol",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "base_version_id",
+        "client_protocol"
+      ],
+      "title": "OpenSession",
       "type": "object"
     },
     "OrgAgentUsage": {
@@ -58511,6 +59671,27 @@
       "title": "OutboxStats",
       "type": "object"
     },
+    "OutputRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_conversation_id",
+        "request_id"
+      ],
+      "title": "OutputRequest",
+      "type": "object"
+    },
     "OwnedResource": {
       "properties": {
         "archived": {
@@ -58839,6 +60020,51 @@
         "updated_at"
       ],
       "title": "PinnedConversationSummaryResponse",
+      "type": "object"
+    },
+    "PlacedWordTable": {
+      "additionalProperties": false,
+      "properties": {
+        "after_paragraph": {
+          "maximum": 100.0,
+          "minimum": 1.0,
+          "title": "After Paragraph",
+          "type": "integer"
+        },
+        "headers": {
+          "items": {
+            "maxLength": 120,
+            "pattern": "^[^\\x00-\\x1f|\\[\\]<>*_~`\\\\]*$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Headers",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 120,
+              "pattern": "^[^\\x00-\\x1f|\\[\\]<>*_~`\\\\]*$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxItems": 49,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "headers",
+        "rows",
+        "after_paragraph"
+      ],
+      "title": "PlacedWordTable",
       "type": "object"
     },
     "PlatformTenantCreate": {
@@ -59433,6 +60659,11 @@
     },
     "PublicChatResourceReference": {
       "properties": {
+        "annotations": {
+          "additionalProperties": true,
+          "title": "Annotations",
+          "type": "object"
+        },
         "comment": {
           "title": "Comment",
           "type": "string"
@@ -59441,6 +60672,10 @@
           "additionalProperties": true,
           "title": "Document Selection",
           "type": "object"
+        },
+        "edit_target_id": {
+          "title": "Edit Target Id",
+          "type": "string"
         },
         "id": {
           "title": "Id",
@@ -59479,6 +60714,10 @@
         "version_id": {
           "title": "Version Id",
           "type": "string"
+        },
+        "working_generation": {
+          "title": "Working Generation",
+          "type": "integer"
         }
       },
       "required": [
@@ -60891,6 +62130,43 @@
         "name"
       ],
       "title": "RenameRoomFile",
+      "type": "object"
+    },
+    "Request": {
+      "additionalProperties": false,
+      "properties": {
+        "base_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Base Sha256",
+          "type": "string"
+        },
+        "base_version_id": {
+          "format": "uuid",
+          "title": "Base Version Id",
+          "type": "string"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/components/schemas/FieldEdit"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Changes",
+          "type": "array"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "base_version_id",
+        "base_sha256",
+        "request_id",
+        "changes"
+      ],
+      "title": "Request",
       "type": "object"
     },
     "RequestUser": {
@@ -65705,6 +66981,27 @@
       "title": "SavedOfficeAppearance",
       "type": "object"
     },
+    "Selection": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "exclusiveMinimum": 0.0,
+          "title": "End",
+          "type": "integer"
+        },
+        "start": {
+          "minimum": 0.0,
+          "title": "Start",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "Selection",
+      "type": "object"
+    },
     "SettingsTestConversationCreate": {
       "additionalProperties": false,
       "properties": {
@@ -65878,6 +67175,70 @@
         "shared_at"
       ],
       "title": "SharedConversationView",
+      "type": "object"
+    },
+    "Sheet": {
+      "additionalProperties": false,
+      "properties": {
+        "chart": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ColumnChart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "const": "xlsx",
+          "title": "Kind",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f]+$",
+                  "type": "string"
+                },
+                {
+                  "maximum": 1000000000000.0,
+                  "minimum": -1000000000000.0,
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/components/schemas/Formula"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 26,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxItems": 300,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        },
+        "sheet": {
+          "pattern": "^[가-힣a-zA-Z0-9 _-]{1,31}$",
+          "title": "Sheet",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "sheet",
+        "rows"
+      ],
+      "title": "Sheet",
       "type": "object"
     },
     "SignupChallengeRequest": {
@@ -68424,6 +69785,113 @@
         "daily"
       ],
       "title": "SkillUsageSummaryResponse",
+      "type": "object"
+    },
+    "Slide": {
+      "additionalProperties": false,
+      "properties": {
+        "chart": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SlideChart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lines": {
+          "items": {
+            "maxLength": 30,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f]+$",
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Lines",
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 22,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]+$",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "lines"
+      ],
+      "title": "Slide",
+      "type": "object"
+    },
+    "SlideChart": {
+      "additionalProperties": false,
+      "properties": {
+        "categories": {
+          "items": {
+            "maxLength": 10,
+            "minLength": 1,
+            "pattern": "^[가-힣a-zA-Z0-9_-]+$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 2,
+          "title": "Categories",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 10,
+          "minLength": 1,
+          "pattern": "^[가-힣a-zA-Z0-9_-]+$",
+          "title": "Name",
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "maximum": 999999.0,
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "maxItems": 6,
+          "minItems": 2,
+          "title": "Values",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "categories",
+        "values"
+      ],
+      "title": "SlideChart",
+      "type": "object"
+    },
+    "Slides": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "pptx",
+          "title": "Kind",
+          "type": "string"
+        },
+        "slides": {
+          "items": {
+            "$ref": "#/components/schemas/Slide"
+          },
+          "maxItems": 30,
+          "minItems": 1,
+          "title": "Slides",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "slides"
+      ],
+      "title": "Slides",
       "type": "object"
     },
     "SnapshotQuotaStop": {
@@ -76397,6 +77865,98 @@
       "title": "VideoPart",
       "type": "object"
     },
+    "Word": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "docx",
+          "title": "Kind",
+          "type": "string"
+        },
+        "paragraphs": {
+          "items": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f]+$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Paragraphs",
+          "type": "array"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WordTable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tables": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/PlacedWordTable"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tables"
+        }
+      },
+      "required": [
+        "kind",
+        "paragraphs"
+      ],
+      "title": "Word",
+      "type": "object"
+    },
+    "WordTable": {
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "items": {
+            "maxLength": 120,
+            "pattern": "^[^\\x00-\\x1f|\\[\\]<>*_~`\\\\]*$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Headers",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 120,
+              "pattern": "^[^\\x00-\\x1f|\\[\\]<>*_~`\\\\]*$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxItems": 49,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "headers",
+        "rows"
+      ],
+      "title": "WordTable",
+      "type": "object"
+    },
     "WorkerOut": {
       "properties": {
         "heartbeat_at": {
@@ -77841,6 +79401,56 @@
         "status"
       ],
       "title": "WorkflowWebhookUpdate",
+      "type": "object"
+    },
+    "WorkingCopyRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Expected Sha256",
+          "type": "string"
+        },
+        "intent": {
+          "enum": [
+            "resume",
+            "new"
+          ],
+          "title": "Intent",
+          "type": "string"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "resources": {
+          "items": {
+            "$ref": "#/components/schemas/ImageResource"
+          },
+          "maxItems": 16,
+          "title": "Resources",
+          "type": "array"
+        },
+        "source_attachment_id": {
+          "format": "uuid",
+          "title": "Source Attachment Id",
+          "type": "string"
+        },
+        "target_conversation_id": {
+          "format": "uuid",
+          "title": "Target Conversation Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_attachment_id",
+        "expected_sha256",
+        "target_conversation_id",
+        "request_id",
+        "intent"
+      ],
+      "title": "WorkingCopyRequest",
       "type": "object"
     },
     "WorkspaceReadiness": {

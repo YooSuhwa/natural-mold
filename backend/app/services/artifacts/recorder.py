@@ -8,6 +8,7 @@ result.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -55,6 +56,12 @@ from app.services.artifacts.summary import (
     _summary_from_artifact,
 )
 from app.services.conversation_run_fence import RunFence, current_run_fence, lock_run_fence
+from app.services.document_generation import (
+    generation_receipt,
+    recover_pending,
+    validate_document_output,
+)
+from app.services.document_studio import sources
 
 ARTIFACT_SOURCE_TOOL_NAMES = frozenset({"execute_in_skill", "write_file", "edit_file"})
 
@@ -84,13 +91,45 @@ class ArtifactDeltaRecorder:
         self.storage = storage or get_artifact_storage_backend()
         self._snapshot = ArtifactSnapshot(files={})
         self._fence = current_run_fence()
+        self._announced: set[uuid.UUID] = set()
 
     async def prepare(self) -> None:
         async with self.session_factory() as db:
             await validated_artifact_conversation(
                 db, self.context.conversation_id, self.context.org_context
             )
-        self._snapshot = await snapshot_output_dir(self.context.output_dir, hash_files=False)
+        snapshot = await snapshot_output_dir(self.context.output_dir, hash_files=False)
+        self._snapshot = await asyncio.to_thread(
+            recover_pending, snapshot, self.context.assistant_msg_id
+        )
+
+    async def _chat_exports(self) -> list[dict[str, object]]:
+        context = self.context
+        async with self.session_factory() as db:
+            await _validate_target(db, context, self._fence)
+            files = await db.scalars(
+                select(ConversationArtifact)
+                .where(
+                    private_scope_predicate(ConversationArtifact, context.org_context),
+                    ConversationArtifact.conversation_id == context.conversation_id,
+                    ConversationArtifact.assistant_msg_id == context.assistant_msg_id,
+                    ConversationArtifact.agent_id == context.agent_id,
+                    ConversationArtifact.source_tool_name == "export_saved_pdf",
+                    ConversationArtifact.status == "ready",
+                    ConversationArtifact.extension == "pdf",
+                )
+                .order_by(ConversationArtifact.created_at, ConversationArtifact.id)
+            )
+            summaries = [
+                await _summary_from_artifact(db, item)
+                for item in files
+                if item.id not in self._announced
+            ]
+            events = [
+                _file_event_payload("created", item).model_dump(mode="json") for item in summaries
+            ]
+            self._announced.update(item.id for item in summaries)
+            return events
 
     async def collect_after_tool_result(
         self,
@@ -98,6 +137,8 @@ class ArtifactDeltaRecorder:
         tool_name: str,
         tool_call_id: str | None,
     ) -> list[dict[str, object]]:
+        if tool_name == "export_saved_pdf":
+            return await self._chat_exports()
         if (
             tool_name not in ARTIFACT_SOURCE_TOOL_NAMES
             and tool_name != self.context.source_tool_name
@@ -110,8 +151,8 @@ class ArtifactDeltaRecorder:
             )
         after = await snapshot_output_dir(self.context.output_dir, previous=self._snapshot)
         deltas = diff_snapshots(self._snapshot, after)
-        self._snapshot = after
         if not deltas:
+            self._snapshot = after
             return []
 
         async with self.session_factory() as db:
@@ -124,21 +165,13 @@ class ArtifactDeltaRecorder:
                 fence=self._fence,
             )
             await db.commit()
+            self._snapshot = after
             return events
 
 
-async def ingest_changed_files(
-    db: AsyncSession,
-    *,
-    context: ArtifactRuntimeContext,
-    deltas: list[ArtifactDelta],
-    storage: ArtifactStorageBackend,
-    tool_call_id: str | None,
-    fence: RunFence | None = None,
-    goal_output_receipt: bool = False,
-) -> list[dict[str, object]]:
-    from app.services.artifact_service import _sha256_file
-
+async def _validate_target(
+    db: AsyncSession, context: ArtifactRuntimeContext, fence: RunFence | None
+) -> None:
     fence = fence or current_run_fence()
     if fence is not None:
         run = await lock_run_fence(db, fence)
@@ -155,6 +188,21 @@ async def ingest_changed_files(
     )
     if conversation.agent_id != context.agent_id:
         raise conversation_not_found()
+
+
+async def ingest_changed_files(
+    db: AsyncSession,
+    *,
+    context: ArtifactRuntimeContext,
+    deltas: list[ArtifactDelta],
+    storage: ArtifactStorageBackend,
+    tool_call_id: str | None,
+    fence: RunFence | None = None,
+    goal_output_receipt: bool = False,
+) -> list[dict[str, object]]:
+    from app.services.artifact_service import _sha256_file
+
+    await _validate_target(db, context, fence)
     events: list[dict[str, object]] = []
     for delta in deltas:
         state = delta.state
@@ -204,6 +252,19 @@ async def ingest_changed_files(
             )
         ).scalar_one_or_none()
 
+        managed = not goal_output_receipt and await asyncio.to_thread(
+            validate_document_output, state, context.assistant_msg_id, sha256
+        )
+        if managed and existing is not None:
+            from app.models.document_generation_output import DocumentGenerationOutput
+
+            receipt = await db.get(DocumentGenerationOutput, existing.id)
+            if receipt is None or receipt.checked_sha256 != sha256:
+                raise ValueError("Conflicting document publication")
+            continue
+        studio = managed if isinstance(managed, (sources.Receipt, sources.AuthorReceipt)) else None
+        if studio:
+            await sources.recheck(db, context.org_context, context.conversation_id, studio)
         if (
             existing is not None
             and goal_output_receipt
@@ -284,6 +345,8 @@ async def ingest_changed_files(
             tenant_id=context.org_context.tenant_id,
             object_version_id=version_id if fence is not None else None,
         )
+        if managed and (stored.path is None or await _sha256_file(stored.path) != sha256):
+            raise ValueError("Stored document did not pass validation")
         version = ArtifactVersion(
             id=version_id,
             artifact_id=artifact.id,
@@ -312,6 +375,19 @@ async def ingest_changed_files(
         artifact.linked_message_ids = context.linked_message_ids
 
         await db.flush()
+        if managed:
+            db.add(
+                generation_receipt(
+                    artifact.id,
+                    version.id,
+                    context.conversation_id,
+                    context.assistant_msg_id,
+                    normalized.logical_path,
+                    sha256,
+                    studio=studio,
+                )
+            )
+            await db.flush()
         summary = await _summary_from_artifact(db, artifact)
         events.append(_file_event_payload(op, summary).model_dump(mode="json"))
 
