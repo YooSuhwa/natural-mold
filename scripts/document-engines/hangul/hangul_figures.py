@@ -23,9 +23,7 @@ def match_pictures(archive, root, pictures):
     if not images and not pictures and not assets:
         return
     if "Contents/content.hpf" not in names:
-        if len(images) != len(pictures) or sorted(map(archive.read, assets)) != sorted(
-            pictures
-        ):
+        if len(images) != len(pictures) or sorted(map(archive.read, assets)) != sorted(pictures):
             raise ValueError("Lost image")
         return
 
@@ -132,10 +130,7 @@ def verify_geometry(root, seen):
                 raise ValueError("Unknown paint")
             color = paint.get("faceColor", "").lower()
             if tag == "polygon":
-                points = [
-                    (int(n.attrib["x"]), int(n.attrib["y"]))
-                    for n in node.findall("{*}pt")
-                ]
+                points = [(int(n.attrib["x"]), int(n.attrib["y"])) for n in node.findall("{*}pt")]
                 required[_path(points, color)] += 1
             else:
                 required[tag, color, *_pair(node, "curSz", ("width", "height"))] += 1
@@ -151,9 +146,7 @@ def verify_geometry(root, seen):
 
 
 def text(node):
-    return "".join(
-        "".join("".join(t.itertext()).split()) for t in node.findall(".//{*}t")
-    )
+    return "".join("".join("".join(t.itertext()).split()) for t in node.findall(".//{*}t"))
 
 
 def match_pages(root, pages):
@@ -176,9 +169,7 @@ def match_pages(root, pages):
 def _check_table(root, labels, values, unit, required):
     percent = values[0].endswith("%")
     scale = 10000 if unit in {"(단위:만원)", "단위:만원"} else 1
-    if len(set(labels)) != len(labels) or any(
-        v.endswith("%") != percent for v in values
-    ):
+    if len(set(labels)) != len(labels) or any(v.endswith("%") != percent for v in values):
         raise ValueError("Ambiguous chart")
     candidates = []
     for table in root.findall(".//{*}tbl"):
@@ -199,8 +190,7 @@ def _check_table(root, labels, values, unit, required):
                         raise ValueError("Stale chart")
                     return
                 if all(
-                    v.endswith("%") == percent
-                    and re.fullmatch(r"[0-9][0-9,]*(?:\.[0-9]+)?%?", v)
+                    v.endswith("%") == percent and re.fullmatch(r"[0-9][0-9,]*(?:\.[0-9]+)?%?", v)
                     for v in column
                 ):
                     candidates.append(column)
@@ -216,8 +206,7 @@ def _check_table(root, labels, values, unit, required):
         return math.isfinite(number) and abs(number - float(target)) <= tolerance
 
     if not any(
-        all(agrees(a, b) for a, b in zip(column, values, strict=True))
-        for column in candidates
+        all(agrees(a, b) for a, b in zip(column, values, strict=True)) for column in candidates
     ):
         raise ValueError("Stale chart")
 
@@ -236,9 +225,7 @@ def verify_bars(group, root, *, single):
         raise ValueError("Unsupported chart")
     values = [text(node) for node in bars[count : 2 * count]]
     labels = [text(node) for node in bars[2 * count : 3 * count]]
-    if not all(labels) or not all(
-        re.fullmatch(r"[0-9][0-9,]*(?:\.[0-9]+)?%?", s) for s in values
-    ):
+    if not all(labels) or not all(re.fullmatch(r"[0-9][0-9,]*(?:\.[0-9]+)?%?", s) for s in values):
         raise ValueError("Missing chart value")
     numbers = [float(v.rstrip("%").replace(",", "")) for v in values]
     heights = [_pair(n, "curSz", ("height",))[0] for n in bars[:count]]

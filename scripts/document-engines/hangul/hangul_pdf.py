@@ -46,18 +46,10 @@ def check_inline_bars(rects, *, labeled_rows=False):
         row = next(rect.iterancestors("{*}tr"), None)
         pos = rect.find("{*}pos")
         if row is None:
-            if (
-                rect.find("{*}drawText") is None
-                or pos is None
-                or pos.get("vertRelTo") != "PAPER"
-            ):
+            if rect.find("{*}drawText") is None or pos is None or pos.get("vertRelTo") != "PAPER":
                 raise ValueError("Unsupported rectangle")
             continue
-        if (
-            pos is None
-            or pos.get("treatAsChar") != "1"
-            or len(row.findall(".//{*}rect")) != 1
-        ):
+        if pos is None or pos.get("treatAsChar") != "1" or len(row.findall(".//{*}rect")) != 1:
             raise ValueError("Unsupported bar")
         labels = row.findall(".//{*}t")
         value = normalized(labels[-1].text or "") if labels else ""
@@ -69,9 +61,7 @@ def check_inline_bars(rects, *, labeled_rows=False):
             if not cells or prior is not cells[-1]:
                 raise ValueError("Missing bar column")
             values = [figures.text(cell) for cell in cells[1:-1]]
-            candidates = [
-                v for v in values if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?%?", v)
-            ]
+            candidates = [v for v in values if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?%?", v)]
             if len(candidates) != 1:
                 raise ValueError("Ambiguous bar value")
             value = candidates[0]
@@ -98,9 +88,7 @@ def check_chart(root):
     if groups:
         if any(line.getparent() not in groups for line in lines):
             raise ValueError("Unsupported chart")
-        inline = [
-            r for r in rects if next(r.iterancestors("{*}container"), None) is None
-        ]
+        inline = [r for r in rects if next(r.iterancestors("{*}container"), None) is None]
         for group in groups:
             figures.verify_bars(group, root, single=len(groups) == 1 and not inline)
         check_inline_bars(inline, labeled_rows=True)
@@ -114,9 +102,7 @@ def compare_source(pages, pictures, geometry=None):
     with zipfile.ZipFile("source.hwpx") as archive:
         if sum(i.file_size for i in archive.infolist()) > 32 * 1024**2:
             raise ValueError("Large package")
-        sections = [
-            name for name in archive.namelist() if name.startswith("Contents/section")
-        ]
+        sections = [name for name in archive.namelist() if name.startswith("Contents/section")]
         if sections != ["Contents/section0.xml"]:
             raise ValueError("Unsupported section count")
         root = etree.fromstring(
@@ -159,17 +145,9 @@ def compare_source(pages, pictures, geometry=None):
                 raise ValueError("Unsupported header")
             header = headers[0]
             title = normalized(
-                "".join(
-                    str(part)
-                    for t in header.findall(".//{*}t")
-                    for part in t.itertext()
-                )
+                "".join(str(part) for t in header.findall(".//{*}t") for part in t.itertext())
             )
-            if (
-                not title
-                or len(pages) < 2
-                or not all(p.startswith(title) for p in pages[1:])
-            ):
+            if not title or len(pages) < 2 or not all(p.startswith(title) for p in pages[1:]):
                 raise ValueError("Missing repeated header")
             parent = header.getparent()
             if parent is None:
@@ -183,10 +161,7 @@ def compare_source(pages, pictures, geometry=None):
             if caption is not None:
                 table.append(caption)
         source = normalized(
-            "".join(
-                "".join(str(part) for part in t.itertext())
-                for t in root.findall(".//{*}t")
-            )
+            "".join("".join(str(part) for part in t.itertext()) for t in root.findall(".//{*}t"))
         )
         if root.find(".//{*}pageNum") is not None:
             start = 1 if pages[0].endswith("-1-") else 0
@@ -218,9 +193,7 @@ def render(index, font, pictures, fallback=None, geometry=None):
         for attribute, raw in node.attrib.items():
             key, value = str(attribute), str(raw)
             if key == "href" and kind == "image":
-                if not value.startswith(
-                    ("data:image/png;base64,", "data:image/jpeg;base64,")
-                ):
+                if not value.startswith(("data:image/png;base64,", "data:image/jpeg;base64,")):
                     raise ValueError("External picture")
                 image = base64.b64decode(value.split(",", 1)[1], validate=True)
                 pictures.append(image)
@@ -235,17 +208,12 @@ def render(index, font, pictures, fallback=None, geometry=None):
                 if not match:
                     raise ValueError("Unsupported text transform")
                 left, top, ratio = map(float, match.groups())
-                if not (
-                    0 <= left < width and 0 <= top < height and 0.75 <= ratio <= 1.25
-                ):
+                if not (0 <= left < width and 0 <= top < height and 0.75 <= ratio <= 1.25):
                     raise ValueError("Unsupported text scale")
             elif (
                 key.endswith("href")
                 or key in ("style", "opacity", "display", "visibility", "transform")
-                or (
-                    "url(" in value.lower()
-                    and not re.fullmatch(r"url\(#[\w-]+\)", value)
-                )
+                or ("url(" in value.lower() and not re.fullmatch(r"url\(#[\w-]+\)", value))
             ):
                 raise ValueError("Unsupported SVG attribute")
         if kind == "circle":
@@ -329,9 +297,7 @@ def make_pdf():
     pictures = []
     geometry = Counter()
     for index in range(len(list(Path.cwd().glob("*.svg")))):
-        width, height, runs, expected = render(
-            index, font, pictures, fallback, geometry
-        )
+        width, height, runs, expected = render(index, font, pictures, fallback, geometry)
         texts.append(expected)
         picture = ImageReader(f"{index}.png")
         w_pt, h_pt = (v / 2 for v in picture.getSize())
@@ -354,11 +320,7 @@ def make_pdf():
                 raise ValueError("Text outside page")
             layer = canvas.beginText(x * 0.75, h_pt - (y + h * 0.85) * 0.75)
             spans = text_spans(value, font, fallback)
-            scale = (
-                w
-                * 100
-                / sum(pdfmetrics.stringWidth(part, face, size) for face, part in spans)
-            )
+            scale = w * 100 / sum(pdfmetrics.stringWidth(part, face, size) for face, part in spans)
             if not math.isfinite(scale) or not 35 <= scale <= 250:
                 raise ValueError("Unexpected text metrics")
             layer.setHorizScale(scale)
