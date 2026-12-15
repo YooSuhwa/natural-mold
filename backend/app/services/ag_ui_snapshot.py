@@ -203,7 +203,9 @@ def _resume_chain(runs: Mapping[UUID, ConversationRun], run: ConversationRun) ->
         chain.append(max(resumes, key=lambda other: other.created_at))
 
 
-def _public(items: object, context: OrgContext, *, can_view_config: bool) -> list[dict[str, Any]]:
+def _public(
+    items: object, context: OrgContext, *, can_view_config: requirements.ConfigVisibility
+) -> list[dict[str, Any]]:
     return [
         requirements.to_public(
             item, viewer_user_id=context.user_id, can_view_config=can_view_config
@@ -219,7 +221,7 @@ def _attach_connection_skipped(
     skipped: _SkippedNotices,
     context: OrgContext,
     *,
-    can_view_config: bool,
+    can_view_config: requirements.ConfigVisibility,
 ) -> None:
     """Show each run's skipped optional tools under its last answer (``to_public``), less
     those whose tools all had a connection substitute when its guard was pinned (3-4).

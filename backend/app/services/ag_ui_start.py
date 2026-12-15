@@ -50,6 +50,7 @@ from app.services.ag_ui_start_input import (
     web_request_id,
 )
 from app.services.ag_ui_web_gate import CheckedPost, WebIntake, recheck_web_intake
+from app.services.chat.secrets import require_masked_read
 from app.services.chat_resource_context_integration import (
     QueuedResourceContextInput,
     freeze_queued_resource_context_payload,
@@ -162,6 +163,8 @@ async def accept_start(
     agent_id = await chat_service.prepare_executable_conversation(
         db, conversation.id, context, commit_policy_snapshot=False
     )
+    if request is not None:
+        await require_masked_read(db, agent_id, context)
     if parsed.operation in {"send", "retry"}:
         await UsageLimits.check(
             db,

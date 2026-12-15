@@ -93,7 +93,7 @@ async def owned_wait(
 
 
 def public_requirements(
-    items: object, context: OrgContext, *, can_view_config: bool
+    items: object, context: OrgContext, *, can_view_config: requirements.ConfigVisibility
 ) -> list[dict[str, Any]]:
     return [
         requirements.to_public(
@@ -538,7 +538,7 @@ async def snapshot_waits(
 
 
 def snapshot_item(
-    wait: ToolConnectionWait, context: OrgContext, *, can_view_config: bool
+    wait: ToolConnectionWait, context: OrgContext, *, can_view_config: requirements.ConfigVisibility
 ) -> dict[str, Any]:
     return {
         "waitId": str(wait.id),
