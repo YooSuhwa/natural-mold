@@ -60629,6 +60629,11 @@
     },
     "PublicChatResourceReference": {
       "properties": {
+        "annotations": {
+          "additionalProperties": true,
+          "title": "Annotations",
+          "type": "object"
+        },
         "comment": {
           "title": "Comment",
           "type": "string"

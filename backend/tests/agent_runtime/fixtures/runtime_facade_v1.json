@@ -631,6 +631,12 @@
           "name": "model_default_credential_id"
         },
         {
+          "annotation": "bool",
+          "default": "value:bool",
+          "kind": "keyword_only",
+          "name": "legacy_document_approval"
+        },
+        {
           "annotation": "str",
           "default": "value:str",
           "kind": "keyword_only",

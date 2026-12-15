@@ -1482,7 +1482,8 @@ services/agent_invocation_service.py	build_agent_config_for_conversation	source=
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	run_path=source	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source == 'api' and agent.identity_mode != AGENT_IDENTITY_FIXED	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source in ('trigger', 'workflow')	origin
-services/artifacts/chat_revisions.py	active	not row or row.user_id != ctx.user_id or row.run_source != 'CHAT' or (row.credential_subject_user_id not in (None, ctx.user_id))	private-only
+services/artifacts/chat_revisions.py	active	row.source != 'resume'	private-only
+services/artifacts/chat_revisions.py	active	row.user_id != ctx.user_id or row.run_source != 'CHAT' or row.credential_subject_user_id not in (None, ctx.user_id)	private-only
 services/artifacts/library.py	list_conversation_artifacts	Conversation.source == 'ui'	private-only
 services/artifacts/proposals.py	destination	Conversation.source == 'ui'	private-only
 services/assistant_conversation.py	_create_conversation	source=ASSISTANT_EDIT_SOURCE	panel
