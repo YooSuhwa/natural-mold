@@ -234,6 +234,34 @@ describe('ChatRightRail', () => {
     expect(aside).toHaveStyle({ '--chat-right-rail-width': '450px' })
   })
 
+  it.each([390, 1366])('returns from preview to the same file list at %ipx', (width) => {
+    splitParentWidth = width
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    const store = createStore()
+    store.set(chatArtifactsAtom, {
+      'conversation-1': {
+        items: [artifact({ id: 'report' })],
+        selectedArtifactId: 'report',
+      },
+    })
+    store.set(chatRightRailAtom, {
+      mode: 'artifacts',
+      artifacts: {
+        conversationId: 'conversation-1',
+        selectedArtifactId: 'report',
+        previewMode: 'code',
+        wide: true,
+      },
+    })
+    renderInSplitParent(store)
+    fireEvent.click(screen.getByRole('button', { name: '파일 목록으로 돌아가기' }))
+    expect(store.get(chatRightRailAtom)).toEqual({
+      mode: 'artifacts',
+      artifacts: { conversationId: 'conversation-1', selectedArtifactId: 'report', view: 'list' },
+    })
+    expect(screen.getByRole('heading', { name: '파일' })).toBeInTheDocument()
+  })
+
   it('uses the selected file name as the artifact preview title', () => {
     const store = createStore()
     store.set(chatArtifactsAtom, {

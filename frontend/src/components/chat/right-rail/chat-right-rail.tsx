@@ -19,6 +19,7 @@ import {
   CopyIcon,
   DownloadIcon,
   EyeIcon,
+  ListIcon,
   Maximize2Icon,
   Minimize2Icon,
   MoreHorizontalIcon,
@@ -386,7 +387,7 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
         <XIcon className="size-4" />
       </Button>
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <div className="hidden shrink-0 items-center gap-1 xl:flex">
+        <div className={cn('hidden shrink-0 items-center gap-1', canShowSource && 'xl:flex')}>
           <Button
             variant={previewMode === 'preview' ? 'secondary' : 'ghost'}
             size="icon-sm"
@@ -411,6 +412,23 @@ function ArtifactViewerHeader({ artifact, payload, title, onClose }: ArtifactVie
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={tArtifacts('backToList')}
+          onClick={() =>
+            setRightRail({
+              mode: 'artifacts',
+              artifacts: {
+                conversationId: payload.conversationId,
+                selectedArtifactId: artifact.id,
+                view: 'list',
+              },
+            })
+          }
+        >
+          <ListIcon className="size-4" />
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"

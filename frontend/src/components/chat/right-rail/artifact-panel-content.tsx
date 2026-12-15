@@ -5,7 +5,7 @@ import { DocumentPanel } from '@/components/artifacts/document-panel'
 import { useMemo, useState } from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { DownloadIcon, FileIcon, ImageIcon } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ArtifactPreview } from '@/components/chat/artifacts/artifact-preview'
@@ -19,7 +19,8 @@ import { chatRightRailAtom, type ArtifactsPayload } from '@/lib/stores/chat-righ
 import { openExternalUrl } from '@/lib/browser/window-open'
 import type { ArtifactSummary, FileItem, MessageAttachmentBrief } from '@/lib/types'
 import { cn, resolveImageUrl } from '@/lib/utils'
-import { formatDisplayBytes } from '@/lib/utils/display-format'
+import { formatDisplayBytes, formatDisplayDateTime } from '@/lib/utils/display-format'
+import { parseTimestamp } from '@/lib/utils/format-relative-time'
 
 import { useRailArtifact } from '@/lib/hooks/use-rail-artifact'
 
@@ -27,37 +28,70 @@ interface Props {
   payload: ArtifactsPayload
 }
 
+type NamePosition = { index: number; count: number }
+
+function repeatedNames(items: readonly ArtifactSummary[]) {
+  const groups = new Map<string, ArtifactSummary[]>()
+  for (const artifact of items) {
+    const name = artifact.display_name.normalize('NFC')
+    const group = groups.get(name)
+    if (group) group.push(artifact)
+    else groups.set(name, [artifact])
+  }
+
+  const positions = new Map<string, NamePosition>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    group.sort((a, b) => {
+      const diff = parseTimestamp(a.created_at).getTime() - parseTimestamp(b.created_at).getTime()
+      return diff || a.id.localeCompare(b.id)
+    })
+    group.forEach(({ id }, index) => positions.set(id, { index: index + 1, count: group.length }))
+  }
+  return positions
+}
+
+function focusReturnedFile(button: HTMLButtonElement | null) {
+  button?.focus()
+}
+
 function GeneratedFileRow({
   artifact,
+  position,
   active,
+  restoreFocus,
   onSelect,
 }: {
   artifact: ArtifactSummary
+  position?: NamePosition
   active: boolean
+  restoreFocus: boolean
   onSelect: (artifact: ArtifactSummary) => void
 }) {
   const t = useTranslations('chat.rightRail.artifacts')
   const tFiles = useTranslations('chat.files')
+  const locale = useLocale()
   return (
     <div
       className={cn(
-        'moldy-chat-card moldy-card-hover flex w-full items-center gap-2 px-3 py-3 text-sm',
+        'moldy-chat-card moldy-card-hover flex w-full flex-wrap items-center gap-2 px-3 py-3 text-sm',
         active && 'border-primary bg-accent',
       )}
     >
       <button
+        ref={restoreFocus ? focusReturnedFile : undefined}
         type="button"
-        className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-hidden"
+        className="flex min-w-0 grow basis-56 items-center gap-3 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
         onClick={() => onSelect(artifact)}
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
           <FileIcon className="size-5" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium text-foreground">
+          <span className="line-clamp-2 font-medium wrap-anywhere text-foreground">
             {artifact.display_name}
           </span>
-          <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <Badge variant="secondary" className="shrink-0">
               {tFiles('generatedBadge')}
             </Badge>
@@ -65,13 +99,29 @@ function GeneratedFileRow({
               {artifact.extension?.toUpperCase() || t(`kinds.${artifact.artifact_kind}`)}
               {artifact.version_number ? ` · v${artifact.version_number}` : ''}
             </span>
+            <Badge variant="outline">{formatDisplayBytes(artifact.size_bytes)}</Badge>
           </span>
+          {position && (
+            <span className="mt-1 flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
+              <span>{t('sameNamePosition', position)}</span>
+              <span>
+                {formatDisplayDateTime(artifact.created_at, {
+                  locale,
+                  format: {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hourCycle: 'h23',
+                  },
+                })}
+              </span>
+            </span>
+          )}
         </span>
       </button>
-      <Badge variant="outline" className="shrink-0">
-        {formatDisplayBytes(artifact.size_bytes)}
-      </Badge>
       <JumpToMessageButton
+        className="ml-auto"
         messageId={artifact.linked_message_ids?.[0] ?? artifact.assistant_msg_id}
       />
     </div>
@@ -146,6 +196,7 @@ export function ArtifactPanelContent({ payload }: Props) {
   const setRightRail = useSetAtom(chatRightRailAtom)
   const openedMutation = useRecordArtifactOpened()
   const items = useMemo(() => state?.items ?? [], [state?.items])
+  const namePositions = useMemo(() => repeatedNames(items), [items])
   const attachedFiles = useMemo(
     () => (filesQuery.data ?? []).filter((file) => file.source === 'attached'),
     [filesQuery.data],
@@ -219,7 +270,9 @@ export function ArtifactPanelContent({ payload }: Props) {
                 <GeneratedFileRow
                   key={artifact.id}
                   artifact={artifact}
+                  position={namePositions.get(artifact.id)}
                   active={selected?.id === artifact.id}
+                  restoreFocus={payload.selectedArtifactId === artifact.id}
                   onSelect={handleSelect}
                 />
               ))}

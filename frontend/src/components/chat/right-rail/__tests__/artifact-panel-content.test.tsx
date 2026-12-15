@@ -159,6 +159,11 @@ describe('ArtifactPanelContent', () => {
     expect(screen.queryByTestId('artifact-preview')).not.toBeInTheDocument()
   })
 
+  it('returns keyboard focus to the file just viewed', () => {
+    renderPanel('list', 'code')
+    expect(screen.getByRole('button', { name: /example\.py/ })).toHaveFocus()
+  })
+
   it('shows only the selected preview in preview mode', () => {
     renderPanel('preview', 'code')
 
@@ -232,6 +237,45 @@ describe('ArtifactPanelContent', () => {
     })
   })
 
+  it('distinguishes repeated PDF exports without changing their filenames or versions', async () => {
+    const store = createStore()
+    const first = artifact({
+      id: 'first',
+      version_id: 'first-version',
+      display_name: '시범운행 계획.pdf',
+      extension: 'pdf',
+      artifact_kind: 'pdf',
+      created_at: '2026-12-15T10:30:00Z',
+    })
+    const second = {
+      ...first,
+      id: 'second',
+      version_id: 'second-version',
+      created_at: '2026-12-15T11:07:03Z',
+    }
+    const third = { ...second, id: 'third', version_id: 'third-version' }
+    store.set(chatArtifactsAtom, {
+      'conversation-1': { items: [third, first, second], selectedArtifactId: first.id },
+    })
+    render(
+      <Provider store={store}>
+        <ArtifactPanelContent payload={{ conversationId: 'conversation-1', view: 'list' }} />
+      </Provider>,
+    )
+
+    expect(screen.getAllByText('시범운행 계획.pdf')).toHaveLength(3)
+    expect(screen.getAllByText('PDF · v1')).toHaveLength(3)
+    expect(screen.getByRole('button', { name: /같은 이름 1\/3.*19:30/ })).toBeInTheDocument()
+    const target = screen.getByRole('button', { name: /같은 이름 2\/3.*20:07/ })
+    expect(screen.getByRole('button', { name: /같은 이름 3\/3.*20:07/ })).toBeInTheDocument()
+    target.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(store.get(chatRightRailAtom)).toMatchObject({
+      mode: 'artifacts',
+      artifacts: { selectedArtifactId: second.id, view: 'preview' },
+    })
+  })
+
   it('identifies generated revisions without repeating the PDF format', () => {
     const store = createStore()
     const report = artifact({
@@ -250,6 +294,7 @@ describe('ArtifactPanelContent', () => {
       </Provider>,
     )
     expect(screen.getByText('PDF · v3')).toBeInTheDocument()
+    expect(screen.queryByText(/같은 이름/)).not.toBeInTheDocument()
     expect(screen.queryByText(/PDF · PDF/)).toBeNull()
   })
 
