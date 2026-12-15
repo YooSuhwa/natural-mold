@@ -171,7 +171,12 @@ export function useMoldyAgUiActivityEffects(
     }),
     [conversationId],
   )
-  const automaticPreview = useRef<{ conversationId: string; state: RightRailState } | null>(null)
+  const automaticPreview = useRef<{
+    conversationId: string
+    runId: string
+    artifactId: string
+    state: RightRailState
+  } | null>(null)
   const latestRun =
     runId ??
     activities.findLast(
@@ -272,19 +277,33 @@ export function useMoldyAgUiActivityEffects(
         const rail = store.get(chatRightRailAtom)
         const followed =
           automaticPreview.current?.conversationId === conversationId
-            ? automaticPreview.current.state
+            ? automaticPreview.current
             : null
+        const newFile =
+          file.op === 'created' &&
+          file.version_number === 1 &&
+          file.id !== followed?.artifactId &&
+          file.run_id !== followed?.runId
         const firstLiveVersion = fresh && scope.previewed.get(key) !== file.version_id
         if (fresh) scope.previewed.set(key, file.version_id)
         if (
           firstLiveVersion &&
-          ((rail.mode === 'none' && followed === null) || rail === followed)
+          ((rail.mode === 'none' && (!followed || newFile)) || rail === followed?.state)
         ) {
           const preview: RightRailState = {
             mode: 'artifacts',
-            artifacts: { conversationId, selectedArtifactId: file.id, view: 'preview' },
+            artifacts: {
+              conversationId,
+              selectedArtifactId: file.id,
+              view: 'preview',
+            },
           }
-          automaticPreview.current = { conversationId, state: preview }
+          automaticPreview.current = {
+            conversationId,
+            runId: file.run_id,
+            artifactId: file.id,
+            state: preview,
+          }
           store.set(selectChatArtifactAtom, { conversationId, artifactId: file.id })
           store.set(chatRightRailAtom, preview)
         }

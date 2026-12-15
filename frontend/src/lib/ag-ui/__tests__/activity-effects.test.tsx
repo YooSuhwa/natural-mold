@@ -206,6 +206,85 @@ describe('AG-UI conversation activity effects', () => {
     expect(store.get(chatArtifactsAtom)[conversationId]?.items).toHaveLength(2)
   })
 
+  it.each([
+    ['next file', nextRunId, 'created', 'none', true],
+    ['same run', runId, 'created', 'none', false],
+    ['next version', nextRunId, 'updated', 'none', false],
+    ['manual choice', nextRunId, 'created', 'artifacts', false],
+  ] as const)(
+    'keeps preview dismissal scoped to its file and run (%s)',
+    async (_, nextRun, op, panel, opened) => {
+      const first = file(
+        '1975bdf0-e0df-4896-aff7-a0448a014830',
+        '8e48848a-ebb1-494b-82db-d217ac616e6f',
+      )
+      const next = {
+        ...file(
+          op === 'updated' ? first.id : 'd2378687-17c4-4b49-bfe1-cf12914f570e',
+          '98553d89-1416-49e9-a245-ca4ba57dc90f',
+        ),
+        run_id: nextRun,
+        assistant_msg_id: nextRun,
+        version_number: op === 'updated' ? 2 : 1,
+      }
+      const a = activity('moldy.file_event', 'first-file', {
+        id: first.id,
+        version_id: first.version_id,
+        op: 'created',
+      })
+      const b = {
+        ...activity('moldy.file_event', 'another-file', {
+          id: next.id,
+          version_id: next.version_id,
+          op,
+        }),
+        physicalRunId: nextRun,
+      }
+      const lookup = vi.mocked(listConversationArtifacts).mockResolvedValue([first])
+      const { store, rerender } = mount({
+        activities: [a],
+        options: { runId, liveActivityIds: new Set([a.messageId]) },
+      })
+      await waitFor(() => expect(store.get(chatRightRailAtom).mode).toBe('artifacts'))
+      const choice =
+        panel === 'none'
+          ? ({ mode: 'none' } as const)
+          : ({
+              mode: 'artifacts',
+              artifacts: {
+                conversationId,
+                selectedArtifactId: first.id,
+                view: 'preview',
+              },
+            } as const)
+      act(() => store.set(chatRightRailAtom, choice))
+      lookup.mockResolvedValue(op === 'created' ? [first, next] : [next])
+      rerender({
+        activities: [a, b],
+        options: { runId: nextRun, liveActivityIds: new Set([b.messageId]) },
+      })
+      await waitFor(() =>
+        expect(
+          store
+            .get(chatArtifactsAtom)
+            [conversationId]?.items.some((item) => item.version_id === next.version_id),
+        ).toBe(true),
+      )
+      expect(store.get(chatRightRailAtom)).toEqual(
+        opened
+          ? {
+              mode: 'artifacts',
+              artifacts: {
+                conversationId,
+                selectedArtifactId: next.id,
+                view: 'preview',
+              },
+            }
+          : choice,
+      )
+    },
+  )
+
   it('shows a file only for a matching authorized row and version', async () => {
     const descriptor = file(
       'd2378687-17c4-4b49-bfe1-cf12914f570e',
