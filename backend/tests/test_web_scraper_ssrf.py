@@ -267,3 +267,53 @@ async def test_reader_limits_unvisited_links_and_keeps_full_text(
     assert body in text
     assert 1 <= text.count(f"http://{PUBLIC_IP}/guides/") <= 24
     assert len(text.split(body)[1]) <= 3100
+
+
+async def test_reader_drops_closed_dialogs_and_their_links_but_keeps_the_actual_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            text="""
+        <main>
+          <div class="modal fade" aria-hidden="true">
+            <h4>Permission denied!</h4><p>이용이 거부 되었습니다.</p>
+            <a href="/forbidden">비공개</a>
+          </div>
+          <aside role="alertdialog" aria-hidden="true">정말로 삭제 하시겠습니까?</aside>
+          <dialog><p hidden>삭제 취소</p><a href="/do-not-visit">닫기</a></dialog>
+          <template><a href="/unused">unused</a></template>
+          <div hidden>열 수 없는 자료입니다.</div>
+          <span aria-hidden="true">2027년</span>
+          <table><tr><td>1월 8일</td></tr></table>
+          <dialog open>공개 공지</dialog>
+          <a href="/calendar">달력 자료</a>
+        </main>""",
+        )
+
+    result = await _run_scraper(monkeypatch, handler, f"http://{PUBLIC_IP}/report")
+    for text in ("2027년", "1월 8일", "공개 공지", f"http://{PUBLIC_IP}/calendar"):
+        assert text in result
+    for text in (
+        "denied",
+        "거부",
+        "삭제",
+        "없는 자료",
+        "비공개",
+        "forbidden",
+        "unused",
+        "do-not-visit",
+    ):
+        assert text not in result
+
+
+async def test_public_page_with_a_visible_denial_does_not_lose_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text='<main><div class="modal">Permission denied!</div></main>')
+
+    assert "Permission denied!" in await _run_scraper(
+        monkeypatch, handler, f"http://{PUBLIC_IP}/page"
+    )

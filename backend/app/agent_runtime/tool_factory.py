@@ -264,7 +264,11 @@ async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
         )
 
     soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
-    for tag in soup(["script", "style", "nav", "footer", "header"]):
+    for tag in soup.select(
+        "script,style,nav,footer,header,template,[hidden],dialog:not([open]),"
+        '.modal[aria-hidden="true" i],[role="dialog"][aria-hidden="true" i],'
+        '[role="alertdialog"][aria-hidden="true" i]'
+    ):
         tag.decompose()
     return public_text(soup.get_text(separator="\n", strip=True)) + _article_links(soup, final_url)
 
