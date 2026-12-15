@@ -29,7 +29,13 @@ from app.services.artifacts import (
     office_checks,
     office_fields,
 )
-from app.services.document_studio import SKILLS, calculated, hangul_layout, sources
+from app.services.document_studio import (
+    SKILLS,
+    calculated,
+    hangul_layout,
+    sheet_thresholds,
+    sources,
+)
 from app.services.document_studio.sources import AuthorReceipt, SourceError
 
 
@@ -244,7 +250,9 @@ def inspect(data: bytes, kind: str) -> tuple[bytes, dict]:
         cells = formulas = uncached = 0
         for name, content in parts.items():
             if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", name):
-                for cell in ElementTree.fromstring(content).findall(".//{*}c"):
+                sheet = ElementTree.fromstring(content)
+                sheet_thresholds.check(sheet)
+                for cell in sheet.iterfind(".//{*}c"):
                     cells += 1
                     if cell.get("t") == "e":
                         raise SourceError("계산 오류가 있는 셀을 수정해 주세요.")

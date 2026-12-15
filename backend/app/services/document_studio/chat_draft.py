@@ -236,7 +236,8 @@ def composer(kinds: set[str]):
         For Python use kind (xlsx, hwpx, pptx), title without extension, inputs (file names), code.
         Common punctuation in title becomes spaces in the filename. Keep the original
         display title in the document. Save to os.environ["OUTPUT"].
-        XLSX uses wb.save(os.environ["OUTPUT"]).
+        XLSX uses wb.save(os.environ["OUTPUT"]). In formulas and conditional formatting,
+        reference only the top-left cell of a merged range. Verify colour thresholds.
         No LibreOffice. Use one sheet with integers, cell products, vertical SUM and ratios.
         For a long draft, keep each call under 2500 characters to avoid gateway timeouts.
         Continue with only base (last draft ID) and code to append. To replace a unique

@@ -245,3 +245,61 @@ def test_validate_even_unused_thresholds_and_reject_cycles_and_text_numbers():
 def test_only_single_cell_thresholds_within_the_sheet(rhs):
     with pytest.raises(ValueError, match="Unsupported formula"):
         office_checks.operands(f'IF(A1<={rhs},"yes","no")')
+
+
+def _sheet_with_threshold(expr, *, anchor="I12", span="I12:J12", rule="expression"):
+    from app.services.artifacts import document_properties
+
+    data = reservation_sheet(f'<c r="{anchor}"><v>0.85</v></c>')
+    cells = office_checks.read_package(data)[XML]
+    sheet = (
+        b"<worksheet>"
+        + cells
+        + (
+            f'<mergeCells><mergeCell ref="{span}"/></mergeCells>'
+            '<conditionalFormatting sqref="E2:E6">'
+            f'<cfRule type="{rule}" operator="greaterThanOrEqual" priority="1" dxfId="0">'
+            f"<formula>{expr}</formula></cfRule></conditionalFormatting></worksheet>"
+        ).encode()
+    )
+    return document_properties.replace_parts(data, {XML: sheet})
+
+
+@pytest.mark.parametrize(
+    ("expression", "kind"),
+    [
+        ("$E2&gt;=$J$12", "expression"),
+        ("AND($E2&gt;=0.7,$E2&lt;$J$12)", "expression"),
+        ("= $E2 &gt; $j$12", "expression"),
+        ("$J$12", "cellIs"),
+    ],
+)
+def test_review_reports_wrong_conditional_threshold_inside_a_merge(expression, kind):
+    with pytest.raises(authored.SourceError, match="조건부 서식.*J12.*I12"):
+        authored.inspect(_sheet_with_threshold(expression, rule=kind), "xlsx")
+
+
+def test_merged_threshold_handles_multiple_rows_and_base_26_columns():
+    with pytest.raises(authored.SourceError, match="조건부 서식.*AA13.*Z12"):
+        authored.inspect(
+            _sheet_with_threshold("$E2&lt;=$AA$13", anchor="Z12", span="Z12:AB13"), "xlsx"
+        )
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "$E2&gt;=$I$12",
+        "AND($E2&gt;=$I$12,$E2&lt;$K$12)",
+        '$E2="$J$12"',
+        "ISBLANK($J$12)",
+        "$E2&gt;=Sheet2!$J$12",
+        "$E2&gt;=J12",
+        "$E2&gt;=$J$121",
+    ],
+)
+def test_does_not_rewrite_other_conditional_rules_or_treat_them_as_thresholds(expr):
+    data, _ = authored.inspect(_sheet_with_threshold(expr), "xlsx")
+    root = ElementTree.fromstring(office_checks.read_package(data)[XML])
+    expected = ElementTree.fromstring(f"<formula>{expr}</formula>").text
+    assert root.findtext(".//{*}formula") == expected
