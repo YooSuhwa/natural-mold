@@ -28,13 +28,13 @@ def entries(data):
         return {name: z.read(name) for name in z.namelist()}
 
 
-def presentation(horizontal):
+def presentation(horizontal, values=(1200.5, 1500, 1800.5)):
     deck = Presentation()
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     slide.shapes.add_textbox(Inches(0), Inches(0), Inches(3), Inches(1)).text = "모의 매출"
     spec = ChartData()
     spec.categories = ["운임 79,000원", "표준 운임", "상한"]
-    spec.add_series("매출(만 원)", (1200.5, 1500, 1800.5))
+    spec.add_series("매출(만 원)", values)
     kind = XL_CHART_TYPE.BAR_CLUSTERED if horizontal else XL_CHART_TYPE.COLUMN_CLUSTERED
     slide.shapes.add_chart(kind, Inches(0), Inches(1), Inches(4), Inches(2), spec)
     frame = slide.shapes[-1]
@@ -95,6 +95,61 @@ def test_slide_series_can_follow_an_interleaved_chart_with_nonsequential_part_id
     for bad_boxes in [changed, boxes[:-1], [[y, x, t, r] for x, y, r, t in boxes]]:
         with pytest.raises(ValueError, match="heights"):
             check(text, bad_boxes)
+
+
+def test_printed_numbers_follow_the_declared_precision_but_the_data_and_geometry_do_not():
+    values = [59.808, 66.928, 72.25]
+    parts = presentation(False, values)
+    chart = "ppt/charts/chart701.xml"
+    text = "모의매출01020304050607080운임79,000원표준운임상한59.866.972.3단위만원"
+    boxes = [[i * 20, 0, i * 20 + 10, h * 10] for i, h in enumerate(values)]
+
+    def check(source, printed, rectangles):
+        printed_documents.verify_slides(
+            package(source), [{"text": printed, "images": [], "shapes": rectangles}]
+        )
+
+    check(parts, text, boxes)
+    for bad in ["59.7", "59.808", "60"]:
+        with pytest.raises(ValueError, match="Cannot verify printed slides"):
+            check(parts, text.replace("59.8", bad), boxes)
+    with pytest.raises(ValueError, match="Cannot verify printed slides"):
+        check(parts, text.replace("72.3", "72.2"), boxes)
+    with pytest.raises(ValueError, match="Cannot verify printed slides"):
+        check(
+            parts,
+            text,
+            [[i * 20, 0, i * 20 + 10, h * 10] for i, h in enumerate([59.8, 66.9, 72.3])],
+        )
+    for old, new in [(b"59.808", b"59.809"), (b'sourceLinked="0"', b'sourceLinked="1"')]:
+        assert old in parts[chart]
+        with pytest.raises(ValueError, match="Cannot verify printed slides"):
+            check({**parts, chart: parts[chart].replace(old, new)}, text, boxes)
+
+
+def test_explicit_bullets_count_once_per_paragraph_before_and_after_the_chart():
+    parts = presentation(False)
+    path = "ppt/slides/slide1.xml"
+    bullet = '<a:pPr><a:buChar char="•"/></a:pPr>'.encode()
+    parts[path] = parts[path].replace(b"<a:p><a:r>", b"<a:p>" + bullet + b"<a:r>")
+    assert parts[path].count(bullet) == 2
+    slide = package(parts)
+    chart = "05001,0001,5002,000운임79,000원표준운임상한1,200.51,500.01,800.5"
+    boxes = [[i * 20, 0, i * 20 + 10, h] for i, h in enumerate([120.05, 150, 180.05])]
+
+    def verify(text):
+        printed_documents.verify_slides(slide, [{"text": text, "images": [], "shapes": boxes}])
+
+    verify("•모의매출" + chart + "•단위만원")
+    for prefix, suffix in [
+        ("모의매출", "•단위만원"),
+        ("•모의매출", "단위만원"),
+        ("•모의매출", "•단위억원"),
+        ("•모의매출", "단위•만원"),
+        ("•모의매출•", "단위만원"),
+    ]:
+        with pytest.raises(ValueError, match="Cannot verify printed slides"):
+            verify(prefix + chart + suffix)
 
 
 def test_slide_print_rejects_external_misdirected_duplicate_and_stale_sources():

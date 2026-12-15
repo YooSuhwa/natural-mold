@@ -111,12 +111,11 @@ def prepare(
             raise ValueError("Hidden slide")
         chart = None
         offset = None
-        if root.find(".//{*}chart") is not None:
+        text, prefix = report_layout.slide_text(root)
+        if prefix is not None:
             chart = print_charts.slide(parts, path, root, chart_parts)
-            offset = len(compact(report_layout.before_chart(root)))
-        contents.append(
-            PageContent(report_layout.text(root), len(root.findall(".//{*}pic")), chart, offset)
-        )
+            offset = len(compact(prefix))
+        contents.append(PageContent(text, len(root.findall(".//{*}pic")), chart, offset))
     if {n for n in parts if re.fullmatch(r"ppt/charts/chart\d+\.xml", n)} != chart_parts:
         raise ValueError("Unverified chart")
     return data, {}, contents

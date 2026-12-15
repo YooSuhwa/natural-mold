@@ -15,14 +15,24 @@ def text(node: Element) -> str:
     return "".join(hangul.content(t) for t in node.findall(".//{*}t")).replace("\xa0", " ")
 
 
-def before_chart(slide: Element) -> str:
+def slide_text(slide: Element) -> tuple[str, str | None]:
     chunks = []
+    prefix = None
     for node in slide.iter():
         if node.tag.endswith("}chart"):
-            return "".join(chunks)
-        if node.tag.endswith("}t"):
+            if prefix is not None:
+                raise ValueError("Multiple charts")
+            prefix = "".join(chunks)
+        elif node.tag.endswith("}p"):
+            bullet = node.find("{*}pPr/{*}buChar")
+            if bullet is not None:
+                marker = bullet.get("char", "")
+                if len(marker) != 1 or not marker.strip():
+                    raise ValueError("Invalid list marker")
+                chunks.append(marker)
+        elif node.tag.endswith("}t"):
             chunks.append(hangul.content(node))
-    raise ValueError("Missing chart")
+    return "".join(chunks), prefix
 
 
 def blocks(root: Element):

@@ -3,7 +3,7 @@
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated
 from xml.etree.ElementTree import Element
 
@@ -30,12 +30,15 @@ class Bars:
     legend: bool = True
     horizontal: bool = False
     number_format: str = ""
+    local_label_format: bool = False
 
     def number(self, value: int | Decimal) -> str:
         if not self.number_format:
             return str(value)
         decimals = len(self.number_format.partition(".")[2])
         separator = "," if self.number_format.startswith("#,") else ""
+        if self.local_label_format:
+            value = Decimal(value).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
         label = format(value, f"{separator}.{decimals}f")
         if Decimal(label.replace(",", "")) != value:
             raise ValueError("Rounded chart label")
@@ -127,8 +130,14 @@ def columns(raw: bytes, *, sheet: bool) -> Bars:
     if sheet and not labels:
         raise ValueError("Unverified sheet labels")
     code = ""
+    local = False
     if labels and not sheet and bars.find(".//{*}numFmt") is not None:
-        code = one(bars, "numFmt").get("formatCode", "")
+        fmt = one(bars, "numFmt")
+        code = fmt.get("formatCode", "")
+        local = fmt is bars.find(".//{*}dLbls/{*}numFmt") and fmt.get("sourceLinked") in {
+            "0",
+            "false",
+        }
         if not re.fullmatch(r"(?:#,##)?0(?:\.0{1,3})?", code):
             raise ValueError("Unsupported chart label format")
     return Bars(
@@ -141,6 +150,7 @@ def columns(raw: bytes, *, sheet: bool) -> Bars:
         sheet or root.find(".//{*}legend") is not None,
         horizontal=orientation == "bar",
         number_format=code,
+        local_label_format=local,
     )
 
 
