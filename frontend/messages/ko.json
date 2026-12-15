@@ -3953,6 +3953,8 @@
     },
     "toolCall": {
       "pageNotFound": "페이지를 찾을 수 없음 (404)",
+      "pageReadError": "원문을 읽지 못함",
+      "pageReadErrorStatus": "원문을 읽지 못함 ({code})",
       "calling": "호출 중...",
       "completed": "완료",
       "parameters": "파라미터",
@@ -4309,6 +4311,7 @@
       "lastDocument": "최근 작업 · 저장본 확인",
       "lastRevision": "최근 작업 · 문서 수정",
       "lastPdf": "최근 작업 · PDF 변환",
+      "lastSkill": "최근 작업 · 스킬 실행",
       "lastSource": "최근 작업 · 원문 조회",
       "elapsedMinutes": "{minutes}분 {seconds}초째 실행 중이에요.",
       "elapsed": "{count}초째 실행 중이에요."

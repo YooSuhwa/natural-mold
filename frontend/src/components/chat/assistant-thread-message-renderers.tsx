@@ -249,11 +249,6 @@ function AssistantMessage() {
         publicAsset={agentImagePublicAsset}
       />
       <div className="min-w-0 flex-1">
-        <StreamingMessageLoadingIndicator
-          actor={agentName ?? tChat('defaultAgentName')}
-          activities={activities}
-          deepAgentsState={deepAgentsState}
-        />
         {isFailedNotice ? (
           <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 leading-normal">
             <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
@@ -290,6 +285,11 @@ function AssistantMessage() {
             {position !== 'earlier' && <MessageRunSummary showTokenUsage={position === 'final'} />}
           </>
         )}
+        <StreamingMessageLoadingIndicator
+          actor={agentName ?? tChat('defaultAgentName')}
+          activities={activities}
+          deepAgentsState={deepAgentsState}
+        />
         {metaRow}
       </div>
     </div>

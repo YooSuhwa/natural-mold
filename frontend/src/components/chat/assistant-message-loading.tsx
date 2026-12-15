@@ -73,7 +73,9 @@ export function ThreadToolProgress({
   const last = activities.findLast((a) => a.kind === 'tool' && a.namespace.length === 0)
   const preparingAnswer =
     last?.status === 'complete' &&
-    (last.title === 'export_saved_pdf' || last.title === 'compose_studio_draft')
+    (last.title === 'export_saved_pdf' ||
+      last.title === 'compose_studio_draft' ||
+      last.title === 'execute_in_skill')
   if (!pending && !preparingAnswer) return null
   return (
     <AuiIf

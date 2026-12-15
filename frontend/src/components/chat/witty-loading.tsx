@@ -10,6 +10,7 @@ const stepLabels = {
   inspect_saved_document: 'lastDocument',
   revise_saved_document: 'lastRevision',
   export_saved_pdf: 'lastPdf',
+  execute_in_skill: 'lastSkill',
   web_scraper: 'lastSource',
 } as const
 

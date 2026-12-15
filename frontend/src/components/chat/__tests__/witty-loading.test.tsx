@@ -45,6 +45,7 @@ it.each([
   ['export_saved_pdf', 'PDF 변환'],
   ['read_studio_reference', '스킬 자료 확인'],
   ['compose_studio_draft', '문서 초안 작성'],
+  ['execute_in_skill', '스킬 실행'],
   ['web_scraper', '원문 조회'],
 ])('shows the last known step for %s without waiting 30 seconds', (lastTool, label) => {
   const view = render(<WittyLoadingMessage runKey="edit" lastTool={lastTool} />)

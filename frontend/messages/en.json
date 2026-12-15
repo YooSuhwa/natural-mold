@@ -3953,6 +3953,8 @@
     },
     "toolCall": {
       "pageNotFound": "Page not found (404)",
+      "pageReadError": "Could not read the source",
+      "pageReadErrorStatus": "Could not read the source ({code})",
       "calling": "Calling",
       "completed": "Done",
       "parameters": "Parameters",
@@ -4309,6 +4311,7 @@
       "lastDocument": "Last step · Saved document check",
       "lastRevision": "Last step · Document edit",
       "lastPdf": "Last step · PDF conversion",
+      "lastSkill": "Last step · Skill run",
       "lastSource": "Last step · Source lookup",
       "elapsedMinutes": "Running for {minutes}m {seconds}s.",
       "elapsed": "Running for {count} seconds."

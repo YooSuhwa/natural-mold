@@ -5,7 +5,7 @@ import { GenericToolFallback } from '../generic-tool-ui'
 describe('chat tool results', () => {
   it.each([
     ['grep', 'Error: filesystem permission denied'],
-    ['web_scraper', 'Error: 페이지를 읽지 못했습니다. HTTP 502'],
+    ['web_scraper', 'Error: internal tool error'],
     ['inspect_saved_document', '파일명과 버전을 확인하세요. 새 파일을 만들지 마세요.'],
     [
       'revise_saved_document',
@@ -44,9 +44,18 @@ describe('chat tool results', () => {
   })
 })
 
-it('distinguishes a missing source page from an internal tool failure', () => {
-  const result =
-    'Error: 페이지를 읽지 못했습니다 (HTTP 404). 이 주소는 근거에서 빼고 제목이나 기관명으로 다시 검색해 확인한 다른 원문을 사용하세요.'
+it.each([
+  [
+    'Error: 페이지를 읽지 못했습니다 (HTTP 404). 이 주소는 근거에서 빼고 제목이나 기관명으로 다시 검색해 확인한 다른 원문을 사용하세요.',
+    '페이지를 찾을 수 없음 (404)',
+  ],
+  ['Error: 페이지를 읽지 못했습니다. HTTP 502', '원문을 읽지 못함 (502)'],
+  [
+    'Error: 페이지를 읽지 못했습니다 (HTTP 403). 이 주소는 근거에서 빼세요.',
+    '원문을 읽지 못함 (403)',
+  ],
+  ['Error: 페이지를 읽지 못했습니다. 이 주소는 근거에서 빼세요.', '원문을 읽지 못함'],
+])('identifies the affected source without claiming the tool succeeded (%s)', (result, label) => {
   render(
     <GenericToolFallback
       toolName="web_scraper"
@@ -55,6 +64,7 @@ it('distinguishes a missing source page from an internal tool failure', () => {
       status={{ type: 'complete' }}
     />,
   )
-  expect(screen.getByText('페이지를 찾을 수 없음 (404)')).toBeInTheDocument()
+  expect(screen.getByText(label)).toBeInTheDocument()
   expect(screen.queryByText('완료')).not.toBeInTheDocument()
+  expect(screen.queryByText('실행 실패')).not.toBeInTheDocument()
 })

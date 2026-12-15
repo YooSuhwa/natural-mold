@@ -14,12 +14,14 @@ export function studioReviewFailure(result: unknown) {
   return null
 }
 
-export function missingWebPage(toolName: string, result: unknown) {
-  return (
-    toolName === 'web_scraper' &&
-    typeof result === 'string' &&
-    /^Error: 페이지를 읽지 못했습니다(?: \(HTTP 404\)|\. HTTP 404)(?:\.|$)/.test(result)
-  )
+export function webPageReadFailure(toolName: string, result: unknown) {
+  if (toolName !== 'web_scraper' || typeof result !== 'string') return null
+  const match =
+    /^Error: 페이지를 읽지 못했습니다(?: \(HTTP ([45]\d{2})\)|\. HTTP ([45]\d{2}))?(?:\.|$)/.exec(
+      result,
+    )
+  if (!match) return null
+  return { code: match[1] ?? match[2] ?? null }
 }
 
 export function toolResultFailed(toolName: string, result: unknown) {

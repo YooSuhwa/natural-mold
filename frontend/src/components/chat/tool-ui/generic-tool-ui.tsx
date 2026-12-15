@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
-import { missingWebPage, toolResultFailed } from '@/lib/chat/tool-result-status'
+import { toolResultFailed, webPageReadFailure } from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { PanelRightOpenIcon, PlugIcon } from 'lucide-react'
 import { useSetAtom } from 'jotai'
@@ -165,9 +165,14 @@ export function ToolFallbackPanel({
     describeTool(toolName, catalog).display_name
   const hasArgs = args && Object.keys(args).length > 0
   const hasResult = result !== undefined && result !== null
-  const errorLabel = missingWebPage(toolName, result)
-    ? t('pageNotFound')
-    : t('skillExecution.failed')
+  const sourceError = webPageReadFailure(toolName, result)
+  const errorLabel = !sourceError
+    ? t('skillExecution.failed')
+    : sourceError.code === '404'
+      ? t('pageNotFound')
+      : sourceError.code
+        ? t('pageReadErrorStatus', { code: sourceError.code })
+        : t('pageReadError')
   const outcome =
     status === 'running'
       ? t('calling')
