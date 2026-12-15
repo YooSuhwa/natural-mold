@@ -1,7 +1,7 @@
 import { fireEvent } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { apiFetch } from '@/lib/api/client'
+import { ApiError, apiFetch } from '@/lib/api/client'
 import enMessages from '../../../../../../../messages/en.json'
 import { render, screen, userEvent, waitFor } from '../../../../../../../tests/test-utils'
 import { SectionInstructions } from './section-instructions'
@@ -248,5 +248,89 @@ describe('SectionInstructions tool information (4-3, 4-4)', () => {
         'Added automatically after the instructions. Shows what would be added if you started a new conversation now.',
       ),
     ).toBeInTheDocument()
+  })
+})
+
+describe('SectionInstructions tool information when the preview is refused (C19)', () => {
+  const draft = `${procedureOnly}\n3. 아직 저장하지 않은 단계`
+  const forbiddenLine =
+    '이 에이전트의 도구 정보를 볼 권한이 없어요. 소유자나 관리자에게 권한을 요청해 주세요.'
+  const notFoundLine = '에이전트를 찾을 수 없어요. 삭제되었거나 더 이상 볼 수 없는 에이전트예요.'
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+  })
+
+  async function openWith(error: unknown) {
+    fetchMock.mockRejectedValueOnce(error)
+    const user = mount(draft, { agentId, savedSystemPrompt: procedureOnly })
+    await user.click(screen.getByText('실행할 때 붙는 도구 정보'))
+    return user
+  }
+
+  it('explains missing access instead of offering a retry on 403', async () => {
+    await openWith(new ApiError(403, 'permission_required', 'Permission required'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(forbiddenLine)
+    expect(screen.queryByText('도구 정보를 불러오지 못했어요.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveValue(draft)
+    expect(previewCalls()).toHaveLength(1)
+  })
+
+  it('says the agent is gone instead of offering a retry on 404', async () => {
+    await openWith(new ApiError(404, 'agent_not_found', 'Agent not found'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(notFoundLine)
+    expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveValue(draft)
+  })
+
+  it('keeps the retry for a temporary 503 and loads the block it then gets', async () => {
+    const user = await openWith(new ApiError(503, 'authz_unavailable', 'Try again later'))
+    fetchMock.mockResolvedValueOnce({ prompt: block })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('도구 정보를 불러오지 못했어요.')
+    expect(screen.queryByText(forbiddenLine)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect((await screen.findByTestId('tool-manifest-preview-prompt')).textContent).toBe(block)
+    expect(screen.getByRole('textbox')).toHaveValue(draft)
+  })
+
+  it('points a suspended company to its admin, not the agent owner, with no retry', async () => {
+    await openWith(new ApiError(403, 'tenant_suspended', 'Tenant suspended'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('회사 관리자에게 문의하세요.')
+    expect(screen.queryByText(forbiddenLine)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveValue(draft)
+  })
+
+  it('says the sign-in ended instead of offering a retry on 401', async () => {
+    await openWith(new ApiError(401, 'unauthenticated', 'Not signed in'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('로그인이 만료되었어요.')
+    expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toHaveValue(draft)
+    expect(previewCalls()).toHaveLength(1)
+  })
+
+  it('tells English readers the same, with no Korean', async () => {
+    fetchMock.mockRejectedValueOnce(new ApiError(403, 'permission_required', 'Permission required'))
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SectionInstructions
+          systemPrompt={draft}
+          onSystemPromptChange={() => {}}
+          toolManifest={{ agentId, savedSystemPrompt: procedureOnly }}
+        />
+      </NextIntlClientProvider>,
+    )
+    await userEvent.setup().click(screen.getByText('Tool information added at run time'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "You don't have access to this agent's tool information. Ask the owner or an admin for access.",
+    )
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 })

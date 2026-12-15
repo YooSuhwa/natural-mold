@@ -2078,6 +2078,8 @@
         "description": "Added automatically after the instructions. Shows what would be added if you started a new conversation now.",
         "loading": "Loading tool information.",
         "error": "Couldn't load the tool information.",
+        "forbidden": "You don't have access to this agent's tool information. Ask the owner or an admin for access.",
+        "notFound": "Couldn't find this agent. It may have been deleted, or you can no longer view it.",
         "empty": "No tool information is added with the current setup."
       },
       "identity": {
