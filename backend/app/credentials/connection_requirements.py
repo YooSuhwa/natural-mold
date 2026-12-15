@@ -29,7 +29,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.orm import object_session
+from sqlalchemy.orm.exc import UnmappedInstanceError
 
 from app.config import settings
 from app.exceptions import AppError
@@ -52,6 +54,7 @@ SKIPPED_KEY = "connection_skipped"
 _SUBJECT_KEY = "subject_user_id"
 _PUBLIC_MARK = "_connection_public"
 _CARD_FORCED: ContextVar[bool] = ContextVar("connection_card_forced", default=False)
+_UNCOUNTED: ContextVar[bool] = ContextVar("connection_requirements_uncounted", default=False)
 
 
 def card_enabled() -> bool:
@@ -375,7 +378,44 @@ def attach(error: AppError, requirements: Sequence[Mapping[str, Any]]) -> AppErr
     details = dict(error.details or {})
     details["connection"] = details_of(requirements)
     error.details = details
+    count(requirements)
     return error
+
+
+def count(requirements: Iterable[Mapping[str, Any]]) -> None:
+    """Rollout observation (requirements by reason): one line per requirement, codes only.
+    A refused or waiting start counts what its resolution makes; a left-out optional tool
+    counts once, when its run records it (:func:`record_skipped`). Nothing inside
+    :func:`uncounted`."""
+
+    if _UNCOUNTED.get():
+        return
+    _log_counts(requirements)
+
+
+def _log_counts(requirements: Iterable[Mapping[str, Any]]) -> None:
+    for req in requirements:
+        resource = req.get("resource")
+        logger.info(
+            "metric=tool_connection_requirement phase=%s reason=%s required=%s "
+            "resource_type=%s fixable_by=%s",
+            req.get("phase"),
+            req.get("reason"),
+            "true" if req.get("required") else "false",
+            resource.get("type") if isinstance(resource, Mapping) else None,
+            req.get("fixable_by"),
+        )
+
+
+@contextmanager
+def uncounted() -> Iterator[None]:
+    """Make requirements without counting them: an optional link's, counted when its run
+    records it left out, and a wait's connection check."""
+    token = _UNCOUNTED.set(True)
+    try:
+        yield
+    finally:
+        _UNCOUNTED.reset(token)
 
 
 def publish(error: AppError, *, viewer_user_id: object, can_view_config: bool) -> AppError:
@@ -472,8 +512,44 @@ def record_skipped(run: Any, items: Sequence[Mapping[str, Any]]) -> None:
     if not items:
         return
     metadata = dict(run.metadata_json or {})
+    kept = left_out_of(metadata.get(SKIPPED_KEY))
+    _count_on_commit(run, [item for item in items if left_out_key(item) not in kept])
     metadata[SKIPPED_KEY] = merged(metadata.get(SKIPPED_KEY), [_stored(item) for item in items])
     run.metadata_json = metadata
+
+
+_PENDING_COUNTS = "tool_connection_requirement_counts"
+
+
+def _count_on_commit(run: Any, items: list[Mapping[str, Any]]) -> None:
+    """Count ``items`` once the session holding ``run`` commits; a rollback (a prepared
+    start that falls back to the legacy path) drops them. A run outside a session counts
+    now."""
+
+    if not items or _UNCOUNTED.get():
+        return
+    try:
+        session = object_session(run)
+    except UnmappedInstanceError:
+        session = None
+    if session is None:
+        count(items)
+        return
+    pending = session.info.get(_PENDING_COUNTS)
+    if pending is None:
+        pending = session.info[_PENDING_COUNTS] = []
+        if not event.contains(session, "after_commit", _flush_counts):
+            event.listen(session, "after_commit", _flush_counts)
+            event.listen(session, "after_rollback", _drop_counts)
+    pending.extend(dict(item) for item in items)
+
+
+def _flush_counts(session: Any) -> None:
+    _log_counts(session.info.pop(_PENDING_COUNTS, ()))
+
+
+def _drop_counts(session: Any) -> None:
+    session.info.pop(_PENDING_COUNTS, None)
 
 
 REFUSED_KEY = "connection_refused"
@@ -749,7 +825,7 @@ async def inspect_requirement(
     values: Mapping[str, Any] | None = None
     credential_id: uuid.UUID | None = None
     try:
-        with card_semantics():
+        with card_semantics(), uncounted():
             if isinstance(row, McpServer):
                 resolution = await resolver.mcp(row, required=True, tool_names=tool_names)
                 if resolution is not None and resolution.resolved is not None:
@@ -849,6 +925,7 @@ __all__ = [
     "card_semantics",
     "connection_error",
     "card_enabled",
+    "count",
     "details_of",
     "from_guard_item",
     "from_mcp_auth",
@@ -873,6 +950,7 @@ __all__ = [
     "substitute_tools",
     "substituted",
     "to_public",
+    "uncounted",
     "WAITABLE",
     "wait_enabled",
     "waitable",

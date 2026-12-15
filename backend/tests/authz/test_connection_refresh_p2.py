@@ -38,6 +38,7 @@ from app.exceptions import AppError, ValidationError
 from app.mcp import auth as mcp_auth
 from app.models.credential import Credential
 from app.models.credential_audit_log import CredentialAuditLog
+from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.organization import Tenant
 from app.outbound import client as outbound_client
 from app.outbound import transport
@@ -467,6 +468,42 @@ async def test_without_the_flag_provider_trouble_is_the_old_422(
     error, _ = await _start_error(db, monkeypatch)
     assert (error.status, error.code) == (422, "MCP_CREDENTIAL_AUTH_NEEDED")
     assert error.details is None
+
+
+@pytest.mark.parametrize(
+    ("outcome", "answer"),
+    [
+        (_status(400), (422, "MCP_CREDENTIAL_AUTH_NEEDED", "expired")),
+        (_status(503), (503, "CREDENTIAL_TEMPORARILY_UNAVAILABLE", "transient")),
+    ],
+)
+async def test_a_required_servers_refresh_error_names_the_tools_it_takes_out(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    card_on: None,
+    outcome: BaseException,
+    answer: tuple[int, str, str],
+) -> None:
+    """Contract: an ``mcp_server`` requirement lists the server's tools the agent uses, on a
+    refused refresh (422) and on provider trouble (503) alike."""
+    agent = await shared_agent(db)
+    server = await per_user_server(db, agent)
+    server.credential_definition_key = "mcp_oauth2"
+    search = McpTool(server_id=server.id, name="srv-search", input_schema={})
+    db.add(search)
+    await db.flush()
+    db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=search.id))
+    await bind(db, CALLER, "mcp_server", server.id, await _expired_oauth(db))
+    _provider(monkeypatch, outcome)
+    authz = enforce(
+        (ME, "can_run", f"agent:{agent.id}"), (ME, "can_use", f"mcp_server:{server.id}")
+    )
+    await require_links(db, agent)
+    with pytest.raises(AppError) as caught:
+        await run_config(db, agent, authz)
+    [req] = requirements.requirements_of(caught.value)
+    assert (caught.value.status, caught.value.code, req["reason"]) == answer
+    assert sorted(req["tool_names"]) == ["srv-search", "srv-tool"]
 
 
 @pytest.mark.parametrize("card", [False, True])

@@ -264,7 +264,8 @@ class RunCredentialResolver:
         missing, connection_missing = len(self.missing), len(self.connection_missing)
         self._checking = self.preview
         try:
-            result = await resolve()
+            with requirements.uncounted():
+                result = await resolve()
         except AppError as error:
             found = requirements.requirements_of(error)
             if not found and error.code != _UNREPAIRABLE_CODE:
@@ -305,10 +306,12 @@ class RunCredentialResolver:
         anything else fails as before."""
         missing, connection_missing = len(self.missing), len(self.connection_missing)
         try:
-            result = await resolve()
+            with requirements.uncounted():
+                result = await resolve()
         except AppError as error:
             found = requirements.requirements_of(error)
             if not requirements.waitable(found):
+                requirements.count(found)
                 raise
             self._gather(kind, row.id, found, tool_names, collected)
             return None
@@ -334,7 +337,8 @@ class RunCredentialResolver:
         tool_names: Sequence[str],
         collected: list[dict[str, Any]],
     ) -> None:
-        """One entry per resource and fixing user, whichever agent of the run needs it."""
+        """One entry per resource and fixing user, whichever agent of the run needs it;
+        each entry is counted once, when it is added."""
         self._skipped.add((kind, resource_id))
         seen = {_collected_key(item) for item in collected}
         for req in found:
@@ -344,6 +348,7 @@ class RunCredentialResolver:
             if _collected_key(item) not in seen:
                 seen.add(_collected_key(item))
                 collected.append(item)
+                requirements.count([item])
 
     def _unrepairable(self, kind: str, row: Resource) -> dict[str, Any]:
         """A left-out link no one can reconnect from a card (a company credential): the
@@ -708,18 +713,22 @@ class RunCredentialResolver:
             return self._servers[server.id]
         if self._may_skip(required, "mcp_server", server.id):
             resolution = await self._optional(
-                "mcp_server", server, tool_names, lambda: self._mcp(server)
+                "mcp_server", server, tool_names, lambda: self._mcp(server, tool_names)
             )
         elif (collected := self._collecting()) is not None:
             resolution = await self._collect(
-                "mcp_server", server, tool_names, lambda: self._mcp(server), collected
+                "mcp_server",
+                server,
+                tool_names,
+                lambda: self._mcp(server, tool_names),
+                collected,
             )
         else:
-            resolution = await self._mcp(server)
+            resolution = await self._mcp(server, tool_names)
         self._servers[server.id] = resolution
         return resolution
 
-    async def _mcp(self, server: McpServer) -> McpResolution | None:
+    async def _mcp(self, server: McpServer, tool_names: Sequence[str]) -> McpResolution | None:
         await self.require_resource(server, "mcp_server", mcp_server_not_found())
         if not server.url:
             if server.credential_mode != "per_user":
@@ -732,7 +741,7 @@ class RunCredentialResolver:
         if self.read_only or self.db is None:
             values = await self._open(credential)
             if self._refused_as_stored(credential, values):
-                raise self._auth_needed(server, credential, _REFUSED_AS_STORED)
+                raise self._auth_needed(server, credential, _REFUSED_AS_STORED, tool_names)
             headers = (
                 connection_headers(credential.definition_key, static, values)
                 if self.preview and values is not None
@@ -746,18 +755,21 @@ class RunCredentialResolver:
                 static_headers=static,
             )
             if auth.status == "transient" and requirements.card_enabled():
-                raise self._temporarily_unavailable(server, credential)
+                raise self._temporarily_unavailable(server, credential, tool_names)
             if auth.error:
                 if auth.status == "credential_not_found":
                     raise subject_mismatch(reason="not_found")
-                raise self._auth_needed(server, credential, auth.error)
+                raise self._auth_needed(server, credential, auth.error, tool_names)
             values, headers = auth.credentials, auth.headers
         resolved = self._resolved(credential, server, "mcp_server", values)
         return McpResolution(resolved, values, headers)
 
-    def _auth_needed(self, row: Resource, credential: Credential, raw: str) -> AppError:
+    def _auth_needed(
+        self, row: Resource, credential: Credential, raw: str, tool_names: Sequence[str] = ()
+    ) -> AppError:
         """``MCP_CREDENTIAL_AUTH_NEEDED``. With the card flag the message is the fixed
-        sentence and the provider's text stays in the log."""
+        sentence and the provider's text stays in the log. ``tool_names``: a server's tools
+        the agent uses (a tool names itself)."""
         if not requirements.card_enabled():
             return ValidationError("MCP_CREDENTIAL_AUTH_NEEDED", raw)
         logger.info("mcp credential refresh failed credential_id=%s: %s", credential.id, raw)
@@ -776,12 +788,14 @@ class RunCredentialResolver:
             credential_user_id=credential.user_id,
             definition_key=credential.definition_key,
             requester_user_id=self.subject.context.user_id,
-            tool_names=[name] if kind == "tool" and name else (),
+            tool_names=_named(kind, name, tool_names),
             resource_type=kind,
         )
         return requirements.attach(error, [req] if req is not None else [])
 
-    def _temporarily_unavailable(self, row: Resource, credential: Credential) -> AppError:
+    def _temporarily_unavailable(
+        self, row: Resource, credential: Credential, tool_names: Sequence[str] = ()
+    ) -> AppError:
         """``CREDENTIAL_TEMPORARILY_UNAVAILABLE`` (503): the refresh hit provider/network
         trouble and the credential was left as it was. Without the card flag an MCP
         server keeps answering the old 422 ``MCP_CREDENTIAL_AUTH_NEEDED``."""
@@ -798,7 +812,7 @@ class RunCredentialResolver:
             definition_key=credential.definition_key,
             requester_user_id=self.subject.context.user_id,
             transient=True,
-            tool_names=[name] if kind == "tool" and name else (),
+            tool_names=_named(kind, name, tool_names),
             resource_type=kind,
         )
         return requirements.attach(error, [req] if req is not None else [])
@@ -825,6 +839,13 @@ def _loaded(row: object, attr: str) -> Any:
 
 def _kind_of(row: Resource) -> str:
     return "mcp_server" if isinstance(row, McpServer) else "tool"
+
+
+def _named(kind: str, name: str, tool_names: Sequence[str]) -> Sequence[str]:
+    """A requirement's ``tool_names``: a tool's own name, a server's tools the agent uses."""
+    if kind == "tool":
+        return [name] if name else ()
+    return tool_names
 
 
 def _collected_key(item: Mapping[str, Any]) -> tuple[object, object, object]:
