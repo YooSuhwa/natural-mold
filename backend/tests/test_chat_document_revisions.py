@@ -601,3 +601,26 @@ def test_styled_edit_replays_only_the_selected_run_and_checks_its_format(monkeyp
             hangul.check_edit(raw.encode(), invalid.encode(), [change])
     with pytest.raises(ValueError, match="Run changed"):
         hangul.check_edit(raw.encode(), edited.encode(), [{**change, "before": "다른 내용"}])
+
+
+def test_styled_replacements_keep_spaces_intact_and_reject_changes_across_controls():
+    from defusedxml import ElementTree
+
+    from app.services.artifacts.hangul_text import replace_run
+
+    xml = (
+        '<p xmlns:h="urn:hp"><run><t>출처</t></run><run charPrIDRef="7">'
+        "<t>  주: 같은 순서.<h:nbSpace/>등급은 내부<h:fwSpace/>지표  </t></run></p>"
+    )
+    before = "주: 같은 순서. 등급은 내부 지표"
+    edit = {"before": before, "run_index": 1}
+    p = ElementTree.fromstring(xml)
+    replace_run(p, {**edit, "after": before.replace("같은", "다른")})
+    t = p[1][0]
+    assert (t.text, t[0].tail, t[1].tail) == ("  주: 다른 순서.", "등급은 내부", "지표  ")
+    assert [c.tag for c in t] == ["{urn:hp}nbSpace", "{urn:hp}fwSpace"]
+    p = ElementTree.fromstring(xml)
+    replace_run(p, {**edit, "after": before.replace("지표", "기준")})
+    assert p[1][0][1].tail == "기준  "
+    with pytest.raises(ValueError, match="control"):
+        replace_run(ElementTree.fromstring(xml), {**edit, "after": "삭제"})

@@ -92,15 +92,16 @@ def body_fields(root: Element, geometry: list[dict], start: int) -> list[dict]:
     body = _standalone(root, labels, start, "body", 256)
     if len(body) > 2000 - start:
         return []
-    if geometry[0].get("styled_body") is True:
-        for field in _styled_runs(root, labels):
+    version = geometry[0].get("styled_body")
+    if version in (1, 2):
+        for field in _styled_runs(root, labels, spaces=version == 2):
             if start + len(body) == 2000:
                 break
             body.append({**field, "index": start + len(body)})
     return body
 
 
-def _styled_runs(root: Element, labels: list[dict]) -> Iterator[dict]:
+def _styled_runs(root: Element, labels: list[dict], *, spaces: bool) -> Iterator[dict]:
     nodes = root.findall("{*}p")
     occurrences = Counter(label["paragraph"] for label in labels)
     for label in labels:
@@ -118,8 +119,8 @@ def _styled_runs(root: Element, labels: list[dict]) -> Iterator[dict]:
         if len(whole) > 256 or whole != label["text"] or whole.startswith("<표 "):
             continue
         for part, node in enumerate(texts):
-            value = (node.text or "").strip()
-            if len(node) or not value:
+            value = content(node).strip()
+            if (len(node) and not spaces) or not value:
                 continue
             yield {
                 "kind": "paragraph",
@@ -135,13 +136,30 @@ def _styled_runs(root: Element, labels: list[dict]) -> Iterator[dict]:
 def replace_run(paragraph: Element, edit: dict) -> None:
     text = paragraph.findall("{*}run/{*}t")
     index = edit["run_index"]
-    if not 0 <= index < len(text) or len(text[index]):
+    if not 0 <= index < len(text):
         raise ValueError("Unsupported run")
     node = text[index]
-    before = node.text or ""
+    before = content(node)
     if not before.strip() or before.strip() != edit["before"]:
         raise ValueError("Run changed")
-    node.text = before.replace(edit["before"], edit["after"], 1)
+    after = before.replace(edit["before"], edit["after"], 1)
+    start = 0
+    for i, part in enumerate([node.text, *(c.tail for c in node)]):
+        end = start + len(part or "")
+        remaining = len(before) - end
+        if (
+            len(after) >= start + remaining
+            and after.startswith(before[:start])
+            and after.endswith(before[end:])
+        ):
+            updated = after[start : len(after) - remaining]
+            if i == 0:
+                node.text = updated
+            else:
+                node[i - 1].tail = updated
+            return
+        start = end + 1
+    raise ValueError("Edit crosses a space control")
 
 
 def _standalone(root: Element, labels: list[dict], start: int, role: str, limit: int) -> list[dict]:

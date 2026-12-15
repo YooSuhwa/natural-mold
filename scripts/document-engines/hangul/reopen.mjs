@@ -105,7 +105,7 @@ function inspect(path, exportHwp=false) {
           item.page && item.text.trim() && !item.text.startsWith('<표 '))
         if (body.length && body.length <= 256) {
           tables[0].body = body
-          tables[0].styled_body = true
+          tables[0].styled_body = 2
         }
       }
       writeFileSync('tables.json', JSON.stringify(tables))

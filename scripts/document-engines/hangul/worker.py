@@ -32,11 +32,10 @@ def edit_run(p, change, checks):
         or len(p) != len(texts)
         or any(len(r) != 1 for r in p)
         or not 0 <= index < len(texts)
-        or len(texts[index])
     ):
         raise ValueError("Unsupported run")
     node = texts[index]
-    old = node.text or ""
+    old = text_value(node)
     if not old.strip() or old.strip() != change["before"] or not change["after"].strip():
         raise ValueError("Run changed")
     key = change["paragraph"]
@@ -48,7 +47,24 @@ def edit_run(p, change, checks):
         }
     if checks[key]["page"] != change["page"]:
         raise ValueError("Page changed")
-    node.text = old.replace(change["before"], change["after"], 1)
+    new = old.replace(change["before"], change["after"], 1)
+    parts = [node.text or "", *(child.tail or "" for child in node)]
+    for i in range(len(parts)):
+        left = sum(len(s) + 1 for s in parts[:i])
+        right = left + len(parts[i]) + len(new) - len(old)
+        if right < left:
+            continue
+        proposed = parts.copy()
+        proposed[i] = new[left:right]
+        if " ".join(proposed) != new:
+            continue
+        if i:
+            node[i - 1].tail = proposed[i]
+        else:
+            node.text = proposed[i]
+        break
+    else:
+        raise ValueError("Edit crosses a space control")
     checks[key]["after"] = "".join(text_value(t) for t in texts)
 
 

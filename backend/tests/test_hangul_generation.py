@@ -202,13 +202,14 @@ async def test_real_worker_edits_two_runs_in_one_paragraph_and_preserves_the_bad
                     "자료: 표 1</hp:t>".encode(),
                     (
                         '자료: 표 1</hp:t></hp:run><hp:run charPrIDRef="0"><hp:t>  모의  </hp:t>'
-                        '</hp:run><hp:run charPrIDRef="0"><hp:t>   주: 많은 순 </hp:t>'
+                        '</hp:run><hp:run charPrIDRef="0"><hp:t>   주: 많은 순.'
+                        "<hp:nbSpace/>내부 기준 </hp:t>"
                     ).encode(),
                 )
             fixture.writestr(entry, data)
     source = archive.getvalue()
     fields = await hangul.targets(source)
-    changes = {"자료: 표 1": "자료: 표 2", "주: 많은 순": "주: 적은 순"}
+    changes = {"자료: 표 1": "자료: 표 2", "주: 많은 순. 내부 기준": "주: 적은 순. 내부 기준"}
     updates = [
         edits.FieldEdit(index=f["index"], before=f["value"], after=changes[f["value"]])
         for f in fields
@@ -223,4 +224,4 @@ async def test_real_worker_edits_two_runs_in_one_paragraph_and_preserves_the_bad
     )
     saved = await edits.apply(ConversationArtifact(extension="hwpx"), source, body)
     values = [f["value"] for f in await hangul.targets(saved) if "run_index" in f]
-    assert values == ["자료: 표 2", "모의", "주: 적은 순"]
+    assert values == ["자료: 표 2", "모의", "주: 적은 순. 내부 기준"]
