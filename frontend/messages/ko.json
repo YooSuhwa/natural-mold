@@ -4155,6 +4155,7 @@
       "hideDetails": "활동 닫기",
       "history": "활동 내역",
       "truncated": "이전 활동 일부가 생략되었습니다.",
+      "modelResponse": "모델 응답",
       "activityElapsed": "실행 후 {value}",
       "sinceActivity": "마지막 활동이 시작된 지 {duration} 지났어요."
     },
@@ -4539,6 +4540,10 @@
         "current_datetime": {
           "name": "현재 시각 확인",
           "description": "서울 기준 날짜와 시각, 요일을 확인해요."
+        },
+        "read_file": {
+          "name": "파일 읽기",
+          "description": "접근할 수 있는 파일의 내용을 읽습니다."
         },
         "grep": {
           "name": "파일에서 찾기",

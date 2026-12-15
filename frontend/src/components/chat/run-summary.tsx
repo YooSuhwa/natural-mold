@@ -90,17 +90,22 @@ export function RunSummaryPanel({
   readonly actor?: string
   readonly summary: RunSummary
 }) {
+  const t = useTranslations('chat.activity')
   const catalog = useTranslations('tool.catalog')
   const tAgent = useTranslations('chat.toolUi.subAgent')
   const defaultAgent = useTranslations('chat')('defaultAgentName')
   function displayName(activity: RunSummaryActivity) {
-    if (activity.kind === 'tool')
+    if (activity.kind === 'model_usage') return t('modelResponse')
+    if (activity.kind === 'tool' || activity.kind === 'tool_call')
       return describeTool(activity.name ?? undefined, catalog).display_name
-    if (activity.kind === 'subagent' || activity.kind === 'background_subagent')
+    if (
+      activity.kind === 'subagent' ||
+      activity.kind === 'background_subagent' ||
+      activity.kind === 'subagent_call'
+    )
       return resolveSubagentDisplayName(undefined, activity.name ?? '', tAgent('fallbackName'))
     return activityName(activity)
   }
-  const t = useTranslations('chat.activity')
   const conversationId = useChatConversationId()
   const tRecovery = useTranslations('chat.page.recovery')
   const [expanded, setExpanded] = useState(false)
@@ -239,9 +244,8 @@ export function RunSummaryPanel({
               const activityElapsed = formatRunDuration(activity.elapsedMs, t)
               const label =
                 activity.name === activity.kind &&
-                activity.kind !== 'tool' &&
-                activity.kind !== 'subagent' &&
-                activity.kind !== 'background_subagent'
+                activity.status !== undefined &&
+                !['tool', 'subagent', 'background_subagent'].includes(activity.kind)
                   ? (liveActivityText(t, activity) ?? activityName(activity))
                   : displayName(activity)
               return (

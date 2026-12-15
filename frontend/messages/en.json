@@ -4155,6 +4155,7 @@
       "hideDetails": "Hide activity",
       "history": "Activity history",
       "truncated": "Some earlier activity was omitted.",
+      "modelResponse": "Model response",
       "activityElapsed": "At {value}",
       "sinceActivity": "Last activity started {duration} ago."
     },
@@ -4539,6 +4540,10 @@
         "current_datetime": {
           "name": "Check the current time",
           "description": "Check the date, time and day of the week in Seoul."
+        },
+        "read_file": {
+          "name": "Read file",
+          "description": "Reads a file you can access."
         },
         "grep": {
           "name": "Find in files",
