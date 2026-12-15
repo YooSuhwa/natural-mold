@@ -212,9 +212,9 @@ async def test_the_agent_api_answers_a_missing_required_connection_without_a_wai
 
     assert response.status_code == 409, response.text
     [req] = response.json()["error"]["details"]["connection"]["requirements"]
-    assert (req["reason"], req["required"], req["fixable_by"]) == ("owner_repair", True, "owner")
-    assert req["resource"] == {"type": "tool", "name": tool.name}
-    assert req["connect"]["credential_id"] is None
+    assert (req["reason"], req["required"], req["fixable_by"]) == ("missing", True, "me")
+    assert req["resource"] == {"type": "tool", "id": str(tool.id), "name": tool.name}
+    assert (req["connect"]["kind"], req["connect"]["credential_id"]) == ("binding", None)
     assert "subject_user_id" not in req
     assert await db.scalar(select(func.count(ToolConnectionWait.id))) == 0
 

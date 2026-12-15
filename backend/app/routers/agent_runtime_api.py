@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -29,7 +30,6 @@ from app.authz.agent_api_access import (
 )
 from app.authz.agent_api_scope import private_deployment_predicate
 from app.authz.policies import KEY, PUBLIC, authz_policy
-from app.credentials import connection_requirements as requirements
 from app.dependencies import get_db
 from app.exceptions import AppError
 from app.models.agent_api import AgentApiRun, AgentDeployment
@@ -41,6 +41,7 @@ from app.schemas.agent_api import (
     AgentThreadResponse,
 )
 from app.services import audit_service
+from app.services.connection_publish import publish_for_agent
 
 router = APIRouter(
     prefix="/v1", tags=["agent-runtime-api"], dependencies=[Depends(bind_agent_api_authz)]
@@ -132,6 +133,20 @@ async def _record_agent_api_thread_audit(
             "request_metadata_keys": sorted(str(key) for key in (request.metadata or {})),
         },
     )
+
+
+@asynccontextmanager
+async def _published_for_caller(
+    db: AsyncSession, principal: ApiKeyPrincipal, agent_id: uuid.UUID
+) -> AsyncIterator[None]:
+    """Publish a start error's connection requirements for the key's owner (spec 1-2),
+    as the web chat does for its viewer: the caller's user and readiness's
+    ``can_view_config`` for the agent."""
+    try:
+        yield
+    except AppError as error:
+        await publish_for_agent(db, principal.context, agent_id, error)
+        raise
 
 
 async def _mark_wait_run_failed_and_raise(
@@ -345,7 +360,7 @@ async def _worker_wait_response(
             status=result.http_status,
             details=result.details,
         )
-        raise requirements.publish(error, viewer_user_id=run.user_id, can_view_config=False)
+        raise await publish_for_agent(db, wait.principal.context, wait.deployment.agent_id, error)
     return await run_response(db, run, agent_id=wait.deployment.public_id, thread_id=thread_id)
 
 
@@ -391,14 +406,15 @@ async def _run_wait_response(
             title="API run",
         )
     )
-    cfg = await runtime_service.build_config_for_run(
-        db,
-        principal=principal,
-        deployment=deployment,
-        conversation=conversation,
-        external_user=(thread.external_user if thread is not None else None) or request.user,
-        required_scope="invoke",
-    )
+    async with _published_for_caller(db, principal, deployment.agent_id):
+        cfg = await runtime_service.build_config_for_run(
+            db,
+            principal=principal,
+            deployment=deployment,
+            conversation=conversation,
+            external_user=(thread.external_user if thread is not None else None) or request.user,
+            required_scope="invoke",
+        )
     handoff = None
     if handed:
         handoff = run_jobs.Handoff(db, principal, native=native)
@@ -472,6 +488,8 @@ async def _run_wait_response(
             reason_message=getattr(exc, "message", str(exc)),
         )
         await db.commit()
+        if isinstance(exc, AppError):
+            await publish_for_agent(db, principal.context, deployment.agent_id, exc)
         await _mark_wait_run_failed_and_raise(db, run, exc)
     return await run_response(
         db,
@@ -632,14 +650,15 @@ async def _run_stream_response(
         public_thread_id = None
         external_user = request.user
 
-    cfg = await run_jobs.stream_config(
-        handoff,
-        db,
-        principal=principal,
-        deployment=deployment,
-        conversation=conversation,
-        external_user=external_user,
-    )
+    async with _published_for_caller(db, principal, deployment.agent_id):
+        cfg = await run_jobs.stream_config(
+            handoff,
+            db,
+            principal=principal,
+            deployment=deployment,
+            conversation=conversation,
+            external_user=external_user,
+        )
 
     run = await runtime_service.create_run_row(
         db,
@@ -720,14 +739,15 @@ async def _run_openai_stream_response(
         principal=principal,
         title="OpenAI-compatible stream",
     )
-    cfg = await run_jobs.stream_config(
-        handoff,
-        db,
-        principal=principal,
-        deployment=deployment,
-        conversation=conversation,
-        external_user=request.user,
-    )
+    async with _published_for_caller(db, principal, deployment.agent_id):
+        cfg = await run_jobs.stream_config(
+            handoff,
+            db,
+            principal=principal,
+            deployment=deployment,
+            conversation=conversation,
+            external_user=request.user,
+        )
     run = await runtime_service.create_run_row(
         db,
         principal=principal,
