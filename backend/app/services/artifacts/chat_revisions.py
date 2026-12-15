@@ -348,6 +348,7 @@ async def export_pdf(
 
     async def recheck():
         await active(db, ctx, cid, run, lock=True)
+        return run
 
     await conversions.convert(db, ctx, body, verify_run=recheck)
     return conversions.result_name(filename, "pdf")

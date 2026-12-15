@@ -81,8 +81,10 @@ async def register_document(
     operation: str,
     publication_id: uuid.UUID,
     metadata: dict,
+    chat_run_id: uuid.UUID | None = None,
 ) -> ArtifactVersion:
-    """Publish verified bytes without creating an assistant turn or writing into its workspace."""
+    if chat_run_id and (operation != "convert" or mime != "application/pdf"):
+        raise ValueError("Invalid chat publication")
     ext = Path(name).suffix.lower().lstrip(".")
     digest = hashlib.sha256(data).hexdigest()
     item = ConversationArtifact(
@@ -92,9 +94,9 @@ async def register_document(
         user_id=context.user_id,
         org_id=context.org_id,
         tenant_id=context.tenant_id,
-        assistant_msg_id=str(publication_id),
-        source_tool_name=operation,
-        logical_path=name,
+        assistant_msg_id=str(chat_run_id or publication_id),
+        source_tool_name="export_saved_pdf" if chat_run_id else operation,
+        logical_path=f"pdf/{publication_id}/{name}" if chat_run_id else name,
         display_name=name,
         extension=ext,
         artifact_kind=artifact_kind_for(mime, ext),

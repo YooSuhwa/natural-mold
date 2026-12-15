@@ -91,6 +91,7 @@ class ArtifactDeltaRecorder:
         self.storage = storage or get_artifact_storage_backend()
         self._snapshot = ArtifactSnapshot(files={})
         self._fence = current_run_fence()
+        self._announced: set[uuid.UUID] = set()
 
     async def prepare(self) -> None:
         async with self.session_factory() as db:
@@ -102,12 +103,42 @@ class ArtifactDeltaRecorder:
             recover_pending, snapshot, self.context.assistant_msg_id
         )
 
+    async def _chat_exports(self) -> list[dict[str, object]]:
+        context = self.context
+        async with self.session_factory() as db:
+            await _validate_target(db, context, self._fence)
+            files = await db.scalars(
+                select(ConversationArtifact)
+                .where(
+                    private_scope_predicate(ConversationArtifact, context.org_context),
+                    ConversationArtifact.conversation_id == context.conversation_id,
+                    ConversationArtifact.assistant_msg_id == context.assistant_msg_id,
+                    ConversationArtifact.agent_id == context.agent_id,
+                    ConversationArtifact.source_tool_name == "export_saved_pdf",
+                    ConversationArtifact.status == "ready",
+                    ConversationArtifact.extension == "pdf",
+                )
+                .order_by(ConversationArtifact.created_at, ConversationArtifact.id)
+            )
+            summaries = [
+                await _summary_from_artifact(db, item)
+                for item in files
+                if item.id not in self._announced
+            ]
+            events = [
+                _file_event_payload("created", item).model_dump(mode="json") for item in summaries
+            ]
+            self._announced.update(item.id for item in summaries)
+            return events
+
     async def collect_after_tool_result(
         self,
         *,
         tool_name: str,
         tool_call_id: str | None,
     ) -> list[dict[str, object]]:
+        if tool_name == "export_saved_pdf":
+            return await self._chat_exports()
         if (
             tool_name not in ARTIFACT_SOURCE_TOOL_NAMES
             and tool_name != self.context.source_tool_name
@@ -138,18 +169,9 @@ class ArtifactDeltaRecorder:
             return events
 
 
-async def ingest_changed_files(
-    db: AsyncSession,
-    *,
-    context: ArtifactRuntimeContext,
-    deltas: list[ArtifactDelta],
-    storage: ArtifactStorageBackend,
-    tool_call_id: str | None,
-    fence: RunFence | None = None,
-    goal_output_receipt: bool = False,
-) -> list[dict[str, object]]:
-    from app.services.artifact_service import _sha256_file
-
+async def _validate_target(
+    db: AsyncSession, context: ArtifactRuntimeContext, fence: RunFence | None
+) -> None:
     fence = fence or current_run_fence()
     if fence is not None:
         run = await lock_run_fence(db, fence)
@@ -166,6 +188,21 @@ async def ingest_changed_files(
     )
     if conversation.agent_id != context.agent_id:
         raise conversation_not_found()
+
+
+async def ingest_changed_files(
+    db: AsyncSession,
+    *,
+    context: ArtifactRuntimeContext,
+    deltas: list[ArtifactDelta],
+    storage: ArtifactStorageBackend,
+    tool_call_id: str | None,
+    fence: RunFence | None = None,
+    goal_output_receipt: bool = False,
+) -> list[dict[str, object]]:
+    from app.services.artifact_service import _sha256_file
+
+    await _validate_target(db, context, fence)
     events: list[dict[str, object]] = []
     for delta in deltas:
         state = delta.state

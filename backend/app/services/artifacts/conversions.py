@@ -352,7 +352,7 @@ async def convert(
     context: OrgContext,
     body: Conversion,
     *,
-    verify_run: Callable[[], Awaitable[None]] | None = None,
+    verify_run: Callable[[], Awaitable[uuid.UUID]] | None = None,
 ):
     target = body.target_format
     metadata = {
@@ -407,13 +407,13 @@ async def convert(
     metadata["engine"] = engine_id(ext, target)
 
     async def check():
-        if verify_run:
-            await verify_run()
+        chat_run_id = await verify_run() if verify_run else None
         await ensure_active()
         if await load(True) != (original, ext, data, resources) or metadata["engine"] != engine_id(
             ext, target
         ):
             raise HTTPException(409, "SOURCE_CHANGED")
+        return chat_run_id
 
     return await document_output.publish(
         db,

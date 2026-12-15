@@ -185,7 +185,7 @@ async def test_pdf_uses_pinned_chat_version_and_rechecks_run_before_publishing(m
     requests = []
 
     async def convert(db, ctx, body, *, verify_run):
-        await verify_run()
+        assert await verify_run() == run
         requests.append(body)
 
     monkeypatch.setattr(chat.conversions, "convert", convert)

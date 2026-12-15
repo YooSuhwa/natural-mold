@@ -31,11 +31,12 @@ async def publish(
     build: Callable[[], Awaitable[bytes]],
     metadata: dict,
     generation_target: str | None = None,
-    recheck: Callable[[], Awaitable[None]] | None = None,
+    recheck: Callable[[], Awaitable[uuid.UUID | None]] | None = None,
 ) -> tuple[dict, bool]:
     digest = hashlib.sha256((operation + "\0" + body.model_dump_json()).encode()).hexdigest()
     target_id = body.target_conversation_id
     data = None
+    chat_run_id = None
     for lock in (False, True):
         if not settings.document_editor_enabled or not settings.artifact_revisions:
             raise HTTPException(503, "DOCUMENT_EDITOR_DISABLED")
@@ -44,7 +45,7 @@ async def publish(
         )
         target = await proposals.destination(db, context, target_id, lock=lock)
         if lock and recheck:
-            await recheck()
+            chat_run_id = await recheck()
         prior = await db.get(DocumentCopyRequest, (target_id, body.request_id))
         if prior:
             if prior.request_hash != digest:
@@ -70,6 +71,7 @@ async def publish(
         operation=operation,
         publication_id=uuid.uuid5(target_id, f"{operation}:{body.request_id}"),
         metadata=metadata,
+        chat_run_id=chat_run_id,
     )
     db.add(
         DocumentCopyRequest(
