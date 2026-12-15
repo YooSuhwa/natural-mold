@@ -1,9 +1,12 @@
 """Supply missing line metrics on newly authored HWPX pages before rendering."""
 
+import io
+import zipfile
+
 from defusedxml import ElementTree
 from lxml import etree
 
-from app.services.artifacts import hangul
+from app.services.artifacts import document_properties, hangul
 
 
 def _amount(node, key):
@@ -11,7 +14,7 @@ def _amount(node, key):
     return int(value) if value.isascii() and value.isdigit() and len(value) <= 6 else 0
 
 
-def _reserve(p, width: int, height: int, spacing: int = 0):
+def _reserve(p, width: int, height: int, spacing: int = 0, *, top: int = 0):
     if not width or not height or p.find("./{*}linesegarray") is not None:
         return False
     ns = etree.QName(p).namespace
@@ -22,7 +25,7 @@ def _reserve(p, width: int, height: int, spacing: int = 0):
         lines,
         f"{{{ns}}}lineseg",
         textpos="0",
-        vertpos="0",
+        vertpos=str(top),
         vertsize=str(height),
         textheight=str(height),
         baseline=str(height * 85 // 100),
@@ -96,15 +99,89 @@ def _table(table, fonts: dict[str, int]):
     return changed or bool(growth)
 
 
-def fit(root, header: bytes | None) -> bool:
-    if not header:
+def _diagram(shape, fonts: dict[str, int], *, legacy: bool) -> bool:
+    """An icon with a line box hides the following unmeasured shape label in rhwp."""
+    box = shape.find("./{*}drawText/{*}subList[@vertAlign='CENTER']")
+    if box is None or len(box) != 2:
         return False
-    fonts = {
+    icon, label = box
+    pic = icon.find("./{*}run/{*}pic")
+    texts = label.findall("./{*}run/{*}t")
+    if (
+        pic is None
+        or pic.find("./{*}pos[@treatAsChar='1']") is None
+        or len(icon.findall("./{*}run")) != 1
+        or any(t.text or len(t) for t in icon.findall("./{*}run/{*}t"))
+        or not texts
+        or label.find("./{*}linesegarray") is not None
+        or any(len(run) != 1 for run in label)
+        or len(texts) != len(label)
+        or not all(hangul.plain_text(t) for t in texts)
+    ):
+        return False
+    size = pic.find("./{*}sz")
+    w, h = _amount(size, "width"), _amount(size, "height")
+    outer = shape.find("./{*}curSz")
+    margin = shape.find("./{*}drawText/{*}textMargin")
+    width = _amount(outer, "width") - _amount(margin, "left") - _amount(margin, "right")
+    height = _amount(outer, "height") - _amount(margin, "top") - _amount(margin, "bottom")
+    font = max(fonts.get(run.get("charPrIDRef"), 0) for run in label)
+    gap = min(font // 2, height - h - font)
+    length = len("".join(label.itertext())) + len(label.findall(".//{*}nbSpace"))
+    if not (0 < w <= width and h and gap >= 0 and 0 < length * font <= width):
+        return False
+    if legacy:
+        row = icon.find("./{*}linesegarray/{*}lineseg")
+        if row is None or row.get("flags") != "393216" or row.get("vertpos") != "0":
+            return False
+        if _amount(row, "vertsize") != h or _amount(row, "horzsize") != w:
+            return False
+    elif not _reserve(icon, w, h):
+        return False
+    return _reserve(label, width, font, top=h + gap)
+
+
+def _fonts(header):
+    return {
         n.get("id", ""): _amount(n, "height")
         for n in ElementTree.fromstring(header).findall(".//{*}charPr")
     }
+
+
+def print_source(data: bytes) -> bytes:
+    """Supply missing label metrics on a temporary copy of early Studio exports."""
+    original, parts = hangul.section(data)
+    header = parts.get("Contents/header.xml")
+    version = parts.get("version.xml")
+    if not header or not version or original.find(".//{*}polygon") is None:
+        return data
+    if ElementTree.fromstring(version).get("application") != document_properties.APPLICATION:
+        return data
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        xml = etree.fromstring(
+            archive.read(hangul.SECTION), etree.XMLParser(resolve_entities=False, no_network=True)
+        )
+    fonts = _fonts(header)
     changed = False
-    for p in root.findall(".//{*}p"):
+    for shape in xml.findall(".//{*}polygon"):
+        changed = _diagram(shape, fonts, legacy=True) or changed
+    if not changed:
+        return data
+    rendered = etree.tostring(xml, encoding="UTF-8", xml_declaration=True, standalone=True)
+    return document_properties.replace_parts(data, {hangul.SECTION: rendered})
+
+
+def fit(root, header: bytes | None) -> bool:
+    if not header:
+        return False
+    fonts = _fonts(header)
+    changed = False
+    for shape in root.findall(".//{*}polygon"):
+        changed = _diagram(shape, fonts, legacy=False) or changed
+    paragraphs = root.findall("./{*}p") + root.findall(
+        "./{*}p/{*}run/{*}tbl/{*}tr/{*}tc/{*}subList/{*}p"
+    )
+    for p in paragraphs:
         runs = p.findall("./{*}run")
         if len(runs) != 1 or p.find("./{*}linesegarray") is not None:
             continue

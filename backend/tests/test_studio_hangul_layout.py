@@ -109,3 +109,50 @@ def test_decorated_caption_accounts_for_all_text_runs():
     lines = root.findall(".//{*}caption//{*}lineseg")
     assert len(lines) == 1 and lines[0].get("textheight") == "920"
     assert [n.text for n in root.findall(".//{*}caption//{*}t")] == ["운행 일정", "사실"]
+
+
+def diagram():
+    picture = PHOTO.replace("44000", "1587").replace("27099", "1587")
+    return f"""
+    <p><run><polygon><curSz width="12529" height="3685"/>
+    <drawText><textMargin left="283" right="1587" top="113" bottom="113"/>
+    <subList vertAlign="CENTER">
+      <p><run>{picture}<t/></run></p>
+      {TEXT}
+    </subList></drawText></polygon></run></p>
+    """
+
+
+def test_icon_and_label_inside_flowchart_share_a_complete_layout():
+    data, _ = authored.inspect(package(diagram()), "hwpx")
+    root, _ = hangul.section(data)
+    labels = root.findall(".//{*}drawText/{*}subList/{*}p/{*}linesegarray/{*}lineseg")
+    assert len(labels) == 2
+    icon, label = labels
+    assert int(icon.attrib["vertsize"]) == 1587
+    assert int(label.attrib["vertpos"]) > 1587
+    assert int(label.attrib["vertpos"]) + int(label.attrib["vertsize"]) <= 3685 - 226
+    assert int(label.attrib["horzsize"]) == 12529 - 283 - 1587
+    assert int(label.attrib["vertsize"]) == 920
+
+
+def test_legacy_diagram_print_supplies_the_missing_label_without_rewriting_saved_text():
+    from app.services.artifacts import document_properties
+    from app.services.document_studio import hangul_layout
+
+    legacy = diagram().replace(
+        "<t/></run></p>",
+        '<t/></run><linesegarray><lineseg vertpos="0" vertsize="1587" '
+        'horzsize="1587" flags="393216"/></linesegarray></p>',
+    )
+    other = package(legacy)
+    assert hangul_layout.print_source(other) == other
+    original = document_properties.hangul(other, b'<version application="Studio"/>')
+    printed = hangul_layout.print_source(original)
+    assert hangul_layout.print_source(printed) == printed
+    source, before = hangul.section(original)
+    output, after = hangul.section(printed)
+    assert before == after
+    assert list(source.itertext()) == list(output.itertext())
+    assert len(source.findall(".//{*}lineseg")) == 1
+    assert len(output.findall(".//{*}lineseg")) == 2

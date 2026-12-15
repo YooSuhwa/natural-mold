@@ -311,8 +311,10 @@ async def build_with_deadline(
                 if len(data) > (MAX_EDIT_BYTES if ext == "hwpx" else 4 * 1024**2):
                     raise HTTPException(413, "DOCUMENT_TOO_LARGE")
                 source = await build("hwp", data, {}) if ext == "hwp" else data
+                from app.services.document_studio import hangul_layout
+
                 try:
-                    await asyncio.to_thread(hangul.section, source)
+                    source = await asyncio.to_thread(hangul_layout.print_source, source)
                 except ValueError as exc:
                     raise HTTPException(422, "CONVERSION_LOSS") from exc
                 result = await document_engine.run("convert", "hwpx", "pdf", source)
