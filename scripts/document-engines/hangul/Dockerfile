@@ -10,4 +10,5 @@ COPY hangul_pdf.py hangul_figures.py printed_pages.py export-pdf.mjs import-word
 ENV PYTHONPATH=/engine/deps PYTHONDONTWRITEBYTECODE=1 HOME=/tmp
 WORKDIR /tmp
 USER 1001:1001
+RUN python3 -c "import pypdfium2, pypdf; from PIL import Image"
 ENTRYPOINT ["python3", "/engine/worker.py"]

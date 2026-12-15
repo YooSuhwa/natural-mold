@@ -26,6 +26,43 @@ def verified_text(rendered, extracted):
     return value
 
 
+def page_text(page, text, extracted):
+    """Recover interleaved lines only when each visible glyph has one unique source box."""
+    rendered = text.get_text_bounded()
+    try:
+        return verified_text(rendered, extracted)
+    except ValueError:
+        if text.count_chars() > 2048:
+            raise
+    glyphs = {}
+    for obj in page.get_objects(filter=[1], textpage=text):
+        glyph = compact(obj.extract())
+        if not glyph:
+            continue
+        box = obj.get_bounds()
+        if len(glyph) != 1 or box in glyphs or not all(map(math.isfinite, box)):
+            raise ValueError("Ambiguous glyph")
+        glyphs[box] = (len(glyphs), glyph)
+    drawn = "".join(glyph for _, glyph in glyphs.values())
+    seen = []
+    visible = []
+    for i in range(text.count_chars()):
+        glyph = compact(text.get_text_range(i, 1))
+        if not glyph:
+            continue
+        obj = text.get_textobj(i)
+        if obj is None or (box := obj.get_bounds()) not in glyphs:
+            raise ValueError("Missing glyph")
+        position, expected = glyphs.pop(box)
+        if glyph != expected or any(j > position and top > box[1] for j, top in seen):
+            raise ValueError("Reordered glyphs on the same line")
+        seen.append((position, box[3]))
+        visible.append(glyph)
+    if glyphs or "".join(visible) != compact(rendered):
+        raise ValueError("Incomplete text")
+    return verified_text(drawn, extracted)
+
+
 def inspect(data, include_png):
     import pypdfium2 as pdf
     from PIL import ImageStat
@@ -52,7 +89,7 @@ def inspect(data, include_png):
             count = text.count_chars()
             if count > 50000:
                 raise ValueError("Too much text")
-            value = verified_text(text.get_text_bounded(), src.extract_text())
+            value = page_text(page, text, src.extract_text())
             for j in range(count):
                 if text.get_text_range(j, 1).strip() and not inside(
                     text.get_charbox(j), width, height
