@@ -7033,6 +7033,10 @@
       "max": "Must be at most {max}.",
       "invalidJson": "Enter valid JSON."
     },
+    "dynamicFields": {
+      "showValue": "Show value",
+      "hideValue": "Hide value"
+    },
     "healthHistory": {
       "loadFailed": "Could not load health check history.",
       "empty": "No items yet.",

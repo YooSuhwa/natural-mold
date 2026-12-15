@@ -7033,6 +7033,10 @@
       "max": "{max} 이하여야 합니다.",
       "invalidJson": "올바른 JSON 형식이 아닙니다."
     },
+    "dynamicFields": {
+      "showValue": "값 보기",
+      "hideValue": "값 숨기기"
+    },
     "healthHistory": {
       "loadFailed": "상태 확인 기록을 불러오지 못했습니다.",
       "empty": "Health check 기록 없음 — \"Check now\" 버튼으로 시작하세요.",
