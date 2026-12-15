@@ -77,12 +77,14 @@ function ToolCallFallback({
   toolName,
   args,
   result,
+  isError,
   status,
 }: {
   readonly toolCallId: string
   readonly toolName: string
   readonly args: Record<string, unknown>
   readonly result?: unknown
+  readonly isError?: boolean
   readonly status: { readonly type: string }
 }) {
   return (
@@ -91,6 +93,7 @@ function ToolCallFallback({
       toolName={toolName}
       args={args}
       result={result}
+      isError={isError}
       status={status}
     />
   )

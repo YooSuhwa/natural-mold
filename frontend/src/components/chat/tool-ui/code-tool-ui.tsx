@@ -63,18 +63,18 @@ function guessLanguage(filename: string): string {
 }
 
 export function shouldFileToolDefaultExpand({
-  label,
+  operation,
   status,
   hasPreview,
   filePath,
 }: {
-  label: string
+  operation: 'read' | 'write' | 'edit'
   status: PillStatus
   hasPreview: boolean
   filePath?: string
 }): boolean {
   if (filePath?.split('/').includes('.moldy-work')) return status === 'error' && hasPreview
-  if (label === 'Read') return status === 'error' && hasPreview
+  if (operation === 'read') return status === 'error' && hasPreview
   return status !== 'loading' && hasPreview
 }
 
@@ -194,26 +194,31 @@ function DiffBlock({
 
 function FileToolPill({
   icon,
-  label,
+  operation,
   filePath,
   status,
   children,
 }: {
   icon: LucideIcon
-  label: string
+  operation: 'read' | 'write' | 'edit'
   filePath?: string
   status: PillStatus
   children?: React.ReactNode
 }) {
+  const t = useTranslations('chat.toolCall.file')
   return (
     <CollapsiblePill
       kind="tool"
       leadingIcon={icon}
       status={status}
-      title={label}
-      meta={extractFilename(filePath)}
+      title={t(operation)}
+      meta={
+        filePath === 'internal_reference_redacted' || filePath === '<redacted>'
+          ? t('storedResult')
+          : extractFilename(filePath)
+      }
       defaultExpanded={shouldFileToolDefaultExpand({
-        label,
+        operation,
         status,
         hasPreview: Boolean(children),
         filePath,
@@ -250,7 +255,7 @@ function ReadFileToolView({
   return (
     <FileToolPill
       icon={FileIcon}
-      label={t('read')}
+      operation="read"
       filePath={filePath}
       status={permissionDenied ? 'error' : pillStatusFromAssistantUi(statusType)}
     >
@@ -293,7 +298,7 @@ function WriteFileToolView({
   return (
     <FileToolPill
       icon={FilePlusIcon}
-      label={t('write')}
+      operation="write"
       filePath={filePath}
       status={permissionDenied ? 'error' : pillStatusFromAssistantUi(statusType)}
     >
@@ -338,7 +343,7 @@ function EditFileToolView({
   return (
     <FileToolPill
       icon={FileEditIcon}
-      label={t('edit')}
+      operation="edit"
       filePath={filePath}
       status={permissionDenied ? 'error' : pillStatusFromAssistantUi(statusType)}
     >

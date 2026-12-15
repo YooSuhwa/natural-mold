@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { toolResultFailed } from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { PanelRightOpenIcon, PlugIcon } from 'lucide-react'
 import { useSetAtom } from 'jotai'
@@ -21,7 +22,7 @@ interface ToolFallbackPanelProps {
   toolName: string
   args: Record<string, unknown>
   result?: unknown
-  status: 'running' | 'complete' | 'error'
+  status: 'running' | 'complete' | 'error' | 'incomplete'
   toolCallId?: string
 }
 
@@ -164,6 +165,14 @@ export function ToolFallbackPanel({
     describeTool(toolName, catalog).display_name
   const hasArgs = args && Object.keys(args).length > 0
   const hasResult = result !== undefined && result !== null
+  const outcome =
+    status === 'running'
+      ? t('calling')
+      : status === 'error'
+        ? t('skillExecution.failed')
+        : status === 'incomplete'
+          ? t('skillExecution.cancelled')
+          : t('completed')
   const railStatus =
     status === 'running' ? 'running' : status === 'complete' ? 'complete' : 'incomplete'
 
@@ -212,14 +221,10 @@ export function ToolFallbackPanel({
                 <PlugIcon className="size-2.5" aria-hidden />
                 <span className="max-w-24 truncate">{mcpServerName}</span>
               </span>
-              <span className="truncate">
-                {status === 'running' ? t('calling') : t('completed')}
-              </span>
+              <span className="truncate">{outcome}</span>
             </span>
-          ) : status === 'running' ? (
-            t('calling')
           ) : (
-            t('completed')
+            outcome
           )
         }
         trailing={trailing}
@@ -241,9 +246,10 @@ export function ToolFallbackPanel({
   )
 }
 
-function resolveStatus(statusType: string): 'running' | 'complete' | 'error' {
-  if (statusType === 'running') return 'running'
-  if (statusType === 'complete') return 'complete'
+function resolveStatus(statusType: string, failed: boolean): ToolFallbackPanelProps['status'] {
+  if (failed) return 'error'
+  if (statusType === 'running' || statusType === 'requires-action') return 'running'
+  if (statusType === 'complete' || statusType === 'incomplete') return statusType
   return 'error'
 }
 
@@ -251,10 +257,12 @@ export function GenericToolFallback({
   toolName,
   args,
   result,
+  isError,
   status,
   toolCallId,
 }: Pick<ToolCallMessagePartProps, 'toolName' | 'args' | 'result'> & {
   readonly toolCallId?: string
+  readonly isError?: boolean
   readonly status: { readonly type: string }
 }) {
   if (isWorkflowToolName(toolName) && toolCallId) {
@@ -268,7 +276,7 @@ export function GenericToolFallback({
       toolName={toolName}
       args={args as Record<string, unknown>}
       result={result}
-      status={resolveStatus(status.type)}
+      status={resolveStatus(status.type, !!isError || toolResultFailed(toolName, result))}
       toolCallId={toolCallId}
     />
   )

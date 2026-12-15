@@ -165,3 +165,16 @@ describe('DeepAgentsStatePanel', () => {
     expect(screen.getByText('실행 중에는 편집할 수 없습니다')).toBeInTheDocument()
   })
 })
+
+it('does not imply a generated office document cannot be edited in chat', async () => {
+  render(
+    <DeepAgentsStatePanel
+      state={{
+        todos: [],
+        files: [{ id: 'sheet', name: '예약.xlsx', path: '예약.xlsx', artifactKind: 'data' }],
+      }}
+    />,
+  )
+  await screen.findAllByText('예약.xlsx')
+  expect(screen.queryByText(/아직 패널에서 직접 편집/)).not.toBeInTheDocument()
+})

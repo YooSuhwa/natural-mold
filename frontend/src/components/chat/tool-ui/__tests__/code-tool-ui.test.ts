@@ -31,7 +31,7 @@ describe('code tool UI expansion policy', () => {
   it('keeps read_file results collapsed by default', () => {
     expect(
       shouldFileToolDefaultExpand({
-        label: 'Read',
+        operation: 'read' as const,
         status: 'success',
         hasPreview: true,
       }),
@@ -41,7 +41,7 @@ describe('code tool UI expansion policy', () => {
   it('expands a read_file error when it has a safe user-facing preview', () => {
     expect(
       shouldFileToolDefaultExpand({
-        label: 'Read',
+        operation: 'read' as const,
         status: 'error',
         hasPreview: true,
       }),
@@ -51,14 +51,14 @@ describe('code tool UI expansion policy', () => {
   it('keeps write/edit previews expanded by default', () => {
     expect(
       shouldFileToolDefaultExpand({
-        label: 'Write',
+        operation: 'write' as const,
         status: 'success',
         hasPreview: true,
       }),
     ).toBe(true)
     expect(
       shouldFileToolDefaultExpand({
-        label: 'Edit',
+        operation: 'edit' as const,
         status: 'success',
         hasPreview: true,
       }),
@@ -109,7 +109,7 @@ describe('code tool UI expansion policy', () => {
 
 it('keeps working drafts closed while ordinary files and failures stay reviewable', () => {
   const args = {
-    label: 'Write',
+    operation: 'write' as const,
     filePath: '/conversations/123/.moldy-work/analysis.json',
     status: 'success' as const,
     hasPreview: true,

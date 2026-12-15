@@ -15,6 +15,7 @@ const fields = {
   resolve_relative_date: [],
   research_search: ['query'],
   web_scraper: [],
+  grep: [],
   search_memory: [],
   tavily_search: ['query'],
   web_search: ['query'],

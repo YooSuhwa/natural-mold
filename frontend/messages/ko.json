@@ -3984,9 +3984,10 @@
         "loading": "계획 수립 중…"
       },
       "file": {
-        "read": "Read",
-        "write": "Write",
-        "edit": "Edit",
+        "read": "파일 읽기",
+        "write": "파일 작성",
+        "edit": "파일 수정",
+        "storedResult": "저장된 자료",
         "permissionDenied": "파일 작업이 현재 실행 동작 설정에 따라 차단되었습니다."
       },
       "expandToPanel": "패널에서 열기"
@@ -4519,6 +4520,10 @@
         "current_datetime": {
           "name": "현재 시각 확인",
           "description": "서울 기준 날짜와 시각, 요일을 확인해요."
+        },
+        "grep": {
+          "name": "파일에서 찾기",
+          "description": "읽을 수 있는 파일에서 일치하는 문구를 찾습니다."
         },
         "web_scraper": {
           "name": "웹 페이지 읽기",
