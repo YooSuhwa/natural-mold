@@ -281,7 +281,7 @@ async def test_repeated_draft_edits_reach_sdk_once_per_path():
     async def repeated(request):
         return ModelResponse(result=[msg])
 
-    model: Any = SimpleNamespace(system_message=None, override=lambda **kw: kw)
+    model: Any = SimpleNamespace(messages=[], system_message=None, override=lambda **kw: kw)
     tools = [SimpleNamespace(name="read_studio_reference")]
     result = await SavedDocumentMiddleware(tools).awrap_model_call(model, repeated)
     saved = result.result[0]

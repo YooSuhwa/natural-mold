@@ -7,6 +7,7 @@ from langchain.agents.middleware import AgentMiddleware
 
 from app.agent_runtime.runtime.interrupts import under_run_names
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.studio_history import for_next_request
 from app.agent_runtime.studio_turn import DraftOrder, respond
 from app.config import settings
 from app.guardrails.approval import has_approval_rules, with_approvals
@@ -26,6 +27,9 @@ class SavedDocumentMiddleware(AgentMiddleware):
     async def awrap_model_call(self, request, handler):
         if not any(t.name == "read_studio_reference" for t in self.tools):
             return await handler(request)
+        messages = for_next_request(request.messages)
+        if messages is not request.messages:
+            request = request.override(messages=messages)
         return await respond(request, handler)
 
     async def awrap_tool_call(self, request, handler):
