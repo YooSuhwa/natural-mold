@@ -29,7 +29,7 @@ from app.services.artifacts import (
     office_checks,
     office_fields,
 )
-from app.services.document_studio import SKILLS, calculated, sources
+from app.services.document_studio import SKILLS, calculated, hangul_layout, sources
 from app.services.document_studio.sources import AuthorReceipt, SourceError
 
 
@@ -84,6 +84,12 @@ def check_layout(pages: list[dict]) -> None:
             )
         if "page_overflow" in issues:
             problems.append(f"{page['page']}쪽 인쇄 영역을 넘습니다. 표나 본문을 나눠 주세요.")
+        if "table_overlap" in issues:
+            problems.append(f"{page['page']}쪽 표와 문장이 겹칩니다. 표 앞뒤에 여백을 두세요.")
+        if "body_clip" in issues:
+            problems.append(f"{page['page']}쪽 본문이 잘립니다. 표나 문단을 나눠 주세요.")
+        if "placeholder" in issues:
+            problems.append(f"{page['page']}쪽 빈칸 기호를 '미정'이나 '확인 필요'로 적어 주세요.")
         if "duplicate_unit" in issues:
             problems.append(f"{page['page']}쪽 단위 중복. unit에 단위명만 넣으세요.")
     if problems:
@@ -186,14 +192,14 @@ def inspect(data: bytes, kind: str) -> tuple[bytes, dict]:
         root, parts = hangul.section(data)
         if not root.findall("{*}p"):
             raise ValueError
-        if reflow_cover(root):
-            with zipfile.ZipFile(io.BytesIO(data)) as z:
-                xml = etree.fromstring(
-                    z.read(hangul.SECTION), etree.XMLParser(resolve_entities=False, no_network=True)
-                )
-            if not reflow_cover(xml):
-                raise ValueError("Cover layout mismatch")
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            xml = etree.fromstring(
+                z.read(hangul.SECTION), etree.XMLParser(resolve_entities=False, no_network=True)
+            )
+        moved = reflow_cover(xml)
+        if hangul_layout.fit(xml, parts.get("Contents/header.xml")) or moved:
             rendered = etree.tostring(xml, encoding="UTF-8", xml_declaration=True, standalone=True)
+            root = ElementTree.fromstring(rendered)
             data = document_properties.replace_parts(data, {hangul.SECTION: rendered})
         stats = {
             "paragraphs": len(root.findall("{*}p")),

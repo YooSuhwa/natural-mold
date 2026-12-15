@@ -1,10 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { HwpDocument, initSync } from './rhwp/rhwp.js'
 
-function overlaps(a,b){
-  return Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>3 &&
-         Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>Math.min(4,b.h*.45)
-}
+import { cellOverflow, imageOverlaps, overlaps } from './geometry.mjs'
 
 function hasOverprintedParagraphs(runs) {
   const starts = new Map()
@@ -34,6 +31,7 @@ try {
     const width=Number(shape[1]),height=Number(shape[2])
     const body=runs.filter(r=>r.paraIdx!=null && r.paraIdx!==4294967295 && r.text.trim())
     const objects=controls.filter(c=>c.type==='image'||c.type==='table')
+    const shapes=controls.filter(c=>c.type==='shape' && c.cellIdx!=null)
     const text = body.map(r => r.text).join('').replace(/\s+/g,' ').trim()
     const images = (svg.match(/<image\b/g) || []).length
     const issues=new Set()
@@ -49,7 +47,7 @@ try {
     }
     for(const box of objects){
       if(box.type==='image'){
-        if(body.some(r=>overlaps(box,r)) || objects.some(t=>t.type==='table'&&overlaps(box,t)))
+        if(imageOverlaps(box,body,objects))
           issues.add('image_overlap')
         continue
       }
@@ -66,7 +64,7 @@ try {
       for(const r of body){
         if(r.parentParaIdx!==box.paraIdx||r.controlIdx!==box.controlIdx||r.cellPath?.length!==1)continue
         const cell=cells.get(r.cellIdx)
-        if(cell && (r.y+r.h>cell.y+cell.h+3 || r.x+r.w>cell.x+cell.w+3))issues.add('cell_overflow')
+        if(cell && cellOverflow(r,cell,shapes))issues.add('cell_overflow')
       }
     }
     if(/단위\s*[:：]\s*단위\s*[:：]/.test(text))issues.add('duplicate_unit')

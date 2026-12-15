@@ -16,6 +16,6 @@ fetch_source() {
 fetch_source wjgoarxiv/proxlsx-skill 5f659d8e27e0242577882064ab6469df7beea829
 fetch_source byungjunjang/slide-master d3d1240957b1f8c30788bad174d0726283c165f7
 uv pip install --target "$stage/site" --no-build --no-deps --python-platform "$PLATFORM" --python-version 3.12 -r "$here/requirements.txt"
-cp "$here"/{Dockerfile,author.py,layout.mjs} "$stage/"
+cp "$here"/{Dockerfile,author.py,geometry.mjs,layout.mjs} "$stage/"
 docker build --network=none --build-arg "BASE=$BASE" -t "$IMAGE_TAG" "$stage"
 docker image inspect --format '{{.Id}}' "$IMAGE_TAG"
