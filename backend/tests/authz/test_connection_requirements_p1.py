@@ -20,21 +20,25 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.identity import derive_child_agent_run_identity
 from app.config import settings
 from app.credentials import connection_requirements as requirements
 from app.credentials import run_resolution
 from app.exception_handlers import register_exception_handlers
 from app.exceptions import AppError
 from app.mcp.auth import ResolvedMcpAuth
+from app.models.agent_subagent import AgentSubAgentLink
 from app.models.tool import AgentToolLink
-from app.services import readiness_cache, readiness_gate
+from app.services import chat_service, readiness_cache, readiness_gate
 from app.services.readiness_items import ReadinessItem
-from tests.authz.e01_support import seed
+from tests.authz.e01_support import add_agent, seed
 from tests.authz.f05_support import (
     CALLER,
     OWNER,
     bind,
     enforce,
+    identity,
+    loaded,
     per_user_server,
     per_user_tool,
     require_links,
@@ -278,8 +282,8 @@ def test_a_viewer_without_config_access_sees_only_name_and_reason() -> None:
     }
 
 
-def _ready(result: str, kind: str = "mcp_server", agent_id: UUID | None = None) -> ReadinessItem:
-    return ReadinessItem(kind=kind, agent_id=agent_id or uuid4(), required=True, result=result)  # type: ignore[arg-type]
+def _ready(result: str, kind: str = "mcp_server") -> ReadinessItem:
+    return ReadinessItem(kind=kind, agent_id=uuid4(), required=True, result=result)  # type: ignore[arg-type]
 
 
 async def test_the_enforce_gate_hands_an_owner_item_to_start_resolution(
@@ -312,23 +316,72 @@ async def test_the_enforce_gate_hands_an_owner_item_to_start_resolution(
     assert (req["reason"], req["connect"]["kind"]) == ("owner_repair", "notify_owner")
 
 
+async def test_the_enforce_gate_hands_a_subagents_owner_item_to_start_resolution(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1-A24 for a required subagent: the fixed subagent's owner never connected its required
+    tool. Without the flag the start ends in ``agent_not_ready``; with it the gate lets the
+    start through and building the subagent answers with the owner's connection requirement."""
+    root = await add_agent(db, owner=CALLER)
+    child = await add_agent(db, owner=OWNER)
+    child.identity_mode = "fixed"
+    tool = await per_user_tool(db, child)
+    await db.execute(
+        update(AgentToolLink).where(AgentToolLink.tool_id == tool.id).values(required=True)
+    )
+    db.add(AgentSubAgentLink(parent_agent_id=root.id, sub_agent_id=child.id, required=True))
+    await db.commit()
+    readiness_cache.invalidate_all()
+    service = g01_enforce(
+        monkeypatch,
+        *runnable(root, account=CALLER),
+        (ME, "can_run", f"agent:{child.id}"),
+        (f"agent:{root.id}", "can_run", f"agent:{child.id}"),
+        (ME, "can_use", f"llm_model:{child.model_id}"),
+        (f"user:{OWNER}", "can_use", f"llm_model:{child.model_id}"),
+        (f"agent:{child.id}", "can_use", f"tool:{tool.id}"),
+    )
+    context = unit_context(CALLER)
+    with pytest.raises(AppError) as blocked:
+        await readiness_gate.require_agent_ready(db, context, root.id, authz=service)
+    assert blocked.value.code == "agent_not_ready"
+
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
+    readiness_cache.invalidate_all()
+    await readiness_gate.require_agent_ready(db, context, root.id, authz=service)
+    subagent = await loaded(db, child)
+    with pytest.raises(AppError) as refused:
+        await chat_service.prepare_authorized_runtime(
+            subagent,
+            path="subagent",
+            context=context,
+            db=db,
+            identity=derive_child_agent_run_identity(identity(root, CALLER), subagent),
+            authz=service,
+            root=False,
+            parent_required=True,
+        )
+    assert refused.value.code == "credential_binding_required"
+    [req] = _connection(refused.value)
+    assert (req["reason"], req["connect"]["kind"]) == ("owner_repair", "notify_owner")
+    assert (req["resource"]["id"], req["tool_names"]) == (str(tool.id), [tool.name])
+
+
 def test_the_gate_still_blocks_owner_items_resolution_does_not_report(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The LLM credential, a subagent's item and a shared resource whose credential row is
-    gone keep the readiness dialog even with the flag."""
+    """The LLM credential and a shared resource whose credential row is gone keep the
+    readiness dialog even with the flag; a tool or MCP owner item, the root's or a
+    subagent's, is left to resolution."""
     monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
-    root = uuid4()
-    assert not readiness_gate._blocks_start([_ready("owner_must_connect", agent_id=root)], root)
-    assert readiness_gate._blocks_start(
-        [_ready("owner_must_connect", "llm_model", agent_id=root)], root
-    )
-    assert readiness_gate._blocks_start([_ready("owner_must_connect")], root)
-    gone = _ready("owner_must_connect", agent_id=root)
+    assert not readiness_gate._blocks_start([_ready("owner_must_connect")])
+    assert not readiness_gate._blocks_start([_ready("owner_must_connect", "tool")])
+    assert readiness_gate._blocks_start([_ready("owner_must_connect", "llm_model")])
+    gone = _ready("owner_must_connect")
     gone.credential = {"mode": "shared", "status": "missing"}
-    assert readiness_gate._blocks_start([gone], root)
-    assert readiness_gate._blocks_start([_ready("no_permission", agent_id=root)], root)
-    assert readiness_gate._blocks_start([_ready("unavailable", agent_id=root)], root)
+    assert readiness_gate._blocks_start([gone])
+    assert readiness_gate._blocks_start([_ready("no_permission")])
+    assert readiness_gate._blocks_start([_ready("unavailable")])
 
 
 async def test_a_refused_refresh_of_the_owners_shared_mcp_is_an_owner_repair(

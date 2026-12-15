@@ -46,37 +46,34 @@ async def require_agent_ready(
     from app.services import readiness_service
 
     readiness = await readiness_service.assess_agent(db, service, context, agent_id)
-    if _blocks_start(readiness.items, agent_id):
+    if _blocks_start(readiness.items):
         body = readiness_service.present(readiness)
         raise agent_not_ready(
             body["items"], identity_mode=body["identity_mode"], agent_id=body.get("agent_id")
         )
 
 
-def _blocks_start(items: Iterable[ReadinessItem], agent_id: UUID | None = None) -> bool:
+def _blocks_start(items: Iterable[ReadinessItem]) -> bool:
     """A required blocking item stops the start. With the card flag a required
     ``owner_must_connect`` item does not when credential resolution turns it into an
     ``owner_repair`` connection requirement instead (:func:`_resolved_at_start`)."""
     card = requirements.card_enabled()
     return any(
-        item.required
-        and item.result in BLOCKING
-        and not (card and _resolved_at_start(item, agent_id))
+        item.required and item.result in BLOCKING and not (card and _resolved_at_start(item))
         for item in items
     )
 
 
-def _resolved_at_start(item: ReadinessItem, agent_id: UUID | None) -> bool:
-    """The root agent's tool/MCP connection the start-stage resolver reports itself.
+def _resolved_at_start(item: ReadinessItem) -> bool:
+    """A tool/MCP connection that credential resolution reports itself: the root agent's, or
+    a subagent's, which building the subagent reports.
 
-    Not the LLM credential (the key resolver falls back silently), not a subagent's item,
-    and not a shared resource whose credential row is gone (``CREDENTIAL_SUBJECT_MISMATCH``
-    without a requirement): those keep the readiness dialog.
+    Not the LLM credential (the key resolver falls back silently), and not a shared resource
+    whose credential row is gone (``CREDENTIAL_SUBJECT_MISMATCH`` without a requirement):
+    those keep the readiness dialog.
     """
 
     if item.result != "owner_must_connect" or item.kind not in {"tool", "mcp_server"}:
-        return False
-    if agent_id is not None and item.agent_id != agent_id:
         return False
     credential = item.credential or {}
     return not (credential.get("mode") != "per_user" and credential.get("status") == "missing")
