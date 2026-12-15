@@ -117,7 +117,8 @@ export function ThreadComposer({
   const aui = useAui()
   const isRunning = useAuiState((state) => state.thread.isRunning)
   const sideChat = useSideChat()
-  const working = useWorkingDocument(resourceConversationId ?? '', isRunning)
+  const isSideChat = !!sideChat?.sideId && conversationId === sideChat.sideId
+  const working = useWorkingDocument(isSideChat ? '' : (resourceConversationId ?? ''), isRunning)
   const rail = useAtomValue(chatRightRailAtom)
   const preview =
     rail.mode === 'artifacts' &&
@@ -142,7 +143,7 @@ export function ThreadComposer({
   const hasAttachments = useAuiState((s) => !!s.composer.attachments?.length)
   const resourceContext = useResourceContextComposer(
     resourceContextResetKey,
-    conversationId === sideChat?.sideId ? sideChat?.draft.current?.references : undefined,
+    isSideChat ? sideChat.draft.current?.references : undefined,
     hasAttachments ? undefined : (working.reference ?? implicit),
   )
   const queueController = useOptionalServerMessageQueueController()
