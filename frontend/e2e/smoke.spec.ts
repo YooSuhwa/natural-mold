@@ -1,5 +1,6 @@
 import { checkDesignSurface } from './helpers/design-baseline'
-import { designRoutes } from './helpers/design-routes'
+import { designCases } from './helpers/design-states'
+import { designPages } from './helpers/design-routes'
 import { scriptedModelId } from './helpers/scripted-model'
 import { E2E_USER_NAME, expect, isRecord, loginApi, test } from './fixtures'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
@@ -27,8 +28,17 @@ test.beforeEach(async ({ page }) => {
   )
 })
 
+for (const [locale, theme] of [
+  ['ko', 'dark'],
+  ['en', 'light'],
+] as const) {
+  test.describe('Design states ' + locale + ' ' + theme, () => {
+    for (const { title, run } of designCases(locale, theme)) test(title, run)
+  })
+}
+
 test.describe('Smoke Test - Static Pages', () => {
-  for (const entry of designRoutes) {
+  for (const entry of designPages) {
     test(
       entry.route + ' retains accessible controls and readable type at 1440px and 320px',
       async ({ page }) => {
