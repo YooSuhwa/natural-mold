@@ -2544,3 +2544,54 @@ async def test_scoped_middleware_copies_caller_permissions(tmp_path: Path) -> No
 
     assert result.status == "success"
     assert "owned" in result.content
+
+
+@pytest.mark.asyncio
+async def test_search_with_omitted_leaf_is_bound_to_single_visible_result_of_this_turn(tmp_path):
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    from app.agent_runtime.filesystem_permissions import build_filesystem_permissions
+    from app.agent_runtime.offload_storage import OffloadIdentity, ScopedOffloadStorage
+    from app.agent_runtime.runtime_component_builder import _build_moldy_filesystem_middleware
+
+    actor = "00000000-0000-0000-0000-000000000001"
+    identity = OffloadIdentity(owner_id="owner-a", conversation_id="thread-a", run_id="run-c")
+    own = ScopedOffloadStorage(data_dir=tmp_path, identity=identity).for_actor(actor)
+    folder = f"{own.artifacts_root}/large_tool_results/"
+    for name in ("current", "private"):
+        assert own.write(folder + name, f"2027 {name}").error is None
+    perms = build_filesystem_permissions(
+        thread_id="thread-a", agent_id="agent-a", user_id="owner-a", selected_skill_slugs=[]
+    )
+    middleware = _build_moldy_filesystem_middleware(backend=own, permissions=perms)
+    grep = tool_coroutine(_tool_by_name(middleware, "grep"))
+
+    def pointer(call="current", leaf="current"):
+        return ToolMessage(
+            content=f"Tool result too large, the result of this tool call {call} "
+            f"was saved in the filesystem at this path: {folder}{leaf}\n\nPreview",
+            name="web_scraper",
+            tool_call_id=call,
+        )
+
+    human = HumanMessage(content="2027년 자료를 확인해 줘.")
+
+    async def run(messages, **kwargs):
+        runtime = SimpleNamespace(tool_call_id="call", state={"messages": messages})
+        return await grep(
+            path=folder, pattern="2027", runtime=runtime, output_mode="content", **kwargs
+        )
+
+    match = await run([pointer("private", "private"), human, pointer()])
+    assert match.status == "success" and "2027 current" in match.content
+    assert "private" not in match.content
+    for messages in (
+        [pointer(), human],
+        [human, pointer(), pointer("private", "private")],
+        [human, pointer("current", "private")],
+        [human, HumanMessage(content=pointer().content)],
+        [human, pointer().model_copy(update={"status": "error"})],
+    ):
+        denied = await run(messages)
+        assert denied.status == "error" and "private" not in denied.content
+    assert (await run([human, pointer()], glob="*")).status == "error"
