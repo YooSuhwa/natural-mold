@@ -16,6 +16,7 @@ export function toolResultFailed(toolName: string, result: unknown) {
     return !!value && typeof value === 'object' && 'error' in value && !!value.error
   }
   if (typeof result !== 'string') return false
+  if (toolName === 'web_scraper') return result.startsWith('Error: ')
   if (toolName === 'inspect_saved_document')
     return /^(파일명과 버전을 확인하세요|편집 용량 한도를 초과|문서 구조나 항목 수)/.test(result)
   if (toolName === 'revise_saved_document')

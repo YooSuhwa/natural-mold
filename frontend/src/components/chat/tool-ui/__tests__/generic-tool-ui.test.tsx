@@ -5,6 +5,7 @@ import { GenericToolFallback } from '../generic-tool-ui'
 describe('chat tool results', () => {
   it.each([
     ['grep', 'Error: filesystem permission denied'],
+    ['web_scraper', 'Error: 페이지를 읽지 못했습니다. HTTP 404'],
     ['inspect_saved_document', '파일명과 버전을 확인하세요. 새 파일을 만들지 마세요.'],
     [
       'revise_saved_document',
