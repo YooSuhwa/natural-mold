@@ -200,8 +200,12 @@ export function ConnectionActions({
     const seq = ++checkSeq.current
     setLocalStatus('checking')
     const done = new Set<number>()
+    const doneAtStart = new Set<string>()
     items.forEach((req, index) => {
-      if (completedRef.current.has(doneKeyOf(req))) done.add(index)
+      const key = doneKeyOf(req)
+      if (!completedRef.current.has(key)) return
+      done.add(index)
+      doneAtStart.add(key)
     })
     const checked = items
     const verdict = await check(checked, { surface, completed: done })
@@ -210,8 +214,7 @@ export function ConnectionActions({
     reopen(verdict.pending, seq)
     if (seq !== checkSeq.current) return
     if (verdict.ready) {
-      for (const req of checked) {
-        const key = doneKeyOf(req)
+      for (const key of doneAtStart) {
         if (!completedRef.current.has(key)) completedRef.current.set(key, seq)
       }
       setCompleted(new Set(completedRef.current.keys()))

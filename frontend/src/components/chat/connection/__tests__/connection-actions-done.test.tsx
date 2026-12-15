@@ -316,6 +316,34 @@ describe('a pending verdict reopens a finished item', () => {
     expect(onOpenCountChange).toHaveBeenLastCalledWith(0)
   })
 
+  it('leaves a row the user never connected open when the check finds the card ready', async () => {
+    const optional = connectionRequirement(
+      { required: false },
+      { kind: 'binding' },
+      { id: 'srv-3', name: 'Notion' },
+    )
+    const onOpenCountChange = vi.fn()
+    const onAllDone = vi.fn()
+    render(
+      <ConnectionActions
+        requirements={[confluence, optional]}
+        surface="start"
+        agentId="agent-1"
+        onOpenCountChange={onOpenCountChange}
+        onAllDone={onAllDone}
+      />,
+    )
+    readinessCheck.check.mockImplementation(answer(readinessOf(['srv-1'])))
+    await connect(screen.getAllByRole('listitem')[0], 'Confluence')
+    await waitFor(() => expect(onAllDone).toHaveBeenCalledTimes(1))
+
+    const [confluenceRow, notionRow] = screen.getAllByRole('listitem')
+    expect(confluenceRow).toHaveTextContent('Confluence 연결을 마쳤어요')
+    expect(notionRow).not.toHaveTextContent('Notion 연결을 마쳤어요')
+    expect(within(notionRow).getByRole('button', { name: 'Notion 연결하기' })).toBeEnabled()
+    expect(onOpenCountChange).toHaveBeenLastCalledWith(1)
+  })
+
   it('keeps an item finished after an older check began when that check reports it pending', async () => {
     const onOpenCountChange = vi.fn()
     render(
