@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { sheetFormat, type GridCell } from './sheet-format'
+import { usePreviewSheet, useScopedPreview } from '@/lib/hooks/use-preview-page'
 import { useOfficeFrame } from '@/lib/hooks/use-office-frame'
 import type { ArtifactSummary } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -56,23 +57,28 @@ function normalizeRows(rows: unknown[][]): SheetPreview['rows'] {
 }
 
 export function XlsxPreview(props: ArtifactPreviewProps) {
-  return <SheetBody key={props.artifact.version_id ?? props.artifact.id} {...props} />
+  const scoped = useScopedPreview()
+  return (
+    <SheetBody
+      key={scoped ? props.artifact.id : (props.artifact.version_id ?? props.artifact.id)}
+      {...props}
+    />
+  )
 }
 
 function SheetBody({ artifact }: ArtifactPreviewProps) {
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const binary = useArtifactArrayBuffer(artifact)
   const [sheets, setSheets] = useState<SheetPreview[]>([])
-  const [activeSheetName, setActiveSheetName] = useState<string | null>(null)
+  const [activeSheetName, setActiveSheetName] = usePreviewSheet()
   const [renderError, setRenderError] = useState<string | null>(null)
-  const [isParsing, setIsParsing] = useState(false)
+  const [parsed, setParsed] = useState<ArrayBuffer | null>(null)
 
   useEffect(() => {
     if (!binary.data) return
     let cancelled = false
     void (async () => {
       try {
-        setIsParsing(true)
         setRenderError(null)
         const XLSX = await import('xlsx')
         const workbook = XLSX.read(binary.data, {
@@ -141,25 +147,27 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
           }
         })
         if (!cancelled) {
+          setParsed(binary.data)
           setSheets(nextSheets)
-          setActiveSheetName(nextSheets[0]?.name ?? null)
+          setActiveSheetName((current) =>
+            nextSheets.some((s) => s.name === current) ? current : (nextSheets[0]?.name ?? null),
+          )
         }
       } catch (error) {
         if (!cancelled) setRenderError(error instanceof Error ? error.message : String(error))
-      } finally {
-        if (!cancelled) setIsParsing(false)
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [binary.data])
+  }, [binary.data, setActiveSheetName])
 
   const activeSheet = useMemo(
     () => sheets.find((sheet) => sheet.name === activeSheetName) ?? sheets[0] ?? null,
     [activeSheetName, sheets],
   )
-  const error = binary.error instanceof Error ? binary.error.message : renderError
+  const error = binary.error ? String(binary.error) : renderError
+  const pending = !error && (binary.isLoading || (!!binary.data && parsed !== binary.data))
   const columnCount = activeSheet?.rows.reduce((max, row) => Math.max(max, row.length), 0) ?? 0
   const columnIndexes = Array.from({ length: columnCount }, (_, index) => index)
 
@@ -167,7 +175,8 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
     <DocumentPreviewShell
       artifact={artifact}
       title={artifact.display_name}
-      isLoading={binary.isLoading || isParsing}
+      isLoading={pending && !parsed}
+      refreshing={pending && !!parsed}
       error={error}
       toolbar={
         sheets.length > 1 ? (
@@ -232,7 +241,9 @@ function SheetBody({ artifact }: ArtifactPreviewProps) {
               ))}
             </tbody>
           </table>
-          {activeSheet.hasChart && binary.data ? <SheetChart bytes={binary.data} /> : null}
+          {activeSheet.hasChart && parsed ? (
+            <SheetChart key={activeSheet.name} bytes={parsed} />
+          ) : null}
           {activeSheet.truncated ? (
             <div className="border-t border-border/60 px-3 py-2 text-xs text-muted-foreground">
               {t('truncatedGrid', { rows: MAX_ROWS, columns: MAX_COLUMNS })}

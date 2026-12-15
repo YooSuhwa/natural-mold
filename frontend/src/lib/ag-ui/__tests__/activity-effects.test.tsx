@@ -383,3 +383,52 @@ describe('AG-UI conversation activity effects', () => {
     expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false)
   })
 })
+
+it('refreshes the open document once on a live save, before the reply finishes', async () => {
+  const { store, wrapper } = providers()
+  const first = file('d2378687-17c4-4b49-bfe1-cf12914f570e', '98553d89-1416-49e9-a245-ca4ba57dc90f')
+  const latest = { ...first, version_number: 2, version_id: '8e48848a-ebb1-494b-82db-d217ac616e6f' }
+  const lookup = vi.mocked(listConversationArtifacts).mockResolvedValue([first])
+  const pointer = activity('moldy.file_event', 'previous-file', {
+    id: first.id,
+    version_id: first.version_id,
+    op: 'created',
+  })
+  const options = { runId: nextRunId }
+  const view = renderHook(
+    ({ options }: EffectsProps) => {
+      useConversationArtifacts(conversationId)
+      useMoldyAgUiActivityEffects(conversationId, [pointer], options)
+    },
+    { initialProps: { activities: [], options } as EffectsProps, wrapper },
+  )
+  const current = () => store.get(chatArtifactsAtom)[conversationId]?.items[0]
+  await waitFor(() => expect(current()?.version_id).toBe(first.version_id))
+  const save = {
+    kind: 'tool',
+    title: 'revise_saved_document',
+    namespace: [],
+    id: 't',
+    toolCallId: 'call',
+    runId: nextRunId,
+    status: 'complete',
+  } as const
+  const refresh = Promise.withResolvers<ArtifactSummary[]>()
+  lookup.mockClear().mockReturnValue(refresh.promise)
+  const update = (call: import('@/lib/chat/activity-types').RunActivity) =>
+    view.rerender({ activities: [], options: { ...options, nativeActivities: [call] } })
+  update({ ...save, runId })
+  update({ ...save, status: 'running' })
+  expect(lookup).not.toHaveBeenCalled()
+  update(save)
+  await waitFor(() => expect(lookup).toHaveBeenCalledTimes(1))
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  expect(current()?.version_id).toBe(first.version_id)
+  refresh.resolve([latest])
+  await waitFor(() => expect(current()?.version_id).toBe(latest.version_id))
+  update({ ...save })
+  expect(lookup).toHaveBeenCalledTimes(1)
+  expect(store.get(chatRightRailAtom).mode).toBe('none')
+})

@@ -264,6 +264,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   )
   useMoldyAgUiActivityEffects(conversationId, state.activities, {
     runId: activityRunId,
+    nativeActivities: state.readDenied || state.readPaused ? undefined : state.nativeActivities,
     liveActivityIds: state.liveActivityIds,
     serverMessages:
       state.snapshot && !state.readDenied

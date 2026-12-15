@@ -46,8 +46,7 @@ export function useMoldyAgUiFileActivities(
     }
   }, [client, conversationId, enabled, revision])
 
-  const authorized =
-    files.isSuccess && files.isFetchedAfterMount && !files.isFetching ? files.data : undefined
+  const authorized = files.isSuccess && files.isFetchedAfterMount ? files.data : undefined
   return useMemo(() => {
     const byId = new Map(
       (authorized ?? [])

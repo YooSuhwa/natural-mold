@@ -63,6 +63,7 @@ it('reopens the same page on save, clamps shorter versions and resets for a diff
     await user.click(screen.getByRole('button', { name: '다음 페이지' }))
     await user.click(screen.getByRole('button', { name: '다음 페이지' }))
     await screen.findByText('3 / 3')
+    await user.click(screen.getByRole('button', { name: '확대' }))
     rerender(
       <DocumentEditorHost>
         <span>불러오는 중</span>
@@ -70,10 +71,12 @@ it('reopens the same page on save, clamps shorter versions and resets for a diff
     )
     rerender(view('a', 'v2', 3))
     await waitFor(() => expect(screen.getByText('3 / 3')).toBeVisible())
+    expect(screen.getByText('125%')).toBeVisible()
     rerender(view('a', 'v3', 2))
     await screen.findByText('2 / 2')
     rerender(view('b', 'v3', 4))
     await screen.findByText('1 / 4')
+    expect(screen.getByText('100%')).toBeVisible()
   } finally {
     vi.unstubAllGlobals()
   }

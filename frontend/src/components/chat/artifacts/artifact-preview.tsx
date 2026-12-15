@@ -1,5 +1,6 @@
 'use client'
 
+import { useScopedPreview } from '@/lib/hooks/use-preview-page'
 import { useDocumentCopy } from '@/lib/hooks/use-document-copy'
 import { Button } from '@/components/ui/button'
 import { documentKeys } from '@/lib/api/document-keys'
@@ -26,6 +27,7 @@ export function ArtifactPreview({
   textLoader,
 }: ArtifactPreviewProps) {
   const t = useTranslations('chat.rightRail.artifacts')
+  const scoped = useScopedPreview()
   const provider = artifact ? getArtifactPreviewProvider(artifact) : null
   const shouldLoadText = Boolean(
     artifact &&
@@ -92,7 +94,9 @@ export function ArtifactPreview({
   const previewKey = JSON.stringify([
     !!textLoader,
     artifact.id,
-    artifact.version_id ?? artifact.sha256,
+    scoped && !textLoader && (provider.id === 'xlsx' || provider.id === 'hwp-hwpx')
+      ? provider.id
+      : (artifact.version_id ?? artifact.sha256),
   ])
   if (textQuery.data?.truncated) {
     return (

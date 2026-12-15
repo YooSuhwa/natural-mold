@@ -57,7 +57,10 @@ export function HangulPages({
   const instance = useRef<InstanceType<RhwpModule['HwpDocument']> | null>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState<ArrayBuffer | null>(null)
-  const [initialPage] = useState(pageIndex)
+  const currentPage = useRef(pageIndex)
+  useLayoutEffect(() => {
+    currentPage.current = pageIndex
+  }, [pageIndex])
   const first = useRef(true)
   const scrollToPage = (index: number) => {
     const view = viewport.current
@@ -80,9 +83,9 @@ export function HangulPages({
         doc.setDpi(96)
         const total = doc.pageCount()
         if (total < 1 || total > 10000) throw new Error('Page count')
-        first.current = true
+        if (currentPage.current >= total) first.current = true
         setPageCount(total)
-        setPageIndex(Math.min(initialPage, total - 1))
+        setPageIndex(Math.min(currentPage.current, total - 1))
         setRenderError(null)
         setReady(bytes)
       })
@@ -94,11 +97,11 @@ export function HangulPages({
       instance.current?.free()
       instance.current = null
     }
-  }, [binary.data, initialPage, setPageIndex])
+  }, [binary.data, setPageIndex])
 
   useLayoutEffect(() => {
     const doc = instance.current
-    if (!doc || !ready || ready !== binary.data) return
+    if (!doc || !ready) return
     const urls: Record<number, string> = {}
     try {
       for (let i = Math.max(0, pageIndex - 1); i < Math.min(pageCount, pageIndex + 2); i++) {
@@ -120,13 +123,14 @@ export function HangulPages({
       })
     }
     return () => Object.values(urls).forEach((url) => URL.revokeObjectURL(url))
-  }, [binary.data, ready, pageIndex, pageCount])
-  const error = binary.error instanceof Error ? binary.error.message : renderError
+  }, [ready, pageIndex, pageCount])
+  const error = binary.error ? String(binary.error) : renderError
   return (
     <DocumentPreviewShell
       artifact={artifact}
       title={title}
-      isLoading={binary.isLoading}
+      isLoading={!ready && binary.isLoading}
+      refreshing={!!ready && ready !== binary.data}
       error={error}
       toolbar={
         pageCount > 0 && (
@@ -156,7 +160,7 @@ export function HangulPages({
           }
         }}
       >
-        {ready && ready === binary.data ? (
+        {ready ? (
           Array.from({ length: pageCount }, (_, i) => (
             <div
               key={i}

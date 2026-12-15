@@ -1,10 +1,11 @@
+import { PreviewPageScope } from '@/lib/hooks/use-preview-page'
 import { expect, it, vi } from 'vitest'
 import * as Xlsx from 'xlsx'
-import { render, screen } from '../../../../../tests/test-utils'
+import { render, screen, userEvent } from '../../../../../tests/test-utils'
 import { XlsxPreview } from '../providers/xlsx-preview'
 import type { ArtifactPreviewProps } from '../preview-registry'
 
-const data = vi.hoisted(() => ({ data: undefined as ArrayBuffer | undefined }))
+const data = vi.hoisted(() => ({ data: undefined as ArrayBuffer | undefined, isLoading: false }))
 vi.mock('../providers/use-artifact-binary', () => ({ useArtifactArrayBuffer: () => data }))
 const props = {
   artifact: { id: 'a', display_name: '분석.xlsx', version_id: '1' },
@@ -79,4 +80,40 @@ it('renders won prices, negative values and formula totals in the saved number f
   expect(screen.getByText('-')).toBeVisible()
   expect(screen.getByTitle('A2 · =A1*222')).toHaveTextContent('₩19,758,000')
   expect(screen.getByText('89000')).toBeVisible()
+})
+
+it('follows the active worksheet and zoom only for revisions of the same document', async () => {
+  const view = (id: string, version_id: string, value: string) => {
+    const workbook = Xlsx.utils.book_new()
+    Xlsx.utils.book_append_sheet(workbook, Xlsx.utils.aoa_to_sheet([['개요']]), '요약')
+    Xlsx.utils.book_append_sheet(workbook, Xlsx.utils.aoa_to_sheet([[value]]), '매출')
+    data.data = Xlsx.write(workbook, { type: 'array', bookType: 'xlsx' })
+    return (
+      <PreviewPageScope key={id} documentKey={id}>
+        <XlsxPreview {...props} artifact={{ ...props.artifact, id, version_id }} />
+      </PreviewPageScope>
+    )
+  }
+  const user = userEvent.setup()
+  const { rerender } = render(view('x', '1', '74명'))
+  await user.click(await screen.findByRole('button', { name: '매출' }))
+  await user.click(screen.getByRole('button', { name: '확대' }))
+  expect(screen.getByText('74명')).toBeVisible()
+  const table = screen.getByRole('table')
+  const next = view('x', '2', '108명')
+  const bytes = data.data
+  data.data = undefined
+  data.isLoading = true
+  rerender(next)
+  const busy = table.closest('[aria-busy="true"]')
+  data.isLoading = false
+  data.data = bytes
+  expect(busy).toBeInTheDocument()
+  rerender(view('x', '2', '108명'))
+  expect(await screen.findByText('108명')).toBeVisible()
+  expect(screen.getByRole('table')).toBe(table)
+  expect(screen.getByText('125%')).toBeVisible()
+  rerender(view('y', '2', '108명'))
+  expect(await screen.findByText('개요')).toBeVisible()
+  expect(screen.getByText('100%')).toBeVisible()
 })

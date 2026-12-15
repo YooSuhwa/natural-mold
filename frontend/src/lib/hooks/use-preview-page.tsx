@@ -10,9 +10,11 @@ import {
   type ReactNode,
 } from 'react'
 
-const PageContext = createContext<[number, Dispatch<SetStateAction<number>>] | null>(null)
+type Setting<T> = [T, Dispatch<SetStateAction<T>>]
+type ViewSettings = { page: Setting<number>; zoom: Setting<number>; sheet: Setting<string | null> }
+const PageContext = createContext<ViewSettings | null>(null)
 
-type Bookmark = { documentKey: string; index: number }
+type Bookmark = { documentKey: string; index: number; zoom: number; sheet: string | null }
 const LastPage = createContext<[Bookmark | null, Dispatch<SetStateAction<Bookmark | null>>] | null>(
   null,
 )
@@ -31,18 +33,44 @@ export function PreviewPageScope({
 }) {
   const last = useContext(LastPage)
   const remember = last?.[1]
-  const page = useState(() => (last?.[0]?.documentKey === documentKey ? last[0].index : 0))
+  const prior = last?.[0]?.documentKey === documentKey ? last[0] : null
+  const page = useState(prior?.index ?? 0)
+  const zoom = useState(prior?.zoom ?? 100)
+  const sheet = useState(prior?.sheet ?? null)
   const [index] = page
+  const [scale] = zoom
+  const [name] = sheet
   useLayoutEffect(() => {
-    remember?.((prior) =>
-      prior?.documentKey === documentKey && prior.index === index ? prior : { documentKey, index },
+    remember?.((old) =>
+      old?.documentKey === documentKey &&
+      old.index === index &&
+      old.zoom === scale &&
+      old.sheet === name
+        ? old
+        : { documentKey, index, zoom: scale, sheet: name },
     )
-  }, [documentKey, index, remember])
-  return <PageContext.Provider value={page}>{children}</PageContext.Provider>
+  }, [documentKey, index, scale, name, remember])
+  return <PageContext.Provider value={{ page, zoom, sheet }}>{children}</PageContext.Provider>
 }
 
 export function usePreviewPage() {
   const scoped = useContext(PageContext)
   const local = useState(0)
-  return [...(scoped ?? local), scoped !== null] as const
+  return [...(scoped?.page ?? local), scoped !== null] as const
+}
+
+export function usePreviewZoom() {
+  const scoped = useContext(PageContext)
+  const local = useState(100)
+  return scoped?.zoom ?? local
+}
+
+export function usePreviewSheet() {
+  const scoped = useContext(PageContext)
+  const local = useState<string | null>(null)
+  return scoped?.sheet ?? local
+}
+
+export function useScopedPreview() {
+  return useContext(PageContext) !== null
 }

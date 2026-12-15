@@ -1,3 +1,4 @@
+import { getArtifactArrayBuffer } from '@/lib/api/artifacts'
 import { PreviewPageScope } from '@/lib/hooks/use-preview-page'
 import { DocumentPreviewShell } from '../providers/document-preview-shell'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
@@ -100,6 +101,47 @@ describe('ArtifactPreview data viewers', () => {
     pdfEngine.cancel.mockClear()
     mockedGetArtifactTextContent.mockReset()
     vi.mocked(apiFetchBinary).mockReset()
+  })
+
+  it('repaints an open Hangul page on the same surface and drops it on read failure', async () => {
+    const user = userEvent.setup()
+    const file = artifact({
+      extension: 'hwpx',
+      mime_type: 'application/x-hwpx',
+      display_name: '문서.hwpx',
+      artifact_kind: 'document',
+    })
+    const view = (version_id: string) => (
+      <PreviewPageScope documentKey="same">
+        <ArtifactPreview artifact={{ ...file, version_id }} />
+      </PreviewPageScope>
+    )
+    const url = vi.fn(() => 'blob:page')
+    vi.stubGlobal('measureTextWidth', vi.fn())
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = url
+        static revokeObjectURL = vi.fn()
+      },
+    )
+    try {
+      const { rerender } = render(view('v1'))
+      await user.click(await screen.findByRole('button', { name: '다음 페이지' }))
+      await screen.findByText('2 / 3')
+      const page = screen.getByRole('img', { name: '문서.hwpx' })
+      url.mockClear()
+      rerender(view('v2'))
+      await waitFor(() => expect(url).toHaveBeenCalled())
+      expect(screen.getByRole('img', { name: '문서.hwpx' })).toBe(page)
+      expect(screen.getByText('2 / 3')).toBeVisible()
+      vi.mocked(getArtifactArrayBuffer).mockRejectedValueOnce(new Error('denied'))
+      rerender(view('v3'))
+      await screen.findByRole('alert')
+      expect(page).not.toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it.each([{ id: 'second' }, { version_id: 'version-2' }])(
