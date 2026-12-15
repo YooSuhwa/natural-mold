@@ -87,6 +87,8 @@ class AgUiV1Projector:
         self._slot_scopes: dict[str, Namespace] = {}
         self._started = False
         self._journal_read = False
+        self._initial_state = not tool_continuations and self.source_run_id == self.run_id
+        self._prior_plan: list[Any] | None = None
         self.closed = False
 
     @property
@@ -194,6 +196,28 @@ class AgUiV1Projector:
             return self.finish(status)
         return []
 
+    def _current_plan(self, method: str, data: Mapping[str, Any]) -> Mapping[str, Any]:
+        """A checkpoint first repeats the preceding plan alongside a new human message."""
+        todos = data.get("todos")
+        if self._initial_state and method == "values":
+            self._initial_state = False
+            messages = data.get("messages")
+            if (
+                isinstance(messages, list)
+                and len(messages) > 1
+                and isinstance(messages[-1], Mapping)
+                and messages[-1].get("type") in {"human", "user"}
+                and isinstance(todos, list)
+                and todos
+            ):
+                self._prior_plan = todos
+        if isinstance(todos, list):
+            self._initial_state = False
+            if self._prior_plan and method == "values" and todos == self._prior_plan:
+                return {**data, "todos": []}
+            self._prior_plan = None
+        return data
+
     def _hide_interrupt(self, interrupt_id: str) -> None:
         self._hidden_interrupts.add(interrupt_id)
         self._pending.discard(interrupt_id)
@@ -264,6 +288,8 @@ class AgUiV1Projector:
                 owner, data.get("tool_call_id"), source_id
             ):
                 return []
+        if not namespace and isinstance(data, Mapping) and method in {"values", "updates"}:
+            data = self._current_plan(method, data)
         if method in {"values", "updates", "tasks"} and isinstance(data, Mapping):
             data = {
                 key: data[key] for key in ("todos", "interrupts", "__interrupt__") if key in data
