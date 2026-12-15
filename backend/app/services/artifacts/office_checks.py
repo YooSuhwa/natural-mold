@@ -126,12 +126,20 @@ def evaluate(formula: str, values: dict[str, str]) -> Decimal:
     raise ValueError("Division by zero")
 
 
-def matches_cache(value: str, formula: str, known: dict[str, str]) -> bool:
+def matches_cache(
+    value: str, formula: str, known: dict[str, str], formulas: dict[str, str]
+) -> bool:
     expected = evaluate(formula, known)
     actual = number(value)
-    if "/" in formula:
+    if actual == expected:
+        return True
+    operation, refs = operands(formula)
+    share_total = operation == "sum" and all(
+        "/" in formulas.get(ref, "") and 0 <= number(known[ref]) <= 1 for ref in refs
+    )
+    if operation in {"/", "ratio"} or share_total:
         return abs(actual - expected) <= abs(expected) * Decimal("5e-15")
-    return actual == expected
+    return False
 
 
 def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str, str]]:
@@ -156,7 +164,7 @@ def sheet_values(parts: dict[str, bytes]) -> tuple[str, dict[str, str], dict[str
             formulas[addr] = f.text or ""
     known = {k: v for k, v in values.items() if k not in formulas}
     for addr in calculation_order(formulas):
-        if not matches_cache(values[addr], formulas[addr], known):
+        if not matches_cache(values[addr], formulas[addr], known, formulas):
             raise ValueError("Stale formula")
         known[addr] = values[addr]
     return sheets[0].attrib["name"], values, formulas

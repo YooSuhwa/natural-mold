@@ -185,3 +185,25 @@ def test_repair_dependent_absolute_share_only_when_unchanged_cache(formula):
     assert office_checks.sheet_values(office_checks.read_package(data))[1]["C1"] == "0.25"
     with pytest.raises(ValueError, match="Stale formula"):
         office_fields.verify_sheet(workbook(75, "0.5"), workbook(25, "0.6"), change)
+
+
+def test_sum_of_rounded_shares_accepts_one_but_not_wrong_totals_or_money():
+    def parts(share_total="1", sales_total="27056000"):
+        return {
+            "xl/workbook.xml": b'<workbook><sheet name="Sales"/></workbook>',
+            "xl/worksheets/sheet1.xml": (
+                '<worksheet><c r="E6"><v>9612000</v></c><c r="E7"><v>8544000</v></c>'
+                '<c r="E8"><v>8900000</v></c>'
+                f'<c r="E9"><f>SUM(E6:E8)</f><v>{sales_total}</v></c>'
+                '<c r="F6"><f>IFERROR(E6/$E$9,0)</f><v>0.35526315789473684</v></c>'
+                '<c r="F7"><f>IFERROR(E7/$E$9,0)</f><v>0.3157894736842105</v></c>'
+                '<c r="F8"><f>IFERROR(E8/$E$9,0)</f><v>0.32894736842105265</v></c>'
+                f'<c r="F9"><f>SUM(F6:F8)</f><v>{share_total}</v></c></worksheet>'
+            ).encode(),
+        }
+
+    assert office_checks.sheet_values(parts())[1]["F9"] == "1"
+    with pytest.raises(ValueError, match="Stale formula"):
+        office_checks.sheet_values(parts(share_total="0.999999"))
+    with pytest.raises(ValueError, match="Stale formula"):
+        office_checks.sheet_values(parts(sales_total="27056000.00000001"))

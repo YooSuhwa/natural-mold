@@ -5,6 +5,8 @@ import io
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def _load_script_module():
     root = Path(__file__).resolve().parents[1]
@@ -26,13 +28,15 @@ def _load_script_module():
     return module
 
 
+@pytest.mark.parametrize("configured", ["", "gpt-image-2.6-sunburst"])
 def test_generate_image_uses_images_generations_for_gpt_image_model(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, configured: str
 ) -> None:
     module = _load_script_module()
     monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1")
     monkeypatch.setenv("IMAGE_API_KEY", "secret-key")
 
+    monkeypatch.setenv("IMAGE_MODEL", configured)
     calls: list[dict] = []
 
     def fake_post_json(url: str, headers: dict, payload: dict, timeout: float):
@@ -67,7 +71,7 @@ def test_generate_image_uses_images_generations_for_gpt_image_model(
     assert output_path.suffix == ".png"
     assert calls[0]["url"] == "https://image.example/v1/images/generations"
     assert calls[0]["headers"]["Authorization"] == "Bearer secret-key"
-    assert calls[0]["payload"]["model"] == "gpt-image-2"
+    assert calls[0]["payload"]["model"] == (configured or "gpt-image-2")
     assert calls[0]["payload"]["prompt"] == "A small teal robot icon"
     assert calls[0]["payload"]["size"] == "1024x1536"
     assert "modalities" not in calls[0]["payload"]
@@ -375,7 +379,6 @@ def test_edit_sends_selected_file_and_preserves_original(tmp_path, monkeypatch):
 
 
 def test_edit_never_falls_back_or_sends_unrelated_files(tmp_path, monkeypatch):
-    import pytest
 
     module = _load_script_module()
     monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1")
