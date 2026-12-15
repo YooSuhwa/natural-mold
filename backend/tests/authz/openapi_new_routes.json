@@ -63680,6 +63680,11 @@
           "title": "Can Invite",
           "type": "boolean"
         },
+        "can_request_opinions": {
+          "default": false,
+          "title": "Can Request Opinions",
+          "type": "boolean"
+        },
         "candidate_ids": {
           "items": {
             "format": "uuid",
