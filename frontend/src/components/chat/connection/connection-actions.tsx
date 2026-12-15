@@ -116,12 +116,24 @@ export function ConnectionActions({
       setLocalStatus(statusEvent.status)
   }
   const [attempted, setAttempted] = useState(initiallyAttempted)
-  const [completed, setCompleted] = useState<ReadonlySet<number>>(() => new Set())
+  const [completed, setCompleted] = useState<ReadonlySet<string>>(() => new Set())
   const [allDone, setAllDone] = useState(false)
-  const completedRef = useRef(new Set<number>())
+  const completedRef = useRef(new Map<string, number>())
   const allDoneRef = useRef(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const lastCompleted = useRef<{ index: number; focus: Element | null } | null>(null)
+  const [appliedItems, setAppliedItems] = useState(items)
+  if (items !== appliedItems) {
+    setAppliedItems(items)
+    const kept = new Set(items.map(doneKeyOf).filter((key) => completed.has(key)))
+    if (kept.size !== completed.size) setCompleted(kept)
+  }
+  useEffect(() => {
+    const present = new Set(items.map(doneKeyOf))
+    for (const key of completedRef.current.keys()) {
+      if (!present.has(key)) completedRef.current.delete(key)
+    }
+  }, [items])
   const [appliedRefusal, setAppliedRefusal] = useState(refusal)
   if (refusal !== appliedRefusal) {
     setAppliedRefusal(refusal)
@@ -129,7 +141,7 @@ export function ConnectionActions({
     setAllDone(false)
   }
   useEffect(() => {
-    completedRef.current = new Set()
+    completedRef.current = new Map()
     allDoneRef.current = false
   }, [refusal])
   const checkSeq = useRef(0)
@@ -151,11 +163,29 @@ export function ConnectionActions({
   const rows = items.length > 1 || surface === 'skipped'
   const shownStatus = status === undefined ? localStatus : status
 
-  async function verify(trigger: 'completion' | 'recheck', index?: number) {
+  function reopen(pending: readonly ConnectionRequirement[], seq: number) {
+    let changed = false
+    for (const req of pending) {
+      const key = doneKeyOf(req)
+      const at = completedRef.current.get(key)
+      if (at === undefined || at >= seq) continue
+      completedRef.current.delete(key)
+      changed = true
+    }
+    if (changed) setCompleted(new Set(completedRef.current.keys()))
+  }
+
+  async function verify(trigger: 'completion' | 'recheck', own?: ConnectionRequirement) {
     const seq = ++checkSeq.current
     setLocalStatus('checking')
-    const verdict = await check(items, { surface, completed: completedRef.current })
-    if (seq !== checkSeq.current || !live()) return
+    const done = new Set<number>()
+    items.forEach((req, index) => {
+      if (completedRef.current.has(doneKeyOf(req))) done.add(index)
+    })
+    const verdict = await check(items, { surface, completed: done })
+    if (!live()) return
+    reopen(verdict.pending, seq)
+    if (seq !== checkSeq.current) return
     if (verdict.ready) {
       setLocalStatus('connected')
       if (!allDoneRef.current) {
@@ -171,11 +201,6 @@ export function ConnectionActions({
       else setLocalStatus(outcome)
       return
     }
-    const own = index === undefined ? undefined : items[index]
-    if (own && index !== undefined && verdict.pending.includes(own)) {
-      completedRef.current.delete(index)
-      setCompleted(new Set(completedRef.current))
-    }
     setLocalStatus(own ? connectionCompletionStatus(own, verdict) : null)
   }
 
@@ -185,14 +210,15 @@ export function ConnectionActions({
   }
 
   function complete(index: number) {
+    const req = items[index]
     if (!live()) return
-    completedRef.current.add(index)
+    completedRef.current.set(doneKeyOf(req), checkSeq.current)
     lastCompleted.current = { index, focus: document.activeElement }
-    setCompleted(new Set(completedRef.current))
-    onItemDone?.(items[index])
+    setCompleted(new Set(completedRef.current.keys()))
+    onItemDone?.(req)
     if (!continues) setLocalStatus(null)
     else if (onCheck) requestCheck()
-    else void verify('completion', index)
+    else void verify('completion', req)
   }
 
   function connectButton(req: ConnectionRequirement, index: number, emphasized: boolean) {
@@ -269,8 +295,9 @@ export function ConnectionActions({
     !allDone &&
     (attempted || !!onCheck || actions.some((action) => action === 'recheck'))
   const showRetry = continues && !!onRetry && actions.some((action) => action === 'retry')
-  const settled = (index: number) => !continues && completed.has(index)
-  const open = items.filter((_, index) => !completed.has(index)).length
+  const isDone = (req: ConnectionRequirement) => completed.has(doneKeyOf(req))
+  const settled = (req: ConnectionRequirement) => !continues && isDone(req)
+  const open = items.filter((req) => !isDone(req)).length
   const reportOpen = useEffectEvent((count: number) => onOpenCountChange?.(count))
   useEffect(() => reportOpen(open), [open])
   useEffect(() => {
@@ -287,7 +314,8 @@ export function ConnectionActions({
       next?.focus()
     })
   }, [completed])
-  const single = rows || items.length === 0 || settled(0) ? null : connectButton(items[0], 0, true)
+  const single =
+    rows || items.length === 0 || settled(items[0]) ? null : connectButton(items[0], 0, true)
   const listKeyWarning = rows && hasApiKeyItem(items)
 
   return (
@@ -298,12 +326,12 @@ export function ConnectionActions({
             <li
               key={connectionRequirementKey(req, index)}
               data-row={index}
-              data-open={completed.has(index) ? undefined : ''}
-              tabIndex={completed.has(index) ? -1 : undefined}
+              data-open={isDone(req) ? undefined : ''}
+              tabIndex={isDone(req) ? -1 : undefined}
               className="flex flex-wrap items-center justify-between gap-2"
             >
-              <ConnectionRowText req={req} surface={surface} done={completed.has(index)} />
-              {!completed.has(index) &&
+              <ConnectionRowText req={req} surface={surface} done={isDone(req)} />
+              {!isDone(req) &&
                 (surface !== 'skipped' || skippedItemKind(req) === 'connect') &&
                 connectButton(req, index, false)}
             </li>
@@ -378,6 +406,10 @@ export function ConnectionActions({
       )}
     </div>
   )
+}
+
+function doneKeyOf(req: ConnectionRequirement): string {
+  return `${connectionRequirementKey(req, 0)}:${req.resource.name}`
 }
 
 function ConnectionRowText({
