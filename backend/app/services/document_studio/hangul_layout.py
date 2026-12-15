@@ -72,11 +72,16 @@ def _table(table, fonts: dict[str, int]):
     if len(caption) == 1:
         p = caption[0]
         runs = p.findall("./{*}run")
-        text = p.find("./{*}run/{*}t")
-        if len(runs) == 1 and len(runs[0]) == 1 and text is not None and hangul.plain_text(text):
-            font = fonts.get(runs[0].get("charPrIDRef"), 0)
+        texts = p.findall("./{*}run/{*}t")
+        if (
+            runs
+            and len(texts) == len(runs)
+            and all(len(run) == 1 for run in runs)
+            and all(hangul.plain_text(text) for text in texts)
+        ):
+            font = max(fonts.get(run.get("charPrIDRef"), 0) for run in runs)
             width = _amount(size, "width")
-            if len("".join(text.itertext())) * font <= width:
+            if (len("".join(p.itertext())) + len(p.findall(".//{*}nbSpace"))) * font <= width:
                 changed = _reserve(p, width, font, font * 3 // 10)
                 margin = table.find("./{*}outMargin")
                 if changed and margin is not None and margin.get("bottom") == "0":

@@ -99,3 +99,13 @@ def test_leave_explicit_geometry_and_mixed_content_alone(paragraphs):
 def test_prevent_publication_of_incomplete_and_overprinted_pages(issue):
     with pytest.raises(SourceError, match="4쪽"):
         authored.check_layout([{"page": 4, "issues": [issue]}])
+
+
+def test_decorated_caption_accounts_for_all_text_runs():
+    caption = TEXT.replace("</run>", '</run><run charPrIDRef="3"><t>사실</t></run>')
+    raw = package(SCENE.replace(f"<subList>{TEXT}</subList>", f"<subList>{caption}</subList>"))
+    data, _ = authored.inspect(raw, "hwpx")
+    root, _ = hangul.section(data)
+    lines = root.findall(".//{*}caption//{*}lineseg")
+    assert len(lines) == 1 and lines[0].get("textheight") == "920"
+    assert [n.text for n in root.findall(".//{*}caption//{*}t")] == ["운행 일정", "사실"]

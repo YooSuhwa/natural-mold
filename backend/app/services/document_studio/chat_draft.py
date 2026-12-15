@@ -1,7 +1,9 @@
 """Compose immutable text revisions from successful chat messages. No files or code execution."""
 
+import io
 import json
 import re
+import tokenize
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -140,6 +142,20 @@ def _history(room: str, messages: Sequence[Any]) -> dict[str, Draft[Project | Di
     return known
 
 
+def _empty_marker(code: bytes) -> int | None:
+    if "○".encode() not in code and "◯".encode() not in code:
+        return None
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(code.decode()).readline):
+            if tok.type in (tokenize.STRING, tokenize.FSTRING_MIDDLE) and re.search(
+                "[○◯]{2,}", tok.string
+            ):
+                return tok.start[0]
+    except (tokenize.TokenError, IndentationError):
+        return None
+    return None
+
+
 def composer(kinds: set[str]):
     @tool
     async def compose_studio_draft(
@@ -191,6 +207,16 @@ def composer(kinds: set[str]):
                 "몰디가 수식 결과를 계산하고 검증합니다."
             }
         key = draft.key(room)
+        if draft.job.kind == "hwpx" and (line := _empty_marker(draft.code)):
+            return {
+                "draft": key,
+                "bytes": len(draft.code),
+                "published": False,
+                "next": (
+                    f"{line}번째 줄에 빈칸이 있습니다. 값이 없으면 '미정'으로 쓰세요. "
+                    "방금 받은 draft를 base로 두고 old와 code로 해당 구절만 수정하세요."
+                ),
+            }
         command = f"python scripts/prepare.py --input draft-{key}"
         if isinstance(draft.job, DiagramJob):
             command = (

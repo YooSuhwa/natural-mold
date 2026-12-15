@@ -153,3 +153,27 @@ def test_unsupported_command_is_caught_before_approval(command):
 
     assert draft_failure(invoke(command))
     assert not draft_failure(invoke("python scripts/prepare.py --input draft-hello"))
+
+
+@pytest.mark.asyncio
+async def test_report_catches_missing_values_before_asking_to_run_a_review():
+    tool = drafts.composer({"hwpx"})
+    room = str(uuid4())
+    args = {"kind": "hwpx", "title": "계획서", "code": "holder = b.unsure('○○')"}
+    with drafts.chat(room, []):
+        first = await tool.ainvoke(args)
+    assert "draft" in first and "command" not in first
+    assert "미정" in first["next"] and "base" in first["next"]
+    messages = [
+        AIMessage(content="", tool_calls=[{"name": tool.name, "id": "first", "args": args}]),
+        ToolMessage(content=json.dumps(first), name=tool.name, tool_call_id="first"),
+    ]
+    with drafts.chat(room, messages):
+        fixed = await tool.ainvoke(
+            {"base": first["draft"], "old": "b.unsure('○○')", "code": "'미정'"}
+        )
+        assert fixed["command"].endswith(fixed["draft"])
+        note = await tool.ainvoke(
+            {**args, "code": "# ○○ 기호 대신 미정이라고 적는다\nholder = '미정'"}
+        )
+        assert "command" in note
