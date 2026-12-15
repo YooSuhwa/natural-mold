@@ -1,3 +1,19 @@
+export function studioReviewFailure(result: unknown) {
+  if (typeof result !== 'string') return null
+  const line = result.trimStart()
+  const clipped =
+    /^Error: (?:출력 )?(\d{1,3})쪽 (?:하단이 잘립니다|본문이 잘립니다|인쇄 영역을 넘습니다)/.exec(
+      line,
+    )
+  if (clipped) return { kind: 'clipped' as const, page: Number(clipped[1]) }
+  const overlap =
+    /^Error: (\d{1,3})쪽 (?:그림 겹침|표 안의 문단이 겹칩니다|표와 문장이 겹칩니다)/.exec(line)
+  if (overlap) return { kind: 'overlapping' as const, page: Number(overlap[1]) }
+  if (/^Error: 격리 실행 오류 \(출력은 참고 자료\)/.test(line))
+    return { kind: 'buildError' as const }
+  return null
+}
+
 export function missingWebPage(toolName: string, result: unknown) {
   return (
     toolName === 'web_scraper' &&

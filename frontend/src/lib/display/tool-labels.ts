@@ -71,6 +71,17 @@ export function toolResultTitle(payload: { toolName: string; args?: unknown }, t
   return displayAction(payload.toolName, args, t).display_name
 }
 
+export function studioPhase(slug: string | null | undefined, command: unknown) {
+  if (
+    !slug ||
+    !['xlsx-studio', 'hwpx-studio', 'pptx-studio'].includes(slug) ||
+    typeof command !== 'string'
+  )
+    return null
+  const draft = /^python scripts\/prepare\.py --input draft-[g-v]{32}(-[g-v]{64})?$/.exec(command)
+  return draft ? (draft[1] ? 'studioPublish' : 'studioReview') : null
+}
+
 export function displayAction(
   name: string | undefined,
   args: Record<string, unknown> | undefined,
@@ -79,20 +90,12 @@ export function displayAction(
   const skill = args?.skill_directory ?? args?.skill ?? args?.skill_name
   if (name === 'execute_in_skill' && typeof skill === 'string') {
     const slug = skill.split('/').filter(Boolean).at(-1)
-    if (
-      slug &&
-      ['xlsx-studio', 'hwpx-studio', 'pptx-studio'].includes(slug) &&
-      typeof args?.command === 'string'
-    ) {
-      const draft = /^python scripts\/prepare\.py --input draft-[g-v]{32}(-[g-v]{64})?$/.exec(
-        args.command,
-      )
-      if (draft) {
-        const phase = describeTool(draft[1] ? 'studioPublish' : 'studioReview', t)
-        return {
-          ...phase,
-          display_name: slug.split('-')[0].toUpperCase() + ' · ' + phase.display_name,
-        }
+    const phase = studioPhase(slug, args?.command)
+    if (slug && phase) {
+      const label = describeTool(phase, t)
+      return {
+        ...label,
+        display_name: slug.split('-')[0].toUpperCase() + ' · ' + label.display_name,
       }
     }
     switch (slug) {

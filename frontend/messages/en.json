@@ -3969,6 +3969,11 @@
       },
       "skillExecution": {
         "fallbackTitle": "Skill run",
+        "clipped": "Clipped on page {page} · Not saved",
+        "overlapping": "Overlap on page {page} · Not saved",
+        "buildError": "Draft failed · Not saved",
+        "reviewed": "Checked · Not yet saved",
+        "reviewedPages": "{count, plural, one {# page} other {# pages}} checked · Not yet saved",
         "running": "Running…",
         "completed": "Done",
         "failed": "Failed",

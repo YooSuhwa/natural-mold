@@ -3969,6 +3969,11 @@
       },
       "skillExecution": {
         "fallbackTitle": "스킬 실행",
+        "clipped": "{page}쪽 잘림 · 저장 안 됨",
+        "overlapping": "{page}쪽 겹침 · 저장 안 됨",
+        "buildError": "초안 생성 오류 · 저장 안 됨",
+        "reviewed": "검토 완료 · 저장 전",
+        "reviewedPages": "{count}쪽 검토 완료 · 저장 전",
         "running": "실행 중…",
         "completed": "완료",
         "failed": "실행 실패",
