@@ -13,7 +13,7 @@ disconnected tool, the way that delivery now resolves it.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
@@ -266,3 +266,84 @@ async def test_after_the_rollback_a_connected_slot_still_resumes_with_the_approv
     assert sorted((resumed.metadata_json or {})["resumed_interrupt_ids"]) == sorted(ids.values())
     await _tick()
     assert len(await _resume_runs(db, run_id)) == 1
+
+
+@pytest.mark.parametrize("approve", [False, True])
+async def test_a_question_answered_cancel_still_needs_the_connections(
+    web_chat: PausedChat, launched: list[UUID], monkeypatch: pytest.MonkeyPatch, approve: bool
+) -> None:
+    """S03: only the connection card's cancel ends the run without its connections. A
+    question answered with the text "cancel", alone or beside an approved call, continues
+    the run, so the deleted binding fails its delivery as any other answer does and the
+    approved call never runs without its tool."""
+    from tests.test_ag_ui_pending_checkpoint import question
+    from tests.test_tool_connection_wait_checkpoint_p15 import _answer
+
+    chat, db = web_chat, web_chat.db
+    streams = p4._streams(monkeypatch)
+    tool = await _tool(db, chat.conversation.id, "calendar")
+    await _bind(db, tool, await _credential(db))
+    decisions: list[dict[str, Any]] = [{"type": "respond", "message": "cancel"}]
+    if approve:
+        review = {
+            "action_requests": [
+                {"name": "ask_user", "args": {"question": "Which day?"}},
+                {"name": "calendar", "args": {"day": "tomorrow"}},
+            ],
+            "review_configs": [
+                {"action_name": "ask_user", "allowed_decisions": ["respond"]},
+                {"action_name": "calendar", "allowed_decisions": ["approve", "reject"]},
+            ],
+        }
+        interrupt_id = (await _pause(chat, review=review))["review"]
+        decisions.append({"type": "approve"})
+    else:
+        interrupt_id = (await _pause(chat, q=question("Which day?")))["q"]
+    await db.execute(
+        delete(ResourceCredentialBinding).where(ResourceCredentialBinding.resource_id == tool.id)
+    )
+    await db.commit()
+
+    await _answer(
+        chat,
+        {"interruptId": interrupt_id, "status": "resolved", "payload": {"decisions": decisions}},
+    )
+    (resumed,) = await _resume_runs(db, chat.run.id)
+    await p4._deliver(resumed.id)
+
+    stored = await p4._stored(resumed.id)
+    assert (stored.status, stored.error_code) == ("failed", "credential_binding_required")
+    assert streams == []
+
+
+async def test_a_cancel_ends_the_run_without_refreshing_an_expired_token(
+    web_chat: PausedChat, launched: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S03: a cancel runs no tool, so its resume takes the run's connections as stored. With
+    an expired OAuth token and the provider down the card's "작업 취소" still ends the run,
+    and the provider is never asked for a new token (a refresh rotates it)."""
+    from tests.test_tool_connection_wait_checkpoint_p15 import _answer, _retry
+
+    chat, db = web_chat, web_chat.db
+    streams = p4._streams(monkeypatch)
+    server = await p4._required_oauth_mcp(chat)
+    asked = _auth(cast(Any, server))
+    asked["items"][0].update(
+        resource_type="mcp_server",
+        tool_names=["calendar-tool"],
+        definition_key="mcp_oauth2",
+        connect={"kind": "oauth"},
+    )
+    ids = await _pause(chat, guard=asked)
+    refreshed = p4._provider_down(monkeypatch)
+
+    answer = _retry(ids["guard"])
+    answer["payload"]["decisions"][0]["message"] = "cancel"
+    await _answer(chat, answer)
+    (resumed,) = await _resume_runs(db, chat.run.id)
+    await p4._deliver(resumed.id)
+
+    stored = await p4._stored(resumed.id)
+    assert stored.status != "failed" and stored.error_code is None
+    assert refreshed == []
+    assert len(streams) == 1

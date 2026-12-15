@@ -1378,7 +1378,7 @@ services/ag_ui_deferred_delivery.py	_prepare	leave_to_workers and await requires
 services/ag_ui_deferred_delivery.py	_prepare	run.source == 'regenerate'	private-write
 services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume' and (not cancels)	credential
-services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume' and isinstance(answers, dict) and abandons_run(answers.values()) and any((decision_of(answer) == 'cancel' for answer in answers.values()))	credential
+services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume' and isinstance(answers, dict) and cancels_connection(answers, (run.metadata_json or {}).get('resume_decisions'))	credential
 services/ag_ui_deferred_delivery.py	_start_delivery	run.source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source not in DELIVERY_SOURCES or not checkpoint_id or (source == 'resume') != (parent_run_id is not None)	private-write

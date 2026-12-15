@@ -94,9 +94,31 @@ def abandons_run(answers: Iterable[object]) -> bool:
     return bool(answers) and all(_abandons(answer) for answer in answers)
 
 
+def cancels_connection(answers: Mapping[str, object], recorded: object) -> bool:
+    """Whether a resume's answers (by interrupt id) cancel the run from its connection card:
+    at least one ``auth_required`` slot (``recorded``: the run's ``resume_decisions``) is
+    answered ``cancel`` and every other answer rejects all of its calls. A question or an
+    approval whose text is ``cancel`` is not a connection cancel."""
+    slots = {
+        record.get("interrupt_id")
+        for record in (recorded if isinstance(recorded, list) else ())
+        if isinstance(record, Mapping) and record.get("kind") == "auth_required"
+    }
+    cancelled = {
+        ident
+        for ident, answer in answers.items()
+        if ident in slots and decision_of(answer) == "cancel"
+    }
+    return bool(cancelled) and all(
+        ident in cancelled or _rejects_all(answer) for ident, answer in answers.items()
+    )
+
+
 def _abandons(answer: object) -> bool:
-    if decision_of(answer) == "cancel":
-        return True
+    return decision_of(answer) == "cancel" or _rejects_all(answer)
+
+
+def _rejects_all(answer: object) -> bool:
     decisions = answer.get("decisions") if isinstance(answer, Mapping) else None
     return (
         isinstance(decisions, list)
@@ -105,4 +127,4 @@ def _abandons(answer: object) -> bool:
     )
 
 
-__all__ = ["abandons_run", "require_agent_ready", "resume_answers"]
+__all__ = ["abandons_run", "cancels_connection", "require_agent_ready", "resume_answers"]

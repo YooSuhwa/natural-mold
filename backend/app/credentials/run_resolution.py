@@ -90,8 +90,8 @@ def connections_strict(left_out: Iterable[requirements.LeftOut] | None) -> Itera
 _COLLECTED: ContextVar[list[dict[str, Any]] | None] = ContextVar(
     "connections_collected", default=None
 )
-_AS_STORED: ContextVar[Literal["refresh", "as_stored", "stored_on_failure"]] = ContextVar(
-    "credentials_as_stored", default="refresh"
+_AS_STORED: ContextVar[Literal["refresh", "as_stored", "stored_on_failure", "unrefreshed"]] = (
+    ContextVar("credentials_as_stored", default="refresh")
 )
 
 
@@ -156,6 +156,21 @@ def credentials_refreshed_or_as_stored() -> Iterator[None]:
     as a takeover did before, and the tool's own 401 handling answers the call.
     """
     token = _AS_STORED.set("stored_on_failure")
+    try:
+        yield
+    finally:
+        _AS_STORED.reset(token)
+
+
+@contextmanager
+def credentials_unrefreshed() -> Iterator[None]:
+    """Inside the block no OAuth token is refreshed, a tool's or an MCP server's: each
+    connection resolves with its stored values.
+
+    A resume that only cancels the run from its connection card runs no tool, so it must
+    neither fail on provider trouble nor rotate a refresh token (S03).
+    """
+    token = _AS_STORED.set("unrefreshed")
     try:
         yield
     finally:
@@ -641,7 +656,7 @@ class RunCredentialResolver:
             and self.db is not None
             and not self.read_only
             and requirements.card_enabled()
-            and _AS_STORED.get() != "as_stored"
+            and _AS_STORED.get() not in ("as_stored", "unrefreshed")
             and needs_refresh(credential, values)
         ):
             stored = values if _AS_STORED.get() == "stored_on_failure" else None
@@ -745,6 +760,9 @@ class RunCredentialResolver:
                 if self.preview and values is not None
                 else build_headers(static, values)
             )
+        elif _AS_STORED.get() == "unrefreshed":
+            values = await self._open(credential)
+            headers = connection_headers(credential.definition_key, static, values or {})
         else:
             auth = await resolve_mcp_auth(
                 self.db,
@@ -860,5 +878,6 @@ __all__ = [
     "connections_strict",
     "credentials_as_stored",
     "credentials_refreshed_or_as_stored",
+    "credentials_unrefreshed",
     "subject_mismatch",
 ]

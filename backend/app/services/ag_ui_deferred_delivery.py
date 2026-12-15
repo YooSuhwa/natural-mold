@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial
 from uuid import UUID
@@ -13,7 +14,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.executor import execute_agent_stream_langgraph, resume_agent_stream_langgraph
-from app.agent_runtime.runtime.connection_guard_items import decision_of
 from app.agent_runtime.runtime_config import AgentConfig
 from app.approvals.emergency import refuse_run
 from app.authz.conversation_agent_checks import require_agent_run
@@ -25,7 +25,7 @@ from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.credentials import connection_requirements as requirements
 from app.credentials.oauth_refresh import after_company_keys
-from app.credentials.run_resolution import connections_strict
+from app.credentials.run_resolution import connections_strict, credentials_unrefreshed
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
@@ -63,7 +63,7 @@ from app.services.conversation_run_task_registry import (
     RunTaskAlreadyRegisteredError,
     RunTaskRegistry,
 )
-from app.services.readiness_gate import abandons_run, require_agent_ready
+from app.services.readiness_gate import abandons_run, cancels_connection, require_agent_ready
 
 logger = logging.getLogger(__name__)
 
@@ -181,11 +181,10 @@ async def _prepare(
     cancels = (
         run.source == "resume"
         and isinstance(answers, dict)
-        and abandons_run(answers.values())
-        and any(decision_of(answer) == "cancel" for answer in answers.values())
+        and cancels_connection(answers, (run.metadata_json or {}).get("resume_decisions"))
     )
     left_out = await resume_left_out(db, run.id) if run.source == "resume" and not cancels else None
-    with connections_strict(left_out):
+    with connections_strict(left_out), credentials_unrefreshed() if cancels else nullcontext():
         cfg = await queue_worker.resolve_agent_context(
             db,
             row.id,
