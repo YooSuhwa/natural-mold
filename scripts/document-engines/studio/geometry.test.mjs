@@ -40,4 +40,3 @@ test('a label contained in a sibling shape still checks the actual shape boundar
   assert.equal(cellOverflow(label,cell,[{...shape,paraIdx:43}]),true)
   assert.equal(cellOverflow({...label,y:22},cell,[shape]),true)
 })
-

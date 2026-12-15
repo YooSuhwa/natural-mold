@@ -61,4 +61,3 @@ export function verifyPositions(source,result,edits){
     }
   }
 }
-

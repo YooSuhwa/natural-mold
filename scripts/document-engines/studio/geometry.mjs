@@ -34,4 +34,3 @@ export function cellOverflow(r,cell,shapes){
   return !shapes.some(s=>s.secIdx===r.secIdx && s.paraIdx===r.parentParaIdx &&
     s.outerTableControlIdx===r.controlIdx && inside(r,s,3))
 }
-

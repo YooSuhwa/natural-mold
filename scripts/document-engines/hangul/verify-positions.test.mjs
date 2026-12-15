@@ -35,4 +35,3 @@ test('overflow, overlap and displacement prevent committing the entire batch',()
   assert.throws(()=>verifyPositions(mock(before),mock(after.map((r,i)=>i===2?{...r,y:75}:r)),edits))
   assert.throws(()=>verifyPositions(mock(before),{...mock(after),pageCount:()=>13},edits))
 })
-
