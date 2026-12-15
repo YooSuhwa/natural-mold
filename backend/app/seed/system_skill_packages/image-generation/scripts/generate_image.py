@@ -207,7 +207,10 @@ class OpenAICompatibleAdapter(ImageAdapter):
             endpoint = "images/edits"
             headers["Content-Type"], body = _multipart(
                 *references, model=selected_model, prompt=prompt,
-                size=_image_api_size(aspect_ratio, image_size) if aspect_ratio else "auto",
+                size=(
+                    _image_api_size(aspect_ratio, image_size, selected_model)
+                    if aspect_ratio else "auto"
+                ),
             )
             response = _post_json(
                 f"{self.base_url}/{endpoint}", headers=headers, payload=body,
@@ -274,7 +277,7 @@ class OpenAICompatibleAdapter(ImageAdapter):
         payload: dict[str, Any] = {
             "model": model,
             "prompt": prompt,
-            "size": _image_api_size(aspect_ratio, image_size),
+            "size": _image_api_size(aspect_ratio, image_size, model),
         }
         return _post_json(
             f"{self.base_url}/images/generations",
@@ -338,7 +341,16 @@ def _uses_images_generations(model: str) -> bool:
     return any(model_name.startswith(prefix) for prefix in _DIRECT_IMAGE_MODELS)
 
 
-def _image_api_size(aspect_ratio: str | None, image_size: str | None) -> str:
+# Sizes for the variable-resolution Images API. Both edges must be multiples of 16.
+_LANDSCAPE_SIZES = {
+    (16, 9): ("1280x720", "1536x864", "2048x1152", "3840x2160"),
+    (4, 3): ("960x720", "1344x1008", "2048x1536", "3072x2304"),
+    (3, 2): ("1056x704", "1536x1024", "2016x1344", "3456x2304"),
+    (1, 1): ("816x816", "1024x1024", "2048x2048", "2880x2880"),
+}
+
+
+def _image_api_size(aspect_ratio: str | None, image_size: str | None, model: str) -> str:
     normalized_size = (image_size or "").strip().lower().replace("×", "x")
     normalized_size = re.sub(r"\s+", "", normalized_size)
     if normalized_size in _IMAGE_API_SIZES:
@@ -348,6 +360,13 @@ def _image_api_size(aspect_ratio: str | None, image_size: str | None) -> str:
     if ratio is None:
         return "1024x1024"
     width, height = ratio
+    name = model.strip().lower().rsplit("/", maxsplit=1)[-1]
+    if re.match(r"^gpt-image-2(?:$|[.-])", name):
+        level = {"512": 0, "1k": 1, "2k": 2, "4k": 3}.get(normalized_size, 1)
+        for (long, short), sizes in _LANDSCAPE_SIZES.items():
+            if max(width, height) * short == min(width, height) * long:
+                x, y = sizes[level].split("x")
+                return f"{x}x{y}" if width >= height else f"{y}x{x}"
     if width > height:
         return "1536x1024"
     if height > width:
@@ -661,6 +680,17 @@ def _adapter_for(provider: str) -> ImageAdapter:
     raise SkillError("UNSUPPORTED_PROVIDER", f"Unsupported image provider: {provider}")
 
 
+def _png_measurements(data: bytes, aspect_ratio: str | None) -> dict[str, Any]:
+    if len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"):
+        return {}
+    width = int.from_bytes(data[16:20], "big")
+    height = int.from_bytes(data[20:24], "big")
+    actual: dict[str, Any] = {"pixel_width": width, "pixel_height": height}
+    if ratio := _parse_ratio(aspect_ratio):
+        actual["aspect_ratio_matched"] = width * ratio[1] == height * ratio[0]
+    return actual
+
+
 def generate_image(
     *,
     prompt: str,
@@ -700,6 +730,7 @@ def generate_image(
         "mime_type": image.mime_type,
         "file_size_kb": round(len(image.data) / 1024, 1),
         **image.metadata,
+        **_png_measurements(image.data, aspect_ratio),
     }
 
 

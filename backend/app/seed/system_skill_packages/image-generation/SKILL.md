@@ -1,7 +1,7 @@
 ---
 name: image-generation
 description: Use for imagegen requests to create, edit or make variations of an image, illustration, thumbnail, logo, icon, scene, product mockup, or visual concept from text.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # Image Generation
@@ -39,6 +39,8 @@ For a new image, proceed directly. For edits and visual variants, describe the c
 For a report or presentation, plan a consistent palette, subject, framing and negative space across the cover and section illustrations. Use separate prompts for distinct scenes. Use an attached diagram-design skill for diagrams with exact labels and connectors. Pass the saved filenames to the document skill. Show every generated result, including variants.
 
 ## Result
+
+Presets and aspect ratios are requests. Use pixel_width and pixel_height from the saved PNG for document placement. If aspect_ratio_matched is false, report the actual shape and preserve proportions when fitting the image. Do not generate another paid image automatically.
 
 The script writes the generated image into `OUTPUTS_DIR` and prints JSON including `output_path`.
 After execution, show the generated image with:

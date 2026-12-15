@@ -73,7 +73,7 @@ def test_generate_image_uses_images_generations_for_gpt_image_model(
     assert calls[0]["headers"]["Authorization"] == "Bearer secret-key"
     assert calls[0]["payload"]["model"] == (configured or "gpt-image-2")
     assert calls[0]["payload"]["prompt"] == "A small teal robot icon"
-    assert calls[0]["payload"]["size"] == "1024x1536"
+    assert calls[0]["payload"]["size"] == "1008x1344"
     assert "modalities" not in calls[0]["payload"]
     assert calls[0]["timeout"] == 360.0
 
@@ -395,3 +395,46 @@ def test_edit_never_falls_back_or_sends_unrelated_files(tmp_path, monkeypatch):
         module.generate_image(
             prompt="수정", output_dir=root, model="chat-only", references=["a.png"]
         )
+
+
+@pytest.mark.parametrize(
+    ("model", "ratio", "preset", "size"),
+    [
+        ("gpt-image-2.6-sunburst", "16:9", "2K", "2048x1152"),
+        ("openai/gpt-image-2", "9:16", "2k", "1152x2048"),
+        ("gpt-image-2", "16:9", None, "1536x864"),
+        ("gpt-image-2", "3:4", "1K", "1008x1344"),
+        ("gpt-image-2", "1:1", "2K", "2048x2048"),
+        ("gpt-image-2", "3:2", "1K", "1536x1024"),
+        ("gpt-image-2", "16:9", "1536x1024", "1536x1024"),
+        ("gpt-image-1.5", "16:9", "2K", "1536x1024"),
+    ],
+)
+def test_sends_supported_pixel_dimensions_and_reports_actual_png(
+    tmp_path: Path, monkeypatch, model, ratio, preset, size
+):
+    import base64
+    import io
+
+    from PIL import Image
+
+    module = _load_script_module()
+    monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1/")
+    monkeypatch.setenv("IMAGE_MODEL", model)
+    data = io.BytesIO()
+    Image.new("RGB", (1536, 1024), "navy").save(data, format="PNG")
+    requests = []
+
+    def reply(url, *, payload, **kwargs):
+        requests.append(payload)
+        return {"data": [{"b64_json": base64.b64encode(data.getvalue()).decode()}]}
+
+    monkeypatch.setattr(module, "_post_json", reply)
+    result = module.generate_image(
+        prompt="야간 열차", output_dir=tmp_path, aspect_ratio=ratio, image_size=preset
+    )
+    assert [call["size"] for call in requests] == [size]
+    assert result["pixel_width"] == 1536 and result["pixel_height"] == 1024
+    assert result["aspect_ratio_matched"] is (ratio == "3:2")
+    assert result["aspect_ratio"] == ratio
+    assert Path(result["output_path"]).read_bytes() == data.getvalue()
