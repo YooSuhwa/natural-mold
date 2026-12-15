@@ -63,7 +63,12 @@ from app.services.conversation_run_task_registry import (
     RunTaskAlreadyRegisteredError,
     RunTaskRegistry,
 )
-from app.services.readiness_gate import abandons_run, cancels_connection, require_agent_ready
+from app.services.readiness_gate import (
+    abandons_run,
+    cancels_connection,
+    ends_run,
+    require_agent_ready,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -171,11 +176,17 @@ async def _prepare(
         raise InvalidDelivery
     current_user = queue_current_user(user)
     answers = payload.get("response") if isinstance(payload, dict) else None
-    if conversation.source not in DEDICATED_CHAT_SOURCES and (
-        run.source != "resume"
-        or not isinstance(answers, dict)
-        or not abandons_run(answers.values())
-    ):
+    metadata = run.metadata_json or {}
+    ends = (
+        run.source == "resume"
+        and isinstance(answers, dict)
+        and (
+            ends_run(answers, metadata.get("resume_decisions"))
+            if "resumed_interrupt_ids" in metadata or "resume_decisions" in metadata
+            else abandons_run(answers.values())
+        )
+    )
+    if conversation.source not in DEDICATED_CHAT_SOURCES and not ends:
         await require_agent_ready(db, context, row.agent_id)
     restricted = bool((run.metadata_json or {}).get("goal_followup_input_id"))
     cancels = (

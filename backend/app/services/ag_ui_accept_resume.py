@@ -59,7 +59,12 @@ async def accept_resume(
         db, context, verified.parent_run.id, public_run_id=admission.public_run_id
     )
     agent_id = await chat_service.prepare_resumed_conversation(
-        db, conversation.id, context, verified.resume, commit_policy_snapshot=False
+        db,
+        conversation.id,
+        context,
+        verified.resume,
+        verified.pending_interrupts,
+        commit_policy_snapshot=False,
     )
     parent = verified.parent_run
     interrupt_id = resume_run_interrupt_id(verified.resume, parent.interrupt_id)

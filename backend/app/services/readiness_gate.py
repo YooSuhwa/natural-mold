@@ -12,15 +12,15 @@ out (F-06).
 While no run type is enforced (``legacy``, ``shadow``) nothing is assessed, so legacy
 requests keep their queries and answers. Never cached: the summary cache is advisory.
 
-A resume whose every answer ends or abandons the run (``abandons_run``: an
-``auth_required`` ``cancel`` (F-07), or HITL decisions that are all ``reject``) skips the
-gate, so a user can always get out of a pending interrupt; other resumes keep the 409.
+A resume that ends the run (``ends_run``: an ``auth_required`` slot answered ``cancel``
+(F-07) with every other answer rejecting all its calls, or answers that all reject all
+their calls) skips the gate, so a user can always get out of a pending interrupt; other
+resumes keep the 409, a question or an approval whose text is ``cancel`` included.
 """
 
 from collections.abc import Iterable, Mapping
 from uuid import UUID
 
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.connection_guard_items import decision_of
@@ -79,16 +79,6 @@ def _resolved_at_start(item: ReadinessItem) -> bool:
     return not (credential.get("mode") != "per_user" and credential.get("status") == "missing")
 
 
-def resume_answers(resume: object) -> list[object]:
-    """The submitted answers of a REST ``ResumeRequest`` or a protocol resume payload."""
-    if isinstance(resume, BaseModel):
-        return [resume.model_dump(exclude_none=True)]
-    submitted = getattr(resume, "submitted", None)
-    if submitted:
-        return [entry.response for entry in submitted]
-    return [getattr(resume, "input_payload", resume)]
-
-
 def abandons_run(answers: Iterable[object]) -> bool:
     answers = list(answers)
     return bool(answers) and all(_abandons(answer) for answer in answers)
@@ -114,6 +104,12 @@ def cancels_connection(answers: Mapping[str, object], recorded: object) -> bool:
     )
 
 
+def ends_run(answers: Mapping[str, object], recorded: object) -> bool:
+    return cancels_connection(answers, recorded) or (
+        bool(answers) and all(_rejects_all(answer) for answer in answers.values())
+    )
+
+
 def _abandons(answer: object) -> bool:
     return decision_of(answer) == "cancel" or _rejects_all(answer)
 
@@ -127,4 +123,4 @@ def _rejects_all(answer: object) -> bool:
     )
 
 
-__all__ = ["abandons_run", "cancels_connection", "require_agent_ready", "resume_answers"]
+__all__ = ["abandons_run", "cancels_connection", "ends_run", "require_agent_ready"]

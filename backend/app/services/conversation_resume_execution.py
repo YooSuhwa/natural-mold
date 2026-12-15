@@ -159,7 +159,12 @@ async def resume_conversation(
 
     try:
         await chat_service.prepare_resumed_conversation(
-            db, conversation.id, context, resume, commit_policy_snapshot=not web_resume
+            db,
+            conversation.id,
+            context,
+            resume,
+            pending_interrupts,
+            commit_policy_snapshot=not web_resume,
         )
     except ConflictError as exc:
         raise ResumeRefused(
