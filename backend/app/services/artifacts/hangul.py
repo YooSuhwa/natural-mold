@@ -213,6 +213,9 @@ def check_edit(before: bytes, after: bytes, changes: list[dict]) -> None:
             continue
         if edit.get("kind") == "paragraph":
             paragraph = root.findall("{*}p")[edit["paragraph"]]
+            if "run_index" in edit:
+                hangul_text.replace_run(paragraph, edit)
+                continue
             text = paragraph.findall("{*}run/{*}t")
         else:
             if "cell_paragraph" in edit:

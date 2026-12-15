@@ -103,7 +103,10 @@ function inspect(path, exportHwp=false) {
         if (labels.length && labels.length <= 100) tables[0].captions = labels
         const body = [...paragraphs.values()].filter(item =>
           item.page && item.text.trim() && !item.text.startsWith('<표 '))
-        if (body.length && body.length <= 256) tables[0].body = body
+        if (body.length && body.length <= 256) {
+          tables[0].body = body
+          tables[0].styled_body = true
+        }
       }
       writeFileSync('tables.json', JSON.stringify(tables))
     }

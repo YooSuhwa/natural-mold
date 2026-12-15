@@ -175,6 +175,8 @@ async def apply(artifact: ConversationArtifact, data: bytes, body: Request) -> b
                 change.update(kind="paragraph", paragraph=field["paragraph"], page=field["page"])
                 if field.get("role") in {"caption", "body"}:
                     change.update(role=field["role"])
+                if "run_index" in field:
+                    change["run_index"] = field["run_index"]
         changes = await asyncio.to_thread(hangul.with_styles, data, changes)
         action = "checked_edit" if check_layout else "edit"
         after = await document_engine.run(action, "hwpx", "hwpx", data, changes=changes)

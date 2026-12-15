@@ -539,3 +539,65 @@ async def test_pdf_confirmation_only_reports_pages_read_back_from_the_saved_vers
     target.conversation_id = uuid4()
     assert "쪽 수를 확인하지 못" in await chat.export_pdf(*args, describe=True)
     assert audit.await_count == 2
+
+
+def test_styled_notes_require_the_original_line_and_keep_existing_field_indices():
+    from defusedxml import ElementTree
+
+    from app.services.artifacts.hangul_text import body_fields
+
+    root = ElementTree.fromstring(
+        '<s xmlns:h="urn:test"><p>'
+        "<run><t>자료:<h:nbSpace/>표 1 </t></run>"
+        '<run charPrIDRef="24"><t> 모의 예약 </t></run>'
+        '<run charPrIDRef="12"><t>   주: 많은 순. 표 1  </t></run></p>'
+        "<p><run><t>다음 단락</t></run></p></s>"
+    )
+    info = {"paragraph": 0, "page": 3, "text": "자료: 표 1  모의 예약    주: 많은 순. 표 1  "}
+    single = {"paragraph": 1, "page": 3, "text": "다음 단락"}
+    pages = [{"body": [info, single], "styled_body": True}]
+    found = body_fields(root, pages, 601)
+    assert found[0]["index"] == 601 and found[0]["value"] == "다음 단락"
+    assert [(f["run_index"], f["value"]) for f in found[1:]] == [
+        (1, "모의 예약"),
+        (2, "주: 많은 순. 표 1"),
+    ]
+    assert found[-1]["limit"] == 256 - len(info["text"]) + len(found[-1]["value"])
+    assert not body_fields(root, [{"body": [info]}], 620)
+    for labels in ([{**info, "text": "다른 내용"}], [info, info], [{**info, "page": 0}]):
+        assert not body_fields(root, [{"body": labels, "styled_body": True}], 615)
+    assert body_fields(root, pages, 1999) == [{**found[0], "index": 1999}]
+    root[0][0].append(ElementTree.fromstring("<pic/>"))
+    assert not body_fields(root, [{"body": [info], "styled_body": True}], 620)
+
+
+def test_styled_edit_replays_only_the_selected_run_and_checks_its_format(monkeypatch):
+    from defusedxml import ElementTree
+
+    from app.services.artifacts import hangul
+
+    raw = (
+        '<s><p><run><t>자료: 표 1</t></run><run charPrIDRef="8"><t>  주: 많은 순 </t></run></p></s>'
+    )
+    edited = raw.replace("많은", "적은")
+    monkeypatch.setattr(
+        hangul, "section", lambda data: (ElementTree.fromstring(data), {"other": b"identical"})
+    )
+    change = {
+        "kind": "paragraph",
+        "paragraph": 0,
+        "role": "body",
+        "run_index": 1,
+        "before": "주: 많은 순",
+        "after": "주: 적은 순",
+    }
+    hangul.check_edit(raw.encode(), edited.encode(), [change])
+    for invalid in (
+        edited.replace("표 1", "표 2"),
+        edited.replace('IDRef="8', 'IDRef="7'),
+        edited.replace("  주:", "주:"),
+    ):
+        with pytest.raises(ValueError, match="Out of scope change"):
+            hangul.check_edit(raw.encode(), invalid.encode(), [change])
+    with pytest.raises(ValueError, match="Run changed"):
+        hangul.check_edit(raw.encode(), edited.encode(), [{**change, "before": "다른 내용"}])

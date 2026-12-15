@@ -15,6 +15,43 @@ from lxml import etree
 STUDIO = Path("/engine/studio/tools")
 
 
+def text_value(node):
+    value = node.text or ""
+    for part in node:
+        if not part.tag.endswith(("}nbSpace", "}fwSpace")):
+            raise ValueError("Unsupported text")
+        value += " " + (part.tail or "")
+    return value
+
+
+def edit_run(p, change, checks):
+    texts = p.findall("{*}run/{*}t")
+    index = change["run_index"]
+    if (
+        change.get("role") != "body"
+        or len(p) != len(texts)
+        or any(len(r) != 1 for r in p)
+        or not 0 <= index < len(texts)
+        or len(texts[index])
+    ):
+        raise ValueError("Unsupported run")
+    node = texts[index]
+    old = node.text or ""
+    if not old.strip() or old.strip() != change["before"] or not change["after"].strip():
+        raise ValueError("Run changed")
+    key = change["paragraph"]
+    if key not in checks:
+        checks[key] = {
+            "paragraph": key,
+            "page": change["page"],
+            "before": "".join(text_value(t) for t in texts),
+        }
+    if checks[key]["page"] != change["page"]:
+        raise ValueError("Page changed")
+    node.text = old.replace(change["before"], change["after"], 1)
+    checks[key]["after"] = "".join(text_value(t) for t in texts)
+
+
 def edit(changes, *, checked=False):
     with (
         zipfile.ZipFile("source.hwpx") as src,
@@ -28,6 +65,8 @@ def edit(changes, *, checked=False):
         if len(prose) > len(layout):
             Path("check-report").touch()
             Path("report-edits.json").write_text(json.dumps(prose))
+        layout = [change for change in layout if "run_index" not in change]
+        checks = {}
         for change in changes:
             if change.get("kind") == "alignment":
                 table = xml.findall(".//{*}tbl")[change["table"] - 1]
@@ -38,6 +77,9 @@ def edit(changes, *, checked=False):
                 continue
             if change.get("kind") == "paragraph":
                 p = xml.findall("{*}p")[change["paragraph"]]
+                if "run_index" in change:
+                    edit_run(p, change, checks)
+                    continue
                 target = p.findall("{*}run/{*}t")
                 if len(p) != 1 or len(p[0]) != 1:
                     raise ValueError("Unsupported paragraph")
@@ -65,15 +107,11 @@ def edit(changes, *, checked=False):
                     target = cells[change["index"]].findall(".//{*}t")
             if len(target) != 1:
                 raise ValueError("Incorrect target")
-            before = target[0].text or ""
-            for part in target[0]:
-                if not part.tag.endswith(("}nbSpace", "}fwSpace")):
-                    raise ValueError("Unsupported text")
-                before += " " + (part.tail or "")
-            if before != change["before"]:
+            if text_value(target[0]) != change["before"]:
                 raise ValueError("Incorrect target")
             target[0][:] = []
             target[0].text = change["after"]
+        layout.extend(checks.values())
         if checked and not layout:
             raise ValueError("Missing layout proof")
         if layout:

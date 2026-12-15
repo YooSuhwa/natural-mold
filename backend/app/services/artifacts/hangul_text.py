@@ -1,6 +1,7 @@
-"""Match visible paragraphs to the original single-run text without flattening objects."""
+"""Match visible paragraphs to original text without flattening styles or objects."""
 
 from collections import Counter
+from collections.abc import Iterator
 from xml.etree.ElementTree import Element
 
 
@@ -87,8 +88,60 @@ def caption_fields(root: Element, geometry: list[dict], start: int) -> list[dict
 def body_fields(root: Element, geometry: list[dict], start: int) -> list[dict]:
     if not geometry or geometry[0].get("paragraphs") or start >= 2000:
         return []
-    body = _standalone(root, geometry[0].get("body", []), start, "body", 256)
-    return body if len(body) <= 2000 - start else []
+    labels = geometry[0].get("body", [])
+    body = _standalone(root, labels, start, "body", 256)
+    if len(body) > 2000 - start:
+        return []
+    if geometry[0].get("styled_body") is True:
+        for field in _styled_runs(root, labels):
+            if start + len(body) == 2000:
+                break
+            body.append({**field, "index": start + len(body)})
+    return body
+
+
+def _styled_runs(root: Element, labels: list[dict]) -> Iterator[dict]:
+    nodes = root.findall("{*}p")
+    occurrences = Counter(label["paragraph"] for label in labels)
+    for label in labels:
+        index = label["paragraph"]
+        if occurrences[index] != 1 or not 0 <= index < len(nodes) or not 1 <= label["page"] <= 50:
+            continue
+        p = nodes[index]
+        texts = p.findall("{*}run/{*}t")
+        if len(p) < 2 or len(texts) != len(p) or any(len(run) != 1 for run in p):
+            continue
+        try:
+            whole = "".join(content(t) for t in texts)
+        except ValueError:
+            continue
+        if len(whole) > 256 or whole != label["text"] or whole.startswith("<표 "):
+            continue
+        for part, node in enumerate(texts):
+            value = (node.text or "").strip()
+            if len(node) or not value:
+                continue
+            yield {
+                "kind": "paragraph",
+                "role": "body",
+                "page": label["page"],
+                "paragraph": index,
+                "run_index": part,
+                "value": value,
+                "limit": 256 - len(whole) + len(value),
+            }
+
+
+def replace_run(paragraph: Element, edit: dict) -> None:
+    text = paragraph.findall("{*}run/{*}t")
+    index = edit["run_index"]
+    if not 0 <= index < len(text) or len(text[index]):
+        raise ValueError("Unsupported run")
+    node = text[index]
+    before = node.text or ""
+    if not before.strip() or before.strip() != edit["before"]:
+        raise ValueError("Run changed")
+    node.text = before.replace(edit["before"], edit["after"], 1)
 
 
 def _standalone(root: Element, labels: list[dict], start: int, role: str, limit: int) -> list[dict]:

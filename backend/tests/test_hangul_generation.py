@@ -168,3 +168,59 @@ def test_address_single_paragraph_inside_a_layout_cell(monkeypatch):
         )
     complex_cell = xml.replace("원래 설명", "다른<ctrl/>내용")
     assert all(f["value"] != "다른내용" for f in hangul.fields(complex_cell.encode(), geometry))
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_HANGUL_IMAGE"), reason="Requires HWPX build image")
+async def test_real_worker_edits_two_runs_in_one_paragraph_and_preserves_the_badge(monkeypatch):
+    import hashlib
+    import io
+    import zipfile
+
+    from app.models.conversation_artifact import ConversationArtifact
+    from app.services.artifacts import structured_edits as edits
+
+    monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    monkeypatch.setattr(settings, "document_hangul_image", os.environ["TEST_HANGUL_IMAGE"])
+    raw = await hangul.build_document(
+        hangul.HangulRequest(
+            request_id=uuid.uuid4(),
+            target_conversation_id=uuid.uuid4(),
+            title="운행 비교",
+            paragraphs=["자료: 표 1"],
+            headers=["지역", "예약"],
+            rows=[["영월", "96"]],
+        )
+    )
+    archive = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as original, zipfile.ZipFile(archive, "w") as fixture:
+        for entry in original.infolist():
+            data = original.read(entry)
+            if entry.filename == hangul.SECTION:
+                data = data.replace(
+                    "자료: 표 1</hp:t>".encode(),
+                    (
+                        '자료: 표 1</hp:t></hp:run><hp:run charPrIDRef="0"><hp:t>  모의  </hp:t>'
+                        '</hp:run><hp:run charPrIDRef="0"><hp:t>   주: 많은 순 </hp:t>'
+                    ).encode(),
+                )
+            fixture.writestr(entry, data)
+    source = archive.getvalue()
+    fields = await hangul.targets(source)
+    changes = {"자료: 표 1": "자료: 표 2", "주: 많은 순": "주: 적은 순"}
+    updates = [
+        edits.FieldEdit(index=f["index"], before=f["value"], after=changes[f["value"]])
+        for f in fields
+        if f.get("run_index") is not None and f["value"] in changes
+    ]
+    assert len(updates) == 2
+    body = edits.Request(
+        request_id=uuid.uuid4(),
+        base_version_id=uuid.uuid4(),
+        base_sha256=hashlib.sha256(source).hexdigest(),
+        changes=updates,
+    )
+    saved = await edits.apply(ConversationArtifact(extension="hwpx"), source, body)
+    values = [f["value"] for f in await hangul.targets(saved) if "run_index" in f]
+    assert values == ["자료: 표 2", "모의", "주: 적은 순"]
