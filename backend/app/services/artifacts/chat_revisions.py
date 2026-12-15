@@ -1,5 +1,6 @@
 """Reopen a named artifact in the current private chat and verify its exact version."""
 
+import asyncio
 import json
 import uuid
 from typing import Literal
@@ -14,12 +15,14 @@ from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
+from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
 from app.models.conversation_run import ConversationRun
 from app.schemas.document_editing import EditorInput
 from app.services.artifacts import (
     conversions,
+    document_engine,
     document_order,
     file_proposals,
     proposals,
@@ -326,6 +329,8 @@ async def export_pdf(
     run: uuid.UUID,
     filename: str,
     version: uuid.UUID,
+    *,
+    describe: bool = False,
 ) -> str:
     refs = await active(db, ctx, cid, run)
     fmt = filename.rsplit(".", 1)[-1].lower()
@@ -350,5 +355,29 @@ async def export_pdf(
         await active(db, ctx, cid, run, lock=True)
         return run
 
-    await conversions.convert(db, ctx, body, verify_run=recheck)
-    return conversions.result_name(filename, "pdf")
+    published = await conversions.convert(db, ctx, body, verify_run=recheck)
+    name = conversions.result_name(filename, "pdf")
+    if not describe:
+        return name
+    saved = f"파일 목록에 {name} 저장 완료. 원본은 유지됩니다."
+    receipt, _ = published
+    try:
+        async with asyncio.timeout(18):
+            output = await proposals.source(db, ctx, uuid.UUID(receipt["artifact_id"]))
+            if output.conversation_id != cid or output.extension != "pdf":
+                raise ValueError("Unexpected output")
+            result = await proposals.version(db, output, uuid.UUID(receipt["version_id"]))
+            data = await file_proposals.read_verified_version(output, result, receipt["sha256"])
+            pages = json.loads(await document_engine.run("audit", "pdf", "pdf", data))
+            if (
+                not isinstance(pages, list)
+                or not 1 <= len(pages) <= 12
+                or not all(
+                    isinstance(p, dict) and isinstance(p.get("text"), str) and p["text"].strip()
+                    for p in pages
+                )
+            ):
+                raise ValueError("Incomplete audit")
+    except (TimeoutError, AppError, HTTPException, ValueError, KeyError):
+        return saved + " 저장한 PDF의 쪽 수를 확인하지 못했습니다. 다시 저장할 필요는 없습니다."
+    return saved + f" 저장한 PDF를 다시 열어 총 {len(pages)}쪽을 확인했습니다."

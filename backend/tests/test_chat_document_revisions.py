@@ -433,3 +433,46 @@ async def test_title_growth_needs_a_render_check_before_saving(monkeypatch):
         await edits.apply(item, b"original", body)
     renderer.assert_awaited_once()
     verify.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_pdf_confirmation_only_reports_pages_read_back_from_the_saved_version(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+
+    from app.services.artifacts import chat_revisions as chat
+    from app.services.artifacts import document_engine
+
+    db, ctx, cid, run, version = MagicMock(), MagicMock(), uuid4(), uuid4(), uuid4()
+    name = "겨울.hwpx"
+    ref = SimpleNamespace(id=uuid4(), current_version_id=version, display_name=name)
+    target = SimpleNamespace(id=uuid4(), extension="pdf", conversation_id=cid)
+    saved = SimpleNamespace(id=uuid4(), sha256="d" * 64)
+    receipt = {
+        "artifact_id": str(target.id),
+        "version_id": str(saved.id),
+        "sha256": saved.sha256,
+    }
+    monkeypatch.setattr(chat, "active", AsyncMock(return_value=[]))
+    monkeypatch.setattr(chat, "find_one", AsyncMock(return_value=ref))
+    monkeypatch.setattr(chat.proposals, "source", AsyncMock(return_value=target))
+    monkeypatch.setattr(chat.proposals, "version", AsyncMock(return_value=saved))
+    read = AsyncMock(return_value=b"%PDF-1.7")
+    monkeypatch.setattr(chat.file_proposals, "read_verified_version", read)
+    monkeypatch.setattr(chat.conversions, "targets", lambda fmt: ["pdf"])
+    monkeypatch.setattr(chat.conversions, "convert", AsyncMock(return_value=(receipt, False)))
+    audit = AsyncMock(return_value=b'[{"text":"first"},{"text":"second"}]')
+    monkeypatch.setattr(document_engine, "run", audit)
+    args = db, ctx, cid, run, name, version
+    assert "2쪽" in await chat.export_pdf(*args, describe=True)
+    read.assert_awaited_once_with(target, saved, receipt["sha256"])
+    audit.assert_awaited_once_with("audit", "pdf", "pdf", b"%PDF-1.7")
+    audit.side_effect = HTTPException(503, "private message")
+    result = await chat.export_pdf(*args, describe=True)
+    assert "저장" in result and "쪽 수를 확인하지 못" in result and "private" not in result
+    target.conversation_id = uuid4()
+    assert "쪽 수를 확인하지 못" in await chat.export_pdf(*args, describe=True)
+    assert audit.await_count == 2

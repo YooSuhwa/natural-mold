@@ -94,15 +94,15 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
     async def export_saved_pdf(filename: str, version_id: str) -> str:
         """Only on explicit request to export a document generated in this chat to PDF.
         Use exact filename and version_id from inspect_saved_document(metadata_only=true)
-        when pdf=true. Approval saves a separate PDF in the file list. Layout may change.
+        when pdf=true. Approval saves a separate PDF. Use the returned page count
+        verified by reopening the saved PDF. Never regenerate to get a missing count.
         Never retry a rejection or use this for uploaded attachments.
         """
         try:
             async with tenant_session(ctx, maker=async_session) as db:
-                name = await chat_revisions.export_pdf(
-                    db, ctx, cid, run, filename, UUID(version_id)
+                return await chat_revisions.export_pdf(
+                    db, ctx, cid, run, filename, UUID(version_id), describe=True
                 )
-            return f"파일 목록에 {name} 저장 완료. 원본은 유지됩니다."
         except (AppError, HTTPException, ValueError, KeyError) as exc:
             if isinstance(exc, HTTPException):
                 if exc.detail == "CONVERSION_LOSS":
