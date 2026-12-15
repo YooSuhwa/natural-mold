@@ -13,6 +13,8 @@ from app.authz.artifact_scope import private_artifact_predicate
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
+from app.authz.scoping import private_scope_predicate
+from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactProposal, ConversationArtifact
 from app.models.conversation_run import ConversationRun
 from app.schemas.document_editing import EditorInput
@@ -46,9 +48,33 @@ class Revision(EditorInput):
         return self
 
 
-async def active(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UUID, *, lock=False):
+async def active(
+    db: AsyncSession,
+    ctx: OrgContext,
+    cid: uuid.UUID,
+    run: uuid.UUID,
+    *,
+    lock=False,
+    inspect_only=False,
+):
     await require_private_actor(db, ctx)
-    await proposals.destination(db, ctx, cid, lock=lock)
+    side = None
+    if inspect_only and not lock:
+        side = await db.scalar(
+            select(Conversation).where(
+                Conversation.id == cid,
+                private_scope_predicate(Conversation, ctx),
+                Conversation.source == "side_chat",
+            )
+        )
+    if side is None:
+        await proposals.destination(db, ctx, cid, lock=lock)
+    else:
+        if not side.side_chat_parent_id:
+            raise ValueError("Missing annotated parent")
+        parent = await proposals.destination(db, ctx, side.side_chat_parent_id)
+        if parent.agent_id != side.agent_id:
+            raise ValueError("Invalid annotated parent")
     stmt = select(ConversationRun).where(
         ConversationRun.id == run,
         ConversationRun.conversation_id == cid,
@@ -68,7 +94,14 @@ async def active(db: AsyncSession, ctx: OrgContext, cid: uuid.UUID, run: uuid.UU
         ):
             break
         if row.source != "resume":
-            return ((row.metadata_json or {}).get("attachment_inputs") or {}).get("items", [])
+            refs = ((row.metadata_json or {}).get("attachment_inputs") or {}).get("items", [])
+            if side is not None:
+                notes = _external_notes(cid, refs)
+                if len(notes) != 1 or notes[0].get("source_conversation") != str(
+                    side.side_chat_parent_id
+                ):
+                    raise ValueError("Missing annotated parent")
+            return refs
         if not row.parent_run_id:
             break
         visited.add(row.id)
@@ -148,7 +181,7 @@ async def inspect(
     page: int | None,
     metadata_only: bool = False,
 ):
-    refs = await active(db, ctx, cid, run)
+    refs = await active(db, ctx, cid, run, inspect_only=True)
     notes = _external_notes(cid, refs)
     if notes:
         if len(notes) != 1 or sum(bool(ref.get("annotation_scope")) for ref in refs) != 1:

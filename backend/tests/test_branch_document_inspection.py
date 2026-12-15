@@ -131,3 +131,101 @@ async def test_branch_read_rejects_mismatch_and_does_not_fall_back_to_other_file
         await chat.inspect(s.db, s.ctx, s.args[2], s.args[3], "xlsx", "예약.xlsx", None)
     s.db.scalars.assert_not_awaited()
     edits.get_fields.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_real_side_chat_reads_annotated_parent_without_acquiring_write_authority(
+    client, monkeypatch, tmp_path
+):
+    from app.exceptions import NotFoundError
+    from app.models.conversation import Conversation
+    from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+    from app.models.conversation_run import ConversationRun
+    from tests.authz.unit_scope_fixture import unit_context
+    from tests.conftest import TestSession
+    from tests.test_conversations_router import _seed_agent
+
+    aid, _ = await _seed_agent()
+    new = await client.post(f"/api/agents/{aid}/conversations", json={"title": "원본"})
+    parent = uuid.UUID(new.json()["id"])
+    side_id = uuid.UUID((await client.post(f"/api/conversations/{parent}/side-chats")).json()["id"])
+    monkeypatch.setattr(edits.document_engine, "enabled", lambda _: True)
+    monkeypatch.setattr(edits.document_engine, "image", lambda _: "test")
+    async with TestSession() as db:
+        side = await db.get(Conversation, side_id)
+        assert side and side.side_chat_parent_id == parent
+        ctx = unit_context(side.user_id)
+        common = {
+            "agent_id": aid,
+            "user_id": side.user_id,
+            "org_id": side.org_id,
+            "tenant_id": side.tenant_id,
+        }
+        version_id, item_id = uuid.uuid4(), uuid.uuid4()
+        original = "예약.xlsx"
+        digest = hashlib.sha256(b"version2").hexdigest()
+        item = ConversationArtifact(
+            id=item_id,
+            conversation_id=parent,
+            assistant_msg_id="m",
+            logical_path=original,
+            display_name=original,
+            extension="xlsx",
+            mime_type="application/octet-stream",
+            artifact_kind="data",
+            size_bytes=8,
+            sha256=digest,
+            current_version_id=version_id,
+            **common,
+        )
+        db.add(item)
+        await db.flush()
+        db.add(
+            ArtifactVersion(
+                id=version_id,
+                artifact_id=item_id,
+                version_number=2,
+                object_key="sheet",
+                original_filename=original,
+                size_bytes=8,
+                sha256=digest,
+            )
+        )
+        ref = {
+            "id": str(version_id),
+            "document_kind": "artifact",
+            "source_id": str(item_id),
+            "source_conversation": str(parent),
+            "filename": original,
+            "content_sha256": digest,
+            "annotation_scope": '[{"cells":"F12","sheet":"hash"}]',
+        }
+        run = ConversationRun(
+            id=uuid.uuid4(),
+            conversation_id=side_id,
+            source="chat",
+            run_source="CHAT",
+            is_active=True,
+            status="running",
+            metadata_json={"attachment_inputs": {"items": [ref]}},
+            **common,
+        )
+        db.add(run)
+        await db.flush()
+        path = tmp_path / "pinned"
+        path.write_bytes(b"version2")
+        backend = Obj(local_path=AsyncMock(return_value=path))
+        monkeypatch.setattr(file_proposals, "get_artifact_storage_backend", lambda: backend)
+        monkeypatch.setattr(
+            edits, "get_fields", AsyncMock(return_value=[{"kind": "cell", "value": "108"}])
+        )
+        monkeypatch.setattr(edits.office_fields, "sheet_context", lambda _: {"labels": {}})
+        output = json.loads(await chat.inspect(db, ctx, side_id, run.id, "xlsx", "", None))
+        assert output["version"] == 2 and output["fields"][0]["value"] == "108"
+        assert output["editable"] is False and output["pdf"] is False
+        with pytest.raises(NotFoundError):
+            await chat.active(db, ctx, side_id, run.id)
+        run.metadata_json = {"attachment_inputs": {"items": []}}
+        await db.flush()
+        with pytest.raises(ValueError, match="annotated parent"):
+            await chat.inspect(db, ctx, side_id, run.id, "xlsx", original, None)
