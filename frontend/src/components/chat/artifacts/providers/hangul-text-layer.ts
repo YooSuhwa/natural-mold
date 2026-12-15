@@ -10,8 +10,8 @@ function valid(run: TextRun) {
   )
 }
 
-export function layoutHangulText(layer: SVGSVGElement, svg: string, layout: () => string) {
-  layer.replaceChildren()
+export function layoutHangulText(host: HTMLElement, svg: string, layout: () => string) {
+  host.replaceChildren()
   const bounds = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)
   if (!bounds) return
   try {
@@ -19,8 +19,10 @@ export function layoutHangulText(layer: SVGSVGElement, svg: string, layout: () =
     if (raw.length > 2000000) return
     const { runs } = JSON.parse(raw)
     if (!Array.isArray(runs) || runs.length > 3000) return
+    const layer = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    layer.setAttribute('width', '100%')
+    layer.setAttribute('height', '100%')
     layer.setAttribute('viewBox', '0 0 ' + bounds[1] + ' ' + bounds[2])
-    const fragment = document.createDocumentFragment()
     for (const run of runs) {
       if (!valid(run)) continue
       const text = document.createElementNS('http://www.w3.org/2000/svg', 'text')
@@ -30,10 +32,10 @@ export function layoutHangulText(layer: SVGSVGElement, svg: string, layout: () =
       text.setAttribute('textLength', String(run.w))
       text.setAttribute('lengthAdjust', 'spacingAndGlyphs')
       text.textContent = run.text
-      fragment.append(text)
+      layer.append(text)
     }
-    layer.append(fragment)
+    host.append(layer)
   } catch {
-    layer.replaceChildren()
+    host.replaceChildren()
   }
 }

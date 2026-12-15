@@ -95,6 +95,20 @@ function content(text: string): ArtifactTextContent {
 }
 
 describe('ArtifactPreview data viewers', () => {
+  it('keeps the page visible but prevents selecting stale text while the version changes', () => {
+    const preview = (refreshing: boolean) => (
+      <DocumentPreviewShell title="계획서" refreshing={refreshing}>
+        기존 본문
+      </DocumentPreviewShell>
+    )
+    const view = render(preview(true))
+    const body = screen.getByText('기존 본문')
+    expect(body).toHaveAttribute('inert')
+    expect(body).toBeVisible()
+    view.rerender(preview(false))
+    expect(screen.getByText('기존 본문')).toBe(body)
+    expect(body).not.toHaveAttribute('inert')
+  })
   beforeEach(() => {
     pdfEngine.getDocument.mockReset()
     pdfEngine.destroy.mockClear()

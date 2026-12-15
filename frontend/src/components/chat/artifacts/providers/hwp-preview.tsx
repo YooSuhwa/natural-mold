@@ -107,7 +107,8 @@ export function HangulPages({
     try {
       for (let i = Math.max(0, pageIndex - 1); i < Math.min(pageCount, pageIndex + 2); i++) {
         const svg = doc.renderPageSvg(i)
-        const layer = viewport.current?.children[i]?.querySelector('svg')
+        const layer =
+          viewport.current?.children[i]?.querySelector<HTMLElement>('[data-hangul-text]')
         if (layer) layoutHangulText(layer, svg, () => doc.getPageTextLayout(i))
         urls[i] = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
       }
@@ -178,7 +179,9 @@ export function HangulPages({
                     alt={i === pageIndex ? title : t('page', { current: i + 1, total: pageCount })}
                     className="size-full object-contain select-none"
                   />
-                  {artifact?.version_id && <svg aria-hidden="true" className={styles.selectable} />}
+                  {artifact?.version_id && (
+                    <div aria-hidden="true" data-hangul-text="" className={styles.selectable} />
+                  )}
                 </>
               )}
             </div>

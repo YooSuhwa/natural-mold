@@ -88,14 +88,9 @@ function DocumentBody({
 
   return (
     <div aria-busy={refreshing} className="relative overflow-hidden border border-border bg-card">
-      {refreshing && (
-        <div role="status" className="absolute inset-0 z-10 bg-background/40 text-center text-xs">
-          <span className="inline-block rounded bg-card px-3 py-2 shadow-sm">{t('loading')}</span>
-        </div>
-      )}
       <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2 text-xs">
         <span className="min-w-0 flex-1 basis-24 truncate font-medium text-foreground">
-          {title}
+          {refreshing ? <span role="status">{t('loading')}</span> : title}
         </span>
         <div className="flex items-center gap-1">
           <Button
@@ -126,6 +121,7 @@ function DocumentBody({
         <div
           data-slot="document-body"
           data-zoom={zoom}
+          inert={refreshing}
           className={`${styles.body} mx-auto ${zoomClasses[zoom]}`}
         >
           {children}
