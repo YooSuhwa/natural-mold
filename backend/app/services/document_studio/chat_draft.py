@@ -16,9 +16,9 @@ from pydantic import Field
 from app.schemas.document_editing import EditorInput
 from app.services.document_studio import SKILLS, draft_checks
 from app.services.document_studio.authored import Project
+from app.skills.studio_review import COMPOSE_TOOL, review_withheld
 
 _SCOPE: ContextVar[tuple[str, Sequence[Any]]] = ContextVar("studio_chat", default=("", ()))
-_NAME = "compose_studio_draft"
 
 
 @contextmanager
@@ -128,9 +128,9 @@ def _history(room: str, messages: Sequence[Any]) -> dict[str, Draft[Project | Di
     for message in messages:
         if isinstance(message, AIMessage):
             for call in message.tool_calls:
-                if call["name"] == _NAME and (ident := call.get("id")):
+                if call["name"] == COMPOSE_TOOL and (ident := call.get("id")):
                     calls[ident] = call["args"]
-        elif isinstance(message, ToolMessage) and message.name == _NAME:
+        elif isinstance(message, ToolMessage) and message.name == COMPOSE_TOOL:
             args = calls.pop(message.tool_call_id, None)
             if not args or message.status != "success" or not isinstance(message.content, str):
                 continue
@@ -254,21 +254,6 @@ def diagram_source(value: str, title: str) -> bytes:
     if not draft or not isinstance(draft.job, DiagramJob) or draft.job.title != title:
         raise ValueError("Unknown diagram source")
     return draft.code
-
-
-def review_withheld(key: str, history: Sequence[Any]) -> bool:
-    for msg in reversed(history):
-        if not isinstance(msg, ToolMessage) or msg.name != "compose_studio_draft":
-            continue
-        if msg.status != "success" or not isinstance(msg.content, str) or key not in msg.content:
-            continue
-        try:
-            output = json.loads(msg.content)
-        except (ValueError, RecursionError):
-            continue
-        if isinstance(output, dict) and output.get("draft") == key:
-            return "next" in output and "command" not in output
-    return False
 
 
 def prepare(slug: str, value: str) -> Draft[Project]:

@@ -6,6 +6,8 @@ from pathlib import PurePosixPath
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 
+from app.skills.studio_review import COMPOSE_TOOL, review_withheld
+
 
 def _withheld_review(args: list[str], history) -> bool:
     if len(args) != 4 or args[1:3] != ["scripts/prepare.py", "--input"]:
@@ -14,14 +16,12 @@ def _withheld_review(args: list[str], history) -> bool:
     if not target.startswith("draft-"):
         return False
     key = target.split("-")[1]
-    from app.services.document_studio.chat_draft import review_withheld
-
     return review_withheld(key, history)
 
 
 def draft_failure(message: AIMessage, history=()) -> str | None:
     if any(
-        c.get("name") in {"write_file", "edit_file", "compose_studio_draft"}
+        c.get("name") in {"write_file", "edit_file", COMPOSE_TOOL}
         for c in message.invalid_tool_calls
     ):
         return "작성 요청이 잘렸습니다. 실행되지 않았습니다. 짧게 나눠 작성하세요."
