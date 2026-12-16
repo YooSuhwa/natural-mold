@@ -324,12 +324,16 @@ def test_personal_compose_pins_only_its_healthy_local_profile(
     assert not config._load_settings().personal_docker
 
 
-def test_local_generators_pin_all_shipped_bytes() -> None:
-    from app.services.goal_sandbox_personal import LOCAL_PACKAGES
+def test_per_call_document_inputs_pin_all_shipped_bytes() -> None:
+    from app.agent_runtime.personal_sandbox_document import BUNDLED_DOCUMENT_HASHES
 
     root = Path(__file__).resolve().parents[1] / "app/seed/system_skill_packages"
-    assert set(LOCAL_PACKAGES) == {"docx-document", "pptx-presentation", "xlsx-spreadsheet"}
-    for slug, digest in LOCAL_PACKAGES.items():
+    assert set(BUNDLED_DOCUMENT_HASHES) == {
+        "docx-document",
+        "pptx-presentation",
+        "xlsx-spreadsheet",
+    }
+    for slug, digest in BUNDLED_DOCUMENT_HASHES.items():
         assert compute_package_tree_hash(root / slug) == digest
 
 

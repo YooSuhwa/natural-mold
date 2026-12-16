@@ -1,17 +1,20 @@
 """Transfer just the requested input for a bundled document generator."""
 
-import asyncio
-import json
 import os
 import stat
 from pathlib import Path, PurePosixPath
-from uuid import UUID
+from typing import Final
 
-from opensandbox import Sandbox
-from opensandbox.models.filesystem import MoveEntry
-
-from app.agent_runtime.goal_sandbox_provider import _EXPORT, valid_output_name
+from app.agent_runtime.goal_sandbox_provider import valid_output_name
 from app.agent_runtime.skill_sandbox import MAX_OUTPUT_FILE_BYTES, OUTPUT_DIR, SkillSandboxError
+
+# Only used for the per-call private input compatibility path. Not a reuse policy.
+BUNDLED_DOCUMENT_HASHES: Final = {
+    "docx-document": "087800f5f12af3ffa443235ab08791273d460f5bd4ecde117c102ec8442abefe",
+    "pptx-presentation": "19e761df7bff2dac89668166761ab11376d44b0faa004fd221a06f83c47f37ba",
+    "xlsx-spreadsheet": "ec1891b05b8f77662dd2e895c5b83d762ed099e7edf79ecec4ddc5bcc46cc42c",
+}
+
 
 _WORK = ".moldy-work"
 
@@ -39,9 +42,15 @@ def document_input(args: list[str]) -> str | None:
 
 
 def read_input(directory: Path, name: str) -> bytes:
-    """Never follow a conversation-controlled link or open a device or pipe for reading."""
-    if not valid_output_name(name) or not name.endswith(".json"):
-        raise SkillSandboxError("Invalid document input.")
+    if not name.endswith(".json"):
+        raise SkillSandboxError("Invalid skill input.")
+    return read_private_input(directory, name)
+
+
+def read_private_input(directory: Path, name: str) -> bytes:
+    """Never follow conversation-controlled links or read from a device or pipe."""
+    if not valid_output_name(name):
+        raise SkillSandboxError("Invalid skill input.")
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
     try:
         root = os.open(directory, flags)
@@ -64,34 +73,5 @@ def read_input(directory: Path, name: str) -> bytes:
                 if len(data) == info.st_size:
                     return data
     except OSError as exc:
-        raise SkillSandboxError("Document input unavailable.") from exc
-    raise SkillSandboxError("Invalid document input.")
-
-
-async def stage_input(sandbox: Sandbox, name: str, content: bytes) -> None:
-    # prepare_workspace has emptied OUTPUT_DIR. The snapshot only publishes top-level files.
-    await sandbox.files.write_file(
-        f"{OUTPUT_DIR}/{_WORK}/{name}", content, mode=444, owner="root", group="root"
-    )
-
-
-async def preserve_document(
-    sandbox: Sandbox, directory: Path, outputs: dict[str, bytes], stdout: str, run_id: UUID
-) -> str:
-    """Keep the approved command intact and rename its snapshot before recording the receipt."""
-    if len(outputs) != 1:
-        return stdout
-    name = next(iter(outputs))
-    if not valid_output_name(name):
-        raise SkillSandboxError("Invalid document output name.")
-    if not await asyncio.to_thread(os.path.lexists, directory / name):
-        return stdout
-    path = PurePosixPath(name)
-    new = f"{path.stem}-{run_id.hex[:12]}{path.suffix}"
-    if len(new.encode()) > 255:
-        raise SkillSandboxError("Document output name is invalid or too long.")
-    await sandbox.files.move_files(
-        [MoveEntry(source=f"{_EXPORT}/{name}", destination=f"{_EXPORT}/{new}")]
-    )
-    outputs[new] = outputs.pop(name)
-    return json.dumps({"ok": True, "file": new, "path": f"{OUTPUT_DIR}/{new}"}, ensure_ascii=False)
+        raise SkillSandboxError("Skill input unavailable.") from exc
+    raise SkillSandboxError("Invalid skill input.")

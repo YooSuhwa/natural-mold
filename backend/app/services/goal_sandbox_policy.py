@@ -34,7 +34,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization
 from app.models.skill import AgentSkillLink, Skill
 from app.services.goal_sandbox_leases import SandboxScope
-from app.services.goal_sandbox_personal import LOCAL_PACKAGES, personal_workspace
+from app.services.goal_sandbox_personal import personal_workspace
 from app.services.goal_sandbox_profile import (
     goal_sandbox_provider_fingerprint,
     measured_skill_hashes,
@@ -233,8 +233,8 @@ async def resolve_goal_sandbox_scope(
         ):
             return None
         if settings.personal_docker:
-            if skill_hash not in LOCAL_PACKAGES.values():
-                return None
+            # Bind one installed package to one conversation. _approved_skill rechecks
+            # its full content hash, current link, user and execution profile below.
             hashes = (skill_hash,)
         else:
             hashes = await asyncio.to_thread(measured_skill_hashes, skill_hash)

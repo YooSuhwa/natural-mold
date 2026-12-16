@@ -596,3 +596,63 @@ async def test_slow_skill_mount_keeps_chat_responsive_and_drains_on_cancel(skill
         release.set()
         await asyncio.gather(task, return_exceptions=True)
     assert task.cancelled() and drained.is_set()
+
+
+async def test_personal_python_package_reuses_without_a_document_command_or_report(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    skill.open.return_value.files = AsyncMock()
+    skill.open.return_value.commands = AsyncMock()
+    skill.open.return_value.commands.run.return_value = SimpleNamespace(
+        exit_code=0, logs=SimpleNamespace(stdout=[])
+    )
+    assert "finished" in await skill.invoke()
+    assert "finished" in await skill.invoke()
+    first, second = (call.kwargs for call in skill.open.await_args_list)
+    assert first["action"] == "create" and second["action"] == "connect"
+    assert first["workspace_id"] == second["workspace_id"]
+    assert (skill.ctx.output_dir / "result.txt").read_bytes() == CONTENT
+    assert len(list(skill.ctx.output_dir.glob("result*.txt"))) == 2
+    skill.ephemeral.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("agents/moldy.yaml", "execution_profile: {requires_network: true}"),
+        ("agents/moldy.yaml", "execution_profile: {network_domains: [example.org]}"),
+        ("agents/moldy.yaml", "credential_requirements: [{key: sample}]"),
+        ("agents/moldy.yaml", "execution_profile: invalid"),
+        ("agents/moldy.yaml", "invalid: ["),
+        ("SKILL.md", "---\nrequires_network: true\n---\n"),
+    ],
+)
+async def test_uploaded_metadata_cannot_opt_an_unsafe_skill_into_personal_reuse(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch, path: str, body: str
+) -> None:
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    target = skill.descriptor.runtime_storage_path / path
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(body)
+    assert await skill.invoke() == "ordinary"
+    skill.ephemeral.assert_awaited_once()
+    skill.open.assert_not_awaited()
+    assert await skill.workspace() is None
+
+
+@pytest.mark.parametrize(
+    ("code", "timed_out", "state"),
+    [(2, False, "retiring"), (None, True, "needs_recovery"), (None, False, "needs_recovery")],
+)
+async def test_personal_failure_discards_only_confirmed_exit(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch, code: int | None, timed_out: bool, state: str
+) -> None:
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    skill.command.return_value = SkillRunResult("", "failed", code, timed_out)
+    await skill.invoke()
+    record = await skill.workspace()
+    assert record and record.state == state and record.pending_manifest is None
+    skill.command.assert_awaited_once()
+    skill.ephemeral.assert_not_awaited()
+    skill.index_outputs.assert_not_awaited()

@@ -383,10 +383,13 @@ Open `/office/studio` on the local address printed by Vite. See the [Office guid
 
 ### Skill sandbox
 
-On personal local Docker installations, the bundled DOCX, PPTX and XLSX generators
-reuse a workspace in the same conversation by default. No billing report or
-organization grant is required. See [eligibility and exceptions](docs/design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용).
-Other skills run in a new container that is deleted when the call ends. The script runs as an unprivileged user, sees
+On personal local Docker installations, eligible offline skills reuse their own
+workspace within a conversation by default. This includes uploaded packages.
+Moldy checks the installed files and current permissions on each call. Skills
+that need network access or credentials run in a fresh container for each call.
+Personal use requires no billing report or organization grant. See
+[eligibility and exceptions](docs/design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용).
+The script runs as an unprivileged user, sees
 only that skill's files and the conversation's output files, gets credentials
 for that one command, and has no network unless the skill declares
 `requires_network` (internal addresses stay blocked even then).

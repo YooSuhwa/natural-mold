@@ -1,5 +1,6 @@
 """Personal Docker reuse. Never synthesize an operator report or an organization grant."""
 
+from collections.abc import Mapping, Sequence
 from typing import Final
 from uuid import NAMESPACE_URL, uuid5
 
@@ -9,16 +10,39 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.organization import Organization, Tenant, TenantMember
 from app.models.user import User
+from app.skills.inspector import parse_skill_md
+from app.skills.moldy_metadata import parse_moldy_metadata_content
 from app.storage.paths import DEFAULT_TENANT_ID
 
 _DEFAULT_ORG: Final = uuid5(NAMESPACE_URL, "moldy/default-organization")
 
-# Exact offline generators shipped in the backend. A package update requires review.
-LOCAL_PACKAGES: Final = {
-    "docx-document": "087800f5f12af3ffa443235ab08791273d460f5bd4ecde117c102ec8442abefe",
-    "pptx-presentation": "19e761df7bff2dac89668166761ab11376d44b0faa004fd221a06f83c47f37ba",
-    "xlsx-spreadsheet": "ec1891b05b8f77662dd2e895c5b83d762ed099e7edf79ecec4ddc5bcc46cc42c",
-}
+
+def _offline(metadata: Mapping[str, object]) -> bool:
+    profile = metadata.get("execution_profile", {})
+    return (
+        isinstance(profile, Mapping)
+        and not metadata.get("credential_requirements")
+        and not metadata.get("credential_bindings")
+        and not metadata.get("requires_network")
+        and not metadata.get("network_domains")
+        and not profile.get("requires_network")
+        and not profile.get("network_domains")
+    )
+
+
+def offline_package(files: Sequence[tuple[str, bytes]]) -> bool:
+    """Check declarations on the actual upload, including imports with no DB profile."""
+    for name, data in files:
+        try:
+            if name == "agents/moldy.yaml":
+                metadata, issues = parse_moldy_metadata_content(data.decode("utf-8"))
+                if issues or not _offline(metadata):
+                    return False
+            elif name == "SKILL.md" and not _offline(parse_skill_md(data)["metadata"]):
+                return False
+        except (ValueError, TypeError, RecursionError):
+            return False
+    return True
 
 
 async def personal_workspace(db: AsyncSession, org: Organization | None) -> bool:

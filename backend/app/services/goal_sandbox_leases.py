@@ -355,11 +355,20 @@ async def finish(
     return True
 
 
-async def abandon(db: AsyncSession, claim: SandboxClaim, *, now: datetime | None = None) -> bool:
+async def abandon(
+    db: AsyncSession,
+    claim: SandboxClaim,
+    *,
+    confirmed_failure: bool = False,
+    now: datetime | None = None,
+) -> bool:
     row = await _owned(db, claim, now)
     if row is None or claim.action not in _WRITER_ACTIONS:
         return False
-    _settle(row, "needs_recovery", _timestamp(now))
+    # A completed failed command has no output to recover. Keep any durable
+    # pending receipt fenced even if a caller reports a failure.
+    discard = confirmed_failure and row.pending_manifest is None
+    _settle(row, "retiring" if discard else "needs_recovery", _timestamp(now))
     await db.flush()
     return True
 

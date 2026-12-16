@@ -14,7 +14,7 @@ from opensandbox.exceptions import SandboxException
 from sqlalchemy import select
 
 from app.agent_runtime import goal_sandbox_provider as provider
-from app.agent_runtime import personal_sandbox_document, skill_sandbox
+from app.agent_runtime import personal_sandbox_files, skill_sandbox
 from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
 from app.config import settings
 from app.database import SessionTenant, tenant_session
@@ -24,6 +24,7 @@ from app.models.organization import Organization
 from app.services import goal_sandbox_leases as leases
 from app.services.cancel_deferred import finish_then_cancel
 from app.services.goal_sandbox_artifacts import check_goal_output_destinations, index_goal_outputs
+from app.services.goal_sandbox_personal import offline_package
 from app.services.goal_sandbox_policy import resolve_goal_sandbox_scope
 from app.services.goal_sandbox_profile import skill_tree_digest
 
@@ -42,19 +43,22 @@ async def run_if_eligible(
     if (
         not settings.goal_sandbox_enabled
         or not ctx.goal_sandbox_run_id
+        or ctx.requires_sandbox
+        or ctx.audit_kind != "execute_in_skill"
+        or descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS
         or descriptor.credential_bindings
+        or (descriptor.execution_profile or {}).get("network_domains")
         or (descriptor.execution_profile or {}).get("requires_network")
         or set(env) - {"PYTHONPATH", "HOME", "SKILL_OUTPUT_DIR", "OUTPUTS_DIR"}
     ):
         return None
     local = settings.personal_docker
-    input_name = personal_sandbox_document.document_input(args) if local else ""
-    if input_name is None:
-        return None
     files = await asyncio.to_thread(
         skill_sandbox.read_skill_tree, skill_dir, settings.skill_max_package_bytes
     )
-    digest = skill_tree_digest(files)
+    if local and not await asyncio.to_thread(offline_package, files):
+        return None
+    digest = await asyncio.to_thread(skill_tree_digest, files)
     actor = SessionTenant(ctx.tenant_id, ctx.user_id)
     async with tenant_session(actor) as db:
         scope = await resolve_goal_sandbox_scope(db, ctx, descriptor, skill_hash=digest)
@@ -68,13 +72,6 @@ async def run_if_eligible(
         retention_seconds = numeric_limit(
             WORKSPACE_RETENTION_SECONDS, stored_values(None, org_settings)
         )
-        content = (
-            await asyncio.to_thread(
-                personal_sandbox_document.read_input, ctx.output_dir, input_name
-            )
-            if input_name
-            else None
-        )
         claim = await leases.acquire(db, scope, ttl=timedelta(seconds=timeout_seconds + 240))
         if claim is None:
             raise SkillSandboxError("this conversation workspace is currently in use.")
@@ -82,6 +79,7 @@ async def run_if_eligible(
 
     sandbox: Sandbox | None = None
     released = False
+    confirmed_failure = False
     timer = _Phases(claim)
     try:
         sandbox = await provider.open_workspace(
@@ -106,8 +104,12 @@ async def run_if_eligible(
         await provider.prepare_workspace(
             sandbox, files, new=claim.action == "create", skill_hash=digest
         )
-        if content is not None:
-            await personal_sandbox_document.stage_input(sandbox, input_name, content)
+        inputs = {}
+        if local:
+            inputs = await asyncio.to_thread(
+                personal_sandbox_files.inputs_for_call, ctx.output_dir, args
+            )
+            await personal_sandbox_files.stage_inputs(sandbox, inputs)
         timer.mark("skill_delivery")
         async with tenant_session(actor) as db:
             authorized = await resolve_goal_sandbox_scope(db, ctx, descriptor, skill_hash=digest)
@@ -122,9 +124,13 @@ async def run_if_eligible(
         timer.mark("execution")
         stdout = run.stdout
         if run.returncode == 0 and not run.timed_out:
-            outputs = await provider.collect_outputs(sandbox)
+            outputs = (
+                await provider.collect_outputs(sandbox, inputs=inputs)
+                if inputs
+                else await provider.collect_outputs(sandbox)
+            )
             if local:
-                stdout = await personal_sandbox_document.preserve_document(
+                stdout = await personal_sandbox_files.preserve_outputs(
                     sandbox, ctx.output_dir, outputs, stdout, UUID(ctx.goal_sandbox_run_id)
                 )
             manifest = provider.output_manifest(outputs)
@@ -164,6 +170,8 @@ async def run_if_eligible(
                 await db.commit()
                 released = True
             timer.mark("publish")
+        elif local and not run.timed_out and run.returncode is not None and run.returncode > 0:
+            confirmed_failure = True
         timer.log()
         return SkillRunResult(
             stdout, run.stderr, run.returncode, run.timed_out, sandbox_id=sandbox.id
@@ -174,7 +182,7 @@ async def run_if_eligible(
     finally:
         try:
             if not released:
-                await finish_then_cancel(_abandon(actor, claim))
+                await finish_then_cancel(_abandon(actor, claim, confirmed_failure))
         finally:
             if sandbox is not None:
                 await finish_then_cancel(sandbox.close())
@@ -205,7 +213,9 @@ class _Phases:
         )
 
 
-async def _abandon(actor: SessionTenant, claim: leases.SandboxClaim) -> None:
+async def _abandon(
+    actor: SessionTenant, claim: leases.SandboxClaim, confirmed_failure: bool
+) -> None:
     async with tenant_session(actor) as db:
-        await leases.abandon(db, claim)
+        await leases.abandon(db, claim, confirmed_failure=confirmed_failure)
         await db.commit()

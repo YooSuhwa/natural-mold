@@ -46,7 +46,7 @@ from app.schemas.feature_settings import (
     WorkspaceReadiness,
 )
 from app.services import audit_service
-from app.services.goal_sandbox_personal import LOCAL_PACKAGES, personal_workspace
+from app.services.goal_sandbox_personal import personal_workspace
 from app.services.goal_sandbox_profile import workspace_readiness
 from app.services.orgs.info import OrgMutationRequest
 from app.services.orgs.versioning import bump_version
@@ -194,7 +194,7 @@ async def organization_features(
     stored = await _org_stored(db, organization)
     personal = await personal_workspace(db, organization)
     workspace = (
-        WorkspaceReadiness(readiness="personal_docker", approved_packages=len(LOCAL_PACKAGES))
+        WorkspaceReadiness(readiness="personal_docker", approved_packages=0)
         if personal
         else await _workspace()
     )

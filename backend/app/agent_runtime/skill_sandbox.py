@@ -153,7 +153,7 @@ def read_skill_tree(root: Path, limit: int) -> list[tuple[str, bytes]]:
     return files
 
 
-def _read_outputs(output_dir: Path) -> list[tuple[str, bytes]]:
+def read_outputs(output_dir: Path) -> list[tuple[str, bytes]]:
     """The top-level output files a script may read (the host runner sees them too)."""
     if not output_dir.is_dir():
         return []
@@ -198,14 +198,17 @@ async def run_in_sandbox(
 ) -> SkillRunResult:
     from opensandbox.exceptions import SandboxException
 
-    from app.agent_runtime.personal_sandbox_document import document_input, read_input
-    from app.services.goal_sandbox_personal import LOCAL_PACKAGES
+    from app.agent_runtime.personal_sandbox_document import (
+        BUNDLED_DOCUMENT_HASHES,
+        document_input,
+        read_input,
+    )
     from app.skills.package_hash import digest_package_files
 
     skill_files = await asyncio.to_thread(
         read_skill_tree, skill_dir, settings.skill_max_package_bytes
     )
-    outputs = await asyncio.to_thread(_read_outputs, output_dir) if output_dir is not None else None
+    outputs = await asyncio.to_thread(read_outputs, output_dir) if output_dir is not None else None
     # Keep the same private input contract when a personal user switches reuse off.
     # Do not include any other working files or send the input to a different package.
     name = document_input(args)
@@ -216,7 +219,7 @@ async def run_in_sandbox(
         and not domains
         and not set(env) - {"PYTHONPATH", "HOME", "SKILL_OUTPUT_DIR", "OUTPUTS_DIR"}
         and await asyncio.to_thread(digest_package_files, sorted(skill_files))
-        in LOCAL_PACKAGES.values()
+        in BUNDLED_DOCUMENT_HASHES.values()
     ):
         content = await asyncio.to_thread(read_input, output_dir, name)
         if sum(len(data) for _, data in outputs) + len(content) > MAX_OUTPUT_TOTAL_BYTES:

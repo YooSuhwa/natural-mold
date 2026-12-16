@@ -493,7 +493,7 @@ async def test_local_workspace_requires_sole_owner_exact_package_and_current_mem
     assert org and tenant
     org.created_by = actor.user_id
     org.is_default = True
-    digest = policy.LOCAL_PACKAGES["docx-document"]
+    digest = "f" * 64  # A user-installed package, with no entry in a bundled catalog.
     await db.execute(
         update(Skill).where(Skill.id == bound.descriptor.id).values(content_hash=digest)
     )
@@ -514,6 +514,7 @@ async def test_local_workspace_requires_sole_owner_exact_package_and_current_mem
     assert row.stored is None and row.source == "default" and row.value and row.own
     assert view.workspace and view.workspace.readiness == "personal_docker"
     assert await resolve() is not None
+    await db.commit()
     assert await bound.resolve(db) is None
     org.settings = {"goal_sandbox_enabled": False}
     await db.commit()

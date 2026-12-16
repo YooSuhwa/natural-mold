@@ -67,7 +67,8 @@ class FeatureChange(BaseModel):
 class WorkspaceReadiness(BaseModel):
     """Whether the installation's measurement lets conversation workspaces be reused (D2).
 
-    ``ready`` with no package still runs every skill in a per-call environment.
+    approved_packages counts operator-measured packages. Personal Docker evaluates
+    eligibility at each call and has no preapproved list.
     """
 
     model_config = ConfigDict(frozen=True)

@@ -193,7 +193,9 @@ print(json.dumps(result, ensure_ascii=True))
 """
 
 
-async def collect_outputs(sandbox: Sandbox) -> dict[str, bytes]:
+async def collect_outputs(
+    sandbox: Sandbox, *, inputs: dict[str, bytes] | None = None
+) -> dict[str, bytes]:
     command = shlex.join(
         [
             "python",
@@ -227,6 +229,13 @@ async def collect_outputs(sandbox: Sandbox) -> dict[str, bytes]:
         size_total += expected[0]
         if size_total > MAX_OUTPUT_TOTAL_BYTES:
             raise SkillSandboxError("goal workspace output limit exceeded.")
+        if (
+            inputs
+            and name in inputs
+            and len(inputs[name]) == expected[0]
+            and hashlib.sha256(inputs[name]).hexdigest() == expected[1]
+        ):
+            continue
         content = await sandbox.files.read_bytes(f"{_EXPORT}/{name}")
         if len(content) != expected[0] or hashlib.sha256(content).hexdigest() != expected[1]:
             raise SkillSandboxError("goal workspace output changed during collection.")

@@ -111,14 +111,20 @@ async def test_personal_document_collision_keeps_the_original_and_renames_the_re
     import json
     from uuid import uuid4
 
-    from app.agent_runtime.personal_sandbox_document import preserve_document
+    from app.agent_runtime.personal_sandbox_files import preserve_outputs
 
     sandbox = AsyncMock()
     run_id = uuid4()
     original = tmp_path / "report.docx"
     original.write_bytes(b"first")
     files = {"report.docx": b"second"}
-    stdout = await preserve_document(sandbox, tmp_path, files, "ok", run_id)
+    stdout = await preserve_outputs(
+        sandbox,
+        tmp_path,
+        files,
+        json.dumps({"ok": True, "file": "report.docx", "path": "/workspace/outputs/report.docx"}),
+        run_id,
+    )
     name = f"report-{run_id.hex[:12]}.docx"
     assert json.loads(stdout)["file"] == name
     moved = sandbox.files.move_files.await_args.args[0][0]
@@ -127,3 +133,58 @@ async def test_personal_document_collision_keeps_the_original_and_renames_the_re
     provider.publish_outputs(tmp_path, files)
     assert original.read_bytes() == b"first"
     assert (tmp_path / name).read_bytes() == b"second"
+
+
+async def test_personal_inputs_keep_existing_files_and_select_only_explicit_work_files(
+    tmp_path: Path,
+) -> None:
+    from app.agent_runtime.personal_sandbox_files import inputs_for_call, stage_inputs
+
+    work = tmp_path / ".moldy-work"
+    work.mkdir()
+    (tmp_path / "sample.txt").write_bytes(b"public")
+    (work / "selected.csv").write_bytes(b"chosen")
+    (work / "other.csv").write_bytes(b"other")
+    (work / "link.csv").symlink_to(work / "selected.csv")
+    args = ["python", "scripts/count.py", "--data=/workspace/outputs/.moldy-work/selected.csv"]
+    inputs = inputs_for_call(tmp_path, args)
+    assert inputs == {"sample.txt": b"public", ".moldy-work/selected.csv": b"chosen"}
+    with pytest.raises(SkillSandboxError):
+        inputs_for_call(tmp_path, [*args, "/workspace/outputs/.moldy-work/link.csv"])
+    sandbox = AsyncMock()
+    sandbox.commands.run.return_value = _result("")
+    await stage_inputs(sandbox, inputs)
+    entries = sandbox.files.write_files.await_args.args[0]
+    assert {entry.path for entry in entries} == {f"/workspace/outputs/{name}" for name in inputs}
+    assert all(entry.owner == "root" and entry.mode == 600 for entry in entries)
+    sandbox.commands.run.assert_awaited_once_with("chown -R 1000:1000 /workspace/outputs")
+
+
+async def test_public_input_round_trip_only_publishes_new_or_changed_files(tmp_path: Path) -> None:
+    import hashlib
+    import json
+    from uuid import uuid4
+
+    from app.agent_runtime.personal_sandbox_files import preserve_outputs
+
+    sandbox = AsyncMock()
+    inputs = {"a.txt": b"a", "b.txt": b"b", "same.txt": b"same"}
+    for name, content in inputs.items():
+        (tmp_path / name).write_bytes(content)
+    after = {"a.txt": b"A", "b.txt": b"B", "same.txt": b"same", "new.txt": b"new"}
+    manifest = {key: [len(val), hashlib.sha256(val).hexdigest()] for key, val in after.items()}
+    sandbox.commands.run.return_value = _result(json.dumps(manifest))
+    sandbox.files.read_bytes.side_effect = lambda path: after[Path(path).name]
+    outputs = await provider.collect_outputs(sandbox, inputs=inputs)
+    assert outputs == {"a.txt": b"A", "b.txt": b"B", "new.txt": b"new"}
+    assert sandbox.files.read_bytes.await_count == 3
+    run_id = uuid4()
+    suffix = run_id.hex[:12]
+    (tmp_path / f"a-{suffix}.txt").write_bytes(b"keep")
+    stdout = "parsed three records"
+    assert await preserve_outputs(sandbox, tmp_path, outputs, stdout, run_id) == stdout
+    assert outputs == {f"a-{suffix}-2.txt": b"A", f"b-{suffix}.txt": b"B", "new.txt": b"new"}
+    provider.publish_outputs(tmp_path, outputs)
+    for name, content in inputs.items():
+        assert (tmp_path / name).read_bytes() == content
+    assert (tmp_path / f"a-{suffix}.txt").read_bytes() == b"keep"
