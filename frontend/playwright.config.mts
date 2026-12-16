@@ -236,7 +236,7 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
-  metadata: { documentReadV2: protectedHttps || backendEnv.DOCUMENT_READ_V2 === 'true', officePrint: Boolean(printImage), requireEngines, hangulImport, hangulPdf, slides, word, sheetCharts },
+  metadata: { documentReadV2: protectedHttps || (backendEnv.DOCUMENT_READ_V2 ?? 'true') === 'true', officePrint: Boolean(printImage), requireEngines, hangulImport, hangulPdf, slides, word, sheetCharts },
   outputDir: playwrightArtifactsDirectory,
   timeout: testTimeout,
   globalSetup: selectionOnly ? undefined : './e2e/global-setup.mjs',

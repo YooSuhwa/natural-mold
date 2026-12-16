@@ -104,7 +104,9 @@ docker compose up -d --build
 (`docker compose down -v`는 볼륨을 지웁니다)은
 [Docker Compose 설치 가이드](docs/docker-quickstart.md)에 있습니다.
 
-첨부 원본을 보존하면서 문서를 편집·변환하려면 [문서 편집 기능 설치와 업데이트](scripts/document-engines/README.md#docker-compose에-문서-편집-추가하기)를 따릅니다.
+[문서 묶음](scripts/document-engines/README.md#docker-compose에-문서-편집-추가하기)을 설치한 환경에서는
+`python3 scripts/document-engines/deploy.py auto up -d --build`로 시작합니다.
+검증을 통과하면 편집·변환과 OCR을 자동으로 켭니다. 묶음이 없거나 손상된 경우에는 기본 미리보기를 유지합니다.
 
 가입 인증과 비밀번호 재설정 메일은 Resend로 보냅니다. 운영자가 **설정 → 시스템 자격증명 → 계정 메일**에서
 발송 키와 발신 주소를 저장하고, 테스트 메일을 확인해 활성화합니다. 저장한 키는 몰디가 암호화합니다.

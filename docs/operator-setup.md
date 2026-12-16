@@ -596,3 +596,16 @@ uv run alembic current
 5. 두 브라우저에서 A의 쿠키와 Bearer, 스트림 재접속만 거부되고 B의 갱신과 작업 재개가 유지되는지 확인합니다. 실제 유예 종료 후에도 sid 검사를 유지합니다. 구형 NULL 행은 보존 기간과 참조를 점검한 뒤 정리합니다. 로그인 오류 시 발급 경로와 재로그인을 복구하고 sid 검사가 없는 버전으로 돌아가지 않습니다.
 
 회사 OIDC 로그아웃은 기본으로 꺼져 있습니다. 제공자에 첫 번째 웹 출처의 HTTPS `/login`을 복귀 주소로 등록하고 스테이징에서 로그아웃 후 재인증을 확인한 연결만 켭니다. 같은 발급자 출처의 종료 주소를 사용할 수 없거나 연결이 바뀌면 몰디 로그아웃만 완료됩니다. 장애 시 해당 연결의 옵션을 끕니다.
+
+## 문서 편집과 변환 설정
+
+문서 읽기와 버전 관리는 편집 엔진 없이도 기본으로 켜진다. 편집과 변환은 설치한 엔진 묶음의 검증 결과에 따라 사용할 수 있다. 아래 항목 중 중지할 기능만 골라 API와 워커 환경에 동일하게 지정한다. 자동 판정으로 돌아가려면 해당 항목을 제거하고 API와 워커를 다시 시작한다.
+
+```dotenv
+DOCUMENT_EDITOR_ENABLED=false
+DOCUMENT_SLIDE_CHARTS_ENABLED=false
+DOCUMENT_SHEET_CHARTS_ENABLED=false
+DOCUMENT_WORD_IMPORT_ENABLED=false
+DOCUMENT_HANGUL_IMPORT_ENABLED=false
+DOCUMENT_HANGUL_PDF_ENABLED=false
+```

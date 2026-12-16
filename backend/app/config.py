@@ -1,13 +1,29 @@
+import hashlib
+import json
 import os
+import re
 from pathlib import Path
 from typing import Final, Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.authz.config import AuthzSettings
 from app.chat_gateway_origin import HttpOrigin, StreamRetryProvider
+
+
+def _local_text_editor(frontend: Path) -> bool:
+    try:
+        pin = json.loads((frontend / "src/lib/api/text-engine.json").read_bytes())
+        script = frontend / "public/document-engines" / pin["build"] / "text.js"
+        return (
+            not script.is_symlink()
+            and pin["build"] == "text-0.14.625-1"
+            and hashlib.sha256(script.read_bytes()).hexdigest() == pin["script"]
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 class Settings(AuthzSettings):
@@ -140,10 +156,11 @@ class Settings(AuthzSettings):
     conversation_output_dir: str = "./data/conversations"
 
     upload_dir: str = "./data/uploads"
-    document_read_v2: bool = False
-    document_parse_formats: str = ""
-    document_range_tools: bool = False
-    artifact_revisions: bool = False
+    document_read_v2: bool = True
+    document_parse_formats: str = "docx,pptx,xlsx,hwp,hwpx,xls,ppt,odt,hml"
+    document_range_tools: bool = True
+    artifact_revisions: bool = True
+    document_editor_build: Literal["auto", "on", "off"] = "auto"
     document_editor_enabled: bool = False
     document_engine_socket_dir: str = ""
     document_engine_image: str = ""
@@ -158,7 +175,7 @@ class Settings(AuthzSettings):
     document_hangul_pdf_enabled: bool = False
     document_worker_socket: str = ""
     document_worker_image: str = ""
-    document_ocr_enabled: bool = False
+    document_ocr_enabled: bool = True
     upload_max_bytes: int = 20 * 1024 * 1024
 
     artifact_storage_backend: Literal["local", "s3"] = "local"
@@ -312,6 +329,36 @@ class Settings(AuthzSettings):
     mcp_oauth_client_deployment: str = "default"
 
     cors_allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    @model_validator(mode="after")
+    def _document_defaults(self) -> "Settings":
+        if self.document_editor_build == "off":
+            self.document_editor_enabled = False
+            return self
+        bundled = self.document_editor_build == "on" and all(
+            re.fullmatch(r"sha256:[a-f0-9]{64}", image)
+            for image in (
+                self.document_engine_image,
+                self.document_hangul_image,
+                self.document_print_image,
+            )
+        )
+        if "document_editor_enabled" not in self.model_fields_set:
+            self.document_editor_enabled = bundled or (
+                self.app_env == "dev"
+                and _local_text_editor(Path(__file__).resolve().parents[2] / "frontend")
+            )
+        if bundled:
+            for field in (
+                "document_slide_charts_enabled",
+                "document_sheet_charts_enabled",
+                "document_word_import_enabled",
+                "document_hangul_import_enabled",
+                "document_hangul_pdf_enabled",
+            ):
+                if field not in self.model_fields_set:
+                    setattr(self, field, True)
+        return self
 
     @property
     def cors_origins_list(self) -> list[str]:
