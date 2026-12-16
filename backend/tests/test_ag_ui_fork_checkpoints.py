@@ -173,6 +173,7 @@ async def test_unresolved_tool_call_and_nested_namespace_are_not_chat_fork_targe
 @pytest.mark.parametrize(
     ("operation", "omitted"), [("edit", False), ("edit", True), ("regenerate", False)]
 )
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
     operation: str,
     omitted: bool,

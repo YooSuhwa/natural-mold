@@ -25,6 +25,7 @@ from tests.login_fixture import fixture_access
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sensitive", [False, True])
 @pytest.mark.parametrize("expire_trace", [False, True], ids=["journal", "checkpoint-only"])
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
     raw_client: AsyncClient,
     db: AsyncSession,

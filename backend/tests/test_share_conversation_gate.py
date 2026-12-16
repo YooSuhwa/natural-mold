@@ -34,6 +34,7 @@ async def _publish(*, enabled: bool, model: bool = False) -> None:
 
 
 @pytest.mark.parametrize("implicit", [False, True])
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_policy_publication_covers_cached_public_messages_and_old_file_urls(
     client: AsyncClient,
     raw_client: AsyncClient,

@@ -178,6 +178,7 @@ async def test_widget_access_changes_during_delivery(
         assert str(widget.minted) not in fresh.text
 
 
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_protected_replay_omits_widget_binding(
     raw_client: AsyncClient, widget: Widget, connection: ResourceCredentialBinding
 ) -> None:

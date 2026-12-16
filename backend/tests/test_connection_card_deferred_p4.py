@@ -310,6 +310,7 @@ async def test_provider_trouble_on_a_required_oauth_mcp_fails_the_delivery_once(
     assert (again.status, again.error_code) == ("failed", TRANSIENT)
 
 
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_a_protected_delivery_keeps_its_own_code_and_stores_no_connection(
     chat: PausedChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:

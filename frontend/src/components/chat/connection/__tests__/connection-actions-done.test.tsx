@@ -218,7 +218,7 @@ describe('a pending verdict reopens a finished item', () => {
     await waitFor(() => expect(jiraRow).toHaveTextContent('Jira 연결이 필요해요'))
     expect(within(jiraRow).getByRole('button', { name: 'Jira 연결하기' })).toBeEnabled()
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Confluence 연결을 마쳤어요')
-    expect(onOpenCountChange).toHaveBeenLastCalledWith(1)
+    await waitFor(() => expect(onOpenCountChange).toHaveBeenLastCalledWith(1))
   })
 
   it('keeps an item a newer check confirmed when an older check reports it pending late', async () => {

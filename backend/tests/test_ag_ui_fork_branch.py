@@ -50,6 +50,7 @@ def ask_fork(state: DeepAgentState) -> dict:
 
 
 @pytest.mark.parametrize("switch", [False, True])
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_interrupted_fork_moves_only_its_original_selection_and_can_resume(
     monkeypatch: pytest.MonkeyPatch, switch: bool
 ) -> None:
