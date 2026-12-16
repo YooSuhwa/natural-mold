@@ -36,7 +36,23 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 async def test_lost_commit_ack_replays_original_digest_while_detector_is_down(
     lab: RlsLab, sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    owner = actor(lab, lab.tenant_a)
+    await _exercise_replay(lab, sessions, monkeypatch, explicit=True)
+
+
+async def test_default_gate_masks_and_replays_under_rls(
+    lab: RlsLab, sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _exercise_replay(lab, sessions, monkeypatch, explicit=False)
+
+
+async def _exercise_replay(
+    lab: RlsLab,
+    sessions: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    explicit: bool,
+) -> None:
+    owner = actor(lab, lab.tenant_a if explicit else lab.tenant_b)
     context = owner.context
     user = CurrentUser(id=context.user_id, name="Owner", email="owner@example.invalid")
     config = ConversationGateConfig(web_mode="enforce", prohibit_original=True)
@@ -46,16 +62,26 @@ async def test_lost_commit_ack_replays_original_digest_while_detector_is_down(
             .where(Conversation.id == owner.conversation)
             .values(source="draft", title="새 대화")
         )
-        bootstrap.execute(
-            sa.update(Tenant)
-            .where(Tenant.id == context.tenant_id)
-            .values(
-                settings={
-                    SETTINGS_KEY: config.model_dump(mode="json"),
-                    WEB_PUBLISHED_KEY: True,
-                }
+        if explicit:
+            bootstrap.execute(
+                sa.update(Tenant)
+                .where(Tenant.id == context.tenant_id)
+                .values(
+                    settings={
+                        SETTINGS_KEY: config.model_dump(mode="json"),
+                        WEB_PUBLISHED_KEY: True,
+                    }
+                )
             )
-        )
+        else:
+            original = bootstrap.scalar(
+                sa.select(Tenant.settings).where(Tenant.id == context.tenant_id)
+            )
+            assert (
+                original is not None
+                and SETTINGS_KEY not in original
+                and WEB_PUBLISHED_KEY not in original
+            )
         agent_id, model_id = bootstrap.execute(
             sa.select(Agent.id, Agent.model_id).where(Agent.user_id == user.id)
         ).one()

@@ -265,3 +265,31 @@ async def test_split_text_parts_are_inspected_as_one_normalized_message(
     )
     await db.refresh(draft)
     assert draft.title == messages[0]["content"]
+
+
+@pytest.mark.usefixtures("unconfigured_company")
+async def test_default_send_masks_before_storage_without_saving_a_policy(
+    db: AsyncSession, client: AsyncClient, draft: Conversation
+) -> None:
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    assert SETTINGS_KEY not in tenant.settings and WEB_PUBLISHED_KEY not in tenant.settings
+    original = dict(tenant.settings)
+    email, phone = "gate-default@example.com", "010-1234-5678"
+    result = await client.post(
+        _endpoint(draft.id),
+        json=ag_ui_run_input(
+            draft.id,
+            runId="default-send",
+            messages=[{"id": "m1", "role": "user", "content": f"연락처 {email} {phone}"}],
+        ),
+    )
+    assert result.status_code == 200, result.text
+    (queued,) = (await db.scalars(select(ConversationRunInput))).all()
+    assert queued.admission_inspection_status == "complete"
+    assert "연락처" in str(queued.input_payload)
+    assert email not in str(queued.input_payload) and phone not in str(queued.input_payload)
+    (receipt,) = (await db.scalars(select(AgUiCommandReceipt))).all()
+    assert receipt.input_id == queued.id
+    assert receipt.request_digest_version.startswith("tenant-hmac-v1:")
+    await db.refresh(tenant)
+    assert tenant.settings == original

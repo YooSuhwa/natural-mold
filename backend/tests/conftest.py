@@ -95,6 +95,23 @@ async def setup_db():
     share_cache.clear_all()
 
 
+@pytest.fixture
+async def unconfigured_company(db: AsyncSession) -> None:
+    """Use a tenant without a saved preference, even after a module seeded memberships."""
+    from app.models.organization import Tenant
+    from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY
+    from tests.authz.unit_scope_fixture import TEST_TENANT_ID, ensure_unit_scope
+
+    await ensure_unit_scope(db, await override_get_current_user())
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    tenant.settings = {
+        key: value
+        for key, value in tenant.settings.items()
+        if key not in {SETTINGS_KEY, WEB_PUBLISHED_KEY}
+    }
+    await db.commit()
+
+
 @pytest.fixture(autouse=True)
 def _stub_llm_credential_resolution(monkeypatch):
     """Bypass the per-user credential gate in chat/trigger tests.

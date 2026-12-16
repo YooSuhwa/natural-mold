@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { Page } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
+import { companyPolicyUrl } from './helpers/company-guardrails'
 import {
   API_BASE,
   dismissWelcomeDialogs,
@@ -21,6 +22,52 @@ import {
 } from './langgraph-v3-helpers'
 
 const empty = { cookies: [], origins: [] }
+
+// The file-access scenarios intentionally publish files and execute tools. Exercise
+// an explicit company opt-out here, independently of the default in share-link.spec.
+async function allowFileSharing(
+  request: APIRequestContext,
+  url: string,
+  headers: Record<string, string>,
+) {
+  if (!process.env.MOLDY_TEST_RUN_ROOT || process.env.E2E_PROTECTED_HTTPS !== '1') {
+    throw new Error('File sharing requires an isolated HTTPS test installation')
+  }
+  const gate = await request.get(url)
+  expect(gate.status()).toBe(200)
+  const { configured } = await gate.json()
+  const version = gate.headers().etag
+  expect(version).toBeTruthy()
+  const response = await request.put(url, {
+    headers: { ...headers, 'If-Match': version },
+    data: { ...configured, web_mode: 'off', prohibit_original: false },
+  })
+  expect(response.status()).toBe(200)
+  expect(await response.json()).toMatchObject({ effective: { web_output: 'off' } })
+  return async (admin: APIRequestContext) => {
+    const csrf = await loginApi(admin)
+    const current = await admin.get(url)
+    expect(current.status()).toBe(200)
+    const restored = await admin.put(url, {
+      headers: { ...csrf, 'If-Match': current.headers().etag },
+      data: configured,
+    })
+    expect(restored.status()).toBe(200)
+    expect((await restored.json()).configured).toEqual(configured)
+  }
+}
+
+let restoreGate: Awaited<ReturnType<typeof allowFileSharing>> | undefined
+
+test.beforeAll(async ({ request }) => {
+  const headers = await loginApi(request)
+  const policy = await companyPolicyUrl(request)
+  restoreGate = await allowFileSharing(request, policy + '/conversation-gate', headers)
+})
+
+test.afterAll(async ({ request }) => {
+  await restoreGate?.(request)
+})
 
 async function read(page: Page, path: string, status: number, previous?: string) {
   const result = await page.evaluate(async (url) => {
@@ -523,6 +570,7 @@ test('F5 F6 a public snapshot depends on its author and not the visiting member'
   expect((await api.post(root + '/me/active-org', { headers, data: { org_id } })).status()).toBe(
     200,
   )
+  const restoreCompanyGate = await allowFileSharing(api, scope + '/guardrails/conversation-gate', headers)
   const author = await browser.newContext({ storageState: empty })
   const visitor = await browser.newContext({ storageState: empty })
   const member = async (context: typeof author, name: string) => {
@@ -654,5 +702,6 @@ test('F5 F6 a public snapshot depends on its author and not the visiting member'
   } finally {
     await author.close()
     await visitor.close()
+    await restoreCompanyGate(api)
   }
 })

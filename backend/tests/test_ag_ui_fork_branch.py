@@ -35,6 +35,7 @@ from app.services.conversation_run_transitions import _transition
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.conftest import TestSession
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 
 class ForkGraphInput(TypedDict):
@@ -55,6 +56,8 @@ async def test_interrupted_fork_moves_only_its_original_selection_and_can_resume
 ) -> None:
     async with TestSession() as db:
         seed = await seed_graph(db, conversations=1)
+        await db.execute(opt_out_of_chat_gate(seed.context.tenant_id))
+        await db.commit()
     ctx, cid = seed.context, seed.conversation_ids[0]
     user = CurrentUser(id=ctx.user_id, name="test", email="test@example.com")
     request = Request({"type": "http", "method": "POST", "path": "/", "headers": []})

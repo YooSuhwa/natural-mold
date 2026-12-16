@@ -350,18 +350,23 @@ async def test_detector_outage_and_recovery_change_only_live_web_status(
     assert paused["effective"]["web_ingress"] == paused["effective"]["web_output"] == "paused"
 
 
-async def test_default_installation_publishes_only_the_company_choice(
+@pytest.mark.usefixtures("unconfigured_company")
+async def test_default_installation_masks_until_the_company_chooses_otherwise(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await make_admin(db)
     monkeypatch.setattr(conversation_gate_admin, "queue_sessions", lambda: TestSession)
     current = await client.get(GATE)
     paths = ("web_ingress", "web_output", "room_ingress", "room_output")
-    assert {current.json()["effective"][path] for path in paths} == {"off"}
+    assert {current.json()["effective"][path] for path in paths} == {"enforce"}
+    assert (
+        current.json()["configured"]
+        == ConversationGateConfig(web_mode="enforce", prohibit_original=True).model_dump()
+    )
     for mode in ("observe", "enforce", "off"):
         current = await client.put(
             GATE,
-            json={**current.json()["configured"], "web_mode": mode},
+            json={**current.json()["configured"], "web_mode": mode, "prohibit_original": False},
             headers={"If-Match": current.headers["etag"]},
         )
         assert current.status_code == 200, current.text
@@ -370,3 +375,61 @@ async def test_default_installation_publishes_only_the_company_choice(
         assert {body["effective"][path] for path in paths} == {mode}
         assert body["effective"]["agent_api"] == "not_applied"
         assert (await client.get(GATE)).json() == body
+
+
+@pytest.mark.usefixtures("unconfigured_company")
+@pytest.mark.parametrize(
+    ("web", "room"), [(True, True), (False, True), (True, False), (False, False)]
+)
+async def test_unsaved_company_respects_independent_installation_switches(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, web: bool, room: bool
+) -> None:
+    from app.conversation_gate.policy import current_web_ingress_policy, current_web_output_policy
+    from app.conversation_gate.room_text import read_room_text_policy
+
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", web)
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", room)
+    monkeypatch.setattr(conversation_gate_admin, "queue_sessions", lambda: TestSession)
+    response = await client.get(GATE)
+    assert response.status_code == 200
+    effective = response.json()["effective"]
+    for key, enabled in (("web", web), ("room", room)):
+        assert (
+            effective[key + "_ingress"]
+            == effective[key + "_output"]
+            == ("enforce" if enabled else "not_applied")
+        )
+    assert (await current_web_ingress_policy(db, TEST_TENANT_ID)).mode == (
+        "enforce" if web else "off"
+    )
+    assert (await current_web_output_policy(db, TEST_TENANT_ID) is not None) == web
+    if room:
+        assert (await read_room_text_policy(db, TEST_TENANT_ID)).mode == "enforce"
+    else:
+        with pytest.raises(GateRejected) as error:
+            await read_room_text_policy(db, TEST_TENANT_ID)
+        assert error.value.reason == GateReason.ROLLOUT_PAUSED
+
+
+@pytest.mark.parametrize("choice", ["explicit-off", "draft", "publication-off", "corrupt"])
+async def test_upgrade_does_not_replace_stored_choices(db: AsyncSession, choice: str) -> None:
+    from app.conversation_gate.policy import current_web_ingress_policy, current_web_output_policy
+    from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY
+
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    tenant.settings = {
+        "explicit-off": {SETTINGS_KEY: ConversationGateConfig(web_mode="off").model_dump()},
+        "draft": {SETTINGS_KEY: PREFERENCES},
+        "publication-off": {WEB_PUBLISHED_KEY: False},
+        "corrupt": {WEB_PUBLISHED_KEY: True},
+    }[choice]
+    await db.commit()
+    if choice == "corrupt":
+        with pytest.raises(GateRejected) as failure:
+            await current_web_output_policy(db, TEST_TENANT_ID)
+        assert failure.value.reason == GateReason.STALE_POLICY
+        return
+    assert (await current_web_ingress_policy(db, TEST_TENANT_ID)).mode == "off"
+    assert await current_web_output_policy(db, TEST_TENANT_ID) is None
+    policy = await read_admission_policy(db, TEST_TENANT_ID)
+    assert policy.configured_mode == ("enforce" if choice == "draft" else "off")

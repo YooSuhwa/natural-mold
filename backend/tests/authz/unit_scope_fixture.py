@@ -16,6 +16,7 @@ from app.models.skill import Skill
 from app.models.user import User
 from app.skills import service as skill_service
 from app.skills.creation import PackageSkillCreation, TextSkillCreation
+from tests.legacy_chat_fixture import legacy_chat_settings
 
 TEST_TENANT_ID: Final = uuid5(NAMESPACE_URL, "moldy/unit-test-tenant")
 TEST_ORG_ID: Final = uuid5(NAMESPACE_URL, "moldy/unit-test-organization")
@@ -44,6 +45,9 @@ async def ensure_unit_scope(db: AsyncSession, actor: CurrentUser) -> OrgContext:
             Tenant(
                 id=TEST_TENANT_ID,
                 name="Unit fixture company",
+                # The legacy mock-auth company exercises uploads, forks, raw traces and
+                # pre-gate approvals. Use unconfigured_company for installation defaults.
+                settings=legacy_chat_settings(),
                 slug="unit-fixture",
                 secrets_namespace=f"tenants/{TEST_TENANT_ID}",
             )

@@ -33,6 +33,7 @@ from app.services.chat.image_description_admission import (
 )
 from tests.authz.g03_support import ag_ui_run_input
 from tests.conftest import TestSession
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_chat_resource_context_support import input_for_command
 
@@ -62,6 +63,9 @@ async def command(
     monkeypatch: pytest.MonkeyPatch,
     detached_reader: list[str],
 ) -> UploadCommand:
+    # Image descriptions require a company that permits non-text chat inputs.
+    await db.execute(opt_out_of_chat_gate(case.context.tenant_id))
+    await db.commit()
     raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(case.context.org_id))
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
     monkeypatch.setattr(database, "async_session", TestSession)

@@ -33,8 +33,13 @@ async def _publish(*, enabled: bool, model: bool = False) -> None:
         }
 
 
+@pytest.mark.parametrize("implicit", [False, True])
 async def test_policy_publication_covers_cached_public_messages_and_old_file_urls(
-    client: AsyncClient, raw_client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    raw_client: AsyncClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    implicit: bool,
 ) -> None:
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "store"))
     mid = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
@@ -67,8 +72,17 @@ async def test_policy_publication_covers_cached_public_messages_and_old_file_url
     for path in (root, root + "/messages", file + "/download"):
         assert MARKER in (await raw_client.get(path)).text
 
-    await _publish(enabled=True)
-    monkeypatch.setattr(settings, "conversation_gate_web_enabled", False)
+    if implicit:
+        async with TestSession() as db, db.begin():
+            tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+            tenant.settings = {
+                k: v
+                for k, v in tenant.settings.items()
+                if k not in {SETTINGS_KEY, WEB_PUBLISHED_KEY}
+            }
+    else:
+        await _publish(enabled=True)
+        monkeypatch.setattr(settings, "conversation_gate_web_enabled", False)
     for path in (root, root + "/messages"):
         response = await raw_client.get(path)
         assert response.status_code == 200, response.text

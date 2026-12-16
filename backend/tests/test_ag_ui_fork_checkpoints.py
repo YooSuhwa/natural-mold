@@ -197,12 +197,15 @@ async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
     from app.services.conversation_agent_context import resolve_agent_context
     from tests.authz.execution_gateway_testkit import seed_graph
     from tests.conftest import TestSession
+    from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
     saver = InMemorySaver()
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
     graph = conversation_graph(saver)
     async with TestSession() as db:
         seed = await seed_graph(db, conversations=1)
+        await db.execute(opt_out_of_chat_gate(seed.context.tenant_id))
+        await db.commit()
         ctx = seed.context
         uid = ctx.user_id
         actor = CurrentUser(id=uid, name="Gateway user", email="local@example.com")

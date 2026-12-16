@@ -103,7 +103,9 @@ def session_cutover() -> int | None:
 
 def issue_session_ids() -> bool:
     cutover = session_cutover()
-    return cutover is not None and int(_now().timestamp()) >= cutover
+    # Unscheduled upgrades issue SIDs immediately but keep accepting signed legacy
+    # tokens until expiry. Only an explicit cutover changes their acceptance window.
+    return cutover is None or int(_now().timestamp()) >= cutover
 
 
 def _session_token(payload: dict[str, object], sid: uuid.UUID | None) -> str:

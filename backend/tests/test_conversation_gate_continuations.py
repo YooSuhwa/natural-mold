@@ -31,10 +31,12 @@ from tests.test_ag_ui_fork_checkpoints import conversation_graph
 from tests.test_ag_ui_resume import FIRST, _approval, _pending, _resolved, _slot
 
 
+@pytest.mark.parametrize("implicit", [False, True])
 @pytest.mark.parametrize("operation", ["edit", "regenerate"])
 async def test_published_policy_rejects_new_fork_but_recovers_committed_binding(
     db: AsyncSession,
     operation: str,
+    implicit: bool,
 ) -> None:
     seed = await seed_graph(db, conversations=1)
     ctx, cid = seed.context, seed.conversation_ids[0]
@@ -69,13 +71,16 @@ async def test_published_policy_rejects_new_fork_but_recovers_committed_binding(
     db.add(prior)
     await db.flush()
     bound = await bind_command(db, admission, run_id=prior.id)
-    tenant.settings = {
-        **(tenant.settings or {}),
-        SETTINGS_KEY: ConversationGateConfig(
-            web_mode="enforce", prohibit_original=True
-        ).model_dump(),
-        WEB_PUBLISHED_KEY: True,
-    }
+    if implicit:
+        assert SETTINGS_KEY not in tenant.settings and WEB_PUBLISHED_KEY not in tenant.settings
+    else:
+        tenant.settings = {
+            **(tenant.settings or {}),
+            SETTINGS_KEY: ConversationGateConfig(
+                web_mode="enforce", prohibit_original=True
+            ).model_dump(),
+            WEB_PUBLISHED_KEY: True,
+        }
     await db.commit()
     assert (
         await submit_ag_ui_run(
