@@ -14,6 +14,7 @@ from app.error_codes import marketplace_invalid_package
 from app.marketplace.install.common import _payload_skill_kind
 from app.models.marketplace import MarketplaceVersion
 from app.models.skill import Skill
+from app.skills.package_hash import PackageHashError, compute_package_tree_hash
 from app.storage.paths import resolve_data_path, run_data_path_or_none, skill_storage_dir
 
 
@@ -46,7 +47,7 @@ def _rel_install_storage(skill_dir: str, version: MarketplaceVersion) -> str:
 
 async def _copy_snapshot(
     version: MarketplaceVersion, target: Path, tenant_id: uuid.UUID | None
-) -> None:
+) -> str:
     """Copy the version's on-disk snapshot to ``target``.
 
     Raises ``marketplace_invalid_package`` when the snapshot is missing
@@ -73,7 +74,12 @@ async def _copy_snapshot(
             await asyncio.to_thread(_copy_text_snapshot, src, target)
         else:
             await asyncio.to_thread(shutil.copytree, src, target)
-    except (OSError, shutil.Error) as exc:
+        # A marketplace release may use a source-specific digest. Runtime approval
+        # compares the installed package tree, including its file names and sizes.
+        if _payload_skill_kind(version) == "package":
+            return await asyncio.to_thread(compute_package_tree_hash, target)
+        return version.content_hash
+    except (OSError, shutil.Error, PackageHashError) as exc:
         await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)
         raise marketplace_invalid_package(f"copy failed: {exc}") from exc
 
@@ -100,7 +106,7 @@ def _copy_text_snapshot(src: Path, target: Path) -> None:
     shutil.copyfile(src, target / "SKILL.md")
 
 
-async def _replace_skill_snapshot(version: MarketplaceVersion, skill: Skill) -> None:
+async def _replace_skill_snapshot(version: MarketplaceVersion, skill: Skill) -> str:
     """Replace an installed skill's on-disk bytes while preserving its id."""
 
     target = _target_for(_existing_skill_dir(skill))
@@ -108,11 +114,12 @@ async def _replace_skill_snapshot(version: MarketplaceVersion, skill: Skill) -> 
     if tmp.exists():
         await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
 
-    await _copy_snapshot(version, tmp, skill.tenant_id)
+    digest = await _copy_snapshot(version, tmp, skill.tenant_id)
     try:
         if target.exists():
             await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)
         await asyncio.to_thread(tmp.rename, target)
+        return digest
     except Exception:
         await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
         raise

@@ -59,6 +59,7 @@ def _apply_version_metadata_to_skill(
     skill: Skill,
     item: MarketplaceItem,
     version: MarketplaceVersion,
+    content_hash: str,
 ) -> None:
     """Refresh DB metadata after an in-place marketplace overwrite."""
 
@@ -67,7 +68,7 @@ def _apply_version_metadata_to_skill(
     skill.description = item.description
     skill.kind = _payload_skill_kind(version)
     skill.storage_path = ensure_relative(_rel_install_storage(skill_dir, version))
-    skill.content_hash = version.content_hash
+    skill.content_hash = content_hash
     skill.size_bytes = int(version.size_bytes or 0)
     skill.version = payload.get("version")
     skill.package_metadata = payload
@@ -108,7 +109,7 @@ async def _install_skill_item(
     if tmp.exists():
         await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
 
-    await _copy_snapshot(version, tmp, context.tenant_id)
+    content_hash = await _copy_snapshot(version, tmp, context.tenant_id)
 
     payload = version.payload or {}
     name = body.name_override or payload.get("name") or item.name
@@ -124,7 +125,7 @@ async def _install_skill_item(
         description=item.description,
         kind=_payload_skill_kind(version),
         storage_path=ensure_relative(_rel_install_storage(skill_dir, version)),
-        content_hash=version.content_hash,
+        content_hash=content_hash,
         size_bytes=int(version.size_bytes or 0),
         version=payload.get("version"),
         package_metadata=payload,
@@ -248,8 +249,10 @@ async def _overwrite_skill_installation(
     installation = scoped_installation
     await require_private_skill(db, skill, context)
 
-    await _replace_skill_snapshot(latest, skill)
-    _apply_version_metadata_to_skill(skill=skill, item=item, version=latest)
+    content_hash = await _replace_skill_snapshot(latest, skill)
+    _apply_version_metadata_to_skill(
+        skill=skill, item=item, version=latest, content_hash=content_hash
+    )
     missing = await credential_requirements.missing_required_keys(db, skill=skill, context=context)
     installation.version_id = latest.id
     installation.install_status = "needs_setup" if missing else "active"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -302,3 +303,45 @@ async def test_deleting_registered_artifact_prevents_replay_from_recreating_file
     assert not path.exists()
     read.assert_not_awaited()
     assert await db.scalar(select(func.count()).select_from(ArtifactVersion)) == 1
+
+
+@pytest.mark.parametrize("limit", [5, 6])
+async def test_recovery_awaits_sdk_stream_and_closes_it_on_size_limit(
+    monkeypatch: pytest.MonkeyPatch, limit: int
+) -> None:
+    workspace = uuid4()
+    manager = AsyncMock()
+    manager.get_sandbox_info.return_value = SimpleNamespace(
+        id="remote",
+        metadata=goal_workspace_metadata(workspace),
+        status=SimpleNamespace(state="Running"),
+    )
+
+    @asynccontextmanager
+    async def open_manager() -> AsyncIterator[AsyncMock]:
+        yield manager
+
+    closed = False
+
+    async def stream() -> AsyncGenerator[bytes, None]:
+        nonlocal closed
+        try:
+            yield b"abc"
+            yield b"def"
+        finally:
+            closed = True
+
+    read = AsyncMock(return_value=stream())
+    box = SimpleNamespace(files=SimpleNamespace(read_bytes_stream=read), close=AsyncMock())
+    monkeypatch.setattr(provider, "_manager", open_manager)
+    monkeypatch.setattr(provider.Sandbox, "connect", AsyncMock(return_value=box))
+    monkeypatch.setattr(provider.skill_sandbox, "MAX_OUTPUT_FILE_BYTES", limit)
+    if limit < 6:
+        with pytest.raises(ValueError, match="exceeds the output limits"):
+            await provider.read_completed_outputs(workspace, "remote", {"result.txt"})
+    else:
+        files = await provider.read_completed_outputs(workspace, "remote", {"result.txt"})
+        assert files == {"result.txt": b"abcdef"}
+    read.assert_awaited_once_with("/workspace/.moldy-export/result.txt")
+    box.close.assert_awaited_once()
+    assert closed

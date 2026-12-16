@@ -453,8 +453,11 @@ def decide(
             if (value := stored.at(layer, setting)) is not None:
                 return Effective(key, value, layer)
         return Effective(key, setting.defaults[stored.kind], "default")
-    if _operator_stopped(setting) or (key == CHAT_WORKSPACE and stored.workspace_ready is False):
+    if _operator_stopped(setting):
         return Effective(key, False, "operator", "operator", "operator_stop")
+    if key == CHAT_WORKSPACE and stored.workspace_ready is False:
+        # The workspace readiness details explain the missing prerequisite. No layer vetoed it.
+        return Effective(key, False, "operator", None, "workspace_not_ready")
     for needed in setting.requires:
         above = decide(needed, stored, registry=registry, _depth=_depth + 1) if _depth < 8 else None
         if above is None or above.value is not True:

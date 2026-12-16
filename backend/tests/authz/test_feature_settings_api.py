@@ -465,6 +465,14 @@ async def test_persistent_workspace_keeps_legacy_choice_and_is_bounded_by_operat
     monkeypatch.setattr(settings, "skill_sandbox_enabled", True)
     unready = (await client.get(ORG)).json()
     assert workspace(unready)["value"] is False and workspace(unready)["stored"] is True
+    assert workspace(unready)["reason"] == "workspace_not_ready"
+    assert workspace(unready)["blocked_by"] is None
+    assert workspace(unready)["allowed_above"] is True
+    assert all(
+        row["blocked_by"] is None
+        for row in unready["limits"]
+        if row["key"].startswith("chat.workspace.")
+    )
     assert not next(row for row in unready["limits"] if row["key"] == WORKSPACE_IDLE_SECONDS)[
         "active"
     ]

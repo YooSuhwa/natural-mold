@@ -1,9 +1,8 @@
 """Control-plane operations on one provider sandbox tagged at creation by Moldy."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncIterator
 from contextlib import aclosing, asynccontextmanager
-from typing import cast
 from uuid import UUID
 
 from opensandbox import Sandbox, SandboxManager
@@ -111,10 +110,7 @@ async def read_completed_outputs(
             for name in names:
                 if not valid_output_name(name):
                     raise ValueError("Invalid filename in workspace receipt.")
-                chunks = cast(
-                    AsyncGenerator[bytes, None],
-                    sandbox.files.read_bytes_stream(f"/workspace/.moldy-export/{name}"),
-                )
+                chunks = await sandbox.files.read_bytes_stream(f"/workspace/.moldy-export/{name}")
                 data = bytearray()
                 async with aclosing(chunks):
                     async for chunk in chunks:

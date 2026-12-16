@@ -168,6 +168,10 @@ Compose 서버를 그대로 쓰려면 위 서버 대신 `opensandbox`에 호스�
 
 하나라도 어긋나면 오류 없이 호출별 환경으로 실행한다. 검사 기능을 켠 경우 설치 단위 조건(이미지 다이제스트, 보고서 유무·형식, profile, 시간·비용 비교)이 어긋난 이유는 회사·조직 기능 화면의 작업환경 재사용 행에 표시된다(`FeatureSettingsView.workspace`, `goal_sandbox_profile.workspace_readiness`). 보고서가 승인한 패키지 수도 같이 보인다. 운영 승인은 다음 순서로 만든다.
 
+마켓플레이스 패키지를 설치하거나 덮어쓸 때는 복사한 파일에서 실행용 해시를 계산한다. 배포 버전의 해시는 그대로 둔다. 예전 설치본에서 두 해시의 계산 방식이 달라 승인된 패키지와 일치하지 않으면 호출별 격리를 유지한다. 로컬 변경을 보존한 뒤 검토한 버전을 다시 설치하거나 업데이트하고, 설치된 파일의 해시를 새 측정 보고서와 대조한다. DB의 해시를 수동으로 맞추지 않는다.
+
+조직 설정에서 `operator_stop`은 설치 스위치 또는 필수 격리가 꺼진 경우에 표시한다. 검사 기능이 켜져 있어도 측정 자료가 부족한 경우에는 `workspace_not_ready`와 함께 `workspace.readiness`에 구체적인 이유를 돌려준다. 저장된 허가와 실제 사용 가능 여부는 따로 확인한다.
+
 1. **운영과 같은 설정.** 측정하는 프로세스에 운영 런 워커와 같은 `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY`, `SKILL_SANDBOX_USE_SERVER_PROXY`를 쓰고, `SKILL_SANDBOX_IMAGE`에는 불변 다이제스트(`이름@sha256:…`)를 쓴다. Compose는 기본적으로 로컬 태그를 빌드한다. 고정 이미지가 준비되면 Compose를 실행하는 셸이나 루트 환경 파일에서 `SKILL_SANDBOX_IMAGE`를 지정한다. API와 런 워커에 함께 반영된다.
 2. **대표 워크로드.** 실제로 재사용할 두 단계 스킬(자격증명·네트워크 없음)의 검토된 패키지를 고른다. 한 설치에서 승인할 수 있는 워크로드는 한 개이며 두 단계에 패키지 한 개 또는 두 개를 쓴다.
 3. **측정.** 백엔드에서 `python -m scripts.benchmark_goal_sandbox measure --provider opensandbox --skill-dir <패키지> --entrypoint <진입점> [--second-skill-dir <패키지> --second-entrypoint <진입점>] --size-mib <대표 입력 크기> --idle-seconds <운영의 단계 간 대기> --out m1.json`을 실행한다. 같은 조건에 `--retained-first`를 더해 `m2.json`을 만든다. 기본 백엔드 이미지에 도구가 포함되어 있다. Compose에서는 검토한 패키지와 결과 디렉터리를 마운트한 일회성 컨테이너에서 `uv run --no-sync python -m scripts.benchmark_goal_sandbox`를 실행하면 서버 주소와 프록시 설정을 유지할 수 있다.

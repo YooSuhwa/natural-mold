@@ -474,6 +474,14 @@ class TestScenario_10_5_UpdateStrategies:
         assert body["version_id"] == str(v2.id)
         assert body["installed_skill_id"] == installed_skill_id
         assert body["is_dirty"] is False
+        import asyncio
+
+        from app.skills.package_hash import compute_package_tree_hash
+
+        updated = await db_session.get(Skill, uuid.UUID(installed_skill_id), populate_existing=True)
+        assert updated is not None
+        assert updated.content_hash == await asyncio.to_thread(compute_package_tree_hash, snap_v2)
+        assert v2.content_hash == "e" * 64
 
 
 class TestScenario_10_6_PublicationStatusBadge:
