@@ -17,10 +17,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.service import PendingInterrupt, RunOrigin, record_pending
+from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.runtime import get_authz
+from app.dependencies import CurrentUser
 from app.exceptions import AppError
+from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
-from app.services import ag_ui_accept_resume, readiness_cache
+from app.schemas.conversation_resume import InputRespondParams
+from app.services import ag_ui_accept_resume, conversation_resume_execution, readiness_cache
 from app.services.readiness_gate import abandons_run
 from tests.authz.d04_support import add_tool
 from tests.authz.e01_support import THIRD_USER_ID, add_agent, add_member, seed
@@ -28,7 +32,7 @@ from tests.authz.e08_support import add_conversation
 from tests.authz.f05_support import CALLER
 from tests.authz.g01_support import enforce, link_tool, runnable
 from tests.authz.g03_support import ag_ui_resume_input, auth_payload, stub_pending_checkpoint
-from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 
 CANCEL = {"type": "respond", "message": "cancel"}
 REJECT = {"type": "reject", "message": "no"}
@@ -36,6 +40,14 @@ REVIEW = {
     "action_requests": [{"name": "write_file", "args": {}}],
     "review_configs": [{"action_name": "write_file", "allowed_decisions": ["approve", "reject"]}],
 }
+QUESTION = {"type": "ask_user", "question": "Which day?", "options": []}
+GATED = [
+    (auth_payload(), {**CANCEL, "attempt": 1}, 418),
+    (REVIEW, REJECT, 418),
+    (auth_payload(), {"type": "respond", "message": "retry", "attempt": 1}, 409),
+    (REVIEW, {"type": "approve"}, 409),
+    (QUESTION, CANCEL, 409),
+]
 
 
 @pytest.fixture(autouse=True)
@@ -108,15 +120,7 @@ def passed_gate(test_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[
     test_app.dependency_overrides.pop(get_authz, None)
 
 
-@pytest.mark.parametrize(
-    ("pending", "decision", "status"),
-    [
-        (auth_payload(), {**CANCEL, "attempt": 1}, 418),
-        (REVIEW, REJECT, 418),
-        (auth_payload(), {"type": "respond", "message": "retry", "attempt": 1}, 409),
-        (REVIEW, {"type": "approve"}, 409),
-    ],
-)
+@pytest.mark.parametrize(("pending", "decision", "status"), GATED)
 async def test_ag_ui_resume_respects_readiness_except_when_ending_a_turn(
     client: AsyncClient,
     db: AsyncSession,
@@ -143,6 +147,47 @@ async def test_ag_ui_resume_respects_readiness_except_when_ending_a_turn(
     assert result.status_code == status, result.text
     if status == 409:
         assert result.json()["error"]["code"] == "agent_not_ready"
+
+
+@pytest.mark.parametrize(("pending", "decision", "status"), GATED)
+async def test_direct_resume_respects_readiness_except_when_ending_a_turn(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    pending: dict[str, Any],
+    decision: dict[str, Any],
+    status: int,
+) -> None:
+    """The in-process resume (inbox, workflow) asks the same gate: a question answered with
+    the text "cancel" continues the run, so a blocked agent still refuses it."""
+    agent, conversation_id = await _blocked_conversation(db)
+    await bind_request_authz(enforce(monkeypatch, *runnable(agent, account=CALLER)))
+
+    async def tasks(*_: Any, **__: Any) -> list[Any]:
+        return []
+
+    async def stop(*_: Any, **__: Any) -> Any:
+        raise AppError(code="gate_passed", message="gate passed", status=418)
+
+    monkeypatch.setattr(conversation_resume_execution, "load_pending_interrupt_tasks", tasks)
+    monkeypatch.setattr(
+        conversation_resume_execution,
+        "interrupts_from_tasks",
+        lambda _tasks: [{"id": "i-1", "value": pending, "ns": []}],
+    )
+    monkeypatch.setattr(conversation_resume_execution, "apply_session_consent_decisions", stop)
+    conversation = await db.get_one(Conversation, conversation_id)
+    with pytest.raises(AppError) as stopped:
+        await conversation_resume_execution.resume_conversation(
+            conversation=conversation,
+            params=InputRespondParams(interrupt_id="i-1", response={"decisions": [decision]}),
+            request_id="resume-1",
+            request=None,
+            db=db,
+            user=CurrentUser(id=CALLER, email="caller@test.dev", name="Caller"),
+            context=unit_context(CALLER),
+        )
+    expected = "agent_not_ready" if status == 409 else "gate_passed"
+    assert (stopped.value.code, stopped.value.status) == (expected, status)
 
 
 def _now() -> datetime:

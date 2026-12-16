@@ -23,6 +23,7 @@ from app.models.conversation_run_input import ConversationRunInput
 from app.services.chat.conversations import require_executable_conversation
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_run_queue_payload import JsonValue, validate_queue_input_payload
+from app.services.tool_connection_wait_queue import cancel_input_waits, retry_basis_position
 
 
 def queue_input_not_found() -> HTTPException:
@@ -203,6 +204,7 @@ async def delete_pending_input(
     )
     queued.status = "canceled"
     queued.revision += 1
+    await cancel_input_waits(db, queued.id)
     await db.flush()
     return queued
 
@@ -237,7 +239,8 @@ async def reorder_pending_inputs(
         by_id
     ):
         raise _conflict("Reorder must include every pending conversation input exactly once")
-    for position, input_id in enumerate(ordered_input_ids, start=1):
+    after = await retry_basis_position(db, conversation_id)
+    for position, input_id in enumerate(ordered_input_ids, start=(after or 0) + 1):
         item = by_id[input_id]
         if expected_revisions.get(input_id) != item.revision:
             raise _conflict("Conversation input revision is stale")

@@ -228,12 +228,20 @@ async def admit_room_resume(
         or [item.interrupt_id for item in resume.submitted] != [intent.interrupt_id]
     ):
         raise _stale()
-    await prepare_resumed_conversation(
-        db, conversation.id, target, resume, commit_policy_snapshot=False
-    )
     parent = await db.get_one(ConversationRun, target.run_id)
     pending = await room_recording.room_checkpoint_interrupts(db, parent, target)
     slot = _submitted_slot(resume, pending)
+    await prepare_resumed_conversation(
+        db,
+        conversation.id,
+        target,
+        resume,
+        [
+            {"id": slot.interrupt_id, "ns": list(slot.namespace), "value": slot.payload}
+            for slot in pending
+        ],
+        commit_policy_snapshot=False,
+    )
     policy = await room_parent_admission_policy(db, target, parent.id)
     transfer: dict[str, Any] = {
         "respond": params.model_dump(mode="json", include={"responses"}, exclude_none=True),

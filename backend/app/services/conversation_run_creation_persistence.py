@@ -19,6 +19,7 @@ from app.agent_runtime import event_names
 from app.authz.conversation_input_scope import input_bound_to_run
 from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
+from app.chat_recovery.receipts import AUTH_REJECTED
 from app.config import settings
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_run import (
@@ -89,7 +90,10 @@ async def finalize_run_outputs_for_status(
 
 
 def _unstarted_independent_handoff() -> ColumnElement[bool]:
-    """The durable queue owns this initial claim until a worker starts it."""
+    """The durable queue owns this initial claim until a worker starts it.
+
+    A tool receipt shows a worker started it; an ``auth_rejected`` one had no effect.
+    """
     run, job, item = ConversationRun, IndependentChatJob, ConversationRunInput
     parent = aliased(ConversationRun)
     accepted = (
@@ -126,7 +130,10 @@ def _unstarted_independent_handoff() -> ColumnElement[bool]:
     )
     tool_receipt = (
         select(ConversationRunToolReceipt.run_id)
-        .where(ConversationRunToolReceipt.run_id == run.id)
+        .where(
+            ConversationRunToolReceipt.run_id == run.id,
+            ConversationRunToolReceipt.status != AUTH_REJECTED,
+        )
         .correlate(run)
         .exists()
     )

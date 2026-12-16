@@ -30,7 +30,17 @@ export function checkRoutes(app, existing, cases, previous = existing) {
   for (const route of existing)
     assert(original.has(route), 'New routes require a browser case, not a legacy entry: ' + route)
   const covered = new Set()
-  for (const { route, prepare, ready } of cases) {
+  const stateNames = new Set()
+  for (const { route, prepare, ready, states } of cases) {
+    if (states !== undefined) {
+      assert(Array.isArray(states) && states.length, 'Provide a browser state for ' + route)
+      for (const state of states) {
+        assert(typeof state === 'string' && state.trim(), 'Name the browser state for ' + route)
+        assert(!stateNames.has(state), 'Duplicate browser state ' + state)
+        stateNames.add(state)
+      }
+      continue
+    }
     assert(typeof ready === 'string' && ready.trim(), 'Provide a ready selector for ' + route)
     assert(!route.includes('[') || typeof prepare === 'function', 'Provide a fixture for ' + route)
   }

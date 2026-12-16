@@ -3,4 +3,5 @@ export const agentQueryKeys = {
   summary: ['agents', 'summary'] as const,
   detail: (agentId: string | null | undefined) => ['agents', agentId] as const,
   guardrails: (agentId: string) => ['agents', agentId, 'guardrails'] as const,
+  toolManifestPreview: (agentId: string) => ['agents', agentId, 'tool-manifest-preview'] as const,
 }

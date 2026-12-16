@@ -11,6 +11,7 @@ import {
 import {
   consumeMainFrameRequestFailure,
   isExpectedNextStaticChunkAbort,
+  isSameOriginNextJavaScriptChunk,
   observeAndRecordMainFrameRequestAtStart,
 } from './helpers/next-static-chunk-abort'
 import {
@@ -49,6 +50,7 @@ export async function dismissWelcomeDialogs(page: Page) {
 
 type ErrorCollector = {
   expectCompletedStream(request: Request): Promise<void>
+  expectReadyForReload(conversationId: string): Promise<void>
   console: string[]
   page: string[]
   network: NetworkFailureCode[]
@@ -181,7 +183,23 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     const restoredRuns = new WeakSet<Request>()
     const acceptedAgUiRuns = new WeakMap<Request, { physical: boolean }>()
     const navigations = new WeakMap<Request, DocumentReplacement>()
+    const reloadRequests = new Map<Request, string>()
     const errors: ErrorCollector = {
+      async expectReadyForReload(conversationId) {
+        const path = '/api/conversations/' + conversationId
+        await expect
+          .poll(
+            () =>
+              [...reloadRequests.values()].filter(
+                (key) =>
+                  key === 'chunk' || key === path + '/read' || key === path + '/ag-ui/snapshot',
+              ),
+            {
+              message: 'Expected chat scripts, read receipts and snapshots to finish before reload',
+            },
+          )
+          .toEqual([])
+      },
       async expectCompletedStream(request) {
         await expect
           .poll(() => completedResponses.hasCompleted(request), {
@@ -240,6 +258,21 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         mainFrameNavigationGeneration,
       )
       if (observation === undefined) return
+      if (
+        request.method() === 'GET' &&
+        request.resourceType() === 'script' &&
+        isSameOriginNextJavaScriptChunk(request.url(), page.url())
+      ) {
+        reloadRequests.set(request, 'chunk')
+      } else if (request.resourceType() === 'fetch') {
+        const url = new URL(request.url())
+        if (
+          url.origin === new URL(API_BASE).origin &&
+          ((request.method() === 'POST' && url.pathname.endsWith('/read')) ||
+            (request.method() === 'GET' && url.pathname.endsWith('/ag-ui/snapshot')))
+        )
+          reloadRequests.set(request, url.pathname)
+      }
       mainFrameNavigationGeneration = observation.navigationGeneration
       requestDocumentGenerations.set(request, documentCommits.generation)
       requestRoutes.set(request, routeVersion)
@@ -301,7 +334,9 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         })
       }
     })
+    page.on('requestfinished', (req) => reloadRequests.delete(req))
     page.on('requestfailed', (req) => {
+      reloadRequests.delete(req)
       const failedNavigation = navigations.get(req)
       if (failedNavigation) documentCommits.navigationFailed(failedNavigation)
       const requestStartNavigationGeneration = mainFrameRequestGenerations.get(req)

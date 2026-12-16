@@ -208,9 +208,11 @@ async def test_widget_disappears_after_live_access_changes(
     assert not await widget.read(db)
 
 
+@pytest.mark.parametrize("card", [True, False])
 async def test_widget_requires_current_connection_without_opening_credentials_or_mcp(
-    db: AsyncSession, widget: Widget, monkeypatch: pytest.MonkeyPatch
+    card: bool, db: AsyncSession, widget: Widget, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("app.config.settings.tool_connection_card_enabled", card)
     ctx = widget.context
     server = await db.get(McpServer, widget.original.mcp_server_id)
     assert server is not None
@@ -236,8 +238,8 @@ async def test_widget_requires_current_connection_without_opening_credentials_or
 
     for path in (
         "app.credentials.tenant_encryption.open_payload",
-        "app.mcp.auth.open_values",
-        "app.mcp.auth.refresh_oauth_token",
+        "app.credentials.oauth_refresh.open_values",
+        "app.credentials.oauth_refresh.refresh_oauth_token",
         "app.services.mcp_apps_service.resolve_mcp_auth",
         "app.services.mcp_apps_service.read_mcp_resource_once",
         "app.services.mcp_apps_service.call_mcp_tool_once",
@@ -249,7 +251,10 @@ async def test_widget_requires_current_connection_without_opening_credentials_or
         delete(ResourceCredentialBinding).where(ResourceCredentialBinding.id == connection.id)
     )
     await db.commit()
-    assert not await widget.read(db)
+    if card:
+        assert await widget.read(db) == {(widget.original.tool_call_id, str(widget.minted))}
+    else:
+        assert not await widget.read(db)
 
 
 @pytest.mark.parametrize("changed", ["connection_mode", "delegation"])

@@ -48,20 +48,23 @@ async def test_a_per_user_tool_test_run_uses_the_callers_connection(db: AsyncSes
     assert payload is not None and payload["token"] == "my-connection"
 
 
-def _apps_context(server: Any) -> Any:
+def _apps_context(server: Any, tool: Any) -> Any:
     binding = SimpleNamespace(credential_subject_user_id=CALLER)
     return cast(
-        Any, SimpleNamespace(server=server, binding=binding, org_context=unit_context(CALLER))
+        Any,
+        SimpleNamespace(
+            server=server, origin_tool=tool, binding=binding, org_context=unit_context(CALLER)
+        ),
     )
 
 
 async def test_mcp_apps_calls_need_a_per_user_connection(db: AsyncSession) -> None:
-    server, _ = await add_server(db, owner=CALLER)
+    server, tool = await add_server(db, owner=CALLER)
     server.credential_mode, server.credential_definition_key = "per_user", "http_bearer"
     await db.commit()
     with pytest.raises(McpAppsError) as caught:
-        await mcp_apps_service._auth_for_context(db, _apps_context(server))
+        await mcp_apps_service._auth_for_context(db, _apps_context(server, tool))
     assert (caught.value.code, caught.value.status_code) == ("credential_binding_required", 409)
     await bind(db, CALLER, "mcp_server", server.id, await secret(db, CALLER, "app-token"))
-    auth = await mcp_apps_service._auth_for_context(db, _apps_context(server))
+    auth = await mcp_apps_service._auth_for_context(db, _apps_context(server, tool))
     assert auth.credentials is not None and auth.credentials["token"] == "app-token"

@@ -67,6 +67,36 @@ Its manifest records selected/executed tests, failures and cleanup checks. Logs
 are exported under `output/e2e-captures/`; they are not committed. No shared/main
 DB migration, reused development server, or production credential is needed.
 
+For a focused local diagnosis, set `E2E_LOCAL_TRACE=1` when invoking
+`bash scripts/run-isolated-e2e-tests.sh` directly. This is limited to an explicit
+scripted-full selection of design-baseline, chat-langgraph-v3,
+chat-langgraph-v3-regressions, document-artifact-viewers, chat-interactions,
+chat-run-lifecycle, chat-token-usage, draft-conversation-langgraph-v3 and
+tool-approval (one or more).
+The CLI still rejects Playwright trace overrides. CI, full runs, other specs
+and live/manual tests do not opt in. Failed-test traces contain private test
+data. They stay under the disposable frontend/playwright-artifacts directory,
+outside the redacted export. To inspect them, use a private TMPDIR for that
+run and copy completed trace.zip files to a mode-0700 directory under
+output/e2e-captures before runner cleanup. Never upload raw traces.
+
+The approval link has both minimum dimensions at 24px (mouse) and 44px
+(touch), including when font fallback makes a Korean label narrow. The
+LangGraph v3 approval reload checks wait for the accepted browser streams to
+finish and for outstanding script, snapshot and read requests to settle.
+The slow-stream reconnect test still reloads while streaming. The document
+viewer test closes the preview before requesting an unrelated file so the
+composer does not implicitly attach the previous file. Attachment search
+follows DOCUMENT_READ_V2 independently of the optional conversion engines.
+
+The conversation grant test also closes the auto-opened DOCX preview,
+checks the next command has no resource context and verifies a second
+tool result. Revocation requires a 204 response, removal of the chip and
+an empty grants list. The client consumes any empty stream exposed with
+a 204 so a dropped reader does not cancel the request in Chromium.
+The token usage test provides an empty working document only for its
+synthetic conversation and the versioned GET used by the composer.
+
 The isolated stack signs in as 김서윤 (`seoyun.kim@example.com`) in 몰디 컴퍼니 / 제품기획팀.
 Use names that describe the work, such as `회의 기록 도우미`, for resources visible in captures.
 Use returned IDs or slugs for cleanup and for distinguishing resources across runs.
@@ -103,14 +133,16 @@ from `frontend/` with Node 26.15.0. Separate administrator and member sessions v
 weekly and monthly balances, mobile and keyboard interaction, a rejected submission,
 and a provider call stopped on resume. The second scenario compares the chart, table
 and downloaded CSV with the scoped API across both organizations and all three axes.
+The third uses a priced scripted model to check settlement of 96,000 input tokens and
+eight output tokens ($1), the remaining budget, each CSV and rejection after cache expiry.
 
-Roll out migration `i99_member_weekly_limit` first. Keep `WEEKLY_LIMIT_WRITES_ENABLED`
-at its default of false until all API, run and scheduler workers enforce weekly limits.
-Then enable writes on every API instance. Turning off writes still allows explicit
-clears and preserves enforcement of stored values. Downgrading the migration drops
-the weekly member column. A month-only worker can admit over-budget runs after
-weekly policies are in use. Settlement happens after a run and an overloaded or failed
-spend writer can lose postings.
+Fresh installations allow weekly member writes by default. Before rolling upgrades,
+set `WEEKLY_LIMIT_WRITES_ENABLED=false` everywhere until the schema (including
+`i99_member_weekly_limit` and spend receipts), API, run and scheduler workers are
+current. Remove that override to enable writes. Disabling writes allows explicit
+clears and preserves enforcement of stored values on current workers. A month-only
+worker can admit over-budget runs. Downgrading i99 drops the weekly column.
+See [spend recovery](spend-recovery.md) for settlement delay and recovery limits.
 
 ## Guardrail recovery, 2026-11-28
 

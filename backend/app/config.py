@@ -129,6 +129,10 @@ class Settings(AuthzSettings):
     guardrail_default_template: str = ""
     conversation_gate_ag_ui_max_bytes: int | None = Field(default=None, ge=1)
     conversation_gate_web_enabled: bool = False
+    tool_connection_card_enabled: bool = True
+    tool_connection_wait_enabled: bool = True
+    tool_connection_runtime_enabled: bool = True
+    tool_manifest_prompt_enabled: bool = True
     conversation_gate_room_text_enabled: bool = False
     jobs_worker_concurrency: int = 2
     chat_run_execution: Literal["api", "worker"] = "worker"
@@ -244,7 +248,7 @@ class Settings(AuthzSettings):
     agent_image_dir: str = "./data/agents"
     user_avatar_dir: str = "./data/users"
 
-    weekly_limit_writes_enabled: bool = False
+    weekly_limit_writes_enabled: bool = True
     rate_limit_enabled: bool = True
     share_public_rate_limit: str = "60/minute"
 

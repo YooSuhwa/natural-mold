@@ -12,7 +12,9 @@ import pytest
 
 from app.agent_runtime import runtime_component_builder as builder
 from app.agent_runtime import runtime_preparation_support
+from app.agent_runtime.runtime.connection_guard import ConnectionGuardMiddleware
 from app.agent_runtime.runtime_config import AgentConfig
+from app.config import settings
 from app.database import SessionTenant
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -41,10 +43,13 @@ def test_preparation_legacy_wrappers_keep_exact_signatures() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("card_enabled", [True, False])
 async def test_preparation_bindings_are_resolved_at_call_time(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    card_enabled: bool,
 ) -> None:
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", card_enabled)
     calls: list[str] = []
     first_model = MagicMock(name="first-model")
     second_model = MagicMock(name="second-model")
@@ -178,7 +183,14 @@ async def test_preparation_bindings_are_resolved_at_call_time(
         "ui-data",
         "memory",
     ]
-    assert standard.middleware == ["reliability", "configured", "provider"]
+    expected = ["reliability", "configured", "provider"]
+    if card_enabled:
+        *configured, guard = standard.middleware
+        assert configured == expected
+        assert isinstance(guard, ConnectionGuardMiddleware)
+    else:
+        assert standard.middleware == expected
+    assert trigger.middleware == expected
     assert "<t>\n\n<a>\n\n<i>" in standard.system_prompt
     assert "<memory-context>" in standard.system_prompt
     assert "<i>" not in trigger.system_prompt

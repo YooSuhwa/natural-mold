@@ -60,7 +60,10 @@ export function consumeMainFrameRequestFailure<TRequest extends object>(
   }
 }
 
-function isSameOriginNextJavaScriptChunk(requestUrl: string, currentPageUrl: string): boolean {
+export function isSameOriginNextJavaScriptChunk(
+  requestUrl: string,
+  currentPageUrl: string,
+): boolean {
   try {
     const request = new URL(requestUrl)
     const currentPage = new URL(currentPageUrl)

@@ -409,7 +409,7 @@ function RequestFields({
       {href ? (
         <div className="mt-3 text-xs">
           <Link
-            className="inline-flex min-h-6 items-center text-muted-foreground underline pointer-coarse:min-h-11"
+            className="inline-flex min-h-6 min-w-6 items-center text-muted-foreground underline pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             href={href}
           >
             {t(room ? 'openRoom' : 'openConversation')}

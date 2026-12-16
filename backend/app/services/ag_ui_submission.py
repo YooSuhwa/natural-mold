@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 
 from ag_ui.core import RunAgentInput
 from fastapi import HTTPException, Request
@@ -16,6 +18,8 @@ from app.authz.organization_execution_gateway import prepare_delivery_key
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
+from app.credentials import connection_requirements as requirements
+from app.credentials.oauth_refresh import after_company_keys
 from app.dependencies import CurrentUser
 from app.exceptions import AppError, ValidationError
 from app.models.conversation import Conversation
@@ -40,16 +44,35 @@ def _validate_version(version: str | None) -> None:
         logger.warning("Consumer requested a newer AG-UI minor version; serving protocol 1.0")
 
 
-async def submit_ag_ui_run(
+@dataclass(frozen=True, slots=True)
+class AcceptedCommand:
+    binding: AgUiRunBinding
+    created: bool
+
+
+async def accept_ag_ui_command(
     db: AsyncSession,
     *,
-    request: Request,
+    request: Request | None,
     context: OrgContext,
     user: CurrentUser,
     conversation: Conversation,
     run_input: RunAgentInput,
     wire_input: dict[str, object] | None = None,
-) -> AgUiRunBinding:
+    queue_order: tuple[int, int] | None = None,
+    audit_metadata: Mapping[str, str] | None = None,
+    before_commit: Callable[[AgUiRunBinding], Awaitable[None]] | None = None,
+) -> AcceptedCommand:
+    """Admit one command and commit it; the browser and the server submit through here (D13).
+
+    ``request`` is ``None`` only for a command the server submits for the user, which never
+    interrupts the active run or forks. ``queue_order`` keeps a server retry at the failed
+    input's ``(priority, position)`` unless the gate's admission binds the place;
+    ``audit_metadata`` joins the message audit row.
+    ``before_commit`` runs last inside the admission transaction (the conversation
+    execution lock still held); whatever it raises rolls the whole command back.
+    A server command's connection requirements stay internal: they are not a response.
+    """
     if run_input.thread_id != str(conversation.id):
         raise ValidationError("AG_UI_THREAD_MISMATCH", "The thread ID must match the conversation")
     if not 1 <= len(run_input.run_id) <= 200 or any(
@@ -105,6 +128,7 @@ async def submit_ag_ui_run(
                     request=request,
                     entries=run_input.resume,
                     admission=admission,
+                    audit_metadata=audit_metadata,
                 )
             else:
                 if checked:
@@ -119,20 +143,57 @@ async def submit_ag_ui_run(
                     admission=admission,
                     intake=web_intake,
                     checked=checked,
+                    queue_order=queue_order,
+                    audit_metadata=audit_metadata,
                 )
             if worker_available and binding.input_id is None and binding.run_id is not None:
                 await enqueue_run(db, context, run_id=binding.run_id)
+        if before_commit is not None:
+            await before_commit(binding)
         await db.commit()
     except GateRejected as exc:
         await db.rollback()
         if web_intake is not None:
             await record_web_refusal(db, web_intake, context, exc.reason)
         raise
+    except AppError as exc:
+        published = request is not None and requirements.requirements_of(exc)
+        agent_id = conversation.agent_id if published else None
+        await db.rollback()
+        if agent_id is not None:
+            from app.services.connection_publish import publish_for_agent
+
+            await publish_for_agent(db, context, agent_id, exc)
+        raise
     except Exception:
         await db.rollback()
         raise
+    return AcceptedCommand(binding, admission.existing is None)
 
-    if admission.existing is None:
+
+@after_company_keys
+async def submit_ag_ui_run(
+    db: AsyncSession,
+    *,
+    request: Request,
+    context: OrgContext,
+    user: CurrentUser,
+    conversation: Conversation,
+    run_input: RunAgentInput,
+    wire_input: dict[str, object] | None = None,
+) -> AgUiRunBinding:
+    conversation_id = conversation.id
+    accepted = await accept_ag_ui_command(
+        db,
+        request=request,
+        context=context,
+        user=user,
+        conversation=conversation,
+        run_input=run_input,
+        wire_input=wire_input,
+    )
+    binding = accepted.binding
+    if accepted.created:
         try:
             if binding.input_id is not None:
                 await wake_queued_start(request, conversation_id)
@@ -148,4 +209,9 @@ async def submit_ag_ui_run(
                     "conversation_id": str(conversation_id),
                 },
             )
+        wait_id = getattr(request.state, "tool_connection_wait_id", None)
+        if wait_id is not None:
+            from app.services.tool_connection_waits import notify_wait_owners
+
+            await notify_wait_owners(db, wait_id)
     return binding

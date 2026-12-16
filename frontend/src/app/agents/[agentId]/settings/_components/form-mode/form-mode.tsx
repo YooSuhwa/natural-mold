@@ -1,6 +1,6 @@
 'use client'
 
-import { SectionInstructions } from './section-instructions'
+import { SectionInstructions, type ToolManifestSettings } from './section-instructions'
 import { SectionSubAgents } from './section-sub-agents'
 import { SectionModel } from './section-model'
 import { ToolsMiddlewaresGrid } from './tools-middlewares-grid'
@@ -12,6 +12,7 @@ import type { RuntimePolicyV1 } from '@/lib/types'
 interface FormModeProps {
   systemPrompt: string
   onSystemPromptChange: (v: string) => void
+  toolManifest?: ToolManifestSettings
 
   selectedSubAgentIds: Set<string>
   onToggleSubAgent: (id: string) => void
@@ -52,6 +53,7 @@ const NO_REQUIRED: ReadonlySet<string> = new Set()
 export function FormMode({
   systemPrompt,
   onSystemPromptChange,
+  toolManifest,
   selectedSubAgentIds,
   onToggleSubAgent,
   currentAgentId,
@@ -88,6 +90,7 @@ export function FormMode({
       <SectionInstructions
         systemPrompt={systemPrompt}
         onSystemPromptChange={onSystemPromptChange}
+        toolManifest={toolManifest}
       />
       <SectionSubAgents
         selectedSubAgentIds={selectedSubAgentIds}

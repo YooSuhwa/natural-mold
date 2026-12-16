@@ -20,12 +20,16 @@ from app.agent_runtime.message_utils import parse_msg_id
 from app.agent_runtime.projection_memo import projection_memo
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_events import ProtocolInterrupt
+from app.agent_runtime.runtime.connection_guard import GUARD_PIN_KEY
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.conversation_gate.snapshot import protect_snapshot
+from app.credentials import connection_requirements as requirements
 from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
+from app.models.tool_connection_wait import ACTIVE as ACTIVE_WAITS
+from app.models.tool_connection_wait import ToolConnectionWait
 from app.schemas.ag_ui_snapshot import (
     AgUiSnapshot,
     AgUiSnapshotMessageLink,
@@ -59,11 +63,13 @@ from app.services.ag_ui_snapshot_targets import load_completed_root_targets
 from app.services.ag_ui_snapshot_widgets import restore_snapshot_widgets
 from app.services.ag_ui_tool_continuation_cache import ContinuationCache
 from app.services.chat.secrets import collect_conversation_secret_values
+from app.services.connection_publish import config_viewable_for
 from app.services.partial_model_output import (
     PARTIAL_OUTPUT_KEY,
     PARTIAL_STREAM_ERROR,
     read_partial_output,
 )
+from app.services.tool_connection_waits import snapshot_item, snapshot_waits
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +146,124 @@ def _message_link(
         sibling_checkpoint_ids=[] if runs.independent else list(ref.sibling_checkpoint_ids),
         created_at=created,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _SkippedNotices:
+    """Each run's skipped items for its notice, with whether its guard was pinned in
+    interrupt mode (3-4), and the subagent refusals each interrupted run held, with the
+    runs whose answer may show them, the last resume that continued it first (5)."""
+
+    stored: dict[str, tuple[list[Any], bool]]
+    held: list[tuple[tuple[str, ...], list[dict[str, Any]]]]
+
+    def __bool__(self) -> bool:
+        return bool(self.stored or self.held)
+
+
+def _skipped_by_run(runs: Mapping[UUID, ConversationRun]) -> _SkippedNotices:
+    stored: dict[str, tuple[list[Any], bool]] = {}
+    held: list[tuple[tuple[str, ...], list[dict[str, Any]]]] = []
+    for run in runs.values():
+        metadata = run.metadata_json or {}
+        items = metadata.get(requirements.SKIPPED_KEY)
+        if isinstance(items, list) and items:
+            stored[str(run.id)] = (items, metadata.get(GUARD_PIN_KEY) is True)
+        refused = requirements.held_refusals(metadata)
+        if refused:
+            held.append((_resume_chain(runs, run), refused))
+    return _SkippedNotices(stored, held)
+
+
+def _retry_wait_shown(waits: list[ToolConnectionWait], run_id: UUID) -> bool:
+    """Whether the failed bubble of ``run_id`` shows a retry wait: the one the client picks
+    (the active one, else the latest) is active or released. The card flag does not gate
+    it: a wait is handled to the end, and its card is the bubble's (2-3, 2-7)."""
+    retries = [w for w in waits if w.target_kind == "retry" and w.source_run_id == run_id]
+    shown = next((w for w in retries if w.status in ACTIVE_WAITS), None) or (
+        retries[-1] if retries else None
+    )
+    return shown is not None and (shown.status in ACTIVE_WAITS or shown.status == "released")
+
+
+def _resume_chain(runs: Mapping[UUID, ConversationRun], run: ConversationRun) -> tuple[str, ...]:
+    """``run`` and the ended resumes that continued it one after another, the last first."""
+    chain = [run]
+    while True:
+        current = chain[-1]
+        resumes = [
+            other
+            for other in runs.values()
+            if other.source == "resume"
+            and other.parent_run_id == current.id
+            and other.conversation_id == current.conversation_id
+            and other.agent_id == current.agent_id
+            and other.status not in RUN_ACTIVE_STATUSES
+            and other not in chain
+        ]
+        if not resumes:
+            return tuple(str(item.id) for item in reversed(chain))
+        chain.append(max(resumes, key=lambda other: other.created_at))
+
+
+def _public(
+    items: object, context: OrgContext, *, can_view_config: requirements.ConfigVisibility
+) -> list[dict[str, Any]]:
+    return [
+        requirements.to_public(
+            item, viewer_user_id=context.user_id, can_view_config=can_view_config
+        )
+        for item in (items if isinstance(items, list) else ())
+        if isinstance(item, Mapping)
+    ]
+
+
+def _attach_connection_skipped(
+    messages: Sequence[Mapping[str, Any]],
+    links: Sequence[AgUiSnapshotMessageLink],
+    skipped: _SkippedNotices,
+    context: OrgContext,
+    *,
+    can_view_config: requirements.ConfigVisibility,
+) -> None:
+    """Show each run's skipped optional tools under its last answer (``to_public``), less
+    those whose tools all had a connection substitute when its guard was pinned (3-4).
+    The subagent refusals an interrupted run held show once (5): under the answer of the
+    last resume that continued it, or else of the nearest run before that one with an
+    answer, the interrupted run's own included."""
+    if not skipped:
+        return
+    answers = {
+        message["id"]
+        for message in messages
+        if message.get("role") == "assistant" and message.get("content")
+    }
+    last: dict[str, AgUiSnapshotMessageLink] = {}
+    for link in links:
+        if (
+            link.physical_run_id is not None
+            and link.message_id in answers
+            and not link.subagent_run_id
+            and not link.parent_tool_call_id
+        ):
+            last[link.physical_run_id] = link
+    shown: dict[str, list[Any]] = {
+        run_id: list(items) for run_id, (items, _) in skipped.stored.items()
+    }
+    for chain, refused in skipped.held:
+        target = next((run_id for run_id in chain if run_id in last), None)
+        if target is not None:
+            shown[target] = requirements.with_refusals(shown.get(target), refused)
+    for run_id, link in last.items():
+        items = shown.get(run_id) or []
+        if run_id in skipped.stored and skipped.stored[run_id][1]:
+            items = [
+                item
+                for item in items
+                if not (isinstance(item, Mapping) and requirements.substituted(item))
+            ]
+        if items:
+            link.connection_skipped = _public(items, context, can_view_config=can_view_config)
 
 
 async def _current_interrupts(
@@ -512,6 +636,27 @@ async def load_ag_ui_snapshot(
                     link.checkpoint_id = None
                 if link.parent_checkpoint_id not in known_checkpoints:
                     link.parent_checkpoint_id = None
+        card = requirements.card_enabled()
+        skipped = _skipped_by_run(accepted if card else {})
+        waits = await snapshot_waits(db, context, conversation.id)
+        failed_connection = (
+            (failed.metadata_json or {}).get(requirements.CONNECTION_KEY)
+            if failed and (card or _retry_wait_shown(waits, failed.id))
+            else None
+        )
+        viewable = (
+            await config_viewable_for(db, context, conversation.agent_id)
+            if skipped or failed_connection or any(wait.requirements for wait in waits)
+            else False
+        )
+        _attach_connection_skipped(
+            merged.messages, merged.message_links, skipped, context, can_view_config=viewable
+        )
+        connection = (
+            {"requirements": _public(failed_connection, context, can_view_config=viewable)}
+            if failed_connection
+            else None
+        )
         children = []
         for row in merged.subagents:
             row = dict(row)
@@ -658,6 +803,10 @@ async def load_ag_ui_snapshot(
                 "position": target.position if target else None,
                 "failedPhysicalRunId": str(failed.id) if failed else None,
                 "errorCode": error_code,
+                "connection": connection,
+                "connectionWaits": [
+                    snapshot_item(wait, context, can_view_config=viewable) for wait in waits
+                ],
                 "partialOutput": partial,
                 "messages": merged.messages,
                 "messageLinks": merged.message_links,

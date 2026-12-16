@@ -1,5 +1,6 @@
 import { API_BASE, apiDeleteOk, apiGetJson, expect, test } from './fixtures'
 import { acceptedPhysicalRun, readAgUiAcceptance, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { agUiRunsRoute } from './helpers/ag-ui-stream-acceptance'
 import { sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
 
 test('tests the saved agent in a private AG-UI conversation and resumes approval', async ({
@@ -117,7 +118,7 @@ test('queues Enter in settings test when the user prefers steer', async ({ page,
     await page.getByRole('tab', { name: '테스트', exact: true }).click()
     const panel = page.getByRole('tabpanel', { name: '테스트', exact: true })
     const input = panel.locator('textarea[data-moldy-composer-input]')
-    await page.route('**/ag-ui/runs', async (route) => {
+    await page.route(agUiRunsRoute(), async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       commands.push(route.request().postDataJSON())
       if (commands.length > 1) return route.continue()

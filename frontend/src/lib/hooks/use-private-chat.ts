@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api/errors'
 import { builderApi } from '@/lib/api/builder'
 import { conversationsApi } from '@/lib/api/conversations'
 import { privateChatQueryKeys } from '@/lib/query-keys/private-chat'
+import { runSubscribedQuery } from './run-subscribed-query'
 
 export type { AssistantConversation, AssistantPanelKind } from '@/lib/api/assistant'
 
@@ -20,7 +21,8 @@ export function useAssistantChatBinding(
   return useQuery({
     queryKey: privateChatQueryKeys.assistant(ownerOrgId, userId, agentId, panel),
     enabled: !!ownerOrgId && !!userId && active,
-    queryFn: ({ signal }) => bindAssistantConversation(agentId, panel, signal),
+    queryFn: ({ signal }) =>
+      runSubscribedQuery(signal, () => bindAssistantConversation(agentId, panel, signal)),
   })
 }
 
