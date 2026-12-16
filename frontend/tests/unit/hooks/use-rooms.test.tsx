@@ -61,6 +61,29 @@ function setup(enabled = true) {
 describe('room query scope', () => {
   afterEach(() => vi.restoreAllMocks())
 
+  it.each([
+    ['moldy-office-v1', true],
+    ['unavailable', false],
+    ['<html>fallback</html>', false],
+  ] as const)(
+    'checks the Office installation before showing a room link (%s)',
+    async (body, installed) => {
+      const { wrapper, client } = setup()
+      client.setQueryData(featureSettingKeys.mine, {
+        settings: [
+          { key: 'projects.rooms', value: true },
+          { key: 'projects.rooms.office', value: true },
+        ],
+      })
+      server.use(http.get('*/office/availability.txt', () => HttpResponse.text(body)))
+      const { result } = renderHook(() => useRoomsAvailability(), { wrapper })
+      expect(result.current.officeEnabled).toBe(false)
+      await waitFor(() => expect(client.getQueryData(['office', 'installation'])).toBe(installed))
+      await waitFor(() => expect(result.current.officeEnabled).toBe(installed))
+      expect(result.current.canCreate).toBe(true)
+    },
+  )
+
   it('shares the first-page request and hides navigation when an ordinary stop has no visible history', async () => {
     const probe = vi.spyOn(roomsApi, 'hasVisibleRooms').mockResolvedValue(false)
     const list = vi.spyOn(roomsApi, 'list').mockResolvedValue(populated)

@@ -150,8 +150,15 @@ async def test_exhausted_week_denies_goal_creation_and_reserved_followup(
 
 
 async def test_lifecycle_revision_and_enrollment(
-    client: AsyncClient, conversation: Conversation, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession,
+    client: AsyncClient,
+    conversation: Conversation,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    tenant = await db.get(Tenant, conversation.tenant_id)
+    assert tenant is not None
+    tenant.settings = {"feature_defaults": "legacy"}
+    await db.commit()
     url = _url(conversation)
     assert (await client.get(url)).json() == {"enabled": True, "goal": None}
     first = await _goal(client, conversation)
@@ -417,10 +424,10 @@ async def test_history_change_while_disabled_cannot_revive_old_goal(
     source: str,
 ) -> None:
     await _goal(client, conversation)
-    monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset())
+    monkeypatch.setattr(settings, "conversation_goals_enabled", False)
     replacement = await _start(db, conversation, source=source)
     await _finish(db, replacement)
-    monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset({TEST_ORG_ID}))
+    monkeypatch.setattr(settings, "conversation_goals_enabled", True)
     readback = (await client.get(_url(conversation))).json()["goal"]
     assert (readback["status"], readback["blocked_reason"]) == ("paused", "history_changed")
     assert await db.scalar(select(GoalAttempt.id)) is None
@@ -727,6 +734,8 @@ async def test_the_goal_setting_turns_goals_on_without_environment_enrollment(
 ) -> None:
     monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset())
     url = _url(conversation)
+    assert (await client.get(url)).json()["enabled"] is True
+    await _save_features(db, conversation, company=False)
     assert (await client.get(url)).json()["enabled"] is False
 
     await _save_features(db, conversation, company=True, organization=True)

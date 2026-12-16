@@ -193,9 +193,9 @@ work, follow agent handoffs and approvals, and publish specific versions of resu
 to the room's file list. Use **Always-on** to send work into a room on a schedule
 or through a webhook, with a fixed agent and authorized connections.
 
-Project rooms and Moldy Office are on by default in personal workspaces. In company
-workspaces, an administrator can enable them in the company or organization feature
-settings.
+Project rooms and Moldy Office are on by default for personal and new company
+workspaces. Existing companies keep their previous defaults and administrator choices.
+See the [upgrade guide](docs/operator-setup.md#91-기존-설치-업그레이드).
 
 #### Moldy Office
 
@@ -359,18 +359,18 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Start Moldy Office
 
-From the repository root, start the stack with the Office gateway:
+The standard stack includes the Office gateway on port 3000. To also expose port 8080, add the `docker-compose.office.yml` overlay.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.office.yml up -d --build
+docker compose up -d --build
 ```
 
-1. Open [Moldy on the gateway](http://localhost:8080) and sign in. On a fresh installation, [create your account](http://localhost:8080/register) and follow the model setup in [Quick start](#quick-start).
-2. In a company workspace, have an administrator enable **Project rooms** and **Moldy Office** in the company or organization feature settings. Both are on by default in personal workspaces.
-3. Open [Projects](http://localhost:8080/projects) and select a room you can view. If you are starting with an empty workspace, choose **Create room** and add an agent.
-4. Select **View in 3D** in the room header. You can also open [Office home](http://localhost:8080/office/) directly. It opens your only active room or lets you choose when you have several.
+1. Open [Moldy on the gateway](http://localhost:3000) and sign in. On a fresh installation, [create your account](http://localhost:3000/register) and follow the model setup in [Quick start](#quick-start).
+2. For an upgraded company, check **Project rooms** and **Moldy Office** under company and organization feature settings.
+3. Open [Projects](http://localhost:3000/projects) and select a room you can view. If you are starting with an empty workspace, choose **Create room** and add an agent.
+4. Select **View in 3D** in the room header. You can also open [Office home](http://localhost:3000/office/) directly. It opens your only active room or lets you choose when you have several.
 
-To explore the scene first, open the [six-agent demo](http://localhost:8080/office/studio).
+To explore the scene first, open the [six-agent demo](http://localhost:3000/office/studio).
 
 To run just the demo locally, use Node.js 26.15.0 and Bun 1.4.5 from the repository root:
 
@@ -606,8 +606,8 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `CHAT_RUN_EXECUTION` | `worker` | New chat, trigger and Agent API runs use a matching run worker when available. If none is available or the setting is `api`, the accepting process runs them directly. Background tasks started by a parent agent always need a compatible run worker to start or resume. |
 | `CONVERSATION_GOALS_ENABLED` | `true` | Operator emergency stop for goals with completion criteria. Who may use them is the `chat.goals` feature setting (company, then organization). How far a goal goes alone is set there too: `chat.goals.max_followups` (default 3), `chat.goals.max_no_progress` (default 3) and `chat.goals.max_cost_usd` (estimated follow-up spend, default 20), with an organization picking within the company's cap. An agent's editor can keep goals off for its conversations (runtime policy `goals.enabled`). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | Organizations enrolled before the `chat.goals` setting existed. They keep goals on until their company or organization saves a choice; new enrollment uses the setting. |
-| `CHAT_STEER_ENABLED` | `true` | Emergency stop for instructions during a chat run. Who may use them is the Features setting of the company and the organization (on by default for personal tenants, off for companies). |
-| `INDEPENDENT_CHAT_JOBS_ENABLED` | `true` | Installation-wide emergency stop for independent work (started by an agent or by the user). The installation offers it; a company and its organizations turn it on in Settings → Features (`agents.async_subagents`), with no `.env` edit or restart. |
+| `CHAT_STEER_ENABLED` | `true` | Emergency stop for instructions during a chat run. Who may use them is the Features setting of the company and the organization (on by default for personal and new company tenants). |
+| `INDEPENDENT_CHAT_JOBS_ENABLED` | `true` | Installation-wide emergency stop for independent work (started by an agent or by the user). Companies and organizations manage it in Settings → Features (`agents.async_subagents`), with no `.env` edit or restart. |
 | `CHILD_TASKS_ENABLED` | `false` | Installation-wide emergency stop for instructions to one running subagent (F04). On, a company and its organizations decide it in Settings → Features (`agents.async_subagents.child_instructions`, under `agents.async_subagents`). Off keeps every instruction route closed; children already bound to a run finish as before. |
 | `CHAT_WORK_NOTIFICATIONS_ENABLED` | `true` | Installation-wide emergency stop for the notice in a user's notification inbox that work has ended (`chat.work_notifications` on the Features screens). It stops nothing else: with notices off, tasks are still accepted and their results still reach the conversation that started them. Notices queued before the stop are delivered. Each user picks which notices reach the inbox in Settings → Appearance (`chat.work_notifications.delivery`: all, only those that need the user, none). |
 | `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | Lets an instruction for the working run ("apply now") carry attachments and resource references, handled as a run's own input. Turn on once every API and worker process runs a version that reads them (`docs/operator-setup.md` 10). `false` is the emergency stop: new ones are refused and accepted ones go to the next run with their files. |

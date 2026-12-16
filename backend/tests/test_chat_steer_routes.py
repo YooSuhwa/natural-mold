@@ -205,6 +205,8 @@ async def test_an_instruction_is_taken_only_where_the_feature_is_on(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    await seed_conversation_with_agent()
+    await _allow(db, company=False, organization=None)
     conversation_id, run_id = await active_run(db)
 
     async def send() -> Response:
@@ -250,6 +252,8 @@ async def test_a_run_is_built_to_take_instructions_only_where_the_feature_is_on(
         )
         return cfg.steer_store
 
+    assert await store() is CONVERSATION_STEERS
+    await _allow(db, company=False, organization=None)
     assert await store() is None
     await _allow(db, company=True, organization=None)
     assert await store() is CONVERSATION_STEERS

@@ -7,8 +7,15 @@ import pytest
 from app.config import settings
 from app.exceptions import ValidationError
 from app.feature_settings import (
+    AGENTS_ASYNC_SUBAGENTS,
+    CHAT_GOALS,
+    CHAT_PAST_CONVERSATIONS,
     CHAT_RUNNING_ENTER,
     CHAT_STEER,
+    CHAT_WORK_NOTIFICATIONS,
+    CHAT_WORKSPACE,
+    CONVERSATION_MESSAGES,
+    CONVERSATION_MESSAGES_RECEIVE,
     PROJECTS_ROOMS,
     REGISTRY,
     ROOM_OFFICE,
@@ -24,7 +31,7 @@ PERSONAL = {"kind": "personal"}
 
 def test_rooms_respect_the_company_ceiling_and_personal_default() -> None:
     assert decide(PROJECTS_ROOMS, stored_values(PERSONAL)).value is True
-    assert decide(PROJECTS_ROOMS, stored_values({})).value is False
+    assert decide(PROJECTS_ROOMS, stored_values({})).value is True
     enabled = {"features": {PROJECTS_ROOMS: True}}
     disabled = {"features": {PROJECTS_ROOMS: False}}
     assert decide(PROJECTS_ROOMS, stored_values(enabled)).value is True
@@ -37,7 +44,7 @@ def test_office_rollout_is_independent_from_rooms() -> None:
     assert office.layers == ("company", "organization")
     assert office.requires == ()
     assert decide(ROOM_OFFICE, stored_values(PERSONAL)).value is True
-    assert decide(ROOM_OFFICE, stored_values({})).value is False
+    assert decide(ROOM_OFFICE, stored_values({})).value is True
     company = {"features": {ROOM_OFFICE: True, PROJECTS_ROOMS: False}}
     assert decide(ROOM_OFFICE, stored_values(company)).value is True
     assert (
@@ -55,17 +62,44 @@ def _not_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
 
 
-def test_a_company_starts_off_and_a_personal_tenant_starts_on() -> None:
-    company = decide(CHAT_STEER, stored_values({}))
-    personal = decide(CHAT_STEER, stored_values(PERSONAL))
+STANDARD = (
+    PROJECTS_ROOMS,
+    ROOM_OFFICE,
+    CHAT_STEER,
+    CHAT_GOALS,
+    CHAT_WORK_NOTIFICATIONS,
+    AGENTS_ASYNC_SUBAGENTS,
+)
 
-    assert (company.value, company.source, company.blocked_by, company.reason) == (
-        False,
-        "default",
-        "company",
-        "company_off",
-    )
-    assert (personal.value, personal.source, personal.blocked_by) == (True, "default", None)
+
+@pytest.mark.parametrize("key", STANDARD)
+def test_standard_features_preserve_previous_defaults_and_explicit_stops(key: str) -> None:
+    legacy = {"feature_defaults": "legacy"}
+    assert decide(key, stored_values(legacy)).value is False
+    assert decide(key, stored_values({**legacy, "features": {key: True}})).value is True
+    for tenant in ({}, PERSONAL):
+        state = decide(key, stored_values(tenant))
+        assert (state.value, state.source, state.blocked_by, state.reason) == (
+            True,
+            "default",
+            None,
+            None,
+        )
+        disabled = {**tenant, "features": {key: False}}
+        assert (
+            decide(key, stored_values(disabled, {"features": {key: True}})).blocked_by == "company"
+        )
+        assert decide(key, stored_values(tenant, disabled)).blocked_by == "organization"
+
+
+def test_private_context_and_consent_are_separate_from_standard_features() -> None:
+    for tenant in ({}, PERSONAL):
+        for key in (CHAT_PAST_CONVERSATIONS, CONVERSATION_MESSAGES):
+            assert decide(key, stored_values(tenant)).value is (tenant == PERSONAL)
+        assert decide(CONVERSATION_MESSAGES_RECEIVE, stored_values(tenant)).value is False
+        assert decide(CHAT_WORKSPACE, stored_values(tenant)).value is False
+    opted_out = stored_values(PERSONAL, {}, {CHAT_PAST_CONVERSATIONS: False})
+    assert decide(CHAT_PAST_CONVERSATIONS, opted_out).blocked_by == "user"
 
 
 def test_the_company_turns_it_on_for_its_organizations() -> None:
@@ -106,8 +140,8 @@ def test_the_operator_stop_wins_over_every_layer(monkeypatch: pytest.MonkeyPatch
 def test_values_that_are_not_real_switch_values_are_ignored() -> None:
     for junk in (1, "true", None, {"on": True}):
         decided = decide(CHAT_STEER, stored_values({"features": {CHAT_STEER: junk}}))
-        assert (decided.value, decided.source) == (False, "default")
-    assert decide(CHAT_STEER, stored_values({"features": "broken"})).value is False
+        assert (decided.value, decided.source) == (True, "default")
+    assert decide(CHAT_STEER, stored_values({"features": "broken"})).value is True
 
 
 def test_a_user_choice_falls_back_to_the_default() -> None:
@@ -121,7 +155,7 @@ def test_a_user_choice_falls_back_to_the_default() -> None:
 
 def test_an_organization_cannot_save_more_than_the_company_allows() -> None:
     with pytest.raises(ValidationError) as refused:
-        check_storable(CHAT_STEER, "organization", True, stored_values({}))
+        check_storable(CHAT_STEER, "organization", True, stored_values(_on(False)))
     assert refused.value.code == "SETTING_EXCEEDS_PARENT"
 
     allowed = stored_values(_on(True))

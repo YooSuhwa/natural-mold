@@ -9793,6 +9793,17 @@
     }
   },
   "featureSettings": {
+    "status": {
+      "applied": "In effect · {value} · {layer}",
+      "default": "Default",
+      "operator": "Server",
+      "company": "Company",
+      "organization": "Organization",
+      "user": "Personal",
+      "officeUnavailable": "Office could not be verified at this address. The 3D link is hidden in rooms.",
+      "consent": "Opt in to receive requests from other conversations.",
+      "saved": "Saved choice · {value}"
+    },
     "title": "Features",
     "description": {
       "company": "Choose which features the company can use. Organizations can only use what is turned on here.",

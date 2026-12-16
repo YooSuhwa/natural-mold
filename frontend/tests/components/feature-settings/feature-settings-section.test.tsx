@@ -327,6 +327,8 @@ describe('feature settings sections', () => {
       expect(screen.getByTestId(`feature-${key}-reason`)).not.toHaveTextContent(/이 화면|조직 설정/)
     }
     expect(screen.getByTestId(`feature-${ASYNC}`)).toBeChecked()
+    expect(screen.getByTestId(`effective-${ASYNC}`)).toHaveTextContent('현재 적용 · 끔 · 회사')
+    expect(screen.getByTestId(`effective-${ASYNC}`)).toHaveTextContent('저장한 선택 · 켬')
     expect(screen.getByTestId(`feature-${USER_STARTED}`)).not.toBeChecked()
   })
 
@@ -397,6 +399,18 @@ describe('feature settings sections', () => {
     expect(screen.getByTestId(`feature-${ASYNC}`)).toHaveAccessibleDescription(
       '조직 관리자만 바꿀 수 있습니다.',
     )
+  })
+
+  it('allows an enrolled organization to stop inherited goals', async () => {
+    api.organization.mockResolvedValue(
+      screenOf([feature({ key: 'chat.goals', allowed_above: false })]),
+    )
+    api.putOrganization.mockResolvedValue(screenOf([offHere('chat.goals', 'organization')]))
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+    const toggle = await screen.findByTestId('feature-chat.goals')
+    expect(toggle).toBeChecked()
+    await userEvent.click(toggle)
+    expect(api.putOrganization).toHaveBeenCalledWith('org-1', 'chat.goals', false, VERSION)
   })
 
   it('still explains a switch the server locks without naming a reason', async () => {

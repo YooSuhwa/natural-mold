@@ -34,6 +34,7 @@ import type {
   RoomUpdate,
 } from '@/lib/types/room'
 import { featureSettingKeys, useMySettings } from './use-feature-settings'
+import { useOfficeInstalled } from './use-office-installed'
 import { useActiveOrganization } from './use-organizations'
 
 export function useRoomsAvailability() {
@@ -54,6 +55,8 @@ export function useRoomsAvailability() {
     feature.reason !== 'operator_stop',
   )
   const canCreate = canRead && feature?.value === true
+  const officeAllowed = canRead && officeAccess(settings.data?.settings).canRead
+  const office = useOfficeInstalled(officeAllowed)
   const checkHistory = canRead && !canCreate
   const history = useQuery({
     queryKey: roomQueryKeys.query(org?.id, userId, 'visible-history', checkHistory),
@@ -71,7 +74,7 @@ export function useRoomsAvailability() {
     orgId: org?.id,
     canRead,
     canCreate,
-    officeEnabled: canRead && officeAccess(settings.data?.settings).canRead,
+    officeEnabled: officeAllowed && !office.isError && office.data === true,
     readError,
     readPending,
     enabled: canCreate || (checkHistory && !history.isError && history.data === true),

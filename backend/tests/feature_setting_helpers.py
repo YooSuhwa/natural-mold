@@ -1,4 +1,4 @@
-"""Tests that exercise a feature a company has off by default turn the default on."""
+"""Pin feature defaults in tests that exercise the enabled path."""
 
 from dataclasses import replace
 from typing import cast
@@ -32,7 +32,7 @@ def steering_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
 def company_allows_independent_work(monkeypatch: pytest.MonkeyPatch) -> None:
     """A company whose administrator allowed independent work and its notices.
 
-    Both are off for a company by default; the installation's stop flags are separate.
+    Installation stop flags are separate from the company choices.
     """
     from app.feature_settings import AGENTS_ASYNC_SUBAGENTS, CHAT_WORK_NOTIFICATIONS
 
@@ -43,8 +43,7 @@ def company_allows_independent_work(monkeypatch: pytest.MonkeyPatch) -> None:
 def enable_child_instructions(monkeypatch: pytest.MonkeyPatch, enabled: bool = True) -> None:
     """F04 as a run of a company sees it: the emergency stop and the company's switch.
 
-    Instructions to a running child live under ``agents.async_subagents``, which a
-    company has off by default.
+    Instructions to a running child live under ``agents.async_subagents``.
     """
     from app.feature_settings import AGENTS_ASYNC_SUBAGENTS
 

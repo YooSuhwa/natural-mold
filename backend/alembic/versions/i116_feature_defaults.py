@@ -1,0 +1,29 @@
+"""Keep pre-upgrade companies on their original defaults, including after a reset."""
+
+from alembic import op
+
+revision = "i116_feature_defaults"
+down_revision = "i115_document_spend_merge"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.execute("SET LOCAL app.scope = 'platform'")
+    op.execute("""
+        UPDATE tenants
+        SET settings = jsonb_set(settings::jsonb, '{feature_defaults}', '"legacy"')::json,
+            updated_at = clock_timestamp()
+        WHERE settings->>'kind' IS DISTINCT FROM 'personal'
+          AND NOT settings::jsonb ? 'feature_defaults'
+    """)
+
+
+def downgrade() -> None:
+    op.execute("SET LOCAL app.scope = 'platform'")
+    op.execute("""
+        UPDATE tenants
+        SET settings = (settings::jsonb - 'feature_defaults')::json,
+            updated_at = clock_timestamp()
+        WHERE settings->>'feature_defaults' = 'legacy'
+    """)

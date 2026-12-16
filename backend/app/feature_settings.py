@@ -20,7 +20,7 @@ new request read the current value.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final, Literal
 
 from pydantic import JsonValue
@@ -117,13 +117,14 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             PROJECTS_ROOMS,
             stop_flag="projects_rooms_enabled",
             layers=("company", "organization"),
-            defaults={"personal": True, "company": False},
+            defaults={"personal": True, "company": True},
         ),
         Setting(
             ROOM_OFFICE,
             stop_flag="projects_rooms_office_enabled",
+            prerequisite_flag="projects_rooms_enabled",
             layers=("company", "organization"),
-            defaults={"personal": True, "company": False},
+            defaults={"personal": True, "company": True},
         ),
         Setting(
             ROOM_PROFILE_PHOTOS,
@@ -160,7 +161,7 @@ REGISTRY: Final[Mapping[str, Setting]] = {
         Setting(
             CHAT_STEER,
             layers=("company", "organization"),
-            defaults={"personal": True, "company": False},
+            defaults={"personal": True, "company": True},
             stop_flag="chat_steer_enabled",
         ),
         Setting(
@@ -171,7 +172,7 @@ REGISTRY: Final[Mapping[str, Setting]] = {
         Setting(
             CHAT_GOALS,
             layers=("company", "organization"),
-            defaults={"personal": False, "company": False},
+            defaults={"personal": True, "company": True},
             stop_flag="conversation_goals_enabled",
         ),
         Setting(
@@ -226,13 +227,13 @@ REGISTRY: Final[Mapping[str, Setting]] = {
         Setting(
             CHAT_WORK_NOTIFICATIONS,
             layers=("company", "organization"),
-            defaults={"personal": True, "company": False},
+            defaults={"personal": True, "company": True},
             stop_flag="chat_work_notifications_enabled",
         ),
         Setting(
             AGENTS_ASYNC_SUBAGENTS,
             layers=("company", "organization"),
-            defaults={"personal": True, "company": False},
+            defaults={"personal": True, "company": True},
             stop_flag="independent_chat_jobs_enabled",
         ),
         Setting(
@@ -308,6 +309,18 @@ REGISTRY: Final[Mapping[str, Setting]] = {
 }
 
 
+STANDARD_FEATURES: Final = frozenset(
+    {
+        PROJECTS_ROOMS,
+        ROOM_OFFICE,
+        CHAT_STEER,
+        CHAT_GOALS,
+        CHAT_WORK_NOTIFICATIONS,
+        AGENTS_ASYNC_SUBAGENTS,
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Stored:
     """What each layer has saved, for one user in one organization."""
@@ -316,6 +329,17 @@ class Stored:
     company: Mapping[str, object] = field(default_factory=dict)
     organization: Mapping[str, object] = field(default_factory=dict)
     user: Mapping[str, object] = field(default_factory=dict)
+    legacy_company: bool = False
+    legacy_goal_org: bool = False
+
+    def default_for(self, setting: Setting) -> Value:
+        if self.legacy_company and setting.key in STANDARD_FEATURES:
+            return (
+                setting.key == CHAT_GOALS
+                and self.legacy_goal_org
+                and self.at("organization", setting) is None
+            )
+        return setting.defaults[self.kind]
 
     def at(self, layer: Layer, setting: Setting) -> Value | None:
         """The layer's saved value, or ``None`` when it saved nothing usable."""
@@ -365,6 +389,8 @@ def stored_values(
     tenant_settings: Mapping[str, object] | None,
     org_settings: Mapping[str, object] | None = None,
     user_preferences: Mapping[str, object] | None = None,
+    *,
+    legacy_goal_org: bool = False,
 ) -> Stored:
     organization = _features(org_settings)
     legacy_workspace = (org_settings or {}).get(LEGACY_WORKSPACE_KEY)
@@ -372,6 +398,9 @@ def stored_values(
         organization = {**organization, CHAT_WORKSPACE: legacy_workspace}
     return Stored(
         kind=tenant_kind(tenant_settings),
+        legacy_company=tenant_kind(tenant_settings) == "company"
+        and (tenant_settings or {}).get("feature_defaults") == "legacy",
+        legacy_goal_org=legacy_goal_org,
         company=_features(tenant_settings),
         organization=organization,
         user=user_preferences or {},
@@ -386,7 +415,7 @@ def _first_off(setting: Setting, stored: Stored) -> tuple[Layer | None, Layer | 
         if value is not None:
             saved = layer
         elif layer == setting.layers[0]:
-            value = setting.defaults[stored.kind]
+            value = stored.default_for(setting)
         if value is False:
             return layer, saved
     return None, saved
@@ -402,11 +431,13 @@ def allowed_above(
         return False
     if layer == setting.layers[0]:
         return True
-    above = Stored(
-        kind=stored.kind,
-        company=stored.company,
-        organization=stored.organization if layer == "user" else {},
-    )
+    if (
+        setting.key == CHAT_GOALS
+        and stored.legacy_company
+        and stored.at("company", setting) is None
+    ):
+        return False
+    above = replace(stored, organization=stored.organization if layer == "user" else {}, user={})
     return _first_off(setting, above)[0] is None
 
 
@@ -515,7 +546,9 @@ async def load_stored(db: AsyncSession, context: OrgContext) -> Stored:
             .where(Tenant.id == context.tenant_id, Organization.id == context.org_id)
         )
     ).one_or_none()
-    return stored_values(*row) if row is not None else Stored()
+    if row is None:
+        return Stored(legacy_company=True)
+    return stored_values(*row, legacy_goal_org=context.org_id in settings.conversation_goal_org_ids)
 
 
 async def effective_setting(db: AsyncSession, key: str, context: OrgContext) -> Effective:

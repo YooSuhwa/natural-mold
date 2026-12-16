@@ -18,6 +18,7 @@ import {
   useSaveCompanyFeature,
   useSaveOrganizationFeature,
 } from '@/lib/hooks/use-feature-settings'
+import { useOfficeInstalled } from '@/lib/hooks/use-office-installed'
 import type {
   FeatureRow,
   FeatureSettingsView,
@@ -27,7 +28,12 @@ import type {
 } from '@/lib/types/feature-settings'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import { type AdminLayer, OTHER_BLOCK, settingBlock } from '../lib/setting-block'
-import { KNOWN_FEATURES, SettingBlockNote, useFeatureLabel } from './setting-block-note'
+import {
+  EffectiveSwitch,
+  KNOWN_FEATURES,
+  SettingBlockNote,
+  useFeatureLabel,
+} from './setting-block-note'
 
 type Layer = AdminLayer
 const INSTALLATION_LIMITS = new Set([
@@ -155,6 +161,13 @@ interface RowAccess {
   readOnlyId: string
 }
 
+function OfficeAvailability() {
+  const t = useTranslations('featureSettings')
+  const office = useOfficeInstalled(true)
+  if (office.isPending || (!office.isError && office.data)) return null
+  return <span data-testid="office-unavailable">{t('status.officeUnavailable')}</span>
+}
+
 function FeatureField({
   row,
   workspace,
@@ -172,11 +185,17 @@ function FeatureField({
   const label = useFeatureLabel()(row.key)
   const noteId = useId()
   const disabled = !canEdit || saving
-  const block = settingBlock(row, layer, canEdit) ?? (row.allowed_above ? null : OTHER_BLOCK)
+  const enrolledGoal =
+    layer === 'organization' &&
+    row.key === 'chat.goals' &&
+    row.stored === null &&
+    row.value === true
+  const canToggle = row.allowed_above || enrolledGoal
+  const block = settingBlock(row, layer, canEdit) ?? (canToggle ? null : OTHER_BLOCK)
   const checked =
     layer === 'organization' && row.blocked_by === 'company' && row.stored !== null
       ? row.stored
-      : row.own && row.allowed_above
+      : row.own && canToggle
 
   return (
     <FormFieldShell
@@ -184,6 +203,8 @@ function FeatureField({
       description={
         <span className="flex flex-col items-start gap-1">
           {KNOWN_FEATURES.has(row.key) ? <span>{t(`features.${row.key}.description`)}</span> : null}
+          <EffectiveSwitch state={row} />
+          {row.key === 'projects.rooms.office' && row.value ? <OfficeAvailability /> : null}
           {block ? (
             <SettingBlockNote id={noteId} block={block} testId={`feature-${row.key}-reason`} />
           ) : null}
@@ -213,7 +234,7 @@ function FeatureField({
         aria-label={label}
         aria-describedby={block ? noteId : canEdit ? undefined : readOnlyId}
         checked={checked}
-        disabled={disabled || !row.allowed_above}
+        disabled={disabled || !canToggle}
         onCheckedChange={(checked) => onChange(row.key, checked)}
         data-testid={`feature-${row.key}`}
       />

@@ -6,7 +6,7 @@ change history back from those events.
 
 import asyncio
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Final
 from uuid import UUID
 
@@ -73,7 +73,7 @@ def _rows(layer: Layer, stored: Stored) -> tuple[FeatureRow, ...]:
                 stored=saved if isinstance(saved, bool) else None,
                 own=saved
                 if isinstance(saved, bool)
-                else layer != setting.layers[0] or bool(setting.defaults[stored.kind]),
+                else layer != setting.layers[0] or bool(stored.default_for(setting)),
                 allowed_above=allowed_above(setting, layer, stored),
             )
         )
@@ -184,7 +184,11 @@ async def _org_stored(db: AsyncSession, organization: Organization) -> Stored:
     tenant_settings = await db.scalar(
         select(Tenant.settings).where(Tenant.id == organization.tenant_id)
     )
-    return stored_values(tenant_settings, organization.settings)
+    return stored_values(
+        tenant_settings,
+        organization.settings,
+        legacy_goal_org=organization.id in settings.conversation_goal_org_ids,
+    )
 
 
 async def organization_features(
@@ -311,11 +315,4 @@ async def update_my_settings(
             preferences[key] = checked
     row.preferences = preferences
     await db.commit()
-    return _mine(
-        Stored(
-            kind=stored.kind,
-            company=stored.company,
-            organization=stored.organization,
-            user=preferences,
-        )
-    )
+    return _mine(replace(stored, user=preferences))

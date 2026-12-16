@@ -60,7 +60,13 @@ async def _put(client: AsyncClient, path: str, value: bool | str | None, key: st
     return await client.put(f"{path}/{key}", json={"value": value}, headers={"If-Match": etag})
 
 
-async def test_a_member_sees_that_the_company_has_it_off(client: AsyncClient) -> None:
+async def test_a_member_sees_previous_company_defaults(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert tenant is not None
+    tenant.settings = {"feature_defaults": "legacy"}
+    await db.commit()
     response = await client.get(COMPANY)
 
     assert response.status_code == 200, response.text
@@ -105,7 +111,7 @@ async def test_room_visibility_follows_the_company_setting_in_the_user_session(
         item = next(row for row in response.json()["settings"] if row["key"] == PROJECTS_ROOMS)
         return item["value"]
 
-    assert await room_enabled() is False
+    assert await room_enabled() is True
     assert (await _put(client, COMPANY, True, PROJECTS_ROOMS)).status_code == 403
     await make_admin(db)
     assert (await _put(client, COMPANY, True, PROJECTS_ROOMS)).status_code == 200
@@ -119,6 +125,9 @@ async def test_office_inherits_rollout_and_closes_during_either_operator_stop(
 ) -> None:
     context = OrgContext(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID)
     await make_admin(db)
+    assert await office_writable(db, context) is True
+    assert (await _put(client, COMPANY, False, PROJECTS_ROOMS)).status_code == 200
+    assert (await _put(client, COMPANY, False, ROOM_OFFICE)).status_code == 200
     with pytest.raises(NotFoundError):
         await office_writable(db, context)
     assert (await _put(client, COMPANY, True, ROOM_OFFICE)).status_code == 200
@@ -139,9 +148,8 @@ async def test_office_inherits_rollout_and_closes_during_either_operator_stop(
                 await office_writable(db, context)
             current = (await client.get(MINE)).json()["settings"]
             stopped = {item["key"] for item in current if item["reason"] == "operator_stop"}
-            assert stopped & {PROJECTS_ROOMS, ROOM_OFFICE} == {
-                PROJECTS_ROOMS if flag == "projects_rooms_enabled" else ROOM_OFFICE
-            }
+            assert ROOM_OFFICE in stopped
+            assert (PROJECTS_ROOMS in stopped) == (flag == "projects_rooms_enabled")
     assert await office_writable(db, context) is True
 
 
@@ -158,6 +166,7 @@ async def test_room_budget_defaults_apply_to_all_targets_when_rooms_are_enabled(
         "projects.rooms.max_spend_usd": "50",
     }
     await make_admin(db)
+    assert (await _put(client, COMPANY, False, PROJECTS_ROOMS)).status_code == 200
     inactive = (await client.get(ORG)).json()
     limits = {row["key"]: row for row in inactive["limits"]}
     call_limits = {
@@ -281,7 +290,7 @@ async def test_a_company_admin_turns_it_on_with_a_version_and_a_record(
 
     cleared = await _put(client, COMPANY, None)
     assert _steer(cleared.json())["stored"] is None
-    assert _steer(cleared.json())["value"] is False
+    assert _steer(cleared.json())["value"] is True
     await db.refresh(tenant)
     assert tenant.settings["features"] == {}
 
@@ -319,6 +328,7 @@ async def test_an_organization_cannot_exceed_the_company(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     await make_admin(db)
+    assert (await _put(client, COMPANY, False)).status_code == 200
     listed = await client.get(ORG)
     assert listed.status_code == 200, listed.text
     assert _steer(listed.json())["allowed_above"] is False
@@ -364,7 +374,7 @@ async def test_an_organization_turns_off_what_the_company_allows(
 async def test_a_member_reads_the_organization_but_cannot_change_it(client: AsyncClient) -> None:
     listed = await client.get(ORG)
     assert listed.status_code == 200, listed.text
-    assert _steer(listed.json())["value"] is False
+    assert _steer(listed.json())["value"] is True
 
     refused = await client.put(
         f"{ORG}/{CHAT_STEER}", json={"value": False}, headers={"If-Match": listed.headers["ETag"]}
@@ -382,7 +392,7 @@ async def test_my_settings_show_what_applies_and_keep_my_choice(
 
     assert response.status_code == 200, response.text
     mine = {row["key"]: row for row in response.json()["settings"]}
-    assert mine[CHAT_STEER]["value"] is False and mine[CHAT_STEER]["editable"] is False
+    assert mine[CHAT_STEER]["value"] is True and mine[CHAT_STEER]["editable"] is False
     assert mine[CHAT_RUNNING_ENTER] == {
         "key": CHAT_RUNNING_ENTER,
         "value": "queue",
@@ -537,3 +547,54 @@ async def test_my_settings_keep_showing_my_choice_while_the_organization_has_it_
     past = mine[CHAT_PAST_CONVERSATIONS]
     assert (past["value"], past["blocked_by"], past["stored"]) == (False, "organization", True)
     assert mine[CHAT_STEER]["stored"] is None
+
+
+async def test_legacy_company_can_roll_forward_and_reset_without_losing_preferences(
+    client: AsyncClient,
+    db: AsyncSession,
+) -> None:
+    await make_admin(db)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert tenant is not None
+    tenant.settings = {"feature_defaults": "legacy", "features": {ROOM_OFFICE: False}}
+    await db.commit()
+    assert _steer((await client.get(ORG)).json())["allowed_above"] is False
+    assert (await _put(client, ORG, True)).status_code == 422
+    assert _steer((await _put(client, COMPANY, True)).json())["value"] is True
+    assert _steer((await _put(client, ORG, False)).json())["blocked_by"] == "organization"
+    assert _steer((await _put(client, ORG, None)).json())["value"] is True
+    assert _steer((await _put(client, COMPANY, None)).json())["value"] is False
+    saved = await client.patch(MINE, json={"values": {CHAT_RUNNING_ENTER: "steer"}})
+    mine = {row["key"]: row for row in saved.json()["settings"]}
+    assert mine[CHAT_STEER]["blocked_by"] == "company"
+    assert mine[CHAT_RUNNING_ENTER]["stored"] == "steer"
+    await db.refresh(tenant)
+    assert tenant.settings == {"feature_defaults": "legacy", "features": {ROOM_OFFICE: False}}
+
+
+async def test_legacy_goal_enrollment_only_applies_before_any_explicit_choice(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.feature_settings import CHAT_GOALS
+
+    monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset({TEST_ORG_ID}))
+    await make_admin(db)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert tenant is not None
+    tenant.settings = {"feature_defaults": "legacy"}
+    await db.commit()
+
+    async def effective(path: str) -> bool:
+        rows = (await client.get(path)).json()["settings" if path == MINE else "features"]
+        return next(row["value"] for row in rows if row["key"] == CHAT_GOALS)
+
+    assert await effective(COMPANY) is False
+    assert await effective(ORG) is True
+    assert await effective(MINE) is True
+    assert (await _put(client, ORG, False, CHAT_GOALS)).status_code == 200
+    assert await effective(MINE) is False
+    assert (await _put(client, ORG, True, CHAT_GOALS)).status_code == 422
+    assert (await _put(client, ORG, None, CHAT_GOALS)).status_code == 200
+    assert await effective(MINE) is True
+    assert (await _put(client, COMPANY, False, CHAT_GOALS)).status_code == 200
+    assert await effective(MINE) is False
