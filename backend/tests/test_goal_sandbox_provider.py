@@ -188,3 +188,90 @@ async def test_public_input_round_trip_only_publishes_new_or_changed_files(tmp_p
     for name, content in inputs.items():
         assert (tmp_path / name).read_bytes() == content
     assert (tmp_path / f"a-{suffix}.txt").read_bytes() == b"keep"
+
+
+def _local_commands(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    monkeypatch.setattr(type(provider.settings), "personal_docker", property(lambda _: True))
+    commands = AsyncMock()
+    commands.run.return_value = SimpleNamespace(id="job", error=None)
+    commands.get_command_status.return_value = SimpleNamespace(
+        id="job", running=False, exit_code=0, error=None
+    )
+    commands.get_background_command_logs.return_value = SimpleNamespace(
+        content="cached\n", cursor=7
+    )
+    return commands
+
+
+async def test_local_helper_waits_for_exit_before_reading_logs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands = _local_commands(monkeypatch)
+    commands.get_command_status.side_effect = [
+        SimpleNamespace(id="job", running=True, exit_code=None),
+        commands.get_command_status.return_value,
+    ]
+    sandbox = AsyncMock(commands=commands)
+    await provider.prepare_workspace(sandbox, [], new=False, skill_hash="b" * 64)
+    commands.run.assert_awaited_once()
+    opts = commands.run.await_args.kwargs["opts"]
+    assert opts.background and opts.timeout.total_seconds() > 0
+    assert [call[0] for call in commands.mock_calls] == [
+        "run",
+        "get_command_status",
+        "get_command_status",
+        "get_background_command_logs",
+    ]
+    commands.get_background_command_logs.assert_awaited_once_with("job")
+    sandbox.files.write_files.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["missing", "start_error", "mismatch", "unknown", "failed", "killed", "partial", "timeout"],
+)
+async def test_local_helper_never_replays_or_accepts_uncertain_results(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    commands = _local_commands(monkeypatch)
+    started = commands.run.return_value
+    status = commands.get_command_status.return_value
+    if case == "missing":
+        started.id = None
+    elif case == "start_error":
+        started.error = "unavailable"
+    elif case == "mismatch":
+        status.id = "other"
+    elif case == "unknown":
+        status.running = None
+    elif case == "failed":
+        status.exit_code = 1
+    elif case == "killed":
+        status.exit_code = -1
+    elif case == "partial":
+        commands.get_background_command_logs.return_value.cursor = 99
+    else:
+        commands.get_command_status.side_effect = TimeoutError
+    sandbox = AsyncMock(commands=commands)
+    with pytest.raises(SkillSandboxError):
+        await provider.prepare_workspace(sandbox, [], new=False, skill_hash="b" * 64)
+    commands.run.assert_awaited_once()
+    if case != "partial":
+        commands.get_background_command_logs.assert_not_awaited()
+    sandbox.files.write_files.assert_not_awaited()
+
+
+async def test_cancelled_local_helper_does_not_fetch_logs_or_relaunch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    commands = _local_commands(monkeypatch)
+    commands.get_command_status.side_effect = asyncio.CancelledError
+    sandbox = AsyncMock(commands=commands)
+    with pytest.raises(asyncio.CancelledError):
+        await provider.prepare_workspace(sandbox, [], new=False, skill_hash="b" * 64)
+    commands.run.assert_awaited_once()
+    commands.get_command_status.assert_awaited_once_with("job")
+    commands.get_background_command_logs.assert_not_awaited()
+    sandbox.files.write_files.assert_not_awaited()

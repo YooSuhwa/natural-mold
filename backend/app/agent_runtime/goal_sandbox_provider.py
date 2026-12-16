@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from uuid import UUID
 
 from opensandbox import Sandbox, SandboxManager
+from opensandbox.models.execd import RunCommandOpts
 from opensandbox.models.filesystem import MoveEntry, SetPermissionEntry, WriteEntry
 
 from app.agent_runtime import skill_sandbox
@@ -78,7 +80,43 @@ async def open_workspace(
     return sandbox
 
 
+async def _local_helper(sandbox: Sandbox, command: str) -> str:
+    """Run a trusted workspace helper on the bundled Docker execd.
+
+    Foreground streams in execd 1.1.0 stay open for a second after completion.
+    Background launch only acknowledges acceptance. Verify the actual exit and
+    read the complete log before proceeding. Never retry an ambiguous launch.
+    """
+    failure = "goal workspace files could not be verified."
+    try:
+        async with asyncio.timeout(35):
+            opts = RunCommandOpts(background=True, timeout=timedelta(seconds=30))
+            job = await sandbox.commands.run(command, opts=opts)
+            if not job.id or job.error is not None:
+                raise SkillSandboxError(failure)
+            delay = 0.01
+            while True:
+                status = await sandbox.commands.get_command_status(job.id)
+                if status.id != job.id or status.running is None:
+                    raise SkillSandboxError(failure)
+                if not status.running:
+                    break
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 0.25)
+            if status.exit_code != 0 or status.error:
+                raise SkillSandboxError(failure)
+            logs = await sandbox.commands.get_background_command_logs(job.id)
+            if logs.cursor != len(logs.content.encode()):
+                raise SkillSandboxError(failure)
+            return logs.content
+    except TimeoutError as exc:
+        raise SkillSandboxError(failure) from exc
+
+
 async def _checked(sandbox: Sandbox, command: str) -> str:
+    # User scripts always use skill_sandbox.run_command with separate output streams.
+    if settings.personal_docker:
+        return await _local_helper(sandbox, command)
     result = await sandbox.commands.run(command)
     if result.exit_code != 0:
         raise SkillSandboxError("goal workspace files could not be verified.")

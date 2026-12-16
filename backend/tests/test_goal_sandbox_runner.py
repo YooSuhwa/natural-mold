@@ -604,9 +604,12 @@ async def test_personal_python_package_reuses_without_a_document_command_or_repo
     monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
     skill.open.return_value.files = AsyncMock()
     skill.open.return_value.commands = AsyncMock()
-    skill.open.return_value.commands.run.return_value = SimpleNamespace(
-        exit_code=0, logs=SimpleNamespace(stdout=[])
+    commands = skill.open.return_value.commands
+    commands.run.return_value = SimpleNamespace(id="chown", error=None)
+    commands.get_command_status.return_value = SimpleNamespace(
+        id="chown", running=False, exit_code=0, error=None
     )
+    commands.get_background_command_logs.return_value = SimpleNamespace(content="", cursor=0)
     assert "finished" in await skill.invoke()
     assert "finished" in await skill.invoke()
     first, second = (call.kwargs for call in skill.open.await_args_list)
