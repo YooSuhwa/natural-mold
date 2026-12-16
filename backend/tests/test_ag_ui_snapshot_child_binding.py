@@ -23,6 +23,7 @@ from tests.login_fixture import fixture_access
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("sensitive", [False, True])
 @pytest.mark.parametrize("expire_trace", [False, True], ids=["journal", "checkpoint-only"])
 async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
     raw_client: AsyncClient,
@@ -30,6 +31,7 @@ async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
     child_case: ChildCase,
     monkeypatch: pytest.MonkeyPatch,
     expire_trace: bool,
+    sensitive: bool,
 ) -> None:
     graph = child_case.graph
     ctx = graph.context
@@ -54,8 +56,14 @@ async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
         content="I will check.",
         tool_calls=[{"type": "tool_call", "id": call_id, "name": "task", "args": {}}],
     )
+    marker = "child-fixture@example.org"
+    suffix = " " + marker if sensitive else ""
+    expected_suffix = " [이메일]" if sensitive else ""
     tool_result = ToolMessage(
-        id="task-result", name="task", tool_call_id=call_id, content="Verified child findings."
+        id="task-result",
+        name="task",
+        tool_call_id=call_id,
+        content="Verified child findings." + suffix,
     )
     saver = InMemorySaver()
     monkeypatch.setattr(checkpointer, "_checkpointer", saver)
@@ -82,7 +90,7 @@ async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
         "cause": {"type": "toolCall", "tool_call_id": call_id},
     }
     child_text = "The child found three entries."
-    child = {"id": "child-message", "type": "ai", "content": child_text}
+    child = {"id": "child-message", "type": "ai", "content": child_text + suffix}
     frames = [
         stored_protocol_event(
             run_id=str(child_case.run_id),
@@ -116,6 +124,7 @@ async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
 
     before = await raw_client.get(endpoint, params=params)
     assert before.status_code == 200, before.text
+    assert marker not in before.text
     [admitted] = before.json()["subagents"]
     assert admitted["childTaskId"] == str(task_id)
     public_call_id = ag_ui_v1_issuance.public_tool_call_id(
@@ -129,11 +138,13 @@ async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
     public_id = admitted["subagentRunId"]
     assert public_id != str(task_id)
     assert any(
-        message.get("subagentRunId") == public_id and message["content"] == child_text
+        message.get("subagentRunId") == public_id
+        and message["content"] == child_text + expected_suffix
         for message in before.json()["messages"]
     )
     assert any(
-        message.get("toolCallId") == public_call_id and message["content"] == tool_result.text
+        message.get("toolCallId") == public_call_id
+        and message["content"] == "Verified child findings." + expected_suffix
         for message in before.json()["messages"]
     )
 
@@ -164,5 +175,7 @@ async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
         "task-result",
         child_text,
         tool_result.text,
+        "Verified child findings.",
+        marker,
     ):
         assert private_value not in after.text

@@ -24,6 +24,7 @@ from langgraph.checkpoint.base import (
     PendingWrite,
 )
 from langgraph.checkpoint.serde.types import ERROR, INTERRUPT, RESUME, TASKS, _DeltaSnapshot
+from langgraph.types import Overwrite
 
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message
@@ -59,6 +60,7 @@ from app.conversation_gate.room_question_checkpoint import (
 )
 from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 from app.conversation_gate.stream_text import checked_message_text
+from app.conversation_gate.web_content import checked_web_channel
 
 _MAX_ITEMS = 512
 _TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads"}
@@ -154,6 +156,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         self._memory_sources: frozenset[str] = frozenset()
         self._nodes: set[str] = {"__input__"}
         self._channels: set[str] = {ERROR, "__no_writes__"}
+        self._web_tools: set[str] = set()
         self._room_peer = False
         self._room_plan = False
         self._room_question = False
@@ -168,6 +171,9 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         self._memory_sources = frozenset(memory_sources or ())
         self._nodes.update(graph.nodes)
         self._channels.update(graph.channels)
+        if self.policy.surface == "web_chat" and isinstance(graph.nodes, Mapping):
+            bound = getattr(graph.nodes.get("tools"), "bound", None)
+            self._web_tools = set(getattr(bound, "tools_by_name", {}))
         self._room_question = room_question_runtime_enabled(self.policy) and room_question_bound(
             graph
         )
@@ -204,7 +210,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         self._clock_paths = frozenset(f"~__pregel_pull, {node}" for node in approval_nodes)
         self._clock_dispatch_paths = _approval_dispatch_paths(graph, approval_nodes)
         if (
-            self._room_question
+            self._web_tools
+            or self._room_question
             or self._room_peer
             or self._room_plan
             or self._clock_paths
@@ -271,8 +278,15 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             result["counters_since_delta_snapshot"] = counts
         return cast(CheckpointMetadata, result)
 
-    async def _messages(self, values: Any, *, history: bool = False) -> list[BaseMessage]:
-        _require(isinstance(values, (list, tuple)))
+    async def _messages(self, values: Any, *, history: bool = False) -> Any:
+        if (
+            self.policy.surface == "web_chat"
+            and type(values) is Overwrite
+            and type(values.value) is list
+        ):
+            return Overwrite(await self._messages(values.value, history=True))
+        if not isinstance(values, (list, tuple)):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         _bounded(values)
         messages = []
         for item in values:
@@ -314,6 +328,20 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             safe = await self._messages(value, history=history or snapshot)
         elif key == "__start__" and isinstance(value, dict) and value.keys() == {"messages"}:
             safe = {"messages": await self._messages(value["messages"])}
+        elif (
+            self.policy.surface == "web_chat"
+            and key
+            in {"skills_metadata", "skills_load_errors", "pinned_skills", "_skill_tools_disclosed"}
+            and value is not None
+        ):
+            from app.conversation_gate.web_content import checked_json
+
+            disclosure = key == "_skill_tools_disclosed"
+            _require(isinstance(value, dict if disclosure else list))
+            _bounded(value)
+            safe = await checked_json(self.policy, value, direction="ingress")
+            if disclosure:
+                _require(safe == value and all(isinstance(name, str) for name in value.values()))
         elif key == "memory_contents":
             _require(type(value) is dict and value.keys() <= self._memory_sources)
             _bounded(value)
@@ -322,6 +350,12 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 _require(isinstance(content, str))
                 _require(await checked_message_text(self.policy, path, direction="ingress") == path)
                 safe[path] = await checked_message_text(self.policy, content, direction="ingress")
+        elif (
+            self._web_tools
+            and key in (INTERRUPT, RESUME, TASKS, "hitl_edited_tool_calls", "todos", "files")
+            and value is not None
+        ):
+            safe = await checked_web_channel(self.policy, key, value, self._web_tools)
         elif self.policy.surface == "room_text" and peer_channel(key, value):
             _require(self._room_peer)
             safe = await checked_peer_channel(self.policy, key, value, task_id)
@@ -357,8 +391,16 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         return _DeltaSnapshot(safe) if snapshot else safe
 
-    def _versions(self, versions: ChannelVersions) -> ChannelVersions:
-        _require(versions.keys() <= self._channels)
+    def _versions(self, versions: ChannelVersions, *, bumps: bool = False) -> ChannelVersions:
+        if bumps:
+            # Snapshot-only bumps use node|channel and node:channel as version keys.
+            _require(self.policy.surface == "web_chat")
+            _bounded(versions)
+            for key in versions:
+                pair = re.split(r"[|:]", key, maxsplit=1)
+                _require(len(pair) == 2 and pair[0] in self._nodes and pair[1] == "messages")
+        else:
+            _require(versions.keys() <= self._channels)
         for version in versions.values():
             _require(
                 type(version) is int
@@ -378,7 +420,13 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         except (TypeError, ValueError):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
         seen = checkpoint["versions_seen"]
-        _require(seen.keys() <= self._nodes)
+        # LangGraph records a DeltaChannel version bump when an edit replaces history.
+        allowed = (
+            self._nodes | {"__snapshot_bumps__"}
+            if self.policy.surface == "web_chat"
+            else self._nodes
+        )
+        _require(seen.keys() <= allowed)
         updated = checkpoint.get("updated_channels")
         _require(updated is None or set(updated) <= self._channels)
         return Checkpoint(
@@ -390,7 +438,9 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 for k, v in checkpoint["channel_values"].items()
             },
             channel_versions=self._versions(checkpoint["channel_versions"]),
-            versions_seen={k: self._versions(v) for k, v in seen.items()},
+            versions_seen={
+                k: self._versions(v, bumps=k == "__snapshot_bumps__") for k, v in seen.items()
+            },
             updated_channels=updated,
         )
 
@@ -488,6 +538,10 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         _uuid(task_id)
         _require(
             not task_path
+            or (
+                bool(self._web_tools)
+                and re.fullmatch(r"~__pregel_push, [0-9]{10}, [0-9]{10}", task_path) is not None
+            )
             or (task_path == QUESTION_TASK_PATH and INTERRUPT in self._channels)
             or (
                 task_path.startswith("~__pregel_pull, ")
@@ -523,7 +577,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 )
             elif self.policy.surface == "room_text" and peer_channel(key, value):
                 _require(self._room_peer and (key == TASKS or task_path == QUESTION_TASK_PATH))
-            elif key in (INTERRUPT, RESUME):
+            elif not self._web_tools and key in (INTERRUPT, RESUME):
                 _require(self._room_question and task_path == QUESTION_TASK_PATH)
         async with _inspection():
             safe = [(key, await self._value(key, value, task_id=task_id)) for key, value in writes]

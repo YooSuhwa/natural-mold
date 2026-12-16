@@ -33,7 +33,7 @@ class Finding:
     end: int
     score: float
     pack: str
-    possible_attributive_verb: bool = field(default=False, compare=False, repr=False)
+    possible_non_name: bool = field(default=False, compare=False, repr=False)
 
 
 class DetectorPack(Protocol):
@@ -56,7 +56,15 @@ _ATTRIBUTIVE_NOUN = re.compile(
 )
 
 
-def _possible_attributive_verb(text: str, result: DetectionResult) -> bool:
+def _possible_non_name(text: str, result: DetectionResult) -> bool:
+    if (
+        result.label == "PERSON"
+        and result.text == "도구"
+        and "pos:particle(를)" in result.evidence
+        and not any("field_label" in item for item in result.evidence)
+        and re.match(r"를[ \t]+(?:실행|사용|호출)", text[result.end :])
+    ):
+        return True
     if result.label != "PERSON" or not _HONORIFIC_STEM.fullmatch(text, result.start, result.end):
         return False
     evidence = result.evidence
@@ -86,7 +94,7 @@ def _ko_pii(
             d.end,
             float(d.confidence),
             pack,
-            possible_attributive_verb=_possible_attributive_verb(text, d),
+            possible_non_name=_possible_non_name(text, d),
         )
         for d in detect_all(text, include=include, exclude=exclude)
     ]

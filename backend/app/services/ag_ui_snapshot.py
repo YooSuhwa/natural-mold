@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -22,7 +22,7 @@ from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_events import ProtocolInterrupt
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
-from app.conversation_gate.snapshot import protect_snapshot
+from app.conversation_gate.snapshot import protect_snapshot, verified_display_run_ids
 from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
@@ -80,6 +80,7 @@ class _RunEvidence:
     has_root_todos: bool
     tool_continuations: tuple[ToolContinuation, ...]
     approval_interrupt_owners: dict[str, str | None]
+    approval_arguments: dict[str, str] = field(repr=False)
     input_id: UUID | None
 
     @classmethod
@@ -95,6 +96,7 @@ class _RunEvidence:
             None in replay.todos_by_owner,
             replay.tool_continuations,
             replay.approval_interrupt_owners,
+            replay.approval_arguments,
             replay.input_id,
         )
 
@@ -394,6 +396,19 @@ async def load_ag_ui_snapshot(
             idless_checkpoint_ids=idless_checkpoint_ids,
             thread_id=str(conversation.id),
         )
+        sealed_messages: dict[tuple[str, str], str] = {}
+        if policy and policy.surface == "web_chat" and history.source == "checkpoint":
+            # A committed tool request is a complete message even if its child is still running.
+            for ref, row in entries:
+                owner = runs.message_runs.get(row["id"])
+                if (
+                    ref.checkpoint_id
+                    and owner in runs.branch_verified
+                    and row.get("toolCalls")
+                    and row.get("role") == "assistant"
+                    and isinstance(row.get("content"), str)
+                ):
+                    sealed_messages[str(owner), row["id"]] = row["content"]
         accepted: dict[UUID, ConversationRun] = {}
         evidence: dict[UUID, _RunEvidence] = {}
         completed_roots = await load_completed_root_targets(
@@ -429,6 +444,9 @@ async def load_ag_ui_snapshot(
             assembly.add_run(
                 run.id, runs.public_ids[run.id], replay, restrict_to_checkpoint=not anchored
             )
+            if anchored:
+                for mid, body in replay.sealed_messages.items():
+                    sealed_messages[str(run.id), mid] = body
             accepted[run.id] = run
             evidence[run.id] = _RunEvidence.from_replay(replay)
         full_runs = {key: run for key, run in accepted.items() if key in runs.branch_verified}
@@ -542,6 +560,7 @@ async def load_ag_ui_snapshot(
             interrupt_owners={
                 ident: evidence[ident].approval_interrupt_owners for ident in full_runs
             },
+            approval_arguments={ident: evidence[ident].approval_arguments for ident in full_runs},
         )
         display = (
             await load_snapshot_display(db, conversation, context, history, all_entries)
@@ -670,7 +689,11 @@ async def load_ag_ui_snapshot(
             }
         )
         if policy is not None and policy.mode != "off":
-            verified_ids = {str(conversation.id), *map(str, accepted)}
+            verified_ids = {
+                str(conversation.id),
+                *map(str, accepted),
+                *verified_display_run_ids(display),
+            }
             verified_checkpoints = set(history.lineage_checkpoint_ids)
             if conversation.agent_id is not None:
                 verified_ids.add(str(conversation.agent_id))
@@ -688,6 +711,7 @@ async def load_ag_ui_snapshot(
                 },
                 base_checkpoint=after_checkpoint,
                 verified_server_ids=verified_ids,
+                sealed_messages=sealed_messages,
                 verified_checkpoint_ids=verified_checkpoints,
                 secret_values=secrets,
                 verified_input_ids={

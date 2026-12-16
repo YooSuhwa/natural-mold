@@ -185,7 +185,24 @@ async def verify_ag_ui_resume(
     )
     if parent is None:
         raise _stale()
-    await require_unprotected_resume(db, conversation, context, parent)
+    from app.guardrails.pinning import admission_policy_for_run
+    from app.services.conversation_continuation_gate import fork_policy
+
+    policy = admission_policy_for_run(parent.metadata_json, context.tenant_id)
+    if policy is not None and policy.surface == "web_chat":
+        from app.conversation_gate.decisions import GateReason, GateRejected
+        from app.models.agent import Agent
+
+        profile = await db.scalar(
+            select(Agent.runtime_profile).where(Agent.id == conversation.agent_id)
+        )
+        if profile is None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        current = await fork_policy(db, conversation, context, profile)
+        if current is None or current.version != policy.version:
+            raise GateRejected(GateReason.STALE_POLICY)
+    else:
+        await require_unprotected_resume(db, conversation, context, parent)
     checkpoint = await read_pending_checkpoint(
         db, conversation=conversation, context=context, parent_run=parent
     )
@@ -210,6 +227,19 @@ async def verify_ag_ui_resume(
         )
         for ident, slot in slots.items()
     )
+    if policy is not None and policy.surface == "web_chat":
+        from app.conversation_gate.web_content import checked_json
+
+        submitted = tuple(
+            [
+                SubmittedInterruptResponse(
+                    item.interrupt_id,
+                    item.namespace,
+                    await checked_json(policy, item.response, direction="ingress"),
+                )
+                for item in submitted
+            ]
+        )
     responses = {item.interrupt_id: item.response for item in submitted}
     if not await resume_documents_available(
         db, context, parent, responses, checkpoint.approval_run_ids

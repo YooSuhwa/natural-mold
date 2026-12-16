@@ -154,7 +154,7 @@ class GatePolicy:
     minimums: tuple[CompanyMinimum, ...] = ()
     entity_actions: tuple[tuple[str, EntityAction], ...] = ()
     output_hold: OutputHold = "progressive"
-    surface: Literal["room_text"] | None = field(default=None, kw_only=True)
+    surface: Literal["room_text", "web_chat"] | None = field(default=None, kw_only=True)
     _read_mac: Annotated[bytes, Field(exclude=True)] = field(
         default=b"", repr=False, compare=False, kw_only=True
     )
@@ -204,6 +204,7 @@ class GatePolicy:
         return replace(
             self,
             mode=config.web_mode if published else "off",
+            surface="web_chat" if published and self.surface != "room_text" else self.surface,
             configured_mode=config.web_mode,
             action=config.on_detection,
             detector_version=detector,
@@ -250,7 +251,7 @@ class GatePolicy:
             return "pending"
         return self.mode
 
-    def _snapshot_fields(self) -> dict[str, object]:
+    def _snapshot_fields(self) -> dict[str, JsonValue]:
         snapshot = _POLICY.dump_python(self, mode="json")
         if not self.entity_actions:
             snapshot.pop("entity_actions")
@@ -266,7 +267,7 @@ class GatePolicy:
         canonical = json.dumps([_GATE_REVISION, snapshot], sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()
 
-    def to_snapshot(self) -> dict[str, object]:
+    def to_snapshot(self) -> dict[str, JsonValue]:
         return {**self._snapshot_fields(), "version": self.version}
 
     @classmethod

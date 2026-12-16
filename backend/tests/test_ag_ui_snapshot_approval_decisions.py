@@ -2,7 +2,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -111,7 +111,12 @@ class Transcript:
             ),
         )
 
-    def decisions(self, *items: ConsumedApprovalDecision, revoked: bool = False) -> list[Row]:
+    def decisions(
+        self,
+        *items: ConsumedApprovalDecision,
+        revoked: bool = False,
+        evidence: dict[UUID, dict[str, str]] | None = None,
+    ) -> list[Row]:
         visibility = ChildVisibility(
             False, frozenset(), frozenset() if revoked else frozenset({NAMESPACE})
         )
@@ -124,6 +129,7 @@ class Transcript:
             visibility={self.parent.id: visibility, self.resumed.id: visibility},
             continuations={self.resumed.id: tuple(self.continuations)},
             interrupt_owners={self.parent.id: self.owners},
+            approval_arguments=evidence,
         )
         return [row.model_dump(mode="json", by_alias=True, exclude_none=True) for row in result]
 
@@ -147,6 +153,27 @@ def transcript() -> Transcript:
         }
     )
     return scene
+
+
+def test_masked_approval_matches_its_private_proposal_without_publishing_it(
+    transcript: Transcript,
+) -> None:
+    args = {"text": PRIVATE}
+    call = transcript.issuer("proposal", args)
+    action = transcript.ledger("approval", [(NAME, args, "reject")])
+    function = transcript.merged.messages[0]["toolCalls"][0]["function"]
+    function["arguments"] = ""
+    assert not transcript.decisions(action)
+    assert not transcript.decisions(
+        action, evidence={transcript.resumed.id: {call: json.dumps(args)}}
+    )
+    assert not transcript.decisions(action, evidence={transcript.parent.id: {call: "{}"}})
+    proof = {transcript.parent.id: {call: json.dumps(args)}}
+    [decision] = transcript.decisions(action, evidence=proof)
+    assert decision["decision"] == "reject" and decision["toolCallId"] == call
+    assert PRIVATE not in repr(decision) and function["arguments"] == ""
+    function["arguments"] = "{}"
+    assert not transcript.decisions(action, evidence=proof)
 
 
 def test_root_and_child_same_tool_and_original_args_receive_their_own_decision(

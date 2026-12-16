@@ -155,7 +155,14 @@ async def accept_start(
     validate_middleware_model_routes(cfg)
     if parsed.operation == "edit" or parsed.operation == "regenerate":
         from app.services.ag_ui_fork import accept_fork
+        from app.services.conversation_continuation_gate import fork_policy
 
+        operation = parsed.operation
+        policy = await fork_policy(db, conversation, context, cfg.runtime_profile)
+        if policy is not None:
+            parsed = parse_start_input(run_input, conversation.id, protected=True)
+            if not parsed.expected_head:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         assert parsed.checkpoint_id is not None  # noqa: S101 - validated fork controls
         return await accept_fork(
             db=db,
@@ -164,7 +171,8 @@ async def accept_start(
             conversation=conversation,
             request=request,
             admission=admission,
-            operation=parsed.operation,
+            operation=operation,
+            policy=policy,
             cfg=cfg,
             checkpoint_id=parsed.checkpoint_id,
             expected_head=parsed.expected_head,
@@ -177,7 +185,7 @@ async def accept_start(
             db, intake, conversation, cfg.runtime_profile, inspected=checked is not None
         )
     payload = checked.post.input_payload if checked is not None else parsed.input_payload
-    attachments = parsed.attachment_ids
+    attachments = checked.post.attachment_ids if checked else parsed.attachment_ids
     request_id = web_request_id(run_input.run_id)
     if parsed.retry_input_id is not None:
         from app.services.ag_ui_retry import load_retry_start, recheck_protected_retry
@@ -210,11 +218,19 @@ async def accept_start(
     await authorize_start_attachments(
         db, context, conversation.id, attachments, require_linked=parsed.operation == "retry"
     )
-    frozen = await freeze_queued_resource_context_payload(
-        db,
-        ResourceContextScope(context, agent_id, conversation.id),
-        QueuedResourceContextInput(conversation.id, request_id, payload),
-    )
+    resource_scope = ResourceContextScope(context, agent_id, conversation.id)
+    if checked is not None:
+        from app.services.chat_resource_context_integration import (
+            reauthorize_resource_context_payload,
+        )
+
+        # Keep the exact inspected snapshot. Recheck ownership under the admission locks.
+        await reauthorize_resource_context_payload(db, resource_scope, payload)
+        frozen = payload
+    else:
+        frozen = await freeze_queued_resource_context_payload(
+            db, resource_scope, QueuedResourceContextInput(conversation.id, request_id, payload)
+        )
     post = UserMessage(
         conversation_id=conversation.id,
         context=context,

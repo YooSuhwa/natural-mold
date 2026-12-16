@@ -24,7 +24,10 @@ from app.guardrails.pinning import admission_policy_for_input
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, WORKFLOW_EDIT_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
-from app.schemas.chat_resource_context import PUBLIC_RESOURCE_CONTEXT_KEY
+from app.schemas.chat_resource_context import (
+    INTERNAL_RESOURCE_CONTEXT_KEY,
+    PUBLIC_RESOURCE_CONTEXT_KEY,
+)
 from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY
 from app.services.ag_ui_queue_branch import bound_ag_ui_input
 from app.services.ag_ui_queue_edit import validate_ag_ui_queue_delivery
@@ -292,7 +295,7 @@ async def read_protected_retry(
     agent_id: UUID,
     input_id: UUID,
     public_run_id: str,
-) -> tuple[dict[str, JsonValue], CheckedRetrySource, GatePolicy]:
+) -> tuple[dict[str, JsonValue], CheckedRetrySource, GatePolicy, list[UUID]]:
     """Read a receipt-bound text input and validate its original policy before reinspection."""
     queued = await _eligible_retry_input(
         db,
@@ -305,16 +308,18 @@ async def read_protected_retry(
     prior = admission_policy_for_input(queued, context)
     if prior is None:
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
-    if (
-        not isinstance(queued.input_payload, dict)
-        or set(queued.input_payload) != {"messages"}
-        or queued.attachment_ids
-    ):
+    if not isinstance(queued.input_payload, dict) or set(queued.input_payload) - {
+        "messages",
+        INTERNAL_RESOURCE_CONTEXT_KEY,
+    }:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     if await validate_ag_ui_queue_delivery(db, context, queued):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    payload, _ = _retry_payload(queued, public_run_id, omitted=False, protected=True)
-    return payload, CheckedRetrySource.from_input(queued), prior
+    payload, uploads = _retry_payload(queued, public_run_id, omitted=False, protected=True)
+    if INTERNAL_RESOURCE_CONTEXT_KEY in queued.input_payload:
+        payload.pop(PUBLIC_RESOURCE_CONTEXT_KEY, None)
+        payload[INTERNAL_RESOURCE_CONTEXT_KEY] = queued.input_payload[INTERNAL_RESOURCE_CONTEXT_KEY]
+    return payload, CheckedRetrySource.from_input(queued), prior, uploads
 
 
 async def recheck_protected_retry(

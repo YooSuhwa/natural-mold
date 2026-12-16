@@ -92,7 +92,9 @@ async def post_ag_ui_run(
         response.headers["X-Moldy-Message-Id"] = (
             str(binding.input_id)
             if operation == "send" and binding.input_id is not None
-            else start_message_id(conversation_id, run_input.run_id, last.id)
+            else start_message_id(
+                conversation_id, run_input.run_id, last.id, protected=binding.protected_edit
+            )
         )
     if request.headers.get("accept") == QUEUE_RECEIPT_MEDIA_TYPE and binding.input_id is not None:
         headers = {

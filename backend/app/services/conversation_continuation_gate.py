@@ -7,12 +7,39 @@ from app.agent_runtime.memory_paths import origin_run_path
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.policy import current_web_ingress_policy
+from app.conversation_gate.policy import GatePolicy, current_web_ingress_policy
 from app.conversation_runs.sources import web_input_path
 from app.guardrails.pinning import ADMISSION_METADATA_KEY, admission_policy_for_run
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
+
+
+async def fork_policy(
+    db: AsyncSession, conversation: Conversation, context: OrgContext, profile: str
+) -> GatePolicy | None:
+    if web_input_path(conversation.source, profile) != "web_ingress":
+        return None
+    current = await current_web_ingress_policy(db, context.tenant_id)
+    if current.mode == "off":
+        return None
+    from app.config import settings
+    from app.conversation_gate.admission_versions import recheck_policy_dependencies
+    from app.conversation_runs.site import require_gate_capable_workers
+    from app.services.conversation_run_queue_worker import _session_factory
+
+    if current.surface != "web_chat" or not settings.conversation_gate_web_enabled:
+        raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    # In-memory SQLite shares one connection. Closing a second session would roll back
+    # the caller's uncommitted runtime snapshot and receipt.
+    if db.get_bind().dialect.name == "sqlite":
+        from contextlib import nullcontext
+
+        await require_gate_capable_workers(lambda: nullcontext(db))
+    else:
+        await require_gate_capable_workers(_session_factory())
+    await recheck_policy_dependencies(db, current)
+    return current
 
 
 async def _require_unprotected_web_policy(

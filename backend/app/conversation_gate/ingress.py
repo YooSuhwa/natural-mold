@@ -26,6 +26,10 @@ from app.guardrails.actions import apply
 from app.guardrails.detectors import Finding, detect
 from app.guardrails.rules import Rule, RuleSet, matches_pack
 from app.models.conversation_run_input import JsonValue
+from app.schemas.chat_resource_context import (
+    INTERNAL_RESOURCE_CONTEXT_KEY,
+    FrozenChatResourceContext,
+)
 from app.schemas.conversation_gate import MAX_OBSERVED_COUNT, PII_ENTITIES, ROOM_GATE_PATHS
 from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.ag_ui_start_input import retry_request_id, start_message_id, web_request_id
@@ -266,7 +270,7 @@ async def inspect_with_observations(
             corroborated_names = {
                 text[f.start : f.end]
                 for f in found
-                if f.entity == "PERSON" and not f.possible_attributive_verb
+                if f.entity == "PERSON" and not f.possible_non_name
             }
             overrides = dict(policy.entity_actions)
             redactions: list[Finding] = []
@@ -285,7 +289,8 @@ async def inspect_with_observations(
                     finding.pack not in active_packs
                     or (
                         contextual_names
-                        and finding.possible_attributive_verb
+                        and finding.possible_non_name
+                        and finding.entity not in overrides
                         and text[finding.start : finding.end] not in corroborated_names
                     )
                     or (identifier == "runtime" and _runtime_postal_collision(text, finding))
@@ -364,7 +369,7 @@ class _TextInput(_StrictFields):
 class _TextPost(_StrictFields):
     client_request_id: str = Field(min_length=1, max_length=200)
     input_payload: _TextInput
-    attachment_ids: list[str] = Field(max_length=0)
+    attachment_ids: list[str]
     checkpoint_id: str | None
     priority: int
     input_id: str | None
@@ -397,7 +402,24 @@ async def admit(
             > MAX_QUEUE_INPUT_BYTES
         ):
             raise GateRejected(GateReason.LIMIT_EXCEEDED)
+        payload = value.get("input_payload")
+        frozen = None
+        if isinstance(payload, dict) and INTERNAL_RESOURCE_CONTEXT_KEY in payload:
+            payload = dict(payload)
+            frozen = FrozenChatResourceContext.model_validate(
+                payload.pop(INTERNAL_RESOURCE_CONTEXT_KEY)
+            )
+            value = {**value, "input_payload": payload}
         post = _TextPost.model_validate(value)
+        if post.attachment_ids or frozen is not None:
+            if (
+                policy.surface != "web_chat"
+                or public_ids is None
+                or not policy.matches_ingress_read(policy.version)
+            ):
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            if any(str(UUID(item)) != item for item in post.attachment_ids):
+                raise GateRejected(GateReason.INVALID_ADMISSION)
         if post.input_id is not None:
             UUID(post.input_id)
     except (ValidationError, ValueError, TypeError, RecursionError):
@@ -428,11 +450,19 @@ async def admit(
                 if identifier is not None:
                     await inspect_text(policy, identifier, identifier=True)
             safe, observed = await inspect_with_observations(policy, message.content)
+            if frozen is not None:
+                from app.conversation_gate.web_content import checked_references
+
+                references = await checked_references(policy, frozen)
     except TimeoutError:
         raise GateRejected(GateReason.TIMEOUT) from None
     outcome = "allowed" if message.content == safe else "redacted"
     message.content = safe
     result = post.model_dump(mode="json")
+    if frozen is not None:
+        result["input_payload"][INTERNAL_RESOURCE_CONTEXT_KEY] = references
+        if references != frozen.model_dump(mode="json"):
+            outcome = "redacted"
     return result, _proof(
         scope,
         result,

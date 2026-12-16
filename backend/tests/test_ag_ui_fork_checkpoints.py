@@ -204,8 +204,9 @@ async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
     graph = conversation_graph(saver)
     async with TestSession() as db:
         seed = await seed_graph(db, conversations=1)
-        await db.execute(opt_out_of_chat_gate(seed.context.tenant_id))
-        await db.commit()
+        if omitted:
+            await db.execute(opt_out_of_chat_gate(seed.context.tenant_id))
+            await db.commit()
         ctx = seed.context
         uid = ctx.user_id
         actor = CurrentUser(id=uid, name="Gateway user", email="local@example.com")
@@ -223,16 +224,17 @@ async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
         db.add(upload)
         await db.commit()
         attachment = upload.id
+    email = "branch-private@example.org"
     graph_cfg: RunnableConfig = {"configurable": {"thread_id": str(conv_id)}}
     await graph.ainvoke(
-        {"messages": [HumanMessage(content="original branch", id="old")]}, graph_cfg
+        {"messages": [HumanMessage(content="original branch " + email, id="old")]}, graph_cfg
     )
     state = await graph.aget_state(graph_cfg)
     head = state.config["configurable"]["checkpoint_id"]
     root = [row async for row in saver.alist(graph_cfg)][-1].checkpoint["id"]
     target = root if operation == "edit" else head
     latest = (
-        [{"role": "user", "id": "browser-id", "content": "edited turn"}]
+        [{"role": "user", "id": "browser-id", "content": "edited turn " + email}]
         if operation == "edit"
         else []
     )
@@ -299,6 +301,7 @@ async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
         )
         private = await open_delivery(db, identity, encrypted)
         assert isinstance(private, dict) and str(private).count("original branch") == 0
+        assert email not in str(private)
         conv = await db.get(Conversation, conv_id)
         run = await db.get(ConversationRun, run_id)
         assert conv and run and run.source == operation and run.status == "queued"
@@ -314,6 +317,15 @@ async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
         }
         native, ids, previous_answer = await prepare_fork_delivery(db, **delivery)
         expected = "edited turn" if operation == "edit" else "original branch"
+        if not omitted:
+            from app.conversation_gate.ingress import inspect_text
+            from app.guardrails.pinning import admission_policy_for_run
+
+            policy = admission_policy_for_run(run.metadata_json, ctx.tenant_id)
+            assert policy and policy.surface == "web_chat" and policy.prohibit_original
+            expected = await inspect_text(policy, expected + " " + email)
+            assert email not in expected and email not in repr(native)
+            assert email not in (run.input_preview or "")
         assert [m.content for m in native["messages"].value] == ["" if omitted else expected]
         assert native[FORK_APPEND_COUNT] == int(operation == "edit")
         if operation == "regenerate":

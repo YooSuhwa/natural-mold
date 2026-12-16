@@ -52,6 +52,8 @@ class SnapshotRunReplay:
     child_namespaces: dict[Namespace, str] = field(default_factory=dict)
     pending_namespaces: dict[str, Namespace] = field(default_factory=dict)
     approval_interrupt_owners: dict[str, str | None] = field(default_factory=dict)
+    sealed_messages: dict[str, str] = field(default_factory=dict, repr=False)
+    approval_arguments: dict[str, str] = field(default_factory=dict, repr=False)
     unresolved_pending_namespaces: dict[str, Namespace | None] = field(default_factory=dict)
     cursor: str | None = None
     complete: bool = False
@@ -173,7 +175,9 @@ async def replay_snapshot_run(
         and not target.delegated
         else None
     )
-    projection = CommittedProjection(target, secret_values)
+    task_results: dict[str, str] = {}
+    completed_text: set[str] = set()
+    projection = CommittedProjection(target, secret_values, task_results=task_results)
     fold = AgUiRunSnapshot(public_activity_types=PUBLIC_ACTIVITY_TYPES, physical_run_id=str(run.id))
     owners = _ObservedOwners()
     result = SnapshotRunReplay.from_target(target)
@@ -227,6 +231,8 @@ async def replay_snapshot_run(
                 raise
             return SnapshotRunReplay.from_target(current)
         for frame in batch.frames:
+            if frame.event.get("type") == "TEXT_MESSAGE_END":
+                completed_text.add(frame.event["messageId"])
             fold.apply(frame.event, source_ordinal=frame.ordinal)
             result.cursor = frame.id
         for entry in page.entries:
@@ -257,6 +263,16 @@ async def replay_snapshot_run(
         )
         continuation_cache.replayed[run.id] = (scope, calls)
     result.messages = fold.messages()
+    result.approval_arguments = projection.approval_arguments()
+    if target.output_policy and target.output_policy.surface == "web_chat":
+        for row in result.messages:
+            mid, content = row.get("id"), row.get("content")
+            if not isinstance(mid, str):
+                continue
+            if mid in completed_text and isinstance(content, str):
+                result.sealed_messages[mid] = content
+            elif row["role"] == "tool" and mid in task_results:
+                result.sealed_messages[mid] = task_results[mid]
     result.message_links = fold.links_by_id()
     result.root_issuances = projection.root_issuances
     result.subagents = fold.subagents()

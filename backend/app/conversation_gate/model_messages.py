@@ -141,6 +141,21 @@ async def _refusal_metadata(
 async def safe_message(
     policy: GatePolicy, message: BaseMessage, *, direction: Direction, server_metadata: bool = True
 ) -> AnyMessage:
+    extra = {}
+    if policy.surface == "web_chat":
+        from app.conversation_gate.history_messages import safe_history_message
+        from app.conversation_gate.web_content import checked_uploads
+
+        if type(message) is ToolMessage or type(message) is AIMessage and message.tool_calls:
+            return await safe_history_message(
+                policy, message, direction=direction, server_metadata=server_metadata
+            )
+        if type(message) is HumanMessage and ATTACHMENT_REFS_KEY in message.additional_kwargs:
+            kwargs = dict(message.additional_kwargs)
+            extra[ATTACHMENT_REFS_KEY] = await checked_uploads(
+                policy, kwargs.pop(ATTACHMENT_REFS_KEY), direction
+            )
+            message = message.model_copy(update={"additional_kwargs": kwargs})
     if policy.surface == "room_text":
         from app.conversation_gate.room_model_tools import (
             checked_room_ai_message,
@@ -208,4 +223,6 @@ async def safe_message(
     name = message.name if message.name in (INBOX_AUTHOR, RECALL_MESSAGE_NAME) else None
     if policy.surface == "room_text" and message.name == RoomInstructionMiddleware.message_name:
         name = message.name
-    return HumanMessage(id=ident, content=text, name=name, response_metadata=metadata)
+    return HumanMessage(
+        id=ident, content=text, name=name, response_metadata=metadata, additional_kwargs=extra
+    )

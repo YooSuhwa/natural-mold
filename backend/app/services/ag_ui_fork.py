@@ -15,7 +15,11 @@ from app.agent_runtime.conversation_checkpointer import conversation_checkpointe
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
+from app.conversation_gate.ingress import inspect_public_run_id, inspect_text
+from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.web_content import checked_references
 from app.dependencies import CurrentUser
+from app.guardrails.pinning import ADMISSION_METADATA_KEY, admission_policy_for_run
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import JsonValue
@@ -81,15 +85,26 @@ async def accept_fork(
     expected_head: str | None,
     input_payload: dict[str, JsonValue],
     attachment_ids: list[uuid.UUID],
+    policy: GatePolicy | None = None,
 ) -> AgUiRunBinding:
     from app.services.ag_ui_deferred_delivery import seal_ag_ui_delivery
     from app.services.ag_ui_start_effects import apply_start_effects, authorize_start_attachments
 
     agent_id = require_conversation_agent_id(conversation)
-    protected_producers = await protected_fork_producers(
-        db, conversation, context, cfg.runtime_profile
+    protected_producers = (
+        await protected_fork_producers(db, conversation, context, cfg.runtime_profile)
+        if policy is None
+        else frozenset()
     )
     preview = _user_delta(input_payload, operation)
+    if policy is not None:
+        await inspect_public_run_id(policy, admission.public_run_id)
+        if preview is not None:
+            preview = await inspect_text(policy, preview)
+            messages = input_payload["messages"]
+            if not isinstance(messages, list) or not isinstance(messages[0], dict):
+                raise HTTPException(422, "Invalid edit")
+            input_payload = {**input_payload, "messages": [{**messages[0], "content": preview}]}
     if operation == "regenerate" and (attachment_ids or "resource_context" in input_payload):
         raise HTTPException(status_code=422, detail="Regeneration accepts no new input")
     await authorize_start_attachments(db, context, conversation.id, attachment_ids)
@@ -107,6 +122,14 @@ async def accept_fork(
     frozen = await freeze_resource_context_payload(
         db, ResourceContextScope(context, agent_id, conversation.id), input_payload
     )
+    metadata: dict[str, JsonValue] = {"ag_ui_projection_version": PROJECTION_VERSION}
+    if policy is not None:
+        from app.schemas.chat_resource_context import INTERNAL_RESOURCE_CONTEXT_KEY
+        from app.services.chat_resource_context_payload import frozen_resource_context_from_payload
+
+        if references := frozen_resource_context_from_payload(frozen):
+            frozen[INTERNAL_RESOURCE_CONTEXT_KEY] = await checked_references(policy, references)
+        metadata[ADMISSION_METADATA_KEY] = policy.to_snapshot()
     accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
@@ -115,7 +138,7 @@ async def accept_fork(
             context=context,
             source="chat",
             run_source=operation,
-            run_metadata={"ag_ui_projection_version": PROJECTION_VERSION},
+            run_metadata=metadata,
             input_preview=preview,
         ),
     )
@@ -134,6 +157,7 @@ async def accept_fork(
         parent_run_id=None,
         checkpoint_id=checkpoint_id,
         payload=private,
+        policy=policy,
     )
     binding = await bind_command(
         db,
@@ -246,6 +270,18 @@ async def prepare_fork_delivery(
         if operation == "regenerate"
         else None
     )
+    policy = admission_policy_for_run(run.metadata_json, context.tenant_id)
+    if policy is not None:
+        from app.conversation_gate.history_messages import safe_history_message
+
+        history = [
+            await safe_history_message(policy, message, direction="ingress") for message in history
+        ]
+        if previous_answer is not None:
+            checked_answer = await safe_history_message(
+                policy, previous_answer, direction="ingress"
+            )
+            previous_answer = checked_answer if isinstance(checked_answer, AIMessage) else None
     run.metadata_json = {
         **(run.metadata_json or {}),
         FORK_SELECTION_KEY: conversation.active_branch_checkpoint_id,

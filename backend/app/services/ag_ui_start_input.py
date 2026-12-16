@@ -150,6 +150,10 @@ def parse_start_input(
         ):
             raise HTTPException(422, "The last message must be a root user message with an ID")
         text, media_ids, skipped = _user_content(last)
+        if protected and skipped:
+            from app.conversation_gate.decisions import GateReason, GateRejected
+
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         validate_chat_text(text)
         if media_ids:
             if controls.attachment_ids is not None and set(attachment_ids) != set(media_ids):

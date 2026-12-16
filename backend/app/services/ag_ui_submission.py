@@ -89,7 +89,14 @@ async def submit_ag_ui_run(
             conversation_id,
             run_input.run_id,
             digest,
-            prohibit_original=bool(checked and checked.prohibit_original),
+            prohibit_original=bool(
+                (checked and checked.prohibit_original)
+                or run_input.resume
+                or (
+                    isinstance(controls, dict)
+                    and controls.get("operation") in ("edit", "regenerate")
+                )
+            ),
             replay_only=replay_only,
         )
         binding = admission.existing

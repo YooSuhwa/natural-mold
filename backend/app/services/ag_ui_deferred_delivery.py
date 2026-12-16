@@ -19,11 +19,13 @@ from app.authz.conversation_scope import require_private_conversation, resolve_c
 from app.authz.independent_job_execution import authorize_independent_job_execution
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
+from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
+from app.guardrails.pinning import admission_policy_for_run
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.models.conversation_run import ConversationRun
@@ -72,6 +74,7 @@ async def seal_ag_ui_delivery(
     parent_run_id: UUID | None,
     checkpoint_id: str,
     payload: object,
+    policy: GatePolicy | None = None,
 ) -> str:
     if (
         source not in DELIVERY_SOURCES
@@ -90,6 +93,14 @@ async def seal_ag_ui_delivery(
         parent_run_id,
         checkpoint_id,
     )
+    if policy is not None:
+        if (
+            not isinstance(payload, dict)
+            or policy.tenant_id != context.tenant_id
+            or policy.surface != "web_chat"
+        ):
+            raise InvalidDelivery
+        payload = {**payload, "web_policy_version": policy.version}
     return await admit_private_delivery(db, identity, payload)
 
 
@@ -159,6 +170,13 @@ async def _prepare(
         checkpoint_id,
     )
     payload = await open_delivery(db, identity, encrypted)
+    policy = admission_policy_for_run(run.metadata_json, context.tenant_id)
+    if isinstance(payload, dict) and payload.pop("web_policy_version", None) != (
+        policy.version if policy else None
+    ):
+        raise InvalidDelivery
+    if policy is not None and (not isinstance(payload, dict) or policy.surface != "web_chat"):
+        raise InvalidDelivery
     user = await db.get(User, context.user_id)
     if user is None or not user.is_active:
         raise InvalidDelivery

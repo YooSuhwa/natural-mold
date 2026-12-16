@@ -50,6 +50,12 @@ async def accept_resume(
         db, conversation.id, context, verified.resume, commit_policy_snapshot=False
     )
     parent = verified.parent_run
+    from app.conversation_gate.ingress import inspect_public_run_id
+    from app.guardrails.pinning import ADMISSION_METADATA_KEY, admission_policy_for_run
+
+    policy = admission_policy_for_run(parent.metadata_json, context.tenant_id)
+    if policy is not None:
+        await inspect_public_run_id(policy, admission.public_run_id)
     interrupt_id = resume_run_interrupt_id(verified.resume, parent.interrupt_id)
     accepted = await admit_chat_execution(
         db,
@@ -65,6 +71,7 @@ async def accept_resume(
             run_metadata={
                 "ag_ui_projection_version": PROJECTION_VERSION,
                 "protocol": "langgraph_v3",
+                **({ADMISSION_METADATA_KEY: policy.to_snapshot()} if policy else {}),
                 "parent_run_id": str(parent.id),
                 **resume_decision_metadata(verified.resume, verified.pending_interrupts),
             },
@@ -101,6 +108,7 @@ async def accept_resume(
         source="resume",
         parent_run_id=parent.id,
         checkpoint_id=verified.checkpoint_id,
+        policy=policy,
         payload={
             "response": verified.input_payload,
             "interruptIds": [entry["id"] for entry in verified.pending_interrupts],
