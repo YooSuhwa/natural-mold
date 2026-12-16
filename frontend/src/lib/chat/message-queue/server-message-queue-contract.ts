@@ -46,6 +46,7 @@ export type QueueOperationState =
   | { readonly kind: 'sending'; readonly requestId: string }
   | { readonly kind: 'reconciling'; readonly requestId: string }
   | { readonly kind: 'queued'; readonly requestId: string; readonly inputId: string }
+  | { readonly kind: 'settled'; readonly requestId: string; readonly inputId: string }
   | {
       readonly kind: 'applied'
       readonly requestId: string

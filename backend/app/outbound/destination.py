@@ -35,6 +35,10 @@ class OutboundBlockedError(httpx.TransportError):
     """A request was refused before any byte left the process."""
 
 
+class OutboundResolveError(OutboundBlockedError):
+    """The destination's name did not resolve, so nothing was dialed."""
+
+
 @dataclass(frozen=True, slots=True)
 class CredentialDestination:
     allowed_hosts: tuple[str, ...]
@@ -156,6 +160,7 @@ def destination_config(
 __all__ = [
     "CredentialDestination",
     "OutboundBlockedError",
+    "OutboundResolveError",
     "bind_destination",
     "check_bound_destination",
     "check_destination",

@@ -18,6 +18,7 @@ from app.agent_runtime.filesystem_permissions import (
     calculate_filesystem_access,
 )
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
+from app.config import settings
 from tests.agent_runtime.runtime_contract_helpers import (
     JSONValue,
     contract_diff_paths,
@@ -217,18 +218,23 @@ async def _collect_component_profiles(
     }
 
 
-def _assert_component_contract(actual: dict[str, JSONValue]) -> None:
+def _assert_component_contract(actual: dict[str, JSONValue], *, card_enabled: bool = True) -> None:
     fixture = load_contract_fixture(_FIXTURE)
     expected = {name: fixture[name] for name in actual}
+    if not card_enabled:
+        expected["standard"] = fixture["standard_without_connection_card"]
     differences = contract_diff_paths(expected, actual)
     assert not differences, f"contract drift at: {', '.join(differences[:20])}"
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("card_enabled", [True, False])
 async def test_component_profiles_compile_to_reviewed_contract(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, card_enabled: bool
 ) -> None:
-    _assert_component_contract(await _collect_component_profiles(monkeypatch, tmp_path))
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", card_enabled)
+    actual = await _collect_component_profiles(monkeypatch, tmp_path)
+    _assert_component_contract(actual, card_enabled=card_enabled)
 
 
 @pytest.mark.asyncio

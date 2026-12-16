@@ -174,3 +174,5 @@ class MaterializedRun:
 
     lease: PreparedRunLease
     mcp_discovery_count: int
+    tool_manifest: str | None = None
+    """The tool information block built for this run to pin (``None``: none was built)."""

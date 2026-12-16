@@ -78,3 +78,33 @@ async def test_resolve_mcp_auth_refreshes_expired_oauth_and_persists(
     await db.refresh(cred)
     payload = credential_service.decrypt_data(cred.data_encrypted)
     assert payload["access_token"] == "fresh"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored_status", ["disabled", "expired"])
+async def test_resolve_mcp_auth_names_the_state_of_a_credential_the_user_turned_off(
+    db: AsyncSession, stored_status: str
+) -> None:
+    cred = await create_test_credential(
+        db,
+        CredentialCreation(
+            definition_key="mcp_oauth2",
+            name="Turned off",
+            data={
+                "access_token": "old",
+                "refresh_token": "refresh",
+                "expires_at": time.time() - 100,
+                "access_token_url": "https://issuer.example/token",
+                "client_id": "cid",
+                "authentication": "none",
+            },
+        ),
+        unit_context(TEST_USER_ID),
+    )
+    cred.status = stored_status
+    await db.commit()
+
+    resolved = await resolve_mcp_auth(db, credential_id=cred.id, user_id=TEST_USER_ID)
+
+    assert (resolved.status, resolved.credentials) == ("unusable", None)
+    assert resolved.error == "이 자격증명은 비활성 또는 만료 상태라 사용할 수 없어요."

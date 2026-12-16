@@ -33,6 +33,7 @@ export function useMcpWizardProbeController({
   const [discoveredTools, setDiscoveredTools] = useState<McpProbeTool[]>([])
   const [probeState, setProbeState] = useState<McpProbeState>({ kind: 'idle' })
   const lastSuccessfulProbeKeyRef = useRef<string | null>(null)
+  const lastFailedProbeKeyRef = useRef<string | null>(null)
   const inFlightProbeKeyRef = useRef<string | null>(null)
   const latestProbeKeyRef = useRef('')
   const probeRequestSeqRef = useRef(0)
@@ -42,6 +43,7 @@ export function useMcpWizardProbeController({
   const resetProbePreview = useCallback(() => {
     probeRequestSeqRef.current += 1
     lastSuccessfulProbeKeyRef.current = null
+    lastFailedProbeKeyRef.current = null
     inFlightProbeKeyRef.current = null
     setDiscoveredTools([])
     setProbeState({ kind: 'idle' })
@@ -66,8 +68,14 @@ export function useMcpWizardProbeController({
         return
       }
       if (!result.success) {
-        const msg = result.error ?? t('toast.probeFailed')
+        const msg =
+          result.status === 'transient'
+            ? t('toast.probeTransient')
+            : result.status === 'unusable'
+              ? t('toast.probeUnusable')
+              : (result.error ?? t('toast.probeFailed'))
         lastSuccessfulProbeKeyRef.current = null
+        lastFailedProbeKeyRef.current = currentProbeKey
         setDiscoveredTools([])
         setProbeState({ kind: 'error', message: msg })
         toast.error(msg)
@@ -75,6 +83,7 @@ export function useMcpWizardProbeController({
       }
       setDiscoveredTools(result.tools)
       lastSuccessfulProbeKeyRef.current = currentProbeKey
+      lastFailedProbeKeyRef.current = null
       setProbeState({ kind: 'ok', toolCount: result.tools.length })
     } catch (e) {
       if (
@@ -85,6 +94,7 @@ export function useMcpWizardProbeController({
       }
       const msg = e instanceof Error ? e.message : t('toast.probeFailed')
       lastSuccessfulProbeKeyRef.current = null
+      lastFailedProbeKeyRef.current = currentProbeKey
       setDiscoveredTools([])
       setProbeState({ kind: 'error', message: msg })
       toast.error(msg)
@@ -109,6 +119,7 @@ export function useMcpWizardProbeController({
     if (tab !== 'tools') return
     if (!basicsValid) return
     if (lastSuccessfulProbeKeyRef.current === probeKey) return
+    if (lastFailedProbeKeyRef.current === probeKey) return
     if (inFlightProbeKeyRef.current === probeKey) return
     if (probe.isPending) return
     const timeoutId = window.setTimeout(() => {

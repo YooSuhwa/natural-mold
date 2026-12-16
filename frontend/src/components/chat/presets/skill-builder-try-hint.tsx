@@ -13,7 +13,7 @@ export function SkillBuilderTryHint() {
       type="button"
       data-testid="builder-try-hint"
       onClick={() => composer.setText(t('tryHintPrefill'))}
-      className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-dashed border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary-strong hover:bg-primary/20 hover:text-primary-strong-text"
+      className="mb-2 inline-flex items-center self-start gap-1.5 rounded-full border border-dashed border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary-strong hover:bg-primary/20 hover:text-primary-strong-text"
     >
       <CheckIcon className="size-3" />
       {t('tryHint')}

@@ -183,3 +183,77 @@ def test_non_event_data_with_memory_words_is_preserved() -> None:
 
     assert safe == original
     assert ordinary == original
+
+
+def _connection_payload() -> dict[str, object]:
+    item = {
+        "resource_type": "mcp_server",
+        "resource_id": "5d1f0c2e-8f4b-4a57-9c3e-2b6a7d9e1f40",
+        "resource_name": "Docs",
+        "tool_names": ["docs_search"],
+        "credential_id": "cred-docs",
+        "definition_key": "mcp_oauth2",
+        "fixable_by": "me",
+        "connect": {"kind": "oauth"},
+        "reason": "expired",
+        "required": False,
+        "connection": {"reason": "expired", "resource": {"id": "5d1f0c2e"}},
+    }
+    return {
+        "type": "auth_required",
+        "reason": "expired",
+        "items": [item],
+        "allowed_decisions": ["respond"],
+    }
+
+
+def _connection_events() -> list[dict[str, object]]:
+    return [
+        {
+            "method": "values",
+            "seq": 6,
+            "namespace": [],
+            "data": {"__interrupt__": [{"id": "i-1", "value": _connection_payload()}]},
+        },
+        {
+            "type": "event",
+            "method": "input.requested",
+            "seq": 7,
+            "params": {
+                "namespace": [],
+                "data": {"interrupt_id": "i-1", "payload": _connection_payload()},
+            },
+        },
+    ]
+
+
+def test_public_share_traces_carry_only_the_resource_name_and_reason_of_a_connection() -> None:
+    events = _connection_events()
+    original = deepcopy(events)
+
+    shared = project_and_redact_protocol_data("share_traces", events)
+
+    expected = {
+        **_connection_payload(),
+        "items": [
+            {
+                "resource_type": "mcp_server",
+                "resource_name": "Docs",
+                "reason": "expired",
+                "fixable_by": "me",
+            }
+        ],
+    }
+    assert shared[0]["data"]["__interrupt__"][0]["value"] == expected
+    assert shared[1]["params"]["data"]["payload"] == expected
+    assert events == original
+
+
+def test_other_trace_views_keep_a_connection_requests_items() -> None:
+    events = _connection_events()
+
+    for method in ("traces", "debug_traces", "protocol_replay"):
+        assert project_and_redact_protocol_data(method, events) == events
+    assert project_and_redact_protocol_data("input.requested", _connection_payload()) == (
+        _connection_payload()
+    )

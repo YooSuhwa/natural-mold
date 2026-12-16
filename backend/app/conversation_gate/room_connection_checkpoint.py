@@ -31,6 +31,7 @@ _GUARD_NODES = ("ConnectionGuardMiddleware.after_model", "HumanInTheLoopMiddlewa
 NEWS_APPROVAL_PATH = f"~__pregel_pull, {NEWS_APPROVAL_NODE}"
 _MAX_ATTEMPTS = 512
 _SLOT = re.compile(r"[0-9a-f]{32}")
+_DEFINITION = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 
 
 def _invalid() -> GateRejected:
@@ -141,10 +142,22 @@ def checked_room_connection_payload(
         or not _canonical_uuid(credential_id)
     ):
         raise _invalid()
+    items = payload["items"]
+    first = items[0] if type(items) is list and items and type(items[0]) is dict else {}
+    resource_id = first.get("resource_id")
+    if "resource_id" in first and not (
+        isinstance(resource_id, str) and _canonical_uuid(resource_id)
+    ):
+        raise _invalid()
+    definition_key = first.get("definition_key")
+    if "definition_key" in first and not (
+        isinstance(definition_key, str) and _DEFINITION.fullmatch(definition_key)
+    ):
+        raise _invalid()
     for kind in ("api_key", "binding"):
         if kind == "binding" and payload["reason"] != "auth_needed":
             continue
-        expected = {
+        expected: dict[str, Any] = {
             "resource_type": "tool",
             "resource_name": ROOM_NEWS_TOOL,
             "tool_names": [ROOM_NEWS_TOOL],
@@ -152,7 +165,11 @@ def checked_room_connection_payload(
             "fixable_by": "me",
             "connect": {"kind": kind},
         }
-        if payload["items"] == [expected]:
+        if resource_id is not None:
+            expected["resource_id"] = resource_id
+        if definition_key is not None:
+            expected["definition_key"] = definition_key
+        if items == [expected]:
             return {**payload, "items": [expected], "allowed_decisions": ["respond"]}
     raise _invalid()
 

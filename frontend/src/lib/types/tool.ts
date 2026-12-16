@@ -55,4 +55,5 @@ export interface ToolRunResult {
   error?: string | null
   http_status?: number | null
   duration_ms: number
+  connection?: { requirements: unknown[] }
 }

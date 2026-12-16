@@ -91,6 +91,27 @@
   },
   "standard": {
     "compiled_nodes": [
+      "GuardedApprovalMiddleware.after_model",
+      "HumanInTheLoopMiddleware.after_model",
+      "HumanInTheLoopMiddleware.before_model",
+      "MemoryMiddleware.before_agent",
+      "PatchToolCallsMiddleware.before_agent",
+      "TodoListMiddleware.after_model",
+      "_ParentNotifierMiddleware.after_agent",
+      "__start__",
+      "model",
+      "tools"
+    ],
+    "interrupt_tools": ["ask_user", "edit_file", "execute", "write_file"],
+    "memory_sources": ["/agents/profile-agent/AGENTS.md"],
+    "middleware": ["retry", "provider", "HumanInTheLoopMiddleware"],
+    "permissions": {"conversation_write": "allow", "runtime_read": "deny"},
+    "prompt": {"has_artifact_conversation_path": true, "has_ask_user_tool_marker": true},
+    "skills_sources": [],
+    "tools": ["current_datetime", "resolve_relative_date", "memory_search", "ask_user"]
+  },
+  "standard_without_connection_card": {
+    "compiled_nodes": [
       "HumanInTheLoopMiddleware.after_model",
       "MemoryMiddleware.before_agent",
       "PatchToolCallsMiddleware.before_agent",

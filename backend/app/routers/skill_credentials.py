@@ -18,6 +18,7 @@ from app.schemas.skill import (
     SkillCredentialBindingOut,
     SkillCredentialRequirementOut,
 )
+from app.services.tool_connection_waits import request_checks_after_change
 
 router = APIRouter(prefix="/api/skills/{skill_id}", tags=["skills"])
 
@@ -102,7 +103,15 @@ async def put_skill_credential_binding(
         metadata={"requirement_key": requirement_key, "credential_id": str(body.credential_id)},
     )
     await db.commit()
-    return SkillCredentialBindingOut.model_validate(row)
+    out = SkillCredentialBindingOut.model_validate(row)
+    await request_checks_after_change(
+        db,
+        tenant_id=context.tenant_id,
+        credential_id=body.credential_id,
+        user_id=context.user_id,
+        org_id=context.org_id,
+    )
+    return out
 
 
 @router.delete(

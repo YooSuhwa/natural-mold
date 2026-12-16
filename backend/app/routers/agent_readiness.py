@@ -10,6 +10,9 @@
   S21 "소유자에게 알림"): ``connection.owner_needed`` to the owners of the
   ``owner_must_connect`` credentials (merged per credential for 24 hours), written in the
   owner's company session; 202 with the number of notices written (0: none could be).
+* ``GET /api/agents/{agent_id}/skills/{skill_id}/run-keys``: ``RES(agent, can_run)`` plus the
+  skill's ``can_use``: the keys the caller's run of this agent gives the skill (the key the
+  agent pins for it, else the caller's saved key), so a card judges a saved key as the run does.
 """
 
 from __future__ import annotations
@@ -25,7 +28,10 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import CANDIDATES, RES, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
+from app.authz.skill_access import authorize_skill
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
+from app.error_codes import agent_not_found, skill_not_found
+from app.marketplace import credential_requirements
 from app.rate_limit import caller_key, limiter
 from app.schemas.readiness import (
     AgentReadinessResponse,
@@ -33,7 +39,9 @@ from app.schemas.readiness import (
     ReadinessSummary,
     ReadinessSummaryRequest,
 )
+from app.schemas.skill import SkillRunKeyOut, SkillRunKeysOut
 from app.services import readiness_service
+from app.services.chat.run_agents import get_run_agent_with_tools
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
 SUMMARY_RATE = "60/minute"
@@ -104,3 +112,40 @@ async def notify_readiness_owner(
         if item.result == "owner_must_connect" and item.owner_credential is not None
     }
     return OwnerNotifyResponse(notified=await owner_needed_count(owners))
+
+
+@router.get("/{agent_id}/skills/{skill_id}/run-keys", response_model=SkillRunKeysOut)
+@authz_policy(RES("agent", "can_run", param="agent_id", min_visible="can_run"))
+async def get_skill_run_keys(
+    agent_id: uuid.UUID,
+    skill_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> SkillRunKeysOut:
+    agent = await get_run_agent_with_tools(db, agent_id, context)
+    if agent is None:
+        raise agent_not_found()
+    link = next((row for row in agent.skill_links if row.skill_id == skill_id), None)
+    if link is None:
+        raise skill_not_found()
+    skill = await authorize_skill(db, authz, context, skill_id, "can_use")
+    rows = await credential_requirements.run_keys(
+        db,
+        skill=skill,
+        context=context,
+        agent_skill_config=link.config if isinstance(link.config, dict) else None,
+    )
+    keys = [
+        SkillRunKeyOut(
+            requirement_key=req.key,
+            required=req.required,
+            source=source,
+            credential_id=credential.id if credential is not None else None,
+        )
+        for req, source, credential in rows
+    ]
+    return SkillRunKeysOut(
+        ready=all(key.credential_id is not None for key in keys if key.required), keys=keys
+    )

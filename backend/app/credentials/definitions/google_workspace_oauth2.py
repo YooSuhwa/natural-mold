@@ -13,31 +13,57 @@ from app.outbound.client import outbound_http_client
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 — OAuth endpoint URL, not a secret
 
 
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOOL_SCOPES = (
+    "https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/calendar.events"
+)
+
+
+class InvalidGoogleGrant(ValueError):
+    """The popup did not provide a usable offline grant."""
+
+
 async def _refresh(credentials: dict[str, Any]) -> dict[str, Any]:
-    """Exchange the stored refresh_token for a fresh access_token."""
+    """Exchange the popup code, or refresh an existing grant outside the popup."""
 
     refresh_token = credentials.get("refresh_token")
     client_id = credentials.get("client_id")
     client_secret = credentials.get("client_secret")
-    if not refresh_token or not client_id or not client_secret:
+    code = credentials.get("authorization_code")
+    if not client_id or not client_secret or not (code or refresh_token):
         raise RuntimeError(
             "google_workspace_oauth2: client_id, client_secret and refresh_token "
             "are all required for refresh"
         )
-    async with outbound_http_client(timeout=15.0, https_only=True) as client:
-        response = await client.post(
-            GOOGLE_TOKEN_URL,
-            data={
-                "grant_type": "refresh_token",
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "refresh_token": refresh_token,
-            },
+    form = {"client_id": client_id, "client_secret": client_secret}
+    if code:
+        form.update(
+            grant_type="authorization_code",
+            code=code,
+            redirect_uri=credentials["redirect_uri"],
+            code_verifier=credentials["code_verifier"],
         )
+    else:
+        form.update(grant_type="refresh_token", refresh_token=refresh_token)
+    async with outbound_http_client(timeout=15.0, https_only=True) as client:
+        response = await client.post(GOOGLE_TOKEN_URL, data=form)
+        if code and response.status_code in (400, 401):
+            raise InvalidGoogleGrant
         response.raise_for_status()
         body = response.json()
+    if code and not all(
+        isinstance(body.get(k), str) and body[k].strip() for k in ("access_token", "refresh_token")
+    ):
+        raise InvalidGoogleGrant
+    if (
+        code
+        and "scope" in body
+        and not set(GOOGLE_TOOL_SCOPES.split()).issubset(str(body["scope"]).split())
+    ):
+        raise InvalidGoogleGrant
     expires_in = int(body.get("expires_in") or 3600)
     return {
+        **({"refresh_token": body["refresh_token"]} if code else {}),
         "access_token": body.get("access_token", ""),
         "expires_at": time.time() + expires_in,
     }

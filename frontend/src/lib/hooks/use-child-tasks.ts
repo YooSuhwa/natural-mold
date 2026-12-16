@@ -15,6 +15,7 @@ import {
 } from '@/lib/api/child-tasks'
 import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
+import { runSubscribedQuery } from './run-subscribed-query'
 
 export function isRetryableChildTaskError(error: Error) {
   if (error instanceof ApiError) return error.status === 429 || error.status >= 500
@@ -37,7 +38,8 @@ function pollInterval(error: Error | null, active: boolean) {
 export function useChildTasks(conversationId: string, parentRunning = false) {
   const query = useInfiniteQuery({
     queryKey: conversationQueryKeys.childTasks(conversationId, currentOrgScope().generation),
-    queryFn: ({ signal, pageParam }) => listChildTasks(conversationId, signal, pageParam),
+    queryFn: ({ signal, pageParam }) =>
+      runSubscribedQuery(signal, () => listChildTasks(conversationId, signal, pageParam)),
     initialPageParam: 0,
     getNextPageParam: (page) => page.next_offset ?? undefined,
     refetchInterval: ({ state }) =>

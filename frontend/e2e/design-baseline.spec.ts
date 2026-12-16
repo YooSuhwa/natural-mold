@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
+import { checkInspector } from './helpers/design-inspector-cases'
 import { checkDesignSurface } from './helpers/design-baseline'
-import { designRoutes } from './helpers/design-routes'
+import { designCases } from './helpers/design-states'
+import { designPages } from './helpers/design-routes'
 import type { ApprovalView } from '../src/lib/types/approval'
 
 async function checkPendingApprovals(page: Page, locale: 'ko' | 'en') {
@@ -51,14 +53,11 @@ for (const [locale, colorScheme] of [
   ['en', 'dark'],
 ] as const) {
   test.describe('Design system ' + locale + ' ' + colorScheme, () => {
-    test.use({ hasTouch: colorScheme === 'dark' })
-    for (const entry of designRoutes) {
+    for (const { title, run } of designCases(locale, colorScheme)) test(title, run)
+    for (const entry of designPages) {
       test(
         entry.route + ' stays readable across breakpoints ' + locale + ' ' + colorScheme,
-        async ({ page, context, baseURL }) => {
-          if (!baseURL) throw new Error('E2E base URL required')
-          await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
-          await context.addCookies([{ url: baseURL, name: 'moldy_locale', value: locale }])
+        async ({ page }) => {
           await checkDesignSurface(page, entry, [1440, 1024, 768, 390, 320])
           await expect(page.locator('html')).toHaveAttribute('lang', locale)
           await expect(page.locator('html')).toHaveClass(new RegExp(colorScheme))
@@ -66,5 +65,17 @@ for (const [locale, colorScheme] of [
         },
       )
     }
+  })
+}
+
+for (const hasTouch of [false, true]) {
+  test.describe('Measurement guard ' + (hasTouch ? 'touch' : 'mouse'), () => {
+    test.use({ hasTouch })
+    test(
+      'detects clipping and small targets with ' + (hasTouch ? 'touch' : 'mouse'),
+      async ({ page }) => {
+        await checkInspector(page, hasTouch)
+      },
+    )
   })
 }

@@ -1,7 +1,8 @@
 """Resolve one real, requester-owned ask or connection prompt on its physical checkpoint."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -67,6 +68,8 @@ class RoomAnswerSlot:
     attempt: int | None = None
     selection_range: tuple[int, int] | None = None
     custom_text: bool = True
+    connection: dict[str, Any] | None = field(default=None, compare=False)
+    """A connection prompt's requirement for the requester (public form)."""
 
     def accepts(self, kind: object) -> bool:
         return self.kind == kind or (
@@ -126,11 +129,19 @@ async def answer_target(
     return AnswerTarget(wait, assignment, request, period.id)
 
 
-def _field_shape(kind: str, item: service.PendingInterrupt, token: str) -> RoomAnswerSlot:
+def _field_shape(
+    kind: str, item: service.PendingInterrupt, token: str, requester: UUID | None = None
+) -> RoomAnswerSlot:
     if kind == "connection":
         from app.approvals.room_native_connection import product_connection
 
-        return RoomAnswerSlot(token, "connection", attempt=product_connection(item).attempt)
+        native = product_connection(item)
+        return RoomAnswerSlot(
+            token,
+            "connection",
+            attempt=native.attempt,
+            connection=None if requester is None else _connection_of(native.payload, requester),
+        )
     if kind != "question":
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     value = room_recording.product_question_value(item)
@@ -145,6 +156,23 @@ def _field_shape(kind: str, item: service.PendingInterrupt, token: str) -> RoomA
             )
         return RoomAnswerSlot(token, "option", value["question"], tuple(enumerate(choices)))
     return RoomAnswerSlot(token, "text", value["question"])
+
+
+def _connection_of(payload: Mapping[str, Any], requester: UUID) -> dict[str, Any] | None:
+    """The checked prompt's one item as the requester's requirement (a Room connection is
+    always the requester's own). The Room row keeps no credential id: the requester
+    answers in the Room and reconnects from their own connections."""
+    from app.credentials import connection_requirements as requirements
+
+    items = payload.get("items")
+    if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], Mapping):
+        return None
+    reason = payload.get("reason")
+    internal = requirements.from_guard_item(
+        items[0], requester_user_id=requester, reason=reason if isinstance(reason, str) else None
+    )
+    public = requirements.to_public(internal, viewer_user_id=requester, can_view_config=False)
+    return {**public, "connect": {**public["connect"], "credential_id": None}}
 
 
 async def answer_source(
@@ -210,7 +238,7 @@ async def answer_source(
         ]
     )
     _, token = receipt_digests(actor.tenant_id, canonical, prohibit_original=True).select(None)
-    slot = _field_shape(wait.kind, interrupt, token)
+    slot = _field_shape(wait.kind, interrupt, token, actor.user_id)
     if context.control_version != ROOM_CONTROL_VERSION:
         if slot.kind == "options":
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)

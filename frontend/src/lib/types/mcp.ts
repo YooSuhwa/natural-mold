@@ -106,6 +106,7 @@ export interface McpTestResult {
   server_info: Record<string, unknown>
   tool_count: number
   error: string | null
+  auth_status?: string | null
 }
 
 export interface McpDiscoverResult {
@@ -113,6 +114,7 @@ export interface McpDiscoverResult {
   status: string
   tools: McpTool[]
   error: string | null
+  auth_status?: string | null
 }
 
 export interface McpProbeRequest {
@@ -135,6 +137,7 @@ export interface McpProbeResult {
   server_info: Record<string, unknown>
   tools: McpProbeTool[]
   error: string | null
+  status?: string | null
 }
 
 export interface McpToolWithServer {

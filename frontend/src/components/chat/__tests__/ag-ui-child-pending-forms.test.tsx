@@ -1,4 +1,5 @@
 import type { Interrupt } from '@ag-ui/core'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChildTask } from '@/lib/api/child-tasks'
@@ -25,7 +26,11 @@ vi.mock('@/lib/hooks/use-child-tasks', async (load) => ({
   useChildTask: wire.detail,
 }))
 vi.mock('next/navigation', () => ({ useParams: wire.params }))
-vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+vi.mock('next-intl', () => ({
+  useTranslations: () => (key: string) => key,
+  useLocale: () => 'ko',
+  useFormatter: () => ({ list: (values: Iterable<string>) => [...values].join(', ') }),
+}))
 
 const conversationId = '40c19c43-7f41-4261-a45f-f37f38f82884'
 const publicRun = 'public-paused'
@@ -189,20 +194,25 @@ function forms(
   readSnapshot?: (signal?: AbortSignal) => Promise<WireChatSnapshot>,
 ) {
   return (
-    <ChatWorkCommandConversationContext.Provider value={conversationId}>
-      <HiTLContext.Provider value={{ registerDecision, onResumeDecisions }}>
-        <AgUiChildPendingForms
-          conversationId={conversationId}
-          snapshot={state}
-          readSnapshot={readSnapshot}
-        />
-      </HiTLContext.Provider>
-    </ChatWorkCommandConversationContext.Provider>
+    <QueryClientProvider client={queryClient}>
+      <ChatWorkCommandConversationContext.Provider value={conversationId}>
+        <HiTLContext.Provider value={{ registerDecision, onResumeDecisions }}>
+          <AgUiChildPendingForms
+            conversationId={conversationId}
+            snapshot={state}
+            readSnapshot={readSnapshot}
+          />
+        </HiTLContext.Provider>
+      </ChatWorkCommandConversationContext.Provider>
+    </QueryClientProvider>
   )
 }
 
+let queryClient = new QueryClient()
+
 beforeEach(() => {
   vi.clearAllMocks()
+  queryClient = new QueryClient()
   wire.params.mockReturnValue({})
   wire.list.mockReturnValue(list)
   wire.detail.mockReturnValue(detail)

@@ -202,7 +202,9 @@ class ConversationRunToolReceipt(RequiredOrgScope, Base):
             "effect_kind IN ('read','idempotent_write','external_write')",
             name="ck_run_tool_receipt_effect",
         ),
-        CheckConstraint("status IN ('started','completed')", name="ck_run_tool_receipt_status"),
+        CheckConstraint(
+            "status IN ('started','completed','auth_rejected')", name="ck_run_tool_receipt_status"
+        ),
         CheckConstraint("owner_generation > 0", name="ck_run_tool_receipt_generation"),
         CheckConstraint("length(arguments_sha256) = 64", name="ck_run_tool_receipt_digest"),
     )

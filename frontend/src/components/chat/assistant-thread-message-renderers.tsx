@@ -45,6 +45,9 @@ import {
 import { MessageEvidence } from './context/document-evidence'
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { MessageRunSummary } from '@/components/chat/run-summary'
+import { FailedRunConnectionCard } from '@/components/chat/connection/failed-run-connection-card'
+import { SkippedConnectionCard } from '@/components/chat/connection/skipped-connection-card'
+import type { ConnectionRequirement } from '@/lib/chat/connection-requirement'
 import { useAssistantThreadDynamicContext } from '@/components/chat/assistant-thread-context'
 import type { TerminalNoticeStatus } from '@/lib/chat/run-terminal-notice'
 import type { ConversationGateNotice } from '@/lib/chat-runs/conversation-gate-error'
@@ -197,6 +200,16 @@ function AssistantMessage() {
   const gateNotice = useAuiState(
     (s) => s.message?.metadata?.custom?.gateNotice as ConversationGateNotice | undefined,
   )
+  const connection = useAuiState(
+    (s) => s.message?.metadata?.custom?.connection as readonly ConnectionRequirement[] | undefined,
+  )
+  const connectionSkipped = useAuiState(
+    (s) =>
+      s.message?.metadata?.custom?.connectionSkipped as
+        | readonly ConnectionRequirement[]
+        | undefined,
+  )
+  const threadMessageId = useAuiState((s) => s.message?.id)
   const hasMessageContent = useAuiState((s) => Boolean(s.message?.content.length))
   const hasAnswer = useAuiState((s) =>
     s.message?.content.some((part) => part.type === 'text' && part.text.trim().length > 0),
@@ -234,6 +247,30 @@ function AssistantMessage() {
       </Suspense>
     )
   }
+  const failedNotice = isFailedNotice ? (
+    <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 leading-normal">
+      <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+      <div className="moldy-chat-failed-notice-content min-w-0 flex-1 space-y-2">
+        {hasMessageContent ? (
+          <AssistantMessageParts />
+        ) : (
+          <p>
+            {tChat(
+              providerFailure === 'provider_budget_exceeded'
+                ? 'page.providerBudget'
+                : providerFailure === 'provider_timeout'
+                  ? 'page.providerTimeout'
+                  : gateNotice
+                    ? `page.recovery.${gateNotice}`
+                    : 'page.runFailed',
+            )}
+          </p>
+        )}
+        <MessageRunSummary />
+        {!readOnlyConversation && providerFailure !== 'provider_budget_exceeded' && <RetryButton />}
+      </div>
+    </div>
+  ) : null
   return (
     <div
       className="group relative flex gap-3"
@@ -250,30 +287,17 @@ function AssistantMessage() {
       />
       <div className="min-w-0 flex-1">
         {isFailedNotice ? (
-          <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 leading-normal">
-            <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
-            <div className="moldy-chat-failed-notice-content min-w-0 flex-1 space-y-2">
-              {hasMessageContent ? (
-                <AssistantMessageParts />
-              ) : (
-                <p>
-                  {tChat(
-                    providerFailure === 'provider_budget_exceeded'
-                      ? 'page.providerBudget'
-                      : providerFailure === 'provider_timeout'
-                        ? 'page.providerTimeout'
-                        : gateNotice
-                          ? `page.recovery.${gateNotice}`
-                          : 'page.runFailed',
-                  )}
-                </p>
-              )}
+          connection?.length && threadMessageId && !readOnlyConversation ? (
+            <FailedRunConnectionCard
+              messageId={threadMessageId}
+              requirements={connection}
+              fallback={failedNotice}
+            >
               <MessageRunSummary />
-              {!readOnlyConversation && providerFailure !== 'provider_budget_exceeded' && (
-                <RetryButton />
-              )}
-            </div>
-          </div>
+            </FailedRunConnectionCard>
+          ) : (
+            failedNotice
+          )
         ) : (
           <>
             <AssistantMessageParts />
@@ -282,6 +306,9 @@ function AssistantMessage() {
               <MessageEvidence messageId={storedId} />
             )}
             <AssistantCompactionMarker />
+            {!!connectionSkipped?.length && !readOnlyConversation && (
+              <SkippedConnectionCard requirements={connectionSkipped} />
+            )}
             {position !== 'earlier' && <MessageRunSummary showTokenUsage={position === 'final'} />}
           </>
         )}
