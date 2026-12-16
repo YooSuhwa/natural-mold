@@ -38,6 +38,7 @@ COPY backend/README.md ./README.md
 RUN uv sync --frozen --no-dev
 
 COPY backend/app/ app/
+COPY backend/scripts/benchmark_goal_sandbox.py scripts/
 COPY backend/alembic/ alembic/
 COPY backend/alembic.ini .
 

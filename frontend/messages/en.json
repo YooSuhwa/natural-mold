@@ -9161,6 +9161,68 @@
     }
   },
   "systemStatus": {
+    "sandbox": {
+      "title": "Sandbox management",
+      "description": "Settings apply to new runs on this Docker installation. Workers adjust standby environments in the background.",
+      "fields": {
+        "enabled": "Sandbox execution",
+        "reuse": "Reuse workspaces",
+        "warm": "Warm pool",
+        "max_count": "Sandbox limit",
+        "reserve": "Standbys per worker",
+        "warm_idle": "Warm pool idle time (seconds)",
+        "idle": "Workspace idle time (seconds)",
+        "retention": "Workspace retention (seconds)"
+      },
+      "states": {
+        "running": "Running",
+        "ready": "Retained",
+        "paused": "Paused",
+        "standby": "Standby",
+        "other": "Other"
+      },
+      "usage": "In use {used} / {limit}",
+      "unlimited": "Unlimited",
+      "checked": "Checked {time}",
+      "resources": "Resources and last use by environment",
+      "noSample": "Waiting for a fresh sample. Check the server if usage stays unavailable.",
+      "instance": "Environment {index}",
+      "last": "Last use {time}",
+      "unknown": "No record",
+      "cpu": "CPU {value}%",
+      "memory": "Memory {value} MiB",
+      "noCpu": "CPU unavailable",
+      "noMemory": "Memory unavailable",
+      "loading": "Loading sandbox settings…",
+      "loadError": "Could not load sandbox settings.",
+      "retry": "Retry",
+      "blocked": "New sandbox runs are blocked. Current work continues. Commands never fall back to the host.",
+      "isolated": "Each call gets a fresh environment that is removed after execution.",
+      "scope": "Only eligible offline skills in consenting organizations can reuse a workspace. Shorter organization limits still apply.",
+      "range": "Whole number from {min} to {max}",
+      "limits": "Zero means unlimited. Standbys leave one slot for new requests. Shortening retention removes expired workspaces and their intermediate files.",
+      "order": "Workspace idle time cannot exceed retention.",
+      "changed": "Settings have changed elsewhere. Cancel editing to reload the current settings.",
+      "saveError": "Could not apply settings. Check the values and server status.",
+      "save": "Save sandbox settings",
+      "reset": "Load defaults",
+      "resetHint": "Save to restore the installation defaults.",
+      "cancel": "Cancel editing",
+      "clear": "Clear empty standbys",
+      "clearHint": "Preserves conversation files and stops replenishment until the next use.",
+      "notice": {
+        "save": "Sandbox settings saved.",
+        "reset": "Defaults restored.",
+        "clear": "Workers will clear empty standbys."
+      },
+      "history": "Recent changes",
+      "empty": "No changes yet.",
+      "events": {
+        "save": "Settings saved",
+        "reset": "Defaults restored",
+        "clear": "Standby cleanup requested"
+      }
+    },
     "title": "System status",
     "description": "Checks which components this installation runs against its install profile. Re-checked every 30 seconds.",
     "loading": "Loading…",
@@ -10020,6 +10082,7 @@
     },
     "saved": "Feature settings saved",
     "workspaceReadiness": {
+      "personal_docker": "On personal local Docker, each skill that needs neither network access nor credentials can reuse its own workspace in the same conversation. Code and permissions are checked on every call.",
       "ready": "Applies only to the {count} skills the operator measured and approved for time and cost. Other skills run in a new workspace on every call.",
       "image_not_pinned": "The operator has not pinned the sandbox image to a digest, so every skill runs in a new workspace on every call.",
       "no_evidence": "The operator has not registered a reuse measurement, so every skill runs in a new workspace on every call.",
@@ -10101,7 +10164,7 @@
         },
         "workspace": {
           "label": "Conversation workspace reuse",
-          "description": "Later work in the same conversation can reuse intermediate files. It applies to skills whose time and cost the installation operator has verified on a pinned image with skill sandboxing enabled.",
+          "description": "Reuse a workspace and intermediate files when running a skill again in the same conversation.",
           "idle_seconds": {
             "label": "Workspace idle time (seconds)",
             "description": "Pause an unused workspace after this time. It is deleted if the retention period ends first."

@@ -1,9 +1,9 @@
 """Control-plane operations on one provider sandbox tagged at creation by Moldy."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncIterator
 from contextlib import aclosing, asynccontextmanager
-from typing import cast
+from datetime import timedelta
 from uuid import UUID
 
 from opensandbox import Sandbox, SandboxManager
@@ -72,6 +72,15 @@ async def pause(workspace_id: UUID, provider_id: str | None) -> bool:
         return current is not None and current.status.state.lower() == "paused"
 
 
+async def renew_standby(workspace_id: UUID, provider_id: str, lifetime: timedelta) -> bool:
+    """Extend only an idle reservation that still has its original provider identity."""
+    async with _manager() as manager:
+        if await _owned(manager, workspace_id, provider_id) is None:
+            return False
+        await manager.renew_sandbox(provider_id, lifetime)
+        return True
+
+
 async def delete(
     workspace_id: UUID, provider_id: str | None, *, require_match: bool = False
 ) -> bool:
@@ -111,10 +120,7 @@ async def read_completed_outputs(
             for name in names:
                 if not valid_output_name(name):
                     raise ValueError("Invalid filename in workspace receipt.")
-                chunks = cast(
-                    AsyncGenerator[bytes, None],
-                    sandbox.files.read_bytes_stream(f"/workspace/.moldy-export/{name}"),
-                )
+                chunks = await sandbox.files.read_bytes_stream(f"/workspace/.moldy-export/{name}")
                 data = bytearray()
                 async with aclosing(chunks):
                     async for chunk in chunks:

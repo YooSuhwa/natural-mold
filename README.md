@@ -232,7 +232,7 @@ coffee or take a break. The Office menu also has Christmas and Halloween skins.
   rollback, evaluation (including a with/without-skill comparison and cost) and
   user feedback. Skill scripts run through `execute_in_skill`, which asks for
   approval by default and, with `SKILL_SANDBOX_ENABLED` (on in the Docker
-  stack), runs each call in a throwaway sandbox container.
+  stack), runs each call in an isolated sandbox.
 - **Approval and registration policies.** Companies can restrict approval modes
   for tools, MCP, skills, and subagents, and set registration review and sharing
   rules. When policy permits, a user can grant and revoke tool access for a single
@@ -387,8 +387,13 @@ Open `/office/studio` on the local address printed by Vite. See the [Office guid
 
 ### Skill sandbox
 
-In the Docker stack every `execute_in_skill` call runs in a new container that
-is deleted when the call ends. The script runs as an unprivileged user, sees
+On personal local Docker installations, eligible offline skills reuse their own
+workspace within a conversation by default. This includes uploaded packages.
+Moldy checks the installed files and current permissions on each call. Skills
+that need network access or credentials run in a fresh container for each call.
+Personal use requires no billing report or organization grant. See
+[eligibility and exceptions](docs/design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용).
+The script runs as an unprivileged user, sees
 only that skill's files and the conversation's output files, gets credentials
 for that one command, and has no network unless the skill declares
 `requires_network` (internal addresses stay blocked even then).
@@ -396,7 +401,8 @@ for that one command, and has no network unless the skill declares
 ```bash
 docker compose ps opensandbox                       # sandbox server: healthy
 docker compose logs opensandbox                     # server log
-docker ps --filter name=sandbox-                    # sandboxes, only while a skill runs
+docker ps --filter name=sandbox-                    # active and retained sandboxes
+GOAL_SANDBOX_ENABLED=false docker compose up -d backend run-worker  # stop reuse only
 SKILL_SANDBOX_ENABLED=false docker compose up -d    # run scripts in the backend container instead
 ```
 
@@ -620,7 +626,7 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | Runs a conversation may start in a row without anything typed by its user, and what they may cost together (`0`: no ceiling). An organization can lower the count. |
 | `TOOL_CONNECTION_CARD_ENABLED`, `TOOL_CONNECTION_WAIT_ENABLED`, `TOOL_CONNECTION_RUNTIME_ENABLED`, `TOOL_MANIFEST_PROMPT_ENABLED` | `true` | Tool connection cards, automatic continuation, in-run reconnection and tool prompts are enabled on fresh installs. Set individual switches to `false` in `backend/.env` and restart the API and both workers. New waits and in-run handling require cards. For upgrades with older clients, see [operator setup](docs/operator-setup.md) §14. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | Initial organization list for OpenAI conversation cache routing. Company Settings → Models shows the effective list for that company. Save it there to migrate. A saved list (including an empty list) overrides this variable for new runs. Re-saving the same selection is idempotent. Choose “Use installation setting” to roll back. |
-| `SKILL_SANDBOX_ENABLED` | `false` (`true` in the Docker stack) | Run each skill script in a throwaway OpenSandbox sandbox. No fallback to the host when the server is down. |
+| `SKILL_SANDBOX_ENABLED` | `false` (`true` in the Docker stack) | Isolate skill scripts using OpenSandbox. No fallback to the host when the server is down. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, empty | Sandbox server address and key. The Docker stack sets both (`opensandbox:8090`, a generated key). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (`true` in the Docker stack) | Reach the sandboxes through the server; needed when the backend runs in a container. |
 | `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (`moldy-skill-sandbox:local` in the Docker stack) | Sandbox image. `moldy-skill-sandbox` also has Node 26.15.0 and the skill-node packages. |

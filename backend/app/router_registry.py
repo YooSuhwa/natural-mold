@@ -72,6 +72,7 @@ def include_app_routers(app: FastAPI) -> None:
         room_files,
         room_timeline,
         rooms,
+        sandbox_admin,
         shares,
         skill_builder,
         skill_builder_trigger,
@@ -208,6 +209,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(tenant_guardrails.router)
     app.include_router(agent_guardrails.router)
     app.include_router(jobs.router)
+    app.include_router(sandbox_admin.router)
     app.include_router(system_status.router)
     app.include_router(tools.router)
     app.include_router(triggers.router)

@@ -180,3 +180,22 @@ async def test_snapshot_removes_child_handle_and_messages_when_link_is_revoked(
         marker,
     ):
         assert private_value not in after.text
+
+
+def test_generated_child_identity_survives_replay_without_a_phone_collision() -> None:
+    from app.agent_runtime.ag_ui_v1_text import PublicTextMessages
+    from app.guardrails.detectors import detect
+
+    def generated(run_id: str) -> str:
+        stream = PublicTextMessages(run_id, ())
+        return stream.select("child", "child-message", "event", starts=True).public_id
+
+    blocked = "4277a8a1-1675-5445-89be-a155e90662ca"
+    assert any(item.entity == "PHONE" for item in detect(blocked, ["kr"]))
+    replacement = generated("server-99")
+    assert replacement != blocked
+    assert not detect(replacement, ["kr", "common"])
+    assert replacement == generated("server-99")
+    assert generated("server-98") != replacement
+    stream = PublicTextMessages("server-99", ())
+    assert stream.select(None, blocked, "event", starts=True).public_id == blocked
