@@ -47,8 +47,9 @@ class Ledger:
     async def read(self, tools: Sequence[GuardedTool]) -> Mapping[str, CredentialState]:
         self.reads += 1
         if self.flip_after is not None and self.reads > self.flip_after:
-            return {t.credential_id: CredentialState("active", ME, "mcp_oauth2") for t in tools}
-        return {k: v for k, v in self.states.items() if k in {t.credential_id for t in tools}}
+            return {t.name: CredentialState("active", ME, "mcp_oauth2") for t in tools}
+        known = [t for t in tools if t.credential_id in self.states]
+        return {t.name: self.states[t.credential_id] for t in known}
 
 
 def plain_tool(ledger: Ledger, name: str) -> BaseTool:

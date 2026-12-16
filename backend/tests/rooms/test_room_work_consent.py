@@ -1,12 +1,17 @@
 """Reassignment consent identifies the invitation and accounts that will fund the attempt."""
 
 import json
+import time
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.credentials import tenant_encryption
+from app.credentials.oauth_refresh import resolve_oauth_credential
+from app.credentials.registry import registry
 from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.credential import Credential
@@ -15,12 +20,19 @@ from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 from app.models.room_work_command import RoomWorkCommand
 from app.models.tool import AgentToolLink
+from app.services.room_automation_grants import grant_terms
 from app.services.room_work_consent import consent_terms, recheck_room_command_consent
 from app.services.rooms_participants import invite_agent, remove_agent
 from tests.authz.d04_support import OTHER_USER_ID, add_tool
 from tests.authz.e01_support import add_credential
+from tests.authz.p14_mock_gmail import (
+    DEFINITION,
+    gmail_credential,
+    gmail_values,
+    old_release_reconnect,
+)
 from tests.authz.unit_scope_fixture import unit_context
-from tests.conftest import make_agent, make_model
+from tests.conftest import TestSession, make_agent, make_model
 from tests.rooms.direct_work_fixture import DirectWork, direct_work_authz, make_direct_work
 
 
@@ -371,3 +383,76 @@ async def test_proposals_stops_and_other_actors_cannot_authorize_dispatch(
     with pytest.raises(AppError) as denied:
         await recheck_room_command_consent(db, context, command, authz=scene.authz)
     assert denied.value.status == 404
+
+
+@pytest.mark.parametrize("change", ["refreshed", "reconnected", "previous-release-reconnect"])
+async def test_another_runs_token_refresh_keeps_the_consent_and_the_automation_grant(
+    db: AsyncSession,
+    proposal: tuple[DirectWork, RoomRequest],
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    """The consent freezes the accounts and routes: another run's refresh of a tool's
+    OAuth token (same account, new tokens) keeps the requester's consent and the Room
+    automation's grant, so the automation run and its later posts go on; reconnecting
+    the tool (maybe another account) still changes both, also when the previous release
+    writes the reconnect (rolling deploy, rollback) without knowing the revision column.
+    The version stays the row's ``updated_at``, which the previous release records, so a
+    consent either release writes after the refresh matches."""
+    reconnect = change != "refreshed"
+    scene, request = proposal
+    [root] = scene.agents
+    model = await db.get_one(Model, root.model_id)
+    model.cost_per_input_token = model.cost_per_output_token = Decimal(0)
+    account = await add_credential(db, owner=scene.actor.user_id, definition_key="openai")
+    root.llm_credential_id = account.id
+    tool = await add_tool(db, owner=scene.actor.user_id)
+    mail = await gmail_credential(db, scene.actor.user_id, "expired-token", expires_in=-60)
+    mail_id = mail.id
+    tool.credential_id = mail_id
+    db.add(AgentToolLink(agent_id=root.id, tool_id=tool.id))
+    await db.commit()
+
+    async def refresh(_values: dict[str, Any]) -> dict[str, Any]:
+        return {"access_token": "fresh-token", "expires_at": time.time() + 3600}
+
+    monkeypatch.setattr(registry.require(DEFINITION), "pre_authentication", refresh)
+
+    async def grant() -> tuple[UUID, UUID, str]:
+        return await grant_terms(
+            db,
+            scene.actor,
+            scene.room.id,
+            root.id,
+            {account.id, mail_id},
+            Decimal("1.00"),
+            scene.authz,
+        )
+
+    pinned = await grant()
+    consented = await consent_terms(db, scene.actor, request, root)
+    actors = consented["actors"]
+    assert isinstance(actors, list)
+    [connection] = actors[0]["connections"]
+    stored = await db.get_one(Credential, mail_id, populate_existing=True)
+    assert connection["credential"]["version"] == stored.updated_at.isoformat()
+    async with TestSession() as other:
+        row = await other.get_one(Credential, mail_id)
+        refreshed = await resolve_oauth_credential(other, row)
+        assert refreshed.values is not None
+        assert refreshed.values["access_token"] == "fresh-token"
+        if change == "reconnected":
+            row = await other.get_one(Credential, mail_id)
+            await tenant_encryption.seal(row, gmail_values("other-account-token"), db=other)
+            await other.commit()
+    if change == "previous-release-reconnect":
+        await old_release_reconnect(TestSession, mail_id, "other-account-token")
+
+    assert (await grant() == pinned) is not reconnect
+    current = await consent_terms(db, scene.actor, request, root)
+    assert (current == consented) is not reconnect
+    actors = current["actors"]
+    assert isinstance(actors, list)
+    [connection] = actors[0]["connections"]
+    stored = await db.get_one(Credential, mail_id, populate_existing=True)
+    assert connection["credential"]["version"] == stored.updated_at.isoformat()

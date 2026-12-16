@@ -150,6 +150,8 @@ async def linked_tool(
         )
         if obj not in visible:
             return None
-        return await db.scalar(stmt.options(load_only(McpTool.id, McpTool.metadata_json)))
+        return await db.scalar(
+            stmt.options(load_only(McpTool.id, McpTool.name, McpTool.metadata_json))
+        )
     tool = await db.scalar(stmt)
     return tool if tool is not None and await actor_can_invoke(context, tool.id) else None

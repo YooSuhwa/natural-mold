@@ -72,6 +72,15 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
   const registration = useRegistrationStatus('mcp_server', serverId ?? '', canEdit)
   const administratorsReview = registration.data?.administrators_review_tools === true
 
+  function failureMessage(
+    result: { readonly error: string | null; readonly auth_status?: string | null },
+    fallback: string,
+  ): string {
+    if (result.auth_status === 'transient') return t('toast.authTransient')
+    if (result.auth_status === 'unusable') return t('toast.authUnusable')
+    return result.error ?? fallback
+  }
+
   async function handleTest() {
     if (!server) return
     try {
@@ -79,7 +88,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
       if (result.success) {
         toast.success(t('toast.connected', { count: result.tool_count }))
       } else {
-        toast.error(result.error ?? t('toast.connectionFailed'))
+        toast.error(failureMessage(result, t('toast.connectionFailed')))
       }
     } catch (e) {
       toast.error(errorMessage(e, e instanceof Error ? e.message : t('toast.testFailed')))
@@ -93,7 +102,7 @@ function McpServerDetailDialogInner({ serverId, open, onOpenChange }: Props) {
       if (result.success) {
         toast.success(t('toast.importedTools', { count: result.tools.length }))
       } else {
-        toast.error(result.error ?? t('toast.discoveryFailed'))
+        toast.error(failureMessage(result, t('toast.discoveryFailed')))
       }
     } catch (e) {
       toast.error(errorMessage(e, e instanceof Error ? e.message : t('toast.discoveryFailed')))

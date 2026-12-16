@@ -203,6 +203,24 @@ async def _eligible_retry_input(
     return queued
 
 
+async def retry_eligible(
+    db: AsyncSession, *, context: OrgContext, conversation_id: UUID, agent_id: UUID, input_id: UUID
+) -> bool:
+    """Whether the failed input could be retried as a new chat turn now: the retry start's
+    eligibility (``_eligible_retry_input``) as a check, without locking anything."""
+    try:
+        await _eligible_retry_input(
+            db,
+            context=context,
+            conversation_id=conversation_id,
+            agent_id=agent_id,
+            input_id=input_id,
+        )
+    except HTTPException:
+        return False
+    return True
+
+
 async def load_retry_start(
     db: AsyncSession,
     *,

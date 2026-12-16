@@ -4,3 +4,13 @@
   bottom: 100%;
   z-index: 20;
 }
+
+.popoverLayer {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.popoverLayer > * {
+  pointer-events: auto;
+}

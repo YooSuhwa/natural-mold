@@ -134,10 +134,13 @@ async def _personal_org(db: AsyncSession, credential: Credential) -> UUID | None
     return orgs[0]
 
 
-async def owner_needed(items: Iterable[Mapping[str, Any]], tenants: Mapping[str, str]) -> bool:
+async def owner_needed(
+    items: Iterable[Mapping[str, Any]], tenants: Mapping[str, str]
+) -> set[UUID] | None:
     """One ``connection.owner_needed`` per credential owner; never raises into the run.
     ``tenants`` maps a credential id to its company (one tenant session each); a
-    credential of unknown company is skipped. ``False`` when a write failed."""
+    credential of unknown company is skipped. Returns the credentials whose owner got
+    (or had merged) a notice; ``None`` when a write failed."""
     by_tenant: dict[UUID, set[UUID]] = {}
     for item in items:
         raw = str(item.get("credential_id"))
@@ -146,16 +149,20 @@ async def owner_needed(items: Iterable[Mapping[str, Any]], tenants: Mapping[str,
         except ValueError:
             continue
         by_tenant.setdefault(tenant_id, set()).add(credential_id)
+    notified: set[UUID] = set()
     try:
         for tenant_id, ids in by_tenant.items():
+            written: set[UUID] = set()
             async with tenant_session(SessionTenant(tenant_id), maker=async_session) as db:
                 for credential_id in sorted(ids):
-                    await _owner_needed_one(db, credential_id)
+                    if await _owner_needed_one(db, credential_id):
+                        written.add(credential_id)
                 await db.commit()
+            notified |= written
     except Exception:
         logger.exception("owner_notification_failed")
-        return False
-    return True
+        return None
+    return notified
 
 
 async def owner_needed_count(owners: Iterable[tuple[UUID, UUID]]) -> int:

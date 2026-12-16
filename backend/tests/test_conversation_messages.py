@@ -25,7 +25,11 @@ from app.authz.conversation_scope import require_conversation_agent_id
 from app.config import settings
 from app.conversation_messages import ConversationMessageTool, service
 from app.conversation_messages.service import MAX_SENDS_PER_RUN, SendRefused, SendScope
-from app.conversation_messages.tools import SEND_TO_CONVERSATION, send_tools_for_run
+from app.conversation_messages.tools import (
+    SEND_TO_CONVERSATION,
+    build_send_tool,
+    send_tools_for_run,
+)
 from app.conversation_runs.automatic import INBOX_SOURCE_KEY
 from app.conversation_runs.inbox import InboxReceipt
 from app.feature_settings import CONVERSATION_MESSAGES_RECEIVE
@@ -43,6 +47,8 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.feature_setting_helpers import company_default_on
 from tests.integration._seed import seed_conversation_with_agent
+from tests.test_tool_connection_wait_queue_p8 import _enqueue as _enqueue_waiting
+from tests.test_tool_connection_wait_queue_p8 import _hold
 
 OWNER = unit_context(TEST_USER_ID)
 ANSWER = "리서치를 추가하고 페이지를 고쳤습니다."
@@ -436,6 +442,31 @@ async def test_the_tool_is_connected_by_the_agents_editor_and_kept_from_subagent
         conversation_id="not-an-id", message="x", tool_call_id="c1"
     )
     assert "not a conversation id" in answer
+
+
+async def test_a_request_held_by_a_connection_wait_is_not_said_to_start_now(
+    db: AsyncSession,
+) -> None:
+    """D11: while a connection wait holds the other conversation's queue, a request sent
+    there stays queued behind it, so the sending agent is told it waits for the
+    connection. Once nothing holds the queue it is told the work starts now."""
+    scope, target = await _pair(db)
+    waiting = await _enqueue_waiting(db, target, "needs a connection")
+    wait = await _hold(db, waiting)
+    tool = build_send_tool(scope)
+
+    held = await tool.coroutine(  # type: ignore[misc]
+        conversation_id=str(target), message="please update the page", tool_call_id="held"
+    )
+    wait.status = "canceled"
+    await db.commit()
+    free = await tool.coroutine(  # type: ignore[misc]
+        conversation_id=str(target), message="please update the page", tool_call_id="free"
+    )
+
+    assert "It starts working on it now." not in held
+    assert "waiting for a tool connection" in held
+    assert "It starts working on it now." in free
 
 
 def test_a_stored_policy_keeps_its_canonical_form() -> None:

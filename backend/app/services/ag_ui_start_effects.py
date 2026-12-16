@@ -1,5 +1,6 @@
 """Conversation effects shared by both chat protocols within the accepting transaction."""
 
+from collections.abc import Mapping
 from uuid import UUID
 
 from fastapi import Request
@@ -75,6 +76,7 @@ async def apply_start_effects(
     queued_input: ConversationRunInput | None = None,
     admitted: Admitted | None = None,
     run_id: UUID | None = None,
+    audit_metadata: Mapping[str, str] | None = None,
 ) -> None:
     if conversation.source == "draft":
         await chat_service.promote_draft_conversation(
@@ -86,7 +88,9 @@ async def apply_start_effects(
         )
     await chat_service.touch_conversation(db, conversation.id, context)
     if admitted is not None:
-        await record_admitted_action(db, admitted, "conversation.message_send")
+        await record_admitted_action(
+            db, admitted, "conversation.message_send", extra=audit_metadata
+        )
     else:
         await record_conversation_audit(
             db,
@@ -99,6 +103,7 @@ async def apply_start_effects(
                 "content_length": len(message_preview or ""),
                 "attachment_count": len(attachment_ids),
                 "source": source,
+                **(audit_metadata or {}),
             },
         )
     if not attachment_ids:

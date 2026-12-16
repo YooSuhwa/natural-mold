@@ -57,6 +57,9 @@ class OAuthStartResult:
 class OAuthCallbackResult:
     credential_id: uuid.UUID
     return_to: str | None
+    user_id: uuid.UUID
+    org_id: uuid.UUID
+    tenant_id: uuid.UUID
 
 
 def hash_oauth_state(state: str) -> str:
@@ -276,4 +279,10 @@ async def handle_callback(
         metadata={"trigger": "oauth_callback"},
     )
     await db.flush()
-    return OAuthCallbackResult(credential_id=credential_id, return_to=pending.return_to)
+    return OAuthCallbackResult(
+        credential_id=credential_id,
+        return_to=pending.return_to,
+        user_id=pending.user_id,
+        org_id=cred.org_id,
+        tenant_id=cred.tenant_id,
+    )

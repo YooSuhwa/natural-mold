@@ -15,7 +15,12 @@ from app.models.mcp_server import McpServer
 async def require_mcp_probe_scope(
     db: AsyncSession, server: McpServer, credential_id: UUID | None
 ) -> Credential | None:
-    """Restore the server's actor; never select scope from browser preferences."""
+    """Restore the server's actor; never select scope from browser preferences.
+
+    The credential is held ``FOR KEY SHARE`` for the rest of the probe: it is not deleted
+    meanwhile, and the token refresh that locks it in its own transaction (1-3) does not
+    wait for this request.
+    """
     platform = server.is_system and server.org_id is None and server.tenant_id is None
     if not platform:
         if server.is_system or server.org_id is None or server.tenant_id is None:
@@ -28,7 +33,7 @@ async def require_mcp_probe_scope(
     credential = await db.scalar(
         select(Credential)
         .where(Credential.id == credential_id)
-        .with_for_update()
+        .with_for_update(read=True, key_share=True)
         .execution_options(populate_existing=True, autoflush=False)
     )
     if credential is None:

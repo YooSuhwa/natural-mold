@@ -165,6 +165,61 @@ async def test_patch_credential_updates_data_and_key_id(
 
 
 @pytest.mark.asyncio
+async def test_patch_merge_data_changes_only_the_sent_fields(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    create = await client.post(
+        "/api/credentials",
+        json={
+            "definition_key": "http_api_key",
+            "name": "Shared",
+            "data": {"header_name": "X-Custom-Key", "api_key": "old"},
+            "is_shared": True,
+        },
+    )
+    cred_id = create.json()["id"]
+
+    patch = await client.patch(
+        f"/api/credentials/{cred_id}",
+        json={"data": {"api_key": "new"}, "merge_data": True, "status": "active"},
+    )
+    assert patch.status_code == 200, patch.text
+    assert sorted(patch.json()["field_keys"]) == ["api_key", "header_name"]
+
+    row = (
+        await db.execute(select(Credential).where(Credential.id == uuid.UUID(cred_id)))
+    ).scalar_one()
+    decrypted = credential_service.decrypt_data(row.data_encrypted)
+    assert decrypted == {"header_name": "X-Custom-Key", "api_key": "new"}
+
+
+@pytest.mark.asyncio
+async def test_patch_data_without_merge_still_replaces_the_payload(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    create = await client.post(
+        "/api/credentials",
+        json={
+            "definition_key": "naver_search",
+            "name": "Naver",
+            "data": {"client_id": "id-1", "client_secret": "old"},
+        },
+    )
+    cred_id = create.json()["id"]
+
+    patch = await client.patch(
+        f"/api/credentials/{cred_id}", json={"data": {"client_secret": "new"}}
+    )
+    assert patch.status_code == 200, patch.text
+
+    row = (
+        await db.execute(select(Credential).where(Credential.id == uuid.UUID(cred_id)))
+    ).scalar_one()
+    decrypted = credential_service.decrypt_data(row.data_encrypted)
+    assert decrypted == {"client_secret": "new"}
+
+
+@pytest.mark.asyncio
 async def test_patch_name_only_preserves_data(client: AsyncClient, db: AsyncSession) -> None:
     create = await client.post(
         "/api/credentials",

@@ -331,8 +331,21 @@ describe('native application reads of AG-UI command responses', () => {
     expect(h.reportsOf('eof')).toEqual([])
   })
 
+  it.each([url, url + '?connectionWait=1'])(
+    'reports eof for a browser command sent to %s',
+    async (path) => {
+      const h = harness(path)
+      h.write(frame(start) + frame(finish))
+      h.source.close()
+      await h.readAll()
+      expect(h.reportsOf('eof')).toHaveLength(1)
+    },
+  )
+
   it.each([
     ['foreign API', 'http://localhost:9999/api/conversations/' + threadId + '/ag-ui/runs', {}],
+    ['another query', url + '?connectionWait=0', {}],
+    ['an added query', url + '?connectionWait=1&other=1', {}],
     ['snapshot route', origin + '/api/conversations/' + threadId + '/ag-ui/snapshot', {}],
     ['wrong public receipt', url, { 'X-Run-Id': 'other' }],
     ['missing physical receipt', url, { 'X-Moldy-Run-Id': '' }],

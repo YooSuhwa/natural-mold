@@ -3,12 +3,13 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, select
+from sqlalchemy import ColumnElement, Exists, Select, and_, literal_column, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext, active_memberships, context_from_membership
+from app.authz.scoping import RequiredPrivateScopedModel
 from app.exceptions import AppError
-from app.models.organization import Organization, Tenant, TenantMember
+from app.models.organization import Organization, OrganizationMember, Tenant, TenantMember
 from app.models.user import User
 
 
@@ -87,6 +88,43 @@ def current_private_actor(resource: PrivateResourceActor) -> Select[tuple[bool]]
 
 def private_actor_current_predicate(resource: PrivateResourceActor) -> ColumnElement[bool]:
     return current_private_actor(resource).exists()
+
+
+def exists_per_row(*criteria: ColumnElement[bool]) -> Exists:
+    """``EXISTS`` of one row's own rows that PostgreSQL runs per outer row. Otherwise the
+    planner may run it once for all outer rows (a hashed subplan), which reads every row of
+    the table that meets the rest of the conditions, every company's, however few outer
+    rows there are. ``OFFSET 0`` keeps the subquery as written."""
+    return select(text("*")).where(*criteria).offset(literal_column("0")).exists()
+
+
+def private_actor_current_rows(model: type[RequiredPrivateScopedModel]) -> ColumnElement[bool]:
+    """``private_actor_current_predicate`` for each ``model`` row's own user, organization
+    and company: the same conditions as ``current_private_actor``, so a job finds the rows
+    whose actor is gone in one statement. The row's own ids pin a single row of each table,
+    so each table is its own check, run per row (``exists_per_row``): tables joined only
+    through the row would pair every member of an organization with every member of its
+    company, and a check run once for all rows reads every company's members."""
+    return and_(
+        exists_per_row(User.id == model.user_id, User.is_active.is_(True)),
+        exists_per_row(
+            Organization.id == model.org_id,
+            Organization.tenant_id == model.tenant_id,
+            Organization.status == "active",
+        ),
+        exists_per_row(Tenant.id == model.tenant_id, Tenant.status == "active"),
+        exists_per_row(
+            OrganizationMember.org_id == model.org_id,
+            OrganizationMember.user_id == model.user_id,
+            OrganizationMember.tenant_id == model.tenant_id,
+            OrganizationMember.status == "active",
+        ),
+        exists_per_row(
+            TenantMember.tenant_id == model.tenant_id,
+            TenantMember.user_id == model.user_id,
+            TenantMember.status == "active",
+        ),
+    )
 
 
 async def private_actor_is_current(db: AsyncSession, resource: PrivateResourceActor) -> bool:

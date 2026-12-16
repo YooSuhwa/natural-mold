@@ -162,12 +162,12 @@ async def test_credential_states_are_read_from_the_database(
         "post_message", "mcp_server", "Slack", str(credential.id), "shared", str(TEST_TENANT_ID)
     )
     states = await read_credential_states([tool])
-    assert states[str(credential.id)].status == "active"
-    assert states[str(credential.id)].user_id == str(TEST_USER_ID)
+    assert states["post_message"].status == "active"
+    assert states["post_message"].user_id == str(TEST_USER_ID)
 
     credential.status = "auth_needed"
     await db.commit()
-    assert (await read_credential_states([tool]))[str(credential.id)].status == "auth_needed"
+    assert (await read_credential_states([tool]))["post_message"].status == "auth_needed"
     assert await read_credential_states([replace(tool, credential_id=str(uuid.uuid4()))]) == {}
     assert await read_credential_states([replace(tool, tenant_id=None)]) == {}
 
@@ -189,7 +189,7 @@ async def test_per_user_states_report_whether_the_binding_still_exists(
         str(server_id),
         str(TEST_USER_ID),
     )
-    assert (await read_credential_states([tool]))[str(credential.id)].bound is False
+    assert (await read_credential_states([tool]))["post_message"].bound is False
     db.add(
         ResourceCredentialBinding(
             org_id=TEST_ORG_ID,
@@ -201,7 +201,7 @@ async def test_per_user_states_report_whether_the_binding_still_exists(
         )
     )
     await db.commit()
-    assert (await read_credential_states([tool]))[str(credential.id)].bound is True
+    assert (await read_credential_states([tool]))["post_message"].bound is True
 
 
 def _guard(interactive: bool) -> ConnectionGuardMiddleware:

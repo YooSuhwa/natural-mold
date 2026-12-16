@@ -8,14 +8,20 @@ share render) per the ADR-021 C2 lightweight-collector contract.
 from __future__ import annotations
 
 import logging
+import uuid
 from collections.abc import Sequence
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_access import AgentCredentialAccess
 from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
-from app.agent_runtime.identity import AgentRunSource, resolve_agent_run_identity
+from app.agent_runtime.identity import (
+    AgentRunIdentity,
+    AgentRunSource,
+    resolve_agent_run_identity,
+)
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.run_secrets import collect_secret_values, collect_url_userinfo
 from app.authz.conversation_scope import require_private_conversation
@@ -62,31 +68,16 @@ async def collect_conversation_secret_values(
     if agent_id is None:
         return secrets
     try:
-        with db.no_autoflush:
-            result = await db.execute(
-                org_scoped(select(Agent).where(Agent.id == agent_id), Agent, context)
-                .options(*_agent_runtime_load_options())
-                .execution_options(populate_existing=True, autoflush=False)
-            )
-            agent = result.unique().scalar_one_or_none()
+        agent = await _load_masked_agent(db, agent_id, context)
     except Exception:
         logger.debug("secret-collect agent load failed for %s", conversation.id, exc_info=True)
         return secrets
     if agent is None:
         return secrets
-    identity = resolve_agent_run_identity(
-        agent_id=agent.id,
-        agent_owner_user_id=agent.user_id,
-        runtime_name=agent.runtime_name,
-        identity_mode=agent.identity_mode,
-        source=AgentRunSource.CHAT,
-        caller_user_id=context.user_id,
-    )
-    scope = await masking_scope(agent, context, identity)
+    identity = _chat_identity(agent, context)
+    scope = await _masked_scope(agent, context, identity)
     if scope is None:
         return secrets
-    if scope == "own":
-        require_runtime_capability_tree(agent, context)
     try:
         api_key = await resolve_llm_api_key_for_agent(
             db, agent, AgentCredentialAccess(context, identity)
@@ -131,6 +122,47 @@ async def collect_conversation_secret_values(
         logger.debug("secret-collect tools_config skipped for %s", conversation.id, exc_info=True)
 
     return secrets
+
+
+async def require_masked_read(db: AsyncSession, agent_id: uuid.UUID, context: OrgContext) -> None:
+    """Refuse as :func:`collect_conversation_secret_values` refuses the conversation's
+    readers (the caller's own agent with a subagent, tool or key that is not theirs), so a
+    start whose answer could not be read is refused before anything is saved."""
+    agent = await _load_masked_agent(db, agent_id, context)
+    if agent is not None:
+        await _masked_scope(agent, context, _chat_identity(agent, context))
+
+
+async def _load_masked_agent(
+    db: AsyncSession, agent_id: uuid.UUID, context: OrgContext
+) -> Agent | None:
+    with db.no_autoflush:
+        result = await db.execute(
+            org_scoped(select(Agent).where(Agent.id == agent_id), Agent, context)
+            .options(*_agent_runtime_load_options())
+            .execution_options(populate_existing=True, autoflush=False)
+        )
+        return result.unique().scalar_one_or_none()
+
+
+def _chat_identity(agent: Agent, context: OrgContext) -> AgentRunIdentity:
+    return resolve_agent_run_identity(
+        agent_id=agent.id,
+        agent_owner_user_id=agent.user_id,
+        runtime_name=agent.runtime_name,
+        identity_mode=agent.identity_mode,
+        source=AgentRunSource.CHAT,
+        caller_user_id=context.user_id,
+    )
+
+
+async def _masked_scope(
+    agent: Agent, context: OrgContext, identity: AgentRunIdentity
+) -> Literal["own", "shared"] | None:
+    scope = await masking_scope(agent, context, identity)
+    if scope == "own":
+        require_runtime_capability_tree(agent, context)
+    return scope
 
 
 def _redact_response_tool_calls(

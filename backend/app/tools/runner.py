@@ -21,6 +21,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.credentials import connection_requirements as requirements
 from app.credentials.boundary import ResolvedCredential
 from app.credentials.run_resolution import RunCredentialResolver
 from app.credentials.run_subject import subject_for_caller
@@ -39,6 +40,10 @@ from app.tools.research_errors import RESEARCH_SEARCH_KEYS, public_search_failur
 class ToolRunError(RuntimeError):
     """Raised when a tool can't be executed (config / validation problem)."""
 
+    def __init__(self, message: str, *, connection: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(message)
+        self.connection = connection
+
 
 @dataclass
 class ToolRunResult:
@@ -49,15 +54,20 @@ class ToolRunResult:
     error: str | None = None
     http_status: int | None = None
     duration_ms: int = 0
+    connection: list[dict[str, Any]] | None = None
+    """The caller's public connection requirements when the connection stopped the run."""
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "success": self.success,
             "result": self.result,
             "error": self.error,
             "http_status": self.http_status,
             "duration_ms": self.duration_ms,
         }
+        if self.connection:
+            out["connection"] = requirements.details_of(self.connection)
+        return out
 
 
 def _validate_parameters(fields: list[FieldDef], values: dict[str, Any]) -> dict[str, Any]:
@@ -87,8 +97,27 @@ async def _load_credential(
             raise
         raise credential_not_found() from None
     if resolver.missing:
-        raise ToolRunError("credential_binding_required: 이 도구에 내 계정을 먼저 연결해 주세요")
+        raise ToolRunError(
+            "credential_binding_required: 이 도구에 내 계정을 먼저 연결해 주세요",
+            connection=_missing_connection(resolver, tool, context),
+        )
     return resolved
+
+
+def _missing_connection(
+    resolver: RunCredentialResolver, tool: Tool, context: OrgContext
+) -> list[dict[str, Any]] | None:
+    """What the tool page's card asks the caller to connect (card flag). The caller edits
+    the tool, so they may see its configuration."""
+    if not requirements.card_enabled():
+        return None
+    found = requirements.from_missing(
+        resolver.connection_missing, None, requester_user_id=context.user_id
+    )
+    return [
+        requirements.to_public(req, viewer_user_id=context.user_id, can_view_config=True)
+        for req in found
+    ] or None
 
 
 async def run_tool(
@@ -122,7 +151,7 @@ async def run_tool(
         validated = _validate_parameters(definition.parameters, merged)
         resolved = await _load_credential(db, tool, target.context)
     except ToolRunError as exc:
-        return ToolRunResult(success=False, error=str(exc))
+        return ToolRunResult(success=False, error=str(exc), connection=exc.connection)
 
     credentials = resolved.values.reveal() if resolved else None
     destination = CredentialDestination(resolved.allowed_hosts, True) if resolved else None

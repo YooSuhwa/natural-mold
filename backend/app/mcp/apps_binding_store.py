@@ -238,6 +238,7 @@ async def authorize_binding(
         server_query = server_query.options(
             load_only(
                 McpServer.id,
+                McpServer.name,
                 McpServer.status,
                 McpServer.user_id,
                 McpServer.org_id,

@@ -9,7 +9,7 @@ from fastmcp import FastMCP
 from app.agent_runtime.mcp_auth_errors import classify_mcp_error
 from app.agent_runtime.mcp_cache import _unwrap_mcp_result_artifact
 from app.mcp import sdk
-from tests.mcp_http_fixture import refusing, serve
+from tests.mcp_http_fixture import EXPIRED, refusing, refusing_the_reconnect, serve
 
 CHALLENGE = 'Bearer error="insufficient_scope", scope="write"'
 
@@ -62,3 +62,20 @@ async def test_an_http_refusal_keeps_its_status_and_challenge(status: int) -> No
     assert caught.value.response.headers["WWW-Authenticate"] == CHALLENGE
     if status == 403:
         assert error.kind == "insufficient_scope"
+
+
+async def test_only_a_refusal_of_the_first_request_shows_the_call_was_not_sent() -> None:
+    """3-7: a refused ``initialize`` means the server took nothing; a 401 to the reconnect
+    GET after the server took the ``tools/call`` does not."""
+    with refusing(401, EXPIRED) as url, pytest.raises(sdk.ServerRefusal) as refused:
+        await sdk.call_tool(sdk.http_transport("streamable_http", url), "send", {})
+    calls: list[str] = []
+    with refusing_the_reconnect(calls) as url, pytest.raises(sdk.ServerRefusal) as later:
+        await sdk.call_tool(sdk.http_transport("streamable_http", url), "send", {})
+
+    assert (refused.value.request.method, refused.value.first_request) == ("POST", True)
+    assert (later.value.request.method, later.value.first_request) == ("GET", False)
+    assert calls == ["send"]
+    first, after = classify_mcp_error(refused.value), classify_mcp_error(later.value)
+    assert first is not None and first.call_unsent
+    assert after is not None and after.reason == "expired" and not after.call_unsent

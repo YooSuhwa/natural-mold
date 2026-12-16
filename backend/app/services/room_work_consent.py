@@ -56,7 +56,7 @@ from app.services.room_work_command_scope import stale
 def _credential_ref(credential: Credential) -> dict[str, str | None]:
     return {
         "id": str(credential.id),
-        "version": credential.updated_at.isoformat(),
+        "version": credential.connection_revision,
         "owner_user_id": str(credential.user_id) if credential.user_id else None,
     }
 

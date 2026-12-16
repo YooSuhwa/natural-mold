@@ -915,7 +915,7 @@ describe('MoldyAgUiAgent HTTP contract', () => {
       await result
       expect(calls.map(({ method, url }) => [method, url.pathname, [...url.searchParams]])).toEqual(
         [
-          ['POST', `${base}/runs`, []],
+          ['POST', `${base}/runs`, [['connectionWait', '1']]],
           ...(readPrecedingWorker ? [['GET', `${base}/snapshot`, []]] : []),
           ['GET', `${base}/snapshot`, [['runId', publicRunId]]],
         ],

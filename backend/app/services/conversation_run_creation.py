@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
+from app.agent_runtime.tool_manifest import inherited_manifest
 from app.approvals.emergency import refuse_run
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.execution_lock_cursor import ExecutionProofError
@@ -294,6 +295,8 @@ async def create_run_from_locked_proof(
             ):
                 raise _conflict("Resume interrupt id does not match the interrupted run")
             interrupted_parent = latest
+            if inherited := inherited_manifest(latest.metadata_json):
+                metadata = {**(metadata or {}), **inherited}
             try:
                 require_parent_snapshot_match(latest, runtime_policy)
             except RuntimePolicySnapshotError as exc:

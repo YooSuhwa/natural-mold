@@ -15,6 +15,7 @@ import {
 } from './fixtures'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { acceptedPhysicalRun, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { agUiRunsRoute } from './helpers/ag-ui-stream-acceptance'
 import { waitForRunStatus } from './langgraph-v3-helpers'
 
 interface SideChatFixture {
@@ -75,7 +76,7 @@ test.describe('Independent assistant side chat', () => {
     const input = panel.locator('textarea[data-moldy-composer-input]')
     const gate = Promise.withResolvers<void>()
     let requests = 0
-    await page.route('**/ag-ui/runs', async (route) => {
+    await page.route(agUiRunsRoute(), async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       ++requests
       const response = await route.fetch()
@@ -198,7 +199,7 @@ test.describe('Independent assistant side chat', () => {
     expect(binding.status()).toBe(200)
     const { conversation_id: assistantId } = await binding.json()
     expect(typeof assistantId).toBe('string')
-    await page.route(`**/api/conversations/${assistantId}/ag-ui/runs`, async (route) => {
+    await page.route(agUiRunsRoute(assistantId), async (route) => {
       sideRequests += 1
       if (failSideRequests) {
         await route.fulfill({

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import type { useTranslations } from 'next-intl'
+import { useTranslations } from 'next-intl'
 import { Eye, EyeOff, AlertCircle, Clock } from 'lucide-react'
 
 import { Input } from '@/components/ui/input'
@@ -355,6 +355,7 @@ function PasswordOrText({
   masked: boolean
   onChange: (next: string) => void
 }) {
+  const t = useTranslations('shared.dynamicFields')
   const [reveal, setReveal] = useState(false)
   if (!masked) {
     return (
@@ -382,7 +383,7 @@ function PasswordOrText({
         type="button"
         onClick={() => setReveal((v) => !v)}
         className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-        aria-label={reveal ? 'Hide value' : 'Reveal value'}
+        aria-label={reveal ? t('hideValue') : t('showValue')}
       >
         {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
       </button>

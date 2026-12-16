@@ -194,7 +194,16 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
               </TabsList>
             </div>
             <TabsContent value="form" className="flex flex-1 min-h-0 flex-col overflow-hidden">
-              <SettingsFormMode agentId={agentId} draft={draft} actions={draftActions} />
+              <SettingsFormMode
+                agentId={agentId}
+                draft={draft}
+                actions={draftActions}
+                toolManifest={
+                  agent?.tool_manifest_prompt_active
+                    ? { agentId, savedSystemPrompt: agent.system_prompt ?? '' }
+                    : undefined
+                }
+              />
             </TabsContent>
             <TabsContent
               value="visual"

@@ -4,6 +4,7 @@ import { test, expect } from './fixtures'
 import type { APIRequestContext, Locator, Page, Request } from '@playwright/test'
 import { z } from 'zod'
 import { readAgUiAcceptance, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { isAgUiRunsUrl } from './helpers/ag-ui-stream-acceptance'
 import { observeApprovalCard } from './helpers/approval-card-observations'
 
 const API =
@@ -85,7 +86,9 @@ async function confirmNativeRejection(
   const interruptId = pending.interrupts[0].id
   await expect(confirm).toBeFocused()
   const [response] = await Promise.all([
-    page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === api + '/ag-ui/runs'),
+    page.waitForResponse(
+      (r) => r.request().method() === 'POST' && isAgUiRunsUrl(r.url(), api + '/ag-ui/runs'),
+    ),
     page.keyboard.press('Enter'),
   ])
   const submitted = readAgUiRunInput(response.request(), conversationId)
@@ -196,7 +199,7 @@ test.describe('HITL tool approval — reject', () => {
     const api = `${API}/api/conversations/${conversationId}`
     page.on('request', (req) => {
       if (req.method() !== 'POST') return
-      if (req.url() === api + '/ag-ui/runs') commands.push(req)
+      if (isAgUiRunsUrl(req.url(), api + '/ag-ui/runs')) commands.push(req)
       if (
         req.url() === api + '/messages' ||
         req.url().startsWith(api + '/messages/') ||
