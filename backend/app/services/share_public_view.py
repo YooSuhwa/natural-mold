@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.message_utils import parse_msg_id
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
+from app.conversation_gate.policy import GatePolicy
 from app.error_codes import share_not_found
 from app.models.agent import Agent
 from app.models.conversation import Conversation
@@ -24,6 +25,8 @@ from app.schemas.artifact import ArtifactSummary, ArtifactTextContent
 from app.schemas.conversation import MessageResponse, MessagesEnvelope, TurnTraceResponse
 from app.schemas.share import SharedAgentBrief, SharedConversationView
 from app.services import artifact_service, chat_service, share_cache, share_service, trace_storage
+from app.services.ag_ui_read_target import conversation_output_policy
+from app.services.ag_ui_snapshot import require_snapshot_policy
 from app.services.agent_image_paths import build_agent_image_url
 from app.services.artifact_service import ArtifactNotFoundError, is_text_preview_artifact
 from app.services.artifacts.content import hwpx_preview
@@ -127,6 +130,10 @@ async def _list_public_share_visible_artifacts(
     db: AsyncSession,
     share: PublicShare,
 ) -> list[ArtifactSummary]:
+    # A text-only inspection cannot authorize an uninspected file or its metadata.
+    if await conversation_output_policy(db, share.conversation, share.context) is not None:
+        return []
+    checkpoint = share.conversation.active_branch_checkpoint_id
     messages = await _load_public_share_messages(db, share)
     visible_message_ids = [
         str(message.id) for message in messages if not message.withhold_public_artifacts
@@ -150,6 +157,7 @@ async def _list_public_share_visible_artifacts(
                 continue
             seen_artifact_ids.add(artifact_id)
             visible_artifacts.append(artifact)
+    await confirm_public_read(db, share, checkpoint, None)
     return visible_artifacts
 
 
@@ -191,7 +199,7 @@ def shared_conversation_view(
     )
 
 
-async def public_artifact_file(
+async def read_public_artifact(
     db: AsyncSession,
     share: PublicShare,
     artifact_id: uuid.UUID,
@@ -240,6 +248,20 @@ async def require_public_share(db: AsyncSession, share_token: str) -> PublicShar
     if bundle is None:
         raise share_not_found()
     return bundle
+
+
+async def confirm_public_read(
+    db: AsyncSession, share: PublicShare, checkpoint: str | None, policy: GatePolicy | None
+) -> None:
+    """Do not publish a result assembled across revocation, a branch change or a policy edit."""
+    current = await require_public_share(db, share.link.share_token)
+    await require_snapshot_policy(
+        db,
+        current.conversation,
+        current.context,
+        version=policy.version if policy else None,
+        selected_checkpoint=checkpoint,
+    )
 
 
 async def build_public_snapshot(db: AsyncSession, share: PublicShare) -> SharedConversationView:

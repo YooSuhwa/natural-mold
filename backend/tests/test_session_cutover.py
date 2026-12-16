@@ -44,3 +44,16 @@ def test_cutover_rejects_new_legacy_issuance_and_ends_grace(monkeypatch, kind):
     now += timedelta(seconds=1)
     with pytest.raises(jwt.InvalidTokenError, match="legacy token expired"):
         jwt.decode_token(old, expected_type=kind)
+
+
+@pytest.mark.parametrize(
+    ("environment", "cutover", "expected"),
+    [("dev", None, 0), ("production", None, None), ("production", 0, 0), ("dev", 123, 123)],
+)
+def test_installation_preserves_explicit_sid_rollout(
+    monkeypatch: pytest.MonkeyPatch, environment: str, cutover: int | None, expected: int | None
+) -> None:
+    monkeypatch.setattr(settings, "app_env", environment)
+    monkeypatch.setattr(settings, "auth_sid_cutover_at", cutover)
+    assert jwt.session_cutover() == expected
+    assert jwt.issue_session_ids() is (expected is not None)

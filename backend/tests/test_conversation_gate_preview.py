@@ -260,3 +260,36 @@ async def test_preview_detector_only_receives_synthetic_data_outside_the_request
     assert response.status_code == 200, response.text
     assert set(samples) == {response.json()["sample"]}
     assert "private-preview-agent" not in samples[0]
+
+
+async def test_preview_and_save_agree_when_only_room_workers_are_incompatible(
+    db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    current = await client.get(GATE)
+    headers = {"If-Match": current.headers["etag"]}
+
+    async def old_room_worker(_platform: object) -> None:
+        raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
+
+    monkeypatch.setattr(
+        conversation_gate_admin, "require_room_control_capable_workers", old_room_worker
+    )
+    refused = await client.put(GATE, headers=headers, json=REDACT)
+    assert refused.status_code == 503
+    assert refused.json()["error"]["code"] == GateReason.WORKER_INCOMPATIBLE
+    preview = await client.post(PREVIEW, json=REDACT)
+    assert preview.status_code == 200
+    for path in ("web_ingress", "web_output"):
+        change = preview.json()["paths"][path]
+        assert change["before"]["decision"] == "allowed"
+        assert change["after"] == {"decision": "paused", "text": None}
+    assert (await client.get(GATE)).json() == current.json()
+
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", False)
+    preview = await client.post(PREVIEW, json=REDACT)
+    assert preview.json()["paths"]["web_ingress"]["after"]["decision"] == "redacted"
+    saved = await client.put(GATE, headers=headers, json=REDACT)
+    assert saved.status_code == 200
+    assert saved.json()["effective"]["web_ingress"] == "enforce"
+    assert saved.json()["effective"]["room_ingress"] == "not_applied"

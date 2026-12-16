@@ -93,15 +93,15 @@ docker compose ps
 
 ### 웹 채팅과 프로젝트 룸의 텍스트 보호
 
-새 설치에서 회사의 **채팅 입력·출력 보호** 정책과 아래 두 설치 스위치는 기본으로 꺼져 있습니다.
-회사 관리자는 **설정 → 회사 → 가드레일**(`/settings/company/guardrails`)에서 보호를 설정합니다.
+새 설치에는 웹 채팅과 룸 텍스트 처리 기능이 포함됩니다. 회사별 **채팅 입력·출력 보호** 정책은
+관리자가 게시할 때까지 꺼져 있습니다. 룸을 쓸 수 있는 사용자는 회사 정책이 꺼져 있어도 글을 쓰고 수정할 수 있습니다.
 
-1. `backend/.env`에 일반 웹 채팅용으로 `CONVERSATION_GATE_WEB_ENABLED=true`를 설정합니다.
-   프로젝트 룸의 텍스트 입출력에도 같은 정책을 적용하려면 `CONVERSATION_GATE_ROOM_TEXT_ENABLED=true`를
-   함께 설정합니다. 룸 텍스트 스위치는 사람이 룸에 새 글을 쓰거나 수정하는 경로도 엽니다.
-2. 기존 설치라면 API와 실행 워커를 모두 호환 버전으로 갱신합니다. 기본 Compose 구성에서는
-   `docker compose up -d --force-recreate backend worker run-worker`로 변경한 환경 변수를 적용합니다.
-3. 회사의 **채팅 입력·출력 보호**에서 **관찰** 또는 **강제 적용**을 선택하고 저장해 정책을 게시합니다.
+1. 기존 설치에서는 모든 API와 워커를 호환 버전으로 갱신합니다. `backend/.env`에
+   `CONVERSATION_GATE_WEB_ENABLED=false` 또는 `CONVERSATION_GATE_ROOM_TEXT_ENABLED=false`가
+   있으면 해당 설정이 유지됩니다. 사용하려는 경로의 값을 `true`로 바꾸거나 해당 줄을 지우고
+   `docker compose up -d --force-recreate backend worker run-worker`로 반영합니다.
+2. **설정 → 회사 → 가드레일**(`/settings/company/guardrails`)에서 **관찰** 또는 **강제 적용**을
+   선택하고 저장합니다. 이전에 저장만 해 둔 초안은 자동으로 게시되지 않습니다.
    관찰은 탐지 건수를 기록하고, 강제 적용은 정책에 따라 개인정보를 가리거나 메시지·답변을 차단합니다.
    회사의 필수 규칙은 두 모드에서 우선합니다. 화면의 경로별 상태에서 일반 웹 채팅과 룸의 입력·출력이
    의도한 모드인지 확인합니다.

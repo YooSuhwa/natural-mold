@@ -167,3 +167,27 @@ def test_owned_payload_can_be_updated_with_own_parent(
             .returning(table.c[column])
         )
         assert updated == "modified-by-owner"
+
+
+def test_file_aggregates_follow_company_switch_and_rollback(
+    rls_lab: RlsLab, companies: tuple[sa.MetaData, CompanyRows, CompanyRows]
+) -> None:
+    metadata, own, other = companies
+    files = metadata.tables["conversation_artifacts"]
+    versions = metadata.tables["artifact_versions"]
+    query = (
+        sa.select(files.c.tenant_id, sa.func.count(), sa.func.sum(versions.c.size_bytes))
+        .select_from(files.join(versions, files.c.id == versions.c.artifact_id))
+        .where(
+            files.c.id.in_(
+                [own.rows["conversation_artifacts"], other.rows["conversation_artifacts"]]
+            )
+        )
+        .group_by(files.c.tenant_id)
+    )
+    with rls_lab.engine.connect() as connection:
+        for company in (own, other, own):
+            tenant = company.rows["tenants"]
+            tenant_actor(connection, rls_lab, tenant)
+            assert connection.execute(query).all() == [(tenant, 1, 1)]
+            connection.rollback()
