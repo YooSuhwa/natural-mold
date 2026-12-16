@@ -33,6 +33,7 @@ class RunFence:
     tenant: OrgContext
     conversation_id: uuid.UUID
     started_at: datetime | None = None
+    contract_version: int | None = None
 
 
 _current: ContextVar[RunFence | None] = ContextVar("conversation_run_fence", default=None)
@@ -73,6 +74,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id),
         run.conversation_id,
         run.started_at,
+        (run.metadata_json or {}).get("execution_contract_version"),
     )
 
 

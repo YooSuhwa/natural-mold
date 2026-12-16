@@ -98,6 +98,10 @@ async def transition_run(
     if status in RUN_TERMINAL_STATUSES:
         from app.services.ag_ui_delivery_scope import clear_private_delivery
 
+        if (run.metadata_json or {}).get("execution_contract_version"):
+            from app.services.execution_contract.effects import mark_uncertain
+
+            await mark_uncertain(db, run.id, run.owner_generation)
         await clear_private_delivery(db, run)
     await project_owned_envelopes(db, run, api_answer=api_answer)
     await db.flush()

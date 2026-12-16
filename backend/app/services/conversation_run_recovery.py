@@ -382,6 +382,10 @@ async def _recover(
         except RecoveryCheckpointBlocked as exc:
             await _stop(db, run, exc.code)
             return False
+        if (run.metadata_json or {}).get("execution_contract_version"):
+            from app.services.execution_contract.effects import mark_uncertain
+
+            await mark_uncertain(db, run.id, run.owner_generation)
         fence = claim_run_owner(run, registry.worker_instance_id)
         run.recovery_attempts += 1
         await wake.announce(db, run.id)

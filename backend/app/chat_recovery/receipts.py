@@ -35,6 +35,8 @@ class ToolDispatch:
     arguments_sha256: str
     read_only: bool
     child_id: UUID | None = None
+    logical_digest: str | None = None
+    slot: str | None = None
 
     @property
     def storage_id(self) -> str:
@@ -54,46 +56,58 @@ async def reserve_dispatch(fence: RunFence, call: ToolDispatch) -> dict[str, Any
     error result of an ``auth_rejected`` write (whatever the connection flags say).
     """
     async with open_run_session(fence) as db:
-        run = await lock_run_fence(db, fence)
-        receipt = await db.get(ConversationRunToolReceipt, (run.id, call.storage_id))
-        if receipt is None:
-            if fence.generation > 1 and not call.read_only:
-                raise ToolRecoveryBlocked("recovery_tool_not_allowed")
-            db.add(
-                ConversationRunToolReceipt(
-                    tenant_id=run.tenant_id,
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    tool_call_id=call.storage_id,
-                    tool_name=call.tool_name,
-                    arguments_sha256=call.arguments_sha256,
-                    effect_kind=call.effect_kind,
-                    owner_generation=fence.generation,
-                    status="started",
-                )
-            )
-        else:
-            if (
-                receipt.tool_name != call.tool_name
-                or receipt.arguments_sha256 != call.arguments_sha256
-                or receipt.effect_kind != call.effect_kind
-            ):
-                raise ToolRecoveryBlocked("tool_receipt_conflict")
-            if receipt.status == AUTH_REJECTED:
-                if not isinstance(receipt.result_json, dict):
-                    raise ToolRecoveryBlocked("tool_result_unavailable")
-                return receipt.result_json
-            if not call.read_only:
-                raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
-            if receipt.status == "completed":
-                if not isinstance(receipt.result_json, dict):
-                    raise ToolRecoveryBlocked("tool_result_unavailable")
-                return receipt.result_json
-            if receipt.status != "started" or receipt.owner_generation >= fence.generation:
-                raise ToolRecoveryBlocked("tool_call_in_progress")
-            receipt.owner_generation = fence.generation
+        if fence.contract_version is not None:
+            from app.services.execution_contract.effects import dispatch_tool
+
+            return await dispatch_tool(db, fence, call)
+        await lock_run_fence(db, fence)
+        result = await reserve_locked(db, fence, call)
         await db.commit()
-        return None
+        return result
+
+
+async def reserve_locked(
+    db: AsyncSession, fence: RunFence, call: ToolDispatch
+) -> dict[str, Any] | None:
+    """Caller holds the current generation lock and owns the commit."""
+    receipt = await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id))
+    if receipt is None:
+        if fence.generation > 1 and not call.read_only:
+            raise ToolRecoveryBlocked("recovery_tool_not_allowed")
+        db.add(
+            ConversationRunToolReceipt(
+                tenant_id=fence.tenant.tenant_id,
+                org_id=fence.tenant.org_id,
+                run_id=fence.run_id,
+                tool_call_id=call.storage_id,
+                tool_name=call.tool_name,
+                arguments_sha256=call.arguments_sha256,
+                effect_kind=call.effect_kind,
+                owner_generation=fence.generation,
+                status="started",
+            )
+        )
+    else:
+        if (
+            receipt.tool_name != call.tool_name
+            or receipt.arguments_sha256 != call.arguments_sha256
+            or receipt.effect_kind != call.effect_kind
+        ):
+            raise ToolRecoveryBlocked("tool_receipt_conflict")
+        if receipt.status == AUTH_REJECTED:
+            if not isinstance(receipt.result_json, dict):
+                raise ToolRecoveryBlocked("tool_result_unavailable")
+            return receipt.result_json
+        if not call.read_only:
+            raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
+        if receipt.status == "completed":
+            if not isinstance(receipt.result_json, dict):
+                raise ToolRecoveryBlocked("tool_result_unavailable")
+            return receipt.result_json
+        if receipt.status != "started" or receipt.owner_generation >= fence.generation:
+            raise ToolRecoveryBlocked("tool_call_in_progress")
+        receipt.owner_generation = fence.generation
+    return None
 
 
 async def confirm_dispatch(
@@ -106,18 +120,34 @@ async def confirm_dispatch(
     """Close the started receipt; ``auth_rejected`` keeps the auth error result the model
     received (``result``) for a later recovery generation of the run."""
     async with open_run_session(fence) as db:
-        run = await lock_run_fence(db, fence)
-        receipt = await db.get(ConversationRunToolReceipt, (run.id, call.storage_id))
-        if (
-            receipt is None
-            or receipt.owner_generation != fence.generation
-            or receipt.status != "started"
-            or receipt.arguments_sha256 != call.arguments_sha256
-        ):
-            raise ToolRecoveryBlocked("tool_receipt_conflict")
-        receipt.result_json = result
-        receipt.status = status
+        await lock_run_fence(db, fence)
+        await confirm_locked(db, fence, call, result, status)
+        if fence.contract_version is not None:
+            from app.services.execution_contract.effects import complete_tool
+
+            await complete_tool(db, fence, call, status)
         await db.commit()
+
+
+async def confirm_locked(
+    db: AsyncSession,
+    fence: RunFence,
+    call: ToolDispatch,
+    result: dict[str, Any] | None,
+    status: str,
+) -> None:
+    receipt = await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id))
+    if (
+        receipt is None
+        or receipt.owner_generation != fence.generation
+        or receipt.tool_name != call.tool_name
+        or receipt.effect_kind != call.effect_kind
+        or receipt.status != "started"
+        or receipt.arguments_sha256 != call.arguments_sha256
+    ):
+        raise ToolRecoveryBlocked("tool_receipt_conflict")
+    receipt.result_json = result
+    receipt.status = status
 
 
 async def blocking_receipt_code(

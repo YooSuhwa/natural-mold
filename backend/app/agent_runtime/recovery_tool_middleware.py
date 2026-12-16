@@ -67,6 +67,12 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
         digest,
         isinstance(request.tool, RecoverySafeReadTool),
         child_id=child.child_id if child else None,
+        logical_digest=(
+            recovery_digest(fence.tenant.tenant_id, "execution-arguments", identity[1:])
+            if fence.contract_version
+            else None
+        ),
+        slot=f"{issuer}:{call_id}" if fence.contract_version else None,
     )
 
 
