@@ -1,3 +1,4 @@
+import { usePublishedWebProtection } from './helpers/company-guardrails'
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { isSeededScriptedModel } from './helpers/scripted-model'
@@ -23,6 +24,8 @@ test.describe('Message attachments', () => {
   let agentId: string
   let conversationId: string
   const filename = `e2e-note-${Date.now()}.txt`
+
+  usePublishedWebProtection()
 
   test.beforeAll(async ({ request }) => {
     csrf = await login(request)

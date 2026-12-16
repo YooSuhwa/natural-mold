@@ -286,7 +286,7 @@ async def test_split_text_parts_are_inspected_as_one_normalized_message(
     assert draft.title == messages[0]["content"]
 
 
-@pytest.mark.usefixtures("unconfigured_company")
+@pytest.mark.usefixtures("unconfigured_company", "automatic_web_protection")
 @pytest.mark.parametrize("ticket", [False, True])
 async def test_default_send_masks_before_storage_without_saving_a_policy(
     db: AsyncSession, client: AsyncClient, draft: Conversation, ticket: bool

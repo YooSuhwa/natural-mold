@@ -39,6 +39,7 @@ async def test_lost_commit_ack_replays_original_digest_while_detector_is_down(
     await _exercise_replay(lab, sessions, monkeypatch, explicit=True)
 
 
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_default_gate_masks_and_replays_under_rls(
     lab: RlsLab, sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -12,8 +12,7 @@ The scripted `ag-ui-history-pagination.spec.ts` opens 11-, 50- and 100-turn priv
 > Mocks (`page.route`) are used only where determinism requires it (e.g. token
 > usage numbers, third-party error paths); real third-party OAuth stays manual.
 
-The scripted `share-link.spec.ts` checks automatic local redaction on a fresh company without
-publishing a policy. It checks a phone number and email in stored chat history, after a reload,
+The scripted `share-link.spec.ts` publishes a company policy in an isolated installation and checks local redaction. It checks a phone number and email in stored chat history, after a reload,
 and on the anonymous share page before revocation.
 
 The protected HTTPS tests in `protected-files.spec.ts` open a shared transcript in a second tab,

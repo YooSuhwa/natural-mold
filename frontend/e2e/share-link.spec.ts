@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
-import { companyPolicyUrl } from './helpers/company-guardrails'
+import { companyPolicyUrl, usePublishedWebProtection } from './helpers/company-guardrails'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
 const API =
@@ -25,6 +25,8 @@ test.describe('Public share link', () => {
   let csrf: Record<string, string>
   let agentId: string
   let conversationId: string
+
+  usePublishedWebProtection()
 
   test.beforeAll(async ({ request }) => {
     csrf = await login(request)

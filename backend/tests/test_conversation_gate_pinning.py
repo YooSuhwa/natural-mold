@@ -25,7 +25,7 @@ from tests.legacy_chat_fixture import legacy_chat_settings
 from tests.test_guardrail_policy import _agent, _new_run, _run
 
 
-@pytest.mark.usefixtures("unconfigured_company")
+@pytest.mark.usefixtures("unconfigured_company", "automatic_web_protection")
 async def test_default_holds_uninspected_chat_until_explicit_opt_out(db: AsyncSession) -> None:
     context = unit_context(TEST_USER_ID)
     agent_id = await _agent(db)

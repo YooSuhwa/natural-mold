@@ -615,7 +615,7 @@ ASK_USER_FRUIT_TOOL_ARGS = {
     "title": "입력이 필요합니다",
     "question": "어떤 과일이 좋아요?",
     "options": [
-        {"id": "apple", "label": "🍎 사과"},
+        {"id": "apple", "label": "🍎 꿀사과"},
         {"id": "grape", "label": "🍇 포도"},
         {"id": "pear", "label": "🍐 배"},
     ],

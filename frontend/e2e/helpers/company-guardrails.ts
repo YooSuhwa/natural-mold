@@ -1,6 +1,7 @@
 import type { APIRequestContext } from '@playwright/test'
 
-import { API_BASE, apiGetJson, apiJson, isRecord, loginApi } from '../fixtures'
+import { z } from 'zod'
+import { test, expect, API_BASE, apiGetJson, apiJson, isRecord, loginApi } from '../fixtures'
 
 
 export async function companyPolicyUrl(request: APIRequestContext): Promise<string> {
@@ -44,4 +45,51 @@ export async function restoreCompanyPolicy(
     }),
     'restore guardrail policy',
   )
+}
+
+const gateResponse = z.object({
+  configured: z.record(z.string(), z.unknown()),
+  effective: z.object({ web_output: z.string() }),
+})
+
+export function usePublishedWebProtection() {
+  let restore: ((admin: APIRequestContext) => Promise<void>) | undefined
+
+  test.beforeAll(async ({ request }) => {
+    if (!process.env.MOLDY_TEST_RUN_ROOT || process.env.E2E_LANE !== 'scripted') {
+      throw new Error('Publishing a test policy requires an isolated scripted installation')
+    }
+    const headers = await loginApi(request)
+    const url = (await companyPolicyUrl(request)) + '/conversation-gate'
+    const current = await request.get(url)
+    const { configured, effective } = gateResponse.parse(await apiJson(current, 'read conversation policy'))
+    const save = async (
+      admin: APIRequestContext,
+      csrf: Record<string, string>,
+      version: string,
+      data: Record<string, unknown>,
+    ) => {
+      const response = await admin.put(url, { headers: { ...csrf, 'If-Match': version }, data })
+      return gateResponse.parse(await apiJson(response, 'save conversation policy'))
+    }
+    const published = await save(request, headers, current.headers().etag, {
+      ...configured,
+      web_mode: 'enforce',
+      prohibit_original: true,
+    })
+    restore = async (admin) => {
+      const csrf = await loginApi(admin)
+      const latest = await admin.get(url)
+      const previous = effective.web_output === 'not_applied'
+        ? { ...configured, web_mode: 'off', prohibit_original: false }
+        : configured
+      const restored = await save(admin, csrf, latest.headers().etag, previous)
+      expect(restored.configured).toEqual(previous)
+    }
+    expect(published.effective.web_output).toBe('enforce')
+  })
+
+  test.afterAll(async ({ request }) => {
+    await restore?.(request)
+  })
 }

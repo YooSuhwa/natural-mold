@@ -247,7 +247,7 @@ async def test_real_protected_transport(
         assert secret not in repr((state, upstream.writes, upstream.blobs, model.seen))
 
 
-@pytest.mark.usefixtures("unconfigured_company")
+@pytest.mark.usefixtures("unconfigured_company", "automatic_web_protection")
 @pytest.mark.parametrize("reuse", [False, True])
 async def test_verified_edit_survives_encrypted_worker_handoff(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, reuse: bool

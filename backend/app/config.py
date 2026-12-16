@@ -129,6 +129,7 @@ class Settings(AuthzSettings):
     guardrail_default_template: str = ""
     conversation_gate_ag_ui_max_bytes: int | None = Field(default=None, ge=1)
     conversation_gate_web_enabled: bool = True
+    conversation_gate_web_default_enabled: bool = False
     tool_connection_card_enabled: bool = True
     tool_connection_wait_enabled: bool = True
     tool_connection_runtime_enabled: bool = True

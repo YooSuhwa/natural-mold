@@ -1,5 +1,5 @@
 import { scriptedModelId } from './helpers/scripted-model'
-import { randomUUID } from 'node:crypto'
+import { newWebCommandId } from '../src/lib/ag-ui/web-command-id'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -53,10 +53,10 @@ test('opens short and long histories and restores every message across history p
       const run = await request.post(base + '/runs', {
         headers: csrf,
         data: {
-          runId: randomUUID(),
+          runId: newWebCommandId(),
           threadId: conversation.id,
           protocolVersion: '1.0',
-          messages: [{ id: randomUUID(), role: 'user', content: prompt(index) }],
+          messages: [{ id: newWebCommandId(), role: 'user', content: prompt(index) }],
         },
       })
       expect(run.ok()).toBe(true)

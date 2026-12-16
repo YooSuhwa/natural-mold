@@ -257,6 +257,7 @@ async def test_an_owner_repair_executor_failure_tells_the_owner_after_the_commit
     assert committed == [[("retry", "verifying")]]
 
 
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_default_protection_prevents_automatic_replay_of_failed_executor_input(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

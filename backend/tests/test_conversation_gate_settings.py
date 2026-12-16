@@ -350,7 +350,7 @@ async def test_detector_outage_and_recovery_change_only_live_web_status(
     assert paused["effective"]["web_ingress"] == paused["effective"]["web_output"] == "paused"
 
 
-@pytest.mark.usefixtures("unconfigured_company")
+@pytest.mark.usefixtures("unconfigured_company", "automatic_web_protection")
 async def test_default_installation_masks_until_the_company_chooses_otherwise(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -377,7 +377,7 @@ async def test_default_installation_masks_until_the_company_chooses_otherwise(
         assert (await client.get(GATE)).json() == body
 
 
-@pytest.mark.usefixtures("unconfigured_company")
+@pytest.mark.usefixtures("unconfigured_company", "automatic_web_protection")
 @pytest.mark.parametrize(
     ("web", "room"), [(True, True), (False, True), (True, False), (False, False)]
 )
@@ -433,3 +433,26 @@ async def test_upgrade_does_not_replace_stored_choices(db: AsyncSession, choice:
     assert await current_web_output_policy(db, TEST_TENANT_ID) is None
     policy = await read_admission_policy(db, TEST_TENANT_ID)
     assert policy.configured_mode == ("enforce" if choice == "draft" else "off")
+
+
+@pytest.mark.usefixtures("unconfigured_company")
+async def test_web_is_installed_but_needs_publication_while_rooms_mask_by_default(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.conversation_gate.policy import current_web_ingress_policy, current_web_output_policy
+
+    await make_admin(db)
+    monkeypatch.setattr(conversation_gate_admin, "queue_sessions", lambda: TestSession)
+    current = await client.get(GATE)
+    effective = current.json()["effective"]
+    assert effective["web_ingress"] == effective["web_output"] == "not_applied"
+    assert effective["room_ingress"] == effective["room_output"] == "enforce"
+    assert (await current_web_ingress_policy(db, TEST_TENANT_ID)).mode == "off"
+    assert await current_web_output_policy(db, TEST_TENANT_ID) is None
+    applied = await client.put(
+        GATE, json=current.json()["configured"], headers={"If-Match": current.headers["etag"]}
+    )
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["effective"]["web_ingress"] == "enforce"
+    assert (await current_web_ingress_policy(db, TEST_TENANT_ID)).mode == "enforce"
+    assert await current_web_output_policy(db, TEST_TENANT_ID) is not None

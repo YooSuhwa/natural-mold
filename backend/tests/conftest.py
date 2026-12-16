@@ -96,6 +96,13 @@ async def setup_db():
 
 
 @pytest.fixture
+def automatic_web_protection(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "conversation_gate_web_default_enabled", True)
+
+
+@pytest.fixture
 async def unconfigured_company(db: AsyncSession) -> None:
     """Use a tenant without a saved preference, even after a module seeded memberships."""
     from app.models.organization import Tenant

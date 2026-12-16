@@ -212,7 +212,27 @@ async def safe_message(
                 if type(reported_total) is int and 0 <= reported_total < 1 << 53
                 else usage["input_tokens"] + usage["output_tokens"]
             )
+        marker = message.additional_kwargs.get("moldy_stop")
+        if (
+            server_metadata
+            and policy.surface == "web_chat"
+            and direction == "egress"
+            and isinstance(marker, dict)
+            and marker.get("code") == "quota_exceeded"
+        ):
+            from app.schemas.ag_ui_snapshot import SnapshotQuotaStop
+
+            try:
+                recovery = SnapshotQuotaStop.model_validate(marker)
+            except ValueError:
+                pass
+            else:
+                extra["moldy_stop"] = {
+                    "code": "quota_exceeded",
+                    **recovery.model_dump(mode="json"),
+                }
         return AIMessage(
+            additional_kwargs=extra,
             id=ident,
             content=text,
             response_metadata={**metadata, **fields.get("response_metadata", {})},

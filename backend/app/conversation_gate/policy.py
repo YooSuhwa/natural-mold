@@ -299,7 +299,10 @@ def web_publication(values: Mapping[str, object]) -> bool:
     from app.conversation_gate.decisions import GateReason, GateRejected
 
     if SETTINGS_KEY not in values and WEB_PUBLISHED_KEY not in values:
-        return settings.conversation_gate_web_enabled
+        return (
+            settings.conversation_gate_web_enabled
+            and settings.conversation_gate_web_default_enabled
+        )
     published = values.get(WEB_PUBLISHED_KEY, False)
     if type(published) is not bool or (published and SETTINGS_KEY not in values):
         raise GateRejected(GateReason.STALE_POLICY)
@@ -330,7 +333,7 @@ def _room_only_default(values: Mapping[str, object]) -> bool:
     return (
         SETTINGS_KEY not in values
         and WEB_PUBLISHED_KEY not in values
-        and not settings.conversation_gate_web_enabled
+        and not web_publication(values)
         and settings.conversation_gate_room_text_enabled
     )
 

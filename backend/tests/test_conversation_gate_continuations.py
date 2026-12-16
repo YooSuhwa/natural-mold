@@ -33,6 +33,7 @@ from tests.test_ag_ui_resume import FIRST, _approval, _pending, _resolved, _slot
 
 @pytest.mark.parametrize("implicit", [False, True])
 @pytest.mark.parametrize("operation", ["edit", "regenerate"])
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_published_policy_rejects_missing_head_but_recovers_committed_binding(
     db: AsyncSession,
     operation: str,

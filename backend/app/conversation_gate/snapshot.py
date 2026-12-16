@@ -579,6 +579,9 @@ class _HistoryProjection:
                 AgUiSnapshotMessageLink.model_validate(
                     {
                         **refs,
+                        "quota_stop": link.quota_stop
+                        if self.policy.surface == "web_chat" and link.message_id in assistant_ids
+                        else None,
                         "connection_skipped": await self.requirements(link.connection_skipped),
                         "created_at": link.created_at,
                         "checkpoint_id": await self.checkpoint(link.checkpoint_id),

@@ -9,6 +9,7 @@ import {
 import { observeApprovalCard } from './helpers/approval-card-observations'
 
 import {
+  usePublishedWebProtection,
   restoreCompanyPolicy,
   saveCompanyPolicy,
   type SavedCompanyPolicy,
@@ -97,6 +98,8 @@ test.describe('tool approval modes', () => {
   let csrf: Record<string, string>
   let agentId = ''
   let saved: SavedCompanyPolicy | undefined
+
+  usePublishedWebProtection()
 
   test.beforeAll(async ({ request }) => {
     saved = await saveCompanyPolicy(request)

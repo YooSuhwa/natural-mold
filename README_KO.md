@@ -361,11 +361,11 @@ SKILL_SANDBOX_ENABLED=false docker compose up -d    # 끄기: 백엔드 컨테�
 
 ### 가드레일 한국어 모델
 
-**Docker로 설치하면 채팅 보호도 바로 켜지나요?** 네. 채팅 보호 설정과 게시 기록이 모두 없는 회사는
+**Docker로 설치하면 채팅 보호도 바로 켜지나요?** 미설정 회사는 프로젝트 룸에서만 기본으로
 로컬 공통·한국어 규칙으로 개인정보를 가리고 원문 보관을 금지합니다. 첫 기동 때 `pii-model-fetch`가 고정 리비전의 schift-ko-pii-v7 파일(약 160 MB)을
 받아 해시를 확인합니다. `pii-detector`의 `healthy`는 모델을 읽었다는 뜻입니다.
 
-일반 웹 채팅과 프로젝트 룸에 적용합니다. 보호 중인 일반 웹 채팅에서는 첨부·자료 인용과 도구 사용이
+일반 웹 채팅은 관리자가 정책을 게시하면 적용됩니다. 보호 중에는 실행 중 추가 지시, 대기열 편집과 일부 도구 화면이
 제한되고 공개 링크에서 파일과 실행 기록이 숨겨집니다. 회사 관리자는 **설정 → 회사 → 가드레일**에서
 **사용 안 함**, **관찰**, **강제 적용**을 선택할 수 있습니다.
 기존 설치에서 명시한 `false`와 게시하지 않은 초안은 유지됩니다. 관찰 모드는 탐지 건수를 기록하고, 강제 적용 모드는
@@ -529,7 +529,8 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | `true`이면 새 계정 메일 발급을 멈춥니다. 이미 받은 유효한 코드와 링크는 계속 확인할 수 있습니다. |
 | `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `true` | 로그인 화면에 3D 몰디를 표시합니다. 빌드할 때 `false`로 설정하거나 동작 줄이기를 켠 경우, WebGL2를 쓸 수 없는 경우에는 기본 이미지를 표시합니다. |
 | `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | 구버전과 혼용할 때는 모든 인스턴스에 `false`를 지정합니다. 저장된 주간 한도는 계속 적용되며 관리자가 해제할 수 있습니다. |
-| `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `true` | 웹과 룸의 텍스트 처리 경로를 각각 설치합니다. 미설정 회사는 자동 가림과 원문 보관 금지가 기본입니다. 룸 스위치를 끄면 새 글과 수정도 중단됩니다. |
+| `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `true` | 웹과 룸의 텍스트 처리 경로를 각각 설치합니다. 미설정 회사의 룸은 자동 가림을 적용합니다. 룸 스위치를 끄면 새 글과 수정도 중단됩니다. |
+| `CONVERSATION_GATE_WEB_DEFAULT_ENABLED` | `false` | 웹 보호를 설치한 환경에서 정책과 게시 기록이 없는 회사의 일반 웹 채팅에 자동 가림을 적용합니다. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | 읽기 전용 속성이나 힌트를 신뢰할 MCP 출처의 JSON 목록입니다. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant`(`multi_tenant` 전용), `invite_only`, `closed`. |
 | `DEPLOYMENT_MODE` | `single_tenant` | `multi_tenant`이면 플랫폼 회사 관리가 열립니다. |
