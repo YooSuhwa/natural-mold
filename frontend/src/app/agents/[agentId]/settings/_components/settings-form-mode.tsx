@@ -17,42 +17,37 @@ interface SettingsFormModeProps {
 export function SettingsFormMode({ agentId, draft, actions, toolManifest }: SettingsFormModeProps) {
   const { canEdit } = useAgentAccess()
   return (
-    <fieldset
+    <FormMode
       disabled={!canEdit}
-      data-testid="agent-settings-form"
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
-    >
-      <FormMode
-        systemPrompt={draft.systemPrompt}
-        onSystemPromptChange={actions.setSystemPrompt}
-        toolManifest={toolManifest}
-        selectedSubAgentIds={draft.selectedSubAgentIds}
-        onToggleSubAgent={actions.toggleSubAgent}
-        currentAgentId={agentId}
-        modelId={draft.modelId}
-        onModelIdChange={actions.setModelId}
-        temperature={draft.temperature}
-        onTemperatureChange={actions.setTemperature}
-        topP={draft.topP}
-        onTopPChange={actions.setTopP}
-        maxTokens={draft.maxTokens}
-        onMaxTokensChange={actions.setMaxTokens}
-        highReasoning={draft.highReasoning}
-        onHighReasoningChange={actions.setHighReasoning}
-        onResetModelParams={actions.resetModelParams}
-        fallbackIds={draft.fallbackIds}
-        onFallbackIdsChange={actions.setFallbackIds}
-        selectedToolIds={draft.selectedToolIds}
-        onToggleTool={actions.toggleTool}
-        selectedMcpToolIds={draft.selectedMcpToolIds}
-        onToggleMcpTool={actions.toggleMcpTool}
-        selectedSkillIds={draft.selectedSkillIds}
-        onToggleSkill={actions.toggleSkill}
-        selectedMiddlewareTypes={draft.selectedMiddlewareTypes}
-        onToggleMiddleware={actions.toggleMiddleware}
-        requiredLinkIds={draft.requiredLinkIds}
-        onToggleRequired={actions.toggleRequired}
-      />
-    </fieldset>
+      systemPrompt={draft.systemPrompt}
+      onSystemPromptChange={actions.setSystemPrompt}
+      toolManifest={toolManifest}
+      selectedSubAgentIds={draft.selectedSubAgentIds}
+      onToggleSubAgent={actions.toggleSubAgent}
+      currentAgentId={agentId}
+      modelId={draft.modelId}
+      onModelIdChange={actions.setModelId}
+      temperature={draft.temperature}
+      onTemperatureChange={actions.setTemperature}
+      topP={draft.topP}
+      onTopPChange={actions.setTopP}
+      maxTokens={draft.maxTokens}
+      onMaxTokensChange={actions.setMaxTokens}
+      highReasoning={draft.highReasoning}
+      onHighReasoningChange={actions.setHighReasoning}
+      onResetModelParams={actions.resetModelParams}
+      fallbackIds={draft.fallbackIds}
+      onFallbackIdsChange={actions.setFallbackIds}
+      selectedToolIds={draft.selectedToolIds}
+      onToggleTool={actions.toggleTool}
+      selectedMcpToolIds={draft.selectedMcpToolIds}
+      onToggleMcpTool={actions.toggleMcpTool}
+      selectedSkillIds={draft.selectedSkillIds}
+      onToggleSkill={actions.toggleSkill}
+      selectedMiddlewareTypes={draft.selectedMiddlewareTypes}
+      onToggleMiddleware={actions.toggleMiddleware}
+      requiredLinkIds={draft.requiredLinkIds}
+      onToggleRequired={actions.toggleRequired}
+    />
   )
 }
