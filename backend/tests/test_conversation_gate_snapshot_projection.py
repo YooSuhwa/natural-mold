@@ -480,3 +480,27 @@ async def test_scoped_secret_in_a_historical_identity_does_not_escape_on_failure
             secret_values={opaque_credential},
         )
     assert get_run_secrets() is prior_secrets
+
+
+async def test_protected_web_preserves_only_public_quota_recovery(
+    historical_snapshot: AgUiSnapshot,
+) -> None:
+    from langchain_core.messages import AIMessage
+
+    from app.conversation_gate.model_messages import safe_message
+    from app.schemas.ag_ui_snapshot import SnapshotQuotaStop
+
+    policy = GatePolicy(tenant_id=uuid4(), mode="enforce", surface="web_chat")
+    recovery = {"blocking_reasons": ["week"], "recovery": "policy_change", "retry_at": None}
+    marker = {"code": "quota_exceeded", **recovery}
+    saved = await safe_message(
+        policy,
+        AIMessage(content="Stopped", additional_kwargs={"moldy_stop": {**marker, "used": 17}}),
+        direction="egress",
+    )
+    assert saved.additional_kwargs == {"moldy_stop": marker}
+    stop = SnapshotQuotaStop.model_validate(marker)
+    for link in historical_snapshot.message_links:
+        link.quota_stop = stop
+    protected = await protect_snapshot(historical_snapshot, policy)
+    assert [link.quota_stop for link in protected.message_links] == [None, stop]

@@ -35,6 +35,7 @@ from app.services.conversation_run_state import request_cancel_run
 from app.tenancy.checkpoint_audit import checkpoint_tenant
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.authz.test_goal_rls_integration import _actor
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 _PUBLIC = "test-ui:run-01"
@@ -45,6 +46,13 @@ _DIGEST = "1" * 64
 def lab() -> Iterator[RlsLab]:
     with rls_lab() as database:
         yield database
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _legacy_receipts(lab: RlsLab) -> None:
+    """These tests deliberately enqueue uninspected legacy commands under RLS."""
+    with lab.admin.begin() as db:
+        db.execute(opt_out_of_chat_gate(lab.tenant_a, lab.tenant_b))
 
 
 @pytest.fixture

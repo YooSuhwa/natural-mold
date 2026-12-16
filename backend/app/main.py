@@ -223,6 +223,8 @@ def create_app() -> FastAPI:
             "X-Room-Filename",
             "X-Room-File-Id",
             "X-Expected-Version",
+            "X-Moldy-Private-Inputs",
+            "X-Moldy-Connection-Wait",
         ],
         expose_headers=[
             "X-Logout-Context",
@@ -235,6 +237,7 @@ def create_app() -> FastAPI:
             "X-Moldy-Run-Id",
             "X-Moldy-Output-Policy-Version",
             "X-Moldy-Message-Id",
+            "X-Moldy-Private-Inputs",
             "X-Moldy-Input-Id",
             "X-Moldy-Input-Status",
             "X-Moldy-Input-Position",

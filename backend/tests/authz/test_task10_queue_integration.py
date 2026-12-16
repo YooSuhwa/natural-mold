@@ -20,6 +20,7 @@ from fastapi import HTTPException
 from sqlalchemy import update
 
 from app.agent_runtime.prepared_run_registry import LEASE_MISSING
+from app.config import settings
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -119,14 +120,16 @@ async def test_native_archive_first_blocks_claim_and_cancels_pending_input(
     assert kit.SENDS == [] and harness.leases == []
 
 
+@pytest.mark.parametrize("enabled_after_restart", [True, False])
 async def test_native_restart_terminalizes_lost_lease_without_reconstruction(
-    task10_lane: Lane, tmp_path: Path
+    task10_lane: Lane, tmp_path: Path, enabled_after_restart: bool
 ) -> None:
     async with task10_lane.sessions() as db:
         harness, input_id, run_id, lost, registry = await qkit.paired_then_lost(
             db, tmp_path, task10_lane.monkeypatch
         )
     task10_lane.rebind()
+    task10_lane.monkeypatch.setattr(settings, "prepared_run_lease_enabled", enabled_after_restart)
     task10_lane.track(run_id)
     admin = await task10_lane.admin(harness.seeded.graph.context)
     assert (await task10_lane.lifecycle(admin, "archive")).status_code == 200

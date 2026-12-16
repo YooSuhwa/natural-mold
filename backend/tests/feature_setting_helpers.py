@@ -49,3 +49,9 @@ def enable_child_instructions(monkeypatch: pytest.MonkeyPatch, enabled: bool = T
 
     monkeypatch.setattr(settings, "child_tasks_enabled", enabled)
     company_default_on(monkeypatch, AGENTS_ASYNC_SUBAGENTS)
+
+
+@pytest.fixture
+def legacy_run_executor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise mocks of execute_agent_invoke/stream, which a frozen graph never calls."""
+    monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)

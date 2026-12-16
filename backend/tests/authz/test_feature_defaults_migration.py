@@ -28,14 +28,14 @@ def test_fresh_install_bootstrap_company_gets_standard_features() -> None:
 
 
 def test_upgrade_preserves_even_an_empty_existing_company_and_downgrades() -> None:
-    with rls_lab(revision="i115_document_spend_merge") as lab:
+    with rls_lab(revision="i116_merge_docs_wait_indexes") as lab:
         config = alembic_config(lab.admin_url)
         before = _company(lab)
         assert "feature_defaults" not in before
-        command.upgrade(config, "i116_feature_defaults")
+        command.upgrade(config, "i117_feature_defaults")
         company = _company(lab)
         assert company == {**before, "feature_defaults": "legacy"}
         for key in STANDARD_FEATURES:
             assert decide(key, stored_values(company)).value is False, key
-        command.downgrade(config, "i115_document_spend_merge")
+        command.downgrade(config, "i116_merge_docs_wait_indexes")
         assert _company(lab) == before

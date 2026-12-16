@@ -234,7 +234,11 @@ class ChildTaskLifecycle:
                 raise
             except ChildTaskStopped:
                 raise
-            except Exception:
+            except Exception as exc:
+                from app.agent_runtime.prepared_task_tool_handler import TERMINALIZED
+
+                if isinstance(exc, DispatchDeniedError) and exc.code == TERMINALIZED:
+                    raise
                 await self._finish(task, "failed")
                 raise
             finally:

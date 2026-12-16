@@ -285,7 +285,7 @@ async def test_agent_membership_mutations_change_the_roster_and_emit_body_free_a
     assert candidates.json() == {"items": [identity]}
     roster_identity = {
         "agent_id": str(agent.id),
-        "display_name": f"Agent {agent.id.hex[:8]}",
+        "display_name": "Synthetic writer",
         "availability": "available",
     }
     payload = {"agent_id": str(agent.id), "role": "writer"}

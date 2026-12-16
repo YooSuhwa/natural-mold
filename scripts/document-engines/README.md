@@ -11,13 +11,13 @@ OUT=$(mktemp -d)
 node scripts/document-engines/install-text.mjs "$OUT/moldy-document-text-0.14.625-1.tgz"
 ```
 
-웹 빌드 호스트에는 검수한 tgz 파일과 설치 명령만 필요합니다. Next 빌드 전에 설치해야 합니다. 설치 결과는 `frontend/public/document-engines/`에 라이선스, 고지문과 함께 생성합니다. 핀은 `frontend/src/lib/api/text-engine.json`에 있습니다. 새 버전은 빌드 이름, 파일 해시, 서버의 허용 버전을 함께 바꾸고 브라우저 회귀 검사를 다시 실행합니다. 설치하지 않은 환경에서는 `DOCUMENT_EDITOR_ENABLED`의 기본값 false를 유지합니다. 활성화하려면 `ARTIFACT_REVISIONS`도 true로 설정합니다. 패키지 검사에 실패하면 작업본을 만들지 않고 기존 미리보기를 유지합니다.
+웹 빌드 호스트에는 검수한 tgz 파일과 설치 명령만 필요합니다. Next 빌드 전에 설치해야 합니다. 설치 결과는 `frontend/public/document-engines/`에 라이선스, 고지문과 함께 생성합니다. 핀은 `frontend/src/lib/api/text-engine.json`에 있습니다. 새 버전은 빌드 이름, 파일 해시, 서버의 허용 버전을 함께 바꾸고 브라우저 회귀 검사를 다시 실행합니다. 개발 서버는 시작할 때 설치된 원문 편집기의 해시를 대조합니다. Next.js는 시작 또는 빌드할 때 Word·발표 자료·차트의 스크립트를 각각 대조합니다. 설치 후 서버와 워커를 다시 시작하세요. 패키지 검사에 실패하면 작업본을 만들지 않고 기존 미리보기를 유지합니다.
 
 문서 원문은 검증한 코드와 분리해 전용 포트의 연결 시점에 전달합니다. 격리 프레임은 동일 출처 권한과 네트워크 권한이 없습니다. 혼합 개행, 잘못된 UTF-8, NUL, 4 MiB를 넘는 텍스트는 직접 편집을 열지 않습니다.
 
 ## Docker Compose에 문서 편집 추가하기
 
-몰디 기본 설치는 그대로 사용할 수 있습니다. 편집 기능을 쓸 때만 이 구성을 선택합니다. Python 3.11 이상, Docker Compose와 호스트 CPU에 맞는 **신뢰한 빌드의 문서 묶음**이 필요합니다. 현재 이 저장소는 소스와 빌드 절차를 제공합니다. 공식 npm 패키지나 공개 이미지 저장소를 전제하지 않습니다. 일반 앱 이미지, 읽기 워커와 OCR 모델을 처음 빌드할 때는 네트워크가 필요할 수 있습니다.
+문서 기능을 자동으로 선택하려면 아래의 `deploy.py auto`로 실행합니다. Python 3.11 이상, Docker Compose와 호스트 CPU에 맞는 **신뢰한 빌드의 문서 묶음**이 필요합니다. 현재 이 저장소는 소스와 빌드 절차를 제공합니다. 공식 npm 패키지나 공개 이미지 저장소를 전제하지 않습니다. 일반 앱 이미지, 읽기 워커와 OCR 모델을 처음 빌드할 때는 네트워크가 필요할 수 있습니다.
 
 ### 빌드 담당자가 준비할 파일
 
@@ -35,13 +35,30 @@ python3 scripts/document-engines/deploy.py pack "$CANDIDATES" "$KIT"
 
 ```bash
 python3 scripts/document-engines/deploy.py install "$KIT" --sha256 "$KIT_SHA256"
-python3 scripts/document-engines/deploy.py compose up -d --build
-python3 scripts/document-engines/deploy.py compose ps
+python3 scripts/document-engines/deploy.py auto up -d --build
+python3 scripts/document-engines/deploy.py auto ps
 ```
 
 설치 명령은 이미지와 패키지의 해시, 브라우저 코드 버전, 읽기 워커를 대조한 뒤 로컬 이미지를 불러옵니다. 실행 중인 앱은 다음 `up`에서 바뀝니다. `docker/document-engines/`에는 선택 정보와 해시별 웹 패키지를 보관합니다. 같은 묶음을 다시 설치해도 이전 선택을 덮어쓰지 않습니다. 새 버전을 설치한 뒤에도 복구용 Docker 이미지를 유지합니다.
 
-`deploy.py compose`는 기본 구성에 `docker-compose.documents.yml`과 `docker-compose.editor.yml`을 순서대로 추가합니다. 다른 구성 파일을 쓰는 설치에서는 기존 추가 파일도 `compose -f 경로 up -d --build`처럼 함께 지정합니다. 이 구성을 유지하는 동안에는 기본 `docker compose up` 대신 위 명령을 사용합니다. 새 웹 빌드는 npm 설치 스크립트와 네트워크를 끄고 패키지 4개를 설치합니다. rhwp와 PDF.js 파일은 기존 빌드에서 함께 준비합니다.
+### 기본값과 중지 방법
+
+`auto`는 실행할 때마다 선택한 묶음의 후보 해시, 읽기 워커, 웹 패키지 4개와 로컬 이미지 ID 3개를 확인합니다. 통과하면 기본 구성에 `docker-compose.documents.yml`과 `docker-compose.editor.yml`을 추가합니다. 묶음이 없거나 검증에 실패하면 이유를 출력하고 기본 구성으로 실행합니다. 자동 실행은 검수되지 않은 파일을 탐색하거나 설치하지 않습니다. 해시가 일치하는 묶음을 재설치하면 손상된 디렉터리를 `damaged-*`로 보관하고 복구합니다.
+
+| 항목 | 설정하지 않았을 때 | 끄는 방법 |
+|---|---|---|
+| 첨부 읽기·범위·버전 | 기본 설치에서도 사용 | `DOCUMENT_READ_V2=false`, `DOCUMENT_RANGE_TOOLS=false`, `ARTIFACT_REVISIONS=false` |
+| OCR | 읽기 워커와 모델이 준비되면 사용 | `DOCUMENT_OCR_ENABLED=false` |
+| 원문·항목 편집 | 검증한 묶음에서 사용. 버전 기능 필요 | `DOCUMENT_EDITOR_ENABLED=false` |
+| 차트 생성 | 검증한 묶음에서 사용 | `DOCUMENT_SLIDE_CHARTS_ENABLED=false`, `DOCUMENT_SHEET_CHARTS_ENABLED=false` |
+| 한글 ↔ Word와 한글 PDF | 검증한 묶음에서 사용 | `DOCUMENT_WORD_IMPORT_ENABLED=false`, `DOCUMENT_HANGUL_IMPORT_ENABLED=false`, `DOCUMENT_HANGUL_PDF_ENABLED=false` |
+| 웹 뷰어 | 승인된 각 스크립트가 있으면 사용 | 빌드 환경에서 `NEXT_PUBLIC_MOLDY_WORD=false`, `NEXT_PUBLIC_MOLDY_SLIDES=false`, `NEXT_PUBLIC_MOLDY_CHART=false` |
+
+서버 설정은 `backend/.env`에 둡니다. 명시적인 false와 빈 `DOCUMENT_PARSE_FORMATS=`는 그대로 적용합니다. 이전 예시에서 복사한 값을 자동으로 전환하려면 해당 줄을 제거하세요. `auto`와 `compose` 실행 시 셸에 지정한 문서 스위치가 우선하며 API와 두 워커에 같이 전달됩니다. 웹 설정은 셸에서 지정하고 다시 빌드합니다. `DOCUMENT_EDITOR_BUILD=off python3 scripts/document-engines/deploy.py auto up -d --build`로 기본 구성만 선택할 수 있습니다. 기존 문서 서비스는 별도 중지해야 할 수 있습니다. DB와 버전 파일은 보존하세요.
+
+검증 실패 시 실행을 중단하려면 `deploy.py compose` 또는 셸에서 `DOCUMENT_EDITOR_BUILD=on`을 사용합니다. `docker compose up`만 실행하면 기본 구성만 적용됩니다. 추가 구성 파일은 `auto -f 경로 up -d --build`로 지정합니다. 로그인 후 `GET /api/documents/capabilities`에서 `formats`, `read_v2`, `range_tools`, `revisions`, `ocr`, `editors`, `charts`, `generation`, `conversions`를 확인하세요. 서비스가 응답하지 않거나 이미지 ID가 다르면 해당 엔진의 작업을 목록에서 제외합니다. HWP 원본은 HWPX로 변환해 편집합니다.
+
+새 웹 빌드는 npm 설치 스크립트와 네트워크를 끄고 패키지 4개를 설치합니다. rhwp와 PDF.js 파일은 기존 빌드에서 함께 준비합니다.
 
 Office·한글·PDF 출력 서비스는 각자 고정 이미지와 Unix 소켓을 사용합니다. 외부 포트, 사용자 저장소 또는 Docker 제어 소켓을 이 서비스에 연결하지 않습니다. 요청마다 새 작업 프로세스를 시작하며, 서비스 교체로 이미지 ID가 달라지면 원문을 보내기 전에 중단합니다. 출력 서비스는 작업 중 최대 3,600 MiB, Office와 한글 서비스는 각각 최대 1 GiB를 사용하도록 제한합니다. 문서 생성·편집은 서버 기능과 권한이 허용한 개인 대화에 한정됩니다.
 
@@ -261,7 +278,7 @@ python3 scripts/document-engines/candidate.py "$CANDIDATES" --with-sheet-charts 
 
 ### 발표 자료의 단일 계열 세로 막대 차트
 
-기본값은 꺼짐입니다. GenOffice 발표 자료 뷰어를 설치하고 후보 검사에 `--with-slides --with-slide-charts`를 포함합니다. 격리 브라우저 시험에서는 두 엔진 이미지와 `E2E_DOCUMENT_SLIDES=enabled`를 함께 지정합니다. 두 번째 장의 막대 세 개를 확인한 뒤 해당 조합에서만 `NEXT_PUBLIC_MOLDY_SLIDES=true`로 웹을 빌드하고 서버와 워커에 `DOCUMENT_SLIDE_CHARTS_ENABLED=true`를 설정합니다. 이전 조합으로 복구하기 전에 서버와 워커의 이 옵션을 끕니다. 후보 설정에서 `slide_charts`가 true이고 웹에 `slides`가 있을 때만 켤 수 있습니다. 키가 없는 예전 후보나 false인 후보를 복구할 때는 꺼 둡니다. 후보 검사 스크립트는 서버 설정을 바꾸지 않습니다.
+묶음을 사용하지 않는 개별 실험 환경에서는 기본값이 꺼짐입니다. GenOffice 발표 자료 뷰어를 설치하고 후보 검사에 `--with-slides --with-slide-charts`를 포함합니다. 격리 브라우저 시험에서는 두 엔진 이미지와 `E2E_DOCUMENT_SLIDES=enabled`를 함께 지정합니다. 두 번째 장의 막대 세 개를 확인한 뒤 해당 조합에서만 `NEXT_PUBLIC_MOLDY_SLIDES=true`로 웹을 빌드하고 서버와 워커에 `DOCUMENT_SLIDE_CHARTS_ENABLED=true`를 설정합니다. 이전 조합으로 복구하기 전에 서버와 워커의 이 옵션을 끕니다. 후보 설정에서 `slide_charts`가 true이고 웹에 `slides`가 있을 때만 켤 수 있습니다. 키가 없는 예전 후보나 false인 후보를 복구할 때는 꺼 둡니다. 후보 검사 스크립트는 서버 설정을 바꾸지 않습니다.
 
 ```json
 {
@@ -292,7 +309,7 @@ export DOCUMENT_PRINT_IMAGE=$(docker image inspect moldy-print:local-01 --format
 
 한 번에 작업 하나씩, CPU 3개와 메모리 3600 MiB 한도에서 QEMU로 새 게스트를 실행합니다. 파일 하나와 승인된 그림만 읽기 전용 디스크에 넣습니다. Xvfb와 Electron은 UID 1001에서 실행합니다. 렌더러에 적용된 추가 권한 금지, Seccomp, PID 격리와 네트워크 장치 부재를 검사합니다. 별도 검사 이미지도 이 소스의 hangul/build.sh로 빌드해야 합니다. 기존 이미지에는 audit과 render가 없을 수 있습니다.
 
-원본은 최대 4 MiB입니다. 서명, 숨은 데이터, 외부 그림이나 지원하지 않는 구조 때문에 손실 가능성이 있으면 변환을 거절합니다. Word의 큰 독립 그림은 출력용 복사본에서 비율을 유지해 줄입니다. PDFium과 pypdf로 최대 12쪽의 글, 그림 위치, 흰 쪽, 누락과 추가 페이지를 검사합니다. 세로 막대는 양수 정수로 한정하며 PDF의 숫자와 도형도 대조합니다. 검증한 표본 이외의 임의 레이아웃이나 글리프별 시각적 일치는 보증하지 않습니다. 기본 설정과 운영 환경은 꺼져 있습니다.
+원본은 최대 4 MiB입니다. 서명, 숨은 데이터, 외부 그림이나 지원하지 않는 구조 때문에 손실 가능성이 있으면 변환을 거절합니다. Word의 큰 독립 그림은 출력용 복사본에서 비율을 유지해 줄입니다. PDFium과 pypdf로 최대 12쪽의 글, 그림 위치, 흰 쪽, 누락과 추가 페이지를 검사합니다. 세로 막대는 양수 정수로 한정하며 PDF의 숫자와 도형도 대조합니다. 검증한 표본 이외의 임의 레이아웃이나 글리프별 시각적 일치는 보증하지 않습니다. 검증한 출력기가 없는 환경에서는 꺼져 있습니다.
 
 ```bash
 cd backend

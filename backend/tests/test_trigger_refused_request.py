@@ -18,6 +18,8 @@ from app.services.memory_trigger_memo import TRIGGER_MEMO_JOB
 from tests.conftest import TestSession
 from tests.test_agent_lifecycle_trigger_runtime import _seed_trigger
 
+pytestmark = pytest.mark.usefixtures("legacy_run_executor")
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("refused", [False, True])

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,8 @@ import { UserInputUI } from '../user-input-ui'
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
+  useLocale: () => 'ko',
+  useFormatter: () => ({ list: (values: Iterable<string>) => [...values].join(', ') }),
 }))
 
 type ToolUiRender = {
@@ -30,7 +33,13 @@ describe('부분 스트리밍 args 방어 (M8-4)', () => {
       function AuthRequiredUnderTest() {
         return renderAuthRequired({ args, status: { type: 'running' } })
       }
-      expect(() => render(<AuthRequiredUnderTest />)).not.toThrow()
+      expect(() =>
+        render(
+          <QueryClientProvider client={new QueryClient()}>
+            <AuthRequiredUnderTest />
+          </QueryClientProvider>,
+        ),
+      ).not.toThrow()
     }
   })
 

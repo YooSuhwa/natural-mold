@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_control import OrgControlContext
 from app.authz.policies import GOVERNANCE, SELF, authz_policy
 from app.dependencies import get_db, verify_csrf
-from app.routers.org_retention import retention_policy_context
+from app.routers.org_catalog import org_policy_read_context
 from app.routers.orgs import mutation_request, org_read_context
 from app.schemas.feature_settings import FeatureSettingsView, FeatureUpdate
 from app.services.feature_settings_admin import organization_features, update_organization_feature
@@ -35,7 +35,7 @@ async def put_organization_feature(
     payload: FeatureUpdate,
     response: Response,
     _csrf: None = Depends(verify_csrf),
-    context: OrgControlContext = Depends(retention_policy_context),
+    context: OrgControlContext = Depends(org_policy_read_context),
     mutation: OrgMutationRequest = Depends(mutation_request),
 ) -> FeatureSettingsView:
     view = await update_organization_feature(mutation, context, key, payload.value)

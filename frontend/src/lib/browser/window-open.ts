@@ -34,3 +34,18 @@ export function navigateOpenedWindow(openedWindow: Window, url: string): boolean
   openedWindow.location.href = href
   return true
 }
+
+export function watchWindowClosed(
+  openedWindow: Window,
+  onClosed: () => void,
+  intervalMs = 500,
+): () => void {
+  let closedPolls = 0
+  const timer = setInterval(() => {
+    closedPolls = openedWindow.closed ? closedPolls + 1 : 0
+    if (closedPolls < 2) return
+    clearInterval(timer)
+    onClosed()
+  }, intervalMs)
+  return () => clearInterval(timer)
+}

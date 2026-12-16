@@ -33,6 +33,7 @@ from app.services.conversation_run_queue_mutations import (
 )
 from app.services.conversation_run_queue_payload import refused_payload
 from app.services.steer_inputs import SteerExtras
+from app.services.tool_connection_wait_queue import is_held, require_not_waiting
 
 _INTERRUPT_PRIORITY = 100
 
@@ -110,6 +111,7 @@ async def apply_pending_input(
     )
     if queued is None:
         raise queue_input_not_found()
+    await require_not_waiting(db, queued.id)
     request_id = uuid.uuid5(input_id, f"apply:{expected_revision}:{run_id}")
     if queued.status == "canceled" and queued.revision == expected_revision + 1:
         transferred = await db.scalar(
@@ -214,6 +216,7 @@ async def promote_pending_input(
     )
     if queued is None:
         raise queue_input_not_found()
+    await require_not_waiting(db, queued.id)
     if queued.source == "goal_followup":
         raise _conflict("A goal followup cannot interrupt a user input")
     if queued.status != "pending":
@@ -237,6 +240,9 @@ async def promote_pending_input(
         await queue_admission_policy(db, queued, context, conversation_source=conversation.source)
     queued.priority = _INTERRUPT_PRIORITY
     queued.revision += 1
+    await db.flush()
+    if active is not None and await is_held(db, queued.id):
+        active = None
     if active is not None:
         await conversation_run_service.request_cancel_run(db, active, reason="steer")
     await db.flush()

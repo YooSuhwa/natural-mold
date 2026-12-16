@@ -4,7 +4,6 @@ server {
     root /usr/share/nginx/html;
     absolute_redirect off;
 
-    # Compose can replace either service while the gateway continues serving Office.
     resolver ${NGINX_LOCAL_RESOLVERS} valid=2s;
     resolver_timeout 5s;
     set $api_upstream "${MOLDY_API_UPSTREAM}";

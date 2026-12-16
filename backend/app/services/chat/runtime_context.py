@@ -16,7 +16,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
-from app.agent_runtime.identity import AgentRunIdentity
+from app.agent_runtime.identity import AgentRunIdentity, AgentRunSource
 from app.agent_runtime.mcp_auth_context import mcp_auth_fields
 from app.agent_runtime.room_resource_connections import room_connection_fields
 from app.authz import tool_blocks
@@ -32,9 +32,14 @@ from app.authz.runtime_capability_scope import (
 )
 from app.authz.scoping import private_scope_predicate, private_scoped
 from app.authz.service import AuthzService
+from app.chat_recovery.identity import CONNECTION_REVISION
+from app.credentials import connection_requirements as requirements
 from app.credentials.run_resolution import RunCredentialResolver
 from app.credentials.run_subject import subject_for_agent
+from app.guardrails.policy import resolve_tool_risk
+from app.guardrails.tool_risk import ToolRiskPolicy, hides_stand_in
 from app.mcp import review
+from app.mcp.apps import normalize_tool_ui_meta, tool_allows_visibility
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import Conversation
@@ -44,7 +49,8 @@ from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink, Tool
 from app.outbound.destination import destination_config
 from app.skills.runtime import build_skills_for_agent
-from app.tools.keys import default_config
+from app.tools.keys import default_config, ref_from_config
+from app.tools.risk import risk_from_tool_config
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +157,8 @@ async def build_tools_config(
     read_only: bool = False,
     authz: AuthzService | None = None,
     plan: RuntimeAccessPlan | None = None,
+    skipped: list[dict[str, Any]] | None = None,
+    preview: bool = False,
 ) -> list[dict[str, Any]]:
     """Build the runtime tools_config list for an agent.
 
@@ -162,13 +170,24 @@ async def build_tools_config(
     resolves without decisions, errors for missing connections or OAuth refresh.
     MCP tool links are emitted in the executor's ``mcp_server_url`` shape. ``plan``
     (``prepare_authorized_runtime``, F-06) already decided the agent and its links.
+    With the connection card flag an optional link (readiness ``required``, one MCP server
+    is required when any of its links is) whose connection is missing or broken is left
+    out and its requirement appended to ``skipped``; with the runtime flag a left-out MCP
+    server's item also offers a connection substitute for each of its tools with an
+    approved input schema the model sees, unless the company's tool policy switches the
+    tool off or blocks it (3-4, ``connection_requirements.SUBSTITUTE_KEY``). Only a chat
+    run offers one: a person in the conversation answers its card, while an Agent API
+    call, a channel, a schedule, a workflow step or a subagent has nobody to answer it,
+    so their notice stays as 1-1 made it. ``preview`` (with ``read_only``, the settings
+    preview of the tool information block, 4-4) leaves out and offers substitutes for the
+    optional links a run would leave out, still resolving read-only.
     """
 
     if plan is None:
         await require_runnable_agent(agent, context, identity, authz)
     subject = subject_for_agent(agent, context, identity, read_only=read_only)
     decided = plan.decided if plan is not None else frozenset()
-    resolver = RunCredentialResolver(db, subject, authz, decided=decided)
+    resolver = RunCredentialResolver(db, subject, authz, decided=decided, preview=preview)
     configs: list[dict[str, Any]] = []
     runtime_actor_user_id = (
         identity.caller_user_id or identity.agent_owner_user_id
@@ -182,11 +201,18 @@ async def build_tools_config(
         "credential_subject_user_id": str(subject.account_user_id),
     }
 
+    def required(kind: str, target: Any, declared: bool) -> bool:
+        if plan is None:
+            return bool(declared)
+        return plan.required_of(kind, target, declared)
+
     for link in plan.tool_links if plan is not None else agent.tool_links:
         tool = link.tool
         if tool is None or not tool.enabled or not registered(tool):
             continue
-        resolved = await resolver.tool(tool)
+        resolved = await resolver.tool(tool, required=required("tool", link.tool_id, link.required))
+        if resolver.skipped_resource("tool", tool.id):
+            continue
         configs.append(
             {
                 "tool_id": str(tool.id),
@@ -199,6 +225,11 @@ async def build_tools_config(
                 "credentials": resolved.values.reveal() if resolved else None,
                 "credential_id": str(resolved.credential_id) if resolved else None,
                 "credential_destination": destination_config(resolved, identity, agent.user_id),
+                **(
+                    {CONNECTION_REVISION: resolved.connection_revision}
+                    if resolved and resolved.connection_revision
+                    else {}
+                ),
                 **room_connection_fields(context, tool, resolved),
                 **default_config(tool.approval_default),
                 **actor,
@@ -216,6 +247,9 @@ async def build_tools_config(
         if db is not None
         else set()
     )
+    links: dict[str, list[str]] = {}
+    server_required: dict[Any, bool] = {}
+    usable: list[Any] = []
     for mcp_link in mcp_links:
         mcp_tool = mcp_link.mcp_tool
         if mcp_tool is None or not review.is_usable(mcp_tool) or mcp_tool.server is None:
@@ -225,8 +259,19 @@ async def build_tools_config(
         server = mcp_tool.server
         if not registered(server):
             continue
-        resolution = await resolver.mcp(server)
-        if resolution is None:
+        links.setdefault(str(server.id), []).append(mcp_tool.name)
+        server_required[server.id] = server_required.get(server.id, False) or required(
+            "mcp_tool", mcp_link.mcp_tool_id, mcp_link.required
+        )
+        usable.append(mcp_tool)
+    for mcp_tool in usable:
+        server = mcp_tool.server
+        resolution = await resolver.mcp(
+            server,
+            required=server_required[server.id],
+            tool_names=links[str(server.id)],
+        )
+        if resolution is None or (resolver.preview and _app_only(mcp_tool)):
             continue
         configs.append(
             {
@@ -256,5 +301,90 @@ async def build_tools_config(
             }
         )
 
-    resolver.raise_missing()
+    resolver.raise_missing(links)
+    if skipped is not None:
+        items = resolver.skipped
+        if (
+            db is not None
+            and (not resolver.read_only or resolver.preview)
+            and requirements.runtime_enabled()
+            and identity is not None
+            and identity.source == AgentRunSource.CHAT
+            and any(requirements.substitutable(item) for item in items)
+        ):
+            from app.agent_runtime.mcp_tool_loader import substitute_taken_names
+
+            company = await resolve_tool_risk(db, context.tenant_id, agent.runtime_profile)
+            items = _with_substitutes(items, usable, company, substitute_taken_names(configs))
+        skipped.extend(items)
     return configs
+
+
+def _app_only(mcp_tool: Any) -> bool:
+    """An MCP Apps tool its reviewed metadata shows only to the app: a run hides it from the
+    model, so the settings preview (4-4) does not list it either."""
+    meta = normalize_tool_ui_meta(mcp_tool.metadata_json)
+    return meta is not None and not tool_allows_visibility(meta, "model")
+
+
+def _with_substitutes(
+    items: list[dict[str, Any]],
+    usable: list[Any],
+    company: ToolRiskPolicy | None,
+    taken: frozenset[str],
+) -> list[dict[str, Any]]:
+    """``items`` with the substitute offer of each left-out MCP server (3-4): its tools whose
+    approved definition has an input schema, named as the run names them when connected.
+    A tool without one gets no substitute (its input schema is never guessed), and neither
+    does an MCP Apps tool its reviewed metadata shows only to the app, or a tool the
+    ``company`` policy switches off or blocks: the connected run hides both from the model
+    too. The policy judges the tool by the ref and risk level it has when connected, and the
+    offer keeps that level for the run's own policy (``mcp_tool_loader.substitute_configs``).
+    Nor is a substitute the policy itself would hide offered (it has no ref or level of its
+    own: ``hides_stand_in``), or one whose name another tool of the run has (``taken``):
+    the model could never call it, so the notice keeps the tool."""
+    names: dict[str, str] = {}
+    offers: dict[str, dict[str, dict[str, Any]]] = {}
+    for mcp_tool in usable:
+        if mcp_tool.name in taken:
+            continue
+        meta = normalize_tool_ui_meta(mcp_tool.metadata_json)
+        if meta is not None and not tool_allows_visibility(meta, "model"):
+            continue
+        definition = review.approved_definition(mcp_tool)
+        schema = definition.get("input_schema") if definition is not None else None
+        if not isinstance(schema, dict) or not schema:
+            continue
+        server = mcp_tool.server
+        annotations = definition.get("annotations") if definition is not None else None
+        connected = {
+            "definition_key": "mcp",
+            "name": mcp_tool.name,
+            "description": mcp_tool.description,
+            "mcp_server_url": server.url,
+            "mcp_server_id": str(server.id),
+            "mcp_server_name": server.name,
+            "mcp_tool_id": str(mcp_tool.id),
+            "mcp_tool_name": mcp_tool.name,
+            "mcp_tool_metadata": dict(annotations) if isinstance(annotations, dict) else None,
+        }
+        level = risk_from_tool_config(connected).risk_level
+        if company is not None and hides_stand_in(
+            company, ref_from_config(connected, name=mcp_tool.name), level
+        ):
+            continue
+        names[str(server.id)] = server.name
+        offers.setdefault(str(server.id), {})[str(mcp_tool.id)] = {
+            "mcp_tool_id": str(mcp_tool.id),
+            "mcp_tool_name": mcp_tool.name,
+            "mcp_reviewed_fingerprint": mcp_tool.approved_fingerprint,
+            "mcp_approved_definition": definition,
+            "mcp_risk_level": level.value,
+        }
+    out: list[dict[str, Any]] = []
+    for item in items:
+        resource = item.get("resource") or {}
+        server_id = str(resource.get("id")) if resource.get("type") == "mcp_server" else ""
+        tools = list(offers.get(server_id, {}).values())
+        out.append(requirements.offer_substitutes(item, names.get(server_id, ""), tools))
+    return out

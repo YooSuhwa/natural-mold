@@ -9,6 +9,7 @@ from app.conversation_gate.ingress import inspect_text, is_private_egress_identi
 from app.conversation_gate.model_messages import message_text, safe_message
 from app.conversation_gate.policy import Direction, GatePolicy
 from app.conversation_gate.stream_text import checked_message_text
+from app.conversation_gate.web_content import checked_json
 from app.guardrails.history import BLOCKED_ARGS, BLOCKED_RESULT, PLACEHOLDER
 from app.schemas.conversation_graph_input import CHECKPOINT_TOOL_BLOCK_MARKER
 
@@ -38,7 +39,7 @@ async def _identity(policy: GatePolicy, value: object, direction: Direction) -> 
 
 
 async def safe_history_message(
-    policy: GatePolicy, message: BaseMessage, *, direction: Direction
+    policy: GatePolicy, message: BaseMessage, *, direction: Direction, server_metadata: bool = True
 ) -> AnyMessage:
     if policy.surface == "room_text" and (
         isinstance(message, ToolMessage) or isinstance(message, AIMessage) and message.tool_calls
@@ -78,12 +79,16 @@ async def safe_history_message(
                 },
             }
         )
-        safe = await safe_message(policy, text_only, direction=direction)
+        safe = await safe_message(
+            policy, text_only, direction=direction, server_metadata=server_metadata
+        )
         calls = [
             {
                 "id": await _identity(policy, call["id"], direction),
                 "name": await _identity(policy, call["name"], direction),
-                "args": {},
+                "args": await checked_json(policy, call["args"], direction=direction)
+                if policy.surface == "web_chat"
+                else {},
                 "type": "tool_call",
             }
             for call in message.tool_calls

@@ -24,6 +24,7 @@ from tests.authz import prepared_adapter_testkit as akit
 from tests.authz import prepared_materialization_testkit as kit
 from tests.authz.test_prepared_runtime_installed_compiler import PostMarkerSpies
 from tests.conftest import TestSession
+from tests.feature_setting_helpers import enable_child_instructions
 
 
 def _delegating(seeded: akit.Seeded) -> dict[str, list[AIMessage]]:
@@ -166,9 +167,11 @@ class _BlockingChild(kit.GuardedScriptedModel):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tracked", [False, True])
 async def test_terminalization_after_launch_cancels_once_without_lock_overlap(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tracked: bool
 ) -> None:
+    enable_child_instructions(monkeypatch, tracked)
     sessions = akit.CountingSessions(TestSession)
     monkeypatch.setattr(agent_execution_runtime, "async_session", sessions)
     started, cancels, open_in_child = asyncio.Event(), [], []

@@ -42,6 +42,7 @@ def _visible_issuers(
     merged: AssembledSnapshot,
     public_run_ids: Mapping[UUID, str],
     needs: set[str],
+    approval_arguments: Mapping[UUID, Mapping[str, str]] | None = None,
 ) -> dict[str, _Issuer]:
     by_call: dict[str, _Issuer] = {}
     seen: set[str] = set()
@@ -76,6 +77,8 @@ def _visible_issuers(
             name, encoded = function.get("name"), function.get("arguments")
             if not isinstance(name, str) or not name or not isinstance(encoded, str):
                 continue
+            if not encoded and approval_arguments and link.subagent_run_id is None:
+                encoded = approval_arguments.get(physical, {}).get(call_id, encoded)
             try:
                 arguments = orjson.loads(encoded)
             except (ValueError, RecursionError):
@@ -173,11 +176,12 @@ def match_approval_decisions(
     visibility: Mapping[UUID, ChildVisibility],
     continuations: Mapping[UUID, tuple[ToolContinuation, ...]],
     interrupt_owners: Mapping[UUID, Mapping[str, str | None]] | None = None,
+    approval_arguments: Mapping[UUID, Mapping[str, str]] | None = None,
 ) -> list[AgUiApprovalDecision]:
     if not ledger or not interrupt_owners:
         return []
     needs = {call.public_id for row in ledger for call in continuations.get(row.resumed_run_id, ())}
-    issued = _visible_issuers(merged, public_run_ids, needs)
+    issued = _visible_issuers(merged, public_run_ids, needs, approval_arguments)
     children = {row["subagentRunId"] for row in merged.subagents}
     identified: dict[str, list[AgUiApprovalDecision]] = defaultdict(list)
     for item in ledger:
@@ -233,6 +237,7 @@ async def snapshot_approval_decisions(
     visibility: Mapping[UUID, ChildVisibility],
     continuations: Mapping[UUID, tuple[ToolContinuation, ...]],
     interrupt_owners: Mapping[UUID, Mapping[str, str | None]] | None = None,
+    approval_arguments: Mapping[UUID, Mapping[str, str]] | None = None,
 ) -> list[AgUiApprovalDecision]:
     if not interrupt_owners or not continuations:
         return []
@@ -259,4 +264,5 @@ async def snapshot_approval_decisions(
         visibility=visibility,
         continuations=continuations,
         interrupt_owners=interrupt_owners,
+        approval_arguments=approval_arguments,
     )

@@ -22,7 +22,7 @@ from tests.authz.agent_lifecycle_trigger_runtime_fixture import (
     seed_trigger,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("legacy_run_executor")]
 
 
 async def test_native_scheduled_and_forced_runs_share_durable_ownership(

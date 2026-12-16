@@ -31,9 +31,10 @@ docker compose ps
 | `openfga` | 상시 | 권한 판정 서버. 호스트 포트 없음 |
 | `init-secrets` | 1회 | `ENCRYPTION_KEYS`, `JWT_SECRET`, `SKILL_SANDBOX_API_KEY`, `STORAGE_S3_*` 키, `MCP_RUNTIME_TOKEN_SECRET`을 생성해 `moldy_runtime` 볼륨에 저장. 두 번째 실행부터는 기존 값을 재사용하고, 파일에 없는 키만 추가 |
 | `skill-sandbox-image` | 1회 | 스킬 샌드박스가 쓰는 이미지 `moldy-skill-sandbox:local`을 빌드(Python 3.12, Node 26.15.0, skill-node 패키지, curl, git) |
+| `sandbox-egress-image` | 1회 | 스킬 컨테이너의 외부 통신 정책을 적용하는 OpenSandbox 이미지를 빌드하고 이 프로젝트에서 사용할 이미지 ID를 확정 |
 | `opensandbox` | 상시 | 스킬 실행 샌드박스 서버(OpenSandbox). 호스트 포트 없음. 아래 "스킬 실행 샌드박스" 참고 |
 | `pii-model-fetch` | 1회 | 가드레일 한국어 모델(schift-ko-pii-v7, 고정 리비전)을 `pii_model` 볼륨에 내려받음. 이미 있으면 재사용. 받지 못해도 `Exited (0)`으로 끝남 |
-| `pii-detector` | 상시 | 한국어 개인정보 탐지 모델 서비스. 모델을 읽으면 `healthy`이며 호스트 포트는 열지 않습니다. 채팅 보호를 적용하려면 아래 설치 설정과 회사 정책을 지정합니다 |
+| `pii-detector` | 상시 | 한국어 개인정보 탐지 모델 서비스. 모델을 읽으면 `healthy`이며 호스트 포트는 열지 않습니다. 기본 채팅 보호는 모델 없이도 로컬 규칙으로 작동합니다 |
 | `migrate` | 1회 | `alembic upgrade head` |
 | `authz-bootstrap` | 1회 | `python -m app.authz.cli bootstrap`으로 store와 모델을 준비하고, store ID와 model ID를 `moldy_runtime` 볼륨에 고정 |
 | `backend` | 상시 | FastAPI(uvicorn). `GET /api/health`로 상태 확인 |
@@ -48,8 +49,7 @@ docker compose ps
 
 ### 스킬 실행 샌드박스
 
-스킬 스크립트(`execute_in_skill`)는 호출마다 새 컨테이너(`sandbox-…`)에서 실행되고, 끝나면 그
-컨테이너는 지워집니다. 백엔드 컨테이너의 비밀 값과 다른 사용자 파일에 닿지 않고, 네트워크는
+스킬 스크립트(`execute_in_skill`)는 격리된 컨테이너(`sandbox-…`)에서 실행됩니다. 백엔드 컨테이너의 비밀 값과 다른 사용자 파일에 닿지 않고, 네트워크는
 스킬이 `requires_network`를 선언했을 때만 외부로 열립니다(내부 주소는 항상 차단). 설계와 실측은
 [skill-sandbox-docker.md](design-docs/skill-sandbox-docker.md)에 있습니다.
 
@@ -57,6 +57,14 @@ docker compose ps
   서비스는 Docker 호스트를 제어할 수 있습니다.
 - 처음 기동할 때 OpenSandbox 이미지(`opensandbox/execd`, `opensandbox/egress`, 합쳐 약 730 MB)를
   받으므로 몇 분 더 걸립니다.
+- 기본 스킬 이미지에는 실행 도구가 미리 설치됩니다. 개인용 로컬 Docker에서 작업공간 재사용이 허용되면 채팅 워커가 기본으로 빈 환경 한 개를 준비합니다. 승인된 대화에 한 번만 배정하며, 이미 사용한 환경은 풀로 돌려보내지 않습니다. 미리 준비하는 기능만 끄려면 `GOAL_SANDBOX_WARM_POOL_ENABLED=false docker compose up -d run-worker`를 실행합니다.
+- 플랫폼 관리자는 개인용 Docker에서 **설정 → 시스템 구성 → 샌드박스 관리**로 들어가세요. 샌드박스 실행, 대화 작업공간 재사용, 웜 풀, 수량과 시간을 조절할 수 있습니다. **샌드박스 설정 저장**을 누르면 새 요청부터 반영됩니다. **기본값 불러오기** 후 저장하면 설치 기본값으로 복원됩니다. 기존 설치는 처음 한 번 `docker compose up -d --build opensandbox backend run-worker frontend`로 갱신해야 합니다.
+- **빈 예비 환경 모두 정리**는 배정되지 않은 환경만 정리합니다. 대화 파일을 유지하고 다음 작업공간 사용까지 예비 환경 보충을 멈춥니다. 보존 시간을 줄이는 경우에는 기한이 지난 대화의 중간 파일이 정리될 수 있습니다.
+- 개인용 Docker는 프로젝트마다 샌드박스를 기본 8개까지 유지합니다. 생성 중이거나 일시정지한 환경도 포함합니다. 예비 환경을 만들 때는 새 요청을 위해 한 자리를 남깁니다. 상한에 도달해도 이미 배정된 환경에 재연결할 수 있습니다. 새 환경이 필요한 요청은 자리가 생긴 뒤 다시 실행하세요.
+- 10분간 작업공간을 쓰지 않으면 빈 예비 환경을 정리합니다. 다음 사용 때 다시 준비합니다. 상한과 유휴 시간은 각각 `SKILL_SANDBOX_MAX_COUNT`와 `GOAL_SANDBOX_WARM_POOL_IDLE_SECONDS`로 조절할 수 있습니다. [설정과 적용 방법](design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용)을 참고하세요.
+- 이미지를 갱신할 때는 진행 중인 스킬이 끝난 뒤 `docker compose up -d --build opensandbox backend run-worker`로 함께 갱신합니다. 빌드용 컨테이너만 따로 교체하면 실행 중인 서버가 이전 이미지 ID를 계속 참조해 새 환경을 만들지 못할 수 있습니다.
+- API와 런 워커는 기동할 때 OpenSandbox의 상태를 확인합니다. 운영 화면은 인증된 관리 API 조회 결과를 표시합니다. 장애 중에는 격리 실행이 실패합니다. 공유 작업 폴더가 필요한 `openwiki`는 격리 실행을 지원하지 않습니다.
+- 개인용 로컬 Docker에서 조건을 충족한 오프라인 스킬은 기본으로 같은 대화에서 각자의 환경을 재사용합니다. 회사와 운영 환경에는 실측 자료와 조직 허가가 필요합니다. [재사용 조건](design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용)을 충족하지 못하면 호출마다 새 환경을 씁니다.
 - 끄려면 `SKILL_SANDBOX_ENABLED=false docker compose up -d`. 그러면 예전처럼 백엔드 컨테이너
   안에서 스크립트를 실행합니다.
 
@@ -93,15 +101,18 @@ docker compose ps
 
 ### 웹 채팅과 프로젝트 룸의 텍스트 보호
 
-새 설치에서 회사의 **채팅 입력·출력 보호** 정책과 아래 두 설치 스위치는 기본으로 꺼져 있습니다.
-회사 관리자는 **설정 → 회사 → 가드레일**(`/settings/company/guardrails`)에서 보호를 설정합니다.
+회사에 **채팅 입력·출력 보호** 설정과 게시 기록이 모두 없으면 룸에
+공통·한국어 규칙을 통한 자동 가림과 원문 보관 금지가 기본 적용됩니다. 기존 회사에도 같은 기준을 적용합니다.
+일반 웹 채팅은 회사 관리자가 게시하면 적용합니다. 미설정 회사에도 자동 적용하려면 API와 워커에서
+`CONVERSATION_GATE_WEB_DEFAULT_ENABLED=true`를 설정합니다. 기존 선택과 미게시 초안은 유지합니다.
+보호 중에는 실행 중 지시, 대기열 수정과 일부 도구 화면에 제한이 생깁니다. 보호 정책이 적용되는 공유 링크에서는 파일과 실행 기록을 공개하지 않습니다.
 
-1. `backend/.env`에 일반 웹 채팅용으로 `CONVERSATION_GATE_WEB_ENABLED=true`를 설정합니다.
-   프로젝트 룸의 텍스트 입출력에도 같은 정책을 적용하려면 `CONVERSATION_GATE_ROOM_TEXT_ENABLED=true`를
-   함께 설정합니다. 룸 텍스트 스위치는 사람이 룸에 새 글을 쓰거나 수정하는 경로도 엽니다.
-2. 기존 설치라면 API와 실행 워커를 모두 호환 버전으로 갱신합니다. 기본 Compose 구성에서는
-   `docker compose up -d --force-recreate backend worker run-worker`로 변경한 환경 변수를 적용합니다.
-3. 회사의 **채팅 입력·출력 보호**에서 **관찰** 또는 **강제 적용**을 선택하고 저장해 정책을 게시합니다.
+1. 기존 설치에서는 모든 API와 워커를 호환 버전으로 갱신합니다. `backend/.env`에
+   `CONVERSATION_GATE_WEB_ENABLED=false` 또는 `CONVERSATION_GATE_ROOM_TEXT_ENABLED=false`가
+   있으면 해당 설정이 유지됩니다. 사용하려는 경로의 값을 `true`로 바꾸거나 해당 줄을 지우고
+   `docker compose up -d --force-recreate backend worker run-worker`로 반영합니다.
+2. **설정 → 회사 → 가드레일**(`/settings/company/guardrails`)에서 회사별로
+   **사용 안 함**, **관찰**, **강제 적용**을 선택해 저장할 수 있습니다. 이전에 저장만 해 둔 초안은 자동으로 게시되지 않습니다.
    관찰은 탐지 건수를 기록하고, 강제 적용은 정책에 따라 개인정보를 가리거나 메시지·답변을 차단합니다.
    회사의 필수 규칙은 두 모드에서 우선합니다. 화면의 경로별 상태에서 일반 웹 채팅과 룸의 입력·출력이
    의도한 모드인지 확인합니다.
@@ -152,6 +163,7 @@ OAuth 메타데이터 조회가 모두 `mcp-runtime`의 relay(`/relay/...`)를 �
   고른 도구만 호출하게 하고, 그 밖의 `tools/call`은 서버에 보내지 않고 거절합니다.
 - 리다이렉트는 따르지 않습니다. 자격 증명이 있는 연결은 https만 씁니다(`CREDENTIAL_HTTP_ALLOWED_HOSTS` 예외).
   링크 로컬과 메타데이터 주소는 막습니다.
+- 게이트웨이가 켜져 있으면 백엔드에서 로컬 프로세스를 띄우는 `stdio` 연결 검사를 차단합니다. 로컬 MCP 서버도 HTTP 또는 SSE로 연결하세요.
 - 서버 주소는 `mcp-runtime` 컨테이너 기준으로 해석됩니다. 호스트에서 띄운 MCP 서버는 `localhost`가 아니라
   `host.docker.internal` 같은 주소로 등록해야 합니다.
 - `mcp-runtime`이 응답하지 않으면 MCP 호출은 실패합니다. 직접 접속으로 대신하지 않습니다. 끄려면

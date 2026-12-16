@@ -5,6 +5,7 @@ import {
   NOTES_FILE,
   REPORT_FILE,
   approveExecuteInSkill,
+  expectDelegatedPlan,
   expectFinalTextVisible,
   normalizeArtifactList,
   sendMessage,
@@ -68,9 +69,7 @@ test.describe('AG-UI chat runtime', () => {
       await sendMessage(page, `E2E_LANGGRAPH_V3 subagent=${setup.childRuntimeName}`)
       const originalRunId = await waitForActiveRun(request, setup.conversationId)
       await waitForRunStatus(request, setup.conversationId, originalRunId, 'interrupted')
-      await expect(page.getByText('Render delegated subagent progress')).toBeVisible({
-        timeout: 30_000,
-      })
+      await expectDelegatedPlan(page)
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible()
 
       await waitForThreadStateText(

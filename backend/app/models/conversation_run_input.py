@@ -141,7 +141,7 @@ class ConversationRunInput(Base):
     admission_policy_version: Mapped[str | None] = mapped_column(String(64))
     admission_inspection_status: Mapped[str | None] = mapped_column(String(24))
     admission_detector_version: Mapped[str | None] = mapped_column(String(128))
-    admission_policy_snapshot: Mapped[dict[str, object] | None] = mapped_column(
+    admission_policy_snapshot: Mapped[dict[str, JsonValue] | None] = mapped_column(
         JSON(none_as_null=True)
     )
     attachment_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)

@@ -21,7 +21,7 @@ from tests.agent_lifecycle_api_test_support import (
 )
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("legacy_run_executor")]
 __all__ = ["api_runtime_case"]
 
 

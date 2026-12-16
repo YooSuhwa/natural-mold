@@ -358,3 +358,66 @@ async def test_recovery_stops_under_lock_and_never_launches_again(
                 )
             )
             assert len(audits.all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_recovery_launches_a_run_whose_write_the_provider_refused_for_authentication(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tool connection card 3-A16: the write was recorded ``auth_rejected`` (it had no
+    effect, and the next generation replays its stored result), so recovery does not stop
+    the run the way an unconfirmed or completed write does."""
+    from app.models.conversation_run import ConversationRunToolReceipt
+    from app.services import conversation_run_recovery
+    from app.services.conversation_run_fence import RunFence, lock_run_fence
+    from tests.integration._chat_recovery import save_model_boundary, stale_chat
+
+    launched: list[RunFence] = []
+
+    async def record_handoff(*, recovery_fence: RunFence, **_kwargs: Any) -> None:
+        launched.append(recovery_fence)
+
+    monkeypatch.setattr(conversation_run_recovery, "start_conversation_run", record_handoff)
+    refused = {
+        "id": None,
+        "name": "send_mail",
+        "content": "[MCP Auth Error] Gmail: sign-in expired",
+        "tool_call_id": "refused-mail",
+        "status": "error",
+        "artifact": {
+            "mcp_auth_error": {
+                "call_unsent": True,
+                "interrupt": {"type": "auth_required"},
+            }
+        },
+    }
+    async with stale_chat(monkeypatch) as dead:
+        await save_model_boundary(dead.fence)
+        async with dead.sessions() as db:
+            run = await db.get(ConversationRun, dead.fence.run_id, with_for_update=True)
+            assert run is not None
+            db.add(
+                ConversationRunToolReceipt(
+                    run_id=run.id,
+                    tenant_id=run.tenant_id,
+                    org_id=run.org_id,
+                    tool_call_id="refused-mail",
+                    tool_name="send_mail",
+                    arguments_sha256="5" * 64,
+                    effect_kind="external_write",
+                    owner_generation=run.owner_generation,
+                    status="auth_rejected",
+                    result_json=refused,
+                )
+            )
+            await db.commit()
+
+        assert await dead.sweep("next") == 1
+        [replacement] = launched
+        assert replacement.generation == dead.fence.generation + 1
+        async with dead.sessions() as db:
+            row = await lock_run_fence(db, replacement)
+            assert (row.status, row.error_code, row.is_active) == ("running", None, True)
+            receipt = await db.get(ConversationRunToolReceipt, (row.id, "refused-mail"))
+            assert receipt is not None
+            assert (receipt.status, receipt.result_json) == ("auth_rejected", refused)

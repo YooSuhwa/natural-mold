@@ -25,18 +25,22 @@ def test_room_has_its_own_input_path(profile: str) -> None:
 
 
 @pytest.mark.parametrize("path", ["room_ingress", "room_output"])
+@pytest.mark.parametrize("room_enabled", [True, False])
 @pytest.mark.parametrize("web_enabled", [True, False])
 async def test_personal_web_cannot_attest_room_content(
-    monkeypatch: pytest.MonkeyPatch, path: str, web_enabled: bool
+    monkeypatch: pytest.MonkeyPatch, path: str, web_enabled: bool, room_enabled: bool
 ) -> None:
     monkeypatch.setattr(settings, "conversation_gate_web_enabled", web_enabled)
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", room_enabled)
     scope = GateScope.from_context(unit_context(TEST_USER_ID), uuid4(), "inbox", "chat", path=path)
     with pytest.raises(GateRejected) as missing:
         admit_unenforced(scope, {})
     assert missing.value.reason is GateReason.STALE_POLICY
     for mode in ("off", "enforce"):
         policy = GatePolicy(scope.tenant_id, mode)
-        assert policy.path_status(path, required_detector_ready=True) == "not_applied"
+        assert policy.path_status(path, required_detector_ready=True) == (
+            mode if room_enabled else "not_applied"
+        )
         with pytest.raises(GateRejected) as unsupported:
             await admit(policy, scope, {})
         assert unsupported.value.reason is GateReason.UNSUPPORTED_FIELD
@@ -46,7 +50,9 @@ async def test_personal_web_cannot_attest_room_content(
     assert wrong_path.value.reason is GateReason.INVALID_ADMISSION
 
 
-async def test_unchecked_inbox_post_cannot_store_a_hidden_room_input(db: AsyncSession) -> None:
+async def test_unchecked_inbox_post_cannot_store_a_hidden_room_input(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
     context = unit_context(TEST_USER_ID)
     cid = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, cid)
@@ -56,6 +62,10 @@ async def test_unchecked_inbox_post_cannot_store_a_hidden_room_input(db: AsyncSe
     personal_post = UserMessage(
         cid, context, "private-web", {"messages": [{"role": "user", "content": "test"}]}, []
     )
+    with pytest.raises(GateRejected) as rejected:
+        await admit_inbox_post(db, personal_post)
+    assert rejected.value.reason is GateReason.STALE_POLICY
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", False)
     with pytest.raises(HTTPException) as refused:
         await admit_inbox_post(db, personal_post)
     assert refused.value.status_code == 404

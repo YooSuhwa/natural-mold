@@ -215,8 +215,16 @@ class AgentResponse(BaseModel):
     last_used_at: datetime | None = None
     unread_count: int = 0
     required_link_ids: list[uuid.UUID] = Field(default_factory=list)
+    tool_manifest_prompt_active: bool = False
+    """``tool_manifest_prompt_enabled``: runs attach the tool information block (4-3)."""
 
     model_config = {"from_attributes": True}
+
+
+class ToolManifestPreview(BaseModel):
+    """``GET /api/agents/{id}/tool-manifest-preview`` (4-4): the block, ``""`` for none."""
+
+    prompt: str
 
 
 class GenerateImageResponse(BaseModel):

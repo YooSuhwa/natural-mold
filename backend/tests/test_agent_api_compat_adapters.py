@@ -11,7 +11,7 @@ from app.schemas.agent_api import AgentRunInput, AgentRunRequest
 from app.schemas.conversation_refs import JsonValue
 from tests.test_agent_runtime_public_api import _seed_deployed_agent_with_key
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("legacy_run_executor")]
 
 
 async def test_api_message_boundary_preserves_multimodal_tool_use_extensions() -> None:

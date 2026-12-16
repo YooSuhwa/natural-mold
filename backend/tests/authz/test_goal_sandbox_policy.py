@@ -454,3 +454,81 @@ async def test_ambiguous_approved_hash_cannot_choose_another_link(
     await db.commit()
     with pytest.raises(SkillSandboxError):
         await bound.resolve(db)
+
+
+def test_workspace_requires_an_active_organization_grant_even_after_a_default_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.feature_settings import CHAT_WORKSPACE, REGISTRY
+
+    monkeypatch.setattr(policy.settings, "goal_sandbox_enabled", True)
+    monkeypatch.setattr(policy.settings, "skill_sandbox_enabled", True)
+    monkeypatch.setitem(
+        REGISTRY,
+        CHAT_WORKSPACE,
+        replace(REGISTRY[CHAT_WORKSPACE], defaults={"personal": True, "company": True}),
+    )
+    org = Organization(status="active", settings={})
+    assert not policy.workspace_granted(org)
+    org.settings = {"goal_sandbox_enabled": True, "features": {CHAT_WORKSPACE: False}}
+    assert not policy.workspace_granted(org)
+    org.settings = {"features": {CHAT_WORKSPACE: True}}
+    assert policy.workspace_granted(org)
+    org.status = "suspended"
+    assert not policy.workspace_granted(org)
+
+
+async def test_local_workspace_requires_sole_owner_exact_package_and_current_membership(
+    db: AsyncSession, bound: BoundRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.models.organization import Tenant, TenantMember
+    from app.models.user import User
+    from app.services.feature_settings_admin import organization_features
+
+    monkeypatch.setattr(type(policy.settings), "personal_docker", property(lambda _: True))
+    monkeypatch.setattr(policy, "measured_skill_hashes", lambda _: pytest.fail("operator evidence"))
+    actor = bound.graph.context
+    org = await db.get(Organization, actor.org_id)
+    tenant = await db.get(Tenant, actor.tenant_id)
+    assert org and tenant
+    org.created_by = actor.user_id
+    org.is_default = True
+    digest = "f" * 64
+    await db.execute(
+        update(Skill).where(Skill.id == bound.descriptor.id).values(content_hash=digest)
+    )
+    await db.commit()
+
+    async def resolve() -> SandboxScope | None:
+        return await policy.resolve_goal_sandbox_scope(
+            db, bound.ctx, bound.descriptor, skill_hash=digest
+        )
+
+    assert await resolve() is None
+    tenant.settings = {"kind": "personal"}
+    org.settings = {}
+    await db.commit()
+    await db.refresh(org)
+    view = await organization_features(db, org)
+    row = next(r for r in view.features if r.key == "chat.workspace")
+    assert row.stored is None and row.source == "default" and row.value and row.own
+    assert view.workspace and view.workspace.readiness == "personal_docker"
+    assert await resolve() is not None
+    await db.commit()
+    assert await bound.resolve(db) is None
+    org.settings = {"goal_sandbox_enabled": False}
+    await db.commit()
+    assert await resolve() is None
+    org.settings = {"features": {"chat.workspace": False}}
+    await db.commit()
+    assert await resolve() is None
+    org.settings = {}
+    await db.commit()
+    assert await resolve() is not None
+    await db.commit()
+    other = User(email="additional-member@example.com", name="Second member", is_active=True)
+    db.add(other)
+    await db.flush()
+    db.add(TenantMember(tenant_id=tenant.id, user_id=other.id))
+    await db.commit()
+    assert await resolve() is None

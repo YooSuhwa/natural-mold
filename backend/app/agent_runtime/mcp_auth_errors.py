@@ -28,13 +28,19 @@ from app.credentials.mcp_oauth_step_up import (
     insufficient_scope_challenge,
     parse_bearer_challenge,
 )
+from app.mcp.sdk import ServerRefusal
 
 McpAuthKind = Literal["auth_required", "insufficient_scope", "permission_denied"]
 _MAX_DEPTH = 16
 
 
 class McpAuthError(Exception):
-    """An MCP server refused the call's authorization (HTTP 401/403)."""
+    """An MCP server refused the call's authorization (HTTP 401/403).
+
+    ``call_unsent``: the refusal answered the first request of the call's first attempt,
+    so the server accepted nothing of the call (3-7). ``False`` when that is not known: a
+    refusal of a later request (a reconnect, after the call was accepted) or of a retry.
+    """
 
     def __init__(
         self,
@@ -43,12 +49,14 @@ class McpAuthError(Exception):
         *,
         error_code: str | None = None,
         challenge: ScopeChallenge | None = None,
+        call_unsent: bool = False,
     ) -> None:
         super().__init__(f"{kind} (HTTP {status_code})")
         self.kind: McpAuthKind = kind
         self.status_code = status_code
         self.error_code = error_code
         self.challenge = challenge
+        self.call_unsent = call_unsent
 
     @property
     def reason(self) -> Literal["auth_needed", "expired", "scope_upgrade"]:
@@ -108,7 +116,10 @@ def classify_mcp_error(exc: BaseException) -> McpAuthError | None:
     if found is None:
         return None
     response = found.response
-    return auth_error_from_response(response.status_code, response.headers)
+    error = auth_error_from_response(response.status_code, response.headers)
+    if error is not None:
+        error.call_unsent = isinstance(found, ServerRefusal) and found.first_request
+    return error
 
 
 __all__ = [

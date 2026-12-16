@@ -29,6 +29,8 @@ from app.routers.conversation_gate_http import (
 from app.services.ag_ui_control_commands import submit_control_command
 from app.services.ag_ui_start_input import start_message_id
 from app.services.ag_ui_submission import submit_ag_ui_run
+from app.services.tool_connection_wait_open import connection_wait_requested
+from app.services.tool_connection_waits import input_connection_wait
 
 QUEUE_RECEIPT_MEDIA_TYPE = "application/vnd.moldy.run-receipt+json"
 
@@ -41,6 +43,15 @@ async def ag_ui_run_response(
     from app.services.ag_ui_read import ag_ui_run_response as read_run
 
     return await read_run(request, context, conversation_id, public_run_id)
+
+
+def _receipt_headers(response: Response) -> dict[str, str]:
+    """The run and input headers of the stream the JSON answer replaces."""
+    return {
+        name: value
+        for name, value in response.headers.items()
+        if name not in {"content-type", "x-accel-buffering", "x-stream-protocol"}
+    }
 
 
 @router.post(
@@ -74,16 +85,25 @@ async def post_ag_ui_run(
     control = await submit_control_command(db, conversation_id, context, run_input)
     if control is not None:
         return control
-    binding = await submit_ag_ui_run(
-        db,
-        request=request,
-        context=context,
-        user=user,
-        conversation=conversation,
-        run_input=run_input,
-        wire_input=await request.json(),
-    )
+    from contextlib import nullcontext
+
+    from app.conversation_gate.tool_tickets import HEADER, capture_turn
+
+    capture = request.headers.get(HEADER) == "1" and not run_input.resume
+    with capture_turn(context, conversation_id) if capture else nullcontext([]) as issued:
+        binding = await submit_ag_ui_run(
+            db,
+            request=request,
+            context=context,
+            user=user,
+            conversation=conversation,
+            run_input=run_input,
+            wire_input=await request.json(),
+        )
     response = await ag_ui_run_response(request, context, conversation_id, binding.public_run_id)
+    if issued:
+        response.headers[HEADER] = issued[0]
+        response.headers["Cache-Control"] = "no-store"
     last = run_input.messages[-1] if run_input.messages else None
     props = run_input.forwarded_props
     controls = props.get("moldy") if isinstance(props, dict) else None
@@ -92,17 +112,22 @@ async def post_ag_ui_run(
         response.headers["X-Moldy-Message-Id"] = (
             str(binding.input_id)
             if operation == "send" and binding.input_id is not None
-            else start_message_id(conversation_id, run_input.run_id, last.id)
+            else start_message_id(
+                conversation_id, run_input.run_id, last.id, protected=binding.protected_edit
+            )
         )
+    if connection_wait_requested(request) and binding.input_id is not None:
+        wait = await input_connection_wait(db, context, conversation_id, binding.input_id)
+        if wait is not None:
+            return JSONResponse(
+                {"inputId": str(binding.input_id), "connectionWait": wait},
+                headers=_receipt_headers(response),
+                media_type=QUEUE_RECEIPT_MEDIA_TYPE,
+            )
     if request.headers.get("accept") == QUEUE_RECEIPT_MEDIA_TYPE and binding.input_id is not None:
-        headers = {
-            name: value
-            for name, value in response.headers.items()
-            if name not in {"content-type", "x-accel-buffering", "x-stream-protocol"}
-        }
         return JSONResponse(
             {"inputId": str(binding.input_id)},
-            headers=headers,
+            headers=_receipt_headers(response),
             media_type=QUEUE_RECEIPT_MEDIA_TYPE,
         )
     return response

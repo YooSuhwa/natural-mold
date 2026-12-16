@@ -80,10 +80,17 @@ async def test_policy_publication_during_detached_scan_rejects_then_retries_same
     inspect = ingress.inspect_with_observations
 
     async def inspect_while_publishing(
-        policy: GatePolicy, text: str, *, identifier: bool = False, direction: Direction = "ingress"
+        policy: GatePolicy,
+        text: str,
+        *,
+        identifier: bool = False,
+        direction: Direction = "ingress",
+        source_id: str | None = None,
     ) -> tuple[str, tuple[tuple[str, int], ...]]:
         assert request_sessions and not request_sessions[-1].in_transaction()
-        safe = await inspect(policy, text, identifier=identifier, direction=direction)
+        safe = await inspect(
+            policy, text, identifier=identifier, direction=direction, source_id=source_id
+        )
         if text == marker:
             versions.append(policy.version)
             if len(versions) == 1:

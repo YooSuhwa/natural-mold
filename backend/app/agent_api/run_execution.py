@@ -116,11 +116,13 @@ async def execute_owned_wait(request: ApiOwnedExecution) -> str | ApiAwaitingApp
         prepared = await _prepared().materialize_api_run(request, "invoke")
         if prepared is not None:
             return await _prepared().execute_prepared_wait(request, prepared)
+    request.config.conversation_run_id = str(request.conversation_run_id)
     ownership = RuntimeOwnershipRequest(
         request.conversation_run_id,
         request.conversation_id,
         request.root_agent_id,
         request.context,
+        connection_skipped=tuple(request.config.connection_skipped),
     )
 
     async def operation() -> str | ApiAwaitingApproval:
@@ -155,12 +157,14 @@ async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, No
                 async for chunk in chunks:
                     yield chunk
             return
+    request.config.conversation_run_id = str(request.conversation_run_id)
     ownership = RuntimeOwnershipRequest(
         request.conversation_run_id,
         request.conversation_id,
         request.root_agent_id,
         request.context,
         write_completion=request.write_completion,
+        connection_skipped=tuple(request.config.connection_skipped),
     )
 
     async def operation() -> AsyncGenerator[str, None]:

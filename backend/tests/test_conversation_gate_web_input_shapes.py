@@ -102,7 +102,7 @@ async def test_a_blocked_web_send_does_not_affect_the_next_message(
 @pytest.mark.parametrize(
     "input_kind", ["file_reference", "upload", "mixed_external_media", "external_media_only"]
 )
-async def test_unintegrated_parts_cannot_create_a_protected_web_turn(
+async def test_protected_turn_accepts_authorized_files_and_rejects_external_media(
     input_kind: str,
     db: AsyncSession,
     client: AsyncClient,
@@ -115,6 +115,8 @@ async def test_unintegrated_parts_cannot_create_a_protected_web_turn(
     marker = "input-shape@example.invalid"
     if input_kind == "file_reference":
         command = context_command(conversation_id, upload.id, "file-reference")
+        resource = command["forwardedProps"]["moldy"]["resourceContext"]["resources"][0]
+        resource["label"] = "Report " + marker
     elif input_kind == "upload":
         upload.conversation_id = None
         upload.message_id = None
@@ -138,6 +140,24 @@ async def test_unintegrated_parts_cannot_create_a_protected_web_turn(
             messages=[{"id": "media", "role": "user", "content": content}],
         )
     await db.commit()
+    if input_kind in ("upload", "file_reference"):
+        command["messages"] = [
+            {"id": "file-question", "role": "user", "content": "Review " + marker}
+        ]
+        response = await client.post(_endpoint(conversation_id), json=command)
+        assert response.status_code == 200, response.text
+        queued = await input_for_command(db, conversation_id, command["runId"])
+        assert queued.admission_inspection_status == "complete"
+        assert marker not in str(queued.input_payload) and "[이메일]" in str(queued.input_payload)
+        if input_kind == "upload":
+            assert queued.attachment_ids == [str(upload.id)]
+            await db.refresh(upload)
+            assert upload.conversation_id == conversation_id
+        else:
+            frozen = frozen_resource_context_from_payload(queued.input_payload)
+            assert frozen and frozen.resources[0].id == upload.id
+            assert frozen.resources[0].label == "Report [이메일]"
+        return
     response = await client.post(_endpoint(conversation_id), json=command)
 
     assert response.status_code == 422, response.text
@@ -154,9 +174,8 @@ async def test_unintegrated_parts_cannot_create_a_protected_web_turn(
     )
     await db.refresh(draft)
     assert (draft.source, draft.title) == ("draft", "Before send")
-    if input_kind == "upload":
-        await db.refresh(upload)
-        assert upload.conversation_id is upload.message_id is None
+    await db.refresh(upload)
+    assert upload.conversation_id == conversation_id
 
 
 async def test_disabled_company_retains_authorized_resource_snapshots(
@@ -265,3 +284,43 @@ async def test_split_text_parts_are_inspected_as_one_normalized_message(
     )
     await db.refresh(draft)
     assert draft.title == messages[0]["content"]
+
+
+@pytest.mark.usefixtures("unconfigured_company", "automatic_web_protection")
+@pytest.mark.parametrize("ticket", [False, True])
+async def test_default_send_masks_before_storage_without_saving_a_policy(
+    db: AsyncSession, client: AsyncClient, draft: Conversation, ticket: bool
+) -> None:
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    assert SETTINGS_KEY not in tenant.settings and WEB_PUBLISHED_KEY not in tenant.settings
+    original = dict(tenant.settings)
+    email, phone = "gate-default@example.com", "010-1234-5678"
+    result = await client.post(
+        _endpoint(draft.id),
+        headers={"X-Moldy-Private-Inputs": "1"} if ticket else {},
+        json=ag_ui_run_input(
+            draft.id,
+            runId="default-send",
+            messages=[{"id": "m1", "role": "user", "content": f"연락처 {email} {phone}"}],
+        ),
+    )
+    assert result.status_code == 200, result.text
+    (queued,) = (await db.scalars(select(ConversationRunInput))).all()
+    assert queued.admission_inspection_status == "complete"
+    assert "연락처" in str(queued.input_payload)
+    assert email not in str(queued.input_payload) and phone not in str(queued.input_payload)
+    (receipt,) = (await db.scalars(select(AgUiCommandReceipt))).all()
+    assert receipt.input_id == queued.id
+    assert receipt.request_digest_version.startswith("tenant-hmac-v1:")
+    token = result.headers.get("X-Moldy-Private-Inputs")
+    if ticket:
+        assert token and email not in token and phone not in token
+        assert token not in repr((queued.__dict__, receipt.__dict__, result.text))
+        assert "[이메일]#1" in str(queued.input_payload) and "[전화번호]#2" in str(
+            queued.input_payload
+        )
+        assert result.headers["cache-control"] == "no-store"
+    else:
+        assert not token
+    await db.refresh(tenant)
+    assert tenant.settings == original

@@ -39,6 +39,7 @@ _IDENTITY_FIELDS = (
     "org_id",
     "mcp_server_id",
     "credential_id",
+    "credential_read_at",
     "credential_mode",
     "credential_subject_user_id",
 )

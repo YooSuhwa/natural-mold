@@ -9,7 +9,9 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import ORMExecuteState, Session
 
 from app.config import settings
 from app.feature_settings import (
@@ -68,14 +70,19 @@ async def test_new_company_allows_background_work_and_notices_by_default(
         assert mine[key]["source"] == "default"
 
 
+@pytest.mark.parametrize("legacy", [False, True])
 async def test_an_administrator_allows_background_work_and_leaves_the_notices_off(
-    client: AsyncClient, db: AsyncSession
+    client: AsyncClient, db: AsyncSession, legacy: bool
 ) -> None:
     await make_admin(db)
-    tenant = await db.get(Tenant, TEST_TENANT_ID)
-    assert tenant is not None
-    tenant.settings = {**(tenant.settings or {}), "feature_defaults": "legacy"}
-    await db.commit()
+    if legacy:
+        tenant = await db.get(Tenant, TEST_TENANT_ID)
+        assert tenant is not None
+        tenant.settings = {**(tenant.settings or {}), "feature_defaults": "legacy"}
+        await db.commit()
+    else:
+        for key in (TASKS, NOTICES):
+            assert (await _put(client, COMPANY, key, False)).status_code == 200
     before = await _screen(client, COMPANY)
     assert _state(before[TASKS]) == (False, "company", "company_off", True)
     assert _state(before[NOTICES]) == (False, "company", "company_off", True)
@@ -94,6 +101,28 @@ async def test_an_administrator_allows_background_work_and_leaves_the_notices_of
     assert (await _put(client, COMPANY, NOTICES, True)).status_code == 200
     mine = await _mine(client)
     assert (mine[TASKS]["value"], mine[NOTICES]["value"]) == (False, True)
+
+
+async def test_goal_limit_write_locks_tenant_then_organization_like_child_reads(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+    locks: list[str] = []
+
+    def record(state: ORMExecuteState) -> None:
+        statement = state.statement
+        if state.is_select and getattr(statement, "_for_update_arg", None) is not None:
+            for table in getattr(statement, "get_final_froms", list)():
+                if getattr(table, "name", None) in {"tenants", "organizations"}:
+                    locks.append(table.name)
+
+    event.listen(Session, "do_orm_execute", record)
+    try:
+        changed = await _put(client, ORG, "chat.goals.max_followups", "1")
+        assert changed.status_code == 200, changed.text
+    finally:
+        event.remove(Session, "do_orm_execute", record)
+    assert locks[:2] == ["tenants", "organizations"]
 
 
 async def test_an_organization_turns_off_what_its_company_allows(

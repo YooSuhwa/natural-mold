@@ -27,8 +27,28 @@ export function designUrl(pattern: string, url: string) {
   return url
 }
 
-export const designRoutes: readonly DesignRoute[] = [
+type StatefulRoute = { route: string; states: readonly string[] }
+
+export const designRoutes = [
   { route: '/skills', ready: '[data-empty-kind="first-use"], table tbody tr' },
   { route: '/approvals', ready: '[role="tabpanel"] > :is(p, ul)' },
   { route: '/settings/organization', ready: '#org-name' },
-]
+  {
+    route: '/agents/[agentId]/conversations/[conversationId]',
+    states: [
+      'Start card',
+      'Waiting, ended, queue and composer',
+      'Interrupted connection',
+      'Multiple interrupted connections',
+      'Non-resumable connection',
+      'Skipped tools',
+    ],
+  },
+  { route: '/agents/[agentId]/settings', states: ['Tool information preview'] },
+  { route: '/tools', states: ['Tool test connection', 'Skill key dialog'] },
+  { route: '/settings/schedules', states: ['Schedule stop reason'] },
+  { route: '/shared/[shareId]', states: ['Public connection notice'] },
+] as const satisfies readonly (DesignRoute | StatefulRoute)[]
+
+export const designPages = designRoutes.filter((entry) => 'ready' in entry)
+export const designStateRoutes = designRoutes.filter((entry) => 'states' in entry)

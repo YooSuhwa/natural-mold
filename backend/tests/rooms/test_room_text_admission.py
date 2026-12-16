@@ -69,15 +69,23 @@ async def _policy(db: AsyncSession, scene: DirectWork, mode: GateMode) -> GatePo
     return await read_room_text_policy(db, scene.actor.tenant_id)
 
 
-@pytest.mark.parametrize("mode", ["off", "observe", "enforce"])
+@pytest.mark.usefixtures("unconfigured_company")
+@pytest.mark.parametrize("mode", ["off", "observe", "enforce", None])
 async def test_room_admits_only_its_sealed_field_and_rehydrates_the_original_version(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, mode: GateMode
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, mode: GateMode | None
 ) -> None:
     monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
     scene = await make_direct_work(db, agent_count=2)
     await bind_request_authz(scene.authz)
     scope = _scope(scene)
-    policy = await _policy(db, scene, mode)
+    if mode is None:
+        tenant = await db.get_one(Tenant, scene.actor.tenant_id)
+        assert SETTINGS_KEY not in tenant.settings and WEB_PUBLISHED_KEY not in tenant.settings
+        policy = await read_room_text_policy(db, scene.actor.tenant_id)
+        assert policy.mode == "enforce" and policy.prohibit_original
+        mode = "enforce"
+    else:
+        policy = await _policy(db, scene, mode)
     raw = "Please reply to fixture.user@example.invalid"
     proof = await inspect_room_text(scope, policy, raw)
     assert (raw == proof.text) == (mode != "enforce")

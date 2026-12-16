@@ -21,6 +21,7 @@ liveness signal; a remote owner with a fresh heartbeat is left alone. Runs
 without the pair stay with the ordinary queue recovery, which may freshly
 prepare them. Each row is isolated: one failure never stops the sweep. Independent
 children always use a lease, including when ordinary chat runs unleased.
+The persisted pair, not the current admission flag, determines recovery after rollback.
 """
 
 from __future__ import annotations
@@ -42,13 +43,13 @@ from app.authz.conversation_run_scope import (
 )
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.org_context import OrgContext
-from app.config import settings
 from app.database import tenant_sessions
 from app.exceptions import AppError
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.services.conversation_run_prepared_denied_recovery import (
     locked_orphan_lease_missing,
+    record_orphan_outcome,
     terminalize_denied_orphan,
 )
 from app.services.conversation_run_state import transition_run
@@ -94,8 +95,6 @@ async def _candidates(
     )
     if run_id is not None:
         query = query.where(ConversationRun.id == run_id)
-    elif not settings.prepared_run_lease_enabled:
-        query = query.where(Conversation.source.in_((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE)))
     result = await db.execute(query)
     return list(result.all())
 
@@ -120,7 +119,7 @@ async def _terminalize(
         except AppError:
             context = None
         run = None
-        if context is not None:
+        if context is not None and row.agent_id is not None:
             target = RunExecutionTarget(
                 row.id, RunConversationTarget(row.conversation_id, row.agent_id, context)
             )
@@ -145,7 +144,39 @@ async def _terminalize(
             )
         else:
             await fail_prepared_run(db, run, LEASE_MISSING)
+        await record_orphan_outcome(db, run)
+        if row.conversation_source == "ui":
+            from app.services.conversation_run_creation_persistence import (
+                finalize_run_outputs_for_status,
+            )
+
+            if run.status == "failed":
+                from app.models.conversation_run_input import ConversationRunInput
+
+                pending = await db.scalar(
+                    select(ConversationRunInput.id)
+                    .where(
+                        ConversationRunInput.conversation_id == run.conversation_id,
+                        ConversationRunInput.status == "pending",
+                    )
+                    .limit(1)
+                )
+                if pending is not None:
+                    parent = await db.get(Conversation, run.conversation_id)
+                    if parent is not None:
+                        parent.queue_paused = True
+                        parent.queue_paused_at = parent.queue_paused_at or run.completed_at
+            await finalize_run_outputs_for_status(
+                db,
+                run,
+                "canceled" if run.status == "canceled" else "failed",
+                append_terminal_event=run.status == "canceled",
+            )
         await db.commit()
+        if run.source == "resume" and context is not None:
+            from app.approvals.waiters import settle_best_effort
+
+            await settle_best_effort(run.id, run.status, context)
         return True
 
 
@@ -171,7 +202,7 @@ async def terminalize_orphaned_prepared_runs(
             held = await runs_held_by_workers(db, [row.id for row in rows], session_factory)
     failed: list[uuid.UUID] = []
     for row in rows:
-        if row.agent_id is None or row.id in tasks.active_run_ids() or row.id in held:
+        if row.id in tasks.active_run_ids() or row.id in held:
             continue
         try:
             if await _terminalize(

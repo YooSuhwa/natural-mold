@@ -92,6 +92,7 @@ async def test_rollout_closes_existing_off_tokens_only_on_the_integrated_path(
     from app.config import settings
 
     scope = _scope()
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", False)
     old = admit_unenforced(scope, _body())
     monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
     with pytest.raises(GateRejected):

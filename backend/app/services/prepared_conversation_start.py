@@ -64,6 +64,7 @@ from app.agent_runtime.runtime_config import (
     WorkflowEditGraphConfig,
 )
 from app.authz.conversation_run_scope import RunExecutionTarget
+from app.chat_recovery.identity import recovery_runtime_digest
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
@@ -108,6 +109,7 @@ class OwnedRunInputs:
     input_payload: Any
     executor_fn: Any
     config_transform: ConfigTransform | None = None
+    checkpoint_recovery: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +193,18 @@ async def start_owned_run(
         raise PreparedStartError from AppError(
             "independent_job_unsupported", "독립 작업 실행 경로를 사용할 수 없습니다", status=409
         )
+    if runner is not None and not required:
+        cfg = inputs.cfg
+        if inputs.checkpoint_recovery and recovery_runtime_digest(cfg) is not None:
+            runner = None
+        elif cfg.run_path == "chat" and (
+            cfg.past_conversations
+            or cfg.async_subagents
+            or cfg.conversation_messages
+            or cfg.workflow_tools
+        ):
+            FALLBACKS["live_chat_tools"] += 1
+            runner = None
     if runner is not None:
         try:
             start = await _start_prepared(

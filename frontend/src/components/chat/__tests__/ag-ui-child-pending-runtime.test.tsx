@@ -14,7 +14,11 @@ import { createTestQueryClient } from '../../../../tests/test-utils'
 import { AgUiChildPendingForms } from '../ag-ui-child-pending-forms'
 
 vi.mock('next/navigation', () => ({ useParams: () => ({}) }))
-vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+vi.mock('next-intl', () => ({
+  useTranslations: () => (key: string) => key,
+  useLocale: () => 'ko',
+  useFormatter: () => ({ list: (values: Iterable<string>) => [...values].join(', ') }),
+}))
 
 const threadId = '3b7b8b91-171d-400b-a829-1b1880f11e6a'
 const originalRun = '45e598ef-1367-43ed-83d2-35e4b2920ea3'

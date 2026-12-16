@@ -468,20 +468,15 @@ version nor the audit log.
   active run fails, including a legacy run that is already `running`; its
   local task is also cancelled. Unprepared execution can still read
   configuration, memory, credentials and history after archive, so the closed
-  lease contract cannot bound it. With `prepared_run_lease_enabled` off (the
-  default), this applies to every running run.
-- `settings.prepared_run_lease_enabled` defaults to `False`. With the flag off,
-  runs use the legacy runtime behind the gateway prefix. Turning the flag on
-  first needs product decisions on these prerequisites:
-  - the OpenAI moderation middleware, which sends outside the lease;
-  - fallback model chains;
-  - `recursion_limit`;
-  - the default memory policy `ask` (memory tools).
-
-  Until those are decided, most agents fall back to the legacy runtime.
-- Under a lease, trigger-mode output files are deleted with the run root when
-  the run is cleaned up. Legacy runs keep them. Artifact persistence for
-  trigger lease output is not implemented.
+  lease contract cannot bound it.
+- `settings.prepared_run_lease_enabled` defaults to `True`. The gateway also
+  covers legacy runs. OpenAI moderation, fallback chains, `recursion_limit`,
+  memory writes and tools needing live connection checks use the legacy
+  runtime before any lease reservation. Independent jobs require a lease.
+  Turning the flag off leaves previously marked runs under lease recovery
+  (ADR-024 §8).
+- Successful prepared trigger and Agent API runs ingest output files into
+  tenant artifact storage during owner completion before scratch cleanup.
 - Selected-MCP discovery runs while the materialization locks are held, so it
   is bounded: 3 s per server and 5 s in total
   (`prepared_mcp_discovery_*_timeout_seconds`). Calls after the marker are

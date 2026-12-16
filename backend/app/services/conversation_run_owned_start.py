@@ -24,7 +24,7 @@ from app.agent_runtime.runtime_config import (
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.chat_recovery.identity import (
     RecoveryPolicyChanged,
-    recovery_runtime_digest,
+    recovery_pin_matches,
 )
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -111,10 +111,7 @@ async def prepare_owned_start(
                     session, run, room, selected_room_news(cfg.tools_config), recovering=True
                 )
             configure_run_steering(run, cfg)
-            if (
-                not run.recovery_runtime_digest
-                or run.recovery_runtime_digest != recovery_runtime_digest(cfg)
-            ):
+            if not recovery_pin_matches(run, cfg):
                 raise RecoveryPolicyChanged
             session.expunge(run)
         return prepared_start.PreparedRunStart(run, True), cfg, input_payload
@@ -164,6 +161,7 @@ async def prepare_owned_start(
             await configure_room_news(session, cfg)
         room_news = selected_room_news(cfg.tools_config)
     transition = _transition_to_running
+    checkpoint_recovery = False
     if isinstance(cfg, AssistantGraphConfig | BuilderGraphConfig | WorkflowEditGraphConfig):
         transition = partial(_transition_to_running, require_owner_fence=True)
     elif (
@@ -176,6 +174,7 @@ async def prepare_owned_start(
         and executor_fn is execute_agent_stream_langgraph
         and _ordinary_user_input(input_payload)
     ):
+        checkpoint_recovery = cfg.room_execution is None
         transition = partial(
             _transition_to_running,
             recovery_config=cfg,
@@ -186,6 +185,8 @@ async def prepare_owned_start(
             ),
         )
 
+    if cfg.connection_skipped:
+        transition = partial(transition, connection_skipped=cfg.connection_skipped)
     if cfg.room_controls_enabled:
         transition = partial(
             transition,
@@ -196,7 +197,14 @@ async def prepare_owned_start(
     with conversation_trace_scope(cfg, source=moldy_source):
         start = await prepared_start.start_owned_run(
             target,
-            prepared_start.OwnedRunInputs(cfg, user, input_payload, executor_fn, config_transform),
+            prepared_start.OwnedRunInputs(
+                cfg,
+                user,
+                input_payload,
+                executor_fn,
+                config_transform,
+                checkpoint_recovery=checkpoint_recovery,
+            ),
             worker_instance_id=worker_instance_id,
             started_at=started_at,
             transition=transition,

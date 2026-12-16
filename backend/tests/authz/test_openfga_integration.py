@@ -2,6 +2,7 @@
 
 import os
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import pytest
 from openfga_sdk.client import OpenFgaClient
@@ -15,13 +16,18 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.authz.client import CheckQuery, open_client, sdk_configuration
 from app.authz.config import AuthzSettings
 from app.authz.model_document import sdk_model
+from app.authz.principal import Principal
+from app.authz.service import AuthzService, ShadowSample
 from app.authz.tuple_types import RelationTuple
 from tests.authz.openfga_fixture import openfga_url as openfga_url
 
 pytestmark = pytest.mark.integration
 
 
-async def test_postgres_relationships_allow_only_members_when_projected_to_fga(openfga_url: str):
+async def test_postgres_relationships_allow_only_members_when_projected_to_fga(
+    openfga_url: str,
+) -> None:
+    actor = Principal(kind="user", id=uuid4(), org_id=uuid4())
     engine = create_async_engine(os.environ["INTEGRATION_DATABASE_URL"])
     config = AuthzSettings(
         openfga_api_url=openfga_url,
@@ -39,13 +45,20 @@ async def test_postgres_relationships_allow_only_members_when_projected_to_fga(o
             await connection.execute(
                 text(
                     "INSERT INTO authz_proto VALUES "
-                    "('tenant:t','tenant','organization:o'), "
+                    "('tenant:t','tenant',:org), "
                     "('user:owner','member','tenant:t'), "
-                    "('user:owner','member','organization:o'), "
-                    "('organization:o','org','agent:a'), "
+                    "('user:owner','member',:org), "
+                    "(:org,'org','agent:a'), "
                     "('user:owner','owner','agent:a'), "
-                    "('user:outsider','consumer','agent:a')"
-                )
+                    "('user:outsider','consumer','agent:a'), "
+                    "('tenant:other','tenant','organization:other'), "
+                    "('organization:other','org','agent:b'), "
+                    "(:actor,'member','tenant:t'), "
+                    "(:actor,'member',:org), "
+                    "(:actor,'consumer','agent:a'), "
+                    "(:actor,'consumer','agent:b')"
+                ),
+                {"actor": actor.fga(), "org": f"organization:{actor.org_id}"},
             )
             rows = (
                 await connection.execute(text('SELECT "user", relation, object FROM authz_proto'))
@@ -76,6 +89,19 @@ async def test_postgres_relationships_allow_only_members_when_projected_to_fga(o
                                 ),
                             )
                         )
+                        config.authz_enforce_types = "agent"
+                        for mode in ("legacy", "shadow", "enforce", "legacy"):
+                            samples: list[ShadowSample] = []
+                            svc = AuthzService.from_settings(
+                                fga,
+                                config.model_copy(update={"authz_mode": mode}),
+                                shadow_hook=samples.append,
+                            )
+                            visible = await svc.filter_visible(
+                                actor, "can_run", ["agent:a", "agent:b"], legacy=[]
+                            )
+                            assert visible == (["agent:a"] if mode == "enforce" else [])
+                            assert len(samples) == (2 if mode == "shadow" else 0)
                     assert results == (True, False)
                 finally:
                     await admin.delete_store()

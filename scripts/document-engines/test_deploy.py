@@ -91,3 +91,45 @@ class InstallTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Missing"):
             deploy.install(kit, digest)
         self.assertEqual(deploy.pointer(), before)
+
+    def test_auto_uses_only_verified_installation_and_respects_emergency_off(self):
+        with patch.dict(deploy.os.environ, {}, clear=True):
+            deploy.compose(["config"], auto=True)
+            self.assertNotIn("docker-compose.editor.yml", self.docker.call_args.args[0])
+            deploy.install(*self.pack("c"))
+            deploy.compose(["config"], auto=True)
+            self.assertIn("docker-compose.editor.yml", self.docker.call_args.args[0])
+            deploy.os.environ["DOCUMENT_EDITOR_BUILD"] = "off"
+            deploy.compose(["config"], auto=True)
+            self.assertNotIn("docker-compose.editor.yml", self.docker.call_args.args[0])
+            del deploy.os.environ["DOCUMENT_EDITOR_BUILD"]
+            (deploy.STORE / deploy.pointer()["current"] / "moldy-document-word-1.tgz").write_bytes(
+                b"x"
+            )
+            deploy.compose(["config"], auto=True)
+            self.assertNotIn("docker-compose.editor.yml", self.docker.call_args.args[0])
+            self.assertNotIn("MOLDY_DOC_BUNDLE", self.env)
+
+    def test_auto_missing_image_and_strict_start(self):
+        with patch.dict(deploy.os.environ, {}, clear=True):
+            deploy.install(*self.pack("d"))
+            before = deploy.pointer()
+            self.images.side_effect = SystemExit("Missing")
+            deploy.compose(["config"], auto=True)
+            self.assertNotIn("docker-compose.documents.yml", self.docker.call_args.args[0])
+            deploy.os.environ["DOCUMENT_EDITOR_BUILD"] = "on"
+            with self.assertRaisesRegex(SystemExit, "Missing"):
+                deploy.compose(["up"], auto=True)
+            self.assertEqual(before, deploy.pointer())
+
+    def test_reinstall_repairs_current_without_losing_rollback(self):
+        deploy.install(*self.pack("a"))
+        first = deploy.pointer()["current"]
+        active = self.pack("b")
+        deploy.install(*active)
+        current = deploy.pointer()["current"]
+        (deploy.STORE / current / "moldy-document-word-1.tgz").write_bytes(b"damaged")
+        deploy.install(*active)
+        self.assertEqual(deploy.pointer(), {"current": current, "previous": first})
+        deploy.selected(current)
+        self.assertEqual(len(list(deploy.STORE.glob("damaged-*"))), 1)

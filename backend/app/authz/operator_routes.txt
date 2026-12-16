@@ -17,6 +17,7 @@ GET /api/system-credentials | require_platform_operator
 GET /api/system-credentials/{credential_id} | require_platform_operator
 GET /api/system-llm-settings | require_platform_operator
 GET /api/system/account-mail | require_platform_operator
+GET /api/system/sandboxes | require_platform_operator
 GET /api/system/status | require_platform_operator
 PATCH /api/admin/tenants/{tenant_id} | require_saas_platform_operator
 PATCH /api/models/{model_id} | require_platform_operator
@@ -39,3 +40,4 @@ POST /api/system/account-mail/test | require_platform_operator
 PUT /api/guardrail-model-settings | require_platform_operator
 PUT /api/system-llm-settings/{role} | require_platform_operator
 PUT /api/system/account-mail/candidate | require_platform_operator
+PUT /api/system/sandboxes | require_platform_operator

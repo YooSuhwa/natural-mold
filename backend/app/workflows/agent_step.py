@@ -271,7 +271,11 @@ async def execute(
 ) -> StepOutcome:
     """Run the accepted step under durable ownership; the result is checked, not trusted."""
     ownership = RuntimeOwnershipRequest(
-        prepared.run_id, prepared.conversation_id, uuid.UUID(str(step.agent_id)), context
+        prepared.run_id,
+        prepared.conversation_id,
+        uuid.UUID(str(step.agent_id)),
+        context,
+        connection_skipped=tuple(prepared.config.connection_skipped),
     )
 
     async def operation() -> Any:

@@ -35,6 +35,7 @@ import {
   useSteerAttachmentsEnabled,
 } from '@/lib/hooks/use-feature-settings'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
+import { runSubscribedQuery } from './run-subscribed-query'
 
 export interface ChatSteerTarget {
   readonly activeRunId?: string | null
@@ -78,9 +79,11 @@ export function useRunSteerHistory(conversationId: string) {
       ? conversationQueryKeys.steers(conversationId)
       : conversationQueryKeys.steersBefore(conversationId, before),
     queryFn: ({ signal }) =>
-      latest
-        ? conversationRunSteersApi.list(conversationId, signal)
-        : conversationRunSteersApi.listBefore(conversationId, before, signal),
+      runSubscribedQuery(signal, () =>
+        latest
+          ? conversationRunSteersApi.list(conversationId, signal)
+          : conversationRunSteersApi.listBefore(conversationId, before, signal),
+      ),
     select: (rows) => Array.from(new Map(rows.map((row) => [row.id, row])).values()),
     refetchInterval: (query) =>
       query.state.data?.some((row) => row.status === 'pending' || row.status === 'held')

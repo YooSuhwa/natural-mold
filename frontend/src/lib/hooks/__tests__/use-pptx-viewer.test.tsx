@@ -54,3 +54,33 @@ it('keeps the current slide across approval refreshes and clamps only when the d
   await screen.findByText('1 / 4')
   expect(slides.load).toHaveBeenLastCalledWith(0)
 })
+
+const builtin = vi.hoisted(() => ({
+  loadFile: vi.fn(),
+  renderSlide: vi.fn(),
+  getSlideCount: () => 2,
+  destroy: vi.fn(),
+}))
+vi.mock('pptxviewjs', () => ({
+  PPTXViewer: class {
+    loadFile = builtin.loadFile
+    renderSlide = builtin.renderSlide
+    getSlideCount = builtin.getSlideCount
+    destroy = builtin.destroy
+  },
+}))
+
+it('uses the built-in viewer if the isolated viewer fails its integrity check', async () => {
+  slides.load.mockRejectedValueOnce(new Error('Viewer mismatch'))
+  const bytes = new ArrayBuffer(1)
+  render(
+    <PreviewPageHost>
+      <PreviewPageScope documentKey="fallback">
+        <Deck bytes={bytes} />
+      </PreviewPageScope>
+    </PreviewPageHost>,
+  )
+  await screen.findByText('1 / 2')
+  expect(builtin.loadFile).toHaveBeenCalledWith(bytes)
+  expect(builtin.renderSlide).toHaveBeenCalledWith(0, screen.getByRole('img'))
+})

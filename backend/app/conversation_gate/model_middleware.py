@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -30,6 +31,7 @@ from langchain_core.runnables.config import ensure_config, var_child_runnable_co
 from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 from langgraph.runtime import Runtime
+from langgraph.types import Command
 
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
 from app.chat_recovery.fence import current_run_fence
@@ -98,6 +100,24 @@ async def _check_blocks(guard: Guard | None, texts: list[str], stage: Stage) -> 
         raise GateRejected(GateReason.POLICY_BLOCKED)
 
 
+def _web_text(messages: list[Any]) -> tuple[list[Any], dict[int, list[dict[str, Any]]]]:
+    from app.agent_runtime.attachment_inputs import is_expanded_image
+
+    projected = []
+    images: dict[int, list[dict[str, Any]]] = {}
+    for index, message in enumerate(messages):
+        if isinstance(message, HumanMessage) and isinstance(message.content, list):
+            text = []
+            for block in message.content:
+                if isinstance(block, dict) and is_expanded_image(block):
+                    images.setdefault(index, []).append(block)
+                else:
+                    text.append(block)
+            message = message.model_copy(update={"content": text})
+        projected.append(message)
+    return projected, images
+
+
 async def _request(
     policy: GatePolicy,
     request: ModelRequest,
@@ -112,9 +132,16 @@ async def _request(
         readable = model_copy(request.messages)
     except (AttributeError, KeyError, TypeError, ValueError):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
+    web = policy.surface == "web_chat"
+    images = {}
+    if web:
+        readable, images = _web_text(list(readable))
     await _check_blocks(blocks, [message_text(m) for _, m in current_inputs(readable)], "input")
-    tools = allowed_room_tools(policy, room, request.tools)
-    if tools:
+    if web:
+        tools = [t for t in request.tools if isinstance(t, BaseTool)]
+    else:
+        tools = allowed_room_tools(policy, room, request.tools)
+    if tools and not web:
         from app.agent_runtime.room_peer_tool import RoomPeerTool
 
         for tool in tools:
@@ -125,7 +152,22 @@ async def _request(
     if policy.surface == "room_text":
         texts.extend(room_history_tool_texts(readable, names))
     system = request.system_message
-    if provider and "ask_user" in names:
+    if provider and web and tools:
+        from app.conversation_gate.tool_tickets import MARKER
+
+        if any(isinstance(item, HumanMessage) and MARKER.search(item.text) for item in readable):
+            guidance = (
+                "For tool calls, copy numbered privacy placeholders from the user's message "
+                "verbatim into the corresponding argument, including brackets and number. "
+                "Never invent a placeholder or ask for the original value again. The user reviews "
+                "the destination before delivery. Clarify ambiguous choices by number."
+            )
+            system = (
+                SystemMessage(content=guidance)
+                if system is None
+                else system.model_copy(update={"content": message_text(system) + "\n\n" + guidance})
+            )
+    if provider and not web and "ask_user" in names:
         if system is None:
             system = SystemMessage(content=ROOM_QUESTION_GUIDANCE)
         else:
@@ -138,6 +180,10 @@ async def _request(
     messages = [
         await safe_history_message(policy, message, direction="ingress") for message in readable
     ]
+    for index, media in images.items():
+        messages[index] = messages[index].model_copy(
+            update={"content": [{"type": "text", "text": messages[index].content}, *media]}
+        )
     if system is not None:
         system = cast(SystemMessage, await safe_message(policy, system, direction="ingress"))
     return request.override(
@@ -159,7 +205,15 @@ async def _response(
     reply = response.result[0]
     if not isinstance(reply, AIMessage):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    if policy.surface == "room_text" and reply.tool_calls:
+    if policy.surface == "web_chat" and reply.tool_calls:
+        if any(call["name"] not in offered for call in reply.tool_calls) or len(
+            {call.get("id") for call in reply.tool_calls}
+        ) != len(reply.tool_calls):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        fields = [json.dumps(call["args"], ensure_ascii=False) for call in reply.tool_calls]
+        await _check_blocks(blocks, fields, "tool_args")
+        await _check_blocks(blocks, [tool_history_text(reply), *fields], "output")
+    elif policy.surface == "room_text" and reply.tool_calls:
         require_offered_call(reply, offered)
         call = reply.tool_calls[0]
         if (
@@ -189,6 +243,7 @@ class _TextHistory(AgentMiddleware):
         self.room = room
         self.policy = policy
         self.blocks = blocks
+        self.private_guard: Guard | None = blocks
 
     @property
     def name(self) -> str:
@@ -224,20 +279,67 @@ class _TextHistory(AgentMiddleware):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
-        allowed = allowed_room_tools(self.policy, self.room, [request.tool])
-        if not allowed or request.tool_call.get("name") != allowed[0].name:
-            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        await _check_blocks(self.blocks, room_call_text_fields(request.tool_call), "tool_args")
-        call = await checked_room_call(self.policy, request.tool_call, direction="egress")
-        result = await handler(request.override(tool_call=call))
+        if self.policy.surface == "web_chat":
+            from app.conversation_gate.web_content import checked_call
+
+            if not isinstance(request.tool, BaseTool):
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            await _check_blocks(
+                self.blocks,
+                [json.dumps(request.tool_call["args"], ensure_ascii=False)],
+                "tool_args",
+            )
+            call = await checked_call(self.policy, request.tool_call, {request.tool.name})
+        else:
+            allowed = allowed_room_tools(self.policy, self.room, [request.tool])
+            if not allowed or request.tool_call.get("name") != allowed[0].name:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            await _check_blocks(self.blocks, room_call_text_fields(request.tool_call), "tool_args")
+            call = await checked_room_call(self.policy, request.tool_call, direction="egress")
+        from app.conversation_gate.private_inputs import tool_scope
+
+        with tool_scope(
+            self.policy, self.private_guard, call["id"], request.state.get("messages", ())
+        ):
+            result = await handler(request.override(tool_call=call))
+        update = None
+        if self.policy.surface == "web_chat" and isinstance(result, Command):
+            from app.conversation_gate.web_content import checked_json
+
+            if (
+                result.graph is not None
+                or result.goto
+                or result.resume is not None
+                or not isinstance(result.update, dict)
+                or set(result.update) - {"messages", "todos", "files"}
+            ):
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            entries = result.update.get("messages")
+            if not isinstance(entries, list) or len(entries) != 1:
+                raise GateRejected(GateReason.INVALID_ADMISSION)
+            update = await checked_json(
+                self.policy,
+                {k: v for k, v in result.update.items() if k != "messages"},
+                direction="egress",
+            )
+            result = entries[0]
+            if isinstance(result, ToolMessage) and result.name is None:
+                result = result.model_copy(update={"name": call["name"]})
         if (
             not isinstance(result, ToolMessage)
             or result.tool_call_id != call["id"]
             or result.name != call["name"]
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
+        if self.policy.surface == "web_chat" and result.id is None:
+            result = result.model_copy(update={"id": str(new_model_call_id())})
         await _check_blocks(self.blocks, [message_text(result)], "tool_result")
-        return await safe_message(self.policy, result, direction="egress")
+        checked_result = await safe_message(self.policy, result, direction="egress")
+        return (
+            checked_result
+            if update is None
+            else Command(update={**update, "messages": [checked_result]})
+        )
 
 
 class _TextProvider(ModelRefusalMiddleware):
@@ -468,8 +570,18 @@ def text_model_stack(
         and supports_room_controls(room.control_version)
         else _TextProvider
     )
+    history = _TextHistory(policy, blocks, room)
+    if guard is not None and policy.surface == "web_chat":
+        restrictions = tuple(
+            replace(rule, action="block")
+            for rule in guard.rules.rules
+            if "tool_args" in rule.stages
+            and rule.action not in ("warn", "approval")
+            and not (rule.action == "pseudonymize" and rule.restore_for_tools)
+        )
+        history.private_guard = Guard(replace(guard.rules, rules=restrictions), guard.tenant_id)
     return [
         *(item for item in middleware if middleware_name(item) != SUMMARIZATION_MIDDLEWARE_NAME),
-        _TextHistory(policy, blocks, room),
+        history,
         provider(policy, blocks, room, material_guard, legacy_input),
     ]

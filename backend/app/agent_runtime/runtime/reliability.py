@@ -20,6 +20,15 @@ from app.agent_runtime.runtime.model_response_content import (
 from app.agent_runtime.runtime.models import _is_retryable_model_error
 
 
+def _empty_result(response: Any) -> Any:
+    """Do not commit a blank turn when reasoning consumed the output budget."""
+    for message in getattr(response, "result", [response]):
+        metadata = getattr(message, "response_metadata", {})
+        if metadata.get("finish_reason") == "length":
+            raise RuntimeError("Model reached its output limit without returning an answer")
+    return response
+
+
 class EmptyContentRetryMiddleware(AgentMiddleware):
     """Retry model calls that return an empty assistant message without tool calls."""
 
@@ -30,27 +39,26 @@ class EmptyContentRetryMiddleware(AgentMiddleware):
 
     def wrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
         response = None
-        for attempt in range(self.max_retries + 1):
+        for _ in range(self.max_retries + 1):
             response = handler(request)
-            if _has_visible_ai_content(response) or attempt >= self.max_retries:
+            if _has_visible_ai_content(response):
                 return response
-        return response
+        return _empty_result(response)
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
         observe = getattr(request.model, "observe_stream_retry_budget", None)
         scope = cast(AbstractContextManager[Any], observe()) if callable(observe) else nullcontext()
         with scope as observation:
             response = None
-            for attempt in range(self.max_retries + 1):
+            for _ in range(self.max_retries + 1):
                 response = await handler(request)
-                if (
-                    resending_refused_request.get()
-                    or (observation is not None and observation.started)
-                    or _has_visible_ai_content(response)
-                    or attempt >= self.max_retries
-                ):
+                if _has_visible_ai_content(response):
                     return response
-            return response
+                if resending_refused_request.get() or (
+                    observation is not None and observation.started
+                ):
+                    break
+            return _empty_result(response)
 
 
 def _build_default_reliability_middleware(

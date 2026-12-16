@@ -1369,3 +1369,73 @@ describe('ApprovalCard', () => {
     expect(registerDecision).toHaveBeenCalledWith(1, { type: 'approve' }, 'approved', 'intr')
   })
 })
+
+it.each([
+  ['confirm_gmail_recipient', 'to', '[이메일]', 'approved@example.org'],
+  ['confirm_contact_search', 'query', '[전화번호]', '010-7834-5601'],
+])('only sends the private field in the review answer for %s', async (name, field, mask, value) => {
+  const onResumeDecisions = vi.fn().mockResolvedValue(undefined)
+  const addResult = vi.fn()
+  function Card() {
+    return renderApproval({
+      args: {
+        approval_id: 'private-action',
+        tool_name: name,
+        tool_args: { [field]: mask, destination: 'Directory', subject: 'Sample' },
+        allowed_decisions: ['edit', 'reject'],
+      },
+      status: { type: 'requires-action' },
+      addResult,
+    })
+  }
+  render(
+    <HiTLContext.Provider value={{ onResumeDecisions }}>
+      <Card />
+    </HiTLContext.Provider>,
+  )
+  expect(screen.queryByText('approve')).toBeNull()
+  fireEvent.click(screen.getByText('edit'))
+  const input = screen.getByRole('textbox')
+  expect(input).toHaveValue('')
+  expect(input).toHaveAttribute('autocomplete', 'off')
+  fireEvent.change(input, { target: { value } })
+  fireEvent.click(screen.getByText('editAndApprove'))
+  await waitFor(() => expect(onResumeDecisions).toHaveBeenCalledOnce())
+  expect(onResumeDecisions.mock.calls[0][0][0].edited_action.args[field]).toBe(value)
+  expect(addResult).toHaveBeenCalledOnce()
+  expect(JSON.stringify(addResult.mock.calls)).not.toContain(value)
+  expect(screen.queryByDisplayValue(value)).toBeNull()
+  expect(screen.queryByText(value)).toBeNull()
+})
+
+it('approves using the original chat arguments without another input field', async () => {
+  const onResumeDecisions = vi.fn().mockResolvedValue(undefined)
+  const addResult = vi.fn()
+  function Card() {
+    return renderApproval({
+      args: {
+        approval_id: 'private-action',
+        tool_name: 'confirm_private_arguments',
+        tool_args: {
+          destination: 'Directory · lookup_order',
+          arguments: '{"customer":"[이메일]#1"}',
+        },
+        allowed_decisions: ['approve', 'reject'],
+      },
+      status: { type: 'requires-action' },
+      addResult,
+    })
+  }
+  render(
+    <HiTLContext.Provider value={{ onResumeDecisions }}>
+      <Card />
+    </HiTLContext.Provider>,
+  )
+  expect(screen.getByText('Directory · lookup_order')).toBeInTheDocument()
+  expect(screen.getByText(/이메일\]#1/)).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByText('edit')).toBeNull()
+  fireEvent.click(screen.getByTestId('approval-approve-button'))
+  await waitFor(() => expect(onResumeDecisions).toHaveBeenCalledOnce())
+  expect(onResumeDecisions.mock.calls[0][0]).toEqual([{ type: 'approve' }])
+})

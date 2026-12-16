@@ -20,6 +20,7 @@ from tests.authz.f05_support import enforce
 from tests.authz.queue_resource_fixture import queue_resource_sql
 from tests.authz.test_private_queue_worker_read_order import private_selects
 from tests.authz.test_shared_agent_run_conversation_lock import _shared
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 
 @pytest.mark.parametrize("owner", ["private", "shared"])
@@ -40,6 +41,7 @@ async def test_worker_refreshes_previous_request_decision(
             graph.agent_id,
             graph.conversation_ids[0],
         )
+    await db.execute(opt_out_of_chat_gate(context.tenant_id))
     grant = (f"user:{context.user_id}", "can_run", f"agent:{agent_id}")
     monkeypatch.setattr(runtime, "_current", enforce(grant))
     queued = await queue.enqueue_input(
@@ -90,6 +92,7 @@ async def test_worker_metadata_keeps_shared_agent_private_in_legacy(
 ) -> None:
     shared = await _shared(db)
     ctx = shared.context
+    await db.execute(opt_out_of_chat_gate(ctx.tenant_id))
     monkeypatch.setattr(
         runtime, "_current", enforce((f"user:{ctx.user_id}", "can_run", f"agent:{shared.agent_id}"))
     )

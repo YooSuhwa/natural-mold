@@ -11,6 +11,7 @@ from scripts import benchmark_goal_sandbox as benchmark
 async def test_files_are_restored_and_the_same_document_is_returned(retained_first: bool) -> None:
     size = 262_144
     report = await benchmark.measure("filesystem", size, 0, retained_first=retained_first)
+    assert report["retained_first"] is retained_first
     per_call = report["arms"]["per_call"]
     retained = report["arms"]["retained"]
     expected = hashlib.sha256(benchmark.document(size).replace(b"|draft|", b"|final|")).hexdigest()
@@ -45,6 +46,9 @@ def billing_case() -> tuple[dict, dict]:
     invoice = {
         "run_id": "paired",
         "currency": "USD",
+        "maintenance_cost": "0.04",
+        "idle_limit_seconds": 600,
+        "retention_limit_seconds": 1800,
         "evidence_ref": "sample-invoice",
         "totals_by_sandbox": {"step1": "0.10", "step2": "0.20", "shared": "0.30"},
     }
@@ -178,3 +182,12 @@ def test_assessment_rejects_a_stage_with_a_different_package_or_billed_resource(
         changed["arms"]["retained"]["stages"][0][key] = value
         with pytest.raises(ValueError, match=message):
             benchmark.assess(changed, invoice)
+
+
+def test_assessment_requires_maintenance_in_the_retained_total(billing_case):
+    report, invoice = billing_case
+    with pytest.raises(ValueError, match="maintenance"):
+        benchmark.assess(report, {**invoice, "maintenance_cost": "0.31"})
+    for key in ("maintenance_cost", "idle_limit_seconds", "retention_limit_seconds"):
+        with pytest.raises(ValueError, match="maintenance|Invalid amount"):
+            benchmark.assess(report, {k: v for k, v in invoice.items() if k != key})

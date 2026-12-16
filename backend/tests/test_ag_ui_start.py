@@ -24,6 +24,7 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.services import ag_ui_commands, conversation_run_queue_service, conversation_run_service
 from app.services.ag_ui_start import accept_start, wake_queued_start
 from app.services.ag_ui_start_input import start_message_id
+from app.services.ag_ui_web_gate import prepare_web_intake
 from app.services.conversation_run_worker import get_run_task_registry
 from tests.authz.test_independent_job_authority import delegation as delegation
 from tests.authz.unit_scope_fixture import unit_context
@@ -59,9 +60,10 @@ async def _submit(
     context = context or unit_context(TEST_USER_ID)
     conversation_id = UUID(wire.thread_id)
     digest = hashlib.sha256(wire.model_dump_json(by_alias=True).encode()).hexdigest()
-    held = await ag_ui_commands.find_or_reserve(db, context, conversation_id, wire.run_id, digest)
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
+    intake, _ = await prepare_web_intake(db, context, conversation, wire)
+    held = await ag_ui_commands.find_or_reserve(db, context, conversation_id, wire.run_id, digest)
     return await accept_start(
         db=db,
         context=context,
@@ -69,6 +71,7 @@ async def _submit(
         conversation=conversation,
         request=request or Request({"type": "http", "headers": []}),
         run_input=wire,
+        intake=intake,
         admission=held,
     )
 

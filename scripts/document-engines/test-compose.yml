@@ -15,7 +15,6 @@ x-test: &test
     GUARDRAIL_PII_MODEL_URL: ""
     CHECKPOINTER_POOL_MIN_SIZE: 1
     CHECKPOINTER_POOL_MAX_SIZE: 2
-    WEEKLY_LIMIT_WRITES_ENABLED: "true"
 services:
   postgres:
     image: ${VERIFY_PG:?}

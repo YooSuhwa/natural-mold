@@ -14,6 +14,7 @@ from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import sandbox_controls
 from app.authz import audit_actions
 from app.authz.org_context import OrgContext
 from app.authz.org_control import OrgControlContext, OrgControlTarget, load_org_write_control
@@ -46,6 +47,7 @@ from app.schemas.feature_settings import (
     WorkspaceReadiness,
 )
 from app.services import audit_service
+from app.services.goal_sandbox_personal import personal_workspace
 from app.services.goal_sandbox_profile import workspace_readiness
 from app.services.orgs.info import OrgMutationRequest
 from app.services.orgs.versioning import bump_version
@@ -195,6 +197,19 @@ async def organization_features(
     db: AsyncSession, organization: Organization
 ) -> FeatureSettingsView:
     stored = await _org_stored(db, organization)
+    personal = await personal_workspace(db, organization)
+    workspace = (
+        WorkspaceReadiness(readiness="personal_docker", approved_packages=0)
+        if personal
+        else await _workspace()
+    )
+    if workspace is not None:
+        stored = replace(
+            stored,
+            personal_workspace=personal,
+            workspace_ready=(personal or workspace.readiness == "ready")
+            and sandbox_controls.reuse_permitted(),
+        )
     return FeatureSettingsView(
         features=_rows("organization", stored),
         limits=_limits("organization", stored),
@@ -205,7 +220,7 @@ async def organization_features(
             tenant_id=organization.tenant_id,
         ),
         updated_at=utc_timestamp(organization.updated_at),
-        workspace=await _workspace(),
+        workspace=workspace,
     )
 
 

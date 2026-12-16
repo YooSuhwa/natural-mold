@@ -17,6 +17,7 @@ ROOM_TEXT_MODELS = frozenset(
 
 EXPECTED: dict[str, set[str]] = {
     "web_input_path": {
+        "services/conversation_continuation_gate:fork_policy",
         "conversation_gate/metadata:VisibleTitles.for_list",
         "guardrails/pinning:queue_admission_policy",
         "services/ag_ui_read_target:resolve_web_read_policy",
@@ -57,6 +58,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_run_queue_persistence:enqueue_input_with_result",
     },
     "require_gate_capable_workers": {
+        "services/conversation_continuation_gate:fork_policy",
         "services/ag_ui_web_gate:check_new_web_post",
         "services/conversation_gate_admin:_view",
         "services/conversation_gate_admin:update",
@@ -68,6 +70,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_run_queue_mutations:require_unprotected_input",
         "services/conversation_run_queue_promotion:promote_pending_input",
         "services/conversation_run_recovery:_require_room_recovery_admission",
+        "services/tool_connection_wait_worker:_protected",
     },
     "restore_admission_policy": {
         "conversation_runs/jobs:_bound_job_type",
@@ -227,6 +230,7 @@ EXPECTED: dict[str, set[str]] = {
         "conversation_gate/room_text:require_room_control_workers",
         "services/conversation_gate_admin:_view",
         "services/conversation_gate_admin:update",
+        "services/conversation_gate_preview:preview",
     },
     "require_room_control_workers": {
         "services/room_automations:fire",
@@ -417,6 +421,8 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_file_objects:stage_file_object",
     },
     "checked_message_text": {
+        "conversation_gate/web_content:checked_json",
+        "conversation_gate/web_content:checked_uploads",
         "services/room_automations:create",
         "services/room_handoffs:checked_handoff",
         "approvals/room_native_peer:pending_peer_review",

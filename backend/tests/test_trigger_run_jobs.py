@@ -28,6 +28,8 @@ from tests.conftest import TEST_USER_ID, TestSession
 from tests.job_wait_helpers import waiting_for_job
 from tests.test_trigger_executor import _seed_full_setup
 
+pytestmark = pytest.mark.usefixtures("legacy_run_executor")
+
 INVOKE = "app.agent_runtime.trigger_executor.execute_agent_invoke"
 INTERVAL = build_trigger_schedule_fingerprint("interval", {"minutes": 5})
 EXECUTOR_SESSION = "app.agent_runtime.trigger_executor.async_session"

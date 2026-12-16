@@ -27,6 +27,7 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import sandbox_controls
 from app.authz.error_codes import authorization_error
 from app.authz.org_context import OrgContext
 from app.config import settings
@@ -329,6 +330,8 @@ class Stored:
     company: Mapping[str, object] = field(default_factory=dict)
     organization: Mapping[str, object] = field(default_factory=dict)
     user: Mapping[str, object] = field(default_factory=dict)
+    workspace_ready: bool | None = None
+    personal_workspace: bool = False
     legacy_company: bool = False
     legacy_goal_org: bool = False
 
@@ -339,6 +342,8 @@ class Stored:
                 and self.legacy_goal_org
                 and self.at("organization", setting) is None
             )
+        if setting.key == CHAT_WORKSPACE and self.personal_workspace:
+            return True
         return setting.defaults[self.kind]
 
     def at(self, layer: Layer, setting: Setting) -> Value | None:
@@ -450,7 +455,14 @@ def _operator_stopped(setting: Setting) -> bool:
 
 def _parent_limit(setting: Setting, stored: Stored) -> Effective:
     if setting.operator_ceiling is not None:
-        return Effective(setting.key, str(getattr(settings, setting.operator_ceiling)), "operator")
+        value = getattr(settings, setting.operator_ceiling)
+        policy = sandbox_controls.override()
+        if policy is not None:
+            if setting.key == WORKSPACE_IDLE_SECONDS:
+                value = policy.idle
+            elif setting.key == WORKSPACE_RETENTION_SECONDS:
+                value = policy.retention
+        return Effective(setting.key, str(value), "operator")
     value = stored.at("company", setting)
     if value is None:
         return Effective(setting.key, setting.defaults[stored.kind], "default")
@@ -483,6 +495,8 @@ def decide(
         return Effective(key, setting.defaults[stored.kind], "default")
     if _operator_stopped(setting):
         return Effective(key, False, "operator", "operator", "operator_stop")
+    if key == CHAT_WORKSPACE and stored.workspace_ready is False:
+        return Effective(key, False, "operator", None, "workspace_not_ready")
     for needed in setting.requires:
         above = decide(needed, stored, registry=registry, _depth=_depth + 1) if _depth < 8 else None
         if above is None or above.value is not True:

@@ -49,6 +49,7 @@ from app.services import (
 from app.services.conversation_run_transitions import _transition
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 from tests.login_fixture import fixture_access, fixture_csrf
 from tests.test_ag_ui_pending_checkpoint import Answers, ask
 
@@ -79,6 +80,7 @@ class Turn:
 def _seed(lab: RlsLab) -> Turn:
     tenant = lab.tenant_a
     with Session(lab.admin) as db:
+        db.execute(opt_out_of_chat_gate(tenant))
         account = User(name="Owner", email=f"{uuid4().hex}@test.invalid")
         organization = Organization(tenant_id=tenant, name="Approval org", slug=uuid4().hex)
         model = Model(provider="openai", model_name="gpt-4o", display_name="Test")

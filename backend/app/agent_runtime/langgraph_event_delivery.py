@@ -203,6 +203,13 @@ class ProtocolEventDelivery:
     async def emit(self, event: StoredProtocolEvent) -> str:
         return "".join([chunk async for chunk in self.emit_chunks(event)])
 
+    async def emit_registered_file(self, payload: dict[str, object]) -> str:
+        if self._output_gate is None:
+            raise RuntimeError("Protected file delivery requires an output gate")
+        seq = self.max_emitted_seq + 1
+        event = await self._output_gate.registered_file(payload, seq)
+        return await self._emit_wire(project_wire_event(event, next_seq=seq))
+
     async def emit_chunks(self, event: StoredProtocolEvent) -> AsyncIterator[str]:
         for wire_event in await self._checked_events(event):
             if wire_event["seq"] <= self.max_emitted_seq:

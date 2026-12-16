@@ -137,7 +137,14 @@ async def _pii_detector() -> Check:
 async def _skill_sandbox() -> Check:
     if not settings.skill_sandbox_enabled:
         return Check("off", "skills run in the backend process")
-    return Check("ok", "isolated runs on (not probed)")
+    from opensandbox import SandboxManager
+    from opensandbox.models.sandboxes import SandboxFilter
+
+    from app.agent_runtime.skill_sandbox import connection_config
+
+    async with await SandboxManager.create(connection_config(CHECK_TIMEOUT_SECONDS)) as manager:
+        await manager.list_sandbox_infos(SandboxFilter(page_size=1))
+    return Check("ok", "sandbox control plane reachable")
 
 
 async def _opensearch() -> Check:
@@ -181,6 +188,8 @@ async def collect(db: AsyncSession, *, profile_key: ProfileKey | None = None) ->
     results = await asyncio.gather(*(_guarded(k, c) for k, c in network.items()))
     found.update(zip(network, results, strict=True))
     requirements = dict(profile.requirements)
+    if settings.skill_sandbox_enabled:
+        requirements["skill_sandbox"] = "required"
     if settings.mcp_gateway_enabled:
         requirements["mcp_runtime"] = "required"
     components = [

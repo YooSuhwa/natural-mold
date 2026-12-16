@@ -39,6 +39,7 @@ async def _enforce(tenant_id: Any = TEST_TENANT_ID) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_run_executor")
 async def test_a_trigger_run_gets_the_company_policy() -> None:
     trigger_id, _ = await _seed_trigger()
     await _enforce()
@@ -63,6 +64,7 @@ async def test_a_trigger_run_gets_the_company_policy() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("legacy_run_executor")
 async def test_an_agent_api_run_gets_the_company_policy(client, db, monkeypatch) -> None:
     agent, deployment, _key, cleartext = await _seed_deployed_agent_with_key(db)
     await db.commit()

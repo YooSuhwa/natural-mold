@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-from app.database_errors import connection_lost
+from app.database_errors import connection_lost, connection_out_of_step
 from app.jobs import wake
 from app.services.cancel_deferred import finish_then_cancel
 
@@ -24,7 +24,8 @@ async def observe_run_state(
     *,
     poll_seconds: float,
 ) -> None:
-    """Each fresh read returns the next heartbeat deadline, or None to stop."""
+    """Each fresh read returns the next heartbeat deadline, or None to stop. A read is safe
+    to run again, so a connection that was lost or is out of step is retried."""
     deadline = time.monotonic() + poll_seconds
     reconnecting = False
     with wake.Waiter(run_id) as changed:
@@ -37,7 +38,7 @@ async def observe_run_state(
             try:
                 next_deadline = await finish_then_cancel(poll())
             except Exception as error:
-                if not connection_lost(error):
+                if not (connection_lost(error) or connection_out_of_step(error)):
                     raise
                 if not reconnecting:
                     logger.warning(

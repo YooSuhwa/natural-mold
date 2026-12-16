@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Iterator
 from datetime import timedelta
 from decimal import Decimal
@@ -17,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.conversation_runs import site
 from app.conversation_runs.site import API_JOB
+from app.credentials import connection_requirements as requirements
+from app.credentials import run_resolution
 from app.dependencies import get_db
 from app.exceptions import ValidationError
 from app.jobs import registry, service
@@ -26,15 +29,17 @@ from app.models.audit_event import AuditEvent
 from app.models.conversation_run import ConversationRun
 from app.models.daily_spend_user import DailySpendUser
 from app.models.job import Job
+from app.models.mcp_tool import AgentMcpToolLink
 from app.models.organization import OrganizationMember
 from app.tenancy import limits
-from tests.conftest import TestSession
+from tests.authz.d04_support import add_server
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.job_wait_helpers import waiting_for_job
 from tests.test_agent_runtime_public_api import (
     _seed_deployed_agent_with_key as seed_deployed_agent_with_key,
 )
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("legacy_run_executor")]
 INVOKE = "app.agent_api.runtime_service.execute_agent_invoke"
 BODY = {"input": {"messages": [{"role": "user", "content": "Hi"}]}, "user": "external-user-1"}
 
@@ -176,6 +181,43 @@ async def test_a_worker_failure_is_the_error_the_request_always_gave(
     )
     [job] = await _jobs()
     assert (job.state, job.attempts) == ("succeeded", 1)
+
+
+async def test_a_worker_failure_shows_the_key_owner_what_they_may_see(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 1-2: the request publishes a worker's connection requirement for the key's
+    owner, who may view their agent's configuration, so an item another user must fix
+    keeps its resource id and tool names."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
+    agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    server, mcp_tool = await add_server(db, owner=TEST_USER_ID)
+    db.add(AgentMcpToolLink(agent_id=agent.id, mcp_tool_id=mcp_tool.id))
+    await db.commit()
+    item = requirements.requirement(
+        reason="expired",
+        resource_type="mcp_server",
+        resource_id=server.id,
+        resource_name="Docs",
+        subject_user_id=uuid.uuid4(),
+        requester_user_id=TEST_USER_ID,
+        connect_kind="oauth",
+        tool_names=["docs_search"],
+        credential_id=uuid.uuid4(),
+        definition_key="mcp_oauth2",
+    )
+    _invoke(monkeypatch, run_resolution.subject_mismatch(reason="shared_unusable", connection=item))
+    worker = await _worker()
+
+    response = await _call(client, cleartext, deployment.public_id, worker, monkeypatch)
+
+    assert response.status_code == 422, response.text
+    [public] = response.json()["error"]["details"]["connection"]["requirements"]
+    assert (public["reason"], public["fixable_by"]) == ("owner_repair", "owner")
+    assert public["resource"]["id"] == item["resource"]["id"]
+    assert public["tool_names"] == ["docs_search"]
+    assert public["connect"]["credential_id"] is None
+    assert "subject_user_id" not in public
 
 
 async def test_an_unexpected_failure_is_a_plain_500(

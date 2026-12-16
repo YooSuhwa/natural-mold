@@ -44,6 +44,7 @@ from tests.integration.agent_lifecycle_chat_races_support import (
     _seed_same_owner_chat,
     assert_native_revoked_inactive_recovery_preserves_history_without_payload_hydration,
 )
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 
 class _ExecutorKeywordArgs(TypedDict):
@@ -66,6 +67,7 @@ async def test_native_archive_first_config_first_and_recovery_zero_launch(
         context, root_id, conversation_id, draft_id = await _seed_same_owner_chat(fixture)
         monkeypatch.setattr(conversation_run_queue_worker, "async_session", fixture.sessions)
         async with fixture.sessions() as db:
+            await db.execute(opt_out_of_chat_gate(context.tenant_id))
             queued = await conversation_run_queue_service.enqueue_input(
                 db,
                 conversation_id=conversation_id,

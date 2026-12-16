@@ -46,14 +46,17 @@ from app.services import chat_service as chat_service
 from app.services import trace_storage as trace_storage
 from app.services.artifact_service import ArtifactNotFoundError
 from app.services.chat import secrets as chat_secrets  # noqa: F401
+from app.services.share_conversation_gate import (
+    public_artifact_file,
+    read_public_envelope,
+    read_public_snapshot,
+)
 from app.services.share_public_view import (
     _get_public_share_visible_artifact,
     _list_public_share_visible_artifacts,
     _public_artifact_summary,
-    build_public_envelope,
-    build_public_snapshot,
-    public_artifact_file,
     require_public_share,
+    with_connection_stop,
 )
 from app.services.share_rate_scope import public_share_rate_scope
 
@@ -166,15 +169,8 @@ async def get_public_share(
     conversations a future revision may paginate.
     """
     share = await require_public_share(db, share_token)
-
-    checkpoint_id = share.conversation.active_branch_checkpoint_id
-    cached = share_cache.get_snapshot(share_token, checkpoint_id)
-    if cached is not None:
-        return cached
-
-    snapshot = await build_public_snapshot(db, share)
-    share_cache.put_snapshot(share_token, checkpoint_id, snapshot)
-    return snapshot
+    snapshot = await read_public_snapshot(db, share)
+    return await with_connection_stop(db, share, snapshot)
 
 
 @router.get("/api/shares/{share_token}/messages", response_model=MessagesEnvelope)
@@ -190,15 +186,7 @@ async def get_public_share_messages(
     branch metadata shape as the authenticated ``/api/conversations/.../messages``
     endpoint without owning the conversation."""
     share = await require_public_share(db, share_token)
-
-    checkpoint_id = share.conversation.active_branch_checkpoint_id
-    cached = share_cache.get_envelope(share_token, checkpoint_id)
-    if cached is not None:
-        return cached
-
-    envelope = await build_public_envelope(db, share)
-    share_cache.put_envelope(share_token, checkpoint_id, envelope)
-    return envelope
+    return await read_public_envelope(db, share)
 
 
 @router.get("/api/shares/{share_token}/artifacts", response_model=list[ArtifactSummary])

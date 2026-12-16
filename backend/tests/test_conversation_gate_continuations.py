@@ -31,10 +31,13 @@ from tests.test_ag_ui_fork_checkpoints import conversation_graph
 from tests.test_ag_ui_resume import FIRST, _approval, _pending, _resolved, _slot
 
 
+@pytest.mark.parametrize("implicit", [False, True])
 @pytest.mark.parametrize("operation", ["edit", "regenerate"])
-async def test_published_policy_rejects_new_fork_but_recovers_committed_binding(
+@pytest.mark.usefixtures("automatic_web_protection")
+async def test_published_policy_rejects_missing_head_but_recovers_committed_binding(
     db: AsyncSession,
     operation: str,
+    implicit: bool,
 ) -> None:
     seed = await seed_graph(db, conversations=1)
     ctx, cid = seed.context, seed.conversation_ids[0]
@@ -69,13 +72,16 @@ async def test_published_policy_rejects_new_fork_but_recovers_committed_binding(
     db.add(prior)
     await db.flush()
     bound = await bind_command(db, admission, run_id=prior.id)
-    tenant.settings = {
-        **(tenant.settings or {}),
-        SETTINGS_KEY: ConversationGateConfig(
-            web_mode="enforce", prohibit_original=True
-        ).model_dump(),
-        WEB_PUBLISHED_KEY: True,
-    }
+    if implicit:
+        assert SETTINGS_KEY not in tenant.settings and WEB_PUBLISHED_KEY not in tenant.settings
+    else:
+        tenant.settings = {
+            **(tenant.settings or {}),
+            SETTINGS_KEY: ConversationGateConfig(
+                web_mode="enforce", prohibit_original=True
+            ).model_dump(),
+            WEB_PUBLISHED_KEY: True,
+        }
     await db.commit()
     assert (
         await submit_ag_ui_run(
@@ -102,20 +108,24 @@ async def test_published_policy_rejects_new_fork_but_recovers_committed_binding(
     assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 1
 
 
+@pytest.mark.parametrize("web", [False, True])
 async def test_parent_pin_prevents_reconstruction_of_approval_after_company_rollback(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
+    web: bool,
 ) -> None:
     pending = await _pending(
         db, monkeypatch, _slot(FIRST, _approval("send", to="hidden")), recorded=False
     )
     pending.parent.metadata_json = {
-        ADMISSION_METADATA_KEY: GatePolicy(pending.context.tenant_id, mode="enforce").to_snapshot()
+        ADMISSION_METADATA_KEY: GatePolicy(
+            pending.context.tenant_id, mode="enforce", surface="web_chat" if web else None
+        ).to_snapshot()
     }
     await db.commit()
     with pytest.raises(GateRejected) as denied:
         await pending.verify(_resolved(FIRST, {"type": "reject", "message": "alice@example.test"}))
-    assert denied.value.reason == GateReason.UNSUPPORTED_FIELD
+    assert denied.value.reason == (GateReason.STALE_POLICY if web else GateReason.UNSUPPORTED_FIELD)
     assert await db.scalar(select(func.count()).select_from(ApprovalRequest)) == 0
 
 

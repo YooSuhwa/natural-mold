@@ -2,19 +2,29 @@
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { ChevronDownIcon, ChevronRightIcon, MaximizeIcon } from 'lucide-react'
+import { ChevronDownIcon, ChevronRightIcon, InfoIcon, MaximizeIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { DialogShell } from '@/components/shared/dialog-shell'
+import { ToolManifestPreviewBox } from './tool-manifest-preview'
+
+export interface ToolManifestSettings {
+  agentId: string
+  savedSystemPrompt: string
+}
 
 interface SectionInstructionsProps {
   systemPrompt: string
   onSystemPromptChange: (v: string) => void
+  toolManifest?: ToolManifestSettings
 }
+
+const SAVED_TOOL_SECTION = '## Tool Guidelines'
 
 export function SectionInstructions({
   systemPrompt,
   onSystemPromptChange,
+  toolManifest,
 }: SectionInstructionsProps) {
   const t = useTranslations('agent.settings')
   const [open, setOpen] = useState(true)
@@ -58,6 +68,17 @@ export function SectionInstructions({
           <div className="text-right text-xs text-muted-foreground">
             {t('characterCount', { count })}
           </div>
+          {toolManifest?.savedSystemPrompt.includes(SAVED_TOOL_SECTION) ? (
+            <p
+              role="note"
+              data-testid="tool-manifest-notice"
+              className="flex items-start gap-1 text-xs leading-5 text-muted-foreground break-keep text-pretty"
+            >
+              <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <span>{t('toolManifestNotice')}</span>
+            </p>
+          ) : null}
+          {toolManifest ? <ToolManifestPreviewBox agentId={toolManifest.agentId} /> : null}
         </div>
       )}
 

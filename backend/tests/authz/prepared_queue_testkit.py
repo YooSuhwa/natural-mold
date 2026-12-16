@@ -25,6 +25,7 @@ from app.services import prepared_conversation_start as start
 from app.services.conversation_run_task_registry import RunTaskRegistry
 from tests.authz import prepared_entry_testkit as ekit
 from tests.conftest import TestSession
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 PAYLOAD: dict[str, Any] = {"messages": [{"role": "user", "content": "queued hi"}]}
 
@@ -34,6 +35,7 @@ async def queue_harness(db: AsyncSession, tmp_path: Any, monkeypatch: pytest.Mon
         db, tmp_path, monkeypatch, [AIMessage("queued done")], with_child=False
     )
     seeded = harness.seeded
+    await db.execute(opt_out_of_chat_gate(seeded.graph.context.tenant_id))
     await db.execute(
         update(ConversationRun)
         .where(ConversationRun.id == seeded.run_id)

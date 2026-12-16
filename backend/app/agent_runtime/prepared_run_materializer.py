@@ -76,6 +76,7 @@ from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware, con
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_effective_capabilities import tool_node_names
 from app.agent_runtime.tool_access_policy import ToolOrigin
+from app.agent_runtime.tool_manifest import build_tool_manifest_prompt, lease_tool_configs
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
 from app.guardrails.run import guard_for
 from app.tenancy.checkpoint_audit import run_configurable
@@ -95,8 +96,15 @@ async def materialize_prepared_lease(
     session_factory: SessionFactory,
     seams: MaterializerSeams | None = None,
     trace: Trace = _noop,
+    tool_manifest: str | None = None,
+    pin_tool_manifest: bool = False,
 ) -> MaterializedRun:
-    """Return a staged complete lease or raise after closing everything once."""
+    """Return a staged complete lease or raise after closing everything once.
+
+    The root's system prompt ends with the run's tool information block (4-2): the pinned
+    ``tool_manifest``, or with ``pin_tool_manifest`` one built from the root's final tools
+    and returned for the caller to pin (``MaterializedRun.tool_manifest``).
+    """
 
     seams = seams or MaterializerSeams()
     registry = get_prepared_run_registry()
@@ -146,6 +154,15 @@ async def materialize_prepared_lease(
             *inputs.tool_origins,
             *(ToolOrigin(item.tool_name, "mcp", item.descriptor_id) for item in mcp.tools),
         ]
+        if pin_tool_manifest:
+            tool_manifest = build_tool_manifest_prompt(
+                lease_tool_configs(inputs.mcp_configs, inputs.tool_origins),
+                tools,
+                tool_risk=inputs.guardrails.tool_risk if inputs.guardrails is not None else None,
+            )
+        system_prompt = inputs.system_prompt
+        if tool_manifest:
+            system_prompt += "\n\n" + tool_manifest
         root_model = models[ROOT_PATH].model
         catalog = build_prepared_child_catalog(
             with_models(inputs.subagents, ROOT_PATH, models),
@@ -165,7 +182,7 @@ async def materialize_prepared_lease(
             **common,
             "model": root_model,
             "tools": tools,
-            "system_prompt": inputs.system_prompt,
+            "system_prompt": system_prompt,
             "catalog": catalog,
             "memory": inputs.memory,
             "conversation_gate": inputs.conversation_gate,
@@ -302,7 +319,9 @@ async def materialize_prepared_lease(
         authority.lease = lease
         await registry.stage(lease)
         trace("stage")
-        return MaterializedRun(lease, mcp.discovery_count)
+        return MaterializedRun(
+            lease, mcp.discovery_count, tool_manifest if pin_tool_manifest else None
+        )
     except BaseException:
         try:
             await bounded_cleanup(closers, label="lease_resources")

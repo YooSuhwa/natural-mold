@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_object_session
 
@@ -87,6 +88,32 @@ async def seal(
     credential.data_encrypted = blob
     credential.key_id = key_id
     credential.field_keys = sorted(data.keys())
+
+
+async def seal_needs_company_lock(credential: Credential, db: AsyncSession) -> bool:
+    """Read-only: would :func:`seal` lock the company row for ``credential``?
+
+    It does when the company-key path has no active key yet (``ensure_active_key``
+    creates one) or the instance-key path must clear a 0x01 closure marker
+    (``reopen_legacy_01``). A token refresh in its own session must not wait on that
+    lock while the request transaction holds the company row ``FOR SHARE``.
+    """
+
+    tenant_id = credential.tenant_id
+    if tenant_id is None or not _company_row(credential):
+        return False
+    if uses_tenant_key(credential):
+        return not await tenant_keys.has_active_key(db, tenant_id)
+    return await tenant_keys.legacy_01_closed(db, tenant_id)
+
+
+async def prepare_company_key(db: AsyncSession, tenant_id: UUID) -> None:
+    """Do the company-row work :func:`seal_needs_company_lock` waits for."""
+
+    if getattr(settings, "tenant_data_keys_enabled", False):
+        await tenant_keys.ensure_active_key(db, tenant_id)
+    else:
+        await tenant_keys.reopen_legacy_01(db, tenant_id)
 
 
 async def open_payload(credential: Credential, *, db: AsyncSession | None = None) -> dict[str, Any]:

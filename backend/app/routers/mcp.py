@@ -294,6 +294,7 @@ async def probe_mcp_server(
                 server_info={},
                 tools=[],
                 error=auth.error,
+                status=auth.status,
             )
         if auth.credentials is None:
             raise credential_not_found()
@@ -557,6 +558,7 @@ async def test_server(
         server_info=probe.get("server_info") or {},
         tool_count=len(probe.get("tools") or []),
         error=probe.get("error"),
+        auth_status=None if probe["success"] else probe.get("status"),
     )
 
 
@@ -595,6 +597,7 @@ async def discover_server_tools(
         status=server.status,
         tools=[_tool_to_response(t, server.url) for t in tools],
         error=probe.get("error"),
+        auth_status=None if probe["success"] else probe.get("status"),
     )
 
 

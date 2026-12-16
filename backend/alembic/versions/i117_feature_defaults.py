@@ -2,8 +2,8 @@
 
 from alembic import op
 
-revision = "i116_feature_defaults"
-down_revision = "i115_document_spend_merge"
+revision = "i117_feature_defaults"
+down_revision = "i116_merge_docs_wait_indexes"
 branch_labels = None
 depends_on = None
 

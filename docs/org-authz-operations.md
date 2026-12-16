@@ -173,7 +173,7 @@ RLS 활성화, 앱·마이그레이션 DB 역할 분리, `REASSIGN OWNED` 처리
 
 | 변수 | 기본값 | 설명 |
 |------|--------|------|
-| `PREPARED_RUN_LEASE_ENABLED` | `false` | 실행을 준비된 lease(잠금 아래 구체화 후 고정 그래프 실행)로 돌림. 끄면 기존 `_prepare_agent` 경로 |
+| `PREPARED_RUN_LEASE_ENABLED` | `true` | 지원되는 실행은 잠금 아래 준비한 그래프를 사용한다. 원복 시 `backend/.env`에 `false`를 지정하고 `backend`, `worker`, `run-worker`를 재생성한다. 새 일반 실행은 기존 실행기로 돌아가며, 독립 작업의 필수 리스와 기존 실행의 복구는 유지된다. |
 | `PREPARED_MCP_DISCOVERY_SERVER_TIMEOUT_SECONDS` / `..._TOTAL_TIMEOUT_SECONDS` | `3.0` / `5.0` | lease 구체화 중 MCP 탐색 제한 시간 |
 | `MCP_OAUTH_CLIENT_METADATA_BASE_URL` | 빈 값 | 외부 인가 서버가 닿는 공개 URL. 설정 시 CIMD 제공(F-15). 폐쇄망은 비움 |
 | `MCP_OAUTH_CLIENT_DEPLOYMENT` | `default` | CIMD 경로의 배포 이름 |

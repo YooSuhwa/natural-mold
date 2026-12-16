@@ -25,7 +25,7 @@ from app.schemas.agent_api import AgentRunInput, AgentRunRequest
 from tests.authz.agent_lifecycle_fixture import registered_lifecycle_fixture
 from tests.integration.agent_lifecycle_api_native_support import native_api_harness
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("legacy_run_executor")]
 
 
 async def test_stream_tail_and_run_completion_share_one_visible_commit(
