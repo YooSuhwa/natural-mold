@@ -142,6 +142,11 @@ describe('agent settings per permission level (plan 13.9)', () => {
     expect(screen.queryByRole('tab', { name: /테스트/ })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /시작 질문/ })).toHaveAttribute('aria-selected', 'true')
     const form = screen.getByTestId('agent-settings-form')
+    const region = screen.getByRole('region', { name: '에이전트 설정' })
+    expect(region).toContainElement(form)
+    expect(region).toHaveAttribute('tabindex', '0')
+    region.focus()
+    expect(region).toHaveFocus()
     expect(within(form).queryByRole('button', { name: /추가/ })).not.toBeInTheDocument()
     expect(screen.getByText('첫 질문')).toBeInTheDocument()
     for (const name of ['추가', '편집', '삭제', '모델 설정', '하위 에이전트 관리']) {

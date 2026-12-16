@@ -2045,6 +2045,7 @@
         "settings": "Review how the agent runs and which account it uses.",
         "api": "Connect the agent to an external application."
       },
+      "formRegion": "Agent settings",
       "unsavedWarning": "You have unsaved changes. Are you sure you want to leave?",
       "title": "Agent Settings: {name}",
       "defaultName": "New Agent",

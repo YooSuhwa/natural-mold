@@ -214,12 +214,19 @@ export function SubagentCard({
   const canRenderScopedDetails =
     subagent !== null &&
     (stream !== null || projected !== null) &&
+    !projected?.childTaskId &&
     inlinePolicy.canRenderInlineDetails
   const openRail = () =>
     setRail({
       mode: 'subagent',
       subagent: projected
-        ? { conversationId, toolCallId, subagentRunId: projected.subagentRunId, agentName: '' }
+        ? {
+            conversationId,
+            toolCallId,
+            subagentRunId: projected.subagentRunId,
+            childTaskId: projected.childTaskId,
+            agentName: '',
+          }
         : { conversationId, toolCallId, agentName, input },
     })
 

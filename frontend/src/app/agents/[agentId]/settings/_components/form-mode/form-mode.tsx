@@ -1,5 +1,7 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
+
 import { SectionInstructions, type ToolManifestSettings } from './section-instructions'
 import { SectionSubAgents } from './section-sub-agents'
 import { SectionModel } from './section-model'
@@ -10,6 +12,7 @@ import { useLinkedSubAgents } from '@/components/agent/use-linked-sub-agents'
 import type { RuntimePolicyV1 } from '@/lib/types'
 
 interface FormModeProps {
+  disabled?: boolean
   systemPrompt: string
   onSystemPromptChange: (v: string) => void
   toolManifest?: ToolManifestSettings
@@ -51,6 +54,7 @@ interface FormModeProps {
 const NO_REQUIRED: ReadonlySet<string> = new Set()
 
 export function FormMode({
+  disabled,
   systemPrompt,
   onSystemPromptChange,
   toolManifest,
@@ -84,9 +88,10 @@ export function FormMode({
   requiredLinkIds,
   onToggleRequired,
 }: FormModeProps) {
+  const t = useTranslations('agent.settings')
   const subAgents = useLinkedSubAgents(onRuntimePolicyChange ? selectedSubAgentIds : undefined)
-  const content = (
-    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-auto p-3 sm:p-4">
+  const sections = (
+    <>
       <SectionInstructions
         systemPrompt={systemPrompt}
         onSystemPromptChange={onSystemPromptChange}
@@ -132,6 +137,26 @@ export function FormMode({
         selectedMiddlewareTypes={selectedMiddlewareTypes}
         onToggleMiddleware={onToggleMiddleware}
       />
+    </>
+  )
+  const content = (
+    <div
+      role="region"
+      aria-label={t('formRegion')}
+      tabIndex={0}
+      className="h-full min-h-0 min-w-0 overflow-auto p-3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-4"
+    >
+      {disabled === undefined ? (
+        <div className="flex min-w-0 flex-col gap-3">{sections}</div>
+      ) : (
+        <fieldset
+          disabled={disabled}
+          data-testid="agent-settings-form"
+          className="flex min-w-0 flex-col gap-3"
+        >
+          {sections}
+        </fieldset>
+      )}
     </div>
   )
   if (!onToggleRequired) return content
