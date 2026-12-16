@@ -210,7 +210,10 @@ const projects = [
   {
     name: E2E_PROJECTS[1],
     testIgnore: scriptedFullIgnore,
-    use: buildPlaywrightProjectUse(E2E_PROJECTS[1]),
+    use: {
+      ...buildPlaywrightProjectUse(E2E_PROJECTS[1]),
+      ...(process.env.E2E_LOCAL_TRACE === '1' ? { trace: 'retain-on-failure' as const } : {}),
+    },
   },
   {
     name: E2E_PROJECTS[2],
@@ -235,7 +238,7 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
-  metadata: { officePrint: Boolean(printImage), requireEngines, hangulImport, hangulPdf, slides, word, sheetCharts },
+  metadata: { documentReadV2: protectedHttps || backendEnv.DOCUMENT_READ_V2 === 'true', officePrint: Boolean(printImage), requireEngines, hangulImport, hangulPdf, slides, word, sheetCharts },
   outputDir: playwrightArtifactsDirectory,
   timeout: testTimeout,
   globalSetup: selectionOnly ? undefined : './e2e/global-setup.mjs',

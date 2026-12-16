@@ -5,7 +5,10 @@ import { API_BASE } from '../../e2e/fixtures'
 
 type ErrorFixture = (
   fixtures: { page: EventEmitter & { mainFrame(): object; url(): string } },
-  use: (errors: { network: string[] }) => Promise<void>,
+  use: (errors: {
+    network: string[]
+    expectReadyForReload(id: string): Promise<void>
+  }) => Promise<void>,
   info: { annotations: unknown[] },
 ) => Promise<void>
 
@@ -71,6 +74,50 @@ async function observe(run: (page: EventEmitter, codes: () => string[]) => void)
   await fixture.errors({ page }, async (errors) => run(page, () => errors.network), { annotations })
   return annotations
 }
+
+it('drains only this chat and main-frame chunks without hiding a failed script', async () => {
+  if (!fixture.errors) throw new Error('Expected the real errors fixture.')
+  const page = Object.assign(new EventEmitter(), { mainFrame: () => mainFrame, url: () => pageUrl })
+  const chunk = {
+    ...fetchRun(),
+    url: () => new URL('/_next/static/chunks/chat.js', pageUrl).href,
+    method: () => 'GET',
+    resourceType: () => 'script',
+  }
+  const path = '/api/conversations/thread-a'
+  const read = { ...fetchRun(), url: () => API_BASE + path + '/read' }
+  const snapshot = { ...read, method: () => 'GET', url: () => API_BASE + path + '/ag-ui/snapshot' }
+  await fixture.errors(
+    { page },
+    async (errors) => {
+      for (const request of [
+        chunk,
+        read,
+        snapshot,
+        fetchRun(),
+        { ...chunk, frame: () => ({}) },
+        { ...read, url: () => API_BASE + '/api/conversations/thread-b/read' },
+      ]) {
+        page.emit('request', request)
+      }
+      const poll = vi.spyOn(expect, 'poll')
+      try {
+        const ready = errors.expectReadyForReload('thread-a')
+        const pending = poll.mock.calls[0][0]
+        expect(pending()).toEqual(['chunk', path + '/read', path + '/ag-ui/snapshot'])
+        page.emit('requestfinished', read)
+        page.emit('requestfinished', snapshot)
+        expect(pending()).toEqual(['chunk'])
+        page.emit('requestfailed', chunk)
+        await ready
+        expect(errors.network).toEqual(['next_chunk_abort_current_document'])
+      } finally {
+        poll.mockRestore()
+      }
+    },
+    { annotations: [] },
+  )
+})
 
 describe('accepted AG-UI command across a document replacement', () => {
   it.each(['before', 'after'])(

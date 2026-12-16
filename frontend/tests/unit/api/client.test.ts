@@ -1,7 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../setup'
-import { apiFetch, ApiError } from '@/lib/api/client'
+import { apiFetch, apiUpload, ApiError } from '@/lib/api/client'
 
 const API_BASE = 'http://localhost:8001'
 
@@ -26,6 +26,29 @@ describe('apiFetch', () => {
 
     const result = await apiFetch<void>('/api/test/1', { method: 'DELETE' })
     expect(result).toBeUndefined()
+  })
+
+  it.each([
+    ['delete', () => apiFetch<void>('/api/test/1', { method: 'DELETE' })],
+    ['upload', () => apiUpload<void>('/api/test/1', new FormData())],
+  ] as const)('finishes an empty 204 stream for %s and propagates read errors', async (_, send) => {
+    const empty = new Response('')
+    const broken = new Response('')
+    for (const response of [empty, broken])
+      Object.defineProperty(response, 'status', { value: 204 })
+    const aborted = new DOMException('Request aborted', 'AbortError')
+    vi.spyOn(broken, 'text').mockRejectedValue(aborted)
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(empty)
+      .mockResolvedValueOnce(broken)
+    try {
+      await expect(send()).resolves.toBeUndefined()
+      expect(empty.bodyUsed).toBe(true)
+      await expect(send()).rejects.toBe(aborted)
+    } finally {
+      fetch.mockRestore()
+    }
   })
 
   it('throws ApiError with detail on 400 (old format)', async () => {

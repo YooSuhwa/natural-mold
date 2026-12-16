@@ -67,6 +67,36 @@ Its manifest records selected/executed tests, failures and cleanup checks. Logs
 are exported under `output/e2e-captures/`; they are not committed. No shared/main
 DB migration, reused development server, or production credential is needed.
 
+For a focused local diagnosis, set `E2E_LOCAL_TRACE=1` when invoking
+`bash scripts/run-isolated-e2e-tests.sh` directly. This is limited to an explicit
+scripted-full selection of design-baseline, chat-langgraph-v3,
+chat-langgraph-v3-regressions, document-artifact-viewers, chat-interactions,
+chat-run-lifecycle, chat-token-usage, draft-conversation-langgraph-v3 and
+tool-approval (one or more).
+The CLI still rejects Playwright trace overrides. CI, full runs, other specs
+and live/manual tests do not opt in. Failed-test traces contain private test
+data. They stay under the disposable frontend/playwright-artifacts directory,
+outside the redacted export. To inspect them, use a private TMPDIR for that
+run and copy completed trace.zip files to a mode-0700 directory under
+output/e2e-captures before runner cleanup. Never upload raw traces.
+
+The approval link has both minimum dimensions at 24px (mouse) and 44px
+(touch), including when font fallback makes a Korean label narrow. The
+LangGraph v3 approval reload checks wait for the accepted browser streams to
+finish and for outstanding script, snapshot and read requests to settle.
+The slow-stream reconnect test still reloads while streaming. The document
+viewer test closes the preview before requesting an unrelated file so the
+composer does not implicitly attach the previous file. Attachment search
+follows DOCUMENT_READ_V2 independently of the optional conversion engines.
+
+The conversation grant test also closes the auto-opened DOCX preview,
+checks the next command has no resource context and verifies a second
+tool result. Revocation requires a 204 response, removal of the chip and
+an empty grants list. The client consumes any empty stream exposed with
+a 204 so a dropped reader does not cancel the request in Chromium.
+The token usage test provides an empty working document only for its
+synthetic conversation and the versioned GET used by the composer.
+
 The isolated stack signs in as 김서윤 (`seoyun.kim@example.com`) in 몰디 컴퍼니 / 제품기획팀.
 Use names that describe the work, such as `회의 기록 도우미`, for resources visible in captures.
 Use returned IDs or slugs for cleanup and for distinguishing resources across runs.
