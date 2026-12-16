@@ -662,3 +662,33 @@ async def test_personal_failure_discards_only_confirmed_exit(
     skill.command.assert_awaited_once()
     skill.ephemeral.assert_not_awaited()
     skill.index_outputs.assert_not_awaited()
+
+
+@pytest.mark.parametrize("case", ["stale", "revoked", "failed_command"])
+async def test_warm_handoff_never_replays_issued_work(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    wid = uuid4()
+    monkeypatch.setattr(runner.pool, "take", lambda _: (wid, "reserved"))
+    if case == "failed_command":
+        skill.open.return_value.id = "reserved"
+        skill.command.return_value = SkillRunResult("", "script failed", 1)
+    else:
+        skill.open.side_effect = [TimeoutError(), skill.open.return_value]
+        if case == "revoked":
+            skill.resolve.side_effect = [skill.scope, None]
+    result = await skill.invoke()
+    calls = [c.kwargs["action"] for c in skill.open.await_args_list]
+    assert calls == (["warm", "create"] if case == "stale" else ["warm"])
+    assert skill.command.await_count == (0 if case == "revoked" else 1)
+    if case == "stale":
+        assert "finished" in result
+    elif case == "revoked":
+        assert "authorization" in result
+    else:
+        assert "script failed" in result
+    async with TestSession() as db:
+        row = await db.get(GoalSandbox, wid)
+        assert row and row.state == "retiring" and row.provider_id == "reserved"
+    skill.ephemeral.assert_not_awaited()

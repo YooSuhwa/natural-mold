@@ -22,6 +22,7 @@ from app.feature_settings import WORKSPACE_RETENTION_SECONDS, numeric_limit, sto
 from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
 from app.models.organization import Organization
 from app.services import goal_sandbox_leases as leases
+from app.services import goal_sandbox_pool as pool
 from app.services.cancel_deferred import finish_then_cancel
 from app.services.goal_sandbox_artifacts import check_goal_output_destinations, index_goal_outputs
 from app.services.goal_sandbox_personal import offline_package
@@ -72,7 +73,8 @@ async def run_if_eligible(
         retention_seconds = numeric_limit(
             WORKSPACE_RETENTION_SECONDS, stored_values(None, org_settings)
         )
-        claim = await leases.acquire(db, scope, ttl=timedelta(seconds=timeout_seconds + 240))
+        ttl = timedelta(seconds=timeout_seconds + 240)
+        claim = await leases.acquire(db, scope, ttl=ttl, standby=pool.take if local else None)
         if claim is None:
             raise SkillSandboxError("this conversation workspace is currently in use.")
         await db.commit()
@@ -82,13 +84,46 @@ async def run_if_eligible(
     confirmed_failure = False
     timer = _Phases(claim)
     try:
-        sandbox = await provider.open_workspace(
-            workspace_id=claim.workspace_id,
-            action=claim.action,
-            provider_id=claim.provider_id,
-            timeout_seconds=timeout_seconds,
-            retention_seconds=retention_seconds,
-        )
+        if claim.action == "create" and claim.provider_id is not None:
+            # No skill or input has been delivered. A stale standby can be
+            # retired here, but a user command must never be retried.
+            confirmed_failure = True
+            try:
+                async with asyncio.timeout(5):
+                    sandbox = await provider.open_workspace(
+                        workspace_id=claim.workspace_id,
+                        action="warm",
+                        provider_id=claim.provider_id,
+                        timeout_seconds=timeout_seconds,
+                        retention_seconds=retention_seconds,
+                    )
+            except Exception as exc:
+                logger.warning("Standby unavailable before execution: %s", type(exc).__name__)
+                async with tenant_session(actor) as db:
+                    authorized = await resolve_goal_sandbox_scope(
+                        db, ctx, descriptor, skill_hash=digest
+                    )
+                    if authorized != scope or not await leases.abandon(
+                        db, claim, confirmed_failure=True
+                    ):
+                        raise SkillSandboxError(
+                            "conversation workspace authorization changed."
+                        ) from exc
+                    fresh = await leases.acquire(db, scope, ttl=ttl)
+                    if fresh is None or fresh.action != "create":
+                        raise SkillSandboxError("conversation workspace is unavailable.") from exc
+                    await db.commit()
+                claim = fresh
+                timer.fallback(fresh)
+                confirmed_failure = False
+        if sandbox is None:
+            sandbox = await provider.open_workspace(
+                workspace_id=claim.workspace_id,
+                action=claim.action,
+                provider_id=claim.provider_id,
+                timeout_seconds=timeout_seconds,
+                retention_seconds=retention_seconds,
+            )
         async with tenant_session(actor) as db:
             authorized = await resolve_goal_sandbox_scope(db, ctx, descriptor, skill_hash=digest)
             if authorized != scope:
@@ -118,6 +153,7 @@ async def run_if_eligible(
                     "conversation workspace authorization changed before execution."
                 )
             await db.commit()
+        confirmed_failure = False
         run = await skill_sandbox.run_command(
             sandbox,
             args,
@@ -201,6 +237,10 @@ class _Phases:
         self._started = self._last = time.perf_counter()
         self._timings: dict[str, int] = {}
 
+    def fallback(self, claim: leases.SandboxClaim) -> None:
+        self._claim = claim
+        self._timings["warm_fallback"] = 1
+
     def mark(self, phase: str) -> None:
         now = time.perf_counter()
         self._timings[f"{phase}_ms"] = int((now - self._last) * 1000)
@@ -208,6 +248,8 @@ class _Phases:
 
     def log(self) -> None:
         total = int((time.perf_counter() - self._started) * 1000)
+        if self._claim.action == "create":
+            self._timings["warm_hit"] = int(self._claim.provider_id is not None)
         payload = " ".join(f"{k}={v}" for k, v in {**self._timings, "total_ms": total}.items())
         logger.info(
             "goal_sandbox_timing workspace=%s action=%s %s",

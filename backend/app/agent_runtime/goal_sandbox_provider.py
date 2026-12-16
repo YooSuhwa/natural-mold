@@ -36,6 +36,31 @@ def goal_workspace_metadata(workspace_id: UUID) -> dict[str, str]:
     return {"app": "moldy", "kind": "goal_workspace", "workspace_id": str(workspace_id)}
 
 
+def _standby_image() -> dict[str, str]:
+    # Docker's info.image can be a display tag. Bind all 256 bits of the
+    # requested image ID using two OpenSandbox labels (63 characters each).
+    digest = settings.skill_sandbox_image.removeprefix("sha256:")
+    return {"image_sha256_a": digest[:32], "image_sha256_b": digest[32:]}
+
+
+async def create_empty(
+    workspace_id: UUID, lifetime: timedelta, timeout_seconds: float = 60, *, standby: bool = False
+) -> Sandbox:
+    """Prepare the same isolated runtime as a cold start, without any skill or user files."""
+    metadata = goal_workspace_metadata(workspace_id)
+    if standby:
+        metadata.update(_standby_image())
+    return await Sandbox.create(
+        settings.skill_sandbox_image,
+        connection_config=skill_sandbox.connection_config(timeout_seconds),
+        network_policy=skill_sandbox.network_policy(()),
+        resource={"cpu": settings.skill_sandbox_cpu, "memory": settings.skill_sandbox_memory},
+        metadata=metadata,
+        timeout=lifetime,
+        ready_timeout=timedelta(seconds=60),
+    )
+
+
 async def open_workspace(
     *,
     workspace_id: UUID,
@@ -44,7 +69,6 @@ async def open_workspace(
     timeout_seconds: float,
     retention_seconds: int | None = None,
 ) -> Sandbox:
-    connection = skill_sandbox.connection_config(timeout_seconds)
     lifetime = timedelta(
         seconds=max(
             (retention_seconds or settings.goal_sandbox_retention_seconds) + 120,
@@ -52,27 +76,28 @@ async def open_workspace(
         )
     )
     if action == "create":
-        return await Sandbox.create(
-            settings.skill_sandbox_image,
-            connection_config=connection,
-            network_policy=skill_sandbox.network_policy(()),
-            resource={"cpu": settings.skill_sandbox_cpu, "memory": settings.skill_sandbox_memory},
-            metadata=goal_workspace_metadata(workspace_id),
-            timeout=lifetime,
-            ready_timeout=timedelta(seconds=60),
-        )
-    if action not in {"resume", "connect"} or provider_id is None:
+        return await create_empty(workspace_id, lifetime, timeout_seconds)
+    if action not in {"resume", "connect", "warm"} or provider_id is None:
         raise SkillSandboxError("goal workspace is unavailable.")
+    connection = skill_sandbox.connection_config(timeout_seconds)
     async with await SandboxManager.create(connection_config=connection) as manager:
         info = await manager.get_sandbox_info(provider_id)
         expected = goal_workspace_metadata(workspace_id)
-        if not all((info.metadata or {}).get(key) == value for key, value in expected.items()):
+        if action == "warm":
+            expected.update(_standby_image())
+        if info.id != provider_id or not all(
+            (info.metadata or {}).get(key) == value for key, value in expected.items()
+        ):
             raise SkillSandboxError("goal workspace identity changed.")
     open_call = Sandbox.resume if action == "resume" else Sandbox.connect
     sandbox = await open_call(
         provider_id, connection_config=skill_sandbox.connection_config(timeout_seconds)
     )
     try:
+        if action == "warm":
+            policy = await sandbox.get_egress_policy()
+            if sandbox.id != provider_id or policy.default_action != "deny" or policy.egress:
+                raise SkillSandboxError("standby runtime changed.")
         await sandbox.renew(lifetime)
     except BaseException:
         await sandbox.close()

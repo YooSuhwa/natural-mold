@@ -29,6 +29,9 @@ x-backend-entrypoint: &backend-entrypoint
     case "$${MOLDY_COMPOSE_GOAL_SANDBOX_ENABLED:-}" in
       false|False|FALSE|0|off|OFF|no|NO) export GOAL_SANDBOX_ENABLED=false ;;
     esac
+    case "$${MOLDY_COMPOSE_WARM_POOL_ENABLED:-}" in
+      false|False|FALSE|0|off|OFF|no|NO) export GOAL_SANDBOX_WARM_POOL_ENABLED=false ;;
+    esac
     exec "$$@"
   - moldy-env
 
@@ -55,6 +58,7 @@ x-run-environment: &run-environment
   SKILL_SANDBOX_DOMAIN: opensandbox:8090
   SKILL_SANDBOX_USE_SERVER_PROXY: ${SKILL_SANDBOX_USE_SERVER_PROXY:-true}
   SKILL_SANDBOX_IMAGE: ${SKILL_SANDBOX_IMAGE:-moldy-skill-sandbox:local}
+  MOLDY_COMPOSE_WARM_POOL_ENABLED: ${GOAL_SANDBOX_WARM_POOL_ENABLED-}
   MOLDY_COMPOSE_GOAL_SANDBOX_ENABLED: ${GOAL_SANDBOX_ENABLED-}
   GUARDRAIL_PII_MODEL_URL: ${GUARDRAIL_PII_MODEL_URL-http://pii-detector:8095}
   OPENSEARCH_URL: ${OPENSEARCH_URL-}

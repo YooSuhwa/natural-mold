@@ -57,7 +57,7 @@ docker compose ps
   서비스는 Docker 호스트를 제어할 수 있습니다.
 - 처음 기동할 때 OpenSandbox 이미지(`opensandbox/execd`, `opensandbox/egress`, 합쳐 약 730 MB)를
   받으므로 몇 분 더 걸립니다.
-- 기본 스킬 이미지에는 실행 도구가 미리 설치됩니다. 새 대화마다 격리된 환경을 만들고, 대기용 컨테이너를 따로 유지하지 않습니다.
+- 기본 스킬 이미지에는 실행 도구가 미리 설치됩니다. 개인용 로컬 Docker에서 작업공간 재사용이 허용되면 채팅 워커가 빈 환경 한 개를 준비합니다. 승인된 대화에 한 번만 배정하며, 이미 사용한 환경은 풀로 돌려보내지 않습니다. 미리 준비하는 기능만 끄려면 `GOAL_SANDBOX_WARM_POOL_ENABLED=false docker compose up -d run-worker`를 실행합니다.
 - 이미지를 갱신할 때는 진행 중인 스킬이 끝난 뒤 `docker compose up -d --build opensandbox backend run-worker`로 함께 갱신합니다. 빌드용 컨테이너만 따로 교체하면 실행 중인 서버가 이전 이미지 ID를 계속 참조해 새 환경을 만들지 못할 수 있습니다.
 - API와 런 워커는 기동할 때 OpenSandbox의 상태를 확인합니다. 운영 화면은 인증된 관리 API 조회 결과를 표시합니다. 장애 중에는 격리 실행이 실패합니다. 공유 작업 폴더가 필요한 `openwiki`는 격리 실행을 지원하지 않습니다.
 - 개인용 로컬 Docker에서 조건을 충족한 오프라인 스킬은 기본으로 같은 대화에서 각자의 환경을 재사용합니다. 회사와 운영 환경에는 실측 자료와 조직 허가가 필요합니다. [재사용 조건](design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용)을 충족하지 못하면 호출마다 새 환경을 씁니다.

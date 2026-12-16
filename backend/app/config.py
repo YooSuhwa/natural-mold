@@ -115,6 +115,7 @@ class Settings(AuthzSettings):
             data["skill_sandbox_enabled"] and data["goal_sandbox_evidence_path"] is not None
         )
     )
+    goal_sandbox_warm_pool_enabled: bool = True
     goal_sandbox_idle_seconds: int = Field(default=600, ge=15)
     goal_sandbox_retention_seconds: int = Field(default=1_800, ge=60)
     guardrail_pii_model_url: str = ""

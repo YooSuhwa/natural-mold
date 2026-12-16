@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -188,7 +189,12 @@ def _settle(row: GoalSandbox, state: str, now: datetime) -> None:
 
 
 async def acquire(
-    db: AsyncSession, scope: SandboxScope, *, ttl: timedelta, now: datetime | None = None
+    db: AsyncSession,
+    scope: SandboxScope,
+    *,
+    ttl: timedelta,
+    now: datetime | None = None,
+    standby: Callable[[SandboxScope], tuple[UUID, str] | None] | None = None,
 ) -> SandboxClaim | None:
     timestamp = _timestamp(now)
     digest = scope.fingerprint
@@ -218,6 +224,12 @@ async def acquire(
     )
     if row is None or row.state not in {"new", "ready", "paused"}:
         return None
+    if row.state == "new" and standby is not None:
+        # The provisional INSERT is still private to this transaction. Only a
+        # fresh generation may replace its UUID and bind the unused provider.
+        prepared = standby(scope)
+        if prepared is not None:
+            row.id, row.provider_id = prepared
     action: Action = (
         "create" if row.state == "new" else "resume" if row.state == "paused" else "connect"
     )
