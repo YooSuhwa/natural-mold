@@ -60,6 +60,7 @@ async def _seed_trigger(*, archived: bool = False) -> tuple[uuid.UUID, uuid.UUID
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("force", [False, True])
+@pytest.mark.usefixtures("legacy_run_executor")
 async def test_scheduled_and_forced_runs_share_one_durable_owner(force: bool) -> None:
     trigger_id, agent_id = await _seed_trigger()
 
