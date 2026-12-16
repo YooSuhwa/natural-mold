@@ -22,6 +22,7 @@ import os
 import re
 import shlex
 import sys
+import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -96,7 +97,8 @@ def network_domains(profile: Mapping[str, Any] | None) -> tuple[str, ...]:
     declared = profile.get("network_domains")
     allowed = [*(declared if isinstance(declared, list) else [])]
     allowed += settings.skill_sandbox_allowed_domains.split(",")
-    return tuple(sorted({d.strip().lower() for d in allowed if valid_domain(d.strip().lower())}))
+    normalized = (d.strip().lower() for d in allowed if isinstance(d, str))
+    return tuple(sorted({d for d in normalized if valid_domain(d)}))
 
 
 def network_policy(domains: Sequence[str]) -> NetworkPolicy:
@@ -174,9 +176,10 @@ def _safe_name(name: str) -> bool:
 def _write_output(output_dir: Path, name: str, content: bytes) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     target = output_dir / name
-    tmp = output_dir / f".{name}.moldy-tmp"
-    tmp.write_bytes(content)
-    tmp.replace(target)
+    with tempfile.NamedTemporaryFile(dir=output_dir, delete_on_close=False) as stream:
+        stream.write(content)
+        stream.close()
+        Path(stream.name).replace(target)
 
 
 def _text(messages: list) -> str:

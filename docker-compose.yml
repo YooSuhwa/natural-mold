@@ -26,6 +26,9 @@ x-backend-entrypoint: &backend-entrypoint
     if [ "$${MOLDY_DEMO_SCRIPTED_MODEL:-false}" = true ]; then
       export E2E_SCRIPTED_MODEL_ENABLED=true
     fi
+    case "$${MOLDY_COMPOSE_GOAL_SANDBOX_ENABLED:-}" in
+      false|False|FALSE|0|off|OFF|no|NO) export GOAL_SANDBOX_ENABLED=false ;;
+    esac
     exec "$$@"
   - moldy-env
 
@@ -50,8 +53,9 @@ x-run-environment: &run-environment
   MOLDY_DEMO_SCRIPTED_MODEL: ${MOLDY_DEMO_SCRIPTED_MODEL:-false}
   SKILL_SANDBOX_ENABLED: ${SKILL_SANDBOX_ENABLED:-true}
   SKILL_SANDBOX_DOMAIN: opensandbox:8090
-  SKILL_SANDBOX_USE_SERVER_PROXY: "true"
-  SKILL_SANDBOX_IMAGE: moldy-skill-sandbox:local
+  SKILL_SANDBOX_USE_SERVER_PROXY: ${SKILL_SANDBOX_USE_SERVER_PROXY:-true}
+  SKILL_SANDBOX_IMAGE: ${SKILL_SANDBOX_IMAGE:-moldy-skill-sandbox:local}
+  MOLDY_COMPOSE_GOAL_SANDBOX_ENABLED: ${GOAL_SANDBOX_ENABLED-}
   GUARDRAIL_PII_MODEL_URL: ${GUARDRAIL_PII_MODEL_URL-http://pii-detector:8095}
   OPENSEARCH_URL: ${OPENSEARCH_URL-}
 
@@ -361,9 +365,13 @@ services:
     env_file: *backend-env-file
     volumes:
       - backend_data:/app/data
+      - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
     depends_on:
+      mcp-runtime:
+        condition: service_healthy
+        required: false
       postgres:
         condition: service_healthy
       migrate:
@@ -387,6 +395,7 @@ services:
     env_file: *backend-env-file
     volumes:
       - backend_data:/app/data
+      - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
     healthcheck:
@@ -409,7 +418,11 @@ services:
       authz-bootstrap:
         condition: service_completed_successfully
       opensandbox:
-        condition: service_started
+        condition: service_healthy
+        required: false
+      mcp-runtime:
+        condition: service_healthy
+        required: false
     restart: unless-stopped
 
   run-worker:

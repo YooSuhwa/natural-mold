@@ -463,6 +463,14 @@ async def test_persistent_workspace_keeps_legacy_choice_and_is_bounded_by_operat
     blocked = workspace((await client.get(ORG)).json())
     assert blocked["stored"] is True and blocked["reason"] == "operator_stop"
     monkeypatch.setattr(settings, "skill_sandbox_enabled", True)
+    unready = (await client.get(ORG)).json()
+    assert workspace(unready)["value"] is False and workspace(unready)["stored"] is True
+    assert not next(row for row in unready["limits"] if row["key"] == WORKSPACE_IDLE_SECONDS)[
+        "active"
+    ]
+    monkeypatch.setattr(
+        "app.services.feature_settings_admin.workspace_readiness", lambda: ("ready", 1)
+    )
     active = (await client.get(ORG)).json()
     assert workspace(active)["value"] is True
     idle = next(row for row in active["limits"] if row["key"] == WORKSPACE_IDLE_SECONDS)

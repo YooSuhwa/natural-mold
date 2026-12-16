@@ -57,6 +57,8 @@ docker compose ps
   서비스는 Docker 호스트를 제어할 수 있습니다.
 - 처음 기동할 때 OpenSandbox 이미지(`opensandbox/execd`, `opensandbox/egress`, 합쳐 약 730 MB)를
   받으므로 몇 분 더 걸립니다.
+- API와 런 워커는 기동할 때 OpenSandbox의 상태를 확인합니다. 운영 화면은 인증된 관리 API 조회 결과를 표시합니다. 장애 중에는 격리 실행이 실패합니다. 공유 작업 폴더가 필요한 `openwiki`는 격리 실행을 지원하지 않습니다.
+- 대화별 작업환경 재사용은 [§7의 승인 절차](design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용)에 따라 이미지 다이제스트와 양쪽 순서의 비용 평가 파일을 설치하고 조직에서 허가하면 자동 적용됩니다. 근거가 없으면 호출마다 새 환경을 씁니다.
 - 끄려면 `SKILL_SANDBOX_ENABLED=false docker compose up -d`. 그러면 예전처럼 백엔드 컨테이너
   안에서 스크립트를 실행합니다.
 
@@ -152,6 +154,7 @@ OAuth 메타데이터 조회가 모두 `mcp-runtime`의 relay(`/relay/...`)를 �
   고른 도구만 호출하게 하고, 그 밖의 `tools/call`은 서버에 보내지 않고 거절합니다.
 - 리다이렉트는 따르지 않습니다. 자격 증명이 있는 연결은 https만 씁니다(`CREDENTIAL_HTTP_ALLOWED_HOSTS` 예외).
   링크 로컬과 메타데이터 주소는 막습니다.
+- 게이트웨이가 켜져 있으면 백엔드에서 로컬 프로세스를 띄우는 `stdio` 연결 검사를 차단합니다. 로컬 MCP 서버도 HTTP 또는 SSE로 연결하세요.
 - 서버 주소는 `mcp-runtime` 컨테이너 기준으로 해석됩니다. 호스트에서 띄운 MCP 서버는 `localhost`가 아니라
   `host.docker.internal` 같은 주소로 등록해야 합니다.
 - `mcp-runtime`이 응답하지 않으면 MCP 호출은 실패합니다. 직접 접속으로 대신하지 않습니다. 끄려면

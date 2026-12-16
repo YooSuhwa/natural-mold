@@ -392,3 +392,20 @@ async def test_only_new_images_are_reported_as_output(fake: FakeSandbox, tmp_pat
     result = await _invoke(tool, slug="image-generation")
     assert result.split("OUTPUT_FILES: ")[-1] == "image-2718.png"
     assert (directory / "old.png").read_bytes() == b"older"
+
+
+async def test_output_copy_does_not_follow_a_preexisting_temp_link(tmp_path: Path) -> None:
+    target = tmp_path / "prior"
+    target.write_bytes(b"prior")
+    (tmp_path / ".new.moldy-tmp").symlink_to(target)
+    skill_sandbox._write_output(tmp_path, "new", b"new")
+    assert (tmp_path / "new").read_bytes() == b"new"
+    assert target.read_bytes() == b"prior"
+
+
+async def test_invalid_domain_entries_never_widen_network_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "skill_sandbox_allowed_domains", "")
+    profile = {"requires_network": True, "network_domains": [None, 1, "*", "demo.invalid"]}
+    assert skill_sandbox.network_domains(profile) == ("demo.invalid",)

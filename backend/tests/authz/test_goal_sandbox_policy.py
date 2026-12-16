@@ -454,3 +454,25 @@ async def test_ambiguous_approved_hash_cannot_choose_another_link(
     await db.commit()
     with pytest.raises(SkillSandboxError):
         await bound.resolve(db)
+
+
+def test_workspace_requires_an_active_organization_grant_even_after_a_default_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.feature_settings import CHAT_WORKSPACE, REGISTRY
+
+    monkeypatch.setattr(policy.settings, "goal_sandbox_enabled", True)
+    monkeypatch.setattr(policy.settings, "skill_sandbox_enabled", True)
+    monkeypatch.setitem(
+        REGISTRY,
+        CHAT_WORKSPACE,
+        replace(REGISTRY[CHAT_WORKSPACE], defaults={"personal": True, "company": True}),
+    )
+    org = Organization(status="active", settings={})
+    assert not policy.workspace_granted(org)
+    org.settings = {"goal_sandbox_enabled": True, "features": {CHAT_WORKSPACE: False}}
+    assert not policy.workspace_granted(org)
+    org.settings = {"features": {CHAT_WORKSPACE: True}}
+    assert policy.workspace_granted(org)
+    org.status = "suspended"
+    assert not policy.workspace_granted(org)

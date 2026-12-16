@@ -275,3 +275,17 @@ async def test_with_the_gateway_on_the_runtime_is_required(
 
     runtime = next(c for c in found.components if c.key == "mcp_runtime")
     assert (runtime.requirement, runtime.verdict) == ("required", "error")
+
+
+async def test_sandbox_requires_an_answer_even_in_minimal_install(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from opensandbox import SandboxManager
+
+    async def unavailable(*_args: object) -> None:
+        raise ConnectionError("unavailable")
+
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", True)
+    monkeypatch.setattr(SandboxManager, "create", unavailable)
+    row = _by_key((await client.get(URL)).json())["skill_sandbox"]
+    assert (row["found"], row["verdict"], row["detail"]) == ("error", "error", "ConnectionError")

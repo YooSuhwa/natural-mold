@@ -317,6 +317,9 @@ class Stored:
     organization: Mapping[str, object] = field(default_factory=dict)
     user: Mapping[str, object] = field(default_factory=dict)
 
+    # Runtime checks the exact package separately. Settings views have a deployment verdict.
+    workspace_ready: bool | None = None
+
     def at(self, layer: Layer, setting: Setting) -> Value | None:
         """The layer's saved value, or ``None`` when it saved nothing usable."""
         if layer not in setting.layers or layer == "operator":
@@ -450,7 +453,7 @@ def decide(
             if (value := stored.at(layer, setting)) is not None:
                 return Effective(key, value, layer)
         return Effective(key, setting.defaults[stored.kind], "default")
-    if _operator_stopped(setting):
+    if _operator_stopped(setting) or (key == CHAT_WORKSPACE and stored.workspace_ready is False):
         return Effective(key, False, "operator", "operator", "operator_stop")
     for needed in setting.requires:
         above = decide(needed, stored, registry=registry, _depth=_depth + 1) if _depth < 8 else None

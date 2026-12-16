@@ -6,7 +6,7 @@ change history back from those events.
 
 import asyncio
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Final
 from uuid import UUID
 
@@ -191,6 +191,9 @@ async def organization_features(
     db: AsyncSession, organization: Organization
 ) -> FeatureSettingsView:
     stored = await _org_stored(db, organization)
+    workspace = await _workspace()
+    if workspace is not None:
+        stored = replace(stored, workspace_ready=workspace.readiness == "ready")
     return FeatureSettingsView(
         features=_rows("organization", stored),
         limits=_limits("organization", stored),
@@ -201,7 +204,7 @@ async def organization_features(
             tenant_id=organization.tenant_id,
         ),
         updated_at=utc_timestamp(organization.updated_at),
-        workspace=await _workspace(),
+        workspace=workspace,
     )
 
 

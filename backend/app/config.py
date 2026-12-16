@@ -9,6 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.authz.config import AuthzSettings
 from app.chat_gateway_origin import HttpOrigin, StreamRetryProvider
 
+_BUNDLED_EVIDENCE = Path("/etc/moldy/workspace/approved.json")
+
 
 class Settings(AuthzSettings):
     model_config = SettingsConfigDict(
@@ -103,8 +105,14 @@ class Settings(AuthzSettings):
     skill_sandbox_cpu: str = "1"
     skill_sandbox_memory: str = "512Mi"
     skill_sandbox_allowed_domains: str = ""
-    goal_sandbox_enabled: bool = False
-    goal_sandbox_evidence_path: Path | None = None
+    goal_sandbox_evidence_path: Path | None = Field(
+        default_factory=lambda: _BUNDLED_EVIDENCE if _BUNDLED_EVIDENCE.is_file() else None
+    )
+    goal_sandbox_enabled: bool = Field(
+        default_factory=lambda data: (
+            data["skill_sandbox_enabled"] and data["goal_sandbox_evidence_path"] is not None
+        )
+    )
     goal_sandbox_idle_seconds: int = Field(default=600, ge=15)
     goal_sandbox_retention_seconds: int = Field(default=1_800, ge=60)
     guardrail_pii_model_url: str = ""

@@ -296,6 +296,8 @@ def _status_error(refusal: _Refusal) -> httpx.HTTPStatusError:
 
 
 def stdio_transport(command: str, args: list[str], env: dict[str, str] | None) -> ClientTransport:
+    if gateway.enabled():
+        raise GatewayUnavailable("The MCP gateway cannot launch a local stdio process.")
     return StdioTransport(command=command, args=args, env=env or None)
 
 
