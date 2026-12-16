@@ -227,7 +227,7 @@ class Settings(AuthzSettings):
     agent_image_dir: str = "./data/agents"
     user_avatar_dir: str = "./data/users"
 
-    weekly_limit_writes_enabled: bool = False
+    weekly_limit_writes_enabled: bool = True
     rate_limit_enabled: bool = True
     share_public_rate_limit: str = "60/minute"
 

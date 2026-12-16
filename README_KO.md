@@ -252,8 +252,8 @@ docker compose up -d --build
 - **감사와 사용 한도.** 감사 기록, 사용량 보고, 회사·조직·사용자·에이전트별 비용
   한도(80%에서 경고, 100%에서 차단).
 - **구성원 예산.** 채팅 입력창과 **설정 → 사용량**에서 주간·월간 잔액, 현재 조직의 제한을
-  반영한 사용 가능액과 한도 초기화 시점을 확인할 수 있습니다. 관리자가 주간 한도를 수정하려면
-  API와 실행 워커를 모두 갱신한 뒤 `WEEKLY_LIMIT_WRITES_ENABLED`를 켭니다.
+  반영한 사용 가능액과 한도 초기화 시점을 확인할 수 있습니다. 관리자는 기본 설정에서
+  구성원별 주간·월간 한도를 정할 수 있습니다. 회사·조직·에이전트 총액은 월간 기준입니다.
 - **회사 SSO.** OIDC와 LDAP/Active Directory, DNS 도메인 확인, 첫 로그인 시 계정 생성,
   그룹→역할 매핑.
 - **데이터 격리.** 선택적 회사 단위 PostgreSQL RLS, 회사별 데이터 키, 회사 내보내기·
@@ -525,7 +525,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `ACCOUNT_MAIL_TEST_RECIPIENT` | 빈 값 | 계정 메일 설정을 활성화하기 전에 테스트 메일을 받는 고정 주소입니다. |
 | `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | `true`이면 새 계정 메일 발급을 멈춥니다. 이미 받은 유효한 코드와 링크는 계속 확인할 수 있습니다. |
 | `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `true` | 로그인 화면에 3D 몰디를 표시합니다. 빌드할 때 `false`로 설정하거나 동작 줄이기를 켠 경우, WebGL2를 쓸 수 없는 경우에는 기본 이미지를 표시합니다. |
-| `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | 모든 API 프로세스와 실행 워커를 갱신한 뒤 관리자가 구성원 주간 한도를 설정할 수 있게 합니다. |
+| `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | 구버전과 혼용할 때는 모든 인스턴스에 `false`를 지정합니다. 저장된 주간 한도는 계속 적용되며 관리자가 해제할 수 있습니다. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | 일반 웹 채팅과 프로젝트 룸의 텍스트 보호를 각각 활성화합니다. 모든 API 복제본과 런 워커를 갱신한 뒤 해당 경로와 회사 정책을 켭니다. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | 읽기 전용 속성이나 힌트를 신뢰할 MCP 출처의 JSON 목록입니다. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant`(`multi_tenant` 전용), `invite_only`, `closed`. |
