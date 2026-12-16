@@ -123,7 +123,8 @@ async def stream_agent_response_langgraph(
     first_token_at: float | None = None
     if output_policy is not None and run_metrics is not None:
         run_metrics.protect_producer_metrics()
-    if output_policy is None:
+    protected_files = output_policy is not None and output_policy.surface == "web_chat"
+    if output_policy is None or protected_files:
         artifact_recorder = await prepare_artifact_recorder(artifact_recorder, run_id=msg_id)
 
     def usage_keys(scope: tuple[str, ...]) -> set[UsageKey]:
@@ -194,6 +195,11 @@ async def stream_agent_response_langgraph(
         event: StoredProtocolEvent, *, repeated: bool = False
     ) -> AsyncIterator[str]:
         nonlocal side_effect_seq
+        if output_policy is not None:
+            if protected_files and artifact_recorder is not None and not repeated:
+                for payload in await side_effect_calls.registered_files(event, artifact_recorder):
+                    yield await delivery.emit_registered_file(payload)
+            return
         effects, side_effect_seq = await side_effect_calls.collect(
             event,
             artifact_recorder=artifact_recorder,
@@ -373,14 +379,23 @@ async def stream_agent_response_langgraph(
                     run_metrics.observe(usage_event)
                 async for chunk in delivery.emit_chunks(usage_event):
                     yield chunk
-            if output_policy is not None:
+            if output_policy is not None and (
+                not protected_files
+                or artifact_recorder is None
+                or event["namespace"]
+                or repeated_values
+            ):
                 continue
             async for chunk in emit_effects(event):
                 yield chunk
 
             if ingested.source == "v3":
                 tool_source: StoredProtocolEvent = event
-                if continuation and event["method"] == "values" and isinstance(event["data"], dict):
+                if (
+                    (continuation or protected_files)
+                    and event["method"] == "values"
+                    and isinstance(event["data"], dict)
+                ):
                     messages = event["data"].get("messages")
                     if isinstance(messages, list):
                         tool_source = {
@@ -398,7 +413,7 @@ async def stream_agent_response_langgraph(
                     first_seq=delivery.max_emitted_seq + 1,
                 ):
                     repeated = tool_phase_already_sent(tool_event)
-                    if not repeated:
+                    if not repeated and output_policy is None:
                         async for chunk in emit(tool_event):
                             yield chunk
                     async for chunk in emit_effects(tool_event, repeated=repeated):

@@ -33,7 +33,7 @@ from starlette.requests import Request
 from app.agent_runtime import checkpointer, langgraph_agent_stream_runner
 from app.approvals import service as approvals
 from app.config import settings
-from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.policy import current_web_ingress_policy
 from app.credentials import connection_requirements as requirements
 from app.credentials import tenant_encryption
 from app.credentials.registry import registry
@@ -44,7 +44,9 @@ from app.models.conversation_run import ConversationRun
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
+from app.models.organization import Tenant
 from app.models.resource_credential_binding import ResourceCredentialBinding
+from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY
 from app.services import ag_ui_deferred_delivery as delivery
 from app.services import (
     conversation_run_queue_worker,
@@ -207,7 +209,15 @@ async def _accepted_resume(chat: PausedChat, monkeypatch: pytest.MonkeyPatch) ->
 async def _protect(chat: PausedChat, run_id: UUID) -> None:
     """The resume run was admitted by the conversation gate (a protected conversation)."""
     run = await chat.db.get_one(ConversationRun, run_id)
-    policy = GatePolicy(chat.context.tenant_id, "enforce")
+    tenant = await chat.db.get_one(Tenant, chat.context.tenant_id)
+    tenant.settings = {
+        key: value
+        for key, value in (tenant.settings or {}).items()
+        if key not in {SETTINGS_KEY, WEB_PUBLISHED_KEY}
+    }
+    await chat.db.flush()
+    policy = await current_web_ingress_policy(chat.db, chat.context.tenant_id)
+    assert policy.mode == "enforce" and policy.surface == "web_chat"
     run.metadata_json = {**(run.metadata_json or {}), ADMISSION_METADATA_KEY: policy.to_snapshot()}
     await chat.db.commit()
 
@@ -304,8 +314,8 @@ async def test_a_protected_delivery_keeps_its_own_code_and_stores_no_connection(
     chat: PausedChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _required_oauth_mcp(chat)
+    await _protect(chat, chat.run.id)
     run_id = await _accepted_resume(chat, monkeypatch)
-    await _protect(chat, run_id)
     calls = _provider_down(monkeypatch)
     seen = _streams(monkeypatch)
     raised = _resolution_errors(monkeypatch)

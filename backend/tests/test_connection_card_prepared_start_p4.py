@@ -47,6 +47,7 @@ from app.services import conversation_stream_service as stream_service
 from app.services.ag_ui_retry import load_retry_start
 from tests.authz import prepared_entry_testkit as ekit
 from tests.conftest import TestSession
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 PAYLOAD = {"messages": [{"role": "user", "content": "look it up"}]}
 
@@ -147,6 +148,8 @@ async def test_a_prepared_start_without_a_required_binding_keeps_the_card(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness = await _harness(db, tmp_path, monkeypatch)
+    await db.execute(opt_out_of_chat_gate(harness.seeded.graph.context.tenant_id))
+    await db.commit()
     cfg = await ekit.entry_cfg(harness)
     tool = await _unbound_required_tool(harness)
     input_id = await _claimed_input(harness)
@@ -168,6 +171,8 @@ async def test_a_legacy_start_failing_in_graph_preparation_keeps_the_card(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness = await _harness(db, tmp_path, monkeypatch)
+    await db.execute(opt_out_of_chat_gate(harness.seeded.graph.context.tenant_id))
+    await db.commit()
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)
     cfg = await ekit.entry_cfg(harness)
     tool = await _unbound_required_tool(harness)

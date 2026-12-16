@@ -19,6 +19,7 @@ from app.credentials.creation import CredentialCreation
 from app.models.mcp_server import McpServer
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.services import trace_storage
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 from tests.test_ag_ui_widget_access import widget as widget
 
 if TYPE_CHECKING:
@@ -109,6 +110,8 @@ async def test_widget_access_changes_during_delivery(
     card_enabled: bool,
     disable_server: bool,
 ) -> None:
+    await db.execute(opt_out_of_chat_gate(widget.context.tenant_id))
+    await db.commit()
     monkeypatch.setattr(settings, "tool_connection_card_enabled", card_enabled)
     url = f"/api/conversations/{widget.conversation.id}/ag-ui"
     params = {"runId": str(widget.run.id)}
@@ -173,3 +176,18 @@ async def test_widget_access_changes_during_delivery(
         assert "RUN_FINISHED" in fresh.text
         assert "moldy.mcp_app" not in fresh.text
         assert str(widget.minted) not in fresh.text
+
+
+async def test_protected_replay_omits_widget_binding(
+    raw_client: AsyncClient, widget: Widget, connection: ResourceCredentialBinding
+) -> None:
+    response = await raw_client.get(
+        f"/api/conversations/{widget.conversation.id}/ag-ui/events",
+        params={"runId": str(widget.run.id)},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["frames"]
+    assert str(widget.minted) not in response.text
+    assert all(
+        frame["event"].get("activityType") != "moldy.mcp_app" for frame in response.json()["frames"]
+    )

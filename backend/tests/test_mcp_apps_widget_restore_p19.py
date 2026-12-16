@@ -26,6 +26,7 @@ from app.models.resource_credential_binding import ResourceCredentialBinding
 from tests.authz.e07_support import credential as company_credential
 from tests.authz.f05_support import bind, secret
 from tests.conftest import TEST_USER_ID
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 from tests.test_ag_ui_widget_access import widget as widget
 from tests.test_ag_ui_widget_read_recovery import connection as connection
 from tests.test_mcp_apps_router import _app_for_session
@@ -125,6 +126,7 @@ async def test_reloading_a_conversation_whose_widget_lost_its_connection_still_r
 ) -> None:
     """The journal read keeps the widget's pointer, and the host's result request then
     answers with the connection to make for its card."""
+    await db.execute(opt_out_of_chat_gate(widget.context.tenant_id))
     _card(monkeypatch, True)
     await _break(db, widget, connection, "no_binding")
 

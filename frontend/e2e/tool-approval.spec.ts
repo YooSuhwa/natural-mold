@@ -238,6 +238,17 @@ test.describe('tool approval modes', () => {
     const preview = page.locator('[data-slot="chat-right-rail"]').filter({
       has: page.getByRole('heading', { name: 'moldy-docx-demo.docx', exact: true }),
     })
+    if (!(await preview.isVisible())) {
+      await page.getByRole('button', { name: /파일 패널|Artifacts/ }).click()
+      const document = page
+        .locator('[data-slot="chat-right-rail"]')
+        .getByRole('button')
+        .filter({ has: page.getByText('moldy-docx-demo.docx', { exact: true }) })
+        .last()
+      await expect(document).toBeVisible(SLOW)
+      await document.click()
+    }
+    await expect(preview).toBeVisible(SLOW)
     await preview.getByRole('button', { name: '패널 닫기', exact: true }).click()
     await expect(preview).toBeHidden()
     await composer.fill(ASK)

@@ -37,6 +37,11 @@ _AG_UI_RUNS = "/api/conversations/00000000-0000-0000-0000-000000000001/ag-ui/run
     [
         (_AG_UI_RUNS, "POST", {"content-type", "x-csrf-token", "x-moldy-private-inputs"}),
         (_AG_UI_RUNS, "POST", {"content-type", "x-csrf-token", "x-moldy-connection-wait"}),
+        (
+            _AG_UI_RUNS,
+            "POST",
+            {"content-type", "x-csrf-token", "x-moldy-private-inputs", "x-moldy-connection-wait"},
+        ),
         (f"{_AG_UI_RUNS}/client-id/stream", "GET", {"last-event-id"}),
     ],
 )

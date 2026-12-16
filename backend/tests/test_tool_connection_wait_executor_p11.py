@@ -41,6 +41,7 @@ from app.services import conversation_run_queue_service
 from app.services import conversation_stream_service as stream_service
 from tests.authz import prepared_entry_testkit as ekit
 from tests.conftest import TestSession
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 from tests.test_connection_card_prepared_start_p4 import (
     PAYLOAD,
     _claimed_input,
@@ -94,6 +95,8 @@ async def test_an_executor_start_failing_for_its_connection_opens_the_retry_wait
     stays claimed, and the same transition opens its ``retry`` wait, due now; the input
     queued behind it is not claimed."""
     harness = await _harness(db, tmp_path, monkeypatch)
+    await db.execute(opt_out_of_chat_gate(harness.seeded.graph.context.tenant_id))
+    await db.commit()
     seeded = harness.seeded
     conversation_id, context = seeded.request.conversation_id, seeded.graph.context
     executor: Any = execute_agent_stream_langgraph
@@ -147,6 +150,8 @@ async def test_with_the_wait_flag_off_the_executor_failure_keeps_the_card_only(
     """Rollout: the stage-1 card without a wait."""
     monkeypatch.setattr(settings, "tool_connection_wait_enabled", False)
     harness = await _harness(db, tmp_path, monkeypatch)
+    await db.execute(opt_out_of_chat_gate(harness.seeded.graph.context.tenant_id))
+    await db.commit()
     cfg = await ekit.entry_cfg(harness)
     await _unbound_required_tool(harness)
     await _claimed_input(harness)
@@ -199,6 +204,8 @@ async def test_an_owner_repair_executor_failure_tells_the_owner_after_the_commit
     marks the requirement ``owner_notified``. The sessions have their own SQLite
     transactions, so what the notice sees is what was committed."""
     harness = await _harness(db, tmp_path, monkeypatch)
+    await db.execute(opt_out_of_chat_gate(harness.seeded.graph.context.tenant_id))
+    await db.commit()
     seeded = harness.seeded
     conversation_id, context = seeded.request.conversation_id, seeded.graph.context
     cfg = await ekit.entry_cfg(harness)
@@ -248,3 +255,18 @@ async def test_an_owner_repair_executor_failure_tells_the_owner_after_the_commit
     ]
     assert notices == [{str(shared)}]
     assert committed == [[("retry", "verifying")]]
+
+
+async def test_default_protection_prevents_automatic_replay_of_failed_executor_input(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = await _harness(db, tmp_path, monkeypatch)
+    seeded = harness.seeded
+    cfg = await ekit.entry_cfg(harness)
+    await _unbound_required_tool(harness)
+    await _claimed_input(harness)
+    row = await ekit.run_through_worker(
+        harness, seeded.run_id, cfg, PAYLOAD, execute_agent_stream_langgraph
+    )
+    assert row.status == "failed"
+    assert await _waits(seeded.request.conversation_id) == []

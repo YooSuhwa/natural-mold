@@ -33,6 +33,7 @@ from app.services import (
     conversation_run_service,
 )
 from app.services.ag_ui_start import accept_start
+from app.services.ag_ui_web_gate import check_new_web_post, prepare_web_intake
 from app.services.conversation_run_queue_promotion import apply_pending_input, promote_pending_input
 from app.services.tool_connection_wait_queue import WAITING_CODE, is_held
 from app.services.tool_connection_waits import cancel_wait, request_checks
@@ -326,14 +327,20 @@ async def _wire(conversation_id: UUID, run_id: str) -> RunAgentInput:
 async def _interrupt(db: AsyncSession, conversation_id: UUID, request: Request) -> UUID:
     wire = await _wire(conversation_id, f"interrupt-{uuid4()}")
     digest = hashlib.sha256(wire.model_dump_json(by_alias=True).encode()).hexdigest()
+    conversation = await db.get_one(Conversation, conversation_id)
+    intake, replay_only = await prepare_web_intake(db, OWNER, conversation, wire)
+    assert intake is not None and not replay_only
+    checked = await check_new_web_post(db, intake, OWNER, wire)
     held = await ag_ui_commands.find_or_reserve(db, OWNER, conversation_id, wire.run_id, digest)
     binding = await accept_start(
         db=db,
         context=OWNER,
         user=CurrentUser(id=TEST_USER_ID, name="Test", email="test@test.com"),
-        conversation=await db.get_one(Conversation, conversation_id),
+        conversation=conversation,
         request=request,
         run_input=wire,
+        intake=intake,
+        checked=checked,
         admission=held,
     )
     await db.commit()
