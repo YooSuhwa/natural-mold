@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { readAgUiAcceptance, readAgUiRunInput } from '../../e2e/helpers/ag-ui-run-receipt'
+import { agUiRunsRoute, isAgUiRunsUrl } from '../../e2e/helpers/ag-ui-stream-acceptance'
 
 vi.mock('../../e2e/fixtures', () => ({
   API_BASE: 'http://localhost:8101',
@@ -32,11 +33,36 @@ describe('AG-UI browser acceptance', () => {
     expect(readAgUiRunInput(request(), 'thread-1')?.runId).toBe(input.runId)
     expect(readAgUiRunInput(request(url.replace('localhost:8101', 'other.test')))).toBeNull()
     expect(readAgUiRunInput(request(url.replace('ag-ui/runs', 'langgraph/commands')))).toBeNull()
+    expect(readAgUiRunInput(request(url + '?connectionWait=1'), 'thread-1')?.runId).toBe(
+      input.runId,
+    )
+    expect(readAgUiRunInput(request(url + '?connectionWait=0'))).toBeNull()
+    expect(readAgUiRunInput(request(url + '?connectionWait=1&other=1'))).toBeNull()
     expect(readAgUiRunInput(request(url, input, 'GET'))).toBeNull()
     expect(readAgUiRunInput(request(), 'thread-2')).toBeNull()
     expect(readAgUiRunInput(request(url, { ...input, threadId: 'thread-2' }))).toBeNull()
     expect(readAgUiRunInput(request(url, { ...input, protocolVersion: undefined }))).toBeNull()
     expect(readAgUiRunInput(request(url, { ...input, messages: [{}] }))).toBeNull()
+  })
+
+  it('matches the run endpoint with or without the connection wait opt-in and nothing else', () => {
+    const opted = url + '?connectionWait=1'
+    expect(isAgUiRunsUrl(url, url)).toBe(true)
+    expect(isAgUiRunsUrl(opted, url)).toBe(true)
+    expect(isAgUiRunsUrl(url + '?connectionWait=0', url)).toBe(false)
+    expect(isAgUiRunsUrl(url + '/different', url)).toBe(false)
+    const any = agUiRunsRoute()
+    const own = agUiRunsRoute('thread-1')
+    expect([any.test(url), any.test(opted), own.test(url), own.test(opted)]).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ])
+    expect(own.test(url.replace('thread-1', 'thread-2'))).toBe(false)
+    expect(any.test(url + '?other=1')).toBe(false)
+    expect(any.test(url + '/different')).toBe(false)
+    expect(any.test(url.replace('ag-ui/runs', 'ag-ui/stream'))).toBe(false)
   })
 
   it('distinguishes a physical run from an accepted pending input', async () => {

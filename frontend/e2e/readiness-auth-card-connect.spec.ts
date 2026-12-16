@@ -1,8 +1,7 @@
 import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
-import { readinessServer } from './helpers/readiness-server'
+import { readinessServer, SERVER_ID } from './helpers/readiness-server'
 import { installAuthPause } from './helpers/ag-ui-auth-card'
 import { isSeededScriptedModel } from './helpers/scripted-model'
-
 
 interface IdRow {
   id: string
@@ -13,7 +12,7 @@ const INTERRUPT = {
   id: 'intr-auth-1',
   value: {
     type: 'auth_required',
-    reason: 'expired',
+    reason: 'auth_needed',
     attempt: 1,
     allowed_decisions: ['respond'],
     items: [
@@ -23,6 +22,23 @@ const INTERRUPT = {
         tool_names: ['post_message'],
         fixable_by: 'me',
         connect: { kind: 'binding' },
+        connection: {
+          version: 1,
+          reason: 'missing',
+          phase: 'in_run',
+          required: true,
+          resource: { type: 'mcp_server', id: SERVER_ID, name: 'Slack' },
+          tool_names: ['post_message'],
+          fixable_by: 'me',
+          connect: {
+            kind: 'binding',
+            credential_id: null,
+            definition_key: null,
+            scope: null,
+            owner_notified: false,
+            owner_has_credential: false,
+          },
+        },
       },
     ],
   },
@@ -54,19 +70,18 @@ test.describe('Auth card → connect → continue (E2E #5)', () => {
       const submissions = await installAuthPause(page, conversation.id, INTERRUPT)
 
       await page.goto(`/agents/${agent.id}/conversations/${conversation.id}`)
-      await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
-      await expect(page.getByText('Slack', { exact: true }).first()).toBeVisible()
+      const title = page.getByRole('heading', { name: 'Slack 연결이 필요해요' })
+      await expect(title).toBeVisible({ timeout: 20_000 })
 
       expect(submissions).toHaveLength(0)
 
-      await page.getByRole('button', { name: '연결하기', exact: true }).first().click()
-      const panel = page.getByRole('dialog')
-      await panel.getByRole('button', { name: '연결하기' }).click()
-      await page.getByRole('button', { name: '내 Slack 연결' }).click()
+      await page.getByRole('button', { name: 'Slack 연결하기' }).click()
+      await expect(page.getByText('연결 대화상자에서 연결을 마쳐 주세요.')).toBeVisible()
+      await page.getByRole('dialog').getByRole('button', { name: '내 Slack 연결' }).click()
       await expect(page.getByText('연결했어요')).toBeVisible()
 
       await expect.poll(() => submissions.length).toBe(1)
-      await expect(page.getByText('연결이 필요합니다')).toHaveCount(0)
+      await expect(title).toHaveCount(0)
       expect(submissions).toHaveLength(1)
       expect(server.state.bindCalls).toBe(1)
     } finally {

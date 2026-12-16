@@ -137,7 +137,6 @@ async def split_answer(
     conversation_id: UUID | None = None,
     tickets: str | None = None,
 ) -> dict[str, Any]:
-    # Check even the direct input against mandatory ingress blocks before separation.
     safe = await checked_json(policy, response, direction="ingress")
     configs = pending.get("review_configs")
     if not isinstance(configs, list) or len(configs) != 1 or not isinstance(configs[0], dict):
@@ -351,8 +350,6 @@ async def authorize_arguments(
         default=str,
     )
     binding = hashlib.sha256(material.encode()).hexdigest().translate(_LETTERS)
-    # Project the structured arguments before serializing the read-only summary.
-    # Flattening first would bypass key-based redaction for nested credentials.
     from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 
     public = project_and_redact_protocol_data("tools", {"name": name, "args": payload})["args"]

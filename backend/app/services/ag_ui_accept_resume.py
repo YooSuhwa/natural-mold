@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from ag_ui.core import ResumeEntry
 from fastapi import Request
@@ -31,6 +31,7 @@ from app.services.conversation_session_consent import (
     SessionConsentTarget,
     apply_session_consent_decisions,
 )
+from app.services.tool_connection_wait_queue import supersede_answered_waits
 
 
 async def accept_resume(
@@ -39,10 +40,18 @@ async def accept_resume(
     context: OrgContext,
     user: CurrentUser,
     conversation: Conversation,
-    request: Request,
+    request: Request | None,
     entries: Sequence[ResumeEntry],
     admission: CommandAdmission,
+    audit_metadata: Mapping[str, str] | None = None,
 ) -> AgUiRunBinding:
+    """Verify the answers against the pending checkpoint and create the resume run.
+
+    The user's own answer from the run's card ends the run's ``waiting``/``verifying``
+    checkpoint wait as ``superseded`` in this transaction, after the conversation lock
+    (3-1, 3-A19); the server's own resume or cancel of a wait (its ``connection_run_id``)
+    and a ``continuing`` wait are left as they are. ``audit_metadata`` joins the message
+    audit row (a server command's ``tool_connection_wait_id``)."""
     from app.conversation_gate.tool_tickets import HEADER
 
     verified = await verify_ag_ui_resume(
@@ -50,10 +59,18 @@ async def accept_resume(
         conversation=conversation,
         context=context,
         entries=entries,
-        tickets=request.headers.get(HEADER),
+        tickets=request.headers.get(HEADER) if request is not None else None,
+    )
+    await supersede_answered_waits(
+        db, context, verified.parent_run.id, public_run_id=admission.public_run_id
     )
     agent_id = await chat_service.prepare_resumed_conversation(
-        db, conversation.id, context, verified.resume, commit_policy_snapshot=False
+        db,
+        conversation.id,
+        context,
+        verified.resume,
+        verified.pending_interrupts,
+        commit_policy_snapshot=False,
     )
     parent = verified.parent_run
     from app.conversation_gate.ingress import inspect_public_run_id
@@ -103,6 +120,7 @@ async def accept_resume(
             "source": "ag_ui",
             "interrupt_id": interrupt_id,
             **({"consented_tools": consented_tools} if consented_tools else {}),
+            **(audit_metadata or {}),
         },
     )
     private_delivery = await seal_ag_ui_delivery(

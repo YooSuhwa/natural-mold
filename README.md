@@ -109,6 +109,10 @@ See the [Docker Compose installation guide](docs/docker-quickstart.md) for what 
 contains, how to change host ports (for example `MOLDY_POSTGRES_PORT`) and how
 to start over (`docker compose down -v` deletes the volumes).
 
+For automatic [document engine selection](scripts/document-engines/README.md), run
+`python3 scripts/document-engines/deploy.py auto up -d --build`. A verified bundle enables
+editing, conversions and OCR. Missing or invalid bundles retain the built-in previews.
+
 Signup verification and password reset use Resend. An operator sets the sending
 key and From address in **Settings → System Credentials → Account email**, then
 confirms a test email to activate the configuration. Moldy encrypts the saved key.
@@ -288,8 +292,8 @@ upgrade.
   company, organization, user and agent (warnings at 80%, blocked at 100%).
 - **Member budgets.** The chat composer and **Settings → Usage** show weekly and
   monthly balances, the amount available under the current organization's limits,
-  and reset times. Enable `WEEKLY_LIMIT_WRITES_ENABLED` once all API and execution
-  workers support weekly limits to let administrators set them.
+  and reset times. Administrators can set weekly and monthly limits for
+  members by default. Company, organization and agent totals are monthly.
 - **Company SSO.** OIDC and LDAP/Active Directory, DNS domain verification,
   just-in-time provisioning and group-to-role mapping.
 - **Data isolation.** Optional company-scoped PostgreSQL row-level security,
@@ -588,7 +592,7 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `ACCOUNT_MAIL_TEST_RECIPIENT` | empty | Fixed inbox for confirming a candidate account mail configuration. |
 | `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | Stops issuing account emails when set to `true`. Previously issued valid codes and links can still be confirmed. |
 | `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `true` | Show the 3D sign-in mascot. Set to `false` at build time to use the fallback. Reduced motion and devices without WebGL2 use the fallback automatically. |
-| `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | Allow administrators to set weekly member limits after all API processes and execution workers are upgraded. |
+| `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | Set to `false` on all instances during mixed-version upgrades. Existing weekly limits remain enforced and administrators can clear them. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `true` | Install text processing for web chat and Rooms, respectively. Unconfigured companies redact text and prohibit original retention by default. Disabling Rooms text also pauses posts and edits. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | JSON list of MCP origins trusted to provide read-only annotations or hints. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant` (`multi_tenant` only), `invite_only` or `closed`. |
@@ -614,6 +618,7 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | Lets an instruction for the working run ("apply now") carry attachments and resource references, handled as a run's own input. Turn on once every API and worker process runs a version that reads them (`docs/operator-setup.md` 10). `false` is the emergency stop: new ones are refused and accepted ones go to the next run with their files. |
 | `INBOX_AGENT_SOURCES_ENABLED` | `true` | Agents may put input into a conversation: a background subagent's result, its parent's follow-up, a request from another conversation and its reply. Set `false` during a rolling upgrade until every server runs a version that reads these rows (`docs/operator-setup.md` 9.2), and as the emergency stop. Receiving cross-conversation requests also requires the user to opt in. |
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | Runs a conversation may start in a row without anything typed by its user, and what they may cost together (`0`: no ceiling). An organization can lower the count. |
+| `TOOL_CONNECTION_CARD_ENABLED`, `TOOL_CONNECTION_WAIT_ENABLED`, `TOOL_CONNECTION_RUNTIME_ENABLED`, `TOOL_MANIFEST_PROMPT_ENABLED` | `true` | Tool connection cards, automatic continuation, in-run reconnection and tool prompts are enabled on fresh installs. Set individual switches to `false` in `backend/.env` and restart the API and both workers. New waits and in-run handling require cards. For upgrades with older clients, see [operator setup](docs/operator-setup.md) §14. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | Initial organization list for OpenAI conversation cache routing. Company Settings → Models shows the effective list for that company. Save it there to migrate. A saved list (including an empty list) overrides this variable for new runs. Re-saving the same selection is idempotent. Choose “Use installation setting” to roll back. |
 | `SKILL_SANDBOX_ENABLED` | `false` (`true` in the Docker stack) | Run each skill script in a throwaway OpenSandbox sandbox. No fallback to the host when the server is down. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, empty | Sandbox server address and key. The Docker stack sets both (`opensandbox:8090`, a generated key). |

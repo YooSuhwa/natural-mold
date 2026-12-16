@@ -272,15 +272,32 @@ async def document_capabilities(context: OrgContext = Depends(get_org_context)) 
         "ocr": await asyncio.to_thread(ocr_available),
     }
     if settings.document_editor_enabled and settings.artifact_revisions:
-        capabilities.update(editor_protocol=EDITOR_PROTOCOL, editors=edit_sessions.capabilities())
-    if document_engine.enabled():
-        capabilities["generation"] = ["docx", "pptx", "xlsx"]
-    if document_engine.enabled("hwpx"):
-        capabilities.setdefault("generation", []).append("hwpx")
-    if settings.document_editor_enabled and settings.artifact_revisions:
-        capabilities["conversions"] = {
-            ext: formats for ext in conversions.SOURCES if (formats := conversions.targets(ext))
+        kinds = ("docx", "hwpx", "print")
+        checks = await asyncio.gather(*(document_engine.available(kind) for kind in kinds))
+        ready = {document_engine.image(k) for k, ok in zip(kinds, checks, strict=True) if ok}
+        editors = {
+            ext: editor
+            for ext, editor in edit_sessions.capabilities().items()
+            if ext in edit_sessions.TEXT_FORMATS or document_engine.image(ext) in ready
         }
+        capabilities.update(editor_protocol=EDITOR_PROTOCOL, editors=editors)
+        generation = [ext for ext in ("docx", "pptx", "xlsx", "hwpx") if ext in editors]
+        if generation:
+            capabilities["generation"] = generation
+        capabilities["charts"] = {
+            "xlsx": "xlsx" in editors and settings.document_sheet_charts_enabled,
+            "pptx": "pptx" in editors and settings.document_slide_charts_enabled,
+        }
+        routes = {}
+        for ext in conversions.SOURCES:
+            targets = [
+                target
+                for target in conversions.targets(ext)
+                if set(conversions.engine_id(ext, target).split("+")) <= ready
+            ]
+            if targets:
+                routes[ext] = targets
+        capabilities["conversions"] = routes
     return capabilities
 
 

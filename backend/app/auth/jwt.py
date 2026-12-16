@@ -103,8 +103,6 @@ def session_cutover() -> int | None:
 
 def issue_session_ids() -> bool:
     cutover = session_cutover()
-    # Unscheduled upgrades issue SIDs immediately but keep accepting signed legacy
-    # tokens until expiry. Only an explicit cutover changes their acceptance window.
     return cutover is None or int(_now().timestamp()) >= cutover
 
 

@@ -62,7 +62,6 @@ def protect_web_approval(
     permissions: list[Any] | None,
     backend: Any,
 ) -> None:
-    # A connection guard already owns this slot and has its own approval step.
     if any(item.name == HITL_SLOT for item in middleware):
         return
     merged = _merge_fs_interrupt_on(

@@ -1,5 +1,7 @@
 import type { Page, Request, Response, TestInfo } from '@playwright/test'
 
+import { isAgUiRunsUrl } from './ag-ui-stream-acceptance'
+
 const LIMIT = 10_000
 const MAX_BODY_BYTES = 4 * 1024 * 1024
 const READ_DEADLINE_MS = 600
@@ -79,8 +81,7 @@ function durableSnapshot(body: string | null, threadId: string, requested: boole
   if (body !== null) {
     try {
       value = record(JSON.parse(body))
-    } catch {
-    }
+    } catch {}
   }
   const valid = value.threadId === threadId && Array.isArray(value.interrupts)
   const snapshot = valid ? value : {}
@@ -156,7 +157,7 @@ export function observeApprovalCard(
   const grant: Observation = { count: 0 }
   function target(request: Request) {
     const url = request.url()
-    if (request.method() === 'POST' && url === chat + 'runs') return post
+    if (request.method() === 'POST' && isAgUiRunsUrl(url, chat + 'runs')) return post
     if (request.method() !== 'GET') return
     if (url === chat + 'snapshot') return snapshot
     if (url === grantUrl) return grant
@@ -234,8 +235,7 @@ export function observeApprovalCard(
             }),
           ),
         })
-      } catch {
-      }
+      } catch {}
     },
   }
 }

@@ -272,6 +272,7 @@ class MCPToolWithRetry(BaseTool):
                 auth_error = classify_mcp_error(exc)
                 if auth_error is not None:
                     await decided("denied", "mcp_auth_required", attempt + 1)
+                    auth_error.call_unsent = auth_error.call_unsent and attempt == 0
                     raise auth_error from None
                 last_error = exc
                 if attempt + 1 < attempts and self._retry_delay > 0:

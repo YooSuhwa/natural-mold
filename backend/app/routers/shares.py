@@ -56,6 +56,7 @@ from app.services.share_public_view import (
     _list_public_share_visible_artifacts,
     _public_artifact_summary,
     require_public_share,
+    with_connection_stop,
 )
 from app.services.share_rate_scope import public_share_rate_scope
 
@@ -168,7 +169,8 @@ async def get_public_share(
     conversations a future revision may paginate.
     """
     share = await require_public_share(db, share_token)
-    return await read_public_snapshot(db, share)
+    snapshot = await read_public_snapshot(db, share)
+    return await with_connection_stop(db, share, snapshot)
 
 
 @router.get("/api/shares/{share_token}/messages", response_model=MessagesEnvelope)

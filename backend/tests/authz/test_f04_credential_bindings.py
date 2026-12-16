@@ -6,11 +6,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.resource_credential_binding import ResourceCredentialBinding
+from app.models.skill import AgentSkillLink
 from tests.authz.d04_support import AuthzSwitch, add_server, allow, authz
 from tests.authz.e01_support import (
     OTHER_USER_ID,
     TEST_ORG_ID,
+    add_agent,
     add_credential,
+    add_skill,
     add_tool,
     audit_actions,
     seed,
@@ -189,3 +192,50 @@ async def test_a_per_user_resource_without_a_recorded_type_takes_nothing(
         422,
         {"accepted": []},
     )
+
+
+@pytest.mark.parametrize(
+    ("definition", "status", "accepted"),
+    [
+        ("http_request", "active", True),
+        ("http_request", "disabled", False),
+        ("http_request", "expired", False),
+        ("http_request", "auth_needed", False),
+        ("gmail_send", "disabled", False),
+        ("gmail_send", "auth_needed", True),
+        ("gmail_send", "expired", True),
+    ],
+)
+async def test_a_connection_refuses_a_credential_the_run_cannot_use(
+    client: AsyncClient, db: AsyncSession, definition: str, status: str, accepted: bool
+) -> None:
+    """C16: a turned-off key, or a key that is not usable and cannot be signed in again,
+    is refused, so the card never reports a connection the next run fails on. An OAuth
+    credential that needs signing in is still connected while its sign-in runs."""
+    tool = await _per_user_tool(db, definition=definition)
+    credential = await add_credential(db, definition_key=KEYS[definition])
+    credential.status = status
+    await db.commit()
+    response = await client.put(f"{URL}/tool/{tool.id}", json={"credential_id": str(credential.id)})
+    if accepted:
+        assert response.status_code == 200, response.text
+        assert await _rows() == [(TEST_USER_ID, tool.id, credential.id)]
+        return
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "credential_unusable"
+    message = response.json()["error"]["message"]
+    assert "꺼 둔 자격 증명이면 다시 켜고" in message
+    assert "새로 등록" in message
+    assert await _rows() == []
+
+
+async def test_the_run_keys_of_someone_elses_agent_stay_hidden(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """C08: the run keys answer only for an agent the caller may run."""
+    agent = await add_agent(db, owner=OTHER_USER_ID)
+    skill = await add_skill(db, owner=OTHER_USER_ID, slug="crm-hidden")
+    db.add(AgentSkillLink(agent_id=agent.id, skill_id=skill.id))
+    await db.commit()
+    response = await client.get(f"/api/agents/{agent.id}/skills/{skill.id}/run-keys")
+    assert response.status_code == 404, response.text

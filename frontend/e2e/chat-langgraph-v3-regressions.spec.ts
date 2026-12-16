@@ -1,4 +1,8 @@
-import { acceptedPhysicalRun, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import {
+  acceptedPhysicalRun,
+  readAgUiRunInput,
+  waitForAgUiStart,
+} from './helpers/ag-ui-run-receipt'
 import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page } from '@playwright/test'
 import {
@@ -16,6 +20,7 @@ import {
 import {
   FINAL_TEXT,
   approveExecuteInSkill,
+  expectDelegatedPlan,
   expectPlainScriptedReply,
   records,
   sendMessage,
@@ -142,7 +147,11 @@ async function loadMessages(
         const response = await request.get(url)
         if (response.status() === 409) {
           const body: unknown = await response.json()
-          if (isRecord(body) && isRecord(body.error) && body.error.code === 'AG_UI_SNAPSHOT_REQUIRED')
+          if (
+            isRecord(body) &&
+            isRecord(body.error) &&
+            body.error.code === 'AG_UI_SNAPSHOT_REQUIRED'
+          )
             return 'snapshot required'
         }
         rows = messageRows(await apiJson(response, `GET ${url}`))
@@ -256,18 +265,26 @@ test.describe('LangGraph v3 regression coverage', () => {
 
     try {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
-      await sendMessage(
+      const started = await waitForAgUiStart(
         page,
-        `E2E_LANGGRAPH_V3 ${SECRET_TOOL_ARGS_REQUEST} subagent=${setup.childRuntimeName}`,
+        () =>
+          sendMessage(
+            page,
+            `E2E_LANGGRAPH_V3 ${SECRET_TOOL_ARGS_REQUEST} subagent=${setup.childRuntimeName}`,
+          ),
+        setup.conversationId,
       )
 
       const runId = await waitForActiveRun(request, setup.conversationId)
+      expect(started.runId).toBe(runId)
       await waitForRunStatus(request, setup.conversationId, runId, 'interrupted')
+      await errors.expectCompletedStream(started.request)
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
       })
       await expect(page.locator('body')).not.toContainText(SECRET_TOOL_ARG_VALUE)
 
+      await errors.expectReadyForReload(setup.conversationId)
       await page.reload()
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
@@ -278,13 +295,16 @@ test.describe('LangGraph v3 regression coverage', () => {
         Boolean(readAgUiRunInput(response.request(), setup.conversationId)?.resume?.length),
       )
       await approveExecuteInSkill(page)
-      const resumedRunId = await acceptedPhysicalRun(request, await continuation)
+      const resumed = await continuation
+      const resumedRunId = await acceptedPhysicalRun(request, resumed)
+      await errors.expectCompletedStream(resumed.request())
       await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
       await expectPersistedRunSummary(page, resumedRunId)
       await waitRunIdle(request, setup.conversationId)
 
+      await errors.expectReadyForReload(setup.conversationId)
       await page.reload()
       await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
       await expectPersistedRunSummary(page, resumedRunId)
@@ -346,13 +366,17 @@ test.describe('LangGraph v3 regression coverage', () => {
     const subagentResult = page.getByText('E2E subagent scoped result ready.').first()
     try {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
-      await sendMessage(page, `E2E_LANGGRAPH_V3 subagent=${setup.childRuntimeName}`)
+      const started = await waitForAgUiStart(
+        page,
+        () => sendMessage(page, `E2E_LANGGRAPH_V3 subagent=${setup.childRuntimeName}`),
+        setup.conversationId,
+      )
 
       const runId = await waitForActiveRun(request, setup.conversationId)
+      expect(started.runId).toBe(runId)
       await waitForRunStatus(request, setup.conversationId, runId, 'interrupted')
-      await expect(page.getByText('Render delegated subagent progress').first()).toBeVisible({
-        timeout: 30_000,
-      })
+      await errors.expectCompletedStream(started.request)
+      await expectDelegatedPlan(page)
       await expect(subagentChip).toBeVisible()
       await expect(subagentResult).toBeVisible()
 
@@ -362,6 +386,7 @@ test.describe('LangGraph v3 regression coverage', () => {
         'Render delegated subagent progress',
       )
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible()
+      await errors.expectReadyForReload(setup.conversationId)
       await page.reload()
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
@@ -370,7 +395,9 @@ test.describe('LangGraph v3 regression coverage', () => {
         Boolean(readAgUiRunInput(response.request(), setup.conversationId)?.resume?.length),
       )
       await approveExecuteInSkill(page)
-      const resumedRunId = await acceptedPhysicalRun(request, await continuation)
+      const resumed = await continuation
+      const resumedRunId = await acceptedPhysicalRun(request, resumed)
+      await errors.expectCompletedStream(resumed.request())
       await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
@@ -379,6 +406,7 @@ test.describe('LangGraph v3 regression coverage', () => {
       await expect(subagentResult).toBeVisible({ timeout: 30_000 })
 
       await expectPersistedRunSummary(page, resumedRunId)
+      await errors.expectReadyForReload(setup.conversationId)
       await page.reload()
       await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 60_000 })
       await expect(subagentChip).toBeVisible()
@@ -413,6 +441,7 @@ test.describe('LangGraph v3 regression coverage', () => {
         'E2E scripted document model is ready.',
       )
       await expectPlainScriptedReply(page, request, conversationId, firstRunId)
+      await errors.expectReadyForReload(conversationId)
       await page.reload()
       await expectPlainScriptedReply(page, request, conversationId, firstRunId)
 
@@ -441,6 +470,7 @@ test.describe('LangGraph v3 regression coverage', () => {
       await waitForAssistantBranch(request, conversationId, 0)
       await expectPlainScriptedReply(page, request, conversationId, firstRunId)
 
+      await errors.expectReadyForReload(conversationId)
       await page.reload()
       await expect(page.getByText('1/2').first()).toBeVisible({ timeout: 30_000 })
       await expectPlainScriptedReply(page, request, conversationId, firstRunId)

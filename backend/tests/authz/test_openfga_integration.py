@@ -89,7 +89,6 @@ async def test_postgres_relationships_allow_only_members_when_projected_to_fga(
                                 ),
                             )
                         )
-                        # The same direct grant must not confer membership in the other company.
                         config.authz_enforce_types = "agent"
                         for mode in ("legacy", "shadow", "enforce", "legacy"):
                             samples: list[ShadowSample] = []

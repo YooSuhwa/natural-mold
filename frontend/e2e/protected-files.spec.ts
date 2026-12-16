@@ -23,8 +23,6 @@ import {
 
 const empty = { cookies: [], origins: [] }
 
-// The file-access scenarios intentionally publish files and execute tools. Exercise
-// an explicit company opt-out here, independently of the default in share-link.spec.
 async function allowFileSharing(
   request: APIRequestContext,
   url: string,

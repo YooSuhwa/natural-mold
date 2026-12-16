@@ -42,7 +42,6 @@ async def checked_json(
 async def checked_references(
     policy: GatePolicy, frozen: FrozenChatResourceContext, *, direction: Direction = "ingress"
 ) -> dict[str, Any]:
-    # Version and content digests bind the original file and must survive masking unchanged.
     data = frozen.model_dump(mode="json")
     for item in data["resources"]:
         for key in (

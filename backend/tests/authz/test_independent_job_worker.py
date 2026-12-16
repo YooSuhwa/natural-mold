@@ -276,6 +276,32 @@ async def test_stale_sweep_does_not_rescue_unproven_handoffs(
     assert not kit.SENDS
 
 
+async def test_stale_sweep_leaves_a_handoff_whose_only_receipt_was_refused_to_the_queue(
+    db: AsyncSession, aged_handoff: Handoff
+) -> None:
+    """Tool connection card 3-7: a write the provider refused for authentication
+    (``auth_rejected``) had no effect, so its receipt is no evidence of a start."""
+    job = aged_handoff.job
+    db.add(
+        ConversationRunToolReceipt(
+            run_id=job.child_run_id,
+            tenant_id=job.tenant_id,
+            org_id=job.org_id,
+            tool_call_id="write",
+            tool_name="notify",
+            arguments_sha256="b" * 64,
+            effect_kind="external_write",
+            status="auth_rejected",
+            result_json={"tool_call_id": "write", "status": "error"},
+            owner_generation=1,
+        )
+    )
+    await db.commit()
+    await sweep_stale_conversation_runs(session_factory=TestSession)
+    waiting = await db.get(ConversationRun, job.child_run_id, populate_existing=True)
+    assert waiting is not None and waiting.status == "queued" and waiting.is_active
+
+
 async def test_missing_durable_parent_cannot_turn_child_into_ordinary_chat(
     db: AsyncSession, handoff: Handoff
 ) -> None:

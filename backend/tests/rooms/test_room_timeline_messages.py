@@ -203,7 +203,6 @@ async def test_current_company_rules_apply_to_retained_posts_and_credential_fiel
 ) -> None:
     email = "timeline-fixture@example.invalid"
     dummy = "not-a-real-token"
-    # Simulate a retained post written before the company opted into masking.
     actor, _ = await _viewer(db, writer)
     tenant = await db.get_one(Tenant, actor.tenant_id)
     tenant.settings = {

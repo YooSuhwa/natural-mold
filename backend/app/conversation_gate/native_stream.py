@@ -284,8 +284,6 @@ class NativeMessageGate:
         index = data.get("index", 0)
         delta = life == "content-block-delta"
         safe: dict[str, Any] = dict(await checked_tool_block(self.policy, block, delta=delta))
-        # The approval ledger matches the complete, inspected arguments by digest.
-        # A fragment can split a private value and must never enter the journal.
         if (
             self.policy.surface == "web_chat"
             and life == "content-block-finish"

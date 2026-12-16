@@ -912,11 +912,11 @@ describe('room history admission retries', () => {
     await read
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(fetch.mock.calls[0][0]).toEqual(fetch.mock.calls[1][0])
-    expect(store.getSnapshot().messages.map(row => row.id)).toEqual([messageId])
+    expect(store.getSnapshot().messages.map((row) => row.id)).toEqual([messageId])
     expect(store.getSnapshot().cursor).toBe('first')
   })
 
-  it.each(['cancel', 'reset'])('abandons pending pagination after %s', async reason => {
+  it.each(['cancel', 'reset'])('abandons pending pagination after %s', async (reason) => {
     const store = new RoomTimelineStore(roomId)
     store.replace(readRoomPage(store, { ...snapshot, nextCursor: 'earlier' }))
     const close = new AbortController()

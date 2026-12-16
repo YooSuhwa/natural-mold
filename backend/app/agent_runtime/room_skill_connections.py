@@ -121,7 +121,7 @@ async def recheck_skill_connections(
     for skill_id, pinned in by_skill.items():
         candidates = await _candidates(db, plan, links[skill_id], metadata_only=True)
         current = {
-            RoomSkillConnection(skill_id, req.key, row.id, row.updated_at.isoformat())
+            RoomSkillConnection(skill_id, req.key, row.id, row.connection_revision)
             for req, row in candidates
             if row is not None
         }

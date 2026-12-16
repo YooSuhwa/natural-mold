@@ -95,6 +95,11 @@ export interface Agent {
   runtime_policy_effective: RuntimePolicyV1
   runtime_policy_source: 'legacy_compat' | 'stored'
   required_link_ids?: string[]
+  tool_manifest_prompt_active?: boolean
+}
+
+export interface ToolManifestPreview {
+  prompt: string
 }
 
 export interface AgentSummary {

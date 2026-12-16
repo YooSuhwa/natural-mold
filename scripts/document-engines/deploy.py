@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import uuid
 from pathlib import Path
 
 import candidate
@@ -76,6 +77,8 @@ def selected(key):
     if not key or not re.fullmatch("[a-f0-9]{64}", key):
         raise ValueError("No matching installation")
     directory = STORE / key
+    if directory.is_symlink() or (directory / "candidate.json").is_symlink():
+        raise ValueError("Expected a local installation")
     raw = (directory / "candidate.json").read_bytes()
     if hashlib.sha256(raw).hexdigest() != key:
         raise ValueError("Candidate changed")
@@ -122,30 +125,86 @@ def install(source, digest):
                 with stream:
                     (stage / member.name).write_bytes(stream.read())
         subprocess.run(["docker", "image", "load", "-i", source / "images.tar"], check=True)
-        if not (STORE / key).exists():
-            stage.rename(STORE / key)
+        destination = STORE / key
+        if destination.exists() or destination.is_symlink():
+            try:
+                selected(key)
+            except (OSError, ValueError):
+                saved = STORE / f"damaged-{uuid.uuid4().hex}"
+                destination.rename(saved)
+                try:
+                    stage.rename(destination)
+                except OSError:
+                    saved.rename(destination)
+                    raise
+        else:
+            stage.rename(destination)
     select(key)
 
 
-def compose(args):
-    key = pointer().get("current", "")
-    bundle = selected(key)
-    env = dict(
-        os.environ,
-        MOLDY_DOC_BUNDLE=key,
-        MOLDY_DOC_BRIDGE=checksum(Path(__file__).with_name("serve.py")),
-    )
-    env.update({f"MOLDY_DOC_{k.upper()}": bundle[k] for k in ENGINES})
-    command = ["docker", "compose"]
-    for path in ("docker-compose.yml", "docker-compose.documents.yml", "docker-compose.editor.yml"):
-        command.extend(["-f", path])
-    return subprocess.run(command + args, cwd=ROOT, env=env).returncode
+def compose(args, *, auto=False):
+    env = os.environ.copy()
+    command = ["docker", "compose", "-f", "docker-compose.yml"]
+    build = env.get("DOCUMENT_EDITOR_BUILD", "auto")
+    if build not in {"on", "off", "auto"}:
+        raise ValueError("DOCUMENT_EDITOR_BUILD must be auto, on or off")
+    bundle = None
+    if build != "off":
+        try:
+            key = pointer().get("current", "")
+            bundle = selected(key)
+        except (
+            AttributeError,
+            TypeError,
+            KeyError,
+            ValueError,
+            OSError,
+            SystemExit,
+            subprocess.TimeoutExpired,
+        ) as error:
+            if not auto or build == "on":
+                raise
+            print(
+                f"Document editor unavailable ({error}). Using built-in previews.", file=sys.stderr
+            )
+    if bundle:
+        env.update(
+            MOLDY_DOC_BUNDLE=key,
+            MOLDY_DOC_BRIDGE=checksum(Path(__file__).with_name("serve.py")),
+            DOCUMENT_EDITOR_BUILD="on",
+        )
+        env.update({f"MOLDY_DOC_{k.upper()}": bundle[k] for k in ENGINES})
+        command.extend(["-f", "docker-compose.documents.yml", "-f", "docker-compose.editor.yml"])
+    else:
+        env["DOCUMENT_EDITOR_BUILD"] = "off"
+    if auto and (ROOT / "docker-compose.override.yml").is_file():
+        command.extend(["-f", "docker-compose.override.yml"])
+    if bundle:
+        return subprocess.run(command + args, cwd=ROOT, env=env).returncode
+    overrides = {"DOCUMENT_EDITOR_BUILD": "off"}
+    for name in (
+        "DOCUMENT_READ_V2",
+        "DOCUMENT_RANGE_TOOLS",
+        "ARTIFACT_REVISIONS",
+        "DOCUMENT_OCR_ENABLED",
+        "DOCUMENT_PARSE_FORMATS",
+    ):
+        if name in env:
+            overrides[name] = env[name]
+    services = {name: {"environment": overrides} for name in ("backend", "worker", "run-worker")}
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as overlay:
+        json.dump({"services": services}, overlay)
+        overlay.flush()
+        return subprocess.run(command + ["-f", overlay.name] + args, cwd=ROOT, env=env).returncode
 
 
 def main():
-    if sys.argv[1:2] == ["compose"]:
-        return compose(sys.argv[2:])
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] in (["auto"], ["compose"]):
+        return compose(sys.argv[2:], auto=sys.argv[1] == "auto")
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Use auto [compose args] for automatic selection or compose [args] to require a verified bundle.",
+    )
     commands = parser.add_subparsers(dest="action", required=True)
     export = commands.add_parser("pack")
     export.add_argument("source", type=Path)

@@ -125,20 +125,48 @@ class _Refusal:
     status_code: int
     headers: list[tuple[str, str]]
     url: str
+    method: str = "POST"
+    first: bool = False
+
+
+@dataclass(slots=True)
+class _Exchange:
+    """One transport's requests: how many were sent, and the 401/403 answers."""
+
+    sent: int = 0
+    refusals: list[_Refusal] = field(default_factory=list)
+
+
+class ServerRefusal(httpx.HTTPStatusError):
+    """An MCP server's 401/403. ``first_request``: it answered the first request the
+    transport sent, so the server had accepted nothing before refusing (3-7)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        request: httpx.Request,
+        response: httpx.Response,
+        first_request: bool,
+    ) -> None:
+        super().__init__(message, request=request, response=response)
+        self.first_request = first_request
 
 
 class HttpxBridge(httpx2.AsyncBaseTransport):
     """Send the SDK's ``httpx2`` requests through a guarded ``httpx`` client.
 
-    401 and 403 answers are noted in ``refusals``: the SDK turns them into a generic
+    401 and 403 answers are noted in ``exchange``: the SDK turns them into a generic
     JSON-RPC error, and ``session`` gives the caller the status back (F-12 auth errors).
     """
 
-    def __init__(self, inner: httpx.AsyncClient, refusals: list[_Refusal] | None = None) -> None:
+    def __init__(self, inner: httpx.AsyncClient, exchange: _Exchange | None = None) -> None:
         self._inner = inner
-        self._refusals = refusals if refusals is not None else []
+        self._exchange = exchange if exchange is not None else _Exchange()
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        first = self._exchange.sent == 0
+        self._exchange.sent += 1
         body = await request.aread()
         outgoing = self._inner.build_request(
             request.method,
@@ -155,9 +183,13 @@ class HttpxBridge(httpx2.AsyncBaseTransport):
         except httpx.TransportError as exc:
             raise httpx2.ConnectError(str(exc), request=request) from exc
         if response.status_code in (401, 403):
-            self._refusals.append(
+            self._exchange.refusals.append(
                 _Refusal(
-                    response.status_code, list(response.headers.multi_items()), str(request.url)
+                    response.status_code,
+                    list(response.headers.multi_items()),
+                    str(request.url),
+                    request.method,
+                    first,
                 )
             )
         return httpx2.Response(
@@ -191,7 +223,7 @@ async def _same_host_redirects_only(response: httpx2.Response) -> None:
 
 
 def http_client_factory(
-    *, credentialed: bool, refusals: list[_Refusal] | None = None
+    *, credentialed: bool, exchange: _Exchange | None = None
 ) -> Callable[..., httpx2.AsyncClient]:
     """The SDK's ``httpx_client_factory`` over ``outbound_http_client``.
 
@@ -213,7 +245,7 @@ def http_client_factory(
             auth=auth,
             follow_redirects=follow_redirects,
             event_hooks=hooks,
-            transport=HttpxBridge(inner, refusals),
+            transport=HttpxBridge(inner, exchange),
         )
 
     return factory
@@ -267,8 +299,8 @@ def _http_transport(
     credentialed: bool,
     auth: httpx2.Auth | None = None,
 ) -> ClientTransport:
-    refusals: list[_Refusal] = []
-    factory = http_client_factory(credentialed=credentialed, refusals=refusals)
+    exchange = _Exchange()
+    factory = http_client_factory(credentialed=credentialed, exchange=exchange)
     built: ClientTransport
     if transport == "sse":
         built = SSETransport(
@@ -280,18 +312,21 @@ def _http_transport(
         )
     else:
         raise ValueError(f"transport '{transport}' is not an HTTP transport")
-    _REFUSALS[built] = refusals
+    _EXCHANGES[built] = exchange
     return built
 
 
-_REFUSALS: weakref.WeakKeyDictionary[ClientTransport, list[_Refusal]] = weakref.WeakKeyDictionary()
+_EXCHANGES: weakref.WeakKeyDictionary[ClientTransport, _Exchange] = weakref.WeakKeyDictionary()
 
 
-def _status_error(refusal: _Refusal) -> httpx.HTTPStatusError:
-    request = httpx.Request("POST", refusal.url)
+def _status_error(refusal: _Refusal) -> ServerRefusal:
+    request = httpx.Request(refusal.method, refusal.url)
     response = httpx.Response(refusal.status_code, headers=refusal.headers, request=request)
-    return httpx.HTTPStatusError(
-        f"MCP server answered HTTP {refusal.status_code}", request=request, response=response
+    return ServerRefusal(
+        f"MCP server answered HTTP {refusal.status_code}",
+        request=request,
+        response=response,
+        first_request=refusal.first,
     )
 
 
@@ -309,22 +344,24 @@ async def session(
 ) -> AsyncIterator[Client[Any]]:
     """An initialized client for one exchange.
 
-    A failure after the server answered 401/403 is raised as ``httpx.HTTPStatusError``
-    with that status and its ``WWW-Authenticate`` challenge, as before the SDK move.
+    A failure after the server answered 401/403 is raised as ``ServerRefusal`` (an
+    ``httpx.HTTPStatusError``) with that status and its ``WWW-Authenticate`` challenge, as
+    before the SDK move.
     """
-    refusals = _REFUSALS.get(transport)
+    exchange = _EXCHANGES.get(transport)
     try:
         async with _client(transport, request_timeout) as client:
             yield client
     except Exception as exc:
-        if refusals:
-            raise _status_error(refusals[0]) from exc
+        if exchange is not None and exchange.refusals:
+            raise _status_error(exchange.refusals[0]) from exc
         if isinstance(exc, httpx2.HTTPStatusError):
             raise _status_error(
                 _Refusal(
                     exc.response.status_code,
                     list(exc.response.headers.multi_items()),
                     str(exc.request.url),
+                    exc.request.method,
                 )
             ) from exc
         raise
@@ -448,7 +485,6 @@ def as_langchain_tool(
                 )
                 if result.is_error:
                     raise ToolException("Contact search failed")
-                # No raw echo, structured artifact or upstream exception may reach callbacks.
                 texts = [
                     item.text if isinstance(query, dict) else item.text.replace(query, "[개인정보]")
                     for item in result.content
@@ -516,6 +552,7 @@ __all__ = [
     "GatewayUnavailable",
     "HttpxBridge",
     "ServerInfo",
+    "ServerRefusal",
     "ToolDefinition",
     "as_langchain_tool",
     "call_tool",

@@ -65,7 +65,6 @@ def issue(policy: GatePolicy, message_id: str, text: str, applied: Applied) -> s
     if not capture or policy.surface != "web_chat" or MARKER.search(text):
         return applied.text
     context, conversation_id, issued = capture
-    # Replace only the detector's own spans. Never interpret user-authored labels.
     values: dict[str, str] = {}
     markers: dict[tuple[str, str], str] = {}
     parts: list[str] = []

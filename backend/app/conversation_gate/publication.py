@@ -107,7 +107,6 @@ class RecipientPublication:
             and self.policy.surface == "web_chat"
             and owner is None
         ):
-            # The upstream projector has already checked the readable artifact/version pair.
             payload = frame.get("content")
             if not isinstance(payload, dict):
                 return []

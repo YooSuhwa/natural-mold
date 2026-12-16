@@ -224,6 +224,7 @@ def create_app() -> FastAPI:
             "X-Room-File-Id",
             "X-Expected-Version",
             "X-Moldy-Private-Inputs",
+            "X-Moldy-Connection-Wait",
         ],
         expose_headers=[
             "X-Logout-Context",

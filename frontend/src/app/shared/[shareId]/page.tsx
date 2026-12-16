@@ -35,7 +35,6 @@ export default function SharedConversationPage({ params }: PageProps) {
   )
   const [suspended, setSuspended] = useState(false)
   useEffect(() => {
-    // Remove the transcript before the browser freezes the page for history navigation.
     const hide = () => flushSync(() => setSuspended(true))
     const restore = () => setSuspended(false)
     window.addEventListener('pagehide', hide)
@@ -66,6 +65,7 @@ function VisibleShare({ shareId }: { shareId: string }) {
 function SharedArticle({ data: view }: { data: SharedConversationView }) {
   const data = useMemo(() => ({ ...view, agent: { ...view.agent, image_url: null } }), [view])
   const visibleMessages = useMemo(() => data.messages.filter(isVisibleInPublic), [data.messages])
+  const requestStopped = data.connection_stop_notice && data.connection_stopped
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -75,12 +75,18 @@ function SharedArticle({ data: view }: { data: SharedConversationView }) {
         <article className="mx-auto w-full max-w-3xl px-5 sm:px-6">
           <Hero data={data} messageCount={visibleMessages.length} />
 
-          {visibleMessages.length === 0 ? (
+          {visibleMessages.length === 0 && !requestStopped ? (
             <EmptyConversation />
           ) : (
             <MoldyChat
               preset="shared"
-              transcript={{ messages: data.messages, agent: data.agent, traces: data.traces }}
+              transcript={{
+                messages: data.messages,
+                agent: data.agent,
+                traces: data.traces,
+                connection_stop_notice: data.connection_stop_notice,
+                connection_stopped: data.connection_stopped,
+              }}
             />
           )}
         </article>

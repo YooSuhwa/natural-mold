@@ -393,7 +393,6 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
 
     def _versions(self, versions: ChannelVersions, *, bumps: bool = False) -> ChannelVersions:
         if bumps:
-            # Snapshot-only bumps use node|channel and node:channel as version keys.
             _require(self.policy.surface == "web_chat")
             _bounded(versions)
             for key in versions:
@@ -420,7 +419,6 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         except (TypeError, ValueError):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
         seen = checkpoint["versions_seen"]
-        # LangGraph records a DeltaChannel version bump when an edit replaces history.
         allowed = (
             self._nodes | {"__snapshot_bumps__"}
             if self.policy.surface == "web_chat"

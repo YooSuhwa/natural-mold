@@ -30,8 +30,6 @@ async def fork_policy(
 
     if current.surface != "web_chat" or not settings.conversation_gate_web_enabled:
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
-    # In-memory SQLite shares one connection. Closing a second session would roll back
-    # the caller's uncommitted runtime snapshot and receipt.
     if db.get_bind().dialect.name == "sqlite":
         from contextlib import nullcontext
 

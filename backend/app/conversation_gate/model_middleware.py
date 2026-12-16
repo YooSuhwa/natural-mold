@@ -333,7 +333,6 @@ class _TextHistory(AgentMiddleware):
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
         if self.policy.surface == "web_chat" and result.id is None:
-            # Assign before LangGraph stamps an unrestricted random UUID on the write.
             result = result.model_copy(update={"id": str(new_model_call_id())})
         await _check_blocks(self.blocks, [message_text(result)], "tool_result")
         checked_result = await safe_message(self.policy, result, direction="egress")
@@ -574,7 +573,6 @@ def text_model_stack(
     )
     history = _TextHistory(policy, blocks, room)
     if guard is not None and policy.surface == "web_chat":
-        # Direct review cannot relax a tool-specific restriction on sending the value.
         restrictions = tuple(
             replace(rule, action="block")
             for rule in guard.rules.rules

@@ -313,6 +313,21 @@ def blocked_names(policy: ToolRiskPolicy, tools: Iterable[BaseTool]) -> frozense
     return frozenset(names)
 
 
+def hides_stand_in(policy: ToolRiskPolicy, ref: ToolRef, level: ToolRiskLevel | str) -> bool:
+    """Whether the company hides a stand-in for the tool ``ref`` names, one with the tool's
+    name but no ref or risk level of its own (a connection substitute): it blocks the tool
+    itself (``ref`` at ``level``), or the stand-in, which ``blocked_names`` judges as Deep
+    Agents' own tool of that name. A stand-in whose name another server's tool has too is
+    renamed when the graph is built (``mcp_tool_loader._disambiguate``), and a name no
+    policy names is judged at ``read_only``: a blocked ``read_only`` hides it as well."""
+    company, own, own_level = _company_view(policy, ref.name)
+    return (
+        policy.blocks(ref, level)
+        or company.blocks(own, own_level)
+        or policy.action(ToolRiskLevel.READ_ONLY) == "block"
+    )
+
+
 def config_blocked(policy: ToolRiskPolicy | None, config: Mapping[str, Any]) -> bool:
     """A stored tool config (agent tool row) the company blocks."""
     if policy is None:

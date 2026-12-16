@@ -361,8 +361,6 @@ async def stream_agent_response_langgraph(
                     async for chunk in delivery.emit_chunks(earlier):
                         yield chunk
                 usage_event = None
-            # Protected web approvals need a canonical request as well as the state update.
-            # Delivery inspects each synthesized request before publishing it.
             if output_policy is None or output_policy.surface == "web_chat":
                 for chunk in await delivery.emit_canonical_interrupts(event):
                     yield chunk

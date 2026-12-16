@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 from uuid import UUID
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.executor import execute_agent_stream_langgraph, resume_agent_stream_langgraph
@@ -23,10 +25,13 @@ from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.private_inputs import PrivateInputs, delivery_scope, read_delivery
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
+from app.credentials import connection_requirements as requirements
+from app.credentials.oauth_refresh import after_company_keys
+from app.credentials.run_resolution import connections_strict, credentials_unrefreshed
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
-from app.guardrails.pinning import admission_policy_for_run
+from app.guardrails.pinning import ADMISSION_METADATA_KEY, admission_policy_for_run
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.models.conversation_run import ConversationRun
@@ -40,6 +45,7 @@ from app.security.ag_ui_delivery_envelope import (
 from app.services import chat_service
 from app.services import conversation_run_queue_worker as queue_worker
 from app.services.ag_ui_delivery_scope import DELIVERY_SOURCES, bound_deliveries
+from app.services.connection_resume import resume_left_out, store_connection
 from app.services.conversation_branch_service import with_regeneration_guidance
 from app.services.conversation_run_queue_worker import (
     _company_of as queue_company_of,
@@ -59,7 +65,12 @@ from app.services.conversation_run_task_registry import (
     RunTaskAlreadyRegisteredError,
     RunTaskRegistry,
 )
-from app.services.readiness_gate import abandons_run, require_agent_ready
+from app.services.readiness_gate import (
+    abandons_run,
+    cancels_connection,
+    ends_run,
+    require_agent_ready,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -184,21 +195,35 @@ async def _prepare(
         raise InvalidDelivery
     current_user = queue_current_user(user)
     answers = payload.get("response") if isinstance(payload, dict) else None
-    if conversation.source not in DEDICATED_CHAT_SOURCES and (
-        run.source != "resume"
-        or not isinstance(answers, dict)
-        or not abandons_run(answers.values())
-    ):
+    metadata = run.metadata_json or {}
+    ends = (
+        run.source == "resume"
+        and isinstance(answers, dict)
+        and (
+            ends_run(answers, metadata.get("resume_decisions"))
+            if "resumed_interrupt_ids" in metadata or "resume_decisions" in metadata
+            else abandons_run(answers.values())
+        )
+    )
+    if conversation.source not in DEDICATED_CHAT_SOURCES and not ends:
         await require_agent_ready(db, context, row.agent_id)
     restricted = bool((run.metadata_json or {}).get("goal_followup_input_id"))
-    cfg = await queue_worker.resolve_agent_context(
-        db,
-        row.id,
-        current_user,
-        context=context,
-        checkpoint_id=checkpoint_id,
-        include_subagents=not restricted,
+    cancels = (
+        run.source == "resume"
+        and isinstance(answers, dict)
+        and cancels_connection(answers, (run.metadata_json or {}).get("resume_decisions"))
     )
+    left_out = await resume_left_out(db, run.id) if run.source == "resume" and not cancels else None
+    with connections_strict(left_out), credentials_unrefreshed() if cancels else nullcontext():
+        cfg = await queue_worker.resolve_agent_context(
+            db,
+            row.id,
+            current_user,
+            context=context,
+            checkpoint_id=checkpoint_id,
+            include_subagents=not restricted,
+            connection_mode="collect" if cancels else "raise",
+        )
     if cfg.checkpoint_id != checkpoint_id:
         raise InvalidDelivery
     if run.source == "resume":
@@ -249,7 +274,15 @@ async def _prepare(
     return _Dispatch(run, current_user, cfg, fork_input, attachments, transform)
 
 
-async def _fail_before_start(scope: SessionTenant, run_id: UUID) -> ConversationRun | None:
+_TRANSIENT_CODE = "CREDENTIAL_TEMPORARILY_UNAVAILABLE"
+
+
+async def _fail_before_start(
+    scope: SessionTenant, run_id: UUID, *, failure: AppError | None = None
+) -> ConversationRun | None:
+    """Fail an accepted command that could not start. A connection failure (``failure``)
+    keeps its code and what to connect for the card (1-5), outside protected
+    conversations."""
     async with queue_company_session(scope) as db:
         run = await db.scalar(
             bound_deliveries()
@@ -259,13 +292,23 @@ async def _fail_before_start(scope: SessionTenant, run_id: UUID) -> Conversation
         )
         if run is None:
             return None
+        if failure is not None:
+            metadata = await db.scalar(
+                select(ConversationRun.metadata_json).where(ConversationRun.id == run_id)
+            )
+            if ADMISSION_METADATA_KEY in (metadata or {}):
+                failure = None
         await transition_run(
             db,
             run,
             "failed",
-            error_code="ag_ui_delivery_unavailable",
+            error_code="ag_ui_delivery_unavailable" if failure is None else failure.code,
             error_message="The accepted command could not be resumed.",
         )
+        if failure is not None:
+            needed = requirements.connection_error(failure)
+            if needed is not None:
+                await store_connection(db, run.id, requirements.requirements_of(needed))
         context = None
         if run.source == "resume" and run.org_id is not None and run.tenant_id is not None:
             context = OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id)
@@ -308,6 +351,7 @@ async def dispatch_ag_ui_run_here(
     return await _start_delivery(scope, run_id, registry)
 
 
+@after_company_keys
 async def _start_delivery(
     scope: SessionTenant,
     run_id: UUID,
@@ -350,6 +394,11 @@ async def _start_delivery(
         pass
     except (AppError, HTTPException) as error:
         status = error.status if isinstance(error, AppError) else error.status_code
+        needed = requirements.connection_error(error)
+        if needed is None and isinstance(error, AppError) and error.code == _TRANSIENT_CODE:
+            needed = error
+        if needed is not None:
+            return await _fail_before_start(scope, run_id, failure=needed)
         if status >= 500:
             raise
     return await _fail_before_start(scope, run_id)

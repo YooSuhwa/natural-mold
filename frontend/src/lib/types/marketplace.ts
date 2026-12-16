@@ -172,6 +172,18 @@ export interface SkillCredentialBinding {
   updated_at: string
 }
 
+export interface SkillRunKey {
+  requirement_key: string
+  required: boolean
+  source: 'agent' | 'skill' | null
+  credential_id: string | null
+}
+
+export interface SkillRunKeys {
+  ready: boolean
+  keys: SkillRunKey[]
+}
+
 export type InstallMode = 'reuse_or_update' | 'new_copy' | 'overwrite_existing'
 export type InstallMissingCredentialsMode = 'reject' | 'needs_setup'
 export type UpdateStrategy = 'overwrite' | 'install_new_copy' | 'keep_current'

@@ -482,8 +482,6 @@ async def test_web_todo_command_masks_updates_and_preserves_follow_up(
 ) -> None:
     from langgraph.pregel import _messages as graph_messages
 
-    # If the protected tool leaves its message ID empty, LangGraph may choose a
-    # random UUID with the same digit sequence as a Korean phone number.
     monkeypatch.setattr(
         graph_messages, "uuid4", lambda: UUID("deadcafe-abcd-4bad-8fac-a01012345678")
     )

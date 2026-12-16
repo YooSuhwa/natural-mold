@@ -93,8 +93,6 @@ class CommittedProjection:
             else None
         )
         self._policy_snapshot = policy.to_snapshot() if self._publication and policy else None
-        # Keep complete proposals internal. Public frames omit arguments, while the
-        # approval ledger must still verify their exact digest after a reload.
         self._approval_arguments: dict[str, str] | None = (
             {}
             if policy

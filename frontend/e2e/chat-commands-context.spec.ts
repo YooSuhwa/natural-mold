@@ -68,7 +68,6 @@ test.describe('Chat commands and authoritative resource context', () => {
     test.setTimeout(180_000)
     const setup = await setupLangGraphV3Agent(request)
     const foreign = await playwright.request.newContext({ baseURL: API_BASE })
-    // Long timestamp runs can be classified as private identifiers in file labels.
     const suffix = randomUUID().replace(/\d/g, (n) => String.fromCharCode(103 + Number(n)))
     const filename = `e2e-context-${suffix}.txt`
     let foreignAgentId: string | null = null

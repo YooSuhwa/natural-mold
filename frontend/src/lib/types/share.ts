@@ -56,4 +56,6 @@ export interface SharedConversationView {
   messages: Message[]
   traces: TurnTrace[]
   shared_at: string
+  connection_stop_notice?: boolean
+  connection_stopped?: boolean
 }
