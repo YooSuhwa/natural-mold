@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import base64
 import json
+import uuid
+from dataclasses import dataclass
 from typing import Any, Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.run_secrets import collect_secret_values, collect_url_userinfo
+from app.credentials import connection_requirements as requirements
 from app.credentials.run_resolution import USABLE_STATUSES
 from app.mcp.apps import (
     normalize_resource_ui_meta,
@@ -22,6 +25,7 @@ from app.mcp.apps_binding_connection import credential_for_context
 from app.mcp.apps_binding_store import require_live_agent_tree
 from app.mcp.auth import ResolvedMcpAuth, resolve_mcp_auth
 from app.mcp.invocation import call_mcp_tool_once, read_mcp_resource_once
+from app.models.credential import Credential
 from app.schemas.mcp_apps import McpAppArtifact, McpAppWidgetResult
 from app.services.mcp_apps_binding_service import (
     AuthorizedBinding,
@@ -42,7 +46,7 @@ async def read_widget_result(db: AsyncSession, context: AuthorizedBinding) -> Mc
     """Restore a verified invocation's stored result without opening or refreshing credentials."""
     credential = await credential_for_context(db, context)
     if credential is not None and credential.status not in USABLE_STATUSES:
-        raise McpAppsError("mcp_app_auth_unavailable", "MCP authentication is unavailable", 403)
+        raise _auth_unavailable(context, _Grant.of(credential))
     binding = context.binding
     tool_meta = normalize_tool_ui_meta(context.origin_tool.metadata_json)
     secrets = collect_secret_values(context.server.headers)
@@ -168,6 +172,13 @@ async def call_bound_tool(
 
 async def _auth_for_context(db: AsyncSession, context: AuthorizedBinding) -> ResolvedMcpAuth:
     credential = await credential_for_context(db, context)
+    grant = _Grant.of(credential) if credential is not None else None
+    if (
+        requirements.card_enabled()
+        and credential is not None
+        and credential.status not in USABLE_STATUSES
+    ):
+        raise _auth_unavailable(context, grant)
     auth = await resolve_mcp_auth(
         db,
         credential_id=credential.id if credential else None,
@@ -175,8 +186,47 @@ async def _auth_for_context(db: AsyncSession, context: AuthorizedBinding) -> Res
         static_headers=context.server.headers,
     )
     if auth.error:
-        raise McpAppsError("mcp_app_auth_unavailable", "MCP authentication is unavailable", 403)
+        raise _auth_unavailable(context, grant, transient=auth.status == "transient")
     return auth
+
+
+@dataclass(frozen=True, slots=True)
+class _Grant:
+    credential_id: uuid.UUID
+    user_id: uuid.UUID | None
+    definition_key: str | None
+
+    @classmethod
+    def of(cls, credential: Credential) -> _Grant:
+        return cls(credential.id, credential.user_id, credential.definition_key)
+
+
+def _auth_unavailable(
+    context: AuthorizedBinding, grant: _Grant | None, *, transient: bool = False
+) -> McpAppsError:
+    """The refusal, with the connection the host's card asks for when the card flag is on
+    (a company credential's refresh refusal has no one to reconnect it: no requirement)."""
+    found = (
+        requirements.from_mcp_auth(
+            server_id=context.server.id,
+            server_name=context.server.name,
+            credential_id=grant.credential_id,
+            credential_user_id=grant.user_id,
+            definition_key=grant.definition_key or context.server.credential_definition_key,
+            requester_user_id=context.org_context.user_id,
+            transient=transient,
+            tool_names=[context.origin_tool.name],
+            phase="in_run",
+        )
+        if grant is not None and requirements.card_enabled()
+        else None
+    )
+    return McpAppsError(
+        "mcp_app_auth_unavailable",
+        "MCP authentication is unavailable",
+        403,
+        connection=(found,) if found else (),
+    )
 
 
 def _resource_html(item: dict[str, Any]) -> str:

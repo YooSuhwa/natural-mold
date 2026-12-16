@@ -88,3 +88,4 @@ class ToolRunResponse(BaseModel):
     error: str | None = None
     http_status: int | None = None
     duration_ms: int = 0
+    connection: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)

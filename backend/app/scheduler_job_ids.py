@@ -37,3 +37,4 @@ class LeaderSchedulerJobId(StrEnum):
     CHAT_NOTIFICATION_DRAIN = "chat_notification_drain"
     WORKFLOW_CHAT_RESUME = "workflow_chat_resume"
     WORKFLOW_SCHEDULES = "workflow_schedules"
+    TOOL_CONNECTION_WAIT_CHECK = "tool_connection_wait_check"

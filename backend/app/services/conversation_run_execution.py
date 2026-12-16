@@ -18,6 +18,7 @@ from app.agent_runtime.openai_prompt_cache import conversation_prompt_cache
 from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.run_metrics_types import TerminalRunState
+from app.agent_runtime.runtime.connection_guard_items import watch_refused_connections
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_error_messages import public_stream_error_message
 from app.agent_runtime.streaming import StreamErrorRecord
@@ -27,6 +28,7 @@ from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.history_ids import historical_input_scope
 from app.conversation_runs.commands import is_legacy
+from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.guardrails.history import RefusedTurnInputs, watch_refused_input
@@ -71,6 +73,7 @@ from app.services.room_queue_binding import room_start_deferred
 from app.services.room_work_budget import RoomBudgetExceeded
 from app.services.run_feature_settings import PROMPT_CACHE, configure_run_steering, run_feature
 from app.services.stream_attempt_owner import stream_attempt_owner
+from app.services.tool_connection_wait_open import record_checkpoint_wait
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -128,6 +131,8 @@ async def _run_conversation(
     final_status: TerminalRunState = "completed"
     failure: Exception | None = None
     error_code: str | None = None
+    connection: list[dict[str, Any]] = []
+    refused_connections: list[dict[str, Any]] = []
     error_message: str | None = None
     interrupt_id: str | None = None
     heartbeat_task: asyncio.Task[None] | None = None
@@ -257,6 +262,9 @@ async def _run_conversation(
             stream_attempt_owner(_execution_target(run_id, conversation_id, cfg), registry),
             watch_refused_input() as refused_input,
             watch_document_hold() as document_errors,
+            watch_refused_connections(refused_connections)
+            if private_callbacks and requirements.card_enabled()
+            else contextlib.nullcontext(),
         ):
             async for chunk in (start.executor or executor_fn)(
                 cfg,
@@ -318,6 +326,9 @@ async def _run_conversation(
             or isinstance(exc, prepared_start.PreparedStartError)
         )
         error_code = run_error_code(failure, "runtime_error")
+        needed = None if protected else requirements.connection_error(exc)
+        if needed is not None:
+            error_code, connection = needed.code, requirements.requirements_of(needed)
         if room_prestart and isinstance(exc, AppError) and exc.status in {403, 404}:
             error_code = "authority_revoked"
         error_message = _redact_run_error_message(
@@ -383,6 +394,8 @@ async def _run_conversation(
                     **({"require_unstarted": True} if rejected_before_start else {}),
                     error_code=error_code,
                     error_message=error_message,
+                    connection=connection,
+                    **({"connection_refused": refused_connections} if refused_connections else {}),
                     interrupt_id=interrupt_id,
                     cancellation_ack_worker_id=registry.worker_instance_id,
                     allow_workerless_cancellation_ack=workerless_cancel_before_start,
@@ -392,6 +405,11 @@ async def _run_conversation(
                     **(
                         {"fork_target": WorkerConversationTarget(conversation_id, cfg.org_context)}
                         if sealed_fork
+                        else {}
+                    ),
+                    **(
+                        {"retry_target": WorkerConversationTarget(conversation_id, cfg.org_context)}
+                        if connection and private_callbacks
                         else {}
                     ),
                     llm_credential_scope=getattr(cfg, "llm_credential_scope", None),
@@ -470,6 +488,7 @@ async def _run_conversation(
                         await record_interrupted_run_best_effort(
                             run_id, cfg.org_context, secret_values=cfg.secret_values
                         )
+                        await record_checkpoint_wait(run_id, cfg.org_context)
 
                 await _finalize_trace_for_status(effective_status)
 

@@ -68,6 +68,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_run_queue_mutations:require_unprotected_input",
         "services/conversation_run_queue_promotion:promote_pending_input",
         "services/conversation_run_recovery:_require_room_recovery_admission",
+        "services/tool_connection_wait_worker:_protected",
     },
     "restore_admission_policy": {
         "conversation_runs/jobs:_bound_job_type",

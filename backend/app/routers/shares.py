@@ -54,6 +54,7 @@ from app.services.share_public_view import (
     build_public_snapshot,
     public_artifact_file,
     require_public_share,
+    with_connection_stop,
 )
 from app.services.share_rate_scope import public_share_rate_scope
 
@@ -170,11 +171,11 @@ async def get_public_share(
     checkpoint_id = share.conversation.active_branch_checkpoint_id
     cached = share_cache.get_snapshot(share_token, checkpoint_id)
     if cached is not None:
-        return cached
+        return await with_connection_stop(db, share, cached)
 
     snapshot = await build_public_snapshot(db, share)
     share_cache.put_snapshot(share_token, checkpoint_id, snapshot)
-    return snapshot
+    return await with_connection_stop(db, share, snapshot)
 
 
 @router.get("/api/shares/{share_token}/messages", response_model=MessagesEnvelope)

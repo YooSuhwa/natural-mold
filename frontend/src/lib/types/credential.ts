@@ -97,6 +97,7 @@ export interface CredentialCreateRequest {
 export interface CredentialUpdateRequest {
   name?: string
   data?: Record<string, unknown>
+  merge_data?: boolean
   is_shared?: boolean
   status?: 'active' | 'disabled' | 'expired'
 }

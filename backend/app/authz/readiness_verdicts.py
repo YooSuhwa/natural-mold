@@ -14,7 +14,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from app.authz.runtime_access_planner import Reason, RuntimeAccessPlanner
+from app.authz.runtime_access_planner import (
+    Reason,
+    RuntimeAccessPlanner,
+    link_required,
+    required_map,
+)
 from app.credentials.run_subject import RunSubject, subject_for_agent
 from app.models.agent import Agent
 
@@ -31,7 +36,7 @@ class LinkVerdicts:
         return self.denied.get((kind, target))
 
     def required_of(self, kind: str, target: UUID, declared: bool) -> bool:
-        return self.required.get((kind, target), bool(declared))
+        return link_required(self.required, kind, target, declared)
 
 
 class ReadinessPlanner(RuntimeAccessPlanner):
@@ -42,19 +47,18 @@ class ReadinessPlanner(RuntimeAccessPlanner):
             return LinkVerdicts(subject)
         draft, allowed = await self._assess(agent, subject, root)
         denied: dict[tuple[str, UUID], Reason] = {}
-        required: dict[tuple[str, UUID], bool] = {}
         decided: set[str] = set()
         model_denied = False
         for item in draft.pending:
-            if item.link is not None:
-                required[(item.kind, UUID(item.obj.partition(":")[2]))] = item.required
             if item.obj in allowed:
                 decided.update((item.obj, *item.implied))
             elif item.link is None:
                 model_denied = True
             else:
                 denied[(item.kind, UUID(item.obj.partition(":")[2]))] = item.reason
-        return LinkVerdicts(subject, denied, model_denied, required, frozenset(decided))
+        return LinkVerdicts(
+            subject, denied, model_denied, required_map(draft.pending), frozenset(decided)
+        )
 
 
 __all__ = ["LinkVerdicts", "ReadinessPlanner"]

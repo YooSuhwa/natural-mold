@@ -8,6 +8,7 @@ const SAFE_DISPLAY_KEYS = new Set([
   'input_tokens',
   'output_token_details',
   'output_tokens',
+  'owner_has_credential',
   'prompt_tokens',
   'total_tokens',
   'token_count',

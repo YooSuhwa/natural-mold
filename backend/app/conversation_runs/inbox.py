@@ -98,6 +98,7 @@ class UserMessage:
     priority: int = 0
     input_id: uuid.UUID | None = None
     gate_path: WebInputPath = "web_ingress"
+    position: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +184,8 @@ def inbox_gate_value(post: InboxPost) -> tuple[GateScope, dict[str, JsonValue]]:
             "priority": post.priority,
             "input_id": str(post.input_id) if post.input_id is not None else None,
         }
+        if post.position is not None:
+            body["position"] = post.position
     elif isinstance(post, StartedInput):
         source, target = post.source, post.run.conversation_id
         body = {
@@ -310,6 +313,7 @@ async def _record_post(db: AsyncSession, post: InboxPost, admitted: Admitted) ->
             attachment_ids=post.attachment_ids,
             checkpoint_id=post.checkpoint_id,
             priority=post.priority,
+            position=post.position,
             input_id=post.input_id,
             web_admission=admitted,
         )

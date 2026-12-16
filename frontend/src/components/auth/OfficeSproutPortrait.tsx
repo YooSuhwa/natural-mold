@@ -13,7 +13,8 @@ function mitten(side: -1 | 1, x: number, y: number) {
   const shoulder = 60 + side * 28.5
   const chord = Math.hypot(x - shoulder, y - 81)
   const length = 24.5
-  let lo = 0, hi = Math.PI
+  let lo = 0,
+    hi = Math.PI
   for (let pass = 0; pass < 18; pass++) {
     const angle = (lo + hi) / 2
     if (length * Math.sin(angle) > chord * angle) lo = angle
@@ -222,7 +223,13 @@ export function OfficeSproutPortrait({ pose }: { pose: SproutPose }) {
           />
         </g>
         {[left, right].map((hand, i) => (
-          <g key={i} fill="none" strokeWidth="12.75" strokeLinecap="round" data-hand={i ? 'right' : 'left'}>
+          <g
+            key={i}
+            fill="none"
+            strokeWidth="12.75"
+            strokeLinecap="round"
+            data-hand={i ? 'right' : 'left'}
+          >
             <path
               className={styles.arm}
               d={hand.d}

@@ -44,7 +44,7 @@ _B08_ADDED_COLUMN_NULLABILITY = {
     "skills": {"approval_default": True},
     "message_attachments": {"content_sha256": True},
     "share_links": {"artifact_versions": True},
-    "credentials": {"allowed_hosts": True},
+    "credentials": {"allowed_hosts": True, "connection_kept_at": True},
     "agents": {
         "llm_credential_delegated_by": True,
         "office_appearance": True,

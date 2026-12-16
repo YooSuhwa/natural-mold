@@ -16,10 +16,19 @@ from typing import Any
 from langchain_core.tools import BaseTool
 from sqlalchemy import select
 
+from app.agent_runtime.mcp_tool_loader import (
+    ConnectionSubstituteTool,
+    free_substitutes,
+    substitute_configs,
+)
 from app.agent_runtime.memory_paths import memory_access
 from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 from app.agent_runtime.runtime import memory_context
-from app.agent_runtime.runtime.connection_guard import with_connection_guard
+from app.agent_runtime.runtime.connection_guard import (
+    pinned_guard,
+    place_subagent_guards,
+    with_connection_guard,
+)
 from app.agent_runtime.runtime.direct_stream_retry import (
     DirectStreamRetryMiddleware,
     configured_attempts,
@@ -40,6 +49,7 @@ from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
+from app.agent_runtime.tool_manifest import build_tool_manifest_prompt, pinned_tool_manifest
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.approvals.tool_modes import legacy_always_from
 from app.cancel_deferred import finish_then_cancel
@@ -173,7 +183,22 @@ async def prepare_runtime_components_impl(
             if cfg.goal_followup:
                 goal_read_tools.append(tool)
 
-    langchain_tools.extend(await bindings.build_mcp_tools(mcp_configs))
+    mode = (
+        "refuse" if not include_agent_memory_file else ("raise" if is_trigger_mode else "interrupt")
+    )
+    installed: bool | None = None
+    substitutes = (
+        substitute_configs(cfg.connection_skipped, company=cfg.tool_risk)
+        if mode == "interrupt"
+        else []
+    )
+    if substitutes:
+        installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
+        if installed:
+            mcp_configs.extend(substitutes)
+    held: list[BaseTool] = []
+    for tool in await bindings.build_mcp_tools(mcp_configs):
+        (held if isinstance(tool, ConnectionSubstituteTool) else langchain_tools).append(tool)
     before_builtin_helpers = len(langchain_tools)
     bindings.append_temporal_tools(langchain_tools)
     bindings.append_e2e_scripted_search_tool(langchain_tools)
@@ -368,6 +393,7 @@ async def prepare_runtime_components_impl(
         if skills_block:
             skills_block = skills_block.replace("/skills/", skills_virtual_prefix)
             system_prompt += "\n" + skills_block
+    manifest_at = len(system_prompt)
 
     memory_sources: list[str] | None = None
     memo_mounted = not governed and memory_access(cfg.run_path).memo_mount
@@ -466,6 +492,22 @@ async def prepare_runtime_components_impl(
 
             if peer := RoomPeerTool.for_config(cfg):
                 langchain_tools.append(peer)
+    langchain_tools.extend(free_substitutes(held, langchain_tools))
+    if include_agent_memory_file:
+        manifest = await pinned_tool_manifest(
+            cfg,
+            run_id,
+            partial(
+                build_tool_manifest_prompt,
+                runtime_tool_configs,
+                langchain_tools,
+                tool_risk=cfg.tool_risk,
+            ),
+        )
+        if manifest:
+            system_prompt = (
+                f"{system_prompt[:manifest_at]}\n\n{manifest}{system_prompt[manifest_at:]}"
+            )
 
     interrupt_on = bindings.build_interrupt_on_policy(
         cfg.middleware_configs,
@@ -479,10 +521,13 @@ async def prepare_runtime_components_impl(
         interrupt_on = stored_interrupt_policy(interrupt_on, cfg.middleware_configs)
     mark_timing("skills_filesystem_ms")
 
-    mode = (
-        "refuse" if not include_agent_memory_file else ("raise" if is_trigger_mode else "interrupt")
+    if installed is None:
+        installed = await pinned_guard(cfg, langchain_tools, mode=mode, run_id=run_id)
+    middleware = with_connection_guard(
+        middleware, cfg, langchain_tools, mode=mode, installed=installed
     )
-    middleware = with_connection_guard(middleware, cfg, langchain_tools, mode=mode)
+    if mode == "interrupt":
+        await place_subagent_guards(cfg, run_id=run_id)
     middleware = await with_usage_guard(middleware, cfg)
     if room_guard:
         from app.agent_runtime.room_credentials import room_actor_policy

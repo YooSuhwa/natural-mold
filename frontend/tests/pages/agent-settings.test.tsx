@@ -50,6 +50,7 @@ vi.mock('@/lib/hooks/use-agents', () => ({
   useDeleteAgent: () => ({ mutateAsync: mockDeleteAgent, isPending: false }),
   useToggleFavorite: () => ({ mutate: vi.fn() }),
   useGenerateAgentImage: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useToolManifestPreview: () => ({ isPending: true }),
 }))
 
 vi.mock('@/lib/hooks/use-models', () => ({
@@ -252,6 +253,33 @@ describe('AgentSettingsPage', () => {
     )
     expect(screen.getByDisplayValue('Test Agent')).toBeInTheDocument()
     expect(screen.getByDisplayValue('A test agent')).toBeInTheDocument()
+  })
+
+  it('offers the run-time tool information only while the server attaches it', () => {
+    const notice =
+      '이제 도구 목록은 실행할 때 자동으로 붙어요. 지침에 적어 둔 도구 목록은 지워도 돼요.'
+    const saved = '## Role\n돕는다.\n\n## Tool Guidelines\n### web_search\n- Purpose: 검색'
+    mockUseTools.mockReturnValue({ data: mockToolList })
+    mockUseTriggers.mockReturnValue({ data: [] })
+    mockUseAgent.mockReturnValue({
+      data: { ...fullAgent, system_prompt: saved, tool_manifest_prompt_active: false },
+      isLoading: false,
+    })
+    const params = { agentId: 'agent-1' } as unknown as Promise<{ agentId: string }>
+    const { unmount } = render(<AgentSettingsPage params={params} />)
+
+    expect(screen.queryByText(notice)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('tool-manifest-preview')).not.toBeInTheDocument()
+    unmount()
+
+    mockUseAgent.mockReturnValue({
+      data: { ...fullAgent, system_prompt: saved, tool_manifest_prompt_active: true },
+      isLoading: false,
+    })
+    render(<AgentSettingsPage params={params} />)
+
+    expect(screen.getByText(notice)).toBeInTheDocument()
+    expect(screen.getByTestId('tool-manifest-preview')).toBeInTheDocument()
   })
 
   it('renders form / visual tabs', () => {

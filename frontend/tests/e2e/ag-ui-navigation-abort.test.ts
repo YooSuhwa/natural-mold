@@ -26,7 +26,7 @@ vi.mock('../../e2e/helpers/ag-ui-complete-response', () => ({
   }),
 }))
 
-const commandUrl = `${API_BASE}/api/conversations/thread-a/ag-ui/runs`
+const commandUrl = `${API_BASE}/api/conversations/thread-a/ag-ui/runs?connectionWait=1`
 const pageUrl = 'http://localhost:3100/conversations/thread-a'
 const mainFrame = {}
 const body = JSON.stringify({ protocolVersion: '1.0', threadId: 'thread-a', runId: 'public-id' })

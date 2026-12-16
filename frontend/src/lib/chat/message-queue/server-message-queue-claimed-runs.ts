@@ -12,9 +12,26 @@ function timedClaim(input: ConversationRunInput): TimedClaim | null {
   return Number.isFinite(claimedAt) ? { input, claimedAt } : null
 }
 
+function claimTime(input: ConversationRunInput): number {
+  return timedClaim(input)?.claimedAt ?? Number.NEGATIVE_INFINITY
+}
+
+function settledOperation(
+  inputs: readonly ConversationRunInput[],
+  operation: QueueOperationState,
+): QueueOperationState {
+  if (operation.kind !== 'queued') return operation
+  const input = inputs.find((row) => row.id === operation.inputId)
+  return input?.status === 'canceled' || input?.status === 'failed'
+    ? { kind: 'settled', requestId: operation.requestId, inputId: operation.inputId }
+    : operation
+}
+
 export function createClaimedRunTracker(onClaimedRun: (runId: string) => void) {
   const followedRunIds = new Set<string>()
   let newestObservedClaimedAt: number | null = null
+  const failedInputIds = new Set<string>()
+  let observedOnce = false
 
   const recordAccepted = (
     accepted: QueueRunStartAcceptance,
@@ -53,7 +70,7 @@ export function createClaimedRunTracker(onClaimedRun: (runId: string) => void) {
     const unseenClaims = claimedInputs.filter(
       (input) => input.run_id && !followedRunIds.has(input.run_id),
     )
-    const operationClaim = unseenClaims.find((input) => {
+    const ownInput = (input: ConversationRunInput) => {
       if ('inputId' in operation && input.id === operation.inputId) return true
       return (
         (operation.kind === 'sending' ||
@@ -61,7 +78,18 @@ export function createClaimedRunTracker(onClaimedRun: (runId: string) => void) {
           operation.kind === 'queued') &&
         input.client_request_id === operation.requestId
       )
-    })
+    }
+    const missedFailures = inputs.filter(
+      (input) =>
+        input.status === 'failed' &&
+        input.run_id &&
+        !followedRunIds.has(input.run_id) &&
+        (ownInput(input) || (observedOnce && !failedInputIds.has(input.id))),
+    )
+    for (const input of inputs) if (input.status === 'failed') failedInputIds.add(input.id)
+    observedOnce = true
+    for (const input of missedFailures) if (input.run_id) followedRunIds.add(input.run_id)
+    const operationClaim = unseenClaims.find(ownInput) ?? missedFailures.find(ownInput)
     let claimToFollow = operationClaim
     if (!claimToFollow && unseenClaims.length > 0) {
       const timedClaims = unseenClaims.map(timedClaim)
@@ -80,7 +108,11 @@ export function createClaimedRunTracker(onClaimedRun: (runId: string) => void) {
         }
       }
     }
-    if (!claimToFollow?.run_id) return operation
+    claimToFollow ??= missedFailures.reduce<ConversationRunInput | undefined>(
+      (newest, input) => (newest && claimTime(newest) >= claimTime(input) ? newest : input),
+      undefined,
+    )
+    if (!claimToFollow?.run_id) return settledOperation(inputs, operation)
 
     const selectedTimedClaim = timedClaim(claimToFollow)
     followedRunIds.add(claimToFollow.run_id)
@@ -97,7 +129,11 @@ export function createClaimedRunTracker(onClaimedRun: (runId: string) => void) {
       }
     }
     onClaimedRun(claimToFollow.run_id)
-    if ('inputId' in operation && operation.inputId === claimToFollow.id) {
+    if (
+      claimToFollow.status === 'claimed' &&
+      'inputId' in operation &&
+      operation.inputId === claimToFollow.id
+    ) {
       return {
         kind: 'applied',
         requestId: operation.requestId,
@@ -105,7 +141,7 @@ export function createClaimedRunTracker(onClaimedRun: (runId: string) => void) {
         runId: claimToFollow.run_id,
       }
     }
-    return operation
+    return settledOperation(inputs, operation)
   }
 
   return { observeInputs, recordAccepted }
