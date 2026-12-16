@@ -6,13 +6,18 @@ Docker socket in it. The provider publishes telemetry on the separate pin volume
 
 from __future__ import annotations
 
+import asyncio
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Self
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.cancel_deferred import finish_then_cancel
 from app.config import settings
 
 CONTROL = Path("/run/moldy-control")
@@ -66,6 +71,8 @@ class SandboxChange(BaseModel):
 class Document(BaseModel):
     revision: int = 0
     policy: SandboxPolicy | None = None
+    # Older installations used a counter. New clears use unique generations
+    # so an acknowledgement from another installation cannot resume this one.
     cleared: int = 0
     history: list[SandboxChange] = Field(default_factory=list)
 
@@ -133,18 +140,34 @@ class Conflict(Exception):
     pass
 
 
-def apply(update: SandboxUpdate) -> Document:
+def _write_pending(temp: Path, doc: Document) -> None:
+    with temp.open("w") as file:
+        file.write(doc.model_dump_json())
+        file.flush()
+        os.fsync(file.fileno())
+
+
+@asynccontextmanager
+async def stage(update: SandboxUpdate) -> AsyncIterator[Document]:
+    """Serialize writers through audit commit. Readers see only published settings."""
+
     import fcntl
 
     with (CONTROL / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                # Another request can be awaiting a DB commit on this event loop.
+                await asyncio.sleep(0.025)
         doc = read()
         if doc.revision != update.revision:
             raise Conflict
         before = effective(doc).model_dump()
         doc.revision += 1
         if update.action == "clear":
-            doc.cleared += 1
+            doc.cleared = uuid4().int
         else:
             doc.policy = update.policy
         after = effective(doc).model_dump()
@@ -157,12 +180,12 @@ def apply(update: SandboxUpdate) -> Document:
         )
         doc.history = [change, *doc.history[:19]]
         temp = CONTROL / "settings.tmp"
-        with temp.open("w") as file:
-            file.write(doc.model_dump_json())
-            file.flush()
-            os.fsync(file.fileno())
-        temp.replace(CONTROL / "settings.json")
-        return doc
+        try:
+            await finish_then_cancel(asyncio.to_thread(_write_pending, temp, doc))
+            yield doc
+            temp.replace(CONTROL / "settings.json")
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 def reuse_permitted() -> bool:

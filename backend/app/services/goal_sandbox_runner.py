@@ -219,7 +219,7 @@ async def run_if_eligible(
         elif local and not run.timed_out and run.returncode is not None and run.returncode > 0:
             confirmed_failure = True
         if local:
-            pool.record_activity()
+            pool.record_completion()
         timer.log()
         return SkillRunResult(
             stdout, run.stderr, run.returncode, run.timed_out, sandbox_id=sandbox.id

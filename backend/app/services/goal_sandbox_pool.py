@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -178,7 +179,7 @@ class WorkerPool:
         self.wake = asyncio.Event()
         self.last_activity = time.monotonic()
         self.revision = -1
-        self.cleared = 0
+        self.resumed = 0
         self.suspended = False
 
     def take(self, scope: SandboxScope) -> tuple[UUID, str] | None:
@@ -194,11 +195,46 @@ class WorkerPool:
                 return result
         return None
 
+    @property
+    def _ack(self) -> Path:
+        # This volume is writable by workers. The policy volume remains read-only.
+        return Path(settings.data_root) / ".sandbox-pool-resumed"
+
+    def _awaiting_use(self, generation: int) -> bool:
+        if generation == self.resumed:
+            return False
+        try:
+            if self._ack.read_text(encoding="ascii") == str(generation):
+                self.resumed = generation
+                return False
+        except FileNotFoundError:
+            pass
+        return True
+
     def record_activity(self) -> None:
-        self.last_activity = time.monotonic()
+        try:
+            generation = sandbox_controls.read().cleared
+            if generation and generation != self.resumed:
+                # A command may arrive before the first tick after a clear.
+                marker = self._ack
+                temp = marker.with_suffix(f".{uuid4()}.tmp")
+                try:
+                    temp.write_text(str(generation), encoding="ascii")
+                    temp.replace(marker)
+                finally:
+                    temp.unlink(missing_ok=True)
+                self.resumed = generation
+        except (OSError, ValueError) as exc:
+            logger.warning("Could not persist standby activation: %s", type(exc).__name__)
+            return
         if self.suspended:
             self.suspended = False
             self.wake.set()
+        self.record_completion()
+
+    def record_completion(self) -> None:
+        # A run opened before a clear cannot acknowledge that clear on its way out.
+        self.last_activity = time.monotonic()
         for slot in self.slots:
             slot.record_activity()
 
@@ -213,9 +249,8 @@ class WorkerPool:
             # Withdraw the old generation before yielding. This also enforces
             # a tighter project-wide cap without guessing how many are owned.
             await self.discard()
-            self.suspended = self.revision >= 0 and self.cleared != doc.cleared
+            self.suspended = self._awaiting_use(doc.cleared)
             self.revision = doc.revision
-            self.cleared = doc.cleared
             if not self.suspended:
                 self.last_activity = time.monotonic()
         if self.suspended or time.monotonic() - self.last_activity >= policy.warm_idle:
@@ -266,6 +301,11 @@ async def maintain(session: Callable[[], AsyncSession]) -> None:
 def record_activity() -> None:
     if _pool is not None:
         _pool.record_activity()
+
+
+def record_completion() -> None:
+    if _pool is not None:
+        _pool.record_completion()
 
 
 def take(scope: SandboxScope) -> tuple[UUID, str] | None:

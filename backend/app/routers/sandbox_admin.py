@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import time
@@ -12,10 +11,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import sandbox_controls as controls
 from app.authz.policies import SUPER, authz_policy
+from app.cancel_deferred import finish_then_cancel
 from app.dependencies import CurrentUser, get_db, require_platform_operator, verify_csrf
 from app.models.goal_sandbox import GoalSandbox
 from app.services import audit_service
@@ -116,26 +117,34 @@ async def update_sandboxes(
     if not controls.available():
         raise HTTPException(409, "sandbox_controls_unavailable")
     try:
-        doc = await asyncio.to_thread(controls.apply, payload)
+        return await finish_then_cancel(_save(payload, request, db, user))
     except controls.Conflict as exc:
         raise HTTPException(409, "sandbox_settings_changed") from exc
     except ValueError as exc:
         raise HTTPException(422, "invalid_sandbox_settings") from exc
-    except OSError as exc:
+    except (OSError, SQLAlchemyError) as exc:
         raise HTTPException(503, "sandbox_controls_unavailable") from exc
-    await audit_service.record_event(
-        db,
-        actor_type="user",
-        actor_user_id=user.id,
-        actor_email_snapshot=user.email,
-        owner_user_id=user.id,
-        owner_email_snapshot=user.email,
-        action=f"sandbox_settings.{payload.action}",
-        target_type="sandbox_settings",
-        target_id="personal",
-        outcome="success",
-        request=request,
-        metadata={"revision": doc.revision, "policy": controls.effective(doc).model_dump()},
-    )
-    await db.commit()
-    return await _view(db, doc)
+
+
+async def _save(
+    payload: controls.SandboxUpdate, request: Request, db: AsyncSession, user: CurrentUser
+) -> SandboxView:
+    async with controls.stage(payload) as doc:
+        # No fallible telemetry queries after the commit or publication.
+        response = await _view(db, doc)
+        await audit_service.record_event(
+            db,
+            actor_type="user",
+            actor_user_id=user.id,
+            actor_email_snapshot=user.email,
+            owner_user_id=user.id,
+            owner_email_snapshot=user.email,
+            action=f"sandbox_settings.{payload.action}",
+            target_type="sandbox_settings",
+            target_id="personal",
+            outcome="success",
+            request=request,
+            metadata={"revision": doc.revision, "policy": controls.effective(doc).model_dump()},
+        )
+        await db.commit()
+    return response
