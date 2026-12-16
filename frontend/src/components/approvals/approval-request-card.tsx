@@ -10,6 +10,7 @@ import {
   displayAction,
   publicArguments,
   editedArguments,
+  privateReview,
   validField,
 } from '@/lib/display/tool-labels'
 import { redactSensitiveRecord } from '@/lib/chat/sensitive-display'
@@ -157,8 +158,21 @@ function RequestFields({
     }
   })
   if (checkingAccess) return <Skeleton className="h-24 w-full" />
-  const href = approvalHref(request, conversationLink)
   const heading = title ?? (request.agent_name || t(room ? 'roomRequest' : 'unknownAgent'))
+  const href = approvalHref(request, conversationLink)
+  if (pending && actions.some((action) => privateReview(action.name))) {
+    return (
+      <SettingsSectionCard title={heading}>
+        {href ? (
+          <Link className="underline" href={href}>
+            {t('privateReviewInChat')}
+          </Link>
+        ) : (
+          t('privateReviewInChat')
+        )}
+      </SettingsSectionCard>
+    )
+  }
 
   function confirmation(decisions: InboxDecision[]) {
     if (decisions.length > 1) {

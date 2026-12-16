@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from uuid import UUID
 
@@ -20,6 +20,7 @@ from app.authz.independent_job_execution import authorize_independent_job_execut
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.private_inputs import PrivateInputs, delivery_scope, read_delivery
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.database import SessionTenant
@@ -112,6 +113,7 @@ class _Dispatch:
     input_payload: object
     attachment_ids: list[UUID]
     config_transform: Callable[[AgentConfig], AgentConfig] | None = None
+    private_inputs: PrivateInputs = field(default_factory=dict, repr=False)
 
 
 async def _prepare(
@@ -214,7 +216,18 @@ async def _prepare(
             checkpoint_id=checkpoint_id,
             payload=payload,
         )
-        return _Dispatch(run, current_user, cfg, response, [], resume_config_transform(cfg))
+        private = payload.get("privateInputs", {}) if isinstance(payload, dict) else {}
+        if not isinstance(private, dict) or (private and policy is None):
+            raise InvalidDelivery
+        return _Dispatch(
+            run,
+            current_user,
+            cfg,
+            response,
+            [],
+            resume_config_transform(cfg),
+            read_delivery(private),
+        )
 
     from app.services.ag_ui_fork import prepare_fork_delivery
 
@@ -312,22 +325,23 @@ async def _start_delivery(
                 await db.commit()
             run = prepared.run
             try:
-                await queue_worker.start_conversation_run(
-                    run_id=run.id,
-                    conversation_id=run.conversation_id,
-                    cfg=prepared.cfg,
-                    user=prepared.user,
-                    input_payload=prepared.input_payload,
-                    moldy_source=run.source,
-                    registry=registry,
-                    attachment_ids=prepared.attachment_ids,
-                    config_transform=prepared.config_transform,
-                    executor_fn=(
-                        resume_agent_stream_langgraph
-                        if run.source == "resume"
-                        else execute_agent_stream_langgraph
-                    ),
-                )
+                with delivery_scope(prepared.private_inputs):
+                    await queue_worker.start_conversation_run(
+                        run_id=run.id,
+                        conversation_id=run.conversation_id,
+                        cfg=prepared.cfg,
+                        user=prepared.user,
+                        input_payload=prepared.input_payload,
+                        moldy_source=run.source,
+                        registry=registry,
+                        attachment_ids=prepared.attachment_ids,
+                        config_transform=prepared.config_transform,
+                        executor_fn=(
+                            resume_agent_stream_langgraph
+                            if run.source == "resume"
+                            else execute_agent_stream_langgraph
+                        ),
+                    )
             except RunTaskAlreadyRegisteredError:
                 if run_id not in registry.active_run_ids():
                     raise

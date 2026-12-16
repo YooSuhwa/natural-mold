@@ -477,7 +477,16 @@ async def test_protected_edit_from_first_checkpoint_rebuilds_masked_history() ->
     assert EMAIL not in repr(model.seen) and EMAIL not in repr(upstream.writes)
 
 
-async def test_web_todo_command_masks_updates_and_preserves_follow_up() -> None:
+async def test_web_todo_command_masks_updates_and_preserves_follow_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langgraph.pregel import _messages as graph_messages
+
+    # If the protected tool leaves its message ID empty, LangGraph may choose a
+    # random UUID with the same digit sequence as a Korean phone number.
+    monkeypatch.setattr(
+        graph_messages, "uuid4", lambda: UUID("deadcafe-abcd-4bad-8fac-a01012345678")
+    )
     from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 
     policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)

@@ -5,6 +5,8 @@ type Catalog = (key: string) => string
 const fields = {
   send_to_conversation: [],
   gmail_send: ['to', 'subject'],
+  confirm_gmail_recipient: ['subject', 'body', 'to'],
+  confirm_contact_search: ['destination', 'query'],
   send_email: ['to', 'subject'],
   edit_file: ['file_path', 'path'],
   write_file: ['file_path', 'path'],
@@ -48,6 +50,10 @@ const fields = {
 } as const
 
 type Action = keyof typeof fields
+
+export function privateReview(name?: string) {
+  return name === 'confirm_gmail_recipient' || name === 'confirm_contact_search'
+}
 
 function actionKey(name?: string): Action | 'unknown' {
   if (name === 'builtin:current_datetime') return 'current_datetime'
@@ -150,8 +156,9 @@ export function publicArguments(
         field,
         label: t(`fields.${file || field === 'filename' ? 'file_path' : field}`),
         value: text,
-        editable:
-          file || field === 'subject' || field === 'query' || field === 'title' || field === 'to',
+        editable: privateReview(name)
+          ? field === 'query' || field === 'to'
+          : file || field === 'subject' || field === 'query' || field === 'title' || field === 'to',
       },
     ]
   })

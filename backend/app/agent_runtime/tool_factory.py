@@ -81,6 +81,9 @@ def _build_runtime_args_schema(
     """
 
     runtime_fields = [f for f in definition.parameters if f.runtime_only]
+    if definition.key == "gmail_send":
+        # Existing bindings are fixed. Do not publish their defaults in a model schema.
+        runtime_fields = [f for f in definition.parameters if not stored_params.get(f.name)]
     if not runtime_fields:
         return None
 
@@ -91,7 +94,7 @@ def _build_runtime_args_schema(
         if default_value is None:
             default_value = spec.default
         description = spec.description or spec.display_name
-        if spec.required and default_value is None:
+        if definition.key == "gmail_send" or (spec.required and default_value is None):
             field_specs[spec.name] = (py_type, Field(..., description=description))
         else:
             field_specs[spec.name] = (
@@ -736,6 +739,17 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
 
     async def _invoke(**runtime_args: Any) -> Any:
         merged = {**stored_params, **runtime_args}
+        if definition_key == "gmail_send":
+            from app.conversation_gate.private_inputs import gmail_recipient
+
+            for key in ("to", "subject", "body"):
+                if stored_params.get(key):
+                    merged[key] = stored_params[key]
+            if not stored_params.get("to"):
+                recipient = await gmail_recipient(str(tool_uuid), str(credential_uuid), merged)
+                if not recipient:
+                    return "Recipient not confirmed. No email sent."
+                merged["to"] = recipient
         hook_ctx = _build_tool_hook_context(
             user_uuid=user_uuid,
             tenant_uuid=tenant_uuid,
@@ -757,7 +771,13 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 search_actor=search_actor,
             )
             with bind_destination(guarded_destination(credentials, destination)):
-                output = await runner(run_ctx)
+                if definition_key == "gmail_send" and not stored_params.get("to"):
+                    try:
+                        output = await runner(run_ctx)
+                    except Exception:
+                        raise ToolException("Gmail delivery failed") from None
+                else:
+                    output = await runner(run_ctx)
         except Exception as exc:
             if definition_key not in RESEARCH_SEARCH_KEYS:
                 if hook_ctx is not None:

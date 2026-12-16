@@ -229,6 +229,7 @@ class _TextHistory(AgentMiddleware):
         self.room = room
         self.policy = policy
         self.blocks = blocks
+        self.private_guard: Guard | None = blocks
 
     @property
     def name(self) -> str:
@@ -281,7 +282,10 @@ class _TextHistory(AgentMiddleware):
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             await _check_blocks(self.blocks, room_call_text_fields(request.tool_call), "tool_args")
             call = await checked_room_call(self.policy, request.tool_call, direction="egress")
-        result = await handler(request.override(tool_call=call))
+        from app.conversation_gate.private_inputs import tool_scope
+
+        with tool_scope(self.policy, self.private_guard, call["id"]):
+            result = await handler(request.override(tool_call=call))
         update = None
         if self.policy.surface == "web_chat" and isinstance(result, Command):
             from app.conversation_gate.web_content import checked_json
@@ -311,6 +315,9 @@ class _TextHistory(AgentMiddleware):
             or result.name != call["name"]
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
+        if self.policy.surface == "web_chat" and result.id is None:
+            # Assign before LangGraph stamps an unrestricted random UUID on the write.
+            result = result.model_copy(update={"id": str(new_model_call_id())})
         await _check_blocks(self.blocks, [message_text(result)], "tool_result")
         checked_result = await safe_message(self.policy, result, direction="egress")
         return (
@@ -548,8 +555,19 @@ def text_model_stack(
         and supports_room_controls(room.control_version)
         else _TextProvider
     )
+    history = _TextHistory(policy, blocks, room)
+    if guard is not None and policy.surface == "web_chat":
+        # Direct review cannot relax a tool-specific restriction on sending the value.
+        restrictions = tuple(
+            replace(rule, action="block")
+            for rule in guard.rules.rules
+            if "tool_args" in rule.stages
+            and rule.action not in ("warn", "approval")
+            and not (rule.action == "pseudonymize" and rule.restore_for_tools)
+        )
+        history.private_guard = Guard(replace(guard.rules, rules=restrictions), guard.tenant_id)
     return [
         *(item for item in middleware if middleware_name(item) != SUMMARIZATION_MIDDLEWARE_NAME),
-        _TextHistory(policy, blocks, room),
+        history,
         provider(policy, blocks, room, material_guard, legacy_input),
     ]

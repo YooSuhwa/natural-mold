@@ -111,6 +111,7 @@ async def accept_resume(
         policy=policy,
         payload={
             "response": verified.input_payload,
+            **({"privateInputs": verified.private_inputs} if verified.private_inputs else {}),
             "interruptIds": [entry["id"] for entry in verified.pending_interrupts],
             "approvalRequestIds": {
                 key: str(value) for key, value in verified.approval_request_ids.items()

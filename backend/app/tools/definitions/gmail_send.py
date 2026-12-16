@@ -9,6 +9,7 @@ tool just signs the request with whatever token is currently stored.
 from __future__ import annotations
 
 import base64
+import re
 from email.mime.text import MIMEText
 from typing import Any
 
@@ -29,6 +30,11 @@ async def _runner(ctx: ToolRunContext) -> dict[str, Any]:
     subject = ctx.parameters["subject"]
     body = ctx.parameters["body"]
 
+    if any(
+        not isinstance(value, str) or not value.strip() or "\r" in value or "\n" in value
+        for value in (to, subject)
+    ):
+        raise ValueError("Invalid Gmail recipient or subject")
     message = MIMEText(body, "plain", "utf-8")
     message["to"] = to
     message["subject"] = subject
@@ -47,10 +53,19 @@ async def _runner(ctx: ToolRunContext) -> dict[str, Any]:
     response = await ctx.http_client.request(**request_opts)
     response.raise_for_status()
     body_json = response.json()
+
+    def message_id(key: str) -> str | None:
+        value = body_json.get(key)
+        return (
+            value
+            if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value)
+            else None
+        )
+
     return {
         "http_status": response.status_code,
-        "message_id": body_json.get("id"),
-        "thread_id": body_json.get("threadId"),
+        "message_id": message_id("id"),
+        "thread_id": message_id("threadId"),
     }
 
 
@@ -65,20 +80,24 @@ definition = ToolDefinition(
             name="to",
             display_name="To",
             kind=FieldKind.STRING,
-            required=True,
+            required=False,
             placeholder="recipient@example.com",
+            description=(
+                "Leave blank to choose a recipient at run time. For protected chat use "
+                "[이메일] for a masked address. The reviewer enters the destination separately."
+            ),
         ),
         FieldDef(
             name="subject",
             display_name="Subject",
             kind=FieldKind.STRING,
-            required=True,
+            required=False,
         ),
         FieldDef(
             name="body",
             display_name="Body",
             kind=FieldKind.MULTILINE,
-            required=True,
+            required=False,
             type_options={"rows": 8},
         ),
     ],

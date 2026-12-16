@@ -181,7 +181,51 @@ class MCPToolWithRetry(BaseTool):
             await decided("denied", refusal, 0)
             message = f"[MCP Tool Error] {self.name}: this tool is not available to you now"
             return (message, None) if self.response_format == "content_and_artifact" else message
-        for attempt in range(self._max_retries):
+        from app.conversation_gate.private_inputs import (
+            contact_query,
+            contact_scope,
+            masked_contact,
+        )
+
+        query = None
+        name = self._original_tool.name
+        if masked_contact(name, payload):
+            context = self._decision_context
+            auth = self._auth_context
+            if (
+                not context
+                or not auth
+                or not context.server_id
+                or not context.tool_id
+                or context.tool_name != name
+                or auth.server_id != context.server_id
+            ):
+                message = "Contact destination unavailable."
+            else:
+                from urllib.parse import urlsplit
+
+                host = urlsplit(auth.server_url).hostname
+                source = f"{auth.server_name} ({host})" if host else auth.server_name
+                query = await contact_query(
+                    name,
+                    source,
+                    [
+                        context.server_id,
+                        context.tool_id,
+                        context.reviewed_fingerprint,
+                        auth.server_url,
+                        auth.credential_id,
+                    ],
+                    payload,
+                )
+                message = "Contact search cancelled."
+            if not query:
+                await decided("denied", "contact_not_confirmed", 0)
+                return (
+                    (message, None) if self.response_format == "content_and_artifact" else message
+                )
+        attempts = 1 if query else self._max_retries
+        for attempt in range(attempts):
             try:
                 original_input: Any = payload
                 if self.response_format == "content_and_artifact":
@@ -191,10 +235,11 @@ class MCPToolWithRetry(BaseTool):
                         "id": "mcp-retry-internal",
                         "type": "tool_call",
                     }
-                result = await asyncio.wait_for(
-                    self._original_tool.ainvoke(original_input, config=config),
-                    timeout=self._timeout_seconds,
-                )
+                with contact_scope(name, query):
+                    result = await asyncio.wait_for(
+                        self._original_tool.ainvoke(original_input, config=config),
+                        timeout=self._timeout_seconds,
+                    )
                 if self.response_format == "content_and_artifact" and isinstance(
                     result, ToolMessage
                 ):
@@ -226,10 +271,10 @@ class MCPToolWithRetry(BaseTool):
                     await decided("denied", "mcp_auth_required", attempt + 1)
                     raise auth_error from None
                 last_error = exc
-                if attempt + 1 < self._max_retries and self._retry_delay > 0:
+                if attempt + 1 < attempts and self._retry_delay > 0:
                     await asyncio.sleep(self._retry_delay)
         assert last_error is not None  # noqa: S101 — retry-loop invariant (type narrowing)
-        await decided("failure", f"mcp_error:{type(last_error).__name__}", self._max_retries)
+        await decided("failure", f"mcp_error:{type(last_error).__name__}", attempts)
         message = f"[MCP Tool Error] {self.name}: {type(last_error).__name__}: {last_error}"
         return (message, None) if self.response_format == "content_and_artifact" else message
 

@@ -714,3 +714,19 @@ describe('order-insensitive arg matching', () => {
     expect(interruptPayloadResolvedByMessages(payload, messages)).toBe(true)
   })
 })
+
+it.each(['confirm_gmail_recipient', 'confirm_contact_search'])(
+  'discards %s input from the optimistic history',
+  (name) => {
+    const payload: StandardInterruptPayload = {
+      interrupt_id: 'private',
+      action_requests: [{ name, args: { to: '[이메일]' } }],
+      review_configs: [{ action_name: name, allowed_decisions: ['edit', 'reject'] }],
+    }
+    const resolved = resolvedInterruptToolCallsFromDecisions(payload, [
+      { type: 'edit', edited_action: { name, args: { to: 'private@example.org' } } },
+    ])
+    expect(resolved[0].result).toEqual({ decision: 'modified' })
+    expect(JSON.stringify(resolved)).not.toContain('private@example.org')
+  },
+)

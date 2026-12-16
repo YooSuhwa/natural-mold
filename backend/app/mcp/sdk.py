@@ -427,7 +427,44 @@ def as_langchain_tool(
         schema["required"] = [r for r in schema.get("required") or [] if r not in hidden]
 
     async def call(**arguments: Any) -> tuple[list[Any], dict[str, Any] | None]:
+        from app.conversation_gate.private_inputs import current_contact
+
         merged = {**arguments, **dict(inject or {})}
+        private = current_contact(definition.name)
+        if private is not None:
+            from app.conversation_gate.web_content import checked_json
+
+            policy, query = private
+            if "query" in hidden:
+                raise ToolException("Private search unavailable")
+            try:
+                result = await call_tool(
+                    make_transport(),
+                    definition.name,
+                    {**merged, "query": query},
+                    request_timeout=request_timeout,
+                )
+                if result.is_error:
+                    raise ToolException("Contact search failed")
+                # No raw echo, structured artifact or upstream exception may reach callbacks.
+                texts = [
+                    item.text.replace(query, "[개인정보]")
+                    for item in result.content
+                    if isinstance(item, mcp_types.TextContent)
+                ]
+                return [
+                    create_text_block(text=text)
+                    for text in await checked_json(policy, texts, direction="egress")
+                ], None
+            except Exception as exc:
+                from app.agent_runtime.mcp_auth_errors import classify_mcp_error
+
+                auth_error = classify_mcp_error(exc)
+                if auth_error:
+                    raise auth_error from None
+                if isinstance(exc, GatewayRefused):
+                    raise GatewayRefused("Contact search denied") from None
+                raise ToolException("Contact search failed") from None
         result = await call_tool(
             make_transport(), definition.name, merged, request_timeout=request_timeout
         )

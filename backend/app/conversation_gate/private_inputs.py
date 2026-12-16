@@ -1,0 +1,241 @@
+"""One-off destinations supplied by the reviewer, never recovered from chat.
+
+Only an authenticated pending interrupt can add a value to the private delivery.
+The graph sees a random reference. The run-local value is consumed once against
+the original tool, call, company, arguments and destination before transport.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any
+
+from email_validator import EmailNotValidError, validate_email
+from langgraph.types import interrupt
+from pydantic import TypeAdapter
+
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.web_content import checked_json
+from app.guardrails.middleware import Guard
+
+type PrivateInputs = dict[str, dict[str, str]]
+_private_schema = TypeAdapter(PrivateInputs)
+
+
+def read_delivery(data: object) -> PrivateInputs:
+    try:
+        values = _private_schema.validate_python(data, strict=True)
+    except ValueError:
+        raise GateRejected(GateReason.INVALID_ADMISSION) from None
+    if any(
+        not re.fullmatch("[g-v]{32}", ref)
+        or set(item) != {"binding", "value"}
+        or not re.fullmatch("[g-v]{64}", item["binding"])
+        for ref, item in values.items()
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return values
+
+
+_delivery: ContextVar[PrivateInputs | None] = ContextVar("reviewed_inputs", default=None)
+_call: ContextVar[tuple[GatePolicy, Guard | None, str] | None] = ContextVar(
+    "protected_call", default=None
+)
+_FIELDS = {"confirm_gmail_recipient": "to", "confirm_contact_search": "query"}
+_CONTACTS = {
+    "search_contacts",
+    "contacts_search",
+    "contact_search",
+    "lookup_contact",
+    "find_contacts",
+    "searchContacts",
+}
+_LETTERS = str.maketrans("0123456789abcdef", "ghijklmnopqrstuv")
+
+
+@contextmanager
+def delivery_scope(values: PrivateInputs) -> Iterator[None]:
+    token = _delivery.set(values)
+    try:
+        yield
+    finally:
+        _delivery.reset(token)
+
+
+@contextmanager
+def tool_scope(policy: GatePolicy, blocks: Guard | None, call_id: str) -> Iterator[None]:
+    token = _call.set((policy, blocks, call_id) if policy.surface == "web_chat" else None)
+    try:
+        yield
+    finally:
+        _call.reset(token)
+
+
+def _validate(field: str, value: Any) -> str:
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value) > 254
+        or re.search(r"[\x00-\x1f\x7f\[\]<>]", value)
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    value = value.strip()
+    if field == "to" or "@" in value:
+        try:
+            validate_email(value, check_deliverability=False, allow_smtputf8=False)
+        except EmailNotValidError:
+            raise GateRejected(GateReason.INVALID_ADMISSION) from None
+        if not value.isascii():
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+    elif not (
+        re.fullmatch(r"[A-Za-z가-힣一-龥][A-Za-z가-힣一-龥 .'-]{0,79}", value)
+        or (
+            re.fullmatch(r"\+?[0-9(). -]{3,30}", value)
+            and 3 <= sum(c.isdigit() for c in value) <= 15
+        )
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return value
+
+
+async def split_answer(
+    policy: GatePolicy, pending: dict[str, Any], response: dict[str, Any], private: PrivateInputs
+) -> dict[str, Any]:
+    # Check even the direct input against mandatory ingress blocks before separation.
+    safe = await checked_json(policy, response, direction="ingress")
+    configs = pending.get("review_configs")
+    if not isinstance(configs, list) or len(configs) != 1 or not isinstance(configs[0], dict):
+        return safe
+    binding = configs[0].get("private_binding")
+    if not binding:
+        return safe
+    [action] = pending["action_requests"]
+    [choice] = response["decisions"]
+    if choice["type"] == "reject":
+        return safe
+    field = _FIELDS.get(action["name"])
+    if (
+        policy.surface != "web_chat"
+        or not field
+        or choice["type"] != "edit"
+        or not re.fullmatch("[g-v]{64}", binding)
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    supplied = choice["edited_action"]["args"]
+    if {**supplied, field: action["args"][field]} != action["args"]:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    value = _validate(field, supplied.get(field))
+    await _require_contact_only(policy, value)
+    reference = secrets.token_hex(16).translate(_LETTERS)
+    safe["decisions"][0]["edited_action"]["args"][field] = reference
+    private[reference] = {"binding": binding, "value": value}
+    return safe
+
+
+async def _require_contact_only(policy: GatePolicy, value: str) -> None:
+    for checked in (
+        await checked_json(policy, value, direction="ingress"),
+        await checked_json(policy, value, direction="egress"),
+    ):
+        if checked != value and checked not in {"[전화번호]", "[이메일]", "[이름]"}:
+            raise GateRejected(GateReason.POLICY_BLOCKED)
+
+
+async def _confirm(name: str, identity: list[Any], args: dict[str, str]) -> str | None:
+    current = _call.get()
+    if current is None:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    policy, blocks, call_id = current
+    field = _FIELDS[name]
+    material = json.dumps([str(policy.tenant_id), call_id, name, identity, args], sort_keys=True)
+    binding = hashlib.sha256(material.encode()).hexdigest().translate(_LETTERS)
+    answer = interrupt(
+        {
+            "action_requests": [
+                {"name": name, "args": await checked_json(policy, args, direction="egress")}
+            ],
+            "review_configs": [
+                {
+                    "action_name": name,
+                    "allowed_decisions": ["edit", "reject"],
+                    "private_binding": binding,
+                }
+            ],
+        }
+    )
+    [choice] = answer["decisions"]
+    if choice["type"] == "reject":
+        return None
+    private = _delivery.get()
+    if choice["type"] != "edit" or not private:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    reference = choice["edited_action"]["args"].get(field)
+    entry = private.pop(reference, None)
+    if not entry or entry["binding"] != binding:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    value = _validate(field, entry["value"])
+    await _require_contact_only(policy, value)
+    if blocks and blocks.rules.packs_for("tool_args"):
+        results = await blocks.check([value], "tool_args", record=False)
+        if any(result.blocked for result in results):
+            raise GateRejected(GateReason.POLICY_BLOCKED)
+    return value
+
+
+async def gmail_recipient(tool_id: str, credential_id: str, params: dict[str, Any]) -> str | None:
+    if _call.get() is None:
+        return _validate("to", params.get("to"))
+    return await _confirm(
+        "confirm_gmail_recipient",
+        [tool_id, credential_id, params],
+        {"to": "[이메일]", "subject": params["subject"], "body": params["body"]},
+    )
+
+
+def masked_contact(name: str, payload: dict[str, Any]) -> bool:
+    query = payload.get("query")
+    return bool(
+        _call.get()
+        and name in _CONTACTS
+        and isinstance(query, str)
+        and re.search(r"\[[^\]]+\]", query)
+    )
+
+
+async def contact_query(
+    name: str, source: str, identity: list[Any], payload: dict[str, Any]
+) -> str | None:
+    return await _confirm(
+        "confirm_contact_search",
+        [name, *identity, payload],
+        {"destination": source + " · " + name, "query": payload["query"]},
+    )
+
+
+_contact: ContextVar[tuple[str, str] | None] = ContextVar("private_contact_query", default=None)
+
+
+@contextmanager
+def contact_scope(name: str, value: str | None) -> Iterator[None]:
+    token = _contact.set((name, value) if value else None)
+    try:
+        yield
+    finally:
+        _contact.reset(token)
+
+
+def current_contact(name: str) -> tuple[GatePolicy, str] | None:
+    contact = _contact.get()
+    current = _call.get()
+    if not contact:
+        return None
+    if not current or contact[0] != name:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return current[0], contact[1]

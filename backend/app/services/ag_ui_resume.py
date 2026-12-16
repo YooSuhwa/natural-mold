@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -45,6 +45,7 @@ class VerifiedResume:
     expired_abandonments: frozenset[str]
     approval_rows_by_run: dict[UUID, dict[str, UUID]]
     reconstructed_legacy_rows: frozenset[UUID]
+    private_inputs: dict[str, dict[str, str]] = field(default_factory=dict, repr=False)
 
     @property
     def approval_request_ids(self) -> dict[str, UUID]:
@@ -227,15 +228,18 @@ async def verify_ag_ui_resume(
         )
         for ident, slot in slots.items()
     )
+    private_inputs: dict[str, dict[str, str]] = {}
     if policy is not None and policy.surface == "web_chat":
-        from app.conversation_gate.web_content import checked_json
+        from app.conversation_gate.private_inputs import split_answer
 
         submitted = tuple(
             [
                 SubmittedInterruptResponse(
                     item.interrupt_id,
                     item.namespace,
-                    await checked_json(policy, item.response, direction="ingress"),
+                    await split_answer(
+                        policy, slots[item.interrupt_id]["value"], item.response, private_inputs
+                    ),
                 )
                 for item in submitted
             ]
@@ -286,6 +290,7 @@ async def verify_ag_ui_resume(
         expired,
         bound,
         reconstructed,
+        private_inputs,
     )
 
 
