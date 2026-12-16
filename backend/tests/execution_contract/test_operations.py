@@ -81,3 +81,50 @@ async def test_g11_disabled_cannot_create_holds(db, monkeypatch, mode):
         await reserve(db, row, Quote(Decimal(10), "v1", "test"))
     with pytest.raises(ContractError, match="unsupported"):
         await plan_effect(db, actor, intent("second"))
+
+
+async def test_g06_manual_resolution_requires_evidence(db):
+    from app.services.execution_contract.effects import Intent, mark_uncertain
+
+    run, actor, token = await owned(db)
+    action = await plan_effect(
+        db, actor, Intent("destroy", "one", "destructive", "a" * 64, "b" * 64, "none")
+    )
+    await db.commit()
+    with pytest.raises(ContractError, match="approval_required"):
+        await claim_effect(db, action.effect_id, token, action.plan_digest, pins=Pins(token.tenant))
+    await db.commit()
+    pins = Pins(
+        token.tenant,
+        plan_digest=action.plan_digest,
+        approved_digest=action.plan_digest,
+        approval_until=datetime.now(UTC) + timedelta(hours=1),
+    )
+    claim = await claim_effect(db, action.effect_id, token, action.plan_digest, pins=pins)
+    await db.commit()
+    await mark_uncertain(db, run.id, token.generation)
+    await db.commit()
+    with pytest.raises(ContractError, match="missing_evidence"):
+        await reconcile(db, claim.attempt_id, Evidence("unsent", "no-operator"))
+    verdict = Evidence("unsent", "provider-proof", uuid4(), "no delivery")
+    for _ in range(2):
+        assert (await reconcile(db, claim.attempt_id, verdict)).effect_state == "canceled"
+
+
+async def test_g08_overage_blocks_same_provider(db):
+    _, actor, token = await owned(db)
+    effect = await plan_effect(db, actor, intent())
+    quote = Quote(Decimal(10), "price", "example", "company")
+    await reserve(db, effect, quote)
+    await db.commit()
+    claimed = await claim_effect(
+        db, effect.effect_id, token, effect.plan_digest, pins=Pins(token.tenant)
+    )
+    await db.commit()
+    charge = Line(uuid4(), Decimal(14), datetime.now(UTC).date())
+    actual = await reconcile(db, claimed.attempt_id, Evidence("charged", "evidence"), (charge,))
+    assert actual.actual == 14
+    await db.commit()
+    another = await plan_effect(db, actor, intent("next"))
+    with pytest.raises(ContractError, match="provider_stopped"):
+        await reserve(db, another, quote)

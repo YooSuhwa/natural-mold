@@ -30,7 +30,7 @@ from .identity import ContractError, Scope, digest
 
 @dataclass(frozen=True, slots=True)
 class Evidence:
-    outcome: Literal["unknown", "charged", "unsent"]
+    outcome: Literal["unknown", "charged", "unsent", "completed"]
     reference: str
     operator: UUID | None = None
     reason: str | None = None
@@ -45,6 +45,7 @@ class Line:
     source: str | None = None
     correction_of: UUID | None = None
     model: ModelCharge | None = None
+    account: str = "default"
 
     @classmethod
     def measured(cls, call: ModelCharge) -> "Line":
@@ -150,7 +151,9 @@ async def _post(
 ) -> None:
     money(line.amount)
     company = hold.billing_kind == "company"
-    key = digest([hold.provider, line.source or str(line.event_id), line.line_key])
+    if not line.account or not line.line_key:
+        raise ContractError("missing_evidence")
+    key = digest([hold.provider, line.account, line.source or str(line.event_id), line.line_key])
     prior = await db.scalar(
         select(ChargeLink).where(
             ChargeLink.tenant_id == hold.tenant_id, ChargeLink.source_key == key
@@ -184,7 +187,7 @@ async def _post(
         )
         if (refunded or ZERO) + line.amount > original.amount:
             raise ContractError("excess_refund")
-    elif hold.state == "settled":
+    elif hold.state in {"settled", "confirmed"}:
         raise ContractError("already_settled")
     direction = -1 if line.correction_of else 1
     await _ledger(db, attempt, hold, line, direction)
@@ -228,7 +231,33 @@ async def reconcile(
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if not effect or not hold or hold.state == "reserved":
+        if not effect or evidence.outcome not in {"unknown", "unsent", "charged", "completed"}:
+            raise ContractError("unsupported")
+        if not hold or evidence.outcome == "completed":
+            if charge_lines or evidence.outcome == "charged":
+                raise ContractError("unreserved")
+            if evidence.outcome != "unknown":
+                if not evidence.reference or not evidence.operator or not evidence.reason:
+                    raise ContractError("missing_evidence")
+                decision = "completed" if evidence.outcome == "completed" else "canceled"
+                ref = f"{evidence.reference}/{evidence.operator}/{evidence.reason}"
+                if effect.state not in {"dispatching", "unknown"} and (
+                    effect.state != decision or effect.result_ref != ref
+                ):
+                    raise ContractError("conflicting_event")
+                effect.state, effect.result_ref = decision, ref
+            elif effect.state == "dispatching":
+                effect.state = "unknown"
+            if not attempt.ended_at:
+                attempt.outcome = effect.state
+                attempt.ended_at = datetime.now(UTC)
+            await db.flush()
+            return Settlement(
+                effect.state,
+                hold.state if hold else "not_billable",
+                hold.actual_amount if hold else None,
+            )
+        if hold.state == "reserved":
             raise ContractError("unreserved")
         if not evidence.reference or evidence.outcome == "unknown":
             if hold.state == "dispatching":
@@ -238,7 +267,12 @@ async def reconcile(
         elif evidence.outcome == "unsent":
             if charge_lines:
                 raise ContractError("conflicting_event")
-            await release(db, hold, unsent_proof=evidence.reference)
+            if not evidence.operator or not evidence.reason:
+                raise ContractError("missing_evidence")
+            proof = f"{evidence.reference}/{evidence.operator}/{evidence.reason}"
+            if hold.state == "released" and hold.reconciliation_ref != proof:
+                raise ContractError("conflicting_event")
+            await release(db, hold, unsent_proof=proof)
             if effect.state in {"dispatching", "unknown"}:
                 effect.state = "canceled"
         else:
@@ -255,7 +289,20 @@ async def reconcile(
                 if total is None:
                     raise ContractError("missing_receipt")
                 hold.actual_amount = total
-                hold.state = "settled"
+                pending = await db.scalar(
+                    select(ChargeLink.charge_id)
+                    .join(
+                        SpendEvent,
+                        (SpendEvent.event_id == ChargeLink.spend_event_id)
+                        & (SpendEvent.tenant_id == ChargeLink.tenant_id),
+                    )
+                    .where(
+                        ChargeLink.reservation_id == hold.reservation_id,
+                        SpendEvent.settled_at.is_(None),
+                    )
+                    .limit(1)
+                )
+                hold.state = "confirmed" if pending else "settled"
                 hold.reconciliation_ref = hold.reconciliation_ref or evidence.reference
                 for a in await db.scalars(
                     select(Allocation).where(

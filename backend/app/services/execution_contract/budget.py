@@ -329,9 +329,24 @@ async def reserve(
 async def reserve_bundle(
     db: AsyncSession, items: list[tuple[Effect, Quote, tuple[Lifetime, ...]]]
 ) -> list[Reservation]:
-    if len({row.tenant_id for row, _, _ in items}) != 1:
+    if len({(row.tenant_id, row.org_id) for row, _, _ in items}) != 1 or len(
+        {row.effect_id for row, _, _ in items}
+    ) != len(items):
         raise ContractError("scope_mismatch")
     async with db.begin_nested():
+        ids = [item.effect_id for item, _, _ in items]
+        await db.execute(
+            select(Effect.effect_id)
+            .where(Effect.effect_id.in_(ids))
+            .order_by(Effect.effect_id)
+            .with_for_update()
+        )
+        await db.execute(
+            select(Reservation.reservation_id)
+            .where(Reservation.effect_id.in_(ids))
+            .order_by(Reservation.effect_id)
+            .with_for_update()
+        )
         now = datetime.now(UTC)
         return [
             await reserve(db, row, quote, scopes, now=now)

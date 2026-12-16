@@ -445,6 +445,7 @@ async def test_g05_g06_g08_fenced_dispatch_and_ledger(engines, monkeypatch, comp
         for _ in range(2):
             result = await reconcile(db, claim.attempt_id, Evidence("charged", "provider"), (line,))
             assert result.actual == 25
+            assert result.accounting_state == ("settled" if company else "confirmed")
             await db.commit()
         with pytest.raises(ContractError, match="unsupported"):
             await reserve(db, effect, quote)
@@ -459,6 +460,9 @@ async def test_g05_g06_g08_fenced_dispatch_and_ledger(engines, monkeypatch, comp
             for _ in range(2):
                 await write_daily_spend(db, [entry])
                 await db.commit()
+        assert (
+            await reconcile(db, claim.attempt_id, Evidence("charged", "provider"), (line,))
+        ).accounting_state == "settled"
         assert await spend_used(db, "tenant", ctx.tenant_id, period_of({})) == 25
         second = await reserve(db, other, Quote(Decimal(75), "v1", "stub", quote.billing))
         assert second.max_amount == 75
