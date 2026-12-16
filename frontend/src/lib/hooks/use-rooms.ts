@@ -107,9 +107,11 @@ export function useRoomQuery<T>(
   const protectedRead = !directoryRead || key.includes('activity')
   const workRead = key[0] === 'work' || key[0] === 'agent-history'
   const focused = useSyncExternalStore(subscribeToFocus, readFocus, initiallyFocused)
-  const active =
-    enabled && (directoryRead ? scope.enabled : scope.canRead) && (!protectedRead || focused)
-  const mode = protectedRead && !active ? 'inactive' : scope.canCreate ? null : 'retained'
+  const eligible = (directoryRead ? scope.enabled : scope.canRead) && (!protectedRead || focused)
+  const active = enabled && eligible
+  const initialDirectory = directoryRead && key.at(-1) === 'initial'
+  const inactive = protectedRead && !(active || (initialDirectory && eligible))
+  const mode = inactive ? 'inactive' : scope.canCreate ? null : 'retained'
   const queryKey = mode ? [...key, mode] : key
   const query = useQuery({
     queryKey: roomQueryKeys.query(scope.orgId, scope.userId, ...queryKey),

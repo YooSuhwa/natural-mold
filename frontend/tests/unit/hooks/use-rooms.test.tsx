@@ -212,6 +212,23 @@ describe('room query scope', () => {
     expect(result.current.data).toBeUndefined()
   })
 
+  it('does not abort a late directory response when activity wins in the same scope', async () => {
+    const activity = Promise.withResolvers<RoomPage>()
+    const initial = Promise.withResolvers<RoomPage>()
+    const list = vi.spyOn(roomsApi, 'list').mockImplementation((filter) =>
+      filter.activity ? activity.promise : initial.promise,
+    )
+    const { wrapper } = setup()
+    const { result } = renderHook(() => useRooms({ activity: true, limit: 8 }), { wrapper })
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    const signal = list.mock.calls[1]?.[1]
+    activity.resolve(empty)
+    await waitFor(() => expect(result.current.data).toEqual(empty))
+    expect(signal?.aborted).toBe(false)
+    await act(async () => initial.resolve(populated))
+    expect(result.current.data).toEqual(empty)
+  })
+
   it('shares an initial room list and replaces it when activity arrives', async () => {
     const activity = Promise.withResolvers<RoomPage>()
     const list = vi.spyOn(roomsApi, 'list').mockImplementation(async (filter) => {
