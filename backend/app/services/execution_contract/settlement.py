@@ -89,9 +89,16 @@ async def _ledger(
         return
     if company:
         raise ContractError("conflicting_event")
+    source = await db.get(Participant, attempt.participant_id)
+    if not source:
+        raise ContractError("scope_mismatch")
     actor = await db.scalar(
         select(Participant).where(
-            Participant.run_id == attempt.run_id,
+            (
+                Participant.run_id == attempt.run_id
+                if attempt.run_id
+                else Participant.retired_run_id == source.retired_run_id
+            ),
             Participant.request_id == attempt.request_id,
             Participant.parent_path_id.is_(None),
         )

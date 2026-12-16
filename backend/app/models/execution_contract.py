@@ -87,6 +87,7 @@ class ExecutionRequest(Scoped, Base):
     __table_args__ = (
         *scoped("request_id"),
         Unique(*K, "accept_key"),
+        Unique("request_id", "conversation_id"),
         Unique("input_id", "revision"),
         Fk([*K, "origin_request_id"], [f"execution_requests.{c}" for c in (*K, "request_id")]),
         run_ref("root_run_id"),
@@ -118,6 +119,7 @@ class Participant(Scoped, Base):
     request_id: Mapped[UUID]
     run_id: Mapped[UUID | None]
     job_id: Mapped[UUID | None]
+    retired_run_id: Mapped[UUID | None]
     path_id: Mapped[UUID]
     parent_path_id: Mapped[UUID | None]
     run_source: Mapped[str]
@@ -134,9 +136,20 @@ class Participant(Scoped, Base):
         ref("requests", "request_id"),
         run_ref("run_id"),
         Unique(*K, "request_id", "path_id", "participant_id"),
-        Unique(*K, "request_id", "run_id", "job_id", "path_id", postgresql_nulls_not_distinct=True),
+        Unique(
+            *K,
+            "request_id",
+            "run_id",
+            "job_id",
+            "retired_run_id",
+            "path_id",
+            postgresql_nulls_not_distinct=True,
+        ),
         Unique("run_id", "path_id"),
-        Check("(run_id IS NULL) <> (job_id IS NULL)"),
+        Check(
+            "((run_id IS NOT NULL OR retired_run_id IS NOT NULL) <> (job_id IS NOT NULL)) "
+            "AND (run_id IS NULL OR retired_run_id IS NULL)"
+        ),
         Check(
             "run_id IS NULL OR (org_id IS NOT NULL AND actor_agent_id IS NOT NULL AND "
             "resource_owner_user_id IS NOT NULL AND on_behalf_of_user_id IS NOT NULL AND "
@@ -216,6 +229,7 @@ class Attempt(Scoped, Base):
     outcome: Mapped[str | None]
     __table_args__ = (
         *scoped("attempt_id"),
+        Unique(*K, "effect_id", "attempt_id"),
         ref("effects", "request_id", "path_id", "effect_id"),
         ref("participants", "request_id", "path_id", "participant_id"),
         run_ref("run_id"),
@@ -337,7 +351,7 @@ class ChargeLink(Scoped, Base):
     __table_args__ = (
         *scoped("charge_id"),
         ref("reservations", "reservation_id", "effect_id"),
-        ref("attempts", "attempt_id"),
+        ref("attempts", "effect_id", "attempt_id"),
         Unique("tenant_id", "event_id", "line_key"),
         Unique("tenant_id", "source_key"),
         Fk([*K, "correction_of"], [f"execution_charge_links.{c}" for c in (*K, "charge_id")]),

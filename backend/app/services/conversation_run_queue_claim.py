@@ -151,8 +151,11 @@ async def claim_next_input(
         return None
     if queued.execution_request_id:
         from app.authz.execution_mode import available
+        from app.services.execution_contract.chat import expire_before_run
 
-        if not available(context.tenant_id, context.org_id):
+        if not available(context.tenant_id, context.org_id) or await expire_before_run(
+            db, queued, context
+        ):
             return None
     if queued.agent_id is None or queued.agent_id != agent_id:
         raise queue_input_not_found()

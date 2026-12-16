@@ -176,6 +176,9 @@ async def supersede_retry_waits(
     for wait in waits:
         wait.status = "superseded"
         wait.continuation = "retry_submitted"
+        from app.services.execution_contract.chat import end_retry
+
+        await end_retry(db, wait)
     await db.flush()
     return waits
 

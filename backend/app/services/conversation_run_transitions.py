@@ -206,7 +206,7 @@ async def _transition(
                         run=run,
                         items=connection,
                     )
-                    if not wait_id and (run.metadata_json or {}).get("execution_contract_version"):
+                    if not wait_id and run.execution_contract_version:
                         from app.services.execution_contract.admission import transition
 
                         await transition(session, run)
@@ -363,7 +363,7 @@ async def _transition_to_running(
                         recovery_model_attempt_limit
                     )
                 require_owner_fence = True
-        if (run.metadata_json or {}).get("execution_contract_version"):
+        if run.execution_contract_version:
             require_owner_fence = True
         if require_owner_fence or isinstance(target.conversation.context, RoomExecutionContext):
             claim_run_owner(run, worker_instance_id)

@@ -879,3 +879,29 @@ async def test_when_the_server_retry_commits_first_the_user_retry_is_refused(
     done = await db.get_one(ToolConnectionWait, wait_id, populate_existing=True)
     assert (done.status, done.continuation) == ("released", "retry_submitted")
     assert await _retries(db, conversation_id, failed_id) == [done.continuation_input_id]
+
+
+@pytest.mark.parametrize("by_user", [False, True])
+async def test_g02_trial_retry_lineage(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, by_user: bool
+) -> None:
+    from app.models.execution_contract import ExecutionRequest
+
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {TEST_TENANT_ID: [TEST_ORG_ID]})
+    cid, failed, wait = await _gate_sent_and_failed(client, db, monkeypatch)
+    original = failed.execution_request_id
+    assert original
+    req = await db.get_one(ExecutionRequest, original, populate_existing=True)
+    assert req.state == "waiting"
+    if by_user:
+        assert (await _press_retry(client, cid, failed.id)).status_code == 200
+    else:
+        await job.check_due_tool_connection_waits()
+        assert (await _reload(db, wait)).status == "released"
+    queued = await _claim(db, cid)
+    assert queued and queued.execution_request_id
+    assert (queued.execution_request_id != original) == by_user
+    await db.refresh(req)
+    assert req.state == ("failed" if by_user else "succeeded")
+    assert len((await db.scalars(select(ExecutionRequest))).all()) == 1 + int(by_user)

@@ -117,7 +117,7 @@ async def _launch_claimed_input(
             return None
         try:
             target = await metadata.authorize_queue_target(db, identity, run)
-            if (run.metadata_json or {}).get("execution_contract_version"):
+            if run.execution_contract_version:
                 from app.authz.execution_mode import available
 
                 if not available(target.context.tenant_id, target.context.org_id):
@@ -456,7 +456,7 @@ async def _fail_claimed_input(
                 run_id=run.id,
                 items=connection,
             )
-            if not wait_id and (run.metadata_json or {}).get("execution_contract_version"):
+            if not wait_id and run.execution_contract_version:
                 from app.services.execution_contract.admission import transition
 
                 await transition(db, run)

@@ -75,7 +75,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id),
         run.conversation_id,
         run.started_at,
-        (run.metadata_json or {}).get("execution_contract_version"),
+        run.execution_contract_version,
     )
 
 

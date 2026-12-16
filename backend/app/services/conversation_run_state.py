@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import inspect, select, update
+from sqlalchemy import inspect, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.base import NO_VALUE
 
@@ -59,12 +59,9 @@ async def transition_run(
         ):
             raise ValueError("Cancellation acknowledgment requires the owning worker")
 
-    metadata = inspect(run).attrs.metadata_json.loaded_value
-    if metadata is NO_VALUE:
-        metadata = await db.scalar(
-            select(ConversationRun.metadata_json).where(ConversationRun.id == run.id)
-        )
-    pinned = isinstance(metadata, dict) and "execution_contract_version" in metadata
+    if "execution_contract_version" in inspect(run).unloaded:
+        await db.refresh(run, attribute_names=["execution_contract_version"])
+    pinned = run.execution_contract_version is not None
     if pinned:
         missing = {"org_id", "tenant_id", "owner_generation", "interrupt_id"} & inspect(
             run

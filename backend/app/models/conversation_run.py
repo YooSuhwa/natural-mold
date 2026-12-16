@@ -144,6 +144,7 @@ class ConversationRun(NullableOrgScope, Base):
         onupdate=utc_now_naive,
         nullable=False,
     )
+    execution_contract_version: Mapped[int | None]
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     def captured_feature(self, key: str) -> bool | None:

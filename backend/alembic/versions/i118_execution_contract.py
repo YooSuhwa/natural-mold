@@ -25,6 +25,7 @@ TABLES = (
 
 
 def upgrade() -> None:
+    op.add_column("conversation_runs", sa.Column("execution_contract_version", sa.Integer()))
     op.add_column("conversation_run_inputs", sa.Column("execution_request_id", sa.Uuid()))
     op.create_index(
         "uq_execution_input", "conversation_run_inputs", ["id", "conversation_id"], unique=True
@@ -108,6 +109,7 @@ def upgrade() -> None:
             FOREIGN KEY(org_id, tenant_id) REFERENCES organizations (id, tenant_id),
             UNIQUE (tenant_id, scope_kind, scope_id, request_id),
             UNIQUE (tenant_id, scope_kind, scope_id, accept_key),
+            UNIQUE (request_id, conversation_id),
             UNIQUE (input_id, revision),
             FOREIGN KEY(tenant_id, scope_kind, scope_id, origin_request_id) REFERENCES
                 execution_requests (tenant_id, scope_kind, scope_id, request_id),
@@ -217,6 +219,7 @@ def upgrade() -> None:
             request_id UUID NOT NULL,
             run_id UUID,
             job_id UUID,
+            retired_run_id UUID,
             path_id UUID NOT NULL,
             parent_path_id UUID,
             run_source VARCHAR NOT NULL,
@@ -246,9 +249,10 @@ def upgrade() -> None:
                 org_id),
             UNIQUE (tenant_id, scope_kind, scope_id, request_id, path_id, participant_id),
             UNIQUE NULLS NOT DISTINCT (tenant_id, scope_kind, scope_id, request_id, run_id,
-                job_id, path_id),
+                job_id, retired_run_id, path_id),
             UNIQUE (run_id, path_id),
-            CHECK ((run_id IS NULL) <> (job_id IS NULL)),
+            CHECK (((run_id IS NOT NULL OR retired_run_id IS NOT NULL) <> (job_id IS NOT NULL))
+                AND (run_id IS NULL OR retired_run_id IS NULL)),
             CHECK (run_id IS NULL OR (org_id IS NOT NULL AND actor_agent_id IS NOT NULL AND
                 resource_owner_user_id IS NOT NULL AND on_behalf_of_user_id IS NOT NULL AND
                 credential_subject_user_id IS NOT NULL)),
@@ -281,6 +285,7 @@ def upgrade() -> None:
                 (scope_kind='tenant' AND org_id IS NULL AND scope_id=tenant_id)),
             FOREIGN KEY(org_id, tenant_id) REFERENCES organizations (id, tenant_id),
             UNIQUE (tenant_id, scope_kind, scope_id, attempt_id),
+            UNIQUE (tenant_id, scope_kind, scope_id, effect_id, attempt_id),
             FOREIGN KEY(tenant_id, scope_kind, scope_id, request_id, path_id, effect_id)
                 REFERENCES execution_effects (tenant_id, scope_kind, scope_id, request_id,
                 path_id, effect_id),
@@ -378,8 +383,8 @@ def upgrade() -> None:
             FOREIGN KEY(tenant_id, scope_kind, scope_id, reservation_id, effect_id) REFERENCES
                 execution_reservations (tenant_id, scope_kind, scope_id, reservation_id,
                 effect_id),
-            FOREIGN KEY(tenant_id, scope_kind, scope_id, attempt_id) REFERENCES execution_attempts
-                (tenant_id, scope_kind, scope_id, attempt_id),
+            FOREIGN KEY(tenant_id, scope_kind, scope_id, effect_id, attempt_id) REFERENCES
+                execution_attempts (tenant_id, scope_kind, scope_id, effect_id, attempt_id),
             UNIQUE (tenant_id, event_id, line_key),
             UNIQUE (tenant_id, source_key),
             FOREIGN KEY(tenant_id, scope_kind, scope_id, correction_of) REFERENCES
@@ -426,11 +431,19 @@ def upgrade() -> None:
                 period_id, reservation_id)
     """)
 
+    op.create_foreign_key(
+        "fk_input_execution",
+        "conversation_run_inputs",
+        "execution_requests",
+        ["execution_request_id", "conversation_id"],
+        ["request_id", "conversation_id"],
+        deferrable=True,
+        initially="DEFERRED",
+    )
     quote = op.get_bind().dialect.identifier_preparer.quote
     for name in TABLES:
         for sql in create_policy_sql(quote, table_policy(quote, name)):
             op.execute(sql)
-    # Old binaries cannot acknowledge the v1 transaction capability.
     op.execute("""
         CREATE FUNCTION require_execution_worker() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -444,11 +457,12 @@ def upgrade() -> None:
               END IF;
             ELSIF TG_OP = 'INSERT' THEN
               IF NEW.source='resume' AND EXISTS (SELECT 1 FROM conversation_runs
-                 WHERE id=NEW.parent_run_id AND metadata_json->>'execution_contract_version'='1')
+                 WHERE id=NEW.parent_run_id AND execution_contract_version IS NOT NULL)
               THEN RAISE EXCEPTION 'execution_worker_required'; END IF;
-            ELSIF OLD.metadata_json->>'execution_contract_version'='1' AND
+            ELSIF OLD.execution_contract_version IS NOT NULL AND
                  (NEW.status='running' OR
-                  NEW.metadata_json->>'execution_contract_version' IS DISTINCT FROM '1') THEN
+                  NEW.execution_contract_version IS DISTINCT FROM OLD.execution_contract_version)
+              THEN
               RAISE EXCEPTION 'execution_worker_required';
             END IF;
           END IF;
@@ -473,6 +487,8 @@ def downgrade() -> None:
     op.execute("DROP TRIGGER execution_run_guard ON conversation_runs")
     op.execute("DROP TRIGGER execution_input_guard ON conversation_run_inputs")
     op.execute("DROP FUNCTION require_execution_worker()")
+    op.drop_constraint("fk_input_execution", "conversation_run_inputs", type_="foreignkey")
+    op.drop_column("conversation_runs", "execution_contract_version")
     op.drop_column("conversation_run_inputs", "execution_request_id")
     for name in reversed(TABLES):
         op.drop_table(name)

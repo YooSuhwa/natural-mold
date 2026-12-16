@@ -173,7 +173,6 @@ async def _lock(db: AsyncSession, row: Effect, window: Window) -> BudgetPeriod:
 async def _used(
     db: AsyncSession, row: Effect, window: Window, period: BudgetPeriod, exclude: UUID
 ) -> Decimal:
-    # A single statement sees both sides of a concurrent daily rollup or neither.
     outstanding = (
         select(func.coalesce(func.sum(Allocation.allocated - Allocation.released), 0))
         .join(Reservation, Reservation.reservation_id == Allocation.reservation_id)

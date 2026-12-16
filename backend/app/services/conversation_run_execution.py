@@ -188,6 +188,10 @@ async def _run_conversation(
                     (tool.get("credential_id"), tool.get(CONNECTION_REVISION))
                     for tool in cfg.tools_config
                 )
+                credentials.extend(
+                    (model.get("resolved_credential_id"), model.get("resolved_credential_version"))
+                    for model in cfg.model_fallback_chain or ()
+                )
                 fence = replace(
                     fence,
                     credentials=tuple(

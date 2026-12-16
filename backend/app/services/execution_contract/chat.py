@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 def pinned(run: ConversationRun) -> bool:
-    return (run.metadata_json or {}).get("execution_contract_version") is not None
+    return run.execution_contract_version is not None
 
 
 async def enqueue(
@@ -167,15 +167,28 @@ async def link_retry(db: AsyncSession, wait: ToolConnectionWait, ctx: OrgContext
         or wait.input_id == wait.continuation_input_id
     ):
         return
-    old = await db.get(ConversationRunInput, wait.input_id)
-    new = await db.get(ConversationRunInput, wait.continuation_input_id)
+    old = (
+        await db.execute(
+            select(
+                ConversationRunInput.execution_request_id,
+                ConversationRunInput.run_id,
+                ConversationRunInput.conversation_id,
+            ).where(
+                ConversationRunInput.id == wait.input_id,
+                ConversationRunInput.conversation_id == wait.conversation_id,
+                ConversationRunInput.user_id == ctx.user_id,
+            )
+        )
+    ).one_or_none()
     if not old or not old.execution_request_id:
         return
     require_enabled(ctx.tenant_id, ctx.org_id)
+    await bind_org(db, ctx.tenant_id, ctx.org_id)
+    new = await db.get(ConversationRunInput, wait.continuation_input_id, populate_existing=True)
     if not new or not old.run_id or new.run_id or old.conversation_id != new.conversation_id:
         raise ContractError("scope_mismatch")
     req = await request_for_run(db, old.run_id)
-    if not req or req.state != "waiting":
+    if not req or req.state != "waiting" or req.request_id != old.execution_request_id:
         raise ContractError("stale")
     if new.execution_request_id:
         temporary = await db.get(ExecutionRequest, new.execution_request_id)
@@ -185,3 +198,50 @@ async def link_retry(db: AsyncSession, wait: ToolConnectionWait, ctx: OrgContext
     wait.source_run_id = old.run_id
     new.execution_request_id = req.request_id
     await wait_for(db, req, "connection", str(wait.id), str(wait.id), old.run_id)
+
+
+async def expire_before_run(db: AsyncSession, item: ConversationRunInput, ctx: OrgContext) -> bool:
+    """Called under the original conversation and pending input locks."""
+    from datetime import UTC, datetime
+
+    from app.authz.execution_access import utc
+    from app.services.tool_connection_wait_queue import cancel_input_waits
+
+    await bind_org(db, ctx.tenant_id, ctx.org_id)
+    row = await db.get(
+        ExecutionRequest, item.execution_request_id, with_for_update=True, populate_existing=True
+    )
+    if not row or row.caller_user_id != ctx.user_id or row.conversation_id != item.conversation_id:
+        raise HTTPException(404, "대화를 찾을 수 없습니다.")
+    if utc(row.deadline) > datetime.now(UTC):
+        return False
+    if row.state in {"accepted", "waiting"}:
+        row.state = "expired" if not row.root_run_id else "failed"
+        from .operations import cancel_plans
+
+        await cancel_plans(db, row.request_id)
+    item.status = "canceled"
+    item.revision += 1
+    await cancel_input_waits(db, item.id)
+    await db.flush()
+    return True
+
+
+async def end_retry(db: AsyncSession, wait: ToolConnectionWait) -> None:
+    if wait.target_kind != "retry" or not wait.source_run_id or not wait.input_id:
+        return
+    ref = await db.scalar(
+        select(ConversationRunInput.execution_request_id).where(
+            ConversationRunInput.id == wait.input_id,
+            ConversationRunInput.run_id == wait.source_run_id,
+        )
+    )
+    if not ref:
+        return
+    await bind_org(db, wait.tenant_id, wait.org_id)
+    req = await request_for_run(db, wait.source_run_id)
+    if req and req.request_id == ref and req.state == "waiting":
+        from .operations import cancel_plans
+
+        req.state = "canceled" if wait.status == "canceled" else "failed"
+        await cancel_plans(db, ref)

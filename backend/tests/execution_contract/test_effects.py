@@ -20,7 +20,7 @@ from tests.execution_contract.test_access import running
 
 async def owned(db):
     run, actor = await running(db)
-    run.metadata_json = {"execution_contract_version": 1}
+    run.execution_contract_version = 1
     fence = claim_run_owner(run, "worker1")
     await db.commit()
     return run, actor, fence

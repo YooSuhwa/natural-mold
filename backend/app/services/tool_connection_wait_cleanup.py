@@ -275,6 +275,9 @@ async def _end_only(db: AsyncSession, ending: EndingWait, status: str) -> bool:
         await db.rollback()
         return False
     wait.status = status
+    from app.services.execution_contract.chat import end_retry
+
+    await end_retry(db, wait)
     await db.commit()
     logger.info("tool connection wait %s wait_id=%s", status, ending.id)
     return True
@@ -320,6 +323,9 @@ async def end_wait(ending: EndingWait) -> None:
                     expected_revision=queued.revision,
                 )
         wait.status = "expired"
+        from app.services.execution_contract.chat import end_retry
+
+        await end_retry(db, wait)
         await db.commit()
         logger.info("tool connection wait expired wait_id=%s", ending.id)
     await worker.wake_queue(ending.conversation_id)

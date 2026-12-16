@@ -125,10 +125,12 @@ async def prepare_owned_start(
         from app.models.execution_contract import Participant
 
         async with _tenant_session(cfg.org_context) as session:
-            metadata = await session.scalar(
-                select(ConversationRun.metadata_json).where(ConversationRun.id == run_id)
+            version = await session.scalar(
+                select(ConversationRun.execution_contract_version).where(
+                    ConversationRun.id == run_id
+                )
             )
-            if isinstance(metadata, dict) and "execution_contract_version" in metadata:
+            if version is not None:
                 actor = await session.scalar(
                     select(Participant.participant_id).where(
                         Participant.run_id == run_id, Participant.parent_path_id.is_(None)
@@ -136,7 +138,7 @@ async def prepare_owned_start(
                 )
                 ctx = cfg.org_context
                 if (
-                    metadata["execution_contract_version"] != 1
+                    version != 1
                     or not actor
                     or not available(ctx.tenant_id, ctx.org_id)
                     or not (await check_access(session, actor, "prepare", Pins(ctx))).allowed

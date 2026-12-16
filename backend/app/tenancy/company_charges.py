@@ -19,7 +19,7 @@ async def accounting(db: AsyncSession) -> AsyncIterator[None]:
         yield
         return
     previous = await db.scalar(text("SELECT current_setting('app.execution_accounting',true)"))
-    await db.execute(text("SET LOCAL app.execution_accounting='on'"))
+    await db.execute(text("SELECT set_config('app.execution_accounting','on',true)"))
     try:
         yield
     finally:

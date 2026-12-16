@@ -885,6 +885,9 @@ async def _end_continuing(
         await db.rollback()
         return
     wait.status = status
+    from app.services.execution_contract.chat import end_retry
+
+    await end_retry(db, wait)
     _clear_lease(wait)
     logger.info("tool connection wait %s wait_id=%s reason=%s", status, claimed.id, why)
     await db.commit()

@@ -233,7 +233,7 @@ async def _recover(
             return False
         if not _matches(run, row, stale_before):
             return False
-        if (run.metadata_json or {}).get("execution_contract_version"):
+        if run.execution_contract_version:
             from app.authz.execution_mode import available
 
             if not run.tenant_id or not run.org_id or not available(run.tenant_id, run.org_id):
@@ -388,7 +388,7 @@ async def _recover(
         except RecoveryCheckpointBlocked as exc:
             await _stop(db, run, exc.code)
             return False
-        if (run.metadata_json or {}).get("execution_contract_version"):
+        if run.execution_contract_version:
             from app.services.execution_contract.effects import mark_uncertain
 
             await mark_uncertain(db, run.id, run.owner_generation)

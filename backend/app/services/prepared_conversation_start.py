@@ -258,7 +258,7 @@ async def _start_prepared(
 
         if not await automatic_run_can_start(db, run, conversation.context):
             raise PreparedRunTransactionError(RUN_NOT_MATERIALIZABLE)
-        if (run.metadata_json or {}).get("execution_contract_version") and (
+        if run.execution_contract_version and (
             inputs.cfg.tools_config or inputs.cfg.subagents_config or inputs.cfg.agent_skills
         ):
             raise unsupported("execution_receipt")

@@ -242,7 +242,7 @@ async def persist_direct_input(
         checkpoint_id=checkpoint_id,
         claimed_at=utc_now_naive(),
     )
-    if (run.metadata_json or {}).get("execution_contract_version"):
+    if run.execution_contract_version:
         from app.services.execution_contract.admission import request_for_run
 
         req = await request_for_run(db, run.id)
