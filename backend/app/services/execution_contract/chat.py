@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_input_scope import owned_input_predicate
 from app.authz.execution_mode import bind_org, require_enabled, trial
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import live_proof
@@ -176,7 +177,7 @@ async def link_retry(db: AsyncSession, wait: ToolConnectionWait, ctx: OrgContext
             ).where(
                 ConversationRunInput.id == wait.input_id,
                 ConversationRunInput.conversation_id == wait.conversation_id,
-                ConversationRunInput.user_id == ctx.user_id,
+                owned_input_predicate(ctx),
             )
         )
     ).one_or_none()
