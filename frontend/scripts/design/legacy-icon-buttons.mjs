@@ -57,7 +57,6 @@ export const legacyIconButtons = [
   ['src/components/layout/sidebar-brand-header.tsx', 'ToggleRightIcon', 'b7ae7d959ed1eddd2d39'],
   ['src/components/layout/sidebar-utility-footer.tsx', 'SunIcon+MoonIcon', '75682a28e4221ba4fd5a'],
   ['src/components/model/model-rankings.tsx', 'Info', '0b5175265322802f5bc8'],
-  ['src/components/shared/dynamic-fields-form.tsx', 'EyeOff/Eye', '9ce44e84b6aa3875481d'],
   [
     'src/features/tool-approval/components/conversation-tool-grants.tsx',
     'XIcon',

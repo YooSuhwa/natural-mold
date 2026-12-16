@@ -224,7 +224,6 @@ async def _oauth_room_handle(
     tool.credential_id = credential.id
     db.add(AgentToolLink(agent_id=rows.agent.id, tool_id=tool.id))
     await db.commit()
-    plan, handle = await _capture(db, rows, OWNER)
     calls: list[str] = []
 
     async def refresh(_values: dict[str, Any]) -> dict[str, Any]:
@@ -232,6 +231,8 @@ async def _oauth_room_handle(
         return {"access_token": f"fresh-token-{len(calls)}", "expires_at": time.time() + 1}
 
     monkeypatch.setattr(registry.require(DEFINITION), "pre_authentication", refresh)
+    plan, handle = await _capture(db, rows, OWNER)
+    assert calls == ["refresh"]
     return plan, handle, credential
 
 
@@ -253,9 +254,9 @@ async def test_another_runs_token_refresh_keeps_the_room_handle(
     plan, handle, credential = await _oauth_room_handle(db, monkeypatch)
     await recheck_resource_connections(db, plan, (handle,), (), ())
 
-    assert await _refresh_elsewhere(credential.id) == "fresh-token-1"
-    await recheck_resource_connections(db, plan, (handle,), (), ())
     assert await _refresh_elsewhere(credential.id) == "fresh-token-2"
+    await recheck_resource_connections(db, plan, (handle,), (), ())
+    assert await _refresh_elsewhere(credential.id) == "fresh-token-3"
     await recheck_resource_connections(db, plan, (handle,), (), ())
 
 
@@ -267,7 +268,7 @@ async def test_a_connection_change_after_a_refresh_still_ends_the_room_handle(
     refresh still stops the frozen handle, also when the previous release writes the
     reconnect (rolling deploy, rollback) without knowing the revision column."""
     plan, handle, credential = await _oauth_room_handle(db, monkeypatch)
-    assert await _refresh_elsewhere(credential.id) == "fresh-token-1"
+    assert await _refresh_elsewhere(credential.id) == "fresh-token-2"
     if change == "previous-release-reconnect":
         await old_release_reconnect(TestSession, credential.id, "other-account-token")
         with pytest.raises(AppError) as reconnected:
@@ -295,7 +296,7 @@ async def test_a_handle_the_previous_release_pinned_after_a_refresh_still_matche
     release pins the connection by ``updated_at``. That pin matches here too, so the room
     run goes on instead of stopping for nothing."""
     plan, handle, credential = await _oauth_room_handle(db, monkeypatch)
-    assert await _refresh_elsewhere(credential.id) == "fresh-token-1"
+    assert await _refresh_elsewhere(credential.id) == "fresh-token-2"
     async with TestSession() as other:
         row = await other.get_one(Credential, credential.id)
         previous = replace(handle, revision=row.updated_at.isoformat())

@@ -107,6 +107,7 @@ def _mcp_tool() -> MCPToolWithRetry:
 
 
 def test_legacy_runs_keep_their_middleware_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.config.settings.tool_connection_card_enabled", False)
     middleware: list[Any] = [object()]
     monkeypatch.setattr(guard_module, "runtime_access_enforced", lambda: False)
     assert with_connection_guard(middleware, _cfg(_plan()), [], mode="interrupt") is middleware

@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { Eye, EyeOff, AlertCircle, Clock } from 'lucide-react'
 
+import { IconButton } from '@/components/shared/icon-button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -377,16 +378,16 @@ function PasswordOrText({
         placeholder={placeholder ?? '••••••••'}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="pr-10"
+        className="pr-10 pointer-coarse:h-11 pointer-coarse:pr-12"
       />
-      <button
-        type="button"
+      <IconButton
+        size="icon-sm"
         onClick={() => setReveal((v) => !v)}
-        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-        aria-label={reveal ? t('hideValue') : t('showValue')}
+        className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:size-11"
+        label={reveal ? t('hideValue') : t('showValue')}
       >
         {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-      </button>
+      </IconButton>
     </div>
   )
 }

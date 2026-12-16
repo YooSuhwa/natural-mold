@@ -297,7 +297,10 @@ async def test_a_required_tool_still_blocks_with_its_requirement(
     assert req["required"] is True
 
 
-async def test_without_the_flag_an_optional_tool_still_blocks(db: AsyncSession) -> None:
+async def test_without_the_flag_an_optional_tool_still_blocks(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", False)
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
     authz = enforce((ME, "can_run", f"agent:{agent.id}"), (ME, "can_use", f"tool:{tool.id}"))

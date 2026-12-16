@@ -217,6 +217,7 @@ async def test_with_the_flag_the_fallback_template_has_no_tool_section(
 async def test_without_the_flag_the_generator_is_todays(monkeypatch: pytest.MonkeyPatch) -> None:
     """Flag off: today's request file (unchanged), request, required headings, minimum
     length and fallback template, byte for byte."""
+    monkeypatch.setattr(settings, "tool_manifest_prompt_enabled", False)
     requests = _Requests("# 뉴스 봇\n\n## Role\n요약\n\n## Workflow\n1.\n\n## Constraints\n-")
     monkeypatch.setattr(prompt_generator, "invoke_for_text", requests)
 
@@ -286,6 +287,7 @@ def test_the_assistant_template_writes_the_work_procedure_only_with_the_flag(
     work procedure without tool names, and adding a tool no longer tells it to write the
     tool's usage into the agent's instructions (stage 4: a tool change needs no edit of
     them). Removing a resource still cleans up references the saved instructions hold."""
+    monkeypatch.setattr(settings, "tool_manifest_prompt_enabled", False)
     assistant_agent._load_system_prompt.cache_clear()
     today = ASSISTANT_PROMPT.read_text(encoding="utf-8")
 
@@ -337,6 +339,7 @@ async def test_the_settings_response_says_whether_runs_attach_the_block(
 ) -> None:
     """4-A4: an agent whose saved instructions still have ``## Tool Guidelines`` keeps them
     byte for byte; ``tool_manifest_prompt_active`` follows the server flag."""
+    monkeypatch.setattr(settings, "tool_manifest_prompt_enabled", False)
     agent_id = await seed_agent(owner=TEST_USER_ID)
     saved = "# 봇\n\n## Tool Guidelines\n### web_search\n- Purpose: 검색\n"
     async with TestSession() as db:
@@ -422,8 +425,11 @@ async def test_the_preview_answers_only_whoever_may_read_the_settings(
     assert reader.status_code == 200 and reader.json() == {"prompt": block}
 
 
-async def test_with_the_flag_off_the_preview_is_empty(client: AsyncClient) -> None:
+async def test_with_the_flag_off_the_preview_is_empty(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """No run attaches a block with the flag off, so the preview shows none."""
+    monkeypatch.setattr(settings, "tool_manifest_prompt_enabled", False)
     mine = await seed_agent(owner=TEST_USER_ID)
     await _with_web_search(mine, TEST_USER_ID)
     response = await client.get(_preview_url(mine))

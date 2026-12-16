@@ -274,8 +274,9 @@ async def test_a_requirement_two_agents_of_a_run_wait_for_is_counted_once(
 
 
 async def test_without_the_flag_nothing_is_counted(
-    db: AsyncSession, caplog: pytest.LogCaptureFixture
+    db: AsyncSession, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", False)
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
     await require_links(db, agent)

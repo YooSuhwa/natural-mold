@@ -94,7 +94,10 @@ async def test_a_missing_binding_keeps_resources_and_adds_my_requirement(
     assert req["connect"]["credential_id"] is None
 
 
-async def test_without_the_card_flag_nothing_is_added(db: AsyncSession) -> None:
+async def test_without_the_card_flag_nothing_is_added(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", False)
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
     authz = enforce((ME, "can_run", f"agent:{agent.id}"), (ME, "can_use", f"tool:{tool.id}"))
@@ -216,6 +219,7 @@ async def test_a_refused_mcp_refresh_hides_the_provider_text(
 async def test_without_the_flag_the_mcp_message_is_unchanged(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", False)
     agent = await shared_agent(db)
     server = await per_user_server(db, agent)
     await bind(db, CALLER, "mcp_server", server.id, await secret(db, CALLER, "tok"))
@@ -292,6 +296,7 @@ async def test_the_enforce_gate_hands_an_owner_item_to_start_resolution(
     """1-A24: enforce mode, the fixed agent owner never connected the required tool. Without
     the flag the start ends in ``agent_not_ready``; with it the gate lets the start through
     and resolution answers with the owner's connection requirement."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", False)
     agent = await shared_agent(db, mode="fixed")
     tool = await per_user_tool(db, agent)
     await db.execute(
@@ -322,6 +327,7 @@ async def test_the_enforce_gate_hands_a_subagents_owner_item_to_start_resolution
     """1-A24 for a required subagent: the fixed subagent's owner never connected its required
     tool. Without the flag the start ends in ``agent_not_ready``; with it the gate lets the
     start through and building the subagent answers with the owner's connection requirement."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", False)
     root = await add_agent(db, owner=CALLER)
     child = await add_agent(db, owner=OWNER)
     child.identity_mode = "fixed"

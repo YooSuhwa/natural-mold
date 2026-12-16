@@ -570,6 +570,7 @@ async def test_without_the_flag_provider_trouble_is_the_old_422(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """1-A6c: the response is unchanged, only the credential's status is kept."""
+    monkeypatch.setattr(settings, "tool_connection_card_enabled", False)
     error, _ = await _start_error(db, monkeypatch)
     assert (error.status, error.code) == (422, "MCP_CREDENTIAL_AUTH_NEEDED")
     assert error.details is None

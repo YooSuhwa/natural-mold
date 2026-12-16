@@ -126,7 +126,7 @@ Set it in the agent settings API panel or `PATCH /api/agent-api/deployments/{id}
 
 ## Tools That Need a Connection
 
-When the server turns on the tool connection card (`TOOL_CONNECTION_CARD_ENABLED`):
+The tool connection card is enabled by default (`TOOL_CONNECTION_CARD_ENABLED=true`). With this setting, the API behaves as follows.
 
 - A run refused for a tool connection (for example 409 `credential_binding_required` or
   422 `MCP_CREDENTIAL_AUTH_NEEDED`) keeps its code and adds

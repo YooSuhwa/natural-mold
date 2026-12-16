@@ -62,10 +62,16 @@ async def pointer_visible(db: AsyncSession, target: AuthorizedBinding) -> bool:
         event.remove(db.sync_session, "do_orm_execute", assert_metadata_only)
 
 
+@pytest.mark.parametrize("card", [True, False])
 @pytest.mark.parametrize("change", ["disabled", "different_owner"])
 async def test_shared_personal_key_must_remain_usable_by_its_subject(
-    db: AsyncSession, authorized: AuthorizedBinding, change: str
+    db: AsyncSession,
+    authorized: AuthorizedBinding,
+    change: str,
+    monkeypatch: pytest.MonkeyPatch,
+    card: bool,
 ) -> None:
+    monkeypatch.setattr("app.config.settings.tool_connection_card_enabled", card)
     secret = await credential_service.create(
         db,
         CredentialCreation(definition_key="http_bearer", name="Private", data={"token": "test"}),
@@ -88,7 +94,7 @@ async def test_shared_personal_key_must_remain_usable_by_its_subject(
         stored.user_id = other.id
     await db.commit()
     db.expunge(stored)
-    assert not await pointer_visible(db, authorized)
+    assert await pointer_visible(db, authorized) is (card and change == "disabled")
 
 
 async def designate_company_key(db: AsyncSession, target: AuthorizedBinding) -> tuple[Tenant, UUID]:
