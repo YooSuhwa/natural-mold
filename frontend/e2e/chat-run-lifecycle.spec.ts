@@ -179,7 +179,6 @@ test.describe('Chat run lifecycle API contract', () => {
       const spinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
       await expect(spinner).toBeVisible({ timeout: 10_000 })
 
-      // Finish only page setup requests. The slow stream must still be running.
       await errors.expectReadyForReload(conversationId)
       await waitForRunStatus(request, conversationId, runId, 'running')
       await page.reload()

@@ -32,7 +32,6 @@ describe('apiFetch', () => {
     ['delete', () => apiFetch<void>('/api/test/1', { method: 'DELETE' })],
     ['upload', () => apiUpload<void>('/api/test/1', new FormData())],
   ] as const)('finishes an empty 204 stream for %s and propagates read errors', async (_, send) => {
-    // Chromium can expose a non-null, zero-byte stream even on No Content.
     const empty = new Response('')
     const broken = new Response('')
     for (const response of [empty, broken])

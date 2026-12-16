@@ -175,8 +175,6 @@ export async function apiFetchResponse(path: string, options?: RequestInit): Pro
   return withAuthRetry(path, signal, send)
 }
 
-// Chromium can expose an empty stream on 204. Finish it before releasing the
-// response so a successful mutation isn't reported as an aborted request.
 async function finishNoContent<T>(response: Response): Promise<T> {
   if (response.body) await response.text()
   return undefined as T

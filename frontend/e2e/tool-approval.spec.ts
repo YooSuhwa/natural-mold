@@ -194,7 +194,6 @@ test.describe('tool approval modes', () => {
     await expect.poll(() => toolResults(request, conversation.id), SLOW).toBe(1)
     await activeRunIdle(request, conversation.id)
 
-    // The first tool result opens a DOCX. A new call must not edit that document.
     const preview = page.locator('[data-slot="chat-right-rail"]').filter({
       has: page.getByRole('heading', { name: 'moldy-docx-demo.docx', exact: true }),
     })

@@ -140,7 +140,6 @@ export function sanitizePlaywrightEnvironment(lane, inheritedEnvironment, projec
         }
       : inheritedEnvironment
   const environment = buildLaneEnvironment(lane, sourceEnvironment, project)
-  // Workers reload playwright.config after the parent sanitizes its environment.
   if (
     lane === 'scripted' &&
     project === 'scripted-full' &&
