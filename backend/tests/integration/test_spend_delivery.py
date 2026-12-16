@@ -532,7 +532,6 @@ async def test_loss_before_first_postgres_write(
             await replacement.recover()
             assert replacement.journal_dir and not list(replacement.journal_dir.iterdir())
             if replica_only:
-                # Remount the previously missing primary after the replica was settled.
                 replacement.replica_dir = tmp_path / "lost"
                 assert list(replacement.replica_dir.glob("charge-*.spend"))
             await replacement.recover()
@@ -565,7 +564,6 @@ async def test_synthetic_provider_ledger(
         queue = DailySpendUpdateQueue()
         queue._session_factory = sessions
         monkeypatch.setattr(spend_hook, "spend_queue", queue)
-        # Alembic replaces the root handlers while creating the RLS lab.
         logger = logging.getLogger(SpendCallback.__module__)
         caplog.set_level(logging.INFO, logger=logger.name)
         logger.addHandler(caplog.handler)
