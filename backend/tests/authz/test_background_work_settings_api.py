@@ -62,6 +62,8 @@ async def test_an_administrator_allows_background_work_and_leaves_the_notices_of
     client: AsyncClient, db: AsyncSession
 ) -> None:
     await make_admin(db)
+    for key in (TASKS, NOTICES):
+        assert (await _put(client, COMPANY, key, False)).status_code == 200
     before = await _screen(client, COMPANY)
     assert _state(before[TASKS]) == (False, "company", "company_off", True)
     assert _state(before[NOTICES]) == (False, "company", "company_off", True)
