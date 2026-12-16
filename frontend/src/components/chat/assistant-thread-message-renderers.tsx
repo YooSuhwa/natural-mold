@@ -129,7 +129,7 @@ function VisibleUserMessage() {
       </Suspense>
     )
   }
-  if (!isSteer && quotedResources) return <QuotedResourceMessage quotes={quotedResources} />
+  if (quotedResources) return <QuotedResourceMessage quotes={quotedResources} />
   return (
     <div
       className="group relative flex justify-end gap-3"
