@@ -176,6 +176,26 @@ async def _run_conversation(
         run, started = start.run, start.started
         if started and run is not None and run.owner_generation > 0:
             fence = fence_for_run(run)
+            if fence.contract_version is not None:
+                from dataclasses import replace
+
+                from app.chat_recovery.identity import CONNECTION_REVISION
+
+                credentials = [
+                    (cfg.resolved_model_credential_id, cfg.resolved_model_credential_version)
+                ]
+                credentials.extend(
+                    (tool.get("credential_id"), tool.get(CONNECTION_REVISION))
+                    for tool in cfg.tools_config
+                )
+                fence = replace(
+                    fence,
+                    credentials=tuple(
+                        (uuid.UUID(str(key)), str(revision or ""))
+                        for key, revision in credentials
+                        if key
+                    ),
+                )
             owner_context.enter_context(run_fence_scope(fence))
             ctx.broker.owner_generation = fence.generation
             registry.bind_fence(fence)

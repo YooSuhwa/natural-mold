@@ -159,7 +159,10 @@ async def _reject(fence: RunFence, call: ToolDispatch, result: dict[str, Any]) -
 
 
 async def _require_owner(fence: RunFence) -> None:
+    from app.chat_recovery.fence import authorize_boundary
+
     async with open_run_session(fence) as db:
+        await authorize_boundary(db, fence, "model")
         await lock_run_fence(db, fence)
 
 

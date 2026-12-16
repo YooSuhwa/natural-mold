@@ -276,6 +276,7 @@ async def reserve(
     renew: bool = False,
 ) -> Reservation:
     """The caller owns the transaction. Renew only with a fresh approved quote."""
+    Scope(effect_ref.tenant_id, effect_ref.org_id).require_active()
     money(quote.maximum)
     if not quote.rate_version or not quote.provider:
         raise ContractError("unknown_price")
@@ -342,6 +343,7 @@ async def reserve_bundle(
 async def before_send(
     db: AsyncSession, row: Effect, hold: Reservation, *, now: datetime | None = None
 ) -> None:
+    Scope(row.tenant_id, row.org_id).require_active()
     if hold.state != "reserved" or hold.effect_id != row.effect_id:
         raise ContractError("unreserved")
     scopes = []

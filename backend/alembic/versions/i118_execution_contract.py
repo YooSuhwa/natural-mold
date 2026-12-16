@@ -25,6 +25,7 @@ TABLES = (
 
 
 def upgrade() -> None:
+    op.add_column("conversation_run_inputs", sa.Column("execution_request_id", sa.Uuid()))
     op.create_index(
         "uq_execution_input", "conversation_run_inputs", ["id", "conversation_id"], unique=True
     )
@@ -429,6 +430,36 @@ def upgrade() -> None:
     for name in TABLES:
         for sql in create_policy_sql(quote, table_policy(quote, name)):
             op.execute(sql)
+    # Old binaries cannot acknowledge the v1 transaction capability.
+    op.execute("""
+        CREATE FUNCTION require_execution_worker() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF current_setting('app.execution_worker', true) IS DISTINCT FROM '1' THEN
+            IF TG_TABLE_NAME = 'conversation_run_inputs' THEN
+              IF OLD.execution_request_id IS NOT NULL AND
+                (NEW.run_id IS DISTINCT FROM OLD.run_id OR
+                 NEW.execution_request_id IS DISTINCT FROM OLD.execution_request_id OR
+                 NEW.input_payload::text IS DISTINCT FROM OLD.input_payload::text) THEN
+                RAISE EXCEPTION 'execution_worker_required';
+              END IF;
+            ELSIF TG_OP = 'INSERT' THEN
+              IF NEW.source='resume' AND EXISTS (SELECT 1 FROM conversation_runs
+                 WHERE id=NEW.parent_run_id AND metadata_json->>'execution_contract_version'='1')
+              THEN RAISE EXCEPTION 'execution_worker_required'; END IF;
+            ELSIF OLD.metadata_json->>'execution_contract_version'='1' AND
+                 (NEW.status='running' OR
+                  NEW.metadata_json->>'execution_contract_version' IS DISTINCT FROM '1') THEN
+              RAISE EXCEPTION 'execution_worker_required';
+            END IF;
+          END IF;
+          RETURN NEW;
+        END $$""")
+    op.execute("""
+        CREATE TRIGGER execution_input_guard BEFORE UPDATE ON conversation_run_inputs
+        FOR EACH ROW EXECUTE FUNCTION require_execution_worker()""")
+    op.execute("""
+        CREATE TRIGGER execution_run_guard BEFORE INSERT OR UPDATE ON conversation_runs
+        FOR EACH ROW EXECUTE FUNCTION require_execution_worker()""")
     for sql in enable_sql(quote, TABLES):
         op.execute(sql)
 
@@ -439,6 +470,10 @@ def downgrade() -> None:
     for name in TABLES:
         if db.scalar(sa.select(sa.literal(1)).select_from(sa.table(name)).limit(1)):
             raise RuntimeError("execution contract evidence must be retained")
+    op.execute("DROP TRIGGER execution_run_guard ON conversation_runs")
+    op.execute("DROP TRIGGER execution_input_guard ON conversation_run_inputs")
+    op.execute("DROP FUNCTION require_execution_worker()")
+    op.drop_column("conversation_run_inputs", "execution_request_id")
     for name in reversed(TABLES):
         op.drop_table(name)
     op.drop_index("uq_execution_input", table_name="conversation_run_inputs")

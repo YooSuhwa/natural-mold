@@ -34,6 +34,7 @@ class RunFence:
     conversation_id: uuid.UUID
     started_at: datetime | None = None
     contract_version: int | None = None
+    credentials: tuple[tuple[uuid.UUID, str], ...] = ()
 
 
 _current: ContextVar[RunFence | None] = ContextVar("conversation_run_fence", default=None)
@@ -148,6 +149,31 @@ async def lock_current_output(
         return None
     if str(fence.run_id) != str(run_id) or fence.conversation_id != conversation_id:
         raise RunOwnershipLost("Output belongs to another chat run")
+    await authorize_boundary(db, fence, "publish")
     return await lock_run_fence(
         db, fence, allow_canceling=allow_canceling, allow_terminal=allow_terminal
     )
+
+
+async def authorize_boundary(db: AsyncSession, fence: RunFence, action: str) -> None:
+    if fence.contract_version is None:
+        return
+    from app.authz.execution_access import Pins, check_access
+    from app.authz.execution_mode import available
+    from app.models.execution_contract import Participant
+
+    ctx = fence.tenant
+    if fence.contract_version != 1 or (
+        action != "publish" and not available(ctx.tenant_id, ctx.org_id)
+    ):
+        raise RunOwnershipLost("Execution contract paused")
+    pid = await db.scalar(
+        select(Participant.participant_id).where(
+            Participant.run_id == fence.run_id,
+            Participant.tenant_id == ctx.tenant_id,
+            Participant.org_id == ctx.org_id,
+            Participant.parent_path_id.is_(None),
+        )
+    )
+    if not pid or not (await check_access(db, pid, action, Pins(ctx, fence.credentials))).allowed:
+        raise RunOwnershipLost("Execution permission changed")

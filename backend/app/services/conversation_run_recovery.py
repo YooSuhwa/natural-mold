@@ -233,6 +233,12 @@ async def _recover(
             return False
         if not _matches(run, row, stale_before):
             return False
+        if (run.metadata_json or {}).get("execution_contract_version"):
+            from app.authz.execution_mode import available
+
+            if not run.tenant_id or not run.org_id or not available(run.tenant_id, run.org_id):
+                await _stop(db, run, "recovery_disabled")
+                return False
         if await _external_effect_needs_review(db, run.id, room=room):
             await _stop(db, run, "recovery_effect_unconfirmed")
             return False

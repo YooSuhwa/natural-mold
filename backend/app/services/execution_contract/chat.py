@@ -1,0 +1,187 @@
+"""UI chat adapter. The existing inbox comparison and approval claim run first-class."""
+
+import logging
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.execution_mode import bind_org, require_enabled, trial
+from app.authz.org_context import OrgContext
+from app.authz.organization_execution_proof import live_proof
+from app.config import settings
+from app.models.conversation import Conversation
+from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.execution_contract import ExecutionRequest
+from app.models.tool_connection_wait import ToolConnectionWait
+
+from .admission import Resume, accept, bind_participant, request_for_run, wait_for
+from .identity import ContractError, Origin, Scope, digest, fingerprints
+
+logger = logging.getLogger(__name__)
+
+
+def pinned(run: ConversationRun) -> bool:
+    return (run.metadata_json or {}).get("execution_contract_version") is not None
+
+
+async def enqueue(
+    db: AsyncSession, item: ConversationRunInput, ctx: OrgContext, *, edit: bool = False
+) -> None:
+    if item.source != "chat" or (
+        not item.execution_request_id
+        and (settings.execution_contract_mode == "off" or not trial(ctx.tenant_id, ctx.org_id))
+    ):
+        return
+    conv = await db.get(Conversation, item.conversation_id)
+    if not conv or conv.source != "ui":
+        return
+    proof = live_proof(db)
+    if not item.execution_request_id and settings.execution_contract_mode == "observe":
+        logger.info(
+            "execution_contract observe route=chat accepted=true proof=%s",
+            bool(proof and proof.covers_conversation(conv.id)),
+        )
+        return
+    require_enabled(ctx.tenant_id, ctx.org_id)
+    if not proof or item.user_id != ctx.user_id:
+        raise HTTPException(404, "대화를 찾을 수 없습니다.")
+    await bind_org(db, ctx.tenant_id, ctx.org_id)
+    if edit and item.execution_request_id:
+        await close_input(db, item, ctx, "superseded")
+    origin = Origin(
+        Scope(ctx.tenant_id, ctx.org_id), "chat", ctx.user_id, conv.id, str(item.id), item.revision
+    )
+    try:
+        result = await accept(
+            db,
+            origin,
+            proof,
+            fingerprints(
+                [item.input_payload, item.attachment_ids, item.checkpoint_id, item.source]
+            ),
+            config_digest=conv.runtime_policy_hash or digest(conv.runtime_policy_version),
+            input_id=item.id,
+        )
+    except ContractError as exc:
+        raise HTTPException(409, "이미 접수한 요청과 내용이 다릅니다.") from exc
+    item.execution_request_id = result.request_id
+    await db.flush()
+
+
+async def close_input(
+    db: AsyncSession, item: ConversationRunInput, ctx: OrgContext, state: str
+) -> None:
+    if not item.execution_request_id:
+        return
+    await bind_org(db, ctx.tenant_id, ctx.org_id)
+    row = await db.get(ExecutionRequest, item.execution_request_id, with_for_update=True)
+    if not row or row.caller_user_id != ctx.user_id or row.conversation_id != item.conversation_id:
+        raise HTTPException(404, "대화를 찾을 수 없습니다.")
+    if row.state == "accepted":
+        row.state = state
+    await db.flush()
+
+
+async def bind_chat(db: AsyncSession, run: ConversationRun, ctx: OrgContext) -> None:
+    metadata = run.metadata_json or {}
+    if run.run_source != "CHAT":
+        return
+    queued = metadata.get("queue_input_id")
+    if queued:
+        item = await db.get(ConversationRunInput, UUID(str(queued)))
+        if not item or not item.execution_request_id:
+            return
+        require_enabled(ctx.tenant_id, ctx.org_id)
+        await bind_org(db, ctx.tenant_id, ctx.org_id)
+        ref = item.execution_request_id
+        request = await db.get(ExecutionRequest, ref)
+        if not request or item.conversation_id != run.conversation_id:
+            raise ContractError("scope_mismatch")
+        resume = None
+        if request.input_id != item.id:
+            wait = await db.scalar(
+                select(ToolConnectionWait).where(
+                    ToolConnectionWait.continuation_input_id == item.id,
+                    ToolConnectionWait.status == "released",
+                    ToolConnectionWait.conversation_id == run.conversation_id,
+                )
+            )
+            if not wait or not wait.source_run_id:
+                raise ContractError("scope_mismatch")
+            resume = Resume("connection", wait.source_run_id, (str(wait.id),), request.revision)
+        await bind_participant(db, ref, run, resume_ref=resume)
+        return
+    if run.source == "resume":
+        if not run.parent_run_id:
+            return
+        parent = await db.get(ConversationRun, run.parent_run_id)
+        if not parent or not pinned(parent):
+            return
+        require_enabled(ctx.tenant_id, ctx.org_id)
+        await bind_org(db, ctx.tenant_id, ctx.org_id)
+        request = await request_for_run(db, parent.id)
+        if not request or not run.interrupt_id:
+            raise ContractError("stale")
+        resume = Resume("approval", parent.id, (run.interrupt_id,), request.revision)
+        actor = await bind_participant(db, request.request_id, run, resume_ref=resume)
+        if actor.run_id != run.id:
+            raise ContractError("stale")
+        return
+    if settings.execution_contract_mode == "off" or not trial(ctx.tenant_id, ctx.org_id):
+        return
+    conv = await db.get(Conversation, run.conversation_id)
+    if not conv or conv.source != "ui":
+        return
+    if settings.execution_contract_mode == "observe":
+        logger.info("execution_contract observe route=%s accepted=true", run.source)
+        return
+    require_enabled(ctx.tenant_id, ctx.org_id)
+    await bind_org(db, ctx.tenant_id, ctx.org_id)
+    proof = live_proof(db)
+    if not proof:
+        raise ContractError("denied")
+    origin = Origin(
+        Scope(ctx.tenant_id, ctx.org_id),
+        run.source,
+        ctx.user_id,
+        conv.id,
+        str(metadata.get("command_id") or run.id),
+    )
+    result = await accept(
+        db,
+        origin,
+        proof,
+        fingerprints([run.source, run.input_preview, metadata.get("checkpoint_id")]),
+        config_digest=run.runtime_policy_hash or digest(run.runtime_policy_version),
+    )
+    await bind_participant(db, result.request_id, run)
+
+
+async def link_retry(db: AsyncSession, wait: ToolConnectionWait, ctx: OrgContext) -> None:
+    if (
+        not wait.continuation_input_id
+        or not wait.input_id
+        or wait.input_id == wait.continuation_input_id
+    ):
+        return
+    old = await db.get(ConversationRunInput, wait.input_id)
+    new = await db.get(ConversationRunInput, wait.continuation_input_id)
+    if not old or not old.execution_request_id:
+        return
+    require_enabled(ctx.tenant_id, ctx.org_id)
+    if not new or not old.run_id or new.run_id or old.conversation_id != new.conversation_id:
+        raise ContractError("scope_mismatch")
+    req = await request_for_run(db, old.run_id)
+    if not req or req.state != "waiting":
+        raise ContractError("stale")
+    if new.execution_request_id:
+        temporary = await db.get(ExecutionRequest, new.execution_request_id)
+        if not temporary or temporary.state != "accepted":
+            raise ContractError("stale")
+        await db.delete(temporary)
+    wait.source_run_id = old.run_id
+    new.execution_request_id = req.request_id
+    await wait_for(db, req, "connection", str(wait.id), str(wait.id), old.run_id)

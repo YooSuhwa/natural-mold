@@ -141,6 +141,10 @@ async def submit_server_ag_ui_command(
             locked.continuation = "resumed" if parsed.resume else "retry_submitted"
             locked.continuation_input_id = binding.input_id
             locked.continuation_run_id = binding.run_id
+            if locked.target_kind == "retry":
+                from app.services.execution_contract.chat import link_retry
+
+                await link_retry(db, locked, context)
         else:
             locked.status = "canceled"
         locked.lease_until = None

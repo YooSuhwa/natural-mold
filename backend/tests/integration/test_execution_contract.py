@@ -127,12 +127,12 @@ async def test_g03_forced_scope_and_null_organization(engines):
             db.add(obj)
             with pytest.raises(DBAPIError) as error:
                 await db.flush()
-            assert error.value.orig.sqlstate == "42501"
+            assert getattr(error.value.orig, "sqlstate", None) == "42501"
             await db.rollback()
         assert not (await db.scalars(select(ExecutionRequest))).all()
 
 
-async def test_g07_two_organizations_first_period(engines):
+async def test_g07_two_organizations_first_period(engines, monkeypatch):
     import asyncio
     from decimal import Decimal
 
@@ -142,6 +142,10 @@ async def test_g07_two_organizations_first_period(engines):
 
     owner, app = engines
     t, a, b, user = [uuid4() for _ in range(4)]
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {t: [a, b]})
     refs = []
     async with AsyncSession(owner) as db:
         await seed_company(db, t, a, b)
@@ -192,3 +196,143 @@ async def test_g07_two_organizations_first_period(engines):
         assert held == [Decimal(70)]
         print("G07 held", held, "available", 100 - sum(held))
         assert 100 - sum(held) == 30
+
+
+async def seed_chat(db, ctx):
+    from app.models.agent import Agent
+    from app.models.conversation import Conversation
+    from app.models.model import Model
+    from app.models.organization import OrganizationMember, TenantMember
+    from app.models.user import User
+
+    t, o, u = ctx.tenant_id, ctx.org_id, ctx.user_id
+    await seed_company(db, t, o)
+    db.add(User(id=u, email=f"{u}@example.test", name="caller"))
+    model = Model(provider="openai", model_name="fixture", display_name="test")
+    db.add(model)
+    await db.flush()
+    db.add(TenantMember(tenant_id=t, user_id=u))
+    await db.flush()
+    db.add(OrganizationMember(tenant_id=t, org_id=o, user_id=u))
+    await db.flush()
+    agent = Agent(
+        org_id=o, tenant_id=t, user_id=u, name="test", system_prompt="test", model_id=model.id
+    )
+    db.add(agent)
+    await db.flush()
+    conv = Conversation(
+        agent_id=agent.id,
+        title="chat",
+        user_id=u,
+        tenant_id=t,
+        org_id=o,
+        agent_name_snapshot="test",
+        last_activity_at=datetime.now(UTC),
+    )
+    db.add(conv)
+    await db.flush()
+    return conv.id, agent.id
+
+
+async def test_g02_g04_g11_worker_resume_race(engines, monkeypatch):
+    import asyncio
+
+    from fastapi import HTTPException
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.authz.execution_access import Pins, check_access
+    from app.authz.org_context import OrgContext
+    from app.config import settings
+    from app.database import tenant_session
+    from app.models.conversation_run import ConversationRun
+    from app.models.execution_contract import Continuation, Participant
+    from app.models.organization import OrganizationMember
+    from app.services import conversation_run_queue_service as queue
+    from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
+    from app.services.conversation_run_state import transition_run
+
+    owner, app = engines
+    ctx = OrgContext(uuid4(), uuid4(), uuid4())
+    monkeypatch.setattr(settings, "db_rls_enabled", True)
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {ctx.tenant_id: [ctx.org_id]})
+    sessions = async_sessionmaker(app, expire_on_commit=False)
+    async with AsyncSession(owner) as db:
+        cid, aid = await seed_chat(db, ctx)
+        await db.commit()
+    async with tenant_session(ctx, maker=sessions) as db:
+        item = await queue.enqueue_input(
+            db,
+            conversation_id=cid,
+            context=ctx,
+            client_request_id="stable",
+            source="chat",
+            input_payload={"messages": [{"role": "user", "content": "test"}]},
+            attachment_ids=[],
+            checkpoint_id=None,
+            priority=0,
+        )
+        await db.commit()
+        bound = await queue.claim_next_input(db, conversation_id=cid, context=ctx)
+        assert bound and item.execution_request_id
+        rid = bound.run.id
+        await db.commit()
+    async with app.begin() as conn:
+        await conn.execute(
+            text("SELECT set_config('app.tenant_id',:t,true),set_config('app.user_id',:u,true)"),
+            {"t": str(ctx.tenant_id), "u": str(ctx.user_id)},
+        )
+        with pytest.raises(DBAPIError, match="execution_worker_required"):
+            await conn.execute(
+                text("UPDATE conversation_runs SET status='running' WHERE id=:rid"), {"rid": rid}
+            )
+        await conn.rollback()
+    async with tenant_session(ctx, maker=sessions) as db:
+        run = await db.get(ConversationRun, rid, with_for_update=True)
+        assert run and run.status == "queued"
+        await transition_run(db, run, "running", worker_instance_id="w")
+        await transition_run(db, run, "interrupted", interrupt_id="one")
+        await db.commit()
+    barrier = asyncio.Barrier(2)
+
+    async def resume():
+        async with tenant_session(ctx, maker=sessions) as db:
+            await barrier.wait()
+            try:
+                accepted = await admit_chat_execution(
+                    db,
+                    OwnedExecutionRequest(
+                        conversation_id=cid,
+                        root_agent_id=aid,
+                        context=ctx,
+                        source="chat",
+                        run_source="resume",
+                        parent_run_id=rid,
+                        input_preview=None,
+                        interrupt_id="one",
+                    ),
+                )
+                await db.commit()
+                return accepted.run_id
+            except HTTPException as exc:
+                assert exc.status_code == 409
+                await db.rollback()
+                return None
+
+    runs = await asyncio.gather(resume(), resume())
+    assert runs.count(None) == 1
+    async with tenant_session(ctx, maker=sessions) as db:
+        second = await db.scalar(select(Continuation.resumed_run_id))
+        assert second in runs and second and second != rid
+        actors = (await db.scalars(select(Participant))).all()
+        assert len(actors) == 2 and actors[0].path_id == actors[1].path_id
+        actor = next(a for a in actors if a.run_id == second)
+        assert (await check_access(db, actor.participant_id, "read", Pins(ctx))).allowed
+        await db.commit()
+        async with AsyncSession(owner) as admin:
+            member = await admin.get(OrganizationMember, (ctx.org_id, ctx.user_id))
+            assert member
+            member.status = "removed"
+            await admin.commit()
+        assert not (await check_access(db, actor.participant_id, "send", Pins(ctx))).allowed
+        print("G02", item.execution_request_id, "first", rid, "resume", runs, "revoked")

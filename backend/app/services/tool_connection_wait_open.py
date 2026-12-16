@@ -223,7 +223,17 @@ async def open_retry_wait(
         input_id=input_id,
         source_run_id=run_id,
     )
-    return (await _add(db, wait, items)).id
+    stored = await _add(db, wait, items)
+    item = await db.get(ConversationRunInput, input_id)
+    if item and item.execution_request_id:
+        from app.services.execution_contract.admission import request_for_run, wait_for
+
+        req = await request_for_run(db, run_id)
+        if req and req.state == "running":
+            req.state = "waiting"
+            await wait_for(db, req, "connection", str(stored.id), str(stored.id), run_id)
+            await db.flush()
+    return stored.id
 
 
 async def open_run_retry_wait(

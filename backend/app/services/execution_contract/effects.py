@@ -37,6 +37,7 @@ class Claim:
 
 
 async def plan_effect(db: AsyncSession, actor: Participant, intent: Intent) -> Effect:
+    Scope(actor.tenant_id, actor.org_id).require_active()
     if not intent.slot or not intent.item or not intent.kind:
         raise ContractError("unsupported")
     identity = {
@@ -130,6 +131,17 @@ async def claim_effect(
     call: ToolDispatch | None = None,
     paid: bool = False,
 ) -> Claim:
+    actor = await _authorize_claim(db, fence, pins, call)
+    return await _claim_locked(db, actor, effect_id, fence, plan_digest, pins, call, paid)
+
+
+async def _authorize_claim(
+    db: AsyncSession, fence: RunFence, pins: Pins, call: ToolDispatch | None
+) -> Participant:
+    from app.authz.execution_mode import available
+
+    if fence.contract_version != 1 or not available(fence.tenant.tenant_id, fence.tenant.org_id):
+        raise ContractError("unsupported")
     actor = await _actor(db, fence, call.child_id if call else None)
     if (
         pins.context != fence.tenant
@@ -137,6 +149,19 @@ async def claim_effect(
     ):
         raise ContractError("denied")
     await lock_run_fence(db, fence)
+    return actor
+
+
+async def _claim_locked(
+    db: AsyncSession,
+    actor: Participant,
+    effect_id: UUID,
+    fence: RunFence,
+    plan_digest: str,
+    pins: Pins,
+    call: ToolDispatch | None,
+    paid: bool,
+) -> Claim:
     row = await db.scalar(
         select(Effect)
         .where(
@@ -164,7 +189,13 @@ async def claim_effect(
     hold = await db.scalar(
         select(Reservation).where(Reservation.effect_id == effect_id).with_for_update()
     )
-    if paid and not hold:
+    if (
+        row.idempotency_class == "none"
+        and row.effect_kind == "destructive"
+        and (pins.approved_digest != row.plan_digest or not pins.approval_until)
+    ):
+        raise ContractError("approval_required")
+    if (paid or row.effect_kind == "paid") and not hold:
         raise ContractError("unreserved")
     if hold:
         if hold.state != "reserved":
@@ -202,10 +233,8 @@ async def dispatch_tool(
     db: AsyncSession, fence: RunFence, call: ToolDispatch
 ) -> dict[str, Any] | None:
     try:
-        actor = await _actor(db, fence, call.child_id)
-        pins = Pins(fence.tenant)
-        if not (await check_access(db, actor.participant_id, "send", pins)).allowed:
-            raise ContractError("denied")
+        pins = Pins(fence.tenant, fence.credentials)
+        actor = await _authorize_claim(db, fence, pins, call)
         intent = Intent(
             call.call_id,
             call.slot or call.storage_id,
@@ -216,7 +245,7 @@ async def dispatch_tool(
             str(call.child_id or "single"),
         )
         row = await plan_effect(db, actor, intent)
-        claim = await claim_effect(db, row.effect_id, fence, intent.plan, pins=pins, call=call)
+        claim = await _claim_locked(db, actor, row.effect_id, fence, intent.plan, pins, call, False)
         await db.commit()
         return claim.result
     except ContractError as exc:

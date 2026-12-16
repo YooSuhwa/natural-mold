@@ -132,6 +132,7 @@ class ConversationRunInput(Base):
     run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversation_runs.id", ondelete="SET NULL"), nullable=True
     )
+    execution_request_id: Mapped[uuid.UUID | None]
     client_request_id: Mapped[str] = mapped_column(String(200), nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")

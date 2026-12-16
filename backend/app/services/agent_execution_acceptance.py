@@ -421,4 +421,14 @@ async def _accept_execution(
     if envelope is not None and request.envelope is not None:
         _bind_envelope(envelope, request.envelope, run)
     await db.flush()
+    if request.source == "chat" and room_admission is None:
+        from fastapi import HTTPException
+
+        from app.services.execution_contract.chat import bind_chat
+        from app.services.execution_contract.identity import ContractError
+
+        try:
+            await bind_chat(db, run, request.context)
+        except ContractError as exc:
+            raise HTTPException(409, "기존 요청의 실행 조건을 다시 확인해 주세요.") from exc
     return OwnedExecutionAcceptance(run.id, participants, request.envelope)

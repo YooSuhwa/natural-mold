@@ -123,11 +123,21 @@ async def open_dispatch_permit(
                     context=context,
                 ):
                     raise DispatchDeniedError("independent_job_unavailable")
+            if (fence := current_run_fence()) and fence.contract_version is not None:
+                from app.chat_recovery.fence import authorize_boundary
+
+                if binding.run_id != fence.run_id:
+                    raise DispatchDeniedError("prepared_run_scope")
+                await authorize_boundary(db, fence, "model" if kind == "provider" else "send")
             proof = await acquire_execution_proof(
                 db,
                 room or context,
                 lease=None if binding.independent_job or room is not None else lease,
             )
+            if fence and fence.contract_version is not None:
+                from app.chat_recovery.fence import lock_run_fence
+
+                await lock_run_fence(db, fence)
             if room is not None:
                 from app.agent_runtime.room_clock_approval import recheck_locked_clock
                 from app.agent_runtime.room_news_access import recheck_locked_news

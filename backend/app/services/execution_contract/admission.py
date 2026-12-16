@@ -45,13 +45,14 @@ async def accept(
     input_id: UUID | None = None,
     deadline: datetime | None = None,
 ) -> Accepted:
+    origin.scope.require_active()
     proof.require_live(db)
     ctx = proof.scope
     if (
         Scope(ctx.tenant_id, ctx.org_id) != origin.scope
         or origin.caller != ctx.user_id
         or not proof.covers_conversation(origin.target)
-        or proof.room_execution
+        or ctx.room_execution
     ):
         raise ContractError("scope_mismatch")
     key = origin.key()
@@ -161,6 +162,7 @@ async def bind_participant(
     ):
         raise ContractError("denied")
     ctx = proof.scope
+    Scope(ctx.tenant_id, ctx.org_id).require_active()
     fields = Scope(ctx.tenant_id, ctx.org_id).columns()
     req = await db.scalar(
         select(ExecutionRequest)

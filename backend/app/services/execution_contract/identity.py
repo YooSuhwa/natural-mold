@@ -22,6 +22,12 @@ class Scope:
     tenant_id: UUID
     org_id: UUID | None
 
+    def require_active(self) -> None:
+        from app.authz.execution_mode import available
+
+        if not self.org_id or not available(self.tenant_id, self.org_id):
+            raise ContractError("unsupported")
+
     def columns(self) -> dict[str, UUID | str | None]:
         return {
             "tenant_id": self.tenant_id,

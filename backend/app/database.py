@@ -183,6 +183,13 @@ def _set_config(values: dict[str, str]) -> tuple[str, dict[str, str]]:
 def _apply_scope(
     session: Session, _transaction: SessionTransaction, connection: Connection
 ) -> None:
+    if (
+        settings.execution_contract_mode == "enforce"
+        and settings.execution_contract_worker_version == 1
+        and not settings.execution_contract_stopped
+        and _is_postgres_connection(connection)
+    ):
+        connection.execute(text("SET LOCAL app.execution_worker='1'"))
     if not _supports_transaction_settings(connection):
         return
     values = session.info.get(SCOPE_INFO_KEY)
