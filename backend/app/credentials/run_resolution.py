@@ -190,6 +190,7 @@ CREDENTIAL_POLICY_COLUMNS = load_only(
     Credential.definition_key,
     Credential.scope,
     Credential.updated_at,
+    Credential.connection_kept_at,
     Credential.allowed_hosts,
     raiseload=True,
 )
@@ -619,6 +620,13 @@ class RunCredentialResolver:
             revision=(
                 credential.connection_revision
                 if isinstance(self.subject.context, RoomExecutionContext)
+                else None
+            ),
+            credential_read_at=(
+                max(
+                    credential.updated_at, credential.connection_kept_at or credential.updated_at
+                ).isoformat()
+                if kind == "mcp_server"
                 else None
             ),
             connection_revision=(

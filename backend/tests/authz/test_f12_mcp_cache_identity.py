@@ -198,3 +198,28 @@ async def test_401_marks_credential_auth_needed(
     await db.refresh(credential)
     assert credential.status == "auth_needed"
     assert not mcp_tool_cache._CACHE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["reconnect", "refresh", "unchanged"])
+async def test_late_mcp_401_only_marks_the_token_that_was_used(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    from app.agent_runtime import mcp_auth_context
+
+    monkeypatch.setattr(mcp_auth_context, "async_session", TestSession)
+    credential = await _credential(db)
+    config = mcp_config(credential_id=str(credential.id), tenant_id=str(TEST_TENANT_ID))
+    old_key, _ = identity_cache_key("server", [config], {})
+    config["credential_read_at"] = credential.updated_at.isoformat()
+    assert identity_cache_key("server", [config], {})[0] != old_key
+    context = McpAuthContext.from_config(config)
+    assert context is not None
+    if change == "reconnect":
+        credential.data_encrypted = "new"
+    if change == "refresh":
+        credential.keep_connection_revision(credential.updated_at)
+    await db.commit()
+    await mark_credential_auth_needed(context)
+    await db.refresh(credential)
+    assert credential.status == ("auth_needed" if change == "unchanged" else "active")

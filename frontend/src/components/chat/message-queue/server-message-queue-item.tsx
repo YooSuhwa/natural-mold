@@ -199,6 +199,7 @@ export function ServerMessageQueueItem({
               type="button"
               size="icon-sm"
               variant="ghost"
+              className="pointer-coarse:size-11"
               aria-label={labels.moreActions}
               aria-expanded={moreOpen}
               onClick={() => setMoreOpen((value) => !value)}

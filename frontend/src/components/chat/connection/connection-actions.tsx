@@ -814,8 +814,10 @@ function SkillKeyDialogButton({
           }}
           size="lg"
           height="compact"
+          className="pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11"
         >
           <DialogShell.Header
+            className="shrink-0 pr-16 [&_h2]:wrap-anywhere [&_h2]:leading-snug"
             title={copy.skillKeyDialogTitle(target.skillName)}
             description={copy.skillKeyDialogBody(continuation)}
           />

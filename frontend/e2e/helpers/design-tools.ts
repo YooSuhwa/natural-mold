@@ -189,27 +189,5 @@ export async function checkSkill(context: DesignContext) {
       .soft(guidance, 'Dialog instructions use consistent speech')
       .not.toMatch(/(?:니다|시오)\./)
   }
-  await measureRegion(page, dialog, 'Key registration dialog', {
-    reviewed: {
-      reason:
-        'd122b10a9 key dialog clips its long heading at 320px, has two unnamed pickers and compact touch controls. Remove each entry on repair.',
-      expires: '2027-03-31',
-      knownTitle: {
-        selector: 'h2[data-slot="dialog-title"]',
-        text: locale === 'ko' ? resourceName + ' 키 등록' : 'Register a key for ' + resourceName,
-        width: 320,
-      },
-      unnamedPickers: 2,
-      knownTouchTargets: [
-        { selector: '.moldy-dialog-body button[data-slot="select-trigger"]', count: 2, height: 36 },
-        {
-          selector: '.moldy-dialog-body button[data-slot="button"][aria-label*="Archive "]',
-          count: 2,
-          height: 28,
-        },
-        { selector: '.moldy-dialog-body + div > button[data-slot="button"]', count: 1, height: 32 },
-        { selector: 'button[data-slot="dialog-close"]', count: 1, height: 28, width: 28 },
-      ],
-    },
-  })
+  await measureRegion(page, dialog, 'Key registration dialog')
 }

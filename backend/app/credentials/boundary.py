@@ -67,6 +67,7 @@ class ResolvedCredential:
     values: SecretValues = field(repr=False)
     revision: str | None = None
     connection_revision: str | None = None
+    credential_read_at: str | None = None
 
 
 async def open_values(credential: Credential, purpose: DecryptPurpose) -> dict[str, Any]:

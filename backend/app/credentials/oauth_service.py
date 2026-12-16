@@ -27,6 +27,11 @@ from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.credentials import service as credential_service
 from app.credentials import tenant_encryption
 from app.credentials.boundary import open_values
+from app.credentials.definitions.google_workspace_oauth2 import (
+    GOOGLE_AUTH_URL,
+    GOOGLE_TOOL_SCOPES,
+    InvalidGoogleGrant,
+)
 from app.credentials.mcp_oauth_client import build_authorization_url, build_pkce_pair
 from app.credentials.mcp_oauth_prepare import prepare_mcp_oauth_data
 from app.credentials.mcp_oauth_spec import issuer_matches
@@ -117,6 +122,9 @@ async def start_oauth(
     cred = await credential_service.get_for_user(db, credential_id, context)
     if cred is None:
         raise credential_not_found()
+    if cred.status == "disabled":
+        raise HTTPException(status_code=409, detail="credential disabled")
+    starting_revision = cred.connection_revision
     definition = registry.get(cred.definition_key)
     if definition is None or definition.pre_authentication is None:
         raise HTTPException(
@@ -127,7 +135,13 @@ async def start_oauth(
     redirect_uri = data.get("redirect_uri") or fallback_redirect_uri
     code_verifier: str | None = None
     state_metadata: dict[str, Any] = {"definition_key": cred.definition_key}
-    if cred.definition_key == "mcp_oauth2":
+    google = cred.definition_key == "google_workspace_oauth2"
+    if google:
+        redirect_uri = fallback_redirect_uri
+        pair = build_pkce_pair()
+        code_verifier = pair.code_verifier
+        state_metadata["issuer"] = "https://accounts.google.com"
+    elif cred.definition_key == "mcp_oauth2":
         prepared = await prepare_mcp_oauth_data(data, redirect_uri=redirect_uri)
         data, code_verifier, redirect_uri = (
             prepared.data,
@@ -146,7 +160,9 @@ async def start_oauth(
             data["auth_url"] = str(auth_url)
 
     client_id = data.get("client_id")
-    auth_url_base = data.get("auth_url") or data.get("authorization_url")
+    auth_url_base = (
+        GOOGLE_AUTH_URL if google else data.get("auth_url") or data.get("authorization_url")
+    )
     if not client_id or not auth_url_base:
         raise HTTPException(
             status_code=400,
@@ -154,7 +170,9 @@ async def start_oauth(
         )
 
     auth_scope = str(data["scope"]) if data.get("scope") else None
-    if requested_scope:
+    if google:
+        auth_scope = GOOGLE_TOOL_SCOPES
+    elif requested_scope:
         auth_scope = merge_scopes(auth_scope, requested_scope)
         state_metadata["requested_scope"] = auth_scope
 
@@ -162,6 +180,14 @@ async def start_oauth(
     await gc_oauth_states(db, now=now)
 
     state = secrets.token_urlsafe(32)
+    # Discovery may have taken time. Never overwrite a newer configuration.
+    await db.refresh(cred, with_for_update=True)
+    if cred.status == "disabled" or cred.connection_revision != starting_revision:
+        raise HTTPException(status_code=409, detail="credential changed")
+    if not google:
+        await persist_credential_payload(cred, data)
+        await db.flush()
+    state_metadata["connection_revision"] = cred.connection_revision
     db.add(
         CredentialOAuthState(
             state_hash=hash_oauth_state(state),
@@ -175,14 +201,13 @@ async def start_oauth(
             expires_at=now + timedelta(seconds=OAUTH_STATE_TTL_SECONDS),
         )
     )
-    await persist_credential_payload(cred, data)
     await credential_service.write_audit_log(
         db,
         credential_id=cred.id,
         actor_user_id=context.user_id,
         action="update",
         source="api",
-        metadata={"data_changed": True, "trigger": "oauth_start"},
+        metadata={"data_changed": not google, "trigger": "oauth_start"},
     )
     await db.flush()
 
@@ -192,11 +217,13 @@ async def start_oauth(
         redirect_uri=str(redirect_uri),
         state=state,
         scope=auth_scope,
-        code_challenge=(
-            data.get("code_challenge") if isinstance(data.get("code_challenge"), str) else None
-        ),
-        resource=str(data["resource"]) if data.get("resource") else None,
+        code_challenge=pair.code_challenge
+        if google
+        else (data.get("code_challenge") if isinstance(data.get("code_challenge"), str) else None),
+        resource=str(data["resource"]) if not google and data.get("resource") else None,
     )
+    if google:
+        authorization_url += "&access_type=offline&prompt=consent"
     return OAuthStartResult(authorization_url=authorization_url, state=state)
 
 
@@ -230,7 +257,11 @@ async def handle_callback(
         raise OAuthResponseRejected()
     credential_id = pending.credential_id
 
-    result = await db.execute(select(Credential).where(Credential.id == credential_id))
+    result = await db.execute(
+        select(Credential)
+        .where(Credential.id == credential_id)
+        .execution_options(populate_existing=True)
+    )
     cred = result.scalar_one_or_none()
     if cred is None:
         raise credential_not_found()
@@ -238,6 +269,10 @@ async def handle_callback(
         raise credential_forbidden()
     if cred.org_id is None or cred.tenant_id is None:
         raise credential_not_found()
+    revision = state_metadata.get("connection_revision", cred.connection_revision)
+    if cred.status == "disabled" or cred.connection_revision != revision:
+        pending.consumed_at = now
+        raise OAuthResponseRejected()
     await resolve_private_actor(
         db,
         PrivateResourceActor(user_id=pending.user_id, org_id=cred.org_id, tenant_id=cred.tenant_id),
@@ -255,7 +290,16 @@ async def handle_callback(
     if pending.code_verifier:
         data["code_verifier"] = pending.code_verifier
     previous_refresh_token = data.get("refresh_token")
-    refreshed = await definition.pre_authentication(data)
+    try:
+        refreshed = await definition.pre_authentication(data)
+    except InvalidGoogleGrant as exc:
+        pending.consumed_at = now
+        raise OAuthResponseRejected() from exc
+    # Re-read under lock after provider I/O. A user's disable or key edit wins.
+    await db.refresh(cred, with_for_update=True)
+    if cred.status == "disabled" or cred.connection_revision != revision:
+        pending.consumed_at = now
+        raise OAuthResponseRejected()
     data.pop("authorization_code", None)
     data.pop("code_verifier", None)
     data.pop("code_challenge", None)

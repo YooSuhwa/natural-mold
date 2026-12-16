@@ -220,21 +220,7 @@ export async function checkWaits(context: DesignContext) {
     await expect(status).toHaveText(locale === 'ko' ? '연결 기다리는 중' : 'Waiting for connection')
     await measureRegion(page, waiting, 'Waiting card')
     await measureRegion(page, ended, 'Ended wait and restored text')
-    await measureRegion(page, queue, 'Waiting queue', {
-      reviewed: {
-        reason:
-          'e2272a76c queue menu is 28x28 outside pilot pages. Remove on touch-size migration.',
-        expires: '2027-03-31',
-        knownTouchTargets: [
-          {
-            selector: '[data-moldy-queue-item] button[data-slot="button"][aria-expanded="false"]',
-            count: 1,
-            height: 28,
-            width: 28,
-          },
-        ],
-      },
-    })
+    await measureRegion(page, queue, 'Waiting queue')
     await checkComposer(page, waiting)
     await expect
       .soft(status.locator('[data-status="needs_connection"] svg'), 'Waiting status icon')

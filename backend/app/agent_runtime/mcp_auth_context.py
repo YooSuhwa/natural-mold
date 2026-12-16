@@ -96,10 +96,14 @@ class McpAuthContext:
             kind = "oauth"
         else:
             kind = "api_key"
+        read_at = config.get("credential_read_at")
         scope = values.get("scope")
         fixable = "owner" if config.get("credential_fixable_by") == "owner" else "me"
         return cls(
             server_url=url,
+            credential_read_at=datetime.fromisoformat(read_at)
+            if isinstance(read_at, str)
+            else None,
             server_name=str(config.get("mcp_server_name") or urlparse(url).hostname or url),
             server_id=str(config["mcp_server_id"]) if config.get("mcp_server_id") else None,
             credential_id=str(credential_id) if credential_id else None,
@@ -128,6 +132,7 @@ def mcp_auth_fields(
     shared = vars(server).get("credential") if hasattr(server, "__dict__") else None
     return {
         "mcp_server_name": server.name,
+        "credential_read_at": getattr(resolved, "credential_read_at", None),
         "credential_id": str(resolved.credential_id) if resolved is not None else None,
         "credential_definition_key": getattr(server, "credential_definition_key", None)
         or getattr(shared, "definition_key", None),

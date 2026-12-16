@@ -201,6 +201,7 @@ export function SkillCredentialBindingsPanel({
                 </p>
               ) : null}
               <CredentialPicker
+                ariaLabel={requirement.label || requirement.key}
                 value={current}
                 onChange={(next) => handleCredentialChange(requirement.key, next)}
                 definitionKeys={[requirement.definition_key]}
