@@ -9800,6 +9800,7 @@
     },
     "saved": "Feature settings saved",
     "workspaceReadiness": {
+      "personal_docker": "On personal local Docker, {count} bundled document skills are eligible. Other skills run in a fresh workspace on each call.",
       "ready": "Applies only to the {count} skills the operator measured and approved for time and cost. Other skills run in a new workspace on every call.",
       "image_not_pinned": "The operator has not pinned the sandbox image to a digest, so every skill runs in a new workspace on every call.",
       "no_evidence": "The operator has not registered a reuse measurement, so every skill runs in a new workspace on every call.",
@@ -9881,7 +9882,7 @@
         },
         "workspace": {
           "label": "Conversation workspace reuse",
-          "description": "Later work in the same conversation can reuse intermediate files. It applies to skills whose time and cost the installation operator has verified on a pinned image with skill sandboxing enabled.",
+          "description": "Reuse a workspace and intermediate files when running a skill again in the same conversation.",
           "idle_seconds": {
             "label": "Workspace idle time (seconds)",
             "description": "Pause an unused workspace after this time. It is deleted if the retention period ends first."

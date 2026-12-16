@@ -183,6 +183,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - opensandbox_data:/var/lib/opensandbox
+      - sandbox_identity:/run/moldy-sandbox
       - moldy_runtime:/run/moldy:ro
     healthcheck:
       test:
@@ -199,6 +200,7 @@ services:
         condition: service_completed_successfully
       skill-sandbox-image:
         condition: service_completed_successfully
+        restart: true
     restart: unless-stopped
 
   pii-model-fetch:
@@ -365,6 +367,7 @@ services:
     env_file: *backend-env-file
     volumes:
       - backend_data:/app/data
+      - sandbox_identity:/run/moldy-sandbox:ro
       - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
@@ -395,6 +398,7 @@ services:
     env_file: *backend-env-file
     volumes:
       - backend_data:/app/data
+      - sandbox_identity:/run/moldy-sandbox:ro
       - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
@@ -420,6 +424,7 @@ services:
       opensandbox:
         condition: service_healthy
         required: false
+        restart: true
       mcp-runtime:
         condition: service_healthy
         required: false
@@ -471,6 +476,7 @@ volumes:
   openfga_data:
   moldy_runtime:
   opensandbox_data:
+  sandbox_identity:
   pii_model:
 
 secrets:

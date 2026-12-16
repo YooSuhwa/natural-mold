@@ -1,14 +1,16 @@
 import os
+import re
 from pathlib import Path
 from typing import Final, Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.authz.config import AuthzSettings
 from app.chat_gateway_origin import HttpOrigin, StreamRetryProvider
 
+_COMPOSE_IMAGE = Path("/run/moldy-sandbox/image-id")
 _BUNDLED_EVIDENCE = Path("/etc/moldy/workspace/approved.json")
 
 
@@ -316,6 +318,42 @@ class Settings(AuthzSettings):
     mcp_oauth_client_deployment: str = "default"
 
     cors_allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    _compose_pin: str = PrivateAttr(default="")
+
+    @model_validator(mode="after")
+    def _pin_personal_image(self) -> "Settings":
+        if self.skill_sandbox_image == "moldy-skill-sandbox:local" and self._local_profile():
+            try:
+                pin = _COMPOSE_IMAGE.read_text(encoding="ascii").strip()
+            except (OSError, UnicodeError):
+                return self
+            if re.fullmatch(r"sha256:[0-9a-f]{64}", pin):
+                self._compose_pin = self.skill_sandbox_image = pin
+                if "goal_sandbox_enabled" not in self.model_fields_set:
+                    self.goal_sandbox_enabled = True
+        return self
+
+    def _local_profile(self) -> bool:
+        return (
+            self.app_env == "dev"
+            and self.install_profile == "minimal"
+            and self.storage_backend == self.artifact_storage_backend == "local"
+            and self.skill_sandbox_enabled
+            and self.skill_sandbox_use_server_proxy
+            and self.skill_sandbox_domain == "opensandbox:8090"
+            and bool(self.skill_sandbox_api_key)
+            and self.goal_sandbox_evidence_path is None
+        )
+
+    @property
+    def personal_docker(self) -> bool:
+        return (
+            self.goal_sandbox_enabled
+            and bool(self._compose_pin)
+            and self.skill_sandbox_image == self._compose_pin
+            and self._local_profile()
+        )
 
     @property
     def cors_origins_list(self) -> list[str]:

@@ -23,6 +23,10 @@ path = "/var/lib/opensandbox/opensandbox.db"
 
 [docker]
 network_mode = "bridge"
+# The server probes inside its own namespace. Stay below Docker's dynamic host
+# ports so that existing published Postgres etc. do not collide with egress.
+port_range_min = 20000
+port_range_max = 29999
 publish_host = "@PUBLISH_HOST@"
 host_ip = "@HOST_IP@"
 drop_capabilities = ["AUDIT_WRITE", "MKNOD", "NET_ADMIN", "NET_RAW", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_TIME", "SYS_TTY_CONFIG"]

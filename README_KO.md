@@ -203,8 +203,7 @@ docker compose up -d --build
   패키지로 올리거나, 스킬 빌더(`/skills/builder`)와 대화하며 만듭니다. 스킬마다 소스,
   버전과 되돌리기, 평가(스킬 있음/없음 비교와 비용 포함), 사용자 피드백을 다루는
   스튜디오가 있습니다. 스킬 스크립트는 `execute_in_skill`로 실행되며 기본적으로 승인을
-  거치고, `SKILL_SANDBOX_ENABLED`(Docker 스택에서는 켜짐)이면 호출마다 새 샌드박스
-  컨테이너에서 실행됩니다.
+  거치고, `SKILL_SANDBOX_ENABLED`(Docker 스택에서는 켜짐)이면 샌드박스에서 실행됩니다.
 - **승인과 등록 정책.** 회사는 도구·MCP·스킬·서브에이전트의 승인 모드를 제한하고,
   등록 검토와 공유 범위를 정할 수 있습니다. 회사 정책이 허용하면 사용자가 현재 대화에
   한해 도구를 허용하고 철회할 수 있습니다. [도구 운영 정책](docs/exec-plans/active/tool-governance-plan.md)
@@ -340,15 +339,17 @@ Vite가 출력한 로컬 주소에서 `/office/studio`를 여세요. 개발 서�
 
 ### 스킬 샌드박스
 
-Docker 스택에서는 `execute_in_skill`을 호출할 때마다 새 컨테이너에서 실행하고, 호출이 끝나면
-그 컨테이너를 지웁니다. 스크립트는 일반 사용자로 실행되고, 그 스킬의 파일과 대화의 출력 파일만
+개인용 로컬 Docker에서 기본 DOCX·PPTX·XLSX 생성기는 같은 대화에서 작업환경을 재사용합니다.
+비용 증빙이나 조직 승인은 필요 없습니다. [적용 조건과 예외](docs/design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용)를 참고하세요.
+일반 스킬은 호출마다 새 컨테이너에서 실행하고 호출이 끝나면 지웁니다. 스크립트는 일반 사용자로 실행되고, 그 스킬의 파일과 대화의 출력 파일만
 보며, 자격 증명은 그 명령에만 들어갑니다. 네트워크는 스킬이 `requires_network`를 선언했을 때만
 열리고, 그때도 내부 주소는 막힙니다.
 
 ```bash
 docker compose ps opensandbox                       # 샌드박스 서버: healthy
 docker compose logs opensandbox                     # 서버 로그
-docker ps --filter name=sandbox-                    # 스킬이 실행되는 동안에만 보이는 샌드박스
+docker ps --filter name=sandbox-                    # 실행 중이거나 보존 중인 샌드박스
+GOAL_SANDBOX_ENABLED=false docker compose up -d backend run-worker  # 재사용만 끄기
 SKILL_SANDBOX_ENABLED=false docker compose up -d    # 끄기: 백엔드 컨테이너 안에서 실행
 ```
 
@@ -548,7 +549,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `INBOX_AGENT_SOURCES_ENABLED` | `true` | 에이전트가 대화에 입력을 넣을 수 있게 합니다(백그라운드 서브에이전트 결과, 부모의 후속 지시, 다른 대화의 요청과 회신). 구버전 서버가 남아 있는 롤링 업그레이드 동안에는 `false`로 두었다가 모든 서버가 이 행을 읽는 버전이 되면 지웁니다(`docs/operator-setup.md` 9.2). 긴급 정지로도 씁니다. 다른 대화의 요청은 사용자가 수신을 켠 뒤 받습니다. |
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | 사용자가 입력하지 않았는데 한 대화가 연달아 시작할 수 있는 런 수와 그 비용 합계 상한입니다(`0`은 상한 없음). 조직은 횟수를 더 낮출 수 있습니다. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | 공식 OpenAI API 캐시 키를 사용할 조직의 초기 목록. 회사 설정 → 모델에서 이 회사에 해당하는 조직을 확인하고 저장하면 다음 런부터 회사 목록을 쓴다. 빈 목록도 회사 설정으로 적용한다. 같은 선택을 다시 저장해도 변경 이력이 늘지 않는다. ‘설치 설정 따르기’로 되돌릴 수 있다. |
-| `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 호출마다 새 OpenSandbox 샌드박스에서 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
+| `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 OpenSandbox에서 격리 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, 빈 값 | 샌드박스 서버 주소와 키. Docker 스택이 둘 다 설정합니다(`opensandbox:8090`, 생성된 키). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (Docker 스택은 `true`) | 서버를 거쳐 샌드박스에 접속. 백엔드가 컨테이너 안에 있을 때 필요합니다. |
 | `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (Docker 스택은 `moldy-skill-sandbox:local`) | 샌드박스 이미지. `moldy-skill-sandbox`에는 Node 26.15.0와 skill-node 패키지도 있습니다. |

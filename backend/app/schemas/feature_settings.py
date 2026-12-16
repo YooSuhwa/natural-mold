@@ -73,6 +73,7 @@ class WorkspaceReadiness(BaseModel):
     model_config = ConfigDict(frozen=True)
     readiness: Literal[
         "ready",
+        "personal_docker",
         "image_not_pinned",
         "no_evidence",
         "evidence_invalid",

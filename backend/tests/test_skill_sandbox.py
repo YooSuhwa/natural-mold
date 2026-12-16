@@ -409,3 +409,33 @@ async def test_invalid_domain_entries_never_widen_network_access(
     monkeypatch.setattr(settings, "skill_sandbox_allowed_domains", "")
     profile = {"requires_network": True, "network_domains": [None, 1, "*", "demo.invalid"]}
     assert skill_sandbox.network_domains(profile) == ("demo.invalid",)
+
+
+@pytest.mark.parametrize("modified", [False, True])
+async def test_private_document_input_is_scoped_to_the_pinned_generator(
+    fake: FakeSandbox, tmp_path: Path, modified: bool
+) -> None:
+    import shutil
+
+    package = Path(__file__).parents[1] / "app/seed/system_skill_packages/docx-document"
+    skill = tmp_path / "skill"
+    shutil.copytree(package, skill)
+    if modified:
+        (skill / "extra.txt").write_text("unreviewed")
+    output = tmp_path / "outputs"
+    work = output / ".moldy-work"
+    work.mkdir(parents=True)
+    (work / "chosen.json").write_bytes(b"{}")
+    (work / "private.json").write_bytes(b"private")
+    source = "/workspace/outputs/.moldy-work/chosen.json"
+    await skill_sandbox.run_in_sandbox(
+        ["node", "scripts/create_docx.cjs", "--input", source, "--output", "report.docx"],
+        skill_dir=skill,
+        output_dir=output,
+        env={},
+        timeout_seconds=30,
+        domains=(),
+    )
+    assert (source in fake.written) is not modified
+    assert "/workspace/outputs/.moldy-work/private.json" not in fake.written
+    assert fake.killed and fake.closed

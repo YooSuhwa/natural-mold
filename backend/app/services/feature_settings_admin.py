@@ -46,6 +46,7 @@ from app.schemas.feature_settings import (
     WorkspaceReadiness,
 )
 from app.services import audit_service
+from app.services.goal_sandbox_personal import LOCAL_PACKAGES, personal_workspace
 from app.services.goal_sandbox_profile import workspace_readiness
 from app.services.orgs.info import OrgMutationRequest
 from app.services.orgs.versioning import bump_version
@@ -73,7 +74,7 @@ def _rows(layer: Layer, stored: Stored) -> tuple[FeatureRow, ...]:
                 stored=saved if isinstance(saved, bool) else None,
                 own=saved
                 if isinstance(saved, bool)
-                else layer != setting.layers[0] or bool(setting.defaults[stored.kind]),
+                else layer != setting.layers[0] or bool(stored.default_for(setting)),
                 allowed_above=allowed_above(setting, layer, stored),
             )
         )
@@ -191,9 +192,18 @@ async def organization_features(
     db: AsyncSession, organization: Organization
 ) -> FeatureSettingsView:
     stored = await _org_stored(db, organization)
-    workspace = await _workspace()
+    personal = await personal_workspace(db, organization)
+    workspace = (
+        WorkspaceReadiness(readiness="personal_docker", approved_packages=len(LOCAL_PACKAGES))
+        if personal
+        else await _workspace()
+    )
     if workspace is not None:
-        stored = replace(stored, workspace_ready=workspace.readiness == "ready")
+        stored = replace(
+            stored,
+            personal_workspace=personal,
+            workspace_ready=personal or workspace.readiness == "ready",
+        )
     return FeatureSettingsView(
         features=_rows("organization", stored),
         limits=_limits("organization", stored),

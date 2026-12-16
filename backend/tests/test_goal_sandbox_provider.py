@@ -1,5 +1,6 @@
 """Remote command budget and fail-closed boundaries for a retained workspace."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -102,3 +103,27 @@ async def test_snapshot_checks_processes_before_reading_in_one_command() -> None
     with pytest.raises(SkillSandboxError):
         await provider.collect_outputs(sandbox)
     sandbox.files.read_bytes.assert_not_awaited()
+
+
+async def test_personal_document_collision_keeps_the_original_and_renames_the_receipt(
+    tmp_path: Path,
+) -> None:
+    import json
+    from uuid import uuid4
+
+    from app.agent_runtime.personal_sandbox_document import preserve_document
+
+    sandbox = AsyncMock()
+    run_id = uuid4()
+    original = tmp_path / "report.docx"
+    original.write_bytes(b"first")
+    files = {"report.docx": b"second"}
+    stdout = await preserve_document(sandbox, tmp_path, files, "ok", run_id)
+    name = f"report-{run_id.hex[:12]}.docx"
+    assert json.loads(stdout)["file"] == name
+    moved = sandbox.files.move_files.await_args.args[0][0]
+    assert moved.src == "/workspace/.moldy-export/report.docx"
+    assert moved.dest == f"/workspace/.moldy-export/{name}"
+    provider.publish_outputs(tmp_path, files)
+    assert original.read_bytes() == b"first"
+    assert (tmp_path / name).read_bytes() == b"second"

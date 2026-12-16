@@ -278,3 +278,79 @@ def test_automatic_switch_requires_sandbox_and_evidence_and_respects_stop(report
     monkeypatch.delenv("GOAL_SANDBOX_ENABLED")
     path.unlink()
     assert not config._load_settings().goal_sandbox_enabled
+
+
+def test_personal_compose_pins_only_its_healthy_local_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import config
+
+    pin = tmp_path / "image-id"
+    monkeypatch.setattr(config, "_COMPOSE_IMAGE", pin)
+    monkeypatch.setattr(config, "_BUNDLED_EVIDENCE", tmp_path / "missing")
+    for key in ("GOAL_SANDBOX_ENABLED", "GOAL_SANDBOX_EVIDENCE_PATH"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SKILL_SANDBOX_ENABLED", "true")
+    monkeypatch.setenv("SKILL_SANDBOX_USE_SERVER_PROXY", "true")
+    monkeypatch.setenv("SKILL_SANDBOX_DOMAIN", "opensandbox:8090")
+    monkeypatch.setenv("SKILL_SANDBOX_API_KEY", "local-test")
+    monkeypatch.setenv("SKILL_SANDBOX_IMAGE", "moldy-skill-sandbox:local")
+
+    assert not config._load_settings().goal_sandbox_enabled
+    pin.write_text("sha256:truncated")
+    assert not config._load_settings().goal_sandbox_enabled
+    digest = "sha256:" + "1" * 64
+    pin.write_text(digest)
+    local = config._load_settings()
+    assert local.goal_sandbox_enabled and local.personal_docker
+    assert local.skill_sandbox_image == digest
+    for key, value in {
+        "GOAL_SANDBOX_ENABLED": "false",
+        "SKILL_SANDBOX_ENABLED": "false",
+        "SKILL_SANDBOX_USE_SERVER_PROXY": "false",
+        "SKILL_SANDBOX_DOMAIN": "remote:8090",
+        "SKILL_SANDBOX_API_KEY": "",
+        "SKILL_SANDBOX_IMAGE": digest,
+        "INSTALL_PROFILE": "kubernetes",
+        "APP_ENV": "production",
+        "STORAGE_BACKEND": "s3",
+        "ARTIFACT_STORAGE_BACKEND": "s3",
+    }.items():
+        with monkeypatch.context() as patch:
+            patch.setenv(key, value)
+            configured = config._load_settings()
+            assert not configured.personal_docker and not configured.goal_sandbox_enabled, key
+    monkeypatch.setenv("GOAL_SANDBOX_EVIDENCE_PATH", str(tmp_path / "operator.json"))
+    assert not config._load_settings().personal_docker
+
+
+def test_local_generators_pin_all_shipped_bytes() -> None:
+    from app.services.goal_sandbox_personal import LOCAL_PACKAGES
+
+    root = Path(__file__).resolve().parents[1] / "app/seed/system_skill_packages"
+    assert set(LOCAL_PACKAGES) == {"docx-document", "pptx-presentation", "xlsx-spreadsheet"}
+    for slug, digest in LOCAL_PACKAGES.items():
+        assert compute_package_tree_hash(root / slug) == digest
+
+
+def test_personal_document_stages_only_one_private_json(tmp_path: Path) -> None:
+    from app.agent_runtime.personal_sandbox_document import document_input, read_input
+    from app.agent_runtime.skill_sandbox import SkillSandboxError
+
+    args = ["node", "scripts/create_docx.cjs", "--output", "demo.docx", "--input"]
+    assert document_input([*args, "examples/e2e-docx.json"]) == ""
+    for unsafe in ("../input.json", "/workspace/outputs/.moldy-work/../file.json", "/etc/test"):
+        assert document_input([*args, unsafe]) is None
+    name = document_input([*args, "/workspace/outputs/.moldy-work/input.json"])
+    assert name == "input.json"
+    work = tmp_path / ".moldy-work"
+    work.mkdir()
+    (work / name).write_bytes(b"{}")
+    assert read_input(tmp_path, name) == b"{}"
+    (work / "link.json").symlink_to(work / name)
+    with pytest.raises(SkillSandboxError):
+        read_input(tmp_path, "link.json")
+    work.rename(tmp_path / "outside")
+    work.symlink_to(tmp_path / "outside", target_is_directory=True)
+    with pytest.raises(SkillSandboxError):
+        read_input(tmp_path, name)

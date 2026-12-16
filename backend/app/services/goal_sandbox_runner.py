@@ -14,7 +14,7 @@ from opensandbox.exceptions import SandboxException
 from sqlalchemy import select
 
 from app.agent_runtime import goal_sandbox_provider as provider
-from app.agent_runtime import skill_sandbox
+from app.agent_runtime import personal_sandbox_document, skill_sandbox
 from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
 from app.config import settings
 from app.database import SessionTenant, tenant_session
@@ -47,6 +47,10 @@ async def run_if_eligible(
         or set(env) - {"PYTHONPATH", "HOME", "SKILL_OUTPUT_DIR", "OUTPUTS_DIR"}
     ):
         return None
+    local = settings.personal_docker
+    input_name = personal_sandbox_document.document_input(args) if local else ""
+    if input_name is None:
+        return None
     files = await asyncio.to_thread(
         skill_sandbox.read_skill_tree, skill_dir, settings.skill_max_package_bytes
     )
@@ -63,6 +67,13 @@ async def run_if_eligible(
         )
         retention_seconds = numeric_limit(
             WORKSPACE_RETENTION_SECONDS, stored_values(None, org_settings)
+        )
+        content = (
+            await asyncio.to_thread(
+                personal_sandbox_document.read_input, ctx.output_dir, input_name
+            )
+            if input_name
+            else None
         )
         claim = await leases.acquire(db, scope, ttl=timedelta(seconds=timeout_seconds + 240))
         if claim is None:
@@ -95,6 +106,8 @@ async def run_if_eligible(
         await provider.prepare_workspace(
             sandbox, files, new=claim.action == "create", skill_hash=digest
         )
+        if content is not None:
+            await personal_sandbox_document.stage_input(sandbox, input_name, content)
         timer.mark("skill_delivery")
         async with tenant_session(actor) as db:
             authorized = await resolve_goal_sandbox_scope(db, ctx, descriptor, skill_hash=digest)
@@ -107,8 +120,13 @@ async def run_if_eligible(
             sandbox, args, {**env, "MOLDY_GOAL_WORK_DIR": provider.WORK_DIR}, timeout_seconds
         )
         timer.mark("execution")
+        stdout = run.stdout
         if run.returncode == 0 and not run.timed_out:
             outputs = await provider.collect_outputs(sandbox)
+            if local:
+                stdout = await personal_sandbox_document.preserve_document(
+                    sandbox, ctx.output_dir, outputs, stdout, UUID(ctx.goal_sandbox_run_id)
+                )
             manifest = provider.output_manifest(outputs)
             async with tenant_session(actor) as db:
                 if not await leases.record_outputs_ready(
@@ -148,7 +166,7 @@ async def run_if_eligible(
             timer.mark("publish")
         timer.log()
         return SkillRunResult(
-            run.stdout, run.stderr, run.returncode, run.timed_out, sandbox_id=sandbox.id
+            stdout, run.stderr, run.returncode, run.timed_out, sandbox_id=sandbox.id
         )
     except SandboxException as exc:
         logger.warning("goal sandbox request failed: %s", type(exc).__name__)

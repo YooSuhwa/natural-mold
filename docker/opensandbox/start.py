@@ -25,6 +25,25 @@ CONFIG = Path("/var/lib/opensandbox/sandbox.toml")
 
 client = docker.from_env()
 container = client.containers.get(socket.gethostname())
+# Pin the image of this project's completed build service, never a mutable global tag.
+# Only the OpenSandbox server needs the Docker socket. The app sees a read-only ID.
+pin = Path("/run/moldy-sandbox/image-id")
+project = container.labels.get("com.docker.compose.project")
+if pin.parent.is_dir():
+    pin.unlink(missing_ok=True)
+    if project:
+        builders = client.containers.list(
+            all=True,
+            filters={
+                "label": [
+                    f"com.docker.compose.project={project}",
+                    "com.docker.compose.service=skill-sandbox-image",
+                ]
+            },
+        )
+        if len(builders) == 1 and builders[0].attrs["State"]["ExitCode"] == 0:
+            pin.write_text(builders[0].attrs["Image"], encoding="ascii")
+
 if "bridge" not in container.attrs["NetworkSettings"]["Networks"]:
     client.networks.get("bridge").connect(container)
 
@@ -45,7 +64,9 @@ for image in (config["runtime"]["execd_image"], config["egress"]["image"]):
         client.images.pull(image)
 
 CONFIG.write_text(
-    TEMPLATE.read_text().replace("@PUBLISH_HOST@", publish_host).replace("@HOST_IP@", host_ip)
+    TEMPLATE.read_text()
+    .replace("@PUBLISH_HOST@", publish_host)
+    .replace("@HOST_IP@", host_ip)
 )
 os.environ["SANDBOX_CONFIG_PATH"] = str(CONFIG)
 print(f"opensandbox: sandbox ports on {publish_host}, reached at {host_ip}", flush=True)
