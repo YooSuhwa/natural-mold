@@ -169,7 +169,9 @@ async def claim_effect(
     if hold:
         if hold.state != "reserved":
             raise ContractError("unreserved")
-        hold.state = "dispatching"
+        from .budget import before_send
+
+        await before_send(db, row, hold)
     if call:
         if await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id)):
             raise ContractError("missing_effect")

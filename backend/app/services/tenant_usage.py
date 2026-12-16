@@ -27,6 +27,7 @@ from app.schemas.usage_limits import (
     TenantOrgUsage,
     TenantUsageSummary,
 )
+from app.tenancy.company_charges import company_cost
 from app.tenancy.limit_balance import balance_of
 from app.tenancy.limit_usage import (
     Subject,
@@ -99,13 +100,17 @@ async def tenant_usage(
         for org in orgs
     ]
     items.sort(key=lambda item: (-item.total_cost_usd, item.name, str(item.org_id)))
+    exclusive = await company_cost(db, tenant_id, from_date, to_date + timedelta(days=1))
+    totals, keys = _totals(total), _totals(company_keys)
+    for summary in (totals, keys):
+        summary["total_cost_usd"] += float(exclusive)
     return TenantUsageSummary(
         tenant_id=tenant_id,
         from_date=from_date,
         to_date=to_date,
         organizations=items,
-        company_keys=UsageTotals(**_totals(company_keys)),
-        **_totals(total),
+        company_keys=UsageTotals(**keys),
+        **totals,
     )
 
 

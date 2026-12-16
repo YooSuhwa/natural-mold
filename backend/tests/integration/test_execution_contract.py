@@ -130,3 +130,65 @@ async def test_g03_forced_scope_and_null_organization(engines):
             assert error.value.orig.sqlstate == "42501"
             await db.rollback()
         assert not (await db.scalars(select(ExecutionRequest))).all()
+
+
+async def test_g07_two_organizations_first_period(engines):
+    import asyncio
+    from decimal import Decimal
+
+    from app.models.execution_contract import Effect, Reservation
+    from app.services.execution_contract.budget import Quote, reserve
+    from app.services.execution_contract.identity import ContractError
+
+    owner, app = engines
+    t, a, b, user = [uuid4() for _ in range(4)]
+    refs = []
+    async with AsyncSession(owner) as db:
+        await seed_company(db, t, a, b)
+        for org in (a, b):
+            scope = Scope(t, org)
+            request = sample(scope, user)
+            db.add(request)
+            await db.flush()
+            effect = Effect(
+                **scope.columns(),
+                request_id=request.request_id,
+                path_id=uuid4(),
+                call_id="call",
+                slot_key="turn-1",
+                effect_kind="search",
+                args_digest="b" * 64,
+                plan_digest="c" * 64,
+                idempotency_class="none",
+            )
+            db.add(effect)
+            await db.flush()
+            refs.append((scope, effect.effect_id))
+        await db.commit()
+    barrier = asyncio.Barrier(2)
+
+    async def worker(scope, eid):
+        async with AsyncSession(app) as db:
+            await set_scope(db, scope)
+            effect = await db.get(Effect, eid)
+            assert effect
+            await barrier.wait()
+            try:
+                hold = await reserve(db, effect, Quote(Decimal(70), "v1", "search", "company"))
+            except ContractError as exc:
+                assert exc.code == "budget_exceeded"
+                await db.commit()
+                return False
+            assert hold.max_amount == 70
+            print("G07", effect.request_id, eid, hold.reservation_id)
+            await db.commit()
+            return True
+
+    assert sum(await asyncio.gather(*(worker(*ref) for ref in refs))) == 1
+    async with AsyncSession(owner) as db:
+        held = (
+            await db.scalars(select(Reservation.max_amount).where(Reservation.tenant_id == t))
+        ).all()
+        assert held == [Decimal(70)]
+        print("G07 held", held, "available", 100 - sum(held))
+        assert 100 - sum(held) == 30

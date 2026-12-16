@@ -38,6 +38,7 @@ def upgrade() -> None:
             subject_key VARCHAR NOT NULL,
             period_kind VARCHAR NOT NULL,
             period_start TIMESTAMP WITH TIME ZONE NOT NULL,
+            lifetime_limit NUMERIC(20, 8),
             period_end TIMESTAMP WITH TIME ZONE,
             currency VARCHAR NOT NULL,
             tenant_id UUID NOT NULL,

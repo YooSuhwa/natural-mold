@@ -272,6 +272,7 @@ class BudgetPeriod(Versioned, Base):
     subject_key: Mapped[str]
     period_kind: Mapped[str]
     period_start: Mapped[datetime] = mapped_column(TIME)
+    lifetime_limit: Mapped[Decimal | None] = mapped_column(MONEY)
     period_end: Mapped[datetime | None] = mapped_column(TIME)
     currency: Mapped[str] = mapped_column(default="USD")
     __table_args__ = (
