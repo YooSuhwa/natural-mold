@@ -24,6 +24,10 @@ class RunOwnershipLost(GraphBubbleUp, RuntimeError):
     """A worker can no longer act on behalf of this running generation."""
 
 
+class ExecutionPermissionChanged(RunOwnershipLost):
+    """The owner must stop and record a failure, subject to its original fence."""
+
+
 @dataclass(frozen=True, slots=True)
 class RunFence:
     run_id: uuid.UUID
@@ -166,7 +170,7 @@ async def authorize_boundary(db: AsyncSession, fence: RunFence, action: str) -> 
     if fence.contract_version != 1 or (
         action != "publish" and not available(ctx.tenant_id, ctx.org_id)
     ):
-        raise RunOwnershipLost("Execution contract paused")
+        raise ExecutionPermissionChanged("Execution contract paused")
     pid = await db.scalar(
         select(Participant.participant_id).where(
             Participant.run_id == fence.run_id,
@@ -176,4 +180,4 @@ async def authorize_boundary(db: AsyncSession, fence: RunFence, action: str) -> 
         )
     )
     if not pid or not (await check_access(db, pid, action, Pins(ctx, fence.credentials))).allowed:
-        raise RunOwnershipLost("Execution permission changed")
+        raise ExecutionPermissionChanged("Execution permission changed")

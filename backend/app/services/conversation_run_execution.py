@@ -25,6 +25,7 @@ from app.agent_runtime.streaming import StreamErrorRecord
 from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import persist_completed_outputs, settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
+from app.chat_recovery.fence import ExecutionPermissionChanged
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.history_ids import historical_input_scope
 from app.conversation_runs.commands import is_legacy
@@ -318,6 +319,14 @@ async def _run_conversation(
         elif worker_attr("has_interrupt_events")(ctx.trace_sink):
             final_status = "interrupted"
             interrupt_id = worker_attr("interrupt_id_from_events")(ctx.trace_sink)
+    except ExecutionPermissionChanged:
+        registry.mark_finishing(run_id)
+        rejected_before_start = start is None and fence is None
+        finalize_needed = True
+        private_callbacks = False
+        final_status = "failed"
+        error_code = "authority_revoked"
+        error_message = "실행 권한이 변경되어 작업을 중단했습니다."
     except RunOwnershipLost:
         finalize_needed = False
     except asyncio.CancelledError:

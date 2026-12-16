@@ -22,6 +22,7 @@ from app.agent_runtime.runtime_config import (
     WorkflowEditGraphConfig,
 )
 from app.authz.worker_conversation_scope import WorkerConversationTarget
+from app.chat_recovery.fence import ExecutionPermissionChanged
 from app.chat_recovery.identity import (
     RecoveryPolicyChanged,
     recovery_pin_matches,
@@ -143,7 +144,7 @@ async def prepare_owned_start(
                     or not available(ctx.tenant_id, ctx.org_id)
                     or not (await check_access(session, actor, "prepare", Pins(ctx))).allowed
                 ):
-                    raise RunOwnershipLost("Execution permission changed")
+                    raise ExecutionPermissionChanged("Execution permission changed")
     conversation = WorkerConversationTarget(conversation_id, cfg.org_context)
     if cfg.room_text_only:
         if attachment_ids or moldy_source not in {"chat", "start", "resume"}:

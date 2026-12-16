@@ -85,7 +85,11 @@ async def check_access(
         proof = await acquire_execution_proof(
             db, ctx, root_agent_id=run.agent_id, conversation_ids=(run.conversation_id,)
         )
-        if proof.archived_bypass or actor.actor_agent_id not in proof.agent_ids:
+        if (
+            proof.archived_bypass
+            or actor.actor_agent_id not in proof.agent_ids
+            or not proof.covers_conversation(run.conversation_id)
+        ):
             return Decision("denied")
         await require_executable_agent_tree(db, AgentExecutionTarget(run.agent_id, ctx, run=True))
     except (AppError, ExecutionProofError):
