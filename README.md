@@ -109,6 +109,10 @@ See the [Docker Compose installation guide](docs/docker-quickstart.md) for what 
 contains, how to change host ports (for example `MOLDY_POSTGRES_PORT`) and how
 to start over (`docker compose down -v` deletes the volumes).
 
+For automatic [document engine selection](scripts/document-engines/README.md), run
+`python3 scripts/document-engines/deploy.py auto up -d --build`. A verified bundle enables
+editing, conversions and OCR. Missing or invalid bundles retain the built-in previews.
+
 Signup verification and password reset use Resend. An operator sets the sending
 key and From address in **Settings → System Credentials → Account email**, then
 confirms a test email to activate the configuration. Moldy encrypts the saved key.

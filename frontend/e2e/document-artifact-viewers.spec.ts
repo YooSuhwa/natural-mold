@@ -10,6 +10,7 @@ import {
   type APIRequestContext,
   type Locator,
   type Page,
+  type Response,
 } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { approveExecuteInSkill, waitForAcceptedRunStart } from './langgraph-v3-helpers'
@@ -1937,12 +1938,10 @@ test.describe('Document artifact viewers', () => {
     }
     await page.reload()
     await expect(composer).toBeEnabled()
-    const pdfHeaders: string[][] = []
-    page.on('response', async (response) => {
-      const mime = response.headers()['content-type']
-      if (response.ok() && mime === 'application/pdf') {
-        const buffer = await response.body()
-        pdfHeaders.push([mime, buffer.toString('ascii', 0, 5)])
+    let pdfResponse: Response | undefined
+    page.on('response', (response) => {
+      if (response.ok() && response.headers()['content-type'] === 'application/pdf') {
+        pdfResponse = response
       }
     })
     const verifyBody = async (dialog: Locator, { kind, name }: (typeof originals)[number]) => {
@@ -1963,7 +1962,11 @@ test.describe('Document artifact viewers', () => {
         await expect(dialog.frameLocator('iframe').getByText('봄 일정')).toBeVisible()
       else if (kind === 'pdf') {
         await expect(dialog.getByTestId('pdf-page')).toBeVisible({ timeout: 15000 })
-        await expect.poll(() => pdfHeaders.at(-1)).toEqual(['application/pdf', '%PDF-'])
+        const response = pdfResponse
+        pdfResponse = undefined
+        if (!response) throw Error('Missing PDF response for ' + name)
+        expect(response.headers()['content-type']).toBe('application/pdf')
+        expect((await response.body()).toString('ascii', 0, 5)).toBe('%PDF-')
         await expect
           .poll(() => visibleCanvasPixelCount(dialog.getByTestId('pdf-page')))
           .toBeGreaterThan(100)
@@ -2000,7 +2003,7 @@ test.describe('Document artifact viewers', () => {
       { title: '첨부 참조 검사' },
     )
     const flags = await getJson<{ read_v2: boolean }>(api, API_BASE + '/api/documents/capabilities')
-    expect(flags.read_v2).toBe(config.requireEngines)
+    expect(flags.read_v2).toBe(true)
     const searches: string[] = []
     const track = (request: { url(): string }) => {
       const url = new URL(request.url())
