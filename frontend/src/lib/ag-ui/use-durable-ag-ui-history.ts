@@ -78,7 +78,7 @@ export function useDurableAgUiHistory({
     let readScope = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     let retryDelay = 200
-    let accessTimer: ReturnType<typeof setTimeout> | undefined
+    let interruptTimer: ReturnType<typeof setTimeout> | undefined
 
     function schedule() {
       if (scheduled || !mounted) return
@@ -115,7 +115,7 @@ export function useDurableAgUiHistory({
       if (mounted && !agent.documentDetached && !read) requestFreshHistory()
     }
 
-    async function importCurrentBranch(recheckAccess = false) {
+    async function importCurrentBranch(backgroundRefresh = false) {
       const previous = session.getSnapshot().snapshot
       const request = Symbol()
       const signal = readScope.signal
@@ -145,7 +145,7 @@ export function useDurableAgUiHistory({
         refreshRejected = false
         retryDelay = 200
         if (
-          !recheckAccess ||
+          !backgroundRefresh ||
           !previous ||
           replaceEqualDeep(previous, state.snapshot) !== previous
         ) {
@@ -181,7 +181,7 @@ export function useDurableAgUiHistory({
           reportClientWarning('AgUiHistory', 'Unable to read the selected conversation.')
           return
         }
-        if (!recheckAccess) retry()
+        if (!backgroundRefresh) retry()
       } finally {
         if (read === request) {
           read = null
@@ -214,39 +214,47 @@ export function useDurableAgUiHistory({
       schedule()
     }
 
-    function legacyApprovalVisible() {
+    function interruptRefreshDelay() {
       const state = session.getSnapshot()
       const native = thread.getState()
-      return (
-        !currentReadOnly.current &&
-        document.visibilityState === 'visible' &&
-        !state.readDenied &&
-        !state.activeRunId &&
-        !native.isLoading &&
-        !native.isRunning &&
-        !agent.isRunning &&
-        !!state.snapshot?.interruptRunId &&
+      if (
+        currentReadOnly.current ||
+        document.visibilityState !== 'visible' ||
+        state.readDenied ||
+        state.readPaused ||
+        state.activeRunId ||
+        native.isLoading ||
+        native.isRunning ||
+        agent.isRunning
+      )
+        return null
+      if (state.interrupts.some((slot) => slot.reason === 'moldy.workflow_wait')) return 5_000
+      if (
+        state.snapshot?.interruptRunId &&
         state.interrupts.some((slot) => slot.metadata?.moldy?.legacyInterruptAccess === true)
       )
+        return 15_000
+      return null
     }
 
-    function watchLegacyApproval() {
-      if (!legacyApprovalVisible()) {
-        clearTimeout(accessTimer)
-        accessTimer = undefined
-      } else if (accessTimer === undefined) {
-        accessTimer = setTimeout(() => {
-          accessTimer = undefined
-          if (mounted && !read && !needsRead && !attaching && legacyApprovalVisible()) {
+    function watchInterrupts() {
+      const delay = interruptRefreshDelay()
+      if (delay === null) {
+        clearTimeout(interruptTimer)
+        interruptTimer = undefined
+      } else if (interruptTimer === undefined) {
+        interruptTimer = setTimeout(() => {
+          interruptTimer = undefined
+          if (mounted && !read && !needsRead && !attaching && interruptRefreshDelay() !== null) {
             void importCurrentBranch(true)
           } else schedule()
-        }, 15_000)
+        }, delay)
       }
     }
 
     function reconcile() {
       if (agent.documentDetached) return
-      watchLegacyApproval()
+      watchInterrupts()
       const state = session.getSnapshot()
       const native = thread.getState()
       if ((state.readDenied || state.readPaused) && !historyCleared) {
@@ -337,9 +345,9 @@ export function useDurableAgUiHistory({
       readScope.abort()
       read = null
       clearTimeout(timer)
-      clearTimeout(accessTimer)
+      clearTimeout(interruptTimer)
       timer = undefined
-      accessTimer = undefined
+      interruptTimer = undefined
     }
     function pageShown(event: PageTransitionEvent) {
       if (!event.persisted) return
@@ -408,7 +416,7 @@ export function useDurableAgUiHistory({
       refresh.current = null
       readScope.abort()
       clearTimeout(timer)
-      clearTimeout(accessTimer)
+      clearTimeout(interruptTimer)
       offSession()
       offLocalInput()
       offThread()
