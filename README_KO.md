@@ -104,7 +104,9 @@ docker compose up -d --build
 (`docker compose down -v`는 볼륨을 지웁니다)은
 [Docker Compose 설치 가이드](docs/docker-quickstart.md)에 있습니다.
 
-첨부 원본을 보존하면서 문서를 편집·변환하려면 [문서 편집 기능 설치와 업데이트](scripts/document-engines/README.md#docker-compose에-문서-편집-추가하기)를 따릅니다.
+[문서 묶음](scripts/document-engines/README.md#docker-compose에-문서-편집-추가하기)을 설치한 환경에서는
+`python3 scripts/document-engines/deploy.py auto up -d --build`로 시작합니다.
+검증을 통과하면 편집·변환과 OCR을 자동으로 켭니다. 묶음이 없거나 손상된 경우에는 기본 미리보기를 유지합니다.
 
 가입 인증과 비밀번호 재설정 메일은 Resend로 보냅니다. 운영자가 **설정 → 시스템 자격증명 → 계정 메일**에서
 발송 키와 발신 주소를 저장하고, 테스트 메일을 확인해 활성화합니다. 저장한 키는 몰디가 암호화합니다.
@@ -251,8 +253,8 @@ docker compose up -d --build
 - **감사와 사용 한도.** 감사 기록, 사용량 보고, 회사·조직·사용자·에이전트별 비용
   한도(80%에서 경고, 100%에서 차단).
 - **구성원 예산.** 채팅 입력창과 **설정 → 사용량**에서 주간·월간 잔액, 현재 조직의 제한을
-  반영한 사용 가능액과 한도 초기화 시점을 확인할 수 있습니다. 관리자가 주간 한도를 수정하려면
-  API와 실행 워커를 모두 갱신한 뒤 `WEEKLY_LIMIT_WRITES_ENABLED`를 켭니다.
+  반영한 사용 가능액과 한도 초기화 시점을 확인할 수 있습니다. 관리자는 기본 설정에서
+  구성원별 주간·월간 한도를 정할 수 있습니다. 회사·조직·에이전트 총액은 월간 기준입니다.
 - **회사 SSO.** OIDC와 LDAP/Active Directory, DNS 도메인 확인, 첫 로그인 시 계정 생성,
   그룹→역할 매핑.
 - **데이터 격리.** 선택적 회사 단위 PostgreSQL RLS, 회사별 데이터 키, 회사 내보내기·
@@ -361,13 +363,14 @@ SKILL_SANDBOX_ENABLED=false docker compose up -d    # 끄기: 백엔드 컨테�
 
 ### 가드레일 한국어 모델
 
-**Docker로 설치하면 채팅 보호도 바로 켜지나요?** 새 설치에서는 한국어 개인정보 탐지 서비스가 뜨고
-채팅 보호는 꺼져 있습니다. 첫 기동 때 `pii-model-fetch`가 고정 리비전의 schift-ko-pii-v7 파일(약 160 MB)을
+**Docker로 설치하면 채팅 보호도 바로 켜지나요?** 미설정 회사는 프로젝트 룸에서만 기본으로
+로컬 공통·한국어 규칙으로 개인정보를 가리고 원문 보관을 금지합니다. 첫 기동 때 `pii-model-fetch`가 고정 리비전의 schift-ko-pii-v7 파일(약 160 MB)을
 받아 해시를 확인합니다. `pii-detector`의 `healthy`는 모델을 읽었다는 뜻입니다.
 
-일반 웹 채팅을 보호하려면 `backend/.env`에 `CONVERSATION_GATE_WEB_ENABLED=true`를 설정해 실행 중인
-서비스에 반영한 뒤, 회사 정책을 **관찰** 또는 **강제 적용** 모드로 게시합니다. 프로젝트 룸의 텍스트에는
-`CONVERSATION_GATE_ROOM_TEXT_ENABLED=true`도 필요합니다. 관찰 모드는 탐지 건수를 기록하고, 강제 적용 모드는
+일반 웹 채팅은 관리자가 정책을 게시하면 적용됩니다. 보호 중에는 실행 중 추가 지시, 대기열 편집과 일부 도구 화면이
+제한되고 공개 링크에서 파일과 실행 기록이 숨겨집니다. 회사 관리자는 **설정 → 회사 → 가드레일**에서
+**사용 안 함**, **관찰**, **강제 적용**을 선택할 수 있습니다.
+기존 설치에서 명시한 `false`와 게시하지 않은 초안은 유지됩니다. 관찰 모드는 탐지 건수를 기록하고, 강제 적용 모드는
 정책에 따라 가리거나 차단합니다. 회사의 필수 규칙은 두 모드에서 우선합니다. 로컬 ko-pii 규칙을 쓸 수 있으며,
 한국어 모델을 필수로 지정한 정책은 모델을 사용할 수 없을 때 해당 요청을 보류합니다.
 [Docker 채팅 보호 설정 절차](docs/docker-quickstart.md#웹-채팅과-프로젝트-룸의-텍스트-보호)
@@ -527,8 +530,9 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `ACCOUNT_MAIL_TEST_RECIPIENT` | 빈 값 | 계정 메일 설정을 활성화하기 전에 테스트 메일을 받는 고정 주소입니다. |
 | `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | `true`이면 새 계정 메일 발급을 멈춥니다. 이미 받은 유효한 코드와 링크는 계속 확인할 수 있습니다. |
 | `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `true` | 로그인 화면에 3D 몰디를 표시합니다. 빌드할 때 `false`로 설정하거나 동작 줄이기를 켠 경우, WebGL2를 쓸 수 없는 경우에는 기본 이미지를 표시합니다. |
-| `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | 모든 API 프로세스와 실행 워커를 갱신한 뒤 관리자가 구성원 주간 한도를 설정할 수 있게 합니다. |
-| `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | 일반 웹 채팅과 프로젝트 룸의 텍스트 보호를 각각 활성화합니다. 모든 API 복제본과 런 워커를 갱신한 뒤 해당 경로와 회사 정책을 켭니다. |
+| `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | 구버전과 혼용할 때는 모든 인스턴스에 `false`를 지정합니다. 저장된 주간 한도는 계속 적용되며 관리자가 해제할 수 있습니다. |
+| `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `true` | 웹과 룸의 텍스트 처리 경로를 각각 설치합니다. 미설정 회사의 룸은 자동 가림을 적용합니다. 룸 스위치를 끄면 새 글과 수정도 중단됩니다. |
+| `CONVERSATION_GATE_WEB_DEFAULT_ENABLED` | `false` | 웹 보호를 설치한 환경에서 정책과 게시 기록이 없는 회사의 일반 웹 채팅에 자동 가림을 적용합니다. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | 읽기 전용 속성이나 힌트를 신뢰할 MCP 출처의 JSON 목록입니다. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant`(`multi_tenant` 전용), `invite_only`, `closed`. |
 | `DEPLOYMENT_MODE` | `single_tenant` | `multi_tenant`이면 플랫폼 회사 관리가 열립니다. |
@@ -549,6 +553,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | 실행 중인 런에 바로 반영하는 지시("지금 반영")에 첨부와 자료 참조를 함께 보낼 수 있게 합니다. 런의 입력과 같은 방식으로 처리합니다. 모든 API와 워커가 이를 읽는 버전이 된 뒤 켭니다(`docs/operator-setup.md` 10절). `false`는 비상 정지로, 새 지시는 거절하고 이미 받은 지시는 첨부와 함께 다음 런으로 넘깁니다. |
 | `INBOX_AGENT_SOURCES_ENABLED` | `true` | 에이전트가 대화에 입력을 넣을 수 있게 합니다(백그라운드 서브에이전트 결과, 부모의 후속 지시, 다른 대화의 요청과 회신). 구버전 서버가 남아 있는 롤링 업그레이드 동안에는 `false`로 두었다가 모든 서버가 이 행을 읽는 버전이 되면 지웁니다(`docs/operator-setup.md` 9.2). 긴급 정지로도 씁니다. 다른 대화의 요청은 사용자가 수신을 켠 뒤 받습니다. |
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | 사용자가 입력하지 않았는데 한 대화가 연달아 시작할 수 있는 런 수와 그 비용 합계 상한입니다(`0`은 상한 없음). 조직은 횟수를 더 낮출 수 있습니다. |
+| `TOOL_CONNECTION_CARD_ENABLED`, `TOOL_CONNECTION_WAIT_ENABLED`, `TOOL_CONNECTION_RUNTIME_ENABLED`, `TOOL_MANIFEST_PROMPT_ENABLED` | `true` | 새로 설치하면 연결 카드, 연결 후 자동 재개, 실행 중 재연결, 도구 정보 블록을 기본으로 사용합니다. 끌 항목은 `backend/.env`에서 `false`로 지정하고 API와 두 워커를 다시 시작합니다. 새 대기와 실행 중 재연결에는 카드가 필요합니다. 이전 클라이언트가 남은 설치는 [운영 안내](docs/operator-setup.md) 14절을 따릅니다. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | 공식 OpenAI API 캐시 키를 사용할 조직의 초기 목록. 회사 설정 → 모델에서 이 회사에 해당하는 조직을 확인하고 저장하면 다음 런부터 회사 목록을 쓴다. 빈 목록도 회사 설정으로 적용한다. 같은 선택을 다시 저장해도 변경 이력이 늘지 않는다. ‘설치 설정 따르기’로 되돌릴 수 있다. |
 | `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 OpenSandbox에서 격리 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, 빈 값 | 샌드박스 서버 주소와 키. Docker 스택이 둘 다 설정합니다(`opensandbox:8090`, 생성된 키). |

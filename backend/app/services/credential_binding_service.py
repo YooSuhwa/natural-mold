@@ -96,7 +96,22 @@ async def _credential(
     accepted = accepted_types(target)
     if credential.definition_key not in accepted:
         raise authorization_error("credential_type_mismatch", {"accepted": sorted(accepted)})
+    if not _connectable(credential):
+        raise authorization_error("credential_unusable", {"status": credential.status})
     return credential
+
+
+_SIGN_IN_AGAIN = frozenset({"auth_needed", "expired"})
+
+
+def _connectable(credential: Credential) -> bool:
+    """Active, or an OAuth credential the caller is signing in again (the card binds it
+    while the sign-in runs). A turned-off credential stays off until its owner turns it on."""
+    if credential.status == "active":
+        return True
+    definition = credential_registry.get(credential.definition_key)
+    oauth = definition is not None and definition.pre_authentication is not None
+    return oauth and credential.status in _SIGN_IN_AGAIN
 
 
 async def bind(

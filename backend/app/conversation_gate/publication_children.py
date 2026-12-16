@@ -15,6 +15,12 @@ CHILD_ID = re.compile(r"child-[0-9a-f]{64}")
 TOOL_CALL_ID = re.compile(r"tool-[0-9a-f]{64}")
 
 
+async def public_web_tool_name(policy: GatePolicy, name: object) -> str:
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", name):
+        return "tool"
+    return await inspect_text(policy, name, identifier="runtime", direction="egress")
+
+
 class PublicationChildren:
     def __init__(self, policy: GatePolicy) -> None:
         self._policy = policy
@@ -46,6 +52,11 @@ class PublicationChildren:
                 await inspect_text(self._policy, parent, identifier="runtime", direction="egress")
                 event["parentMessageId"] = parent
             self._issuers[scope] = parent
+            if self._policy.surface == "web_chat" and not owner:
+                event["toolCallName"] = await public_web_tool_name(
+                    self._policy, frame.get("toolCallName")
+                )
+                return [event]
             event["toolCallName"] = (
                 DELEGATION_TOOL if frame.get("toolCallName") == DELEGATION_TOOL else "tool"
             )

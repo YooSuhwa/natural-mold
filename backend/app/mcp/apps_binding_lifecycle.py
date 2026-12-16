@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +19,8 @@ class McpAppsError(Exception):
     code: str
     message: str
     status_code: int
+    connection: tuple[Mapping[str, Any], ...] = field(default=(), compare=False, hash=False)
+    """The connection requirements (internal form) the host shows its card for."""
 
     def __str__(self) -> str:
         return self.message

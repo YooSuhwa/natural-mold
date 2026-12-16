@@ -14,6 +14,7 @@ from app.credentials import service as credential_service
 from app.credentials.creation import CredentialCreation
 from app.credentials.registry import registry
 from app.dependencies import CurrentUser
+from app.mcp import auth as mcp_auth
 from app.models.health_check_history import HealthCheckHistory
 from app.models.mcp_server import McpServer
 from app.models.model import Model
@@ -301,6 +302,38 @@ async def test_check_mcp_server_unreachable_marks_unhealthy() -> None:
             refreshed = await db.get(McpServer, server.id)
             assert refreshed is not None
             assert refreshed.status == "unreachable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("auth_status", "auth_error", "english_detail"),
+    [
+        ("unusable", mcp_auth.UNUSABLE_ERROR, "credential is disabled or expired"),
+        ("transient", mcp_auth.TRANSIENT_ERROR, "credential provider is temporarily unreachable"),
+    ],
+)
+async def test_check_mcp_server_records_the_credential_problem_in_english(
+    monkeypatch: pytest.MonkeyPatch, auth_status: str, auth_error: str, english_detail: str
+) -> None:
+    server = await _seed_mcp_server()
+
+    async def resolved(*_: object, **__: object) -> mcp_auth.ResolvedMcpAuth:
+        return mcp_auth.ResolvedMcpAuth(
+            credentials=None, headers={}, error=auth_error, status=auth_status
+        )
+
+    async def scope(*_: object, **__: object) -> None:
+        return None
+
+    monkeypatch.setattr(health_check_service, "resolve_mcp_auth", resolved)
+    monkeypatch.setattr(health_check_service, "require_mcp_probe_scope", scope)
+    async with TestSession() as db:
+        fetched = await db.get(McpServer, server.id)
+        assert fetched is not None
+        history = await health_check_service.check_mcp_server(db, server=fetched, credential=None)
+
+    assert history.status == "degraded"
+    assert history.error_message == f"credential resolution failed: {english_detail}"
 
 
 @pytest.mark.asyncio

@@ -171,7 +171,8 @@ it.each(['llm_credential_required', 'SERVICE_UNAVAILABLE'])(
     const fetchFixture = globalThis.fetch
     const commands: string[] = []
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith('/ag-ui/runs') && init?.method === 'POST') {
+      const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+      if (url.pathname.endsWith('/ag-ui/runs') && init?.method === 'POST') {
         commands.push(String(init.body))
         if (commands.length === 1)
           return Response.json(

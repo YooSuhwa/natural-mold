@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict, deque
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
 from ag_ui.core import ActivityMessage, AssistantMessage, FunctionCall, ToolCall, ToolMessage
 
 from app.agent_runtime.ag_ui_v1_activities import public_activity_message_id
-from app.agent_runtime.ag_ui_v1_activity_payloads import public_usage
+from app.agent_runtime.ag_ui_v1_activity_payloads import canonical_uuid, public_usage
 from app.agent_runtime.ag_ui_v1_issuance import public_tool_result_id
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.conversation_gate.ingress import inspect_text
@@ -160,6 +161,7 @@ async def project_snapshot_children(
     identifiers: CheckIdentifiers,
     unfinished_run_ids: Collection[str],
     authorized_children: Collection[tuple[str, str]] = (),
+    sealed_messages: Mapping[tuple[str, str], str] | None = None,
 ) -> SnapshotChildren:
     """Keep visible child messages attached to an authorized run and issuing call."""
     result = SnapshotChildren()
@@ -168,6 +170,22 @@ async def project_snapshot_children(
     children = await _authorized_children(
         snapshot, links, issuers, authorized_children, identifiers
     )
+    if policy.surface == "web_chat":
+        for source in snapshot.subagents:
+            child = children.get(source.subagent_run_id)
+            if child is None or not (task := canonical_uuid(source.child_task_id)):
+                continue
+            await inspect_text(policy, task, identifier="scoped", direction="egress")
+            child.child_task_id = task
+            if source.name and re.fullmatch(r"agent_[0-9a-f]{8}", source.name):
+                child.name = await inspect_text(
+                    policy, source.name, identifier="runtime", direction="egress"
+                )
+            child.interrupt_ids = [
+                slot.id
+                for slot in snapshot.interrupts
+                if slot.subagent_run_id == child.subagent_run_id and slot.id in source.interrupt_ids
+            ]
     result.subagents.extend(children.values())
 
     for message in snapshot.messages:
@@ -184,6 +202,12 @@ async def project_snapshot_children(
                 await identifiers(link.physical_run_id, runtime=True, server=True)
                 if link.run_id != link.physical_run_id:
                     await identifiers(link.run_id)
+                if policy.surface == "web_chat":
+                    from app.conversation_gate.publication_children import public_web_tool_name
+
+                    names = {call.id: call.function.name for call in message.tool_calls or []}
+                    for call in safe_calls:
+                        call.function.name = await public_web_tool_name(policy, names.get(call.id))
                 result.root_calls[message.id] = safe_calls
             continue
         child = children.get(owner)
@@ -200,10 +224,15 @@ async def project_snapshot_children(
         ):
             continue
         content = None
-        if (
-            message.content
-            and child.status == "completed"
-            and link.physical_run_id not in unfinished_run_ids
+        if message.content and (
+            (child.status == "completed" and link.physical_run_id not in unfinished_run_ids)
+            or (
+                policy.surface == "web_chat"
+                and child.child_task_id
+                and sealed_messages
+                and link.physical_run_id
+                and sealed_messages.get((link.physical_run_id, message.id)) == message.content
+            )
         ):
             content = await inspect_text(
                 policy,
@@ -220,16 +249,18 @@ async def project_snapshot_children(
             message.id, link, child.parent_message_id, child.parent_tool_call_id
         )
 
-    _add_result_and_usage(snapshot, result, links, issuers, children)
+    await _add_result_and_usage(snapshot, result, links, issuers, children, policy, sealed_messages)
     return result
 
 
-def _add_result_and_usage(
+async def _add_result_and_usage(
     snapshot: AgUiSnapshot,
     result: SnapshotChildren,
     links: dict[str, AgUiSnapshotMessageLink],
     issuers: _Issuers,
     children: dict[str, SnapshotSubagent],
+    policy: GatePolicy,
+    sealed_messages: Mapping[tuple[str, str], str] | None,
 ) -> None:
     for message in snapshot.messages:
         if not isinstance(message, (ToolMessage, ActivityMessage)):
@@ -260,8 +291,30 @@ def _add_result_and_usage(
                 and issuer[0] in (result.messages if owner else result.root_calls)
             ):
                 continue
+            content = ""
+            if (
+                policy.surface == "web_chat"
+                and issuer[1] == DELEGATION_TOOL
+                and sealed_messages
+                and (link.physical_run_id, message.id) in sealed_messages
+                and any(
+                    child.parent_tool_call_id == call
+                    and child.child_task_id
+                    and child.physical_run_id == link.physical_run_id
+                    for child in children.values()
+                )
+            ):
+                content = await inspect_text(
+                    policy,
+                    redact_protocol_data(
+                        "messages",
+                        sealed_messages[link.physical_run_id, message.id],
+                        redact_memory=False,
+                    ),
+                    direction="egress",
+                )
             result.messages[message.id] = ToolMessage(
-                id=message.id, subagent_run_id=owner, tool_call_id=call, content=""
+                id=message.id, subagent_run_id=owner, tool_call_id=call, content=content
             )
             result.links[message.id] = _link(message.id, link, issuer[0], call)
         elif owner and message.activity_type == "moldy.usage":

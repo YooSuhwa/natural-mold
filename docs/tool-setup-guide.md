@@ -173,7 +173,8 @@ Moldy에서 Pre-built 도구를 사용하려면 각 서비스의 API 키를 발�
 3. 설정:
    - **애플리케이션 유형**: `웹 애플리케이션`
    - **이름**: `Moldy OAuth`
-   - **승인된 리디렉션 URI**: `https://developers.google.com/oauthplayground`
+   - **승인된 리디렉션 URI**에 초기 발급용 `https://developers.google.com/oauthplayground`와 채팅 재연결용 `https://<API 공개 호스트>/api/oauth2-credential/callback`을 등록합니다. 재연결 주소는 앱의 OAuth 요청에 담긴 `redirect_uri`와 포트까지 일치해야 합니다.
+   - 채팅에서 **다시 연결하기**를 선택하면 Gmail 전송(`gmail.send`)과 캘린더 일정 관리(`calendar.events`) 권한을 요청합니다. 두 권한과 오프라인 접근을 허용해야 기존 요청이 이어집니다. 다른 탭에서 계정을 비활성화하거나 키를 교체했다면 기존 인증 창을 닫고 현재 설정을 확인합니다.
 
 4. **만들기**를 클릭합니다.
 

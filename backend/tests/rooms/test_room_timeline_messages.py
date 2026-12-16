@@ -203,6 +203,15 @@ async def test_current_company_rules_apply_to_retained_posts_and_credential_fiel
 ) -> None:
     email = "timeline-fixture@example.invalid"
     dummy = "not-a-real-token"
+    actor, _ = await _viewer(db, writer)
+    tenant = await db.get_one(Tenant, actor.tenant_id)
+    tenant.settings = {
+        **tenant.settings,
+        SETTINGS_KEY: ConversationGateConfig(web_mode="off").model_dump(mode="json"),
+        WEB_PUBLISHED_KEY: False,
+    }
+    tenant.updated_at = bump_timestamp(tenant.updated_at)
+    await db.commit()
     post = await writer.accept("room_post", text=f"Contact {email}. api_key={dummy}")
     actor, initial = await _viewer(db, writer)
     event = await _event(db, post["messageId"])
@@ -210,7 +219,6 @@ async def test_current_company_rules_apply_to_retained_posts_and_credential_fiel
     assert original is not None and original.body is not None
     assert email in original.body and dummy not in original.body
 
-    tenant = await db.get_one(Tenant, actor.tenant_id)
     company = ConversationGateConfig(web_mode="enforce", prohibit_original=True)
     tenant.settings = {
         **tenant.settings,

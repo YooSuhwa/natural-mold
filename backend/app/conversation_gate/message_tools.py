@@ -20,7 +20,7 @@ _MAX_CALLS = 256
 async def checked_tool_block(
     policy: GatePolicy, block: Mapping[str, object], *, delta: bool = False
 ) -> dict[str, str]:
-    if (
+    if policy.surface != "web_chat" and (
         policy.surface == "room_text"
         or policy.mode != "observe"
         or any(rule.direction == "egress" for rule in policy.minimums)

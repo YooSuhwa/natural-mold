@@ -24,6 +24,7 @@ from tests.authz.platform_tenant_suspension_workload import (
     seed_suspension_workload,
 )
 from tests.conftest import TestSession
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 if TYPE_CHECKING:
     from tests.authz.platform_tenant_lifecycle_app import LifecycleCase
@@ -76,6 +77,7 @@ async def test_pending_input_survives_suspension_and_is_claimable_after_resume(
     case = lifecycle_case
     work = await seed_suspension_workload(db, case)
     conversation = await create_conversation(db, work.agent_id, "Queued", context=case.context)
+    await db.execute(opt_out_of_chat_gate(case.context.tenant_id))
     pending = ConversationRunInput(
         conversation_id=conversation.id,
         agent_id=work.agent_id,

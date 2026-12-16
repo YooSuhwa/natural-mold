@@ -20,6 +20,7 @@ from app.authz.scoping import private_scope_predicate
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError, ConflictError, ValidationError
+from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt as Receipt
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
@@ -43,6 +44,7 @@ class AgUiRunBinding:
     checkpoint_id: str | None = None
     parent_public_run_id: str | None = None
     revision: int | None = None
+    protected_edit: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,11 +117,21 @@ async def _readable_conversation(
 async def _binding(
     db: AsyncSession, context: OrgContext, conversation: Conversation, public_run_id: str
 ) -> AgUiRunBinding | None:
-    stmt = _bindings(context, conversation.id).where(Receipt.public_run_id == public_run_id)
+    stmt = (
+        _bindings(context, conversation.id)
+        .add_columns(
+            and_(
+                ConversationRun.source == "edit",
+                ConversationRun.metadata_json[ADMISSION_METADATA_KEY]["surface"].as_string()
+                == "web_chat",
+            )
+        )
+        .where(Receipt.public_run_id == public_run_id)
+    )
     row = (await db.execute(stmt)).one_or_none()
     if row is None:
         return None
-    receipt, run_id, status, position, revision, was_claimed = row
+    receipt, run_id, status, position, revision, was_claimed, protected_edit = row
     if run_id is None and was_claimed and status == "canceled" and receipt.input_id is not None:
         history = await canceled_claim_identities(db, context, conversation.id, (receipt.input_id,))
         run_id = next(iter(history), None)
@@ -135,6 +147,7 @@ async def _binding(
         checkpoint_id=receipt.checkpoint_id,
         parent_public_run_id=receipt.parent_public_run_id,
         revision=revision,
+        protected_edit=bool(protected_edit),
     )
 
 

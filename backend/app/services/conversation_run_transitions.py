@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, cast
 
 from sqlalchemy import select
@@ -23,10 +23,11 @@ from app.authz.conversation_run_scope import (
 )
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.worker_conversation_scope import WorkerConversationTarget, load_worker_conversation
-from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
+from app.chat_recovery.identity import ATTACHMENT_LOADER, pin_recovery_digest
 from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
 from app.conversation_runs.room_controls import supports_room_controls
+from app.credentials import connection_requirements as requirements
 from app.database import TenantScoped
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError
@@ -86,6 +87,8 @@ async def _transition(
     interrupt_id: str | None = None,
     error_code: str | None = None,
     error_message: str | None = None,
+    connection: Sequence[Mapping[str, Any]] = (),
+    connection_refused: Sequence[Mapping[str, Any]] = (),
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
     require_unstarted: bool = False,
@@ -96,12 +99,31 @@ async def _transition(
     llm_credential_scope: str | None = None,
     partial_output: PartialOutput | None = None,
     fork_target: WorkerConversationTarget | None = None,
+    retry_target: WorkerConversationTarget | None = None,
     persist_resume_outputs: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> tuple[ConversationRun | None, TerminalRunState]:
+    """Commit the run's terminal state.
+
+    A failure kept with its ``connection`` for the card (1-5) also opens, in the same
+    transaction, the ``retry`` wait of ``retry_target``'s conversation, locked before the
+    run (2-3); the owners of its requirements hear after the commit (2-6).
+    ``connection_refused``: the run's subagents' connection refusals, added to the left-out
+    tools the run kept when it started (5); an ``interrupted`` run holds them apart, and the
+    snapshot places them (``ag_ui_snapshot._attach_connection_skipped``).
+    """
+    wait_id: uuid.UUID | None = None
     async with _tenant_session(tenant) as session:
         fork_conversation = (
             await load_worker_conversation(session, fork_target)
             if fork_target is not None and status in {"completed", "interrupted"}
+            else None
+        )
+        retry_conversation = (
+            await load_worker_conversation(session, retry_target)
+            if retry_target is not None
+            and status == "failed"
+            and connection
+            and requirements.wait_enabled()
             else None
         )
         job = (
@@ -163,6 +185,24 @@ async def _transition(
                 cancellation_ack_worker_id=cancellation_ack_worker_id,
                 allow_workerless_cancellation_ack=allow_workerless_cancellation_ack,
             )
+            requirements.record_refused(
+                run, connection_refused, interrupted=effective_status == "interrupted"
+            )
+            if effective_status == "failed" and connection:
+                run.metadata_json = {
+                    **(run.metadata_json or {}),
+                    requirements.CONNECTION_KEY: [dict(item) for item in connection],
+                }
+                if retry_conversation is not None and retry_target is not None:
+                    from app.services.tool_connection_wait_open import open_run_retry_wait
+
+                    wait_id = await open_run_retry_wait(
+                        session,
+                        context=retry_target.context,
+                        conversation=retry_conversation,
+                        run=run,
+                        items=connection,
+                    )
             if (
                 effective_status == "failed"
                 and error_code == PARTIAL_STREAM_ERROR
@@ -193,7 +233,12 @@ async def _transition(
                 exc_info=not private_chat_diagnostics(),
             )
             raise
-        return run, effective_status
+    if wait_id is not None:
+        from app.services.tool_connection_waits import notify_wait_owners
+
+        async with _tenant_session(tenant) as notice:
+            await notify_wait_owners(notice, wait_id)
+    return run, effective_status
 
 
 def _execution_target(
@@ -225,8 +270,11 @@ async def _transition_to_running(
     room_clock_id: uuid.UUID | None = None,
     room_news: tuple[uuid.UUID, uuid.UUID] | None = None,
     room_peer_stamp: str | None = None,
+    connection_skipped: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[ConversationRun | None, bool]:
     """``queued -> running`` 전이 시도. ``(run, started)`` 반환.
+
+    ``connection_skipped``: optional tools the run starts without, kept on the run.
 
     cancel API 가 워커 기동 전에 ``queued -> canceling`` 을 커밋했거나 sweep 이
     먼저 terminal 로 보냈을 수 있다. 이때 무조건 전이하면 ``ValueError`` 가
@@ -291,6 +339,7 @@ async def _transition_to_running(
             "running",
             worker_instance_id=worker_instance_id,
         )
+        requirements.record_skipped(run, connection_skipped)
         if (
             recovery_config is not None
             and run.source in {"chat", "start"}
@@ -299,9 +348,7 @@ async def _transition_to_running(
             and run.tenant_id
         ):
             configure_run_steering(run, recovery_config)
-            digest = recovery_runtime_digest(recovery_config)
-            if digest is not None:
-                run.recovery_runtime_digest = digest
+            if pin_recovery_digest(run, recovery_config):
                 if recovery_config.attachment_inputs is not None:
                     run.metadata_json = {**(run.metadata_json or {}), ATTACHMENT_LOADER: 1}
                 if recovery_model_attempt_limit is not None:

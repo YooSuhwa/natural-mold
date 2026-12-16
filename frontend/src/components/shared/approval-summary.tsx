@@ -9,11 +9,19 @@ interface SummaryProps {
   title: string
   description?: string
   fields: readonly ReviewField[]
+  privateInput?: boolean
   edits?: Record<string, string>
   onChange?: (edits: Record<string, string>) => void
 }
 
-export function ApprovalSummary({ title, description, fields, edits, onChange }: SummaryProps) {
+export function ApprovalSummary({
+  title,
+  description,
+  fields,
+  privateInput,
+  edits,
+  onChange,
+}: SummaryProps) {
   const errorPrefix = useId()
   const t = useTranslations('chat.approval')
   return (
@@ -24,8 +32,8 @@ export function ApprovalSummary({ title, description, fields, edits, onChange }:
         <dl className="grid gap-2">
           {fields.map((field, index) => {
             const errorId = `${errorPrefix}-${index}`
-            const value = edits?.[field.field] ?? field.value
-            const invalid = !validField(field, value)
+            const value = edits?.[field.field] ?? (privateInput ? '' : field.value)
+            const invalid = (!privateInput || Boolean(value)) && !validField(field, value)
             return (
               <div className="grid min-w-0 gap-1" key={field.field}>
                 <dt className="text-xs text-muted-foreground">{field.label}</dt>
@@ -33,6 +41,9 @@ export function ApprovalSummary({ title, description, fields, edits, onChange }:
                   {onChange && field.editable ? (
                     <>
                       <Input
+                        autoComplete={privateInput ? 'off' : undefined}
+                        spellCheck={privateInput ? false : undefined}
+                        maxLength={privateInput ? 254 : undefined}
                         aria-label={field.label}
                         value={value}
                         aria-invalid={invalid}

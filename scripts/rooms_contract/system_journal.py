@@ -39,6 +39,10 @@ ENTRIES = {
     ),
     "services.conversation_gate_admin._view": ("dispatch", "require_room_control_capable_workers"),
     "services.conversation_gate_admin.update": ("dispatch", "require_room_control_capable_workers"),
+    "services.conversation_gate_preview.preview": (
+        "dispatch",
+        "require_room_control_capable_workers",
+    ),
     "conversation_runs.site.require_room_text_capable_workers": (
         "dispatch",
         "_require_room_workers ROOM_TEXT_RUN_JOB",

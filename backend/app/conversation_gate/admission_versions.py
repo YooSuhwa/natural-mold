@@ -13,11 +13,10 @@ from app.conversation_gate.korean_detector import (
     legacy_pin_matches_current_origin,
     pinned_detector_version,
 )
-from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.policy import GatePolicy, web_publication
 from app.guardrails.templates import parse_ref
 from app.models.guardrail_template import GuardrailTemplate
 from app.models.organization import Tenant
-from app.schemas.conversation_gate import WEB_PUBLISHED_KEY
 from app.services.tenants.versioning import etag
 
 
@@ -27,10 +26,7 @@ def locked_web_publication(db: AsyncSession, tenant_id: UUID) -> tuple[bool, str
     tenant = execution.cursor.held_row(LockClass.TENANT, tenant_id) if execution else None
     if not isinstance(tenant, Tenant) or not isinstance(tenant.settings, dict):
         raise GateRejected(GateReason.STALE_POLICY)
-    published = tenant.settings.get(WEB_PUBLISHED_KEY, False)
-    if type(published) is not bool:
-        raise GateRejected(GateReason.STALE_POLICY)
-    return published, etag(tenant.updated_at)
+    return web_publication(tenant.settings), etag(tenant.updated_at)
 
 
 async def recheck_web_versions(

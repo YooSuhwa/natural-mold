@@ -6,13 +6,13 @@ import io
 import json
 import os
 import re
-import shutil
 import signal
 import socket
 import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from zipfile import BadZipFile, ZipFile
 
@@ -25,6 +25,7 @@ from app.config import settings
 from app.database import tenant_sessions
 from app.models.conversation_run import ConversationRun
 from app.services.document_cache import ParseKey, cache
+from app.services.document_images import local_image_available
 from app.storage.document_formats import DOCUMENT_MIMES, OCR_FAILURES, PdfPages
 from app.storage.document_formats import enabled_formats as enabled_formats
 
@@ -52,7 +53,7 @@ def worker_available() -> bool:
         except OSError:
             return False
     return (
-        bool(shutil.which("docker"))
+        local_image_available(settings.document_worker_image)
         if settings.document_worker_image
         else (
             settings.app_env == "dev"
@@ -162,15 +163,34 @@ def document_mime(filename: str, mime: str, data: bytes) -> str:
     return expected
 
 
+@lru_cache(maxsize=6)
+def _model_digest(path: Path, stamp: int, size: int) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def ocr_available() -> bool:
     if not settings.document_ocr_enabled or not worker_available():
         return False
     if settings.document_worker_image or settings.document_worker_socket:
         return True
-    return all(
-        (ROOT / "ocr-models" / "ppocr" / name).is_file()
-        for name in ("det.onnx", "rec_korean.onnx", "rec_korean.yml")
-    )
+    try:
+        pins = {
+            name: digest
+            for digest, name in (
+                line.split() for line in (ROOT / "ocr.sha256").read_text().splitlines()
+            )
+        }
+        for name in ("det.onnx", "rec_korean.onnx", "rec_korean.yml"):
+            model = ROOT / "ocr-models/ppocr" / name
+            stat = model.stat()
+            if model.is_symlink() or _model_digest(
+                model, stat.st_ctime_ns, stat.st_size
+            ) != pins.get("/models/ppocr/" + name):
+                return False
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def decode_pdf(text: str) -> tuple[dict[int, str], list[int], list[int]]:
@@ -264,6 +284,7 @@ async def parse_document(
         command = [
             "docker",
             "run",
+            "--pull=never",
             "--rm",
             "--name",
             container_name,

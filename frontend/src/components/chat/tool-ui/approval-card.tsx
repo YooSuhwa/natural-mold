@@ -17,7 +17,12 @@ import { canRespondToAction, useApprovalGeneration } from '@/lib/chat/hitl-readi
 import { useMultiApproval } from './multi-approval-context'
 import { redactSensitiveRecord } from '@/lib/chat/sensitive-display'
 import { ApprovalSummary } from '@/components/shared/approval-summary'
-import { displayAction, editedArguments, publicArguments } from '@/lib/display/tool-labels'
+import {
+  displayAction,
+  editedArguments,
+  privateReview,
+  publicArguments,
+} from '@/lib/display/tool-labels'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
 import { useApprovalDeadline, parseDeadline } from '@/lib/hooks/use-approval-deadline'
@@ -362,7 +367,7 @@ function ApprovalFields({
       }
 
       if (d === 'modified' && draft) {
-        response.modified_args = draft
+        if (!privateReview(args?.tool_name)) response.modified_args = draft
         resumeResponse.modified_args = draft
       }
 
@@ -382,6 +387,7 @@ function ApprovalFields({
       if (!grouped && hitl) navigation?.announce(styles[d].label)
       if (!grouped && addResult) addApprovalResultIfSupported(addResult, response)
       if (recipient && d !== 'rejected') setReviewed(recipient)
+      setEdits({})
       setLocalResult(response)
       setSubmitting(false)
       return true
@@ -575,6 +581,7 @@ function ApprovalFields({
         title={tool.display_name}
         description={tool.description}
         fields={fields}
+        privateInput={privateReview(args?.tool_name)}
         edits={edits}
         onChange={showEdit && !submitting ? setEdits : undefined}
       />

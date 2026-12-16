@@ -199,9 +199,13 @@ describe('ApprovalsPageClient', () => {
 
     expect(await screen.findByText('메일 비서')).toBeInTheDocument()
     expect(screen.getByText('예약')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '대화 열기' })).toHaveAttribute(
-      'href',
-      '/agents/agent-1/conversations/conv-1',
+    const conversation = screen.getByRole('link', { name: '대화 열기' })
+    expect(conversation).toHaveAttribute('href', '/agents/agent-1/conversations/conv-1')
+    expect(conversation).toHaveClass(
+      'min-h-6',
+      'min-w-6',
+      'pointer-coarse:min-h-11',
+      'pointer-coarse:min-w-11',
     )
     expect(document.body).not.toHaveTextContent('send_email')
     expect(screen.getByRole('button', { name: '결정 보내기' })).toBeDisabled()

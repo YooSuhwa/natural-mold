@@ -23,6 +23,7 @@ from app.services.room_result_recovery import recover_room_result
 from app.services.tenants.versioning import bump_timestamp
 from tests.authz.h01_support import acting_as
 from tests.conftest import AuthSession, override_get_db
+from tests.legacy_chat_fixture import legacy_chat_settings
 from tests.rooms.direct_work_fixture import direct_work_authz
 from tests.rooms.management_api_fixture import member
 from tests.rooms.test_room_message_commands import RoomWriter, enable_room_text, new_room
@@ -49,6 +50,9 @@ async def _receipt_count(db: AsyncSession, room: str) -> int:
 async def test_new_reply_and_successful_replay_require_current_parent_egress(
     db: AsyncSession, writer: RoomWriter
 ) -> None:
+    tenant = await db.get_one(Tenant, TENANT)
+    tenant.settings = {**tenant.settings, **legacy_chat_settings()}
+    await db.commit()
     parent = await writer.accept(
         "room_post", text="Contact the fixture at room.reply@example.invalid"
     )
@@ -59,7 +63,7 @@ async def test_new_reply_and_successful_replay_require_current_parent_egress(
     nested_arguments = {"replyToMessageId": existing["messageId"], "text": "One more question"}
     nested = await writer.accept("room_post", key=nested_key, **nested_arguments)
 
-    tenant = await db.get_one(Tenant, TENANT)
+    await db.refresh(tenant)
     tenant.settings = {
         **tenant.settings,
         SETTINGS_KEY: ConversationGateConfig(

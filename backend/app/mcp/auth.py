@@ -1,4 +1,9 @@
-"""Credential resolution for MCP connections."""
+"""Credential resolution for MCP connections.
+
+An expired OAuth token is refreshed in its own transaction (1-3) by
+``app.credentials.oauth_refresh``, which built-in OAuth tools share (3-5); this module
+turns its outcome into the connection's headers.
+"""
 
 from __future__ import annotations
 
@@ -9,13 +14,13 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.credentials import service as credential_service
-from app.credentials import tenant_encryption
-from app.credentials.boundary import open_values
 from app.credentials.interpolation import resolve_deep
-from app.credentials.oauth2_base import is_token_expired, refresh_oauth_token
+from app.credentials.oauth_refresh import resolve_oauth_credential
 from app.credentials.registry import registry
 from app.models.credential import Credential
+
+TRANSIENT_ERROR = "일시적으로 연결할 수 없음"
+UNUSABLE_ERROR = "이 자격증명은 비활성 또는 만료 상태라 사용할 수 없어요."
 
 
 @dataclass(frozen=True)
@@ -24,6 +29,7 @@ class ResolvedMcpAuth:
     headers: dict[str, str]
     error: str | None = None
     status: str | None = None
+    tenant_key_pending: bool = False
 
 
 def _definition_headers(definition_key: str, credentials: dict[str, Any]) -> dict[str, str]:
@@ -47,6 +53,16 @@ def _resolve_static_headers(
     return {str(k): str(v) for k, v in resolved.items() if v is not None}
 
 
+def connection_headers(
+    definition_key: str, static_headers: dict[str, Any] | None, credentials: dict[str, Any]
+) -> dict[str, str]:
+    """The headers a run's connection sends with ``credentials``: the server's
+    ``static_headers`` filled in from them, then the credential definition's own."""
+    headers = _resolve_static_headers(static_headers, credentials)
+    headers.update(_definition_headers(definition_key, credentials))
+    return headers
+
+
 async def resolve_mcp_auth(
     db: AsyncSession,
     *,
@@ -63,7 +79,7 @@ async def resolve_mcp_auth(
     stmt = select(Credential).where(Credential.id == credential_id)
     if user_id is not None:
         stmt = stmt.where(Credential.user_id == user_id)
-    credential = (await db.execute(stmt.with_for_update())).scalar_one_or_none()
+    credential = (await db.execute(stmt)).scalar_one_or_none()
     if credential is None:
         return ResolvedMcpAuth(
             credentials=None,
@@ -72,49 +88,30 @@ async def resolve_mcp_auth(
             status="credential_not_found",
         )
 
-    data = await open_values(credential, "refresh")
-    definition = registry.get(credential.definition_key)
-    if (
-        definition is not None
-        and definition.pre_authentication is not None
-        and credential.definition_key.endswith("oauth2")
-        and is_token_expired(data)
-    ):
-        try:
-            data = await refresh_oauth_token(definition, data)
-        except Exception as exc:
-            credential.status = "auth_needed"
-            await credential_service.write_audit_log(
-                db,
-                credential_id=credential.id,
-                actor_user_id=credential.user_id,
-                action="refresh",
-                source="runtime",
-                error=str(exc),
-                metadata={"reason": "mcp_auth_resolver"},
-            )
-            await db.flush()
-            return ResolvedMcpAuth(
-                credentials=None,
-                headers={},
-                error=str(exc),
-                status="auth_needed",
-            )
-        await tenant_encryption.seal(credential, data, db=db)
-        credential.status = "active"
-        await credential_service.write_audit_log(
-            db,
-            credential_id=credential.id,
-            actor_user_id=credential.user_id,
-            action="refresh",
-            source="runtime",
-            metadata={"reason": "mcp_auth_resolver"},
+    resolved = await resolve_oauth_credential(db, credential)
+    if resolved.status == "transient":
+        return ResolvedMcpAuth(
+            credentials=None,
+            headers={},
+            error=TRANSIENT_ERROR,
+            status="transient",
+            tenant_key_pending=resolved.tenant_key_pending,
         )
-        await db.flush()
+    data = resolved.values
+    if data is None:
+        return ResolvedMcpAuth(
+            credentials=None,
+            headers={},
+            error=UNUSABLE_ERROR if resolved.status == "unusable" else resolved.error,
+            status=resolved.status,
+        )
 
-    headers = _resolve_static_headers(static_headers, data)
-    headers.update(_definition_headers(credential.definition_key, data))
+    headers = connection_headers(credential.definition_key, static_headers, data)
     return ResolvedMcpAuth(credentials=data, headers=headers)
 
 
-__all__ = ["ResolvedMcpAuth", "resolve_mcp_auth"]
+__all__ = [
+    "ResolvedMcpAuth",
+    "connection_headers",
+    "resolve_mcp_auth",
+]

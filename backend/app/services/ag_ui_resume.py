@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -45,6 +45,7 @@ class VerifiedResume:
     expired_abandonments: frozenset[str]
     approval_rows_by_run: dict[UUID, dict[str, UUID]]
     reconstructed_legacy_rows: frozenset[UUID]
+    private_inputs: dict[str, dict[str, str]] = field(default_factory=dict, repr=False)
 
     @property
     def approval_request_ids(self) -> dict[str, UUID]:
@@ -176,6 +177,7 @@ async def verify_ag_ui_resume(
     conversation: Conversation,
     context: OrgContext,
     entries: Sequence[ResumeEntry],
+    tickets: str | None = None,
 ) -> VerifiedResume:
     readable = await conversation_run_service.readable_conversation_run_ids(
         db, conversation, context
@@ -185,7 +187,24 @@ async def verify_ag_ui_resume(
     )
     if parent is None:
         raise _stale()
-    await require_unprotected_resume(db, conversation, context, parent)
+    from app.guardrails.pinning import admission_policy_for_run
+    from app.services.conversation_continuation_gate import fork_policy
+
+    policy = admission_policy_for_run(parent.metadata_json, context.tenant_id)
+    if policy is not None and policy.surface == "web_chat":
+        from app.conversation_gate.decisions import GateReason, GateRejected
+        from app.models.agent import Agent
+
+        profile = await db.scalar(
+            select(Agent.runtime_profile).where(Agent.id == conversation.agent_id)
+        )
+        if profile is None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        current = await fork_policy(db, conversation, context, profile)
+        if current is None or current.version != policy.version:
+            raise GateRejected(GateReason.STALE_POLICY)
+    else:
+        await require_unprotected_resume(db, conversation, context, parent)
     checkpoint = await read_pending_checkpoint(
         db, conversation=conversation, context=context, parent_run=parent
     )
@@ -210,6 +229,28 @@ async def verify_ag_ui_resume(
         )
         for ident, slot in slots.items()
     )
+    private_inputs: dict[str, dict[str, str]] = {}
+    if policy is not None and policy.surface == "web_chat":
+        from app.conversation_gate.private_inputs import split_answer
+
+        submitted = tuple(
+            [
+                SubmittedInterruptResponse(
+                    item.interrupt_id,
+                    item.namespace,
+                    await split_answer(
+                        policy,
+                        slots[item.interrupt_id]["value"],
+                        item.response,
+                        private_inputs,
+                        tickets=tickets,
+                        context=context,
+                        conversation_id=conversation.id,
+                    ),
+                )
+                for item in submitted
+            ]
+        )
     responses = {item.interrupt_id: item.response for item in submitted}
     if not await resume_documents_available(
         db, context, parent, responses, checkpoint.approval_run_ids
@@ -256,6 +297,7 @@ async def verify_ag_ui_resume(
         expired,
         bound,
         reconstructed,
+        private_inputs,
     )
 
 

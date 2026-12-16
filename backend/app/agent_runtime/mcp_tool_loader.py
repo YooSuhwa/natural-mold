@@ -7,14 +7,18 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
+from langchain_core.messages import ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool
+from pydantic import PrivateAttr
 
 from app.agent_runtime.mcp_app_runtime import mcp_app_context, record_mcp_app_binding
-from app.agent_runtime.mcp_auth_context import McpAuthContext
+from app.agent_runtime.mcp_auth_context import McpAuthContext, substitute_result
 from app.agent_runtime.mcp_auth_errors import McpAuthError, classify_mcp_error
 from app.agent_runtime.mcp_destination import split_blocked, transport_credentialed
 from app.agent_runtime.mcp_tool_cache import identity_cache_key
@@ -23,7 +27,10 @@ from app.mcp import decisions, gateway, sdk
 from app.mcp.apps import normalize_tool_ui_meta, tool_allows_visibility
 from app.security.key_provider import get_active_key
 from app.tools.keys import attach_tool_ref, ref_from_config
-from app.tools.risk import attach_tool_risk, mcp_tool_risk
+from app.tools.risk import ToolRiskLevel, attach_tool_risk, mcp_tool_risk
+
+if TYPE_CHECKING:
+    from app.guardrails.tool_risk import ToolRiskPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -182,6 +189,141 @@ def _create_mcp_missing_stub(name: str, config: dict[str, Any]) -> BaseTool:
     )
     attach_tool_ref(stub, ref_from_config({"definition_key": "mcp", **config}, name=name))
     return attach_tool_risk(stub, risk)
+
+
+SUBSTITUTE_CONFIG = "mcp_connection_substitute"
+"""Key of a connection substitute's entry among the MCP configs: the left-out server's
+requirement (internal form) the substitute's call asks for (3-4)."""
+
+
+class _CallNotSent(Exception):
+    """A connection substitute's call failing, as the auth stub's call does (3-4)."""
+
+
+class ConnectionSubstituteTool(BaseTool):
+    """An approved MCP tool of a server the run left out for its connection (3-4).
+
+    Same name and input schema as the tool has when connected; a call reaches no server and
+    answers the auth error result of the server's requirement, which the connection guard
+    turns into the in-run card. Like the auth stub's, the call fails, so the chat shows a
+    failed call rather than the result text. No risk level or ref: nothing is sent, so the
+    call asks for no approval before the card (the connected tool's own call does)."""
+
+    _requirement: dict[str, Any] = PrivateAttr(default_factory=dict)
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> ConnectionSubstituteTool:
+        approved = config.get("mcp_approved_definition") or {}
+        tool = cls(
+            name=str(config["mcp_tool_name"]),
+            description=str(approved.get("description") or ""),
+            args_schema=json.loads(json.dumps(approved["input_schema"])),
+        )
+        tool._requirement = dict(config[SUBSTITUTE_CONFIG])
+        return tool
+
+    @property
+    def requirement(self) -> dict[str, Any]:
+        return dict(self._requirement)
+
+    def _run(self, *args: Any, **kwargs: Any) -> str:
+        return substitute_result(self._requirement, self.name)[0]
+
+    async def _arun(self, *args: Any, **kwargs: Any) -> str:
+        raise _CallNotSent
+
+    async def ainvoke(self, input: Any, config: RunnableConfig | None = None, **kwargs: Any) -> Any:
+        try:
+            return await super().ainvoke(input, config=config, **kwargs)
+        except _CallNotSent:
+            content, artifact = substitute_result(self._requirement, self.name)
+        call_id = input.get("id") if isinstance(input, dict) else None
+        if not isinstance(call_id, str):
+            return content
+        return ToolMessage(
+            content, artifact=artifact, tool_call_id=call_id, name=self.name, status="error"
+        )
+
+
+def substitute_configs(
+    items: list[dict[str, Any]], *, company: ToolRiskPolicy | None = None
+) -> list[dict[str, Any]]:
+    """The MCP config entries of the connection substitutes ``items`` offer (3-4), less
+    those the run's ``company`` policy hides: it judges each by the ref the tool has when
+    connected and the risk level the offer kept (an MCP tool's level when the offer kept
+    none), as it judges the connected tool, and the substitute itself by its name
+    (``hides_stand_in``), as ``apply_to_agent`` will."""
+    from app.credentials.connection_requirements import (
+        SUBSTITUTE_KEY,
+        substitute_tools,
+        without_substitute,
+    )
+    from app.guardrails.tool_risk import hides_stand_in
+
+    configs: list[dict[str, Any]] = []
+    for item in items:
+        offer = item.get(SUBSTITUTE_KEY) or {}
+        [requirement] = without_substitute([item])
+        for tool in substitute_tools(item):
+            approved = tool.get("mcp_approved_definition")
+            schema = approved.get("input_schema") if isinstance(approved, dict) else None
+            if not isinstance(schema, dict) or not schema:
+                continue
+            config = {
+                "mcp_server_id": str((item.get("resource") or {}).get("id")),
+                "mcp_server_name": str(offer.get("mcp_server_name") or ""),
+                "mcp_tool_id": tool.get("mcp_tool_id"),
+                "mcp_tool_name": str(tool["mcp_tool_name"]),
+                "mcp_approved_definition": approved,
+                SUBSTITUTE_CONFIG: requirement,
+            }
+            if company is not None and hides_stand_in(
+                company,
+                ref_from_config({"definition_key": "mcp", **config}, name=config["mcp_tool_name"]),
+                _offered_level(tool.get("mcp_risk_level")),
+            ):
+                continue
+            configs.append(config)
+    return configs
+
+
+def substitute_taken_names(tools_config: Iterable[Mapping[str, Any]]) -> frozenset[str]:
+    """The names no connection substitute is offered under (3-4): those of the run's own
+    tools other than MCP ones (``_disambiguate`` keeps MCP names of two servers apart) and
+    those Deep Agents and the runtime give their tools (``STORED_RESERVED_TOOL_NAMES``). A
+    substitute with one of them would take that tool's place, or a stored runtime policy
+    would drop it after the notice left its tool out, so the notice keeps the tool."""
+    from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
+    from app.approvals.tool_grants import runtime_name
+
+    own = {
+        runtime_name(dict(config)) for config in tools_config if not config.get("mcp_server_url")
+    }
+    return frozenset(own) | STORED_RESERVED_TOOL_NAMES
+
+
+def free_substitutes(substitutes: Sequence[BaseTool], tools: Sequence[BaseTool]) -> list[BaseTool]:
+    """``substitutes`` whose names neither a tool in ``tools`` (the run's others) nor one
+    Deep Agents adds has: a substitute never takes another tool's place (3-4). The offer
+    already left out the names ``substitute_taken_names`` knows, so one left out here is a
+    name only the runtime's own tools have, and its notice no longer lists the tool."""
+    from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
+
+    taken = {tool.name for tool in tools} | STORED_RESERVED_TOOL_NAMES
+    free = [tool for tool in substitutes if tool.name not in taken]
+    if len(free) < len(substitutes):
+        logger.warning(
+            "connection substitutes left out: another tool has the name %s",
+            sorted(tool.name for tool in substitutes if tool.name in taken),
+        )
+    return free
+
+
+def _offered_level(raw: Any) -> ToolRiskLevel:
+    try:
+        return ToolRiskLevel(str(raw))
+    except ValueError:
+        return ToolRiskLevel.EXTERNAL_MUTATION
 
 
 def server_inject(plan: _McpPlan, key: str) -> dict[str, dict[str, Any]]:
@@ -389,12 +531,41 @@ def _disambiguate(collected: list[tuple[BaseTool, _Origin]]) -> list[BaseTool]:
     return [tool for tool, _ in collected]
 
 
+def planned_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
+    """The tools ``_build_mcp_tools`` gives ``mcp_configs`` under the same names, without
+    reaching a server (the settings preview of the tool information block, 4-4).
+
+    Each selected tool is the stand-in a run has when its server no longer lists it (its
+    ref and risk level), a blocked one the run's stub and a connection substitute itself;
+    ``_disambiguate`` renames them as it renames the run's tools. Only a tool its server's
+    live listing shows to the app alone, which a run hides, is not known here."""
+    substitutes = [config for config in mcp_configs if config.get(SUBSTITUTE_CONFIG)]
+    mcp_configs = [config for config in mcp_configs if not config.get(SUBSTITUTE_CONFIG)]
+    mcp_configs, blocked = split_blocked(mcp_configs)
+    plan = _plan_mcp_servers(mcp_configs)
+    collected: list[tuple[BaseTool, _Origin]] = [
+        (stub, _origin(blocked_config, _server_key(blocked_config)))
+        for blocked_config, stub in blocked
+    ]
+    for (key, tool_name), tool_config in plan.tool_configs.items():
+        collected.append(
+            (_create_mcp_missing_stub(tool_name, tool_config), _origin(tool_config, key))
+        )
+    collected.extend(
+        (ConnectionSubstituteTool.from_config(config), _origin(config, ""))
+        for config in substitutes
+    )
+    return _disambiguate(collected)
+
+
 async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
     """MCP 도구를 서버별로 불러와 감싼다 (app.mcp.sdk)."""
     assert_pre_marker("_build_mcp_tools")
     if not mcp_configs:
         return []
 
+    substitutes = [config for config in mcp_configs if config.get(SUBSTITUTE_CONFIG)]
+    mcp_configs = [config for config in mcp_configs if not config.get(SUBSTITUTE_CONFIG)]
     mcp_configs, blocked = split_blocked(mcp_configs)
     plan = _plan_mcp_servers(mcp_configs)
 
@@ -472,4 +643,8 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
                 )
                 collected.append((stub, _origin(plan.tool_configs[(key, tool_name)], key)))
 
+    collected.extend(
+        (ConnectionSubstituteTool.from_config(config), _origin(config, ""))
+        for config in substitutes
+    )
     return _disambiguate(collected)

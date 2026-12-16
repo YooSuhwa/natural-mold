@@ -11,6 +11,7 @@ from app.authz.org_context import OrgContext
 from app.authz.room_work_audience import RoomWaitAudience
 from app.conversation_gate.room_question_fields import MAX_OPTION_CHARS, MAX_QUESTION_CHARS
 from app.conversation_gate.room_text import room_text_commands_available
+from app.credentials.connection_requirements import card_enabled
 from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
 from app.schemas.room_timeline import (
@@ -31,7 +32,10 @@ def _display(slot: RoomAnswerSlot) -> RoomTimelineAnswer | None:
         if slot.attempt is None:
             return None
         return RoomTimelineConnectionAnswer(
-            answer_token=slot.token, attempt=slot.attempt, actions=["retry", "skip", "cancel"]
+            answer_token=slot.token,
+            attempt=slot.attempt,
+            actions=["retry", "skip", "cancel"],
+            connection=slot.connection if card_enabled() else None,
         )
     if not slot.prompt or len(slot.prompt) > MAX_QUESTION_CHARS:
         return None

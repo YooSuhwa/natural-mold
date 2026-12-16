@@ -21,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.config import settings
+from app.conversation_gate.ingress import admit
+from app.conversation_gate.policy import current_web_ingress_policy
 from app.conversation_runs import automatic
 from app.conversation_runs.inbox import (
     AgentInput,
@@ -28,7 +30,9 @@ from app.conversation_runs.inbox import (
     InboxReceipt,
     UserMessage,
     admit_inbox_post,
+    inbox_gate_value,
     list_inbox,
+    post_to_inbox,
 )
 from app.conversation_runs.sources import INBOX_DELIVERY
 from app.models.conversation import Conversation
@@ -86,6 +90,12 @@ def _message(
         sender=InputSender(conversation_id=sender, run_id=uuid.uuid4()),
         details={"from-title": "지난 회의", "reply": "expected"},
     )
+
+
+async def _typed_message(db: AsyncSession, post: UserMessage) -> InboxReceipt:
+    policy = await current_web_ingress_policy(db, post.context.tenant_id)
+    _, proof = await admit(policy, *inbox_gate_value(post))
+    return await post_to_inbox(db, post, admitted=proof, policy_version=policy.version)
 
 
 async def _pair() -> tuple[uuid.UUID, uuid.UUID]:
@@ -315,7 +325,7 @@ async def test_a_conversation_starts_only_so_many_runs_nobody_typed_for(
     await db.refresh(waiting)
     assert waiting.status == "pending"
 
-    typed = await admit_inbox_post(
+    typed = await _typed_message(
         db,
         UserMessage(
             conversation_id=target,
@@ -369,7 +379,7 @@ async def test_the_inbox_lists_what_the_run_is_given_before_what_waits_for_later
     db: AsyncSession,
 ) -> None:
     target, sender = await _pair()
-    typed = await admit_inbox_post(
+    typed = await _typed_message(
         db,
         UserMessage(
             conversation_id=target,

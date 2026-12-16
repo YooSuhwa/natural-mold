@@ -13,6 +13,7 @@ from app.schemas.chat_resource_context import (
     PublicChatResourceReference,
 )
 from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY, PublicGraphInput
+from app.schemas.tool_connection_wait import QueueConnectionWait
 
 
 class ConversationRunInputResponse(BaseModel):
@@ -33,6 +34,7 @@ class ConversationRunInputResponse(BaseModel):
     claimed_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    connection_wait: QueueConnectionWait | None = None
 
     @computed_field
     @property

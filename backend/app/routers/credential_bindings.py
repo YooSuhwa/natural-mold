@@ -31,6 +31,7 @@ from app.schemas.credential_binding import (
 )
 from app.services import credential_binding_service as bindings
 from app.services import credential_mode_service as modes
+from app.services.tool_connection_waits import request_checks_after_change
 
 router = APIRouter(prefix="/api/credential-bindings", tags=["credential-bindings"])
 mode_router = APIRouter(tags=["credential-bindings"])
@@ -70,7 +71,15 @@ async def put_credential_binding(
     )
     await db.commit()
     await db.refresh(row)
-    return CredentialBindingOut.model_validate(row)
+    out = CredentialBindingOut.model_validate(row)
+    await request_checks_after_change(
+        db,
+        tenant_id=context.tenant_id,
+        credential_id=body.credential_id,
+        user_id=context.user_id,
+        org_id=context.org_id,
+    )
+    return out
 
 
 @router.delete("/{resource_type}/{resource_id}", status_code=204)

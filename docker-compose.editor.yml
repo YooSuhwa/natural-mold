@@ -27,20 +27,14 @@ x-engine: &engine
 
 x-editor: &editor
   group_add: ["1001"]
+  env_file:
+    - ./docker/document-editor.env
   environment:
-    ARTIFACT_REVISIONS: "true"
-    DOCUMENT_EDITOR_ENABLED: "true"
-    DOCUMENT_READ_V2: "true"
-    DOCUMENT_RANGE_TOOLS: "true"
+    DOCUMENT_EDITOR_BUILD: ${DOCUMENT_EDITOR_BUILD:-on}
     DOCUMENT_ENGINE_SOCKET_DIR: /run/document-engines
     DOCUMENT_ENGINE_IMAGE: ${MOLDY_DOC_OFFICE:?Prepare the document editor bundle}
     DOCUMENT_HANGUL_IMAGE: ${MOLDY_DOC_HANGUL:?Prepare the document editor bundle}
     DOCUMENT_PRINT_IMAGE: ${MOLDY_DOC_PRINT:?Prepare the document editor bundle}
-    DOCUMENT_WORD_IMPORT_ENABLED: "true"
-    DOCUMENT_HANGUL_IMPORT_ENABLED: "true"
-    DOCUMENT_HANGUL_PDF_ENABLED: "true"
-    DOCUMENT_SHEET_CHARTS_ENABLED: "true"
-    DOCUMENT_SLIDE_CHARTS_ENABLED: "true"
   volumes:
     - doc_office:/run/document-engines/office:ro
     - doc_hangul:/run/document-engines/hangul:ro
@@ -104,7 +98,10 @@ services:
   frontend:
     build:
       args:
-        DOCUMENT_EDITOR_BUILD: "on"
+        DOCUMENT_EDITOR_BUILD: ${DOCUMENT_EDITOR_BUILD:-on}
+        NEXT_PUBLIC_MOLDY_WORD: ${NEXT_PUBLIC_MOLDY_WORD:-true}
+        NEXT_PUBLIC_MOLDY_SLIDES: ${NEXT_PUBLIC_MOLDY_SLIDES:-true}
+        NEXT_PUBLIC_MOLDY_CHART: ${NEXT_PUBLIC_MOLDY_CHART:-true}
         DOCUMENT_EDITOR_BUNDLE: ${MOLDY_DOC_BUNDLE:?Prepare the document editor bundle}
 
 volumes:

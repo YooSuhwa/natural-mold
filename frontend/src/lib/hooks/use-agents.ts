@@ -34,6 +34,15 @@ export function useAgent(id: string) {
   })
 }
 
+export function useToolManifestPreview(agentId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: agentQueryKeys.toolManifestPreview(agentId),
+    queryFn: () => agentsApi.toolManifestPreview(agentId),
+    enabled: enabled && !!agentId,
+    retry: false,
+  })
+}
+
 export function useCreateAgent() {
   const qc = useQueryClient()
   return useMutation({

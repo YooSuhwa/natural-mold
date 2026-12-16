@@ -9,6 +9,16 @@ const commandIdentity = z.object({
   runId: z.string(),
 })
 
+const CONNECTION_WAIT_SEARCH = '?connectionWait=1'
+
+export function isAgUiRunsUrl(url: string, runsUrl: string) {
+  return url === runsUrl || url === runsUrl + CONNECTION_WAIT_SEARCH
+}
+
+export function agUiRunsRoute(conversationId = '[^/]+') {
+  return new RegExp(`/api/conversations/${conversationId}/ag-ui/runs(\\?connectionWait=1)?$`)
+}
+
 export function agUiCommandThread(
   request: Pick<Request, 'url' | 'method'>,
   apiBase: string,
@@ -20,7 +30,7 @@ export function agUiCommandThread(
       url.origin !== new URL(apiBase).origin ||
       url.username ||
       url.password ||
-      url.search ||
+      (url.search && url.search !== CONNECTION_WAIT_SEARCH) ||
       url.hash
     )
       return null

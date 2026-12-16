@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from app.config import settings
 from app.schemas.document_editing import MAX_EDIT_BYTES
+from app.services.document_images import local_image_available
 
 LIMIT = asyncio.Semaphore(2)
 PRINT_LIMIT = asyncio.Semaphore(1)
@@ -48,11 +49,33 @@ def enabled(target: str = "docx") -> bool:
     )
 
 
-async def _from_service(directory: str, target: str, pinned: str, payload: bytes) -> bytes:
+async def available(target: str) -> bool:
+    if not enabled(target):
+        return False
+    pin = image(target)
+    directory = settings.document_engine_socket_dir
+    if not directory:
+        return await asyncio.to_thread(local_image_available, pin)
+    try:
+        async with asyncio.timeout(1):
+            reader, writer = await asyncio.open_unix_connection(_socket_path(directory, target))
+            try:
+                return await reader.readexactly(71) == pin.encode()
+            finally:
+                writer.close()
+    except (OSError, asyncio.IncompleteReadError):
+        return False
+
+
+def _socket_path(directory: str, target: str) -> Path:
     kind = (
         "print" if target == "print" else "hangul" if target in {"hwpx", "hwp", "pdf"} else "office"
     )
-    path = Path(directory) / kind / "engine.sock"
+    return Path(directory) / kind / "engine.sock"
+
+
+async def _from_service(directory: str, target: str, pinned: str, payload: bytes) -> bytes:
+    path = _socket_path(directory, target)
     if len(payload) > 32 * 1024**2:
         raise HTTPException(413, "DOCUMENT_TOO_LARGE")
     try:

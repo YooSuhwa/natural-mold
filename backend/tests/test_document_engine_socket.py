@@ -90,3 +90,25 @@ async def test_no_partial_result_or_fallback(socket_dir, reply, status):
 async def test_missing_socket_only_blocks_engine_call(socket_dir):
     with pytest.raises(HTTPException, match="DOCUMENT_ENGINE_UNAVAILABLE"):
         await engine.run("create", "md", "docx", b"test")
+
+
+@pytest.mark.asyncio
+async def test_capabilities_only_offer_matching_services(socket_dir, client, monkeypatch):
+    monkeypatch.setattr(settings, "document_sheet_charts_enabled", True)
+    monkeypatch.setattr(settings, "document_slide_charts_enabled", False)
+    async with (
+        worker(socket_dir, "office", engine.image("docx"), b"") as office,
+        worker(socket_dir, "hangul", "sha256:" + "e" * 64, b"") as hangul,
+    ):
+        result = (await client.get("/api/documents/capabilities")).json()
+        assert result["generation"] == ["docx", "pptx", "xlsx"]
+        assert result["charts"] == {"xlsx": True, "pptx": False}
+        assert "hwpx" not in result["editors"]
+        assert "pdf" not in result["editors"]
+        assert "docx" not in result["conversions"]
+        for stream in (office, hangul):
+            assert await asyncio.wait_for(stream.get(), 2) is None
+    result = (await client.get("/api/documents/capabilities")).json()
+    assert "generation" not in result
+    assert result["conversions"] == {}
+    assert "md" in result["editors"]

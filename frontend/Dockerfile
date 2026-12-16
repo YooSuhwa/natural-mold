@@ -29,7 +29,9 @@ COPY docker/document-engines/${DOCUMENT_EDITOR_BUNDLE}/*.tgz ./archives/
 RUN --network=none set -eu; for name in text word slides chart; do \
       node "scripts/document-engines/install-$name.mjs" archives/moldy-document-"$name"-*.tgz; \
     done
-ENV NEXT_PUBLIC_MOLDY_CHART=true NEXT_PUBLIC_MOLDY_WORD=true NEXT_PUBLIC_MOLDY_SLIDES=true
+ARG NEXT_PUBLIC_MOLDY_WORD
+ARG NEXT_PUBLIC_MOLDY_SLIDES
+ARG NEXT_PUBLIC_MOLDY_CHART
 
 FROM editor-${DOCUMENT_EDITOR_BUILD} AS builder
 # The public API URL must be present at build time — Next inlines it into the client

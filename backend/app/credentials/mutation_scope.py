@@ -23,6 +23,7 @@ class CredentialPatch:
     actor_user_id: UUID
     name: str | None = None
     data: Mapping[str, JsonValue] | None = None
+    merge_data: bool = False
     is_shared: bool | None = None
     status: Literal["active", "disabled", "expired"] | None = None
     source: str = "api"

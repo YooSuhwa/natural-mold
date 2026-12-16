@@ -30,6 +30,11 @@ PROTECTED_OBJECT = "[이름]를 도와드리는 비서예요"
     ("text", "expected", "observed"),
     [
         (SENTENCE, SENTENCE, {}),
+        (
+            f"도구를 실행하기 전에 내 승인을 받아줘. 이름: 홍길동. {CONTACT}",
+            "도구를 실행하기 전에 내 승인을 받아줘. 이름: [이름]. [이메일]",
+            {"EMAIL": 1, "PERSON": 1},
+        ),
         ("일정을 도와드리는 AI 비서예요", "일정을 도와드리는 AI 비서예요", {}),
         (MIXED, PROTECTED, {"EMAIL": 1, "PERSON": 1}),
         (NAMED_OBJECT, PROTECTED_OBJECT, {"PERSON": 1}),
@@ -72,6 +77,17 @@ async def test_mandatory_person_rule_still_blocks_the_original_evidence(
     policy = GatePolicy(uuid4(), "observe", minimums=(minimum,))
     with pytest.raises(GateRejected) as denied:
         await inspect_text(policy, SENTENCE, direction=direction)
+    assert denied.value.reason is GateReason.POLICY_BLOCKED
+
+
+async def test_tool_phrase_respects_stricter_name_policy_and_independent_evidence() -> None:
+    policy = GatePolicy(uuid4(), "enforce")
+    phrase = "도구를 실행하기 전에 내 승인을 받아줘."
+    assert await inspect_text(policy, phrase) == phrase
+    both = "이름: 도구. " + phrase
+    assert await inspect_text(policy, both) == both.replace("도구", "[이름]")
+    with pytest.raises(GateRejected) as denied:
+        await inspect_text(replace(policy, entity_actions=(("PERSON", "block"),)), phrase)
     assert denied.value.reason is GateReason.POLICY_BLOCKED
 
 

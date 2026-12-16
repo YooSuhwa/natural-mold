@@ -24,6 +24,7 @@ from app.services.conversation_run_queue_claim import claim_next_input
 from tests.authz.organization_archive_workload import Workload
 from tests.authz.tenant_organizations_fixture import Task7Case
 from tests.authz.test_organization_archive_concurrency import _case, _context, _lifecycle
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 pytest_plugins = [
     "tests.authz.tenant_organizations_fixture",
@@ -42,6 +43,7 @@ async def test_queue_claim_first_then_archive_fails_unmaterialized_run(
     db: AsyncSession, lifecycle_client: AsyncClient
 ) -> None:
     case, w = await _case(db, lifecycle_client)
+    await db.execute(opt_out_of_chat_gate(_context(case).tenant_id))
     claimed = await claim_next_input(
         db, conversation_id=w.pending_conversation_id, context=_context(case)
     )

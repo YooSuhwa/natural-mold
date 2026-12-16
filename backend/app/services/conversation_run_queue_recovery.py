@@ -16,6 +16,7 @@ from app.services.conversation_run_cancellation_recovery import (
 from app.services.conversation_run_prepared_recovery import terminalize_orphaned_prepared_runs
 from app.services.conversation_run_queue_launch import facade_attr
 from app.services.conversation_run_steer_rollover import recover_terminal_steers
+from app.services.tool_connection_wait_queue import held_input
 
 logger = logging.getLogger("app.services.conversation_run_queue_worker")
 
@@ -80,6 +81,7 @@ async def recover_conversation_queue() -> int:
             .where(
                 ConversationRunInput.status == "pending",
                 Conversation.queue_paused.is_(False),
+                ~held_input(),
             )
             .distinct()
         )
