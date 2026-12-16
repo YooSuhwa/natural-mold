@@ -19,6 +19,7 @@ from opensandbox.models.execd import RunCommandOpts
 from opensandbox.models.filesystem import MoveEntry, SetPermissionEntry, WriteEntry
 
 from app.agent_runtime import skill_sandbox
+from app.agent_runtime.sandbox_contract import valid_output_name as valid_output_name
 from app.agent_runtime.skill_sandbox import (
     MAX_OUTPUT_FILE_BYTES,
     MAX_OUTPUT_TOTAL_BYTES,
@@ -298,15 +299,6 @@ async def collect_outputs(
             raise SkillSandboxError("goal workspace output changed during collection.")
         files[name] = content
     return files
-
-
-def valid_output_name(name: object) -> bool:
-    return (
-        isinstance(name, str)
-        and name not in {"", ".", ".."}
-        and not name.startswith(".")
-        and not any(ord(c) < 32 or c in "/\\" for c in name)
-    )
 
 
 def output_manifest(files: dict[str, bytes]) -> dict[str, str]:

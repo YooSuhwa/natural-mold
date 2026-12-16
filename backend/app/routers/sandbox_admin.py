@@ -10,7 +10,6 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,8 +17,8 @@ from app import sandbox_controls as controls
 from app.authz.policies import SUPER, authz_policy
 from app.cancel_deferred import finish_then_cancel
 from app.dependencies import CurrentUser, get_db, require_platform_operator, verify_csrf
-from app.models.goal_sandbox import GoalSandbox
 from app.services import audit_service
+from app.services.goal_sandbox_leases import sandbox_activity
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
@@ -54,14 +53,7 @@ async def _view(db: AsyncSession, doc: controls.Document) -> SandboxView:
         if not 0 <= time.time() - metrics["at"] < 15:
             return view
         samples = metrics["rows"]
-        owners = {
-            row.provider_id: row
-            for row in await db.execute(
-                select(GoalSandbox.provider_id, GoalSandbox.state, GoalSandbox.last_used_at).where(
-                    GoalSandbox.provider_id.in_([item["id"] for item in samples])
-                )
-            )
-        }
+        owners = await sandbox_activity(db, [item["id"] for item in samples])
         environments = []
         for item in samples:
             owner = owners.get(item["id"])

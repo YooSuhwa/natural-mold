@@ -1316,6 +1316,8 @@ jobs/service.py	owned_job	Conversation.source != ROOM_SOURCE	private-read
 jobs/service.py	owned_job	Job.type.not_in(ROOM_JOBS)	private-read
 jobs/service.py	owned_job	ref.type in CHAT_JOBS	capable-worker
 jobs/worker.py	Worker._run.watch_deadline	claim.type in CHAT_JOBS	capable-worker
+jobs/worker.py	serve	name in CHAT_JOBS	capable-worker
+jobs/worker.py	serve	settings.personal_docker and settings.goal_sandbox_warm_pool_enabled and any((name in CHAT_JOBS for name in worker.types))	capable-worker
 marketplace/skill_runtime.py	build_skill_runtime_context	cfg.room_execution is not None	credential
 marketplace/skill_runtime.py	build_skill_runtime_context	cid and actor == cfg.org_context.user_id and (cfg.room_execution is None)	private-write
 marketplace/skill_runtime.py	resolve_runtime_credentials	cfg.room_execution is not None	credential

@@ -1,7 +1,7 @@
 import { userMessageBubble } from './message-bubble'
 import { API_BASE, apiDeleteOk, expect, test } from './fixtures'
 import { savedMessages } from './helpers/ag-ui-cutover'
-import { sendMessage, setupLangGraphV3Agent, waitForActiveRun } from './langgraph-v3-helpers'
+import { sendMessage, setupLangGraphV3Agent, waitForActiveRun, waitForRunStatus } from './langgraph-v3-helpers'
 
 test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -33,7 +33,7 @@ test('reattaches one active AG-UI stream after reload and restores each message 
     expect(runId).toEqual(expect.any(String))
     await expect(page.locator(`[data-moldy-run-spinner="${conversationId}"]`)).toBeVisible()
     await errors.expectReadyForReload(conversationId)
-    await waitForActiveRun(request, conversationId)
+    const activeRun = await waitForActiveRun(request, conversationId)
     const [attached] = await Promise.all([
       page.waitForResponse((response) => {
         const url = new URL(response.url())
@@ -47,6 +47,7 @@ test('reattaches one active AG-UI stream after reload and restores each message 
       page.reload(),
     ])
     expect(await attached.headerValue('content-type')).toContain('text/event-stream')
+    await waitForRunStatus(request, conversationId, activeRun, 'completed')
     await expect(page.getByText(answer, { exact: true })).toHaveCount(1)
     await expect(userMessageBubble(page, prompt)).toHaveCount(1)
     await expect

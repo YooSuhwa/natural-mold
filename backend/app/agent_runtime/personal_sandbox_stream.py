@@ -15,7 +15,7 @@ from opensandbox.models.execd import (
     RunCommandOpts,
 )
 
-from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
+from app.agent_runtime.sandbox_contract import SkillRunResult, SkillSandboxError
 
 _LAUNCHER = """
 import base64, hashlib, os, selectors, subprocess, sys

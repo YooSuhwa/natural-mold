@@ -25,11 +25,16 @@ import sys
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from app.agent_runtime.sandbox_contract import (
+    MAX_OUTPUT_FILE_BYTES,
+    OUTPUT_DIR,
+    SkillRunResult,
+    SkillSandboxError,
+)
 from app.config import settings
 
 if TYPE_CHECKING:
@@ -40,10 +45,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 SKILL_DIR = "/workspace/skill"
-OUTPUT_DIR = "/workspace/outputs"
 _STARTED = "/workspace/.moldy-started"
 SANDBOX_UID = 1000
-MAX_OUTPUT_FILE_BYTES = 52_428_800
 MAX_OUTPUT_TOTAL_BYTES = 209_715_200
 _LIFETIME_MARGIN_SECONDS = 120
 _INTERNAL_RANGES = (
@@ -73,19 +76,6 @@ def at_capacity(exc: BaseException) -> bool:
         and exc.status_code == 429
         and exc.error.code == "MOLDY_CAPACITY"
     )
-
-
-class SkillSandboxError(RuntimeError):
-    """The sandbox could not run the command; the message is shown to the model."""
-
-
-@dataclass(frozen=True, slots=True)
-class SkillRunResult:
-    stdout: str
-    stderr: str
-    returncode: int | None
-    timed_out: bool = False
-    sandbox_id: str | None = None
 
 
 def sandbox_argv(args: list[str]) -> list[str]:

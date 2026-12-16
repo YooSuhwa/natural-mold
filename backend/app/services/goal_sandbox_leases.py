@@ -700,3 +700,22 @@ async def renew_conversation_reads(
     return await _update_reads(
         db, _reader_scope(tenant_id, org_id, user_id, conversation_id), tokens, ttl, now
     )
+
+
+@dataclass(frozen=True, slots=True)
+class SandboxActivity:
+    state: str
+    last_used_at: datetime
+
+
+async def sandbox_activity(db: AsyncSession, provider_ids: list[str]) -> dict[str, SandboxActivity]:
+    rows = await db.execute(
+        select(GoalSandbox.provider_id, GoalSandbox.state, GoalSandbox.last_used_at).where(
+            GoalSandbox.provider_id.in_(provider_ids)
+        )
+    )
+    return {
+        provider_id: SandboxActivity(state, last_used_at)
+        for provider_id, state, last_used_at in rows
+        if provider_id is not None
+    }

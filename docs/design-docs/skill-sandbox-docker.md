@@ -259,3 +259,7 @@ API만 `sandbox_control` 볼륨에 설정을 쓰며 워커와 OpenSandbox는 읽
 비상 정지는 `GOAL_SANDBOX_ENABLED=false`로 하고 API와 런 워커를 다시 시작한다. Compose에서는 `GOAL_SANDBOX_ENABLED=false docker compose up -d backend run-worker`를 쓴다. 새 호출은 호출별 환경을 쓰고, 이미 만든 환경은 정리 작업이 기한에 맞춰 지운다(정리 작업은 이 스위치와 관계없이 돈다). 조직이 기능을 끄면 그 조직의 새 호출만 호출별 환경으로 돌아간다.
 
 측정 코드와 비용 형식은 [비교 도구](../../backend/scripts/benchmark_goal_sandbox.py)에 있다. 권한과 경합은 [사용권 시험](../../backend/tests/test_goal_sandbox_postgres.py), 실행과 복구는 [실행 시험](../../backend/tests/test_goal_sandbox_runner.py)과 [정리 시험](../../backend/tests/test_goal_sandbox_maintenance.py)에서 확인한다.
+
+### 격리된 외부 서비스 시험
+
+백엔드 디렉터리에서 `bash ../scripts/with-test-sandbox.sh .venv/bin/python -m pytest -q tests/external/test_goal_sandbox_provider.py`를 실행하면 전용 Compose 프로젝트와 임시 키를 사용해 파일 권한, 패키지 교체, 결과 복구와 삭제를 검사합니다. OpenSandbox가 Docker 소켓을 사용하므로 신뢰할 수 있는 코드와 전용 실행 환경에서 실행합니다. CI도 같은 방식으로 외부 서비스 검사를 실행하고 건너뛴 시험이 있으면 실패합니다.

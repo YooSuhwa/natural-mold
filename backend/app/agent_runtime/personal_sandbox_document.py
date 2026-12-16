@@ -5,8 +5,12 @@ import stat
 from pathlib import Path, PurePosixPath
 from typing import Final
 
-from app.agent_runtime.goal_sandbox_provider import valid_output_name
-from app.agent_runtime.skill_sandbox import MAX_OUTPUT_FILE_BYTES, OUTPUT_DIR, SkillSandboxError
+from app.agent_runtime.sandbox_contract import (
+    MAX_OUTPUT_FILE_BYTES,
+    OUTPUT_DIR,
+    SkillSandboxError,
+    valid_output_name,
+)
 
 BUNDLED_DOCUMENT_HASHES: Final = {
     "docx-document": "087800f5f12af3ffa443235ab08791273d460f5bd4ecde117c102ec8442abefe",
