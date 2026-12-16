@@ -261,6 +261,7 @@ async def test_followup_uses_same_provider_workspace_after_idle(
         args.args[2]["MOLDY_GOAL_WORK_DIR"] == runner.provider.WORK_DIR
         for args in skill.command.await_args_list
     )
+    assert all(not call.kwargs["verified_stream"] for call in skill.command.await_args_list)
     assert skill.index_outputs.await_count == 2
     assert skill.index_outputs.await_args.kwargs["run_id"] == UUID(skill.ctx.goal_sandbox_run_id)
     assert skill.index_outputs.await_args.kwargs["manifest"] == MANIFEST
@@ -327,7 +328,8 @@ async def test_concurrent_writer_is_fenced_and_cancellation_marks_uncertain(
 ) -> None:
     executing = asyncio.Event()
 
-    async def wait_for_cancel(*_args):
+    async def wait_for_cancel(*_args: object, verified_stream: bool) -> None:
+        assert not verified_stream
         executing.set()
         await asyncio.Event().wait()
 
@@ -617,6 +619,7 @@ async def test_personal_python_package_reuses_without_a_document_command_or_repo
     assert first["workspace_id"] == second["workspace_id"]
     assert (skill.ctx.output_dir / "result.txt").read_bytes() == CONTENT
     assert len(list(skill.ctx.output_dir.glob("result*.txt"))) == 2
+    assert all(call.kwargs["verified_stream"] for call in skill.command.await_args_list)
     skill.ephemeral.assert_not_awaited()
 
 

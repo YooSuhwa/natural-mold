@@ -293,21 +293,29 @@ async def _upload(
 
 
 async def run_command(
-    sandbox: Sandbox, args: list[str], env: dict[str, str], timeout_seconds: float
+    sandbox: Sandbox,
+    args: list[str],
+    env: dict[str, str],
+    timeout_seconds: float,
+    *,
+    verified_stream: bool = False,
 ) -> SkillRunResult:
     from opensandbox.models.execd import RunCommandOpts
 
-    started = asyncio.get_running_loop().time()
-    execution = await sandbox.commands.run(
-        shlex.join(sandbox_argv(args)),
-        opts=RunCommandOpts(
-            working_directory=SKILL_DIR,
-            timeout=timedelta(seconds=timeout_seconds),
-            uid=SANDBOX_UID,
-            gid=SANDBOX_UID,
-            envs=env,
-        ),
+    opts = RunCommandOpts(
+        working_directory=SKILL_DIR,
+        timeout=timedelta(seconds=timeout_seconds),
+        uid=SANDBOX_UID,
+        gid=SANDBOX_UID,
+        envs=env,
     )
+    argv = sandbox_argv(args)
+    if verified_stream:
+        from app.agent_runtime.personal_sandbox_stream import run_verified
+
+        return await run_verified(sandbox, argv, opts, timeout_seconds)
+    started = asyncio.get_running_loop().time()
+    execution = await sandbox.commands.run(shlex.join(argv), opts=opts)
     elapsed = asyncio.get_running_loop().time() - started
     code = execution.exit_code
     timed_out = (code is None or code < 0) and elapsed >= timeout_seconds

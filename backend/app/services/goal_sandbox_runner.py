@@ -119,7 +119,11 @@ async def run_if_eligible(
                 )
             await db.commit()
         run = await skill_sandbox.run_command(
-            sandbox, args, {**env, "MOLDY_GOAL_WORK_DIR": provider.WORK_DIR}, timeout_seconds
+            sandbox,
+            args,
+            {**env, "MOLDY_GOAL_WORK_DIR": provider.WORK_DIR},
+            timeout_seconds,
+            verified_stream=local,
         )
         timer.mark("execution")
         stdout = run.stdout
