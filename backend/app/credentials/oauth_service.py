@@ -180,7 +180,6 @@ async def start_oauth(
     await gc_oauth_states(db, now=now)
 
     state = secrets.token_urlsafe(32)
-    # Discovery may have taken time. Never overwrite a newer configuration.
     await db.refresh(cred, with_for_update=True)
     if cred.status == "disabled" or cred.connection_revision != starting_revision:
         raise HTTPException(status_code=409, detail="credential changed")
@@ -295,7 +294,6 @@ async def handle_callback(
     except InvalidGoogleGrant as exc:
         pending.consumed_at = now
         raise OAuthResponseRejected() from exc
-    # Re-read under lock after provider I/O. A user's disable or key edit wins.
     await db.refresh(cred, with_for_update=True)
     if cred.status == "disabled" or cred.connection_revision != revision:
         pending.consumed_at = now
