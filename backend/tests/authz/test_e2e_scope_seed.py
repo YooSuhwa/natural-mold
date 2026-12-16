@@ -64,26 +64,41 @@ async def test_seeded_account_resolves_reserved_company_and_org(
     assert (await db.get_one(Organization, E2E_ORG_ID)).name == org_name
 
 
+@pytest.mark.parametrize("legacy", [True, False])
 @pytest.mark.parametrize("opted_in", [False, True])
 async def test_goal_notification_scope_seeds_company_delivery(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, opted_in: bool
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, opted_in: bool, legacy: bool
 ) -> None:
     monkeypatch.setattr(
         settings, "conversation_goal_org_ids", frozenset({E2E_ORG_ID}) if opted_in else frozenset()
     )
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    if legacy:
+        db.add(
+            Tenant(
+                id=E2E_TENANT_ID,
+                name="E2E Company",
+                slug="moldy-e2e",
+                secrets_namespace=f"tenants/{E2E_TENANT_ID}",
+                settings={"feature_defaults": "legacy"},
+            )
+        )
+        await db.flush()
     user = await seed_e2e_user(db)
     assert user is not None
     actor = CurrentUser(
         id=user.id, email=user.email, name=user.name, is_super_user=user.is_super_user
     )
     context = await resolve_org_context(db, actor, cookie=None)
-    assert await work_notices_permitted(db, context, "chat_goal.approval_requested") is opted_in
+    assert await work_notices_permitted(db, context, "chat_goal.approval_requested") is (
+        opted_in or not legacy
+    )
 
 
+@pytest.mark.parametrize("legacy", [True, False])
 @pytest.mark.parametrize("opted_in", [False, True])
-async def test_only_explicit_independent_job_scope_enables_handoff_and_completion(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, opted_in: bool
+async def test_independent_job_scope_enables_handoff_and_completion(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, opted_in: bool, legacy: bool
 ) -> None:
     from app.services.independent_jobs import jobs_allowed
 
@@ -92,14 +107,27 @@ async def test_only_explicit_independent_job_scope_enables_handoff_and_completio
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
     if opted_in:
         monkeypatch.setattr(settings, "e2e_independent_jobs_enabled", True)
+    if legacy:
+        db.add(
+            Tenant(
+                id=E2E_TENANT_ID,
+                name="E2E Company",
+                slug="moldy-e2e",
+                secrets_namespace=f"tenants/{E2E_TENANT_ID}",
+                settings={"feature_defaults": "legacy"},
+            )
+        )
+        await db.flush()
     user = await seed_e2e_user(db)
     assert user is not None
     actor = CurrentUser(
         id=user.id, email=user.email, name=user.name, is_super_user=user.is_super_user
     )
     context = await resolve_org_context(db, actor, cookie=None)
-    assert await jobs_allowed(db, context, user_started=True) is opted_in
-    assert await work_notices_permitted(db, context, "chat_task.completed") is opted_in
+    assert await jobs_allowed(db, context, user_started=True) is (opted_in or not legacy)
+    assert await work_notices_permitted(db, context, "chat_task.completed") is (
+        opted_in or not legacy
+    )
 
 
 @pytest.mark.parametrize(

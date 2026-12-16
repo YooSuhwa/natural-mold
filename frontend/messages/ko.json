@@ -10075,6 +10075,17 @@
     }
   },
   "featureSettings": {
+    "status": {
+      "applied": "현재 적용 · {value} · {layer}",
+      "default": "기본값",
+      "operator": "서버",
+      "company": "회사",
+      "organization": "조직",
+      "user": "개인",
+      "officeUnavailable": "이 주소에서는 오피스 설치를 확인할 수 없어 룸에 3D 보기 링크가 표시되지 않습니다.",
+      "consent": "요청 받기에 동의하면 다른 대화에서 보낸 요청을 받을 수 있습니다.",
+      "saved": "저장한 선택 · {value}"
+    },
     "title": "기능",
     "description": {
       "company": "회사에서 쓸 수 있는 기능을 정합니다. 조직은 여기서 켠 기능만 쓸 수 있습니다.",

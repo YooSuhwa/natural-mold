@@ -52,6 +52,7 @@ async def _running_chat(db: AsyncSession) -> tuple[Conversation, ConversationRun
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_child_history")
 async def test_legacy_chat_reopens_with_exact_terminal_cursor(
     db: AsyncSession,
 ) -> None:

@@ -40,6 +40,7 @@ async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completi
     monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", prepared)
     monkeypatch.setattr(conversation_run_worker, "async_session", TestSession)
+    monkeypatch.setattr(settings, "chat_steer_enabled", False)
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
 
     async def reject_preparation(*args: object, **kwargs: object) -> None:

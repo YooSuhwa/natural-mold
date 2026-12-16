@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from typing import cast
-
 import pytest
 
 from app.config import settings
@@ -16,8 +13,6 @@ from app.feature_settings import (
     CHAT_WORK_NOTIFICATIONS,
     CONVERSATION_MESSAGES,
     CONVERSATION_MESSAGES_RECEIVE,
-    REGISTRY,
-    Setting,
     Stored,
     check_storable,
     decide,
@@ -28,13 +23,6 @@ from app.services.feature_settings_admin import _limits, _mine, _rows
 
 @pytest.fixture(autouse=True)
 def real_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Restore what the suite's shared fixture changed; switch the installation's stops on."""
-    for key in (CHAT_WORK_NOTIFICATIONS, AGENTS_ASYNC_SUBAGENTS):
-        monkeypatch.setitem(
-            cast("dict[str, Setting]", REGISTRY),
-            key,
-            replace(REGISTRY[key], defaults={"personal": True, "company": False}),
-        )
     for flag in (
         "inbox_agent_sources_enabled",
         "independent_chat_jobs_enabled",
@@ -43,19 +31,22 @@ def real_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, flag, True)
 
 
-def test_a_company_has_background_work_off_until_its_administrator_turns_it_on() -> None:
+def test_background_work_is_available_but_cross_conversation_requests_are_opt_in() -> None:
     company = Stored(kind="company")
     for key in (CHAT_WORK_NOTIFICATIONS, AGENTS_ASYNC_SUBAGENTS, CONVERSATION_MESSAGES):
-        assert decide(key, company).value is False, key
+        assert decide(key, company).value is (key != CONVERSATION_MESSAGES), key
         assert decide(key, Stored(kind="personal")).value is True, key
 
-    alone = Stored(kind="company", company={AGENTS_ASYNC_SUBAGENTS: True})
+    alone = Stored(kind="company", company={CHAT_WORK_NOTIFICATIONS: False})
     assert decide(AGENTS_ASYNC_SUBAGENTS, alone).value is True
     assert decide(CHAT_WORK_NOTIFICATIONS, alone).value is False
     assert check_storable(AGENTS_ASYNC_SUBAGENTS, "company", True, Stored(kind="company")) is True
     with pytest.raises(ValidationError):
         check_storable(
-            AGENTS_ASYNC_SUBAGENTS, "organization", True, Stored(kind="company", company={})
+            AGENTS_ASYNC_SUBAGENTS,
+            "organization",
+            True,
+            Stored(company={AGENTS_ASYNC_SUBAGENTS: False}),
         )
     both = Stored(
         kind="company", company={CHAT_WORK_NOTIFICATIONS: True, AGENTS_ASYNC_SUBAGENTS: True}

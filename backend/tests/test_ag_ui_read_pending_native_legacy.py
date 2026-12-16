@@ -168,6 +168,7 @@ async def _assert_native_and_public_access(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_child_history")
 async def test_archived_child_capability_tracks_current_root_and_delegation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -177,6 +178,7 @@ async def test_archived_child_capability_tracks_current_root_and_delegation(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("old_run", [("retained", "recorded")], indirect=True)
+@pytest.mark.usefixtures("legacy_child_history")
 async def test_recorded_legacy_child_loses_access_before_journal_replay(
     old_run: OldRun,
     monkeypatch: pytest.MonkeyPatch,

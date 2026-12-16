@@ -23,6 +23,7 @@ import { isSupportedLocale, SUPPORTED_LOCALES } from '@/i18n/locales'
 import { persistLocaleCookie } from '@/i18n/client-locale'
 import { Switch } from '@/components/ui/switch'
 import {
+  EffectiveSwitch,
   SettingBlockNote,
   useMySettingBlock,
 } from '@/features/feature-settings/components/setting-block-note'
@@ -194,6 +195,7 @@ function ChatInputCard() {
   const t = useTranslations('appSettings.appearance.chatInput')
   const current = useMySettingValue(CHAT_RUNNING_ENTER)
   const update = useUpdateMySettings()
+  const steer = useMySetting(CHAT_STEER)
   const steerBlock = useMySettingBlock(CHAT_STEER, 'user')
   const steerNoteId = useId()
 
@@ -237,6 +239,7 @@ function ChatInputCard() {
             </button>
           )
         })}
+        {steer ? <EffectiveSwitch state={steer} /> : null}
         {steerBlock ? (
           <SettingBlockNote
             id={steerNoteId}
@@ -256,6 +259,7 @@ function WorkNoticesCard() {
   const t = useTranslations('appSettings.appearance.workNotices')
   const current = useMySettingValue(WORK_NOTICE_DELIVERY)
   const update = useUpdateMySettings()
+  const notices = useMySetting(CHAT_WORK_NOTIFICATIONS)
   const block = useMySettingBlock(CHAT_WORK_NOTIFICATIONS, 'user')
   const noteId = useId()
 
@@ -298,6 +302,15 @@ function WorkNoticesCard() {
             </button>
           )
         })}
+        {notices ? (
+          <EffectiveSwitch
+            state={
+              current === 'off' && notices.value === true
+                ? { ...notices, value: false, source: 'user', blocked_by: 'user' }
+                : notices
+            }
+          />
+        ) : null}
         {block ? (
           <SettingBlockNote
             id={noteId}
@@ -348,6 +361,7 @@ function PastConversationsCard() {
             }
           />
         </label>
+        {setting ? <EffectiveSwitch state={setting} /> : null}
         {block ? <SettingBlockNote id={noteId} block={block} className="text-xs" /> : null}
       </CardContent>
     </Card>
@@ -355,6 +369,7 @@ function PastConversationsCard() {
 }
 
 function ConversationMessagesCard() {
+  const status = useTranslations('featureSettings.status')
   const t = useTranslations('appSettings.appearance.conversationMessages')
   const setting = useMySetting(CHAT_CONVERSATION_MESSAGES_RECEIVE)
   const update = useUpdateMySettings()
@@ -391,6 +406,10 @@ function ConversationMessagesCard() {
             }
           />
         </label>
+        {setting && !block && !setting.value ? (
+          <p className="text-xs text-muted-foreground">{status('consent')}</p>
+        ) : null}
+        {setting ? <EffectiveSwitch state={setting} /> : null}
         {block ? <SettingBlockNote id={noteId} block={block} className="text-xs" /> : null}
       </CardContent>
     </Card>

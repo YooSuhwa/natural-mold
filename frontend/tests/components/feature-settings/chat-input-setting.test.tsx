@@ -302,6 +302,9 @@ describe('다른 대화의 요청 받기 설정', () => {
     const toggle = await screen.findByTestId('conversation-messages-receive-switch')
     await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled', 'true'))
     expect(toggle).not.toHaveAccessibleDescription()
+    expect(screen.getByTestId('effective-chat.conversation_messages.receive')).toHaveTextContent(
+      '현재 적용 · 끔 · 개인',
+    )
   })
 })
 

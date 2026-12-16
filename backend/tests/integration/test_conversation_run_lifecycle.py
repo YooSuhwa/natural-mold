@@ -198,9 +198,10 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
 
     from app.config import settings
     from app.database import platform_sessions, tenant_session
+    from app.feature_settings import CHAT_STEER
     from app.services import conversation_run_recovery
     from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
-    from tests.feature_setting_helpers import company_default_on
+    from tests.feature_setting_helpers import set_company_default
     from tests.integration._chat_recovery import save_model_boundary, stale_chat
 
     launched: list[RunFence] = []
@@ -216,12 +217,13 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
         launched.append(recovery_fence)
 
     monkeypatch.setattr(conversation_run_recovery, "start_conversation_run", record_handoff)
+    set_company_default(monkeypatch, CHAT_STEER, False)
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", inbox_at_admission)
     async with stale_chat(monkeypatch) as dead:
         await save_model_boundary(dead.fence)
         monkeypatch.setattr(settings, "inbox_agent_sources_enabled", not inbox_at_admission)
         if not inbox_at_admission:
-            company_default_on(monkeypatch)
+            set_company_default(monkeypatch, CHAT_STEER, True)
         if scheduler_jobs:
             monkeypatch.setattr(
                 conversation_run_recovery,

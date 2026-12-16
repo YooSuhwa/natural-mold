@@ -18,6 +18,12 @@ import { commandMethod } from './helpers/run-start'
 
 export { commandMethod }
 
+export function runningDelegation(page: Page, brief: string) {
+  const chip = page.locator('[data-moldy-team-chip="running"]').getByText(brief, { exact: true })
+  const pill = page.locator('.moldy-tool-pill').getByText(brief, { exact: true })
+  return chip.or(pill).first()
+}
+
 export const DOCX_SKILL_SLUG = 'docx-document'
 export const FINAL_TEXT = 'E2E LangGraph v3 validation complete'
 export const REPORT_FILE = 'moldy-langgraph-v3-report.md'

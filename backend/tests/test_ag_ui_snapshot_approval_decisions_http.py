@@ -30,6 +30,7 @@ async def _snapshot(client: AsyncClient, thread: UUID) -> dict[str, Any]:
 @pytest.mark.integration
 @pytest.mark.asyncio
 @pytest.mark.parametrize("old_run", [("retained", "recorded")], indirect=True)
+@pytest.mark.usefixtures("legacy_child_history")
 async def test_old_child_badge_tracks_actual_consumption_selected_branch_and_live_grant(
     old_run: OldRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:

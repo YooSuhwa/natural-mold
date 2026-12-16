@@ -18,6 +18,7 @@ COPY office/src ./office/src
 RUN bun run --cwd office build && test -s office/dist/fonts/Jua-Regular.woff2
 
 FROM nginx:stable-alpine
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 ENV MOLDY_LISTEN=8080 MOLDY_API_UPSTREAM=backend:8000 MOLDY_WEB_UPSTREAM=frontend:3000
 COPY office/gateway/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/office/dist /usr/share/nginx/html/office

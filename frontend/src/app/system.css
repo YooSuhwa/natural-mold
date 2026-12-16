@@ -168,10 +168,10 @@ table[data-compact-rows] [data-slot='checkbox']::after {
 @media (height < 32rem) {
   [data-moldy-composer-column]:has([data-moldy-message-queue])
     > [data-moldy-connection-cards]:not(.shrink-0) {
-    min-height: min(5rem, 16dvh);
+    min-height: min(4rem, 12dvh);
   }
   [data-moldy-composer-column]:has([data-moldy-connection-cards]) [data-moldy-message-queue] > ul {
-    max-height: 16dvh;
+    max-height: 14dvh;
   }
 }
 @media (pointer: coarse) {

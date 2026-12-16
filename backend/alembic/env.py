@@ -41,6 +41,7 @@ def do_run_migrations(connection: Connection) -> None:
     def migrate() -> None:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
+            config.attributes["fresh_install"] = not context.get_context().get_current_heads()
             context.run_migrations()
 
     if connection.dialect.name == "sqlite":

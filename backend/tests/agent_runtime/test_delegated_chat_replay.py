@@ -88,6 +88,7 @@ async def _current_journal() -> list[dict[str, Any]]:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["0.7.32", "installed"])
+@pytest.mark.usefixtures("legacy_child_history")
 async def test_delegated_chat_keeps_root_message_links_and_child_identity_on_replay(
     db: AsyncSession, client: AsyncClient, source: str
 ) -> None:

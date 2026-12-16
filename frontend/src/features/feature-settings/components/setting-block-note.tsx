@@ -4,6 +4,7 @@ import { InfoIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { useMySetting } from '@/lib/hooks/use-feature-settings'
+import type { SettingState } from '@/lib/types/feature-settings'
 import { cn } from '@/lib/utils'
 import { type SettingBlock, settingBlock } from '../lib/setting-block'
 
@@ -97,6 +98,28 @@ export function SettingBlockNote({
     >
       <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <span>{text(block)}</span>
+    </span>
+  )
+}
+
+export function EffectiveSwitch({
+  state,
+}: {
+  state: SettingState & { stored?: boolean | string | null }
+}) {
+  const t = useTranslations('featureSettings')
+  const layer = state.blocked_by ?? state.source
+  return (
+    <span className="block text-xs text-muted-foreground" data-testid={`effective-${state.key}`}>
+      {t('status.applied', {
+        value: t(state.value ? 'history.on' : 'history.off'),
+        layer: t(`status.${layer}`),
+      })}
+      {typeof state.stored === 'boolean' && state.stored !== state.value ? (
+        <span className="block">
+          {t('status.saved', { value: t(state.stored ? 'history.on' : 'history.off') })}
+        </span>
+      ) : null}
     </span>
   )
 }
