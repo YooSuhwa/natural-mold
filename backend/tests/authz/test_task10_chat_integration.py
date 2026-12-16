@@ -53,7 +53,7 @@ LS = tool_call("ls", {"path": "/"}, "ls-1")
 
 async def _chat(lane: Lane, tmp_path: Path, script: list[AIMessage]) -> ekit.Harness:
     async with lane.sessions() as db:
-        harness = await ekit.setup(db, tmp_path, lane.monkeypatch, script)
+        harness = await ekit.setup(db, tmp_path, lane.monkeypatch, script, admit_chat=True)
     lane.rebind()
     lane.track(harness.seeded.run_id)
     return harness

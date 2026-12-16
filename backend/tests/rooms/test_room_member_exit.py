@@ -131,9 +131,12 @@ async def test_governors_transfer_shortcut_respects_current_room_rollout(
         assert "Hidden title" not in response.text
         return item["can_transfer_now"]
 
-    assert await can_transfer_now() is False
+    assert await can_transfer_now() is True
     tenant = await db.get(Tenant, SCOPE["tenant_id"])
     assert tenant is not None
+    tenant.settings = {"feature_defaults": "legacy"}
+    await db.commit()
+    assert await can_transfer_now() is False
     tenant.settings = {"features": {PROJECTS_ROOMS: True}}
     await db.commit()
     assert await can_transfer_now() is True

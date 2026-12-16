@@ -207,6 +207,7 @@ async def _assert_history(case: OldRun, monkeypatch: pytest.MonkeyPatch, *, reta
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_child_history")
 async def test_consumed_archived_checkpoint_has_no_actionable_old_slot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -216,6 +217,7 @@ async def test_consumed_archived_checkpoint_has_no_actionable_old_slot(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("old_run", [("retained", "recorded")], indirect=True)
+@pytest.mark.usefixtures("legacy_child_history")
 async def test_consumed_child_history_follows_original_receipt_and_live_grant(
     old_run: OldRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:

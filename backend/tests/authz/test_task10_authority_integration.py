@@ -52,7 +52,7 @@ PAYLOAD = [{"role": "user", "content": "hi"}]
 
 async def _chat(lane: Lane, tmp_path: Path) -> ekit.Harness:
     async with lane.sessions() as db:
-        harness = await ekit.setup(db, tmp_path, lane.monkeypatch, [])
+        harness = await ekit.setup(db, tmp_path, lane.monkeypatch, [], admit_chat=True)
     lane.rebind()
     lane.track(harness.seeded.run_id, leased=True)
     return harness

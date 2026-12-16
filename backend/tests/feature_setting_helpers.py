@@ -10,11 +10,15 @@ from app.feature_settings import CHAT_STEER, CHAT_WORK_NOTIFICATIONS, REGISTRY, 
 
 
 def company_default_on(monkeypatch: pytest.MonkeyPatch, key: str = CHAT_STEER) -> None:
+    set_company_default(monkeypatch, key, True)
+
+
+def set_company_default(monkeypatch: pytest.MonkeyPatch, key: str, enabled: bool) -> None:
     setting = REGISTRY[key]
     monkeypatch.setitem(
         cast("dict[str, Setting]", REGISTRY),
         key,
-        replace(setting, defaults={"personal": True, "company": True}),
+        replace(setting, defaults={**setting.defaults, "company": enabled}),
     )
 
 
@@ -49,6 +53,11 @@ def enable_child_instructions(monkeypatch: pytest.MonkeyPatch, enabled: bool = T
 
     monkeypatch.setattr(settings, "child_tasks_enabled", enabled)
     company_default_on(monkeypatch, AGENTS_ASYNC_SUBAGENTS)
+
+
+@pytest.fixture
+def legacy_child_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    enable_child_instructions(monkeypatch, False)
 
 
 @pytest.fixture

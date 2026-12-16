@@ -65,7 +65,9 @@ async def test_prepared_worker_persists_model_and_delegated_graph_writes(
     monkeypatch: pytest.MonkeyPatch,
     delegate: bool,
 ) -> None:
-    harness = await ekit.setup(db, tmp_path, monkeypatch, [AIMessage("done")], with_child=delegate)
+    harness = await ekit.setup(
+        db, tmp_path, monkeypatch, [AIMessage("done")], with_child=delegate, admit_chat=True
+    )
     seeded = harness.seeded
     if delegate:
         harness.factory.scripts = {

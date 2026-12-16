@@ -2,9 +2,11 @@
 
 import { useQuery } from '@tanstack/react-query'
 
+import { roomQueryKeys } from '@/lib/query-keys/rooms'
+
 export function useOfficeInstalled(enabled: boolean) {
   return useQuery({
-    queryKey: ['office', 'installation'],
+    queryKey: roomQueryKeys.officeInstallation,
     enabled,
     queryFn: async ({ signal }) => {
       const response = await fetch('/office/availability.txt', {
