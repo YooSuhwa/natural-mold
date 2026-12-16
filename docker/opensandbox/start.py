@@ -15,6 +15,7 @@
 import os
 import socket
 import tomllib
+from hashlib import sha256
 from pathlib import Path
 
 import docker
@@ -57,6 +58,24 @@ if pin.parent.is_dir():
     pin.unlink(missing_ok=True)
     if skill_image := built_image("skill-sandbox-image"):
         pin.write_text(skill_image, encoding="ascii")
+
+# The project label disambiguates multiple Compose stacks on one Docker host.
+os.environ.pop("MOLDY_SANDBOX_PROJECT", None)
+if project:
+    local = (
+        bool(skill_image)
+        and os.getenv("APP_ENV", "dev") == "dev"
+        and os.getenv("INSTALL_PROFILE", "minimal") == "minimal"
+        and os.getenv("STORAGE_BACKEND", "local") == "local"
+        and os.getenv("ARTIFACT_STORAGE_BACKEND", "local") == "local"
+        and not os.getenv("GOAL_SANDBOX_EVIDENCE_PATH")
+    )
+    raw = os.getenv("MOLDY_COMPOSE_SANDBOX_LIMIT") or os.getenv("SKILL_SANDBOX_MAX_COUNT")
+    limit = int(raw or (8 if local else 0))
+    if limit < 0:
+        raise ValueError("SKILL_SANDBOX_MAX_COUNT must be non-negative")
+    os.environ["MOLDY_SANDBOX_LIMIT"] = str(limit)
+    os.environ["MOLDY_SANDBOX_PROJECT"] = sha256(project.encode()).hexdigest()[:32]
 
 if "bridge" not in container.attrs["NetworkSettings"]["Networks"]:
     client.networks.get("bridge").connect(container)

@@ -171,3 +171,88 @@ async def test_warm_connect_verifies_identity_and_egress(
             connect.assert_not_awaited()
         else:
             box.close.assert_awaited_once()
+
+
+async def test_idle_worker_drains_only_unclaimed_slot_and_wakes_on_use(
+    scope: SandboxScope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = pool.WarmPool(TestSession)
+    allowed = AsyncMock(return_value=True)
+    delete = AsyncMock()
+    box = SimpleNamespace(id="replacement", close=AsyncMock())
+    create = AsyncMock(return_value=box)
+    monkeypatch.setattr(worker, "allowed", allowed)
+    monkeypatch.setattr(pool.cleanup, "delete", delete)
+    monkeypatch.setattr(provider, "create_empty", create)
+    monkeypatch.setattr(pool, "_pool", worker)
+    wid = uuid4()
+    worker.slot = pool.Standby(wid, "old", scope.image, time.monotonic() + 90)
+    worker.last_activity -= settings.goal_sandbox_warm_pool_idle_seconds
+    assert worker.take(scope) is None
+    await worker.refresh()
+    await worker.refresh()
+    delete.assert_awaited_once_with(wid, "old")
+    allowed.assert_not_awaited()
+    create.assert_not_awaited()
+    pool.record_activity()
+    assert worker.wake.is_set()
+    await worker.refresh()
+    assert create.await_args is not None
+    assert worker.take(scope) == (create.await_args.args[0], "replacement")
+    worker.last_activity -= settings.goal_sandbox_warm_pool_idle_seconds
+    await worker.refresh()
+    delete.assert_awaited_once_with(wid, "old")
+
+
+async def test_activity_before_idle_tick_does_not_revive_stale_slot(
+    scope: SandboxScope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = pool.WarmPool(TestSession)
+    worker.slot = pool.Standby(uuid4(), "old", scope.image, time.monotonic() + 90)
+    worker.last_activity -= settings.goal_sandbox_warm_pool_idle_seconds
+    worker.record_activity()
+    assert worker.take(scope) is None
+    delete = AsyncMock()
+    monkeypatch.setattr(pool.cleanup, "delete", delete)
+    monkeypatch.setattr(worker, "allowed", AsyncMock(return_value=False))
+    await worker.refresh()
+    delete.assert_awaited_once()
+
+
+async def test_idle_during_provision_never_publishes_slot(
+    scope: SandboxScope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = pool.WarmPool(TestSession)
+    delete = AsyncMock()
+    box = SimpleNamespace(id="blank", close=AsyncMock())
+
+    async def delayed(*args: object, **kwargs: object) -> SimpleNamespace:
+        worker.last_activity -= settings.goal_sandbox_warm_pool_idle_seconds
+        return box
+
+    monkeypatch.setattr(worker, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(pool.cleanup, "delete", delete)
+    monkeypatch.setattr(provider, "create_empty", delayed)
+    await worker.refresh()
+    assert worker.slot is None
+    delete.assert_awaited_once()
+    box.close.assert_awaited_once()
+
+
+async def test_full_pool_defers_refill(
+    scope: SandboxScope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from opensandbox.exceptions import SandboxApiException, SandboxError
+
+    worker = pool.WarmPool(TestSession)
+    denied = SandboxApiException(status_code=429, error=SandboxError("MOLDY_CAPACITY"))
+    create = AsyncMock(side_effect=denied)
+    monkeypatch.setattr(worker, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(provider, "create_empty", create)
+    await worker.refresh()
+    await worker.refresh()
+    create.assert_awaited_once()
+    assert worker.take(scope) is None
+    worker.retry_after = 0
+    await worker.refresh()
+    assert create.await_count == 2

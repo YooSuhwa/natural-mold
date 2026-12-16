@@ -49,6 +49,7 @@ async def create_empty(
     """Prepare the same isolated runtime as a cold start, without any skill or user files."""
     metadata = goal_workspace_metadata(workspace_id)
     if standby:
+        metadata["standby"] = "true"
         metadata.update(_standby_image())
     return await Sandbox.create(
         settings.skill_sandbox_image,

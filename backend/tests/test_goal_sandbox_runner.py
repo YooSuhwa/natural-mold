@@ -692,3 +692,21 @@ async def test_warm_handoff_never_replays_issued_work(
         row = await db.get(GoalSandbox, wid)
         assert row and row.state == "retiring" and row.provider_id == "reserved"
     skill.ephemeral.assert_not_awaited()
+
+
+@pytest.mark.parametrize("capacity", [True, False])
+async def test_only_known_capacity_denial_retires_unstarted_workspace(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch, capacity: bool
+) -> None:
+    from opensandbox.exceptions import SandboxApiException, SandboxError
+
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    code = "MOLDY_CAPACITY" if capacity else "RATE_LIMIT"
+    skill.open.side_effect = SandboxApiException(status_code=429, error=SandboxError(code))
+    result = await skill.invoke()
+    assert (skill_sandbox.CAPACITY_ERROR in result) is capacity
+    record = await skill.workspace()
+    assert record and record.provider_id is None
+    assert record.state == ("retiring" if capacity else "needs_recovery")
+    skill.command.assert_not_awaited()
+    skill.ephemeral.assert_not_awaited()

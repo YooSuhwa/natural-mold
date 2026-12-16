@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from app.agent_runtime import goal_sandbox_cleanup_provider as cleanup
 from app.agent_runtime import goal_sandbox_provider as provider
+from app.agent_runtime.skill_sandbox import at_capacity
 from app.config import settings
 from app.models.organization import Organization
 from app.services.goal_sandbox_policy import workspace_allowed
@@ -48,6 +49,20 @@ class WarmPool:
         self.session = session
         self.slot: Standby | None = None
         self.wake = asyncio.Event()
+        self.last_activity = time.monotonic()
+        self.retry_after = 0.0
+
+    def idle(self) -> bool:
+        return time.monotonic() - self.last_activity >= settings.goal_sandbox_warm_pool_idle_seconds
+
+    def record_activity(self) -> None:
+        if self.idle():
+            # The next maintenance tick may not yet have withdrawn the old slot.
+            if self.slot is not None:
+                self.slot = replace(self.slot, deadline=0)
+            self.retry_after = 0.0
+            self.wake.set()
+        self.last_activity = time.monotonic()
 
     def take(self, scope: SandboxScope) -> tuple[UUID, str] | None:
         # Synchronous on the worker loop. Removal and wakeup cannot interleave
@@ -55,6 +70,7 @@ class WarmPool:
         slot = self.slot
         if (
             slot is None
+            or self.idle()
             or not enabled()
             or slot.profile != scope.image
             or slot.deadline <= time.monotonic()
@@ -86,7 +102,7 @@ class WarmPool:
                 logger.warning("Standby expires at provider: %s", type(exc).__name__)
 
     async def refresh(self) -> None:
-        if not await self.allowed():
+        if self.idle() or not await self.allowed():
             await self.discard()
             return
         profile = goal_sandbox_provider_fingerprint()
@@ -111,17 +127,29 @@ class WarmPool:
                     raise
                 if renewed:
                     self.slot = replace(slot, deadline=deadline)
+                    if self.idle():
+                        await self.discard()
                     return
             else:
                 await self.discard()
+        if self.idle() or time.monotonic() < self.retry_after:
+            return
         workspace_id = uuid4()
         async with asyncio.timeout(65):
-            box = await provider.create_empty(workspace_id, lifetime, standby=True)
+            try:
+                box = await provider.create_empty(workspace_id, lifetime, standby=True)
+            except Exception as exc:
+                if not at_capacity(exc):
+                    raise
+                self.retry_after = time.monotonic() + 30
+                logger.info("goal_sandbox_standby deferred at capacity")
+                return
             try:
                 if (
                     time.monotonic() < deadline
                     and profile == goal_sandbox_provider_fingerprint()
                     and await self.allowed()
+                    and not self.idle()
                 ):
                     self.slot = Standby(workspace_id, box.id, profile, deadline)
                     logger.info("goal_sandbox_standby ready workspace=%s", workspace_id)
@@ -139,6 +167,9 @@ class WarmPool:
                 except Exception as exc:
                     logger.warning("Standby unavailable: %s", type(exc).__name__)
                     await self.discard()
+                if self.idle() and self.slot is None:
+                    await self.wake.wait()
+                    continue
                 try:
                     async with asyncio.timeout(_POLL):
                         await self.wake.wait()
@@ -162,6 +193,11 @@ async def maintain(session: Callable[[], AsyncSession]) -> None:
         await _pool.run()
     finally:
         _pool = None
+
+
+def record_activity() -> None:
+    if _pool is not None:
+        _pool.record_activity()
 
 
 def take(scope: SandboxScope) -> tuple[UUID, str] | None:

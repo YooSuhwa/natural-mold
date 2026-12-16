@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 RUN pip install --no-cache-dir "opensandbox-server==1.1.1"
 
-COPY docker/opensandbox/preinstall.py /opt/opensandbox/preinstall.py
+COPY docker/opensandbox/preinstall.py docker/opensandbox/capacity.py /opt/opensandbox/
 RUN python /opt/opensandbox/preinstall.py
 
 COPY docker/opensandbox/sandbox.toml /etc/opensandbox/sandbox.toml

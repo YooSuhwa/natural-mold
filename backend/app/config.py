@@ -116,6 +116,7 @@ class Settings(AuthzSettings):
         )
     )
     goal_sandbox_warm_pool_enabled: bool = True
+    goal_sandbox_warm_pool_idle_seconds: int = Field(default=600, ge=5)
     goal_sandbox_idle_seconds: int = Field(default=600, ge=15)
     goal_sandbox_retention_seconds: int = Field(default=1_800, ge=60)
     guardrail_pii_model_url: str = ""

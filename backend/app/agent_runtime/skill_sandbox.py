@@ -62,6 +62,19 @@ _DOMAIN = re.compile(r"^(\*\.)?([a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
 HOST_WORKSPACE_SKILLS = frozenset({"openwiki"})
 
 
+CAPACITY_ERROR = "Sandbox capacity reached. Retry after an environment is released."
+
+
+def at_capacity(exc: BaseException) -> bool:
+    from opensandbox.exceptions import SandboxApiException
+
+    return (
+        isinstance(exc, SandboxApiException)
+        and exc.status_code == 429
+        and exc.error.code == "MOLDY_CAPACITY"
+    )
+
+
 class SkillSandboxError(RuntimeError):
     """The sandbox could not run the command; the message is shown to the model."""
 
@@ -228,6 +241,8 @@ async def run_in_sandbox(
     try:
         sandbox = await _create(timeout_seconds, domains)
     except SandboxException as exc:
+        if at_capacity(exc):
+            raise SkillSandboxError(CAPACITY_ERROR) from exc
         logger.warning("skill sandbox create failed: %s", type(exc).__name__)
         raise SkillSandboxError("skill sandbox is unavailable.") from exc
     try:

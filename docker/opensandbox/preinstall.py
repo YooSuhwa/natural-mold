@@ -1,4 +1,4 @@
-"""Build-time adaptation for OpenSandbox 1.1.1, which always uploads its Linux runtime."""
+"""Version-checked runtime installation and admission hooks for OpenSandbox 1.1.1."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -23,3 +23,42 @@ text = source.decode()
 if text.count(anchor) != 1:
     raise RuntimeError("Expected one OpenSandbox Linux runtime installation site")
 runtime.write_text(text.replace(anchor, guard + anchor), encoding="utf-8")
+
+# The Docker worker thread continues even after its HTTP caller disconnects.
+# Admission must cover the actual provision, including concurrent creates.
+service = runtime.with_name("docker_service.py")
+source = service.read_bytes()
+if sha256(source).hexdigest() != "b688b393a1ca24b63b6ffbcaf125cafb4445ef720d10f5264da08db0d3a0a451":
+    raise RuntimeError("Review OpenSandbox Docker admission before upgrading the server")
+runtime.with_name("moldy_capacity.py").write_bytes(
+    Path(__file__).with_name("capacity.py").read_bytes()
+)
+# Docker labels keep the original (short) standby expiry. Persist the provider's
+# renewal overrides in the same named volume as its SQLite store. Another
+# project's server cannot read these overrides and must not run our timers.
+text = source.decode()
+for anchor, replacement in (
+    (
+        "import os\n",
+        "import os\nfrom pathlib import Path\nfrom .moldy_capacity import limit_creation\n",
+    ),
+    (
+        "self._metadata_store = DockerMetadataStore()",
+        'self._metadata_store = DockerMetadataStore(Path("/var/lib/opensandbox/metadata"))',
+    ),
+    (
+        "            sidecar_for = labels.get(EGRESS_SIDECAR_LABEL)",
+        """            project = labels.get("moldy_project")
+            if project and project != os.getenv("MOLDY_SANDBOX_PROJECT"):
+                continue
+            sidecar_for = labels.get(EGRESS_SIDECAR_LABEL)""",
+    ),
+    (
+        "    def _provision_sandbox(",
+        "    @limit_creation(SANDBOX_ID_LABEL)\n    def _provision_sandbox(",
+    ),
+):
+    if text.count(anchor) != 1:
+        raise RuntimeError(f"Expected one OpenSandbox Docker patch site: {anchor}")
+    text = text.replace(anchor, replacement)
+service.write_text(text, encoding="utf-8")

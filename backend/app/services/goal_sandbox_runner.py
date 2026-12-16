@@ -135,6 +135,8 @@ async def run_if_eligible(
             if not attached:
                 raise SkillSandboxError("conversation workspace authorization or lease changed.")
             await db.commit()
+        if local:
+            pool.record_activity()
         timer.mark("open")
         await provider.prepare_workspace(
             sandbox, files, new=claim.action == "create", skill_hash=digest
@@ -212,11 +214,22 @@ async def run_if_eligible(
             timer.mark("publish")
         elif local and not run.timed_out and run.returncode is not None and run.returncode > 0:
             confirmed_failure = True
+        if local:
+            pool.record_activity()
         timer.log()
         return SkillRunResult(
             stdout, run.stderr, run.returncode, run.timed_out, sandbox_id=sandbox.id
         )
     except SandboxException as exc:
+        if (
+            sandbox is None
+            and claim.action == "create"
+            and claim.provider_id is None
+            and skill_sandbox.at_capacity(exc)
+        ):
+            # Admission was denied before provisioning or dispatch of a command.
+            confirmed_failure = True
+            raise SkillSandboxError(skill_sandbox.CAPACITY_ERROR) from exc
         logger.warning("goal sandbox request failed: %s", type(exc).__name__)
         raise SkillSandboxError("conversation workspace is unavailable.") from exc
     finally:
