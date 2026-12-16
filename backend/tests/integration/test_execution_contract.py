@@ -14,13 +14,15 @@ from app.models.execution_contract import ExecutionRequest
 from app.models.organization import Organization, Tenant
 from app.services.execution_contract.identity import Scope
 
-pytestmark = pytest.mark.skipif(
-    not os.getenv("S0_TEST_APP_URL"), reason="isolated PostgreSQL role required"
-)
 
+@pytest.fixture(scope="module")
+def isolated_urls():
+    if not os.getenv("S0_TEST_APP_URL"):
+        from tests.authz.i06_rls_lab import async_url, rls_lab
 
-@pytest.fixture
-async def engines():
+        with rls_lab() as lab:
+            yield make_url(async_url(lab.admin_url)), make_url(async_url(lab.app_url))
+        return
     admin = make_url(os.environ["DATABASE_URL"])
     role = make_url(os.environ["S0_TEST_APP_URL"])
     for url in (role, make_url(os.environ["DATABASE_URL_SYNC"])):
@@ -30,6 +32,12 @@ async def engines():
         and admin.database
         and admin.database.startswith("s0")
     )
+    yield admin, role
+
+
+@pytest.fixture
+async def engines(isolated_urls):
+    admin, role = isolated_urls
     owner, app = create_async_engine(admin), create_async_engine(role)
     try:
         async with app.connect() as conn:
@@ -336,3 +344,139 @@ async def test_g02_g04_g11_worker_resume_race(engines, monkeypatch):
             await admin.commit()
         assert not (await check_access(db, actor.participant_id, "send", Pins(ctx))).allowed
         print("G02", item.execution_request_id, "first", rid, "resume", runs, "revoked")
+
+
+@pytest.mark.parametrize("company", [True, False])
+async def test_g05_g06_g08_fenced_dispatch_and_ledger(engines, monkeypatch, company):
+    from decimal import Decimal
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.authz.execution_access import Pins
+    from app.authz.org_context import OrgContext
+    from app.chat_recovery import fence, receipts
+    from app.config import settings
+    from app.database import tenant_session
+    from app.hooks.base import ModelCharge
+    from app.models.execution_contract import ChargeLink, Participant
+    from app.services import conversation_run_queue_service as queue
+    from app.services.conversation_run_state import transition_run
+    from app.services.execution_contract.budget import Quote, reserve
+    from app.services.execution_contract.effects import Intent, claim_effect, plan_effect
+    from app.services.execution_contract.identity import ContractError
+    from app.services.execution_contract.settlement import Evidence, Line, reconcile
+    from app.services.spend_events import stage_in_transaction
+    from app.services.spend_flush import write_daily_spend
+    from app.services.spend_writer import SpendEntry
+    from app.tenancy.limit_usage import period_of, spend_used
+
+    owner, app = engines
+    ctx = OrgContext(uuid4(), uuid4(), uuid4())
+    monkeypatch.setattr(settings, "db_rls_enabled", True)
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {ctx.tenant_id: [ctx.org_id]})
+    sessions = async_sessionmaker(app, expire_on_commit=False)
+    monkeypatch.setattr(fence, "async_session", sessions)
+    async with AsyncSession(owner) as db:
+        cid, aid = await seed_chat(db, ctx)
+        await db.commit()
+    async with tenant_session(ctx, maker=sessions) as db:
+        item = await queue.enqueue_input(
+            db,
+            conversation_id=cid,
+            context=ctx,
+            client_request_id="test",
+            source="chat",
+            input_payload={"messages": [{"role": "user", "content": "test"}]},
+            attachment_ids=[],
+            checkpoint_id=None,
+            priority=0,
+        )
+        await db.commit()
+        bound = await queue.claim_next_input(db, conversation_id=cid, context=ctx)
+        assert bound
+        await transition_run(db, bound.run, "running", worker_instance_id="first")
+        token = fence.claim_run_owner(bound.run, "first")
+        await db.commit()
+        call = receipts.ToolDispatch("lookup", "test", "f" * 64, True)
+        assert await receipts.reserve_dispatch(token, call) is None
+        await receipts.confirm_dispatch(token, call, {"ok": True})
+        assert await receipts.reserve_dispatch(token, call) == {"ok": True}
+        actor = (await db.scalars(select(Participant))).one()
+        effect = await plan_effect(
+            db, actor, Intent("fee", "fee", "paid", "a" * 64, "b" * 64, "key")
+        )
+        quote = Quote(Decimal(70), "v1", "stub", "company" if company else "member")
+        hold = await reserve(db, effect, quote)
+        await db.commit()
+        claim = await claim_effect(
+            db, effect.effect_id, token, effect.plan_digest, pins=Pins(ctx), paid=True
+        )
+        assert claim.send and claim.provider_ref
+        await db.commit()
+        again = await claim_effect(
+            db, effect.effect_id, token, effect.plan_digest, pins=Pins(ctx), paid=True
+        )
+        assert not again.send and again.provider_ref == claim.provider_ref
+        await db.commit()
+        await reconcile(db, claim.attempt_id, Evidence("unknown", ""))
+        await db.commit()
+        day, event = datetime.now(UTC).date(), uuid4()
+        entry = SpendEntry(
+            day,
+            ctx.user_id,
+            10,
+            20,
+            Decimal(25),
+            aid,
+            org_id=ctx.org_id,
+            tenant_id=ctx.tenant_id,
+            event_id=event,
+        )
+        if not company:
+            await stage_in_transaction(db, [entry])
+            await db.commit()
+        line = (
+            Line(event, Decimal(25), day)
+            if company
+            else Line.measured(ModelCharge(event, 10, 20, 25, None, day))
+        )
+        monkeypatch.setattr(settings, "execution_contract_stopped", True)
+        for _ in range(2):
+            result = await reconcile(db, claim.attempt_id, Evidence("charged", "provider"), (line,))
+            assert result.actual == 25
+            await db.commit()
+        with pytest.raises(ContractError, match="unsupported"):
+            await reserve(db, effect, quote)
+        monkeypatch.setattr(settings, "execution_contract_stopped", False)
+        other = await plan_effect(
+            db, actor, Intent("other", "other", "paid", "a" * 64, "b" * 64, "key")
+        )
+        with pytest.raises(ContractError, match="budget_exceeded"):
+            await reserve(db, other, Quote(Decimal(76), "v1", "stub", quote.billing))
+        assert (await db.scalars(select(ChargeLink.event_id))).all() == [event]
+        if not company:
+            for _ in range(2):
+                await write_daily_spend(db, [entry])
+                await db.commit()
+        assert await spend_used(db, "tenant", ctx.tenant_id, period_of({})) == 25
+        second = await reserve(db, other, Quote(Decimal(75), "v1", "stub", quote.billing))
+        assert second.max_amount == 75
+        print(
+            "G05/08",
+            item.execution_request_id,
+            "owner",
+            token.generation,
+            "fee",
+            effect.effect_id,
+            "sends",
+            int(claim.send) + int(again.send),
+            quote.billing,
+            hold.max_amount,
+            result.actual,
+            "available",
+            second.max_amount,
+            "event",
+            event,
+        )
+        await db.rollback()
