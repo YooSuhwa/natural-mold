@@ -51,12 +51,12 @@ def calls(node):
 def check(app, enabled):
     public = registry("public_routes.txt", 22, 2)
     manual = registry("manual_auth_routes.txt", 21, 3)
-    operators = registry("operator_routes.txt", 41, 1)
+    operators = registry("operator_routes.txt", 43, 1)
     guards = {
         fn.__name__: fn
         for fn in (require_super_user, require_platform_operator, require_saas_platform_operator)
     }
-    assert len(set(public) | set(manual) | set(operators)) == 84
+    assert len(set(public) | set(manual) | set(operators)) == 86
     seen = set()
     for route in app.routes:
         if not isinstance(route, APIRoute):
@@ -107,7 +107,7 @@ def check(app, enabled):
             if method not in {"GET", "HEAD", "OPTIONS"}:
                 assert verify_csrf in graph, key
     assert public.keys() | manual.keys() | operators.keys() <= seen
-    assert len(seen) == (669 if enabled else 664)
+    assert len(seen) == (671 if enabled else 666)
     return seen
 
 
@@ -222,7 +222,7 @@ async def test_anonymous_requests(monkeypatch):
                 expected = 404 if policy_kind(route.endpoint) == "SHARE_TOKEN" else 401
                 if response.status_code != expected or (spy and spy.await_count != 1):
                     failures[key] = response.status_code
-    assert checked == 647
+    assert checked == 649
     assert not failures, str(failures)
 
 
@@ -271,8 +271,8 @@ async def test_regular_session_never_substitutes_for_operator_or_deployment_key(
     monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
     login = await register_session(raw_client, email="member@example.org", name="Member")
     monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")
-    operators = registry("operator_routes.txt", 41, 1)
-    expected_counts = {"SUPER": 41, "KEY": 11}
+    operators = registry("operator_routes.txt", 43, 1)
+    expected_counts = {"SUPER": 43, "KEY": 11}
     for route in raw_test_app.routes:
         if not isinstance(route, APIRoute):
             continue
@@ -352,7 +352,7 @@ async def test_single_company_hides_all_saas_operator_routes(raw_client, monkeyp
     login = await register_session(raw_client, email="local@example.org", name="Member")
     monkeypatch.setattr(settings, "deployment_mode", "single_tenant")
     checked = 0
-    for key, name in registry("operator_routes.txt", 41, 1).items():
+    for key, name in registry("operator_routes.txt", 43, 1).items():
         if name != "require_saas_platform_operator":
             continue
         method, route = key.split(" ")

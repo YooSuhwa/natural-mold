@@ -8942,6 +8942,68 @@
     }
   },
   "systemStatus": {
+    "sandbox": {
+      "title": "Sandbox management",
+      "description": "Settings apply to new runs on this Docker installation. Workers adjust standby environments in the background.",
+      "fields": {
+        "enabled": "Sandbox execution",
+        "reuse": "Reuse workspaces",
+        "warm": "Warm pool",
+        "max_count": "Sandbox limit",
+        "reserve": "Standbys per worker",
+        "warm_idle": "Warm pool idle time (seconds)",
+        "idle": "Workspace idle time (seconds)",
+        "retention": "Workspace retention (seconds)"
+      },
+      "states": {
+        "running": "Running",
+        "ready": "Retained",
+        "paused": "Paused",
+        "standby": "Standby",
+        "other": "Other"
+      },
+      "usage": "In use {used} / {limit}",
+      "unlimited": "Unlimited",
+      "checked": "Checked {time}",
+      "resources": "Resources and last use by environment",
+      "noSample": "Waiting for a fresh sample. Check the server if usage stays unavailable.",
+      "instance": "Environment {index}",
+      "last": "Last use {time}",
+      "unknown": "No record",
+      "cpu": "CPU {value}%",
+      "memory": "Memory {value} MiB",
+      "noCpu": "CPU unavailable",
+      "noMemory": "Memory unavailable",
+      "loading": "Loading sandbox settings…",
+      "loadError": "Could not load sandbox settings.",
+      "retry": "Retry",
+      "blocked": "New sandbox runs are blocked. Current work continues. Commands never fall back to the host.",
+      "isolated": "Each call gets a fresh environment that is removed after execution.",
+      "scope": "Only eligible offline skills in consenting organizations can reuse a workspace. Shorter organization limits still apply.",
+      "range": "Whole number from {min} to {max}",
+      "limits": "Zero means unlimited. Standbys leave one slot for new requests. Shortening retention removes expired workspaces and their intermediate files.",
+      "order": "Workspace idle time cannot exceed retention.",
+      "changed": "Settings have changed elsewhere. Cancel editing to reload the current settings.",
+      "saveError": "Could not apply settings. Check the values and server status.",
+      "save": "Save sandbox settings",
+      "reset": "Load defaults",
+      "resetHint": "Save to restore the installation defaults.",
+      "cancel": "Cancel editing",
+      "clear": "Clear empty standbys",
+      "clearHint": "Preserves conversation files and stops replenishment until the next use.",
+      "notice": {
+        "save": "Sandbox settings saved.",
+        "reset": "Defaults restored.",
+        "clear": "Workers will clear empty standbys."
+      },
+      "history": "Recent changes",
+      "empty": "No changes yet.",
+      "events": {
+        "save": "Settings saved",
+        "reset": "Defaults restored",
+        "clear": "Standby cleanup requested"
+      }
+    },
     "title": "System status",
     "description": "Checks which components this installation runs against its install profile. Re-checked every 30 seconds.",
     "loading": "Loading…",

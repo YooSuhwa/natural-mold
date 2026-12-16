@@ -27800,6 +27800,74 @@
         ]
       }
     },
+    "/api/system/sandboxes": {
+      "get": {
+        "operationId": "get_sandboxes_api_system_sandboxes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SandboxView"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Sandboxes Api System Sandboxes Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Sandboxes",
+        "tags": [
+          "system"
+        ]
+      },
+      "put": {
+        "operationId": "update_sandboxes_api_system_sandboxes_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Sandboxes",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/system/status": {
       "get": {
         "operationId": "get_system_status_api_system_status_get",
@@ -66851,6 +66919,249 @@
       "title": "RuntimePolicyV1",
       "type": "object"
     },
+    "SandboxChange": {
+      "properties": {
+        "action": {
+          "enum": [
+            "save",
+            "reset",
+            "clear"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "action",
+        "fields"
+      ],
+      "title": "SandboxChange",
+      "type": "object"
+    },
+    "SandboxEnvironment": {
+      "properties": {
+        "cpu": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cpu"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "last_used": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Used"
+        },
+        "memory": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Memory"
+        },
+        "state": {
+          "enum": [
+            "running",
+            "paused",
+            "ready",
+            "standby",
+            "other"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "state",
+        "last_used",
+        "cpu",
+        "memory"
+      ],
+      "title": "SandboxEnvironment",
+      "type": "object"
+    },
+    "SandboxPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "idle": {
+          "maximum": 3480.0,
+          "minimum": 15.0,
+          "title": "Idle",
+          "type": "integer"
+        },
+        "max_count": {
+          "maximum": 128.0,
+          "minimum": 0.0,
+          "title": "Max Count",
+          "type": "integer"
+        },
+        "reserve": {
+          "maximum": 8.0,
+          "minimum": 1.0,
+          "title": "Reserve",
+          "type": "integer"
+        },
+        "retention": {
+          "maximum": 3480.0,
+          "minimum": 60.0,
+          "title": "Retention",
+          "type": "integer"
+        },
+        "reuse": {
+          "title": "Reuse",
+          "type": "boolean"
+        },
+        "warm": {
+          "title": "Warm",
+          "type": "boolean"
+        },
+        "warm_idle": {
+          "maximum": 86400.0,
+          "minimum": 5.0,
+          "title": "Warm Idle",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "reuse",
+        "warm",
+        "max_count",
+        "reserve",
+        "warm_idle",
+        "idle",
+        "retention"
+      ],
+      "title": "SandboxPolicy",
+      "type": "object"
+    },
+    "SandboxUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "save",
+            "reset",
+            "clear"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SandboxPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "minimum": 0.0,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revision",
+        "action"
+      ],
+      "title": "SandboxUpdate",
+      "type": "object"
+    },
+    "SandboxView": {
+      "properties": {
+        "defaults": {
+          "$ref": "#/components/schemas/SandboxPolicy"
+        },
+        "environments": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/SandboxEnvironment"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Environments"
+        },
+        "history": {
+          "items": {
+            "$ref": "#/components/schemas/SandboxChange"
+          },
+          "title": "History",
+          "type": "array"
+        },
+        "policy": {
+          "$ref": "#/components/schemas/SandboxPolicy"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "sampled_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sampled At"
+        }
+      },
+      "required": [
+        "revision",
+        "policy",
+        "defaults",
+        "history"
+      ],
+      "title": "SandboxView",
+      "type": "object"
+    },
     "SaveCandidate": {
       "properties": {
         "api_key": {
@@ -79459,7 +79770,7 @@
       "type": "object"
     },
     "WorkspaceReadiness": {
-      "description": "Whether the installation's measurement lets conversation workspaces be reused (D2).\n\n``ready`` with no package still runs every skill in a per-call environment.",
+      "description": "Whether the installation's measurement lets conversation workspaces be reused (D2).\n\napproved_packages counts operator-measured packages. Personal Docker evaluates\neligibility at each call and has no preapproved list.",
       "properties": {
         "approved_packages": {
           "title": "Approved Packages",
@@ -79468,6 +79779,7 @@
         "readiness": {
           "enum": [
             "ready",
+            "personal_docker",
             "image_not_pinned",
             "no_evidence",
             "evidence_invalid",

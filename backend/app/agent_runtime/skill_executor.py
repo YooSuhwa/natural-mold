@@ -12,6 +12,7 @@ from pathlib import Path
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import PrivateAttr
 
+from app import sandbox_controls
 from app.agent_runtime import skill_sandbox
 from app.agent_runtime.goal_sandbox_scope import goal_sandbox_runner_for
 from app.agent_runtime.skill_execution_policy import (
@@ -119,6 +120,9 @@ async def _run_sandboxed(
 
     with skill_sandbox.trace_span(ctx.run_id, {"skill_slug": descriptor.slug, **details}) as span:
         try:
+            policy = sandbox_controls.override()
+            if policy is not None and not policy.enabled:
+                raise SkillSandboxError("Sandbox execution disabled by administrator.")
             run = None
             goal_runner = goal_sandbox_runner_for(ctx.goal_sandbox_run_id)
             if (

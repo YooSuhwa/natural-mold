@@ -1,4 +1,4 @@
-"""One disposable, empty OpenSandbox per personal chat worker.
+"""Disposable OpenSandbox slots for the personal chat worker.
 
 An idle UUID is only a provider tag. A conversation owns it only after the
 writer lease commits. Never put a consumed ID back, even on rollback.
@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from app import sandbox_controls
 from app.agent_runtime import goal_sandbox_cleanup_provider as cleanup
 from app.agent_runtime import goal_sandbox_provider as provider
 from app.agent_runtime.skill_sandbox import at_capacity
@@ -53,7 +54,9 @@ class WarmPool:
         self.retry_after = 0.0
 
     def idle(self) -> bool:
-        return time.monotonic() - self.last_activity >= settings.goal_sandbox_warm_pool_idle_seconds
+        policy = sandbox_controls.override()
+        seconds = policy.warm_idle if policy else settings.goal_sandbox_warm_pool_idle_seconds
+        return time.monotonic() - self.last_activity >= seconds
 
     def record_activity(self) -> None:
         if self.idle():
@@ -158,6 +161,78 @@ class WarmPool:
             finally:
                 await box.close()
 
+
+def enabled() -> bool:
+    if not settings.personal_docker or not settings.goal_sandbox_warm_pool_enabled:
+        return False
+    policy = sandbox_controls.override()
+    return policy is None or policy.target > 0
+
+
+class WorkerPool:
+    """Keep the target per worker, with a single, serialized replenishment loop."""
+
+    def __init__(self, session: Callable[[], AsyncSession]) -> None:
+        self.session = session
+        self.slots: list[WarmPool] = []
+        self.wake = asyncio.Event()
+        self.last_activity = time.monotonic()
+        self.revision = -1
+        self.cleared = 0
+        self.suspended = False
+
+    def take(self, scope: SandboxScope) -> tuple[UUID, str] | None:
+        # Fence stale or cleared slots even between maintenance ticks.
+        try:
+            if sandbox_controls.read().revision != self.revision:
+                self.wake.set()
+                return None
+        except (OSError, ValueError):
+            return None
+        for slot in self.slots:
+            if result := slot.take(scope):
+                return result
+        return None
+
+    def record_activity(self) -> None:
+        self.last_activity = time.monotonic()
+        if self.suspended:
+            self.suspended = False
+            self.wake.set()
+        for slot in self.slots:
+            slot.record_activity()
+
+    async def discard(self) -> None:
+        while self.slots:
+            await self.slots.pop().discard()
+
+    async def refresh(self) -> None:
+        doc = sandbox_controls.read()
+        policy = sandbox_controls.effective(doc)
+        if self.revision != doc.revision:
+            # Withdraw the old generation before yielding. This also enforces
+            # a tighter project-wide cap without guessing how many are owned.
+            await self.discard()
+            self.suspended = self.revision >= 0 and self.cleared != doc.cleared
+            self.revision = doc.revision
+            self.cleared = doc.cleared
+            if not self.suspended:
+                self.last_activity = time.monotonic()
+        if self.suspended or time.monotonic() - self.last_activity >= policy.warm_idle:
+            await self.discard()
+            self.suspended = True
+            return
+        while len(self.slots) < policy.target:
+            slot = WarmPool(self.session)
+            slot.wake = self.wake
+            slot.last_activity = self.last_activity
+            self.slots.append(slot)
+        for slot in self.slots:
+            if sandbox_controls.read().revision != self.revision:
+                self.wake.set()
+                return
+            await slot.refresh()
+
     async def run(self) -> None:
         try:
             while True:
@@ -167,9 +242,6 @@ class WarmPool:
                 except Exception as exc:
                     logger.warning("Standby unavailable: %s", type(exc).__name__)
                     await self.discard()
-                if self.idle() and self.slot is None:
-                    await self.wake.wait()
-                    continue
                 try:
                     async with asyncio.timeout(_POLL):
                         await self.wake.wait()
@@ -179,16 +251,12 @@ class WarmPool:
             await self.discard()
 
 
-def enabled() -> bool:
-    return settings.personal_docker and settings.goal_sandbox_warm_pool_enabled
-
-
-_pool: WarmPool | None = None
+_pool: WorkerPool | None = None
 
 
 async def maintain(session: Callable[[], AsyncSession]) -> None:
     global _pool
-    _pool = WarmPool(session)
+    _pool = WorkerPool(session)
     try:
         await _pool.run()
     finally:

@@ -27,6 +27,7 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import sandbox_controls
 from app.authz.error_codes import authorization_error
 from app.authz.org_context import OrgContext
 from app.config import settings
@@ -428,7 +429,14 @@ def _operator_stopped(setting: Setting) -> bool:
 
 def _parent_limit(setting: Setting, stored: Stored) -> Effective:
     if setting.operator_ceiling is not None:
-        return Effective(setting.key, str(getattr(settings, setting.operator_ceiling)), "operator")
+        value = getattr(settings, setting.operator_ceiling)
+        policy = sandbox_controls.override()
+        if policy is not None:
+            if setting.key == WORKSPACE_IDLE_SECONDS:
+                value = policy.idle
+            elif setting.key == WORKSPACE_RETENTION_SECONDS:
+                value = policy.retention
+        return Effective(setting.key, str(value), "operator")
     value = stored.at("company", setting)
     if value is None:
         return Effective(setting.key, setting.defaults[stored.kind], "default")

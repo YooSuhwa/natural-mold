@@ -14,6 +14,7 @@ from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import sandbox_controls
 from app.authz import audit_actions
 from app.authz.org_context import OrgContext
 from app.authz.org_control import OrgControlContext, OrgControlTarget, load_org_write_control
@@ -202,7 +203,8 @@ async def organization_features(
         stored = replace(
             stored,
             personal_workspace=personal,
-            workspace_ready=personal or workspace.readiness == "ready",
+            workspace_ready=(personal or workspace.readiness == "ready")
+            and sandbox_controls.reuse_permitted(),
         )
     return FeatureSettingsView(
         features=_rows("organization", stored),

@@ -13,6 +13,7 @@ from opensandbox import Sandbox
 from opensandbox.exceptions import SandboxException
 from sqlalchemy import select
 
+from app import sandbox_controls
 from app.agent_runtime import goal_sandbox_provider as provider
 from app.agent_runtime import personal_sandbox_files, skill_sandbox
 from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
@@ -52,6 +53,9 @@ async def run_if_eligible(
         or (descriptor.execution_profile or {}).get("requires_network")
         or set(env) - {"PYTHONPATH", "HOME", "SKILL_OUTPUT_DIR", "OUTPUTS_DIR"}
     ):
+        return None
+    policy = sandbox_controls.override()
+    if policy is not None and not (policy.enabled and policy.reuse):
         return None
     local = settings.personal_docker
     files = await asyncio.to_thread(

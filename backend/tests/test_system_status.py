@@ -289,3 +289,10 @@ async def test_sandbox_requires_an_answer_even_in_minimal_install(
     monkeypatch.setattr(SandboxManager, "create", unavailable)
     row = _by_key((await client.get(URL)).json())["skill_sandbox"]
     assert (row["found"], row["verdict"], row["detail"]) == ("error", "error", "ConnectionError")
+
+
+async def test_sandbox_settings_are_operator_only(non_super_client: AsyncClient) -> None:
+    url = "/api/system/sandboxes"
+    assert (await non_super_client.get(url)).status_code == 403
+    response = await non_super_client.put(url, json={"action": "clear", "revision": 0})
+    assert response.status_code == 403

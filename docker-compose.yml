@@ -204,6 +204,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - opensandbox_data:/var/lib/opensandbox
       - sandbox_identity:/run/moldy-sandbox
+      - sandbox_control:/run/moldy-control:ro
       - moldy_runtime:/run/moldy:ro
     healthcheck:
       test:
@@ -391,6 +392,7 @@ services:
     volumes:
       - backend_data:/app/data
       - sandbox_identity:/run/moldy-sandbox:ro
+      - sandbox_control:/run/moldy-control:ro
       - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
@@ -422,6 +424,7 @@ services:
     volumes:
       - backend_data:/app/data
       - sandbox_identity:/run/moldy-sandbox:ro
+      - sandbox_control:/run/moldy-control
       - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
@@ -500,6 +503,7 @@ volumes:
   moldy_runtime:
   opensandbox_data:
   sandbox_identity:
+  sandbox_control:
   pii_model:
 
 secrets:

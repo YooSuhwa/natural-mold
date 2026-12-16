@@ -74,6 +74,8 @@ if project:
     limit = int(raw or (8 if local else 0))
     if limit < 0:
         raise ValueError("SKILL_SANDBOX_MAX_COUNT must be non-negative")
+    if pin.parent.is_dir():
+        pin.with_name("default-limit").write_text(str(limit), encoding="ascii")
     os.environ["MOLDY_SANDBOX_LIMIT"] = str(limit)
     os.environ["MOLDY_SANDBOX_PROJECT"] = sha256(project.encode()).hexdigest()[:32]
 

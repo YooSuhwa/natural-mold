@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 from contextlib import contextmanager
 from functools import wraps
@@ -71,6 +72,17 @@ def limit_creation(id_label: str) -> Callable:
                 update={"metadata": {**metadata, "moldy_project": project}}
             )
             limit = int(os.environ["MOLDY_SANDBOX_LIMIT"])
+            try:
+                document = json.loads(Path("/run/moldy-control/settings.json").read_bytes())
+            except FileNotFoundError:
+                document = {}
+            policy = document.get("policy")
+            if policy is not None:
+                if not policy["enabled"]:
+                    raise HTTPException(status_code=503, detail="Sandbox execution disabled")
+                limit = policy["max_count"]
+                if type(limit) is not int or limit < 0:
+                    raise ValueError("Invalid sandbox limit")
             if not limit:
                 return provision(service, sandbox_id, request, *args, **kwargs)
 

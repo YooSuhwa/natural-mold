@@ -33,6 +33,9 @@ if sha256(source).hexdigest() != "b688b393a1ca24b63b6ffbcaf125cafb4445ef720d10f5
 runtime.with_name("moldy_capacity.py").write_bytes(
     Path(__file__).with_name("capacity.py").read_bytes()
 )
+runtime.with_name("moldy_monitor.py").write_bytes(
+    Path(__file__).with_name("monitor.py").read_bytes()
+)
 # Docker labels keep the original (short) standby expiry. Persist the provider's
 # renewal overrides in the same named volume as its SQLite store. Another
 # project's server cannot read these overrides and must not run our timers.
@@ -40,7 +43,14 @@ text = source.decode()
 for anchor, replacement in (
     (
         "import os\n",
-        "import os\nfrom pathlib import Path\nfrom .moldy_capacity import limit_creation\n",
+        (
+            "import os\nfrom pathlib import Path\nfrom .moldy_capacity import limit_creation\n"
+            "from .moldy_monitor import start_monitor\n"
+        ),
+    ),
+    (
+        "        self._restore_existing_sandboxes()",
+        "        self._restore_existing_sandboxes()\n        start_monitor(SANDBOX_ID_LABEL)",
     ),
     (
         "self._metadata_store = DockerMetadataStore()",
