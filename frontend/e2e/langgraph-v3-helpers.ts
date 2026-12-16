@@ -364,7 +364,24 @@ export async function normalizeArtifactList(page: Page, reportFile: string, note
   return { reportArtifactButton }
 }
 
-export async function approveExecuteInSkill(page: Page, skill?: string): Promise<string> {
+export async function expectDelegatedPlan(page: Page) {
+  const plan = page.locator('.moldy-tool-pill').filter({
+    has: page.getByRole('button', { name: 'Plan 1/3', exact: true }),
+  })
+  const toggle = plan.locator('button[aria-expanded]')
+  await expect(toggle).toBeVisible()
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(plan.getByText('Render delegated subagent progress', { exact: true })).toBeVisible({
+    timeout: 30_000,
+  })
+}
+
+export async function approveExecuteInSkill(
+  page: Page,
+  skill?: string,
+  observer?: { expectCompletedStream(request: Request): Promise<void> },
+): Promise<string> {
   const labels = new Map([
     ['verified-document', '문서 만들기'],
     ['markdown-document', '문서 만들기'],
@@ -420,5 +437,7 @@ export async function approveExecuteInSkill(page: Page, skill?: string): Promise
         throw new Error('Approval UI rejected the resume command')
       }),
   ])
-  return acceptedPhysicalRun(page.request, response)
+  const runId = await acceptedPhysicalRun(page.request, response)
+  await observer?.expectCompletedStream(response.request())
+  return runId
 }
