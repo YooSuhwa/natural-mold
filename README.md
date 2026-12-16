@@ -288,8 +288,8 @@ upgrade.
   company, organization, user and agent (warnings at 80%, blocked at 100%).
 - **Member budgets.** The chat composer and **Settings → Usage** show weekly and
   monthly balances, the amount available under the current organization's limits,
-  and reset times. Enable `WEEKLY_LIMIT_WRITES_ENABLED` once all API and execution
-  workers support weekly limits to let administrators set them.
+  and reset times. Administrators can set weekly and monthly limits for
+  members by default. Company, organization and agent totals are monthly.
 - **Company SSO.** OIDC and LDAP/Active Directory, DNS domain verification,
   just-in-time provisioning and group-to-role mapping.
 - **Data isolation.** Optional company-scoped PostgreSQL row-level security,
@@ -587,7 +587,7 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `ACCOUNT_MAIL_TEST_RECIPIENT` | empty | Fixed inbox for confirming a candidate account mail configuration. |
 | `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | Stops issuing account emails when set to `true`. Previously issued valid codes and links can still be confirmed. |
 | `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `true` | Show the 3D sign-in mascot. Set to `false` at build time to use the fallback. Reduced motion and devices without WebGL2 use the fallback automatically. |
-| `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | Allow administrators to set weekly member limits after all API processes and execution workers are upgraded. |
+| `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | Set to `false` on all instances during mixed-version upgrades. Existing weekly limits remain enforced and administrators can clear them. |
 | `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | Enable company text protection for web chat and for Rooms, respectively. Upgrade all API replicas and run workers before enabling the corresponding path and company policy. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | JSON list of MCP origins trusted to provide read-only annotations or hints. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant` (`multi_tenant` only), `invite_only` or `closed`. |

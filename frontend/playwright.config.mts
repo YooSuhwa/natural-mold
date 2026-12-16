@@ -132,9 +132,7 @@ const runtimeWebServers = [
             backendPort,
           ) + (protectedHttps ? ' --no-access-log' : ''),
           cwd: backendSourceRoot,
-          env: e2eLane === 'scripted' && e2eProject === 'scripted-full'
-            ? { ...backendEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
-            : backendEnv,
+          env: backendEnv,
           port: backendPort,
           reuseExistingServer: false,
           timeout: webServerTimeout,

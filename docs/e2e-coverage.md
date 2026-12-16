@@ -133,14 +133,16 @@ from `frontend/` with Node 26.15.0. Separate administrator and member sessions v
 weekly and monthly balances, mobile and keyboard interaction, a rejected submission,
 and a provider call stopped on resume. The second scenario compares the chart, table
 and downloaded CSV with the scoped API across both organizations and all three axes.
+The third uses a priced scripted model to check settlement of 96,000 input tokens and
+eight output tokens ($1), the remaining budget, each CSV and rejection after cache expiry.
 
-Roll out migration `i99_member_weekly_limit` first. Keep `WEEKLY_LIMIT_WRITES_ENABLED`
-at its default of false until all API, run and scheduler workers enforce weekly limits.
-Then enable writes on every API instance. Turning off writes still allows explicit
-clears and preserves enforcement of stored values. Downgrading the migration drops
-the weekly member column. A month-only worker can admit over-budget runs after
-weekly policies are in use. Settlement happens after a run and an overloaded or failed
-spend writer can lose postings.
+Fresh installations allow weekly member writes by default. Before rolling upgrades,
+set `WEEKLY_LIMIT_WRITES_ENABLED=false` everywhere until the schema (including
+`i99_member_weekly_limit` and spend receipts), API, run and scheduler workers are
+current. Remove that override to enable writes. Disabling writes allows explicit
+clears and preserves enforcement of stored values on current workers. A month-only
+worker can admit over-budget runs. Downgrading i99 drops the weekly column.
+See [spend recovery](spend-recovery.md) for settlement delay and recovery limits.
 
 ## Guardrail recovery, 2026-11-28
 

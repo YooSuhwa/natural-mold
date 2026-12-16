@@ -99,3 +99,67 @@ it('keeps the draft after a concurrent save and requires review of the newer pol
   await userEvent.click(screen.getByRole('button', { name: '저장' }))
   expect(save).toHaveBeenLastCalledWith({ week: '18' }, 'second')
 })
+
+it.each([true, false])(
+  'allows clearing weekly alone after a parent cut (writable %s)',
+  async (writable) => {
+    const save = vi.fn().mockResolvedValue(undefined)
+    render(
+      <MemberBudgetForm
+        view={{ ...view, weekly_limits_writable: writable, parent_limit: '30' }}
+        editable
+        pending={false}
+        save={save}
+        refresh={vi.fn()}
+      />,
+    )
+    await userEvent.click(screen.getByRole('checkbox', { name: '개인 주간 한도' }))
+    await userEvent.click(screen.getByRole('button', { name: '저장' }))
+    expect(save).toHaveBeenCalledExactlyOnceWith({ week: null }, 'first')
+  },
+)
+
+it('keeps monthly edits usable if weekly writes are frozen while drafting a new default', async () => {
+  const save = vi.fn().mockResolvedValue(undefined)
+  const form = (writable: boolean) => (
+    <MemberBudgetForm
+      defaults
+      view={{
+        ...view,
+        weekly_limits_writable: writable,
+        default_member_weekly_limit: null,
+        default_member_limit: '30',
+      }}
+      editable
+      pending={false}
+      save={save}
+      refresh={vi.fn()}
+    />
+  )
+  const ui = render(form(true))
+  const weekly = screen.getByRole('checkbox', { name: '구성원 기본 주간 한도' })
+  await userEvent.click(weekly)
+  fireEvent.change(screen.getByLabelText('구성원 기본 주간 한도 금액(USD)'), {
+    target: { value: '9' },
+  })
+  fireEvent.change(screen.getByLabelText('구성원 기본 월간 한도 금액(USD)'), {
+    target: { value: '25' },
+  })
+  ui.rerender(form(false))
+  expect(weekly).not.toBeChecked()
+  expect(weekly).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.click(weekly)
+  expect(weekly).not.toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: '기본 한도 저장' }))
+  expect(save).toHaveBeenCalledExactlyOnceWith({ month: '25' }, 'first')
+})
+
+it('refreshes the write capability when the server freezes weekly edits before save', async () => {
+  const save = vi.fn().mockRejectedValue(new ApiError(409, 'weekly_limits_not_enabled', 'locked'))
+  const refresh = vi.fn()
+  render(<MemberBudgetForm view={view} editable pending={false} refresh={refresh} save={save} />)
+  fireEvent.change(screen.getByLabelText('개인 주간 한도 금액(USD)'), { target: { value: '8' } })
+  await userEvent.click(screen.getByRole('button', { name: '저장' }))
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+  expect(save).toHaveBeenCalledExactlyOnceWith({ week: '8' }, 'first')
+})

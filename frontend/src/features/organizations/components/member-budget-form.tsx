@@ -50,27 +50,22 @@ export function MemberBudgetForm({
   const [draft, setDraft] = useState<MemberLimitChanges>({})
   const [conflict, setConflict] = useState(false)
   const baseline = stored(base ?? view, defaults)
+  const weeklyLocked = view.weekly_limits_writable !== true
   const fields = { ...baseline, ...draft }
+  if (weeklyLocked && draft.week != null) fields.week = baseline.week
   const cap = savedAmount(defaults ? view.member_default_cap : view.parent_limit)
   const inherited = defaults ? undefined : view.member_defaults
   const review = conflict || (base !== null && base.version !== view.version)
   const values = { week: toAmount(fields.week), month: toAmount(fields.month) }
-  const overCap = exceeds(values.month, cap)
+  const overCap = values.month !== baseline.month && exceeds(values.month, cap)
   const invalid = periods.some((period) => fields[period] !== null && values[period] === null)
   const changes: MemberLimitChanges = {}
   for (const period of periods) {
     if (values[period] !== baseline[period]) changes[period] = values[period]
   }
-  const weeklyLocked = view.weekly_limits_writable !== true
   const effectiveWeek = fields.week === null ? savedAmount(inherited?.week) : values.week
   const effectiveMonth = fields.month === null ? savedAmount(inherited?.month) : values.month
-  const cannotSave =
-    !view.version ||
-    !Object.keys(changes).length ||
-    invalid ||
-    overCap ||
-    pending ||
-    (weeklyLocked && changes.week != null)
+  const cannotSave = !view.version || !Object.keys(changes).length || invalid || overCap || pending
 
   function edit(period: Period, value: string | null) {
     setBase((current) => current ?? view)
@@ -89,6 +84,9 @@ export function MemberBudgetForm({
     } catch (error) {
       if (error instanceof ApiError && error.code === 'stale_version') {
         setConflict(true)
+        await refresh()
+      } else if (error instanceof ApiError && error.code === 'weekly_limits_not_enabled') {
+        toast.error(t('weeklyLocked'))
         await refresh()
       } else {
         toast.error(orgError(error))
