@@ -1069,6 +1069,38 @@ describe('durable official chat history', () => {
     },
   )
 
+  it('refreshes a visible workflow wait until the server resumes the conversation', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    let current = savedChat('paused-answer', {
+      interruptRunId: publicRunId,
+      physicalInterruptRunId: physicalRunId,
+      interrupts: [{ id: 'wait', reason: 'moldy.workflow_wait', message: 'Workflow pending.' }],
+    })
+    const calls = intercept(() => Response.json(current))
+    const view = mountChat()
+    await advance(0)
+    const { runtime } = view.result.current
+    expect(view.session.getSnapshot().interrupts[0]?.reason).toBe('moldy.workflow_wait')
+    const reads = calls.length
+    const imported = vi.spyOn(runtime.thread, 'import')
+    await advance(5_000)
+    expect(calls).toHaveLength(reads + 1)
+    expect(imported).not.toHaveBeenCalled()
+    current = savedChat('resumed-answer')
+    await advance(5_000)
+    expect(runtime.thread.getState().messages.at(-1)?.id).toBe('resumed-answer')
+    expect(view.session.getSnapshot().interrupts).toEqual([])
+    await advance(30_000)
+    expect(calls).toHaveLength(reads + 2)
+    expect(
+      calls.every(({ method, url }) => method === 'GET' && url.pathname.endsWith('/snapshot')),
+    ).toBe(true)
+    view.unmount()
+  })
+
   it('rechecks a visible paused child grant every 15 seconds and drops revoked approval evidence', async () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
