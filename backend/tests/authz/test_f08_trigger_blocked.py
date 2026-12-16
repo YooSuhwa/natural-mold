@@ -65,8 +65,6 @@ async def _trigger(db: AsyncSession, agent: Agent, *, pause_after: int | None = 
 
 async def _fire(trigger: AgentTrigger) -> AsyncMock:
     invoke = AsyncMock(return_value="never")
-    # Share the SQLAlchemy connection so the nested limit lookup cannot roll
-    # back the trigger's uncommitted run on the single SQLite connection.
     async with engine.connect() as connection:
         sessions = partial(TestSession, bind=connection)
         with (

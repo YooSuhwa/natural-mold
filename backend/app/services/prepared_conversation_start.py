@@ -196,7 +196,6 @@ async def start_owned_run(
     if runner is not None and not required:
         cfg = inputs.cfg
         if inputs.checkpoint_recovery and recovery_runtime_digest(cfg) is not None:
-            # A replacement worker can recover a pinned generation, but cannot rebuild a lease.
             runner = None
         elif cfg.run_path == "chat" and (
             cfg.past_conversations
@@ -204,7 +203,6 @@ async def start_owned_run(
             or cfg.conversation_messages
             or cfg.workflow_tools
         ):
-            # These tools require live sessions or the original async subagent targets.
             FALLBACKS["live_chat_tools"] += 1
             runner = None
     if runner is not None:
