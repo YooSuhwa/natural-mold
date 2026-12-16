@@ -31,6 +31,7 @@ docker compose ps
 | `openfga` | 상시 | 권한 판정 서버. 호스트 포트 없음 |
 | `init-secrets` | 1회 | `ENCRYPTION_KEYS`, `JWT_SECRET`, `SKILL_SANDBOX_API_KEY`, `STORAGE_S3_*` 키, `MCP_RUNTIME_TOKEN_SECRET`을 생성해 `moldy_runtime` 볼륨에 저장. 두 번째 실행부터는 기존 값을 재사용하고, 파일에 없는 키만 추가 |
 | `skill-sandbox-image` | 1회 | 스킬 샌드박스가 쓰는 이미지 `moldy-skill-sandbox:local`을 빌드(Python 3.12, Node 26.15.0, skill-node 패키지, curl, git) |
+| `sandbox-egress-image` | 1회 | 스킬 컨테이너의 외부 통신 정책을 적용하는 OpenSandbox 이미지를 빌드하고 이 프로젝트에서 사용할 이미지 ID를 확정 |
 | `opensandbox` | 상시 | 스킬 실행 샌드박스 서버(OpenSandbox). 호스트 포트 없음. 아래 "스킬 실행 샌드박스" 참고 |
 | `pii-model-fetch` | 1회 | 가드레일 한국어 모델(schift-ko-pii-v7, 고정 리비전)을 `pii_model` 볼륨에 내려받음. 이미 있으면 재사용. 받지 못해도 `Exited (0)`으로 끝남 |
 | `pii-detector` | 상시 | 한국어 개인정보 탐지 모델 서비스. 모델을 읽으면 `healthy`이며 호스트 포트는 열지 않습니다. 채팅 보호를 적용하려면 아래 설치 설정과 회사 정책을 지정합니다 |
@@ -48,8 +49,7 @@ docker compose ps
 
 ### 스킬 실행 샌드박스
 
-스킬 스크립트(`execute_in_skill`)는 호출마다 새 컨테이너(`sandbox-…`)에서 실행되고, 끝나면 그
-컨테이너는 지워집니다. 백엔드 컨테이너의 비밀 값과 다른 사용자 파일에 닿지 않고, 네트워크는
+스킬 스크립트(`execute_in_skill`)는 격리된 컨테이너(`sandbox-…`)에서 실행됩니다. 백엔드 컨테이너의 비밀 값과 다른 사용자 파일에 닿지 않고, 네트워크는
 스킬이 `requires_network`를 선언했을 때만 외부로 열립니다(내부 주소는 항상 차단). 설계와 실측은
 [skill-sandbox-docker.md](design-docs/skill-sandbox-docker.md)에 있습니다.
 
@@ -57,8 +57,9 @@ docker compose ps
   서비스는 Docker 호스트를 제어할 수 있습니다.
 - 처음 기동할 때 OpenSandbox 이미지(`opensandbox/execd`, `opensandbox/egress`, 합쳐 약 730 MB)를
   받으므로 몇 분 더 걸립니다.
+- 이미지를 갱신할 때는 진행 중인 스킬이 끝난 뒤 `docker compose up -d --build opensandbox backend run-worker`로 함께 갱신합니다. 빌드용 컨테이너만 따로 교체하면 실행 중인 서버가 이전 이미지 ID를 계속 참조해 새 환경을 만들지 못할 수 있습니다.
 - API와 런 워커는 기동할 때 OpenSandbox의 상태를 확인합니다. 운영 화면은 인증된 관리 API 조회 결과를 표시합니다. 장애 중에는 격리 실행이 실패합니다. 공유 작업 폴더가 필요한 `openwiki`는 격리 실행을 지원하지 않습니다.
-- 대화별 작업환경 재사용은 [§7의 승인 절차](design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용)에 따라 이미지 다이제스트와 양쪽 순서의 비용 평가 파일을 설치하고 조직에서 허가하면 자동 적용됩니다. 근거가 없으면 호출마다 새 환경을 씁니다.
+- 개인용 로컬 Docker에서 조건을 충족한 오프라인 스킬은 기본으로 같은 대화에서 각자의 환경을 재사용합니다. 회사와 운영 환경에는 실측 자료와 조직 허가가 필요합니다. [재사용 조건](design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용)을 충족하지 못하면 호출마다 새 환경을 씁니다.
 - 끄려면 `SKILL_SANDBOX_ENABLED=false docker compose up -d`. 그러면 예전처럼 백엔드 컨테이너
   안에서 스크립트를 실행합니다.
 

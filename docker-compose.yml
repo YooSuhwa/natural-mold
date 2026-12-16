@@ -170,6 +170,13 @@ services:
     image: moldy-skill-sandbox:local
     entrypoint: ["true"]
 
+  sandbox-egress-image:
+    build:
+      context: .
+      dockerfile: docker/opensandbox/egress.Dockerfile
+    entrypoint: ["true"]
+    network_mode: none
+
   opensandbox:
     build:
       context: .
@@ -199,6 +206,9 @@ services:
       init-secrets:
         condition: service_completed_successfully
       skill-sandbox-image:
+        condition: service_completed_successfully
+        restart: true
+      sandbox-egress-image:
         condition: service_completed_successfully
         restart: true
     restart: unless-stopped

@@ -74,9 +74,14 @@ docker 런타임은 execd 인증(`secure_access`)과 gVisor를 쓰지 않는다.
 | 구성 | 내용 |
 |---|---|
 | `skill-sandbox-image` | `docker/skill-sandbox/Dockerfile` → `moldy-skill-sandbox:local`. 백엔드 이미지와 같은 런타임(Python 3.12, Node 26.15.0, skill-node 패키지)에 curl·git |
+| `sandbox-egress-image` | `docker/opensandbox/egress.Dockerfile`에서 OpenSandbox egress v1.1.7을 기반으로 빌드. 같은 Compose 프로젝트의 완료된 서비스에서 이미지 ID를 읽는다. |
 | `opensandbox` | `docker/opensandbox/` (서버 1.1.1, `sandbox.toml`, `start.py`). Docker 소켓을 마운트한다. 호스트 포트 없음 |
 | API 키 | `init-secrets`가 `SKILL_SANDBOX_API_KEY`를 만들고, 백엔드와 서버가 같은 값을 읽는다 |
 | 백엔드 | `SKILL_SANDBOX_ENABLED=true`(기본), `SKILL_SANDBOX_DOMAIN=opensandbox:8090`, 서버 경유(`USE_SERVER_PROXY`) |
+
+새 환경을 만들 때 egress의 정리 스크립트가 기존 프록시에 종료 신호를 보낸 뒤 같은 사용자와 명령으로 남은 프로세스를 확인한다. `pgrep`이 일치하는 프로세스가 없다고 확인한 경우에만 1초 대기를 생략한다. 프로세스가 남았거나 조회에 실패하면 기존 대기 시간을 지킨다. 최종 강제 종료, 네트워크 규칙 정리, 인증된 준비 상태 확인은 그대로 수행한다. 별도의 대기 컨테이너는 없다. 이 변경은 재사용 여부와 관계없이 Compose에서 새 환경을 만들 때 적용된다. 단독 OpenSandbox 설치와 사용자 지정 egress 이미지는 기존 설정을 사용한다.
+
+빌드한 이미지의 정리 절차는 `sh docker/opensandbox/test-egress.sh <이미지-ID>`로 검증한다. 테스트용 컨테이너는 네트워크와 호스트 마운트 없이 실행하고 종료하면 삭제한다.
 
 샌드박스의 네트워크 정책은 Docker 기본 `bridge`에서만 동작한다(사용자 정의 네트워크는 서버가 거부). Compose는 서비스를 기본 `bridge`에 붙이지 못하므로 `start.py`가 기동할 때 서버 컨테이너를 `bridge`에 연결한다. 백엔드와 DB는 `bridge`에 없다.
 

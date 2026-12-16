@@ -8,8 +8,8 @@
    on Docker Desktop through host.docker.internal to 127.0.0.1, on Linux at the
    bridge gateway. Neither is reachable from outside the host. Override with
    OPENSANDBOX_PUBLISH_HOST and OPENSANDBOX_HOST_IP.
-3. Pull the execd and egress images now, so the first skill call does not wait
-   for a download (the egress image is about 560 MB).
+3. Use the completed Compose builds by image ID. Standalone servers keep
+   the configured egress image. Resolve dependencies before serving requests.
 """
 
 import os
@@ -29,20 +29,33 @@ container = client.containers.get(socket.gethostname())
 # Only the OpenSandbox server needs the Docker socket. The app sees a read-only ID.
 pin = Path("/run/moldy-sandbox/image-id")
 project = container.labels.get("com.docker.compose.project")
+
+
+def built_image(service: str) -> str | None:
+    """Resolve only this Compose project's completed build, never a global tag."""
+    if not project:
+        return None
+    builders = client.containers.list(
+        all=True,
+        filters={
+            "label": [
+                f"com.docker.compose.project={project}",
+                f"com.docker.compose.service={service}",
+            ]
+        },
+    )
+    if len(builders) != 1:
+        return None
+    state = builders[0].attrs["State"]
+    if state["Status"] != "exited" or state["ExitCode"] != 0:
+        return None
+    return builders[0].attrs["Image"]
+
+
 if pin.parent.is_dir():
     pin.unlink(missing_ok=True)
-    if project:
-        builders = client.containers.list(
-            all=True,
-            filters={
-                "label": [
-                    f"com.docker.compose.project={project}",
-                    "com.docker.compose.service=skill-sandbox-image",
-                ]
-            },
-        )
-        if len(builders) == 1 and builders[0].attrs["State"]["ExitCode"] == 0:
-            pin.write_text(builders[0].attrs["Image"], encoding="ascii")
+    if skill_image := built_image("skill-sandbox-image"):
+        pin.write_text(skill_image, encoding="ascii")
 
 if "bridge" not in container.attrs["NetworkSettings"]["Networks"]:
     client.networks.get("bridge").connect(container)
@@ -55,19 +68,21 @@ else:
 publish_host = os.environ.get("OPENSANDBOX_PUBLISH_HOST") or publish_host
 host_ip = os.environ.get("OPENSANDBOX_HOST_IP") or host_ip
 
-config = tomllib.loads(TEMPLATE.read_text())
+template = TEMPLATE.read_text()
+default_egress = 'image = "opensandbox/egress:v1.1.7"'
+if default_egress in template and (egress_image := built_image("sandbox-egress-image")):
+    template = template.replace(default_egress, f'image = "{egress_image}"')
+config = tomllib.loads(template)
 for image in (config["runtime"]["execd_image"], config["egress"]["image"]):
     try:
         client.images.get(image)
     except ImageNotFound:
+        if image.startswith("sha256:"):
+            raise
         print(f"opensandbox: pulling {image}", flush=True)
         client.images.pull(image)
 
-CONFIG.write_text(
-    TEMPLATE.read_text()
-    .replace("@PUBLISH_HOST@", publish_host)
-    .replace("@HOST_IP@", host_ip)
-)
+CONFIG.write_text(template.replace("@PUBLISH_HOST@", publish_host).replace("@HOST_IP@", host_ip))
 os.environ["SANDBOX_CONFIG_PATH"] = str(CONFIG)
 print(f"opensandbox: sandbox ports on {publish_host}, reached at {host_ip}", flush=True)
 os.execvp("opensandbox-server", ["opensandbox-server"])
