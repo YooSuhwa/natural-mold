@@ -18,7 +18,7 @@ import {
 } from '@/lib/ag-ui/chat-history-children'
 import { selectAgUiChildTodos } from '@/lib/ag-ui/chat-child-todos'
 import type { AgUiActivitySnapshot, AgUiMessageLink } from '@/lib/ag-ui/chat-history-types'
-import { useChildTasks } from '@/lib/hooks/use-child-tasks'
+import { useChildTasks, type ChildTask } from '@/lib/hooks/use-child-tasks'
 
 const EMPTY_SUBAGENTS: ReadonlyMap<string, SubagentDiscoverySnapshot> = new Map()
 const AUTO_COLLAPSE_COMPLETED_THRESHOLD = 5
@@ -88,31 +88,60 @@ export function AgUiSubagentRuntimeProvider(props: AgUiProviderProps) {
 }
 
 function AuthorizedAgUiChildren(props: AgUiProviderProps) {
-  const { allowLegacyDetails } = useChildTasks(props.conversationId)
-  return <AgUiChildPresentation {...props} allowLegacyDetails={allowLegacyDetails} />
+  const { allowLegacyDetails, tasks } = useChildTasks(props.conversationId)
+  return <AgUiChildPresentation {...props} allowLegacyDetails={allowLegacyDetails} tasks={tasks} />
 }
 
 function AgUiChildPresentation({
   children,
   conversationId,
   allowLegacyDetails,
+  tasks,
   publicChildren,
   activities = EMPTY_ACTIVITIES,
   links,
-}: AgUiProviderProps & { readonly allowLegacyDetails: boolean }) {
+}: AgUiProviderProps & {
+  readonly allowLegacyDetails: boolean
+  readonly tasks?: readonly ChildTask[]
+}) {
   const messages = useAuiState((state) => state.thread.messages)
   const setRuntime = useSetAtom(sharedSubagentRuntimeAtom)
-  const projected = useMemo(
-    () =>
-      allowLegacyDetails ? indexAgUiSubagents(messages, publicChildren) : EMPTY_AG_UI_SUBAGENTS,
-    [allowLegacyDetails, messages, publicChildren],
-  )
+  const projected = useMemo(() => {
+    if (allowLegacyDetails) return indexAgUiSubagents(messages, publicChildren)
+    if (!tasks?.length) return EMPTY_AG_UI_SUBAGENTS
+    const authorized = new Map(tasks.map((task) => [task.id, task]))
+    const managed = new Map<string, AgUiSubagentSnapshot>()
+    for (const [id, child] of indexAgUiSubagents(messages, publicChildren)) {
+      const task = child.childTaskId && authorized.get(child.childTaskId)
+      if (!task || task.status !== 'completed' || !task.result) continue
+      managed.set(id, {
+        id: child.id,
+        subagentRunId: id,
+        childTaskId: task.id,
+        parentMessageId: child.parentMessageId,
+        parentId: child.parentId,
+        namespace: child.namespace,
+        depth: child.depth,
+        startedAt: child.startedAt,
+        completedAt: child.completedAt,
+        name: task.role,
+        status: 'complete',
+        outcome: 'completed',
+        output: task.result,
+        taskInput: task.brief ?? undefined,
+        error: undefined,
+        transcript: [],
+        tools: [],
+      })
+    }
+    return managed
+  }, [allowLegacyDetails, messages, publicChildren, tasks])
   const value = useMemo<SharedSubagentRuntime>(() => {
     const subagentsByRunId = new Map<string, AgUiSubagentSnapshot>()
     const unique = new Map<string, AgUiSubagentSnapshot>()
     const seen = new Set<string>()
     for (const [runId, child] of projected) {
-      const todos = selectAgUiChildTodos(activities, child, links)
+      const todos = allowLegacyDetails ? selectAgUiChildTodos(activities, child, links) : undefined
       const snapshot = todos ? { ...child, todos } : child
       subagentsByRunId.set(runId, snapshot)
       if (seen.has(snapshot.id)) unique.delete(snapshot.id)
@@ -120,7 +149,7 @@ function AgUiChildPresentation({
       seen.add(snapshot.id)
     }
     return { conversationId, subagentsByRunId, subagentsByToolCallId: unique, stream: null }
-  }, [conversationId, projected, activities, links])
+  }, [conversationId, projected, activities, links, allowLegacyDetails])
   useLayoutEffect(() => {
     setRuntime(value)
     return () => setRuntime((current) => (current === value ? null : current))

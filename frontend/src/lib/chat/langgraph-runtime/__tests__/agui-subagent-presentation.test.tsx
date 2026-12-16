@@ -15,7 +15,12 @@ import type { AgUiActivitySnapshot } from '@/lib/ag-ui/chat-history-types'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import { AgUiSubagentRuntimeProvider } from '../subagent-runtime'
 
-const probes = vi.hoisted(() => ({ messages: vi.fn(), toolCalls: vi.fn(), onNew: vi.fn() }))
+const probes = vi.hoisted(() => ({
+  access: vi.fn(),
+  messages: vi.fn(),
+  toolCalls: vi.fn(),
+  onNew: vi.fn(),
+}))
 
 vi.mock('@langchain/react', async (original) => ({
   ...(await original<typeof import('@langchain/react')>()),
@@ -25,14 +30,18 @@ vi.mock('@langchain/react', async (original) => ({
 
 vi.mock('@/lib/hooks/use-child-tasks', async (original) => ({
   ...(await original<typeof import('@/lib/hooks/use-child-tasks')>()),
-  useChildTasks: () => ({ allowLegacyDetails: true, tasks: [], isPending: false }),
+  useChildTasks: () => probes.access(),
 }))
 
 const conversationId = 'chat-one'
 const sameCallId = 'tool-id-reused-by-the-model'
 const complete = { type: 'complete', reason: 'stop' } as const
 
-function parentMessage(label: string, decision?: 'approve' | 'edit' | 'reject'): ThreadMessage {
+function parentMessage(
+  label: string,
+  decision?: 'approve' | 'edit' | 'reject',
+  childTaskId?: string,
+): ThreadMessage {
   const messageId = `issuer-${label}`
   const subagentRunId = `child-${label}`
   const subagent = fromThreadMessageLike(
@@ -40,7 +49,12 @@ function parentMessage(label: string, decision?: 'approve' | 'edit' | 'reject'):
       role: 'assistant',
       metadata: {
         custom: {
-          agui: { name: 'Researcher', description: `Brief ${label}`, result: `Done ${label}` },
+          agui: {
+            childTaskId,
+            name: 'Researcher',
+            description: `Brief ${label}`,
+            result: `Done ${label}`,
+          },
           ...(decision && {
             moldyChildApprovalDecisions: [
               { subagentRunId, messageId, toolCallId: 'inner-call', decision },
@@ -105,11 +119,13 @@ function Harness({
   messages = both,
   activities,
   allow = true,
+  managed = false,
   showPanel = true,
 }: {
   messages?: ThreadMessage[]
   activities?: readonly AgUiActivitySnapshot[]
   allow?: boolean
+  managed?: boolean
   showPanel?: boolean
 }) {
   const runtime = useExternalStoreRuntime({ messages, onNew: probes.onNew })
@@ -119,7 +135,7 @@ function Harness({
         <AssistantRuntimeProvider runtime={runtime}>
           <AgUiSubagentRuntimeProvider
             conversationId={conversationId}
-            allowLegacyDetails={allow}
+            allowLegacyDetails={managed ? undefined : allow}
             activities={activities}
           >
             {messages.map((message) => (
@@ -155,8 +171,29 @@ async function openPanelFor(parentId: string) {
 describe('AG-UI subagent presentation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    probes.access.mockReturnValue({ allowLegacyDetails: true, tasks: [], isPending: false })
     probes.messages.mockReturnValue([])
     probes.toolCalls.mockReturnValue([])
+  })
+
+  it('only shows the authorized task result and clears it when access is lost', async () => {
+    const messages = [
+      parentMessage('first', undefined, 'managed-a'),
+      parentMessage('second', undefined, 'managed-b'),
+    ]
+    const tasks = [
+      { id: 'managed-a', role: 'Agent', status: 'completed', result: 'Verified result' },
+    ]
+    probes.access.mockReturnValue({ allowLegacyDetails: false, tasks })
+    const view = render(<Harness messages={messages} managed showPanel={false} />)
+    expect(await card(messages[0].id).findByText('Verified result')).toBeVisible()
+    expect(card(messages[1].id).queryByText('Verified result')).not.toBeInTheDocument()
+    for (const text of ['Source first', 'Evidence first', 'Done first', 'Unverified input']) {
+      expect(screen.queryByText(text)).not.toBeInTheDocument()
+    }
+    probes.access.mockReturnValue({ allowLegacyDetails: false, tasks: [] })
+    view.rerender(<Harness messages={messages} managed showPanel={false} />)
+    expect(screen.queryByText('Verified result')).not.toBeInTheDocument()
   })
 
   it('uses the parent message for an inline card and the selected child run for its panel', async () => {
