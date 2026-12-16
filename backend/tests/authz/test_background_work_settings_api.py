@@ -56,10 +56,26 @@ def _state(row: dict[str, Any]) -> tuple[Any, ...]:
     return (row["value"], row["blocked_by"], row["reason"], row["allowed_above"])
 
 
+async def test_new_company_allows_background_work_and_notices_by_default(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+    company = await _screen(client, COMPANY)
+    mine = await _mine(client)
+    for key in (TASKS, NOTICES):
+        assert _state(company[key]) == (True, None, None, True)
+        assert mine[key]["value"] is True
+        assert mine[key]["source"] == "default"
+
+
 async def test_an_administrator_allows_background_work_and_leaves_the_notices_off(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     await make_admin(db)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert tenant is not None
+    tenant.settings = {**(tenant.settings or {}), "feature_defaults": "legacy"}
+    await db.commit()
     before = await _screen(client, COMPANY)
     assert _state(before[TASKS]) == (False, "company", "company_off", True)
     assert _state(before[NOTICES]) == (False, "company", "company_off", True)

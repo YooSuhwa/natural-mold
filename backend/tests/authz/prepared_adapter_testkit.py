@@ -62,6 +62,7 @@ async def seed(
     with_child: bool = True,
     policy: ResolvedRuntimePolicy = STORED_POLICY,
     child_base_url: str | None = None,
+    admit: bool = False,
 ) -> Seeded:
     graph = await seed_graph(db, conversations=1)
     agent = await db.get(Agent, graph.agent_id)
@@ -107,15 +108,28 @@ async def seed(
     conversation = await db.get(Conversation, graph.conversation_ids[0])
     assert conversation is not None
     _persist_snapshot(conversation, policy)
-    run = ConversationRun(
-        conversation_id=conversation.id,
-        agent_id=agent.id,
-        user_id=ctx.user_id,
-        source="chat",
-        status="queued",
-        is_active=True,
-    )
-    db.add(run)
+    if admit:
+        from app.services.agent_execution_acceptance import (
+            OwnedExecutionRequest,
+            admit_chat_execution,
+        )
+
+        await db.commit()
+        accepted = await admit_chat_execution(
+            db, OwnedExecutionRequest(conversation.id, agent.id, ctx, "chat", None)
+        )
+        run = await db.get(ConversationRun, accepted.run_id)
+        assert run is not None
+    else:
+        run = ConversationRun(
+            conversation_id=conversation.id,
+            agent_id=agent.id,
+            user_id=ctx.user_id,
+            source="chat",
+            status="queued",
+            is_active=True,
+        )
+        db.add(run)
     await db.commit()
     request = RuntimeOwnershipRequest(run.id, conversation.id, agent.id, ctx)
     user = CurrentUser(id=ctx.user_id, email="u@example.com", name="U", is_super_user=False)
@@ -216,12 +230,14 @@ async def activate(
     monkeypatch: pytest.MonkeyPatch,
     scripts: Callable[[Seeded], dict[str, list[AIMessage]]],
     factory: Callable[[dict[str, list[AIMessage]]], kit.ScriptedFactory] = kit.ScriptedFactory,
+    *,
+    admit: bool = False,
 ) -> Activated:
     """Seed rows, then materialize + activate through the adapter (no dispatch yet)."""
 
     kit.fresh_registry(monkeypatch)
     patch_keys(monkeypatch)
-    seeded = await seed(db)
+    seeded = await seed(db, admit=admit)
     prepare = resolver(seeded, tmp_path)
     built = factory(scripts(seeded))
     lease, used = await materialize(seeded, prepare, {}, factory=built)

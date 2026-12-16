@@ -4,6 +4,12 @@ server {
     root /usr/share/nginx/html;
     absolute_redirect off;
 
+    # Compose can replace either service while the gateway continues serving Office.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=2s;
+    resolver_timeout 5s;
+    set $api_upstream "${MOLDY_API_UPSTREAM}";
+    set $web_upstream "${MOLDY_WEB_UPSTREAM}";
+
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Host $http_host;
@@ -27,7 +33,7 @@ server {
         add_header Cache-Control "no-cache";
     }
     location ~ ^/(api|auth/callback|\.well-known|v1)(/|$) {
-        proxy_pass http://${MOLDY_API_UPSTREAM};
+        proxy_pass http://$api_upstream;
         proxy_buffering off;
         proxy_request_buffering off;
         proxy_cache off;
@@ -35,7 +41,7 @@ server {
         proxy_read_timeout 1h;
     }
     location / {
-        proxy_pass http://${MOLDY_WEB_UPSTREAM};
+        proxy_pass http://$web_upstream;
         proxy_buffering off;
     }
 }

@@ -322,7 +322,7 @@ flowchart LR
 docker compose up -d --build
 ```
 
-1. [몰디 게이트웨이](http://localhost:3000)에서 로그인합니다. 처음 설치했다면 [회원가입](http://localhost:3000/register) 후 [빠른 시작](#빠른-시작)에 따라 모델을 설정합니다.
+1. 처음 설치했다면 [Docker 터미널에서 첫 운영자 계정을 만듭니다](docs/docker-quickstart.md#4-첫-로그인). [몰디](http://localhost:3000)에 로그인한 뒤 [빠른 시작](#빠른-시작)에 따라 모델을 설정합니다.
 2. 기존 회사라면 회사 정책과 조직 설정의 기능 화면에서 **프로젝트 룸**과 **몰디 오피스**가 켜져 있는지 확인합니다.
 3. [프로젝트](http://localhost:3000/projects)에서 볼 수 있는 룸을 엽니다. 처음이라면 **룸 만들기**를 누르고 에이전트를 추가합니다.
 4. 룸 상단에서 **3D로 보기**를 누릅니다. [오피스 홈](http://localhost:3000/office/)으로 바로 들어가도 됩니다. 볼 수 있는 활성 룸이 하나면 그 룸이 열리고, 여러 개면 목록에서 고릅니다.
@@ -511,6 +511,8 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 
 전체 설정은 [환경 변수 예시 파일](backend/.env.example)에서 확인할 수 있습니다.
 
+개인과 신규 회사에서는 프로젝트 룸, 3D Office, 실행 중 보충 지시, 목표와 완료 조건, 작업 종료 알림, 백그라운드 하위 에이전트를 기본으로 사용할 수 있습니다. 기존 회사는 이전 설정을 유지합니다.
+
 <details>
 <summary>주요 환경 변수와 기본값 보기</summary>
 
@@ -541,7 +543,7 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `CONVERSATION_GOALS_ENABLED` | `true` | 완료 조건이 있는 목표의 운영자 비상 정지. 사용 여부는 기능 설정 `chat.goals`(회사, 조직 순)로 정합니다. 목표가 혼자 갈 수 있는 범위도 같은 화면에서 정합니다: `chat.goals.max_followups`(기본 3), `chat.goals.max_no_progress`(기본 3), `chat.goals.max_cost_usd`(후속 실행 추정 비용, 기본 20). 조직은 회사 상한 안에서 고릅니다. 에이전트 편집자는 그 에이전트 대화에서 목표를 끌 수 있습니다(실행 정책 `goals.enabled`). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | `chat.goals` 설정이 생기기 전에 등록한 조직. 회사나 조직이 설정을 저장하기 전까지 목표를 계속 사용하며, 새 등록은 설정으로 합니다. |
 | `CHAT_STEER_ENABLED` | `true` | 실행 중 보충 지시의 비상 정지입니다. 사용 여부는 회사 설정과 조직 설정의 기능 항목에서 정합니다(개인과 신규 회사는 기본 켬). |
-| `INDEPENDENT_CHAT_JOBS_ENABLED` | `true` | 독립 작업(에이전트 시작, 사용자 시작)의 설치 전체 긴급 정지 스위치입니다. 회사와 조직은 설정 → 기능 화면(`agents.async_subagents`)에서 사용 여부를 정합니다. `.env` 편집이나 재시작이 필요 없습니다. |
+| `INDEPENDENT_CHAT_JOBS_ENABLED` | `true` | 독립 작업(에이전트 시작, 사용자 시작)의 설치 전체 긴급 정지 스위치입니다. 서버는 기능을 제공하고, 회사와 조직이 설정 → 기능 화면(`agents.async_subagents`)에서 켭니다. `.env` 편집이나 재시작이 필요 없습니다. |
 | `CHILD_TASKS_ENABLED` | `false` | 실행 중인 하위 에이전트 하나에 지시를 보내는 기능(F04)의 설치 전체 긴급 정지 스위치입니다. 켜면 회사와 조직이 설정 → 기능 화면(`agents.async_subagents` 아래 `agents.async_subagents.child_instructions`)에서 정합니다. 끄면 새 지시 경로가 모두 닫히고, 이미 실행에 묶인 하위 작업은 그대로 끝납니다. |
 | `CHAT_WORK_NOTIFICATIONS_ENABLED` | `true` | 사용자 알림함으로 가는 작업 종료 알림(`chat.work_notifications`)의 설치 전체 긴급 정지 스위치입니다. 다른 것은 멈추지 않습니다. 알림을 꺼도 자식 작업을 맡길 수 있고 결과는 맡긴 대화로 옵니다. 정지 전에 쌓인 알림은 발송됩니다. 사용자는 설정 → 화면에서 받을 알림을 고릅니다(`chat.work_notifications.delivery`: 모두, 내가 할 일이 있을 때만, 받지 않기). |
 | `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | 실행 중인 런에 바로 반영하는 지시("지금 반영")에 첨부와 자료 참조를 함께 보낼 수 있게 합니다. 런의 입력과 같은 방식으로 처리합니다. 모든 API와 워커가 이를 읽는 버전이 된 뒤 켭니다(`docs/operator-setup.md` 10절). `false`는 비상 정지로, 새 지시는 거절하고 이미 받은 지시는 첨부와 함께 다음 런으로 넘깁니다. |

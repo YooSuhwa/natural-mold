@@ -148,7 +148,7 @@ async def test_prepared_child_isolated_and_next_root_call_receives_steers_once(
     monkeypatch.setattr(
         chat_steer_middleware, "tenant_session", lambda ctx: tenant_session(ctx, maker=TestSession)
     )
-    active = await akit.activate(db, tmp_path, monkeypatch, script)
+    active = await akit.activate(db, tmp_path, monkeypatch, script, admit=True)
     lease, seeded = active.lease, active.seeded
     assert "RunSteerMiddleware.before_model" in lease.runnable.nodes
     assert all(

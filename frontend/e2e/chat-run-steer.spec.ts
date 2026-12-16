@@ -13,6 +13,7 @@ import {
 import {
   approveExecuteInSkill,
   records,
+  runningDelegation,
   sendMessageForRun,
   setupLangGraphV3Agent,
   steerControls,
@@ -56,10 +57,7 @@ test.describe('same-run chat instructions', () => {
       )
       const runUrl = `${base}/runs/${runId}/steers`
       await expect(
-        page
-          .locator('.moldy-tool-pill')
-          .getByText('E2E_SUBAGENT_SLOW summarize scoped LangGraph v3 work.', { exact: true })
-          .first(),
+        runningDelegation(page, 'E2E_SUBAGENT_SLOW summarize scoped LangGraph v3 work.'),
       ).toBeVisible({ timeout: 30_000 })
       const first = await submitSteer(page, request, runUrl, firstText)
       const second = await submitSteer(page, request, runUrl, secondText)

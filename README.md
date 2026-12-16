@@ -365,7 +365,7 @@ The standard stack includes the Office gateway on port 3000. To also expose port
 docker compose up -d --build
 ```
 
-1. Open [Moldy on the gateway](http://localhost:3000) and sign in. On a fresh installation, [create your account](http://localhost:3000/register) and follow the model setup in [Quick start](#quick-start).
+1. On a fresh installation, [create the first operator in the Docker terminal](docs/docker-quickstart.md#4-첫-로그인). Sign in at [Moldy](http://localhost:3000) and follow the model setup in [Quick start](#quick-start).
 2. For an upgraded company, check **Project rooms** and **Moldy Office** under company and organization feature settings.
 3. Open [Projects](http://localhost:3000/projects) and select a room you can view. If you are starting with an empty workspace, choose **Create room** and add an agent.
 4. Select **View in 3D** in the room header. You can also open [Office home](http://localhost:3000/office/) directly. It opens your only active room or lets you choose when you have several.
@@ -573,6 +573,8 @@ of the database at the current schema before rolling back a deployment.
 
 See the [environment file](backend/.env.example) for the full configuration.
 
+Personal workspaces and new companies start with project rooms, 3D Office, mid-run instructions, goals with completion criteria, work notifications and background subagents enabled. Existing companies keep their previous settings.
+
 <details>
 <summary>Show key environment variables and defaults</summary>
 
@@ -607,7 +609,7 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `CONVERSATION_GOALS_ENABLED` | `true` | Operator emergency stop for goals with completion criteria. Who may use them is the `chat.goals` feature setting (company, then organization). How far a goal goes alone is set there too: `chat.goals.max_followups` (default 3), `chat.goals.max_no_progress` (default 3) and `chat.goals.max_cost_usd` (estimated follow-up spend, default 20), with an organization picking within the company's cap. An agent's editor can keep goals off for its conversations (runtime policy `goals.enabled`). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | Organizations enrolled before the `chat.goals` setting existed. They keep goals on until their company or organization saves a choice; new enrollment uses the setting. |
 | `CHAT_STEER_ENABLED` | `true` | Emergency stop for instructions during a chat run. Who may use them is the Features setting of the company and the organization (on by default for personal and new company tenants). |
-| `INDEPENDENT_CHAT_JOBS_ENABLED` | `true` | Installation-wide emergency stop for independent work (started by an agent or by the user). Companies and organizations manage it in Settings → Features (`agents.async_subagents`), with no `.env` edit or restart. |
+| `INDEPENDENT_CHAT_JOBS_ENABLED` | `true` | Installation-wide emergency stop for independent work (started by an agent or by the user). The installation offers it; a company and its organizations turn it on in Settings → Features (`agents.async_subagents`), with no `.env` edit or restart. |
 | `CHILD_TASKS_ENABLED` | `false` | Installation-wide emergency stop for instructions to one running subagent (F04). On, a company and its organizations decide it in Settings → Features (`agents.async_subagents.child_instructions`, under `agents.async_subagents`). Off keeps every instruction route closed; children already bound to a run finish as before. |
 | `CHAT_WORK_NOTIFICATIONS_ENABLED` | `true` | Installation-wide emergency stop for the notice in a user's notification inbox that work has ended (`chat.work_notifications` on the Features screens). It stops nothing else: with notices off, tasks are still accepted and their results still reach the conversation that started them. Notices queued before the stop are delivered. Each user picks which notices reach the inbox in Settings → Appearance (`chat.work_notifications.delivery`: all, only those that need the user, none). |
 | `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | Lets an instruction for the working run ("apply now") carry attachments and resource references, handled as a run's own input. Turn on once every API and worker process runs a version that reads them (`docs/operator-setup.md` 10). `false` is the emergency stop: new ones are refused and accepted ones go to the next run with their files. |

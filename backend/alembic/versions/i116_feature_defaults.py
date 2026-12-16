@@ -9,6 +9,9 @@ depends_on = None
 
 
 def upgrade() -> None:
+    config = op.get_context().config
+    if config is not None and config.attributes.get("fresh_install"):
+        return
     op.execute("SET LOCAL app.scope = 'platform'")
     op.execute("""
         UPDATE tenants

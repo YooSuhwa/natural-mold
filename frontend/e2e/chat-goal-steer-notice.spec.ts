@@ -17,7 +17,7 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import { isSeededScriptedModel } from './helpers/scripted-model'
-import { records, sendMessageForRun, stringField, submitSteer, waitForRunStatus } from './langgraph-v3-helpers'
+import { records, runningDelegation, sendMessageForRun, stringField, submitSteer, waitForRunStatus } from './langgraph-v3-helpers'
 
 const delegatedBrief = 'E2E_SUBAGENT_SLOW summarize scoped LangGraph v3 work.'
 const resultFile = 'e2e-runtime-policy-artifact.md'
@@ -48,7 +48,7 @@ async function collectChildProof(
       scopedRead(`${base}/runs/${ids.originalRun}`),
       scopedRead(`${base}/ag-ui/snapshot`),
       pills.count(),
-      pills.getByText(delegatedBrief, { exact: true }).first().isVisible(),
+      runningDelegation(chat, delegatedBrief).isVisible(),
       chat.locator('[data-moldy-queue-steer-new]').isVisible(),
     ])
   const children = rows(snapshot.body.subagents).filter(
@@ -241,7 +241,7 @@ test('a goal edited during a tool call delivers one verified result after a fres
       },
     })
     parentId = stringField(agent, 'id', 'parent')
-    await page.goto('/agents')
+    await page.goto('/')
     const chat = await openTab(page, `/agents/${parentId}/conversations/new`)
     const card = chat.locator('#conversation-goal')
     await card.getByRole('button', { name: /목표 만들기|Create goal/i }).click()
@@ -294,9 +294,9 @@ test('a goal edited during a tool call delivers one verified result after a fres
       goalId: stringField(created.goal, 'id', 'goal'),
       originalRun: runId,
     }
-    const pill = chat.locator('.moldy-tool-pill').getByText(delegatedBrief, { exact: true }).first()
+    const delegation = runningDelegation(chat, delegatedBrief)
     try {
-      await expect(pill).toBeVisible()
+      await expect(delegation).toBeVisible()
     } catch (error) {
       await collectChildProof(chat, request, testInfo, proofIds)
       throw error
