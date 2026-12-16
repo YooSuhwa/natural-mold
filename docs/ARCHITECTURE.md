@@ -207,7 +207,7 @@ A message sent while a run works waits in the queue by default. "Apply now" give
 running run at its next model call when the `chat.steer` feature setting allows it (operator
 stop, company, organization; `app/feature_settings.py`); otherwise it cancels and restarts
 the run. An instruction sent during an approval is held and applied by the resumed run.
-With `CHAT_STEER_ATTACHMENTS_ENABLED` (default off) an instruction may carry uploads and
+With `CHAT_STEER_ATTACHMENTS_ENABLED` (default on) an instruction may carry uploads and
 resource references (`app/services/steer_inputs.py`, migration `i61_steer_attachments`),
 handled as a run's own input is: on acceptance the uploads must be the sender's and are
 linked to the conversation, the image description destination is frozen and references are

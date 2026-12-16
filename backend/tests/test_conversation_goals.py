@@ -790,6 +790,26 @@ async def test_an_organization_lowers_the_followup_and_no_progress_limits(
     assert refused.status_code == 409 and "followup_limit" in refused.text
 
 
+@pytest.mark.parametrize(("used", "reason"), [(0, "no_progress"), (1, "followup_limit")])
+async def test_goal_evaluation_stops_before_reserving_another_turn(
+    db: AsyncSession, client: AsyncClient, conversation: Conversation, used: int, reason: str
+) -> None:
+    await _org_features(db, conversation, max_followups="1", max_no_progress="3" if used else "1")
+    await _goal(client, conversation)
+    run = await _start(db, conversation)
+    await _finish(db, run)
+    goal = await goals.get_goal(db, conversation)
+    assert goal is not None
+    goal.auto_followups = used
+    await db.commit()
+
+    assert await goals.evaluate_goal_attempt(db, conversation=conversation, run=run) is None
+    await db.commit()
+    readback = (await client.get(_url(conversation))).json()["goal"]
+    assert (readback["status"], readback["blocked_reason"]) == ("blocked", reason)
+    assert goal.auto_followups == used
+
+
 async def test_a_goal_stops_when_its_followups_spent_the_cost_cap(
     db: AsyncSession, client: AsyncClient, conversation: Conversation
 ) -> None:

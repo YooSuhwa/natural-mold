@@ -328,12 +328,12 @@ class Settings(AuthzSettings):
     projects_rooms_office_enabled: bool = True
     rooms_evaluated_routing_profiles: dict[UUID, str] = Field(default_factory=dict)
     inbox_agent_sources_enabled: bool = True
-    chat_steer_attachments_enabled: bool = False
+    chat_steer_attachments_enabled: bool = True
     inbox_auto_run_limit: int = Field(default=5, ge=1)
     inbox_auto_run_cost_limit: float = Field(default=0, ge=0)
     compaction_marker_enabled: bool = True
     chat_archive_writes_enabled: bool = True
-    child_tasks_enabled: bool = False
+    child_tasks_enabled: bool = True
     prepared_run_lease_enabled: bool = False
     prepared_mcp_discovery_server_timeout_seconds: float = 3.0
     prepared_mcp_discovery_total_timeout_seconds: float = 5.0
