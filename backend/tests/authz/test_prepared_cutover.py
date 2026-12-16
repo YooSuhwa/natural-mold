@@ -1,5 +1,6 @@
 """Rollback of accepted work and durable output from non-chat leases."""
 
+from collections import Counter
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
@@ -25,6 +26,7 @@ from app.models.conversation_artifact import ArtifactVersion, ConversationArtifa
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.services import conversation_run_queue_service as queue
 from app.services import conversation_run_queue_worker as worker
+from app.services import prepared_conversation_start
 from app.services.conversation_run_prepared_recovery import terminalize_orphaned_prepared_runs
 from app.services.thread_branch_service import build_fork_overwrite_input
 from tests.authz import prepared_agent_api_testkit as api_kit
@@ -222,6 +224,8 @@ async def test_live_chat_tools_remain_available_before_the_marker(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
 ) -> None:
     harness = await ekit.setup(db, tmp_path, monkeypatch, [AIMessage("unused")])
+    fallbacks: Counter[str] = Counter()
+    monkeypatch.setattr(prepared_conversation_start, "FALLBACKS", fallbacks)
     cfg = await ekit.entry_cfg(harness)
     value: Any = True if tool in ("past_conversations", "conversation_messages") else ("target",)
     setattr(cfg, tool, value)
@@ -241,3 +245,4 @@ async def test_live_chat_tools_remain_available_before_the_marker(
     )
     assert row.status == "completed" and row.runtime_materialized_at is None
     assert received == [value] and not harness.leases and not kit.SENDS
+    assert fallbacks == {"live_chat_tools": 1}

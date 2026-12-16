@@ -127,8 +127,7 @@ async def project_owned_envelopes(
             api_run.output = {"answer": api_answer} if api_answer is not None else {}
             api_run.finished_at = run.completed_at
         if run.status == "canceled":
-            if run.runtime_materialized_at is not None:
-                api_run.finished_at = run.completed_at
+            api_run.finished_at = run.completed_at
             job_id = await db.scalar(
                 update(Job)
                 .where(
@@ -149,7 +148,7 @@ async def project_owned_envelopes(
                 await wake.announce(db, wake.job_key(job_id))
     if trigger_run is not None:
         trigger_run.status = trigger_status_for_run(run.status)
-        if run.status == "canceled" and run.runtime_materialized_at is not None:
+        if run.status == "canceled":
             trigger_run.finished_at = run.completed_at
         if run.status == "failed" and run.error_code == LEASE_MISSING:
             trigger_run.finished_at = run.completed_at
