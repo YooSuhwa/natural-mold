@@ -76,7 +76,23 @@ export interface MoldyAgUiAgentOptions {
   ) => void
 }
 
+const privateHeader = 'X-Moldy-Private-Inputs'
+
+function approving(value: unknown): boolean {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'decisions' in value &&
+    Array.isArray(value.decisions) &&
+    value.decisions.some(
+      (item: unknown) =>
+        !!item && typeof item === 'object' && 'type' in item && item.type === 'approve',
+    )
+  )
+}
+
 interface ConversationSession {
+  tickets: { value: string; expires: number }[]
   options: MoldyAgUiAgentOptions
   path: string
   scope: OrgScopeToken
@@ -130,6 +146,7 @@ export class MoldyAgUiAgent extends HttpAgent {
       document: new AbortController(),
       selection: undefined,
       generation: 0,
+      tickets: [],
     }
     this.subscribe({
       onEvent: ({ event, agent }) => {
@@ -215,6 +232,7 @@ export class MoldyAgUiAgent extends HttpAgent {
   }
 
   detachDocument() {
+    this.session.tickets = []
     this.session.document.abort()
   }
 
@@ -330,6 +348,12 @@ export class MoldyAgUiAgent extends HttpAgent {
         : undefined
     const display = session.localInput
     if (localInputId && display?.policyVersion()) display.replace(localInputId, '')
+    session.tickets = session.tickets.filter((t) => t.expires > Date.now())
+    const proof = !command.resume?.length
+      ? '1'
+      : command.resume.some((entry) => entry.status === 'resolved' && approving(entry.payload))
+        ? session.tickets.map((t) => t.value).join(',')
+        : ''
     const connection = connectionCommandOf(input, command, activate)
     let response: Response
     try {
@@ -337,7 +361,10 @@ export class MoldyAgUiAgent extends HttpAgent {
         session.path + '/runs?connectionWait=1',
         {
           method: 'POST',
-          headers: { Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE },
+          headers: {
+            Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE,
+            ...(proof ? { [privateHeader]: proof } : {}),
+          },
           body: JSON.stringify(command),
           signal,
         },
@@ -405,6 +432,22 @@ export class MoldyAgUiAgent extends HttpAgent {
         throw new Error('Chat command did not return an event stream.')
       }
       const receipt = readAcceptance(response.headers, command.runId)
+      const ticket = response.headers.get(privateHeader)
+      if (
+        !command.resume?.length &&
+        ticket &&
+        ticket.length <= 4096 &&
+        /^[g-v]{32}\.[A-Za-z0-9+/]+=*$/.test(ticket) &&
+        !this.documentDetached &&
+        isOrgScopeCurrent(session.scope)
+      ) {
+        session.tickets.unshift({ value: ticket, expires: Date.now() + 900_000 })
+        while (
+          session.tickets.length > 12 ||
+          session.tickets.map((t) => t.value).join(',').length > 6000
+        )
+          session.tickets.pop()
+      }
       const body: unknown = json ? await response.json() : undefined
       const wait = json ? parseConnectionWaitStart(body) : null
       if (json && !wait && activate) {
@@ -711,6 +754,7 @@ export class MoldyAgUiAgent extends HttpAgent {
   }
 
   dispose() {
+    this.session.tickets = []
     this.session.lifetime.abort()
     this.abortRun()
   }

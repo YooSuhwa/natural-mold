@@ -1,6 +1,7 @@
 'use client'
 
-import { use, useMemo, useSyncExternalStore } from 'react'
+import { use, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import Link from 'next/link'
 import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
@@ -32,7 +33,22 @@ export default function SharedConversationPage({ params }: PageProps) {
     () => !document.hidden,
     () => false,
   )
-  return visible ? <VisibleShare key={shareId} shareId={shareId} /> : <SharedSkeleton />
+  const [suspended, setSuspended] = useState(false)
+  useEffect(() => {
+    const hide = () => flushSync(() => setSuspended(true))
+    const restore = () => setSuspended(false)
+    window.addEventListener('pagehide', hide)
+    window.addEventListener('pageshow', restore)
+    return () => {
+      window.removeEventListener('pagehide', hide)
+      window.removeEventListener('pageshow', restore)
+    }
+  }, [])
+  return visible && !suspended ? (
+    <VisibleShare key={shareId} shareId={shareId} />
+  ) : (
+    <SharedSkeleton />
+  )
 }
 
 function VisibleShare({ shareId }: { shareId: string }) {

@@ -26,6 +26,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Literal
 
@@ -293,6 +294,21 @@ def _content_blocks(content: Any) -> list[Any]:
     return [{"type": "text", "text": str(content)}]
 
 
+_expanded_images: ContextVar[set[tuple[str, str]] | None] = ContextVar(
+    "expanded_images", default=None
+)
+
+
+def is_expanded_image(block: dict[str, Any]) -> bool:
+    return (
+        block.keys() == {"type", "base64", "mime_type"}
+        and block["type"] == "image"
+        and isinstance(block["base64"], str)
+        and isinstance(block["mime_type"], str)
+        and (block["mime_type"], block["base64"]) in (_expanded_images.get() or set())
+    )
+
+
 class AttachmentInputMiddleware(AgentMiddleware):
     """Expand attachment references into model content blocks for each call."""
 
@@ -405,9 +421,12 @@ class AttachmentInputMiddleware(AgentMiddleware):
         if image is None:
             return _note(ref, "이미지를 변환하지 못해 전달하지 못했습니다")
         data, mime_type = image
+        encoded = base64.b64encode(data).decode("ascii")
+        if (images := _expanded_images.get()) is not None:
+            images.add((mime_type, encoded))
         return {
             "type": "image",
-            "base64": base64.b64encode(data).decode("ascii"),
+            "base64": encoded,
             "mime_type": mime_type,
         }
 
@@ -498,6 +517,13 @@ class AttachmentInputMiddleware(AgentMiddleware):
         return handler(request if expanded is None else request.override(messages=expanded))
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
+        token = _expanded_images.set(set())
+        try:
+            return await self._with_attachments(request, handler)
+        finally:
+            _expanded_images.reset(token)
+
+    async def _with_attachments(self, request: ModelRequest, handler: Any) -> Any:
         await self._load_new_files(request.messages)
         request = self._project_history(request)
         image_text = self._documents.inputs.image_text

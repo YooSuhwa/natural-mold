@@ -104,8 +104,22 @@ async def visible_queue_inputs(
         return rows
     await db.rollback()
     for row in rows:
-        row.input_payload = await _visible_payload(policy, row.input_payload)
-        row.attachment_ids = []
+        original = row.input_payload
+        row.input_payload = await _visible_payload(policy, original)
+        if policy.surface == "web_chat" and row.input_payload:
+            from app.conversation_gate.web_content import checked_references
+            from app.schemas.chat_resource_context import INTERNAL_RESOURCE_CONTEXT_KEY
+            from app.services.chat_resource_context_payload import (
+                frozen_resource_context_from_payload,
+            )
+
+            if references := frozen_resource_context_from_payload(original):
+                row.input_payload[INTERNAL_RESOURCE_CONTEXT_KEY] = await checked_references(
+                    policy, references, direction="egress"
+                )
+            row.attachment_ids = [str(UUID(item)) for item in row.attachment_ids]
+        else:
+            row.attachment_ids = []
         row.client_request_id = await _visible_text(
             policy, row.client_request_id, identifier=True
         ) or str(row.id)

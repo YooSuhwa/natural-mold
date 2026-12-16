@@ -65,6 +65,38 @@ async def test_protected_chat_withholds_historical_diagnostics(
     assert retained.status_code == 200 and retained.json() == []
 
 
+async def test_web_turn_header_never_discloses_events_or_linked_ids(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    from app.conversation_gate.policy import GatePolicy
+    from app.guardrails.pinning import ADMISSION_METADATA_KEY
+
+    run, _, conv = await seed_runtime_run()
+    await _publish(db)
+    pin = GatePolicy(TEST_TENANT_ID, "enforce", surface="web_chat")
+    run.metadata_json = {ADMISSION_METADATA_KEY: pin.to_snapshot()}
+    db.add(run)
+    marker = "trace-fixture@example.com"
+    for ident in (str(run.id), marker):
+        db.add(
+            MessageEvent(
+                conversation_id=conv.id,
+                assistant_msg_id=ident,
+                events=[{"id": "event", "event": "message", "data": {"text": marker}}],
+                last_event_id=marker,
+                linked_message_ids=[marker],
+            )
+        )
+    await db.commit()
+    response = await client.get(f"/api/conversations/{conv.id}/traces")
+    assert response.status_code == 200 and marker not in response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    [header] = response.json()
+    assert header["assistant_msg_id"] == str(run.id)
+    assert header["events"] == []
+    assert header["last_event_id"] is header["linked_message_ids"] is None
+
+
 async def test_discard_trace_list_when_policy_activates_during_read(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

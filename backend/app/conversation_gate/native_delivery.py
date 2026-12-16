@@ -7,7 +7,8 @@ import re
 from collections.abc import AsyncIterator
 from datetime import datetime
 
-from app.agent_runtime.protocol_events import StoredProtocolEvent
+from app.agent_runtime.ag_ui_v1_activity_payloads import canonical_uuid
+from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_custom_protocol_event
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
@@ -86,6 +87,36 @@ class NativeOutputGate:
         for messages in self._messages.values():
             messages.discard()
         self._messages.clear()
+
+    async def registered_file(self, payload: dict[str, object], seq: int) -> StoredProtocolEvent:
+        artifact = canonical_uuid(payload.get("id"))
+        version = canonical_uuid(payload.get("version_id"))
+        op = payload.get("op")
+        if (
+            self._expired
+            or self.policy.surface != "web_chat"
+            or payload.get("run_id") != self.run_id
+            or payload.get("conversation_id") != self.thread_id
+            or not artifact
+            or not version
+            or op not in ("created", "updated", "deleted", "failed")
+        ):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        for identifier in (artifact, version):
+            await inspect_text(self.policy, identifier, identifier="scoped", direction="egress")
+        return stored_custom_protocol_event(
+            run_id=self.run_id,
+            thread_id=self.thread_id,
+            seq=seq,
+            name="file_event",
+            payload={
+                "id": artifact,
+                "version_id": version,
+                "op": op,
+                "run_id": self.run_id,
+                "conversation_id": self.thread_id,
+            },
+        )
 
     async def project(self, event: StoredProtocolEvent) -> list[StoredProtocolEvent]:
         try:

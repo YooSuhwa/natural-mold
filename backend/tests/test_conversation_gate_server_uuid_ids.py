@@ -216,6 +216,27 @@ async def test_public_run_id_is_not_rechecked_when_it_is_its_own_physical_id(
     assert exc.value.reason == GateReason.POLICY_BLOCKED
 
 
+async def test_latest_run_on_a_sibling_branch_can_resemble_a_phone_number() -> None:
+    from app.conversation_gate.snapshot import verified_display_run_ids
+
+    latest = "678bf053-9062-4062-ab39-77125f286241"
+    row = {
+        "id": latest,
+        "agent_id": _CLEAN_V4,
+        "conversation_id": _CLEAN_V4,
+        "status": "completed",
+        "source": "regenerate",
+        "created_at": "2026-01-01T12:00:00Z",
+        "updated_at": "2026-01-01T12:01:00Z",
+    }
+    previous = _run_snapshot(display={"messages": [], "latest_run": row})
+    verified = {_CLEAN_V4, *verified_display_run_ids(previous.display)}
+    safe = await protect_snapshot(previous, _POLICY, verified_server_ids=verified)
+    assert safe.display and safe.display.latest_run and str(safe.display.latest_run.id) == latest
+    with pytest.raises(GateRejected):
+        await protect_snapshot(_run_snapshot(runId=latest), _POLICY, verified_server_ids=verified)
+
+
 async def test_message_link_run_id_is_bound_to_its_own_physical_id() -> None:
     def snapshot(physical: str) -> AgUiSnapshot:
         message = {"role": "assistant", "id": "answer", "content": "ordinary reply"}

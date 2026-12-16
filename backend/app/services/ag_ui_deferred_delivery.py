@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from uuid import UUID
 
@@ -21,6 +21,8 @@ from app.authz.conversation_scope import require_private_conversation, resolve_c
 from app.authz.independent_job_execution import authorize_independent_job_execution
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
+from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.private_inputs import PrivateInputs, delivery_scope, read_delivery
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.credentials import connection_requirements as requirements
@@ -29,7 +31,7 @@ from app.credentials.run_resolution import connections_strict, credentials_unref
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
-from app.guardrails.pinning import ADMISSION_METADATA_KEY
+from app.guardrails.pinning import ADMISSION_METADATA_KEY, admission_policy_for_run
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.models.conversation_run import ConversationRun
@@ -84,6 +86,7 @@ async def seal_ag_ui_delivery(
     parent_run_id: UUID | None,
     checkpoint_id: str,
     payload: object,
+    policy: GatePolicy | None = None,
 ) -> str:
     if (
         source not in DELIVERY_SOURCES
@@ -102,6 +105,14 @@ async def seal_ag_ui_delivery(
         parent_run_id,
         checkpoint_id,
     )
+    if policy is not None:
+        if (
+            not isinstance(payload, dict)
+            or policy.tenant_id != context.tenant_id
+            or policy.surface != "web_chat"
+        ):
+            raise InvalidDelivery
+        payload = {**payload, "web_policy_version": policy.version}
     return await admit_private_delivery(db, identity, payload)
 
 
@@ -113,6 +124,7 @@ class _Dispatch:
     input_payload: object
     attachment_ids: list[UUID]
     config_transform: Callable[[AgentConfig], AgentConfig] | None = None
+    private_inputs: PrivateInputs = field(default_factory=dict, repr=False)
 
 
 async def _prepare(
@@ -171,6 +183,13 @@ async def _prepare(
         checkpoint_id,
     )
     payload = await open_delivery(db, identity, encrypted)
+    policy = admission_policy_for_run(run.metadata_json, context.tenant_id)
+    if isinstance(payload, dict) and payload.pop("web_policy_version", None) != (
+        policy.version if policy else None
+    ):
+        raise InvalidDelivery
+    if policy is not None and (not isinstance(payload, dict) or policy.surface != "web_chat"):
+        raise InvalidDelivery
     user = await db.get(User, context.user_id)
     if user is None or not user.is_active:
         raise InvalidDelivery
@@ -222,7 +241,18 @@ async def _prepare(
             checkpoint_id=checkpoint_id,
             payload=payload,
         )
-        return _Dispatch(run, current_user, cfg, response, [], resume_config_transform(cfg))
+        private = payload.get("privateInputs", {}) if isinstance(payload, dict) else {}
+        if not isinstance(private, dict) or (private and policy is None):
+            raise InvalidDelivery
+        return _Dispatch(
+            run,
+            current_user,
+            cfg,
+            response,
+            [],
+            resume_config_transform(cfg),
+            read_delivery(private),
+        )
 
     from app.services.ag_ui_fork import prepare_fork_delivery
 
@@ -339,22 +369,23 @@ async def _start_delivery(
                 await db.commit()
             run = prepared.run
             try:
-                await queue_worker.start_conversation_run(
-                    run_id=run.id,
-                    conversation_id=run.conversation_id,
-                    cfg=prepared.cfg,
-                    user=prepared.user,
-                    input_payload=prepared.input_payload,
-                    moldy_source=run.source,
-                    registry=registry,
-                    attachment_ids=prepared.attachment_ids,
-                    config_transform=prepared.config_transform,
-                    executor_fn=(
-                        resume_agent_stream_langgraph
-                        if run.source == "resume"
-                        else execute_agent_stream_langgraph
-                    ),
-                )
+                with delivery_scope(prepared.private_inputs):
+                    await queue_worker.start_conversation_run(
+                        run_id=run.id,
+                        conversation_id=run.conversation_id,
+                        cfg=prepared.cfg,
+                        user=prepared.user,
+                        input_payload=prepared.input_payload,
+                        moldy_source=run.source,
+                        registry=registry,
+                        attachment_ids=prepared.attachment_ids,
+                        config_transform=prepared.config_transform,
+                        executor_fn=(
+                            resume_agent_stream_langgraph
+                            if run.source == "resume"
+                            else execute_agent_stream_langgraph
+                        ),
+                    )
             except RunTaskAlreadyRegisteredError:
                 if run_id not in registry.active_run_ids():
                     raise

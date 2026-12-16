@@ -72,6 +72,15 @@ async def preview(
 
     cannot_publish = changes.web_mode != "off" and before.mode != "off" and not publish
     activation_paused = cannot_publish or (publish and fleet_paused)
+    if publish and not activation_paused and product_path_integrated("room_ingress"):
+        try:
+            await conversation_gate_admin.require_room_control_capable_workers(
+                conversation_gate_admin.queue_sessions()
+            )
+        except GateRejected as exc:
+            if exc.reason != GateReason.WORKER_INCOMPATIBLE:
+                raise
+            activation_paused = True
     paths: dict[PreviewPath, PreviewChange] = {}
     for path in get_args(PreviewPath):
         before_paused = fleet_paused and before.mode != "off" and path == "web_ingress"

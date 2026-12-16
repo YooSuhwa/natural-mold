@@ -1,5 +1,6 @@
 import { AIMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages'
 import type { ActionRequest, Decision, StandardInterruptPayload, ToolCallInfo } from '@/lib/types'
+import { privateReview } from '@/lib/display/tool-labels'
 import { standardInterruptToToolCalls } from '@/lib/chat/standard-interrupt'
 import { interruptIdentity, resolvedIdentity } from '@/lib/chat/auth-required-interrupt'
 
@@ -203,12 +204,12 @@ export function activeInterruptPayloads(
   return payloads.filter((payload) => !resolvedIds.has(interruptIdentity(payload)))
 }
 
-function resultFromDecision(decision: Decision): ApprovalResult {
+function resultFromDecision(decision: Decision, actionName?: string): ApprovalResult {
   switch (decision.type) {
     case 'approve':
       return { decision: 'approved' }
     case 'edit':
-      return decision.edited_action
+      return decision.edited_action && !privateReview(actionName)
         ? { decision: 'modified', modified_args: decision.edited_action.args }
         : { decision: 'modified' }
     case 'reject':
@@ -229,7 +230,11 @@ export function resolvedInterruptToolCallsFromDecisions(
     const toolCall = toolCalls[index]
     if (!toolCall) return []
     return [
-      { toolCall, result: resultFromDecision(decision), action: payload.action_requests[index] },
+      {
+        toolCall,
+        result: resultFromDecision(decision, payload.action_requests[index]?.name),
+        action: payload.action_requests[index],
+      },
     ]
   })
 }

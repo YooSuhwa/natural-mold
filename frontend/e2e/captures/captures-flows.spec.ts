@@ -91,7 +91,7 @@ test.describe('Wave 1 — hero flow captures', () => {
 
       await sendMessage(page, '운동 후 간식으로 먹을 과일을 고를 수 있게 도와줘.')
       await page
-        .getByText(/어떤 과일이 좋아요|🍎 사과|입력이 필요합니다/)
+        .getByText(/어떤 과일이 좋아요|🍎 꿀사과|입력이 필요합니다/)
         .last()
         .waitFor({ state: 'visible', timeout: 30_000 })
         .catch(() => {})

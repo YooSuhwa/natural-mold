@@ -9,7 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.agent_runtime.ag_ui_v1_activity_payloads import public_usage
+from app.agent_runtime.ag_ui_v1_activities import public_activity_message_id
+from app.agent_runtime.ag_ui_v1_activity_payloads import canonical_uuid, public_usage
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.policy import GatePolicy
@@ -100,6 +101,33 @@ class RecipientPublication:
             return [await self._terminal(frame)]
         if kind in {"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"}:
             visible = await self._text(frame, checked_row, discard_pending)
+        elif (
+            kind == "ACTIVITY_SNAPSHOT"
+            and frame.get("activityType") == "moldy.file_event"
+            and self.policy.surface == "web_chat"
+            and owner is None
+        ):
+            payload = frame.get("content")
+            if not isinstance(payload, dict):
+                return []
+            artifact = canonical_uuid(payload.get("id"))
+            version = canonical_uuid(payload.get("version_id"))
+            op = payload.get("op")
+            if not artifact or not version or op not in ("created", "updated", "deleted", "failed"):
+                return []
+            mid = public_activity_message_id(self.public_id, None, "file_event", artifact)
+            if frame.get("messageId") != mid:
+                return []
+            for value in (artifact, version):
+                await inspect_text(self.policy, value, identifier="scoped", direction="egress")
+            return [
+                {
+                    "type": kind,
+                    "activityType": "moldy.file_event",
+                    "messageId": mid,
+                    "content": {"id": artifact, "version_id": version, "op": op},
+                }
+            ]
         elif kind == "ACTIVITY_SNAPSHOT" and frame.get("activityType") == "moldy.usage":
             visible = self._usage_card(frame)
         else:
@@ -193,6 +221,20 @@ class RecipientPublication:
         result: dict[str, Any]
         if frame["type"] == "RUN_ERROR":
             result = {key: frame[key] for key in ("type", "code", "message")}
+        elif (
+            self.policy.surface == "web_chat"
+            and frame.get("outcome", {}).get("type") == "interrupt"
+        ):
+            from app.conversation_gate.web_content import checked_interrupt
+
+            items = frame["outcome"].get("interrupts")
+            if not isinstance(items, list) or not 1 <= len(items) <= 256:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            result = {key: frame[key] for key in ("type", "threadId", "runId")}
+            result["outcome"] = {
+                "type": "interrupt",
+                "interrupts": [await checked_interrupt(self.policy, item) for item in items],
+            }
         elif frame.get("outcome", {}).get("type") in {"success", "cancelled"}:
             result = {key: frame[key] for key in ("type", "threadId", "runId")}
             result["outcome"] = {"type": frame["outcome"]["type"]}

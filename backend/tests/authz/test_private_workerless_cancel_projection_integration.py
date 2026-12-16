@@ -25,6 +25,7 @@ from app.services.conversation_run_cancellation_recovery import (
 )
 from tests.authz.queue_resource_fixture import queue_resource_sql, snapshot_bytes
 from tests.authz.test_registration_policy_integration import signup_app
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 pytestmark = pytest.mark.integration
 
@@ -73,6 +74,7 @@ async def test_native_workerless_cancel_projection_and_durable_ack(
                 ),
                 cookie=None,
             )
+            await db.execute(opt_out_of_chat_gate(context.tenant_id))
             model = Model(
                 provider="openai", model_name="workerless-fixture", display_name="Fixture"
             )

@@ -9,6 +9,7 @@ import {
 import { observeApprovalCard } from './helpers/approval-card-observations'
 
 import {
+  usePublishedWebProtection,
   restoreCompanyPolicy,
   saveCompanyPolicy,
   type SavedCompanyPolicy,
@@ -98,6 +99,8 @@ test.describe('tool approval modes', () => {
   let agentId = ''
   let saved: SavedCompanyPolicy | undefined
 
+  usePublishedWebProtection()
+
   test.beforeAll(async ({ request }) => {
     saved = await saveCompanyPolicy(request)
     csrf = await login(request)
@@ -138,6 +141,47 @@ test.describe('tool approval modes', () => {
     csrf = await login(request)
     if (agentId) await request.delete(`${API}/api/agents/${agentId}`, { headers: csrf })
     if (saved) await restoreCompanyPolicy(request, saved)
+  })
+
+  test('uses a masked chat value only after approval without a second input', async ({
+    page,
+    request,
+  }) => {
+    csrf = await login(request)
+    const response = await request.post(`${API}/api/agents/${agentId}/conversations`, {
+      headers: csrf,
+      data: { title: '가린 정보 사용 확인' },
+    })
+    expect(response.ok()).toBeTruthy()
+    const { id } = (await response.json()) as { id: string }
+    const secret = 'lookup-fixture@example.org'
+    await page.goto(`/agents/${agentId}/conversations/${id}`)
+    const composer = page
+      .locator('form[data-moldy-thread-composer] textarea[data-moldy-composer-input="true"]')
+      .last()
+    await expect(composer).toBeVisible(SLOW)
+    await composer.fill(`E2E_PRIVATE_LOOKUP ${secret}`)
+    await composer.press('Enter')
+    await expect(page.getByText('E2E Directory').last()).toBeVisible(SLOW)
+    await expect(page.getByText('[이메일]#1', { exact: false }).last()).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(secret)
+    expect(await toolResults(request, id)).toBe(0)
+    const resumed = page.waitForRequest(
+      (req) => new URL(req.url()).pathname.endsWith('/ag-ui/runs') && req.method() === 'POST',
+    )
+    await page.getByTestId('approval-approve-button').last().click()
+    const submitted = await resumed
+    expect(submitted.postData()).not.toContain(secret)
+    expect(submitted.headers()['x-moldy-private-inputs']).toBeTruthy()
+    await expect(page.getByText('Directory record found.').last()).toBeVisible(SLOW)
+    await activeRunIdle(request, id)
+    expect(await toolResults(request, id)).toBe(1)
+    const history = await request.get(`${API}/api/conversations/${id}/messages`)
+    expect(history.ok()).toBeTruthy()
+    expect(await history.text()).not.toContain(secret)
+    await page.reload()
+    await expect(page.getByText('Directory record found.').last()).toBeVisible(SLOW)
+    await expect(page.locator('body')).not.toContainText(secret)
   })
 
   test('a conversation grant lifts the card for later calls', async ({ page, request, errors }) => {
@@ -197,6 +241,17 @@ test.describe('tool approval modes', () => {
     const preview = page.locator('[data-slot="chat-right-rail"]').filter({
       has: page.getByRole('heading', { name: 'moldy-docx-demo.docx', exact: true }),
     })
+    if (!(await preview.isVisible())) {
+      await page.getByRole('button', { name: /파일 패널|Artifacts/ }).click()
+      const document = page
+        .locator('[data-slot="chat-right-rail"]')
+        .getByRole('button')
+        .filter({ has: page.getByText('moldy-docx-demo.docx', { exact: true }) })
+        .last()
+      await expect(document).toBeVisible(SLOW)
+      await document.click()
+    }
+    await expect(preview).toBeVisible(SLOW)
     await preview.getByRole('button', { name: '패널 닫기', exact: true }).click()
     await expect(preview).toBeHidden()
     await composer.fill(ASK)

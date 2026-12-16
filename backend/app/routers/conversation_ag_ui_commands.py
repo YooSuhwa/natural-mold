@@ -85,16 +85,25 @@ async def post_ag_ui_run(
     control = await submit_control_command(db, conversation_id, context, run_input)
     if control is not None:
         return control
-    binding = await submit_ag_ui_run(
-        db,
-        request=request,
-        context=context,
-        user=user,
-        conversation=conversation,
-        run_input=run_input,
-        wire_input=await request.json(),
-    )
+    from contextlib import nullcontext
+
+    from app.conversation_gate.tool_tickets import HEADER, capture_turn
+
+    capture = request.headers.get(HEADER) == "1" and not run_input.resume
+    with capture_turn(context, conversation_id) if capture else nullcontext([]) as issued:
+        binding = await submit_ag_ui_run(
+            db,
+            request=request,
+            context=context,
+            user=user,
+            conversation=conversation,
+            run_input=run_input,
+            wire_input=await request.json(),
+        )
     response = await ag_ui_run_response(request, context, conversation_id, binding.public_run_id)
+    if issued:
+        response.headers[HEADER] = issued[0]
+        response.headers["Cache-Control"] = "no-store"
     last = run_input.messages[-1] if run_input.messages else None
     props = run_input.forwarded_props
     controls = props.get("moldy") if isinstance(props, dict) else None
@@ -103,7 +112,9 @@ async def post_ag_ui_run(
         response.headers["X-Moldy-Message-Id"] = (
             str(binding.input_id)
             if operation == "send" and binding.input_id is not None
-            else start_message_id(conversation_id, run_input.run_id, last.id)
+            else start_message_id(
+                conversation_id, run_input.run_id, last.id, protected=binding.protected_edit
+            )
         )
     if connection_wait_requested(request) and binding.input_id is not None:
         wait = await input_connection_wait(db, context, conversation_id, binding.input_id)

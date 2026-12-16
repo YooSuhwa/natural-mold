@@ -128,12 +128,13 @@ class Settings(AuthzSettings):
     guardrail_pii_model_timeout_seconds: float = 15.0
     guardrail_default_template: str = ""
     conversation_gate_ag_ui_max_bytes: int | None = Field(default=None, ge=1)
-    conversation_gate_web_enabled: bool = False
+    conversation_gate_web_enabled: bool = True
+    conversation_gate_web_default_enabled: bool = False
     tool_connection_card_enabled: bool = True
     tool_connection_wait_enabled: bool = True
     tool_connection_runtime_enabled: bool = True
     tool_manifest_prompt_enabled: bool = True
-    conversation_gate_room_text_enabled: bool = False
+    conversation_gate_room_text_enabled: bool = True
     jobs_worker_concurrency: int = 2
     chat_run_execution: Literal["api", "worker"] = "worker"
     chat_run_worker_concurrency: int = Field(default=4, ge=1)

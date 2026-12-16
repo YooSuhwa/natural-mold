@@ -10,7 +10,7 @@ from app.agent_runtime.conversation_checkpointer import conversation_checkpointe
 from app.authz.conversation_scope import require_conversation_agent_id, require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
-from app.conversation_gate.snapshot import protect_transcript
+from app.conversation_gate.snapshot import protect_transcript, verified_display_run_ids
 from app.dependencies import (
     CurrentUser,
     OwnedConversation,
@@ -61,11 +61,7 @@ async def list_messages(
         verified_ids = {str(conv.id)}
         if conv.agent_id is not None:
             verified_ids.add(str(conv.agent_id))
-        for run in (history.active_run, history.latest_run):
-            if run is not None:
-                verified_ids.update(
-                    str(item) for item in (run.id, run.agent_id, run.parent_run_id) if item
-                )
+        verified_ids.update(verified_display_run_ids(history))
         verified_checkpoints = (
             {history.active_checkpoint_id} if history.active_checkpoint_id else set()
         )
@@ -76,6 +72,7 @@ async def list_messages(
         history = await protect_transcript(
             history,
             policy,
+            owner=view == "owner",
             verified_server_ids=verified_ids,
             verified_checkpoint_ids=verified_checkpoints,
             secret_values=await collect_conversation_secret_values(db, conv, context),

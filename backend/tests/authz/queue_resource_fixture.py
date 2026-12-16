@@ -33,6 +33,7 @@ from app.services.chat_resource_context_integration import (
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
 from tests.authz.blueprint_preflight_fixture import SqlExecution
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 if TYPE_CHECKING:
     from tests.authz.private_scope_fixture import PrivateScopes
@@ -72,6 +73,7 @@ async def queue_resource_case(
     db: AsyncSession, private_scopes: PrivateScopes, tmp_path: Path
 ) -> QueueResourceCase:
     own = private_scopes.first
+    await db.execute(opt_out_of_chat_gate(own.tenant_id))
     model = Model(provider="openai", model_name="queue-retry-fixture", display_name="Fixture")
     db.add(model)
     await db.flush()

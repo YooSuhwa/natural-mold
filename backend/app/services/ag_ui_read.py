@@ -232,7 +232,13 @@ class _Reader:
             if self.target is None or (
                 current.scope != self.target.scope
                 and (
-                    current.scope.output_policy_version is not None
+                    (
+                        current.scope.output_policy_version is not None
+                        and (
+                            current.output_policy is None
+                            or current.output_policy.surface != "web_chat"
+                        )
+                    )
                     or not await self._can_continue(db, conversation, current)
                 )
             ):

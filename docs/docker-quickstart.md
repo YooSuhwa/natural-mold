@@ -33,7 +33,7 @@ docker compose ps
 | `skill-sandbox-image` | 1회 | 스킬 샌드박스가 쓰는 이미지 `moldy-skill-sandbox:local`을 빌드(Python 3.12, Node 26.15.0, skill-node 패키지, curl, git) |
 | `opensandbox` | 상시 | 스킬 실행 샌드박스 서버(OpenSandbox). 호스트 포트 없음. 아래 "스킬 실행 샌드박스" 참고 |
 | `pii-model-fetch` | 1회 | 가드레일 한국어 모델(schift-ko-pii-v7, 고정 리비전)을 `pii_model` 볼륨에 내려받음. 이미 있으면 재사용. 받지 못해도 `Exited (0)`으로 끝남 |
-| `pii-detector` | 상시 | 한국어 개인정보 탐지 모델 서비스. 모델을 읽으면 `healthy`이며 호스트 포트는 열지 않습니다. 채팅 보호를 적용하려면 아래 설치 설정과 회사 정책을 지정합니다 |
+| `pii-detector` | 상시 | 한국어 개인정보 탐지 모델 서비스. 모델을 읽으면 `healthy`이며 호스트 포트는 열지 않습니다. 기본 채팅 보호는 모델 없이도 로컬 규칙으로 작동합니다 |
 | `migrate` | 1회 | `alembic upgrade head` |
 | `authz-bootstrap` | 1회 | `python -m app.authz.cli bootstrap`으로 store와 모델을 준비하고, store ID와 model ID를 `moldy_runtime` 볼륨에 고정 |
 | `backend` | 상시 | FastAPI(uvicorn). `GET /api/health`로 상태 확인 |
@@ -93,15 +93,18 @@ docker compose ps
 
 ### 웹 채팅과 프로젝트 룸의 텍스트 보호
 
-새 설치에서 회사의 **채팅 입력·출력 보호** 정책과 아래 두 설치 스위치는 기본으로 꺼져 있습니다.
-회사 관리자는 **설정 → 회사 → 가드레일**(`/settings/company/guardrails`)에서 보호를 설정합니다.
+회사에 **채팅 입력·출력 보호** 설정과 게시 기록이 모두 없으면 룸에
+공통·한국어 규칙을 통한 자동 가림과 원문 보관 금지가 기본 적용됩니다. 기존 회사에도 같은 기준을 적용합니다.
+일반 웹 채팅은 회사 관리자가 게시하면 적용합니다. 미설정 회사에도 자동 적용하려면 API와 워커에서
+`CONVERSATION_GATE_WEB_DEFAULT_ENABLED=true`를 설정합니다. 기존 선택과 미게시 초안은 유지합니다.
+보호 중에는 실행 중 지시, 대기열 수정과 일부 도구 화면에 제한이 생깁니다. 보호 정책이 적용되는 공유 링크에서는 파일과 실행 기록을 공개하지 않습니다.
 
-1. `backend/.env`에 일반 웹 채팅용으로 `CONVERSATION_GATE_WEB_ENABLED=true`를 설정합니다.
-   프로젝트 룸의 텍스트 입출력에도 같은 정책을 적용하려면 `CONVERSATION_GATE_ROOM_TEXT_ENABLED=true`를
-   함께 설정합니다. 룸 텍스트 스위치는 사람이 룸에 새 글을 쓰거나 수정하는 경로도 엽니다.
-2. 기존 설치라면 API와 실행 워커를 모두 호환 버전으로 갱신합니다. 기본 Compose 구성에서는
-   `docker compose up -d --force-recreate backend worker run-worker`로 변경한 환경 변수를 적용합니다.
-3. 회사의 **채팅 입력·출력 보호**에서 **관찰** 또는 **강제 적용**을 선택하고 저장해 정책을 게시합니다.
+1. 기존 설치에서는 모든 API와 워커를 호환 버전으로 갱신합니다. `backend/.env`에
+   `CONVERSATION_GATE_WEB_ENABLED=false` 또는 `CONVERSATION_GATE_ROOM_TEXT_ENABLED=false`가
+   있으면 해당 설정이 유지됩니다. 사용하려는 경로의 값을 `true`로 바꾸거나 해당 줄을 지우고
+   `docker compose up -d --force-recreate backend worker run-worker`로 반영합니다.
+2. **설정 → 회사 → 가드레일**(`/settings/company/guardrails`)에서 회사별로
+   **사용 안 함**, **관찰**, **강제 적용**을 선택해 저장할 수 있습니다. 이전에 저장만 해 둔 초안은 자동으로 게시되지 않습니다.
    관찰은 탐지 건수를 기록하고, 강제 적용은 정책에 따라 개인정보를 가리거나 메시지·답변을 차단합니다.
    회사의 필수 규칙은 두 모드에서 우선합니다. 화면의 경로별 상태에서 일반 웹 채팅과 룸의 입력·출력이
    의도한 모드인지 확인합니다.

@@ -50,6 +50,7 @@ def ask_fork(state: DeepAgentState) -> dict:
 
 
 @pytest.mark.parametrize("switch", [False, True])
+@pytest.mark.usefixtures("automatic_web_protection")
 async def test_interrupted_fork_moves_only_its_original_selection_and_can_resume(
     monkeypatch: pytest.MonkeyPatch, switch: bool
 ) -> None:
@@ -163,7 +164,11 @@ async def test_interrupted_fork_moves_only_its_original_selection_and_can_resume
                 ResumeEntry(
                     interrupt_id=pending_id,
                     status="resolved",
-                    payload={"decisions": [{"type": "respond", "message": "confirmed"}]},
+                    payload={
+                        "decisions": [
+                            {"type": "respond", "message": "confirmed answer@example.org"}
+                        ]
+                    },
                 )
             ],
         )
@@ -180,7 +185,8 @@ async def test_interrupted_fork_moves_only_its_original_selection_and_can_resume
             Command(resume=subsequent.input_payload),
             {"configurable": run_configurable(str(cid), bound.run_id, ctx.tenant_id)},
         )
-        assert [m.content for m in response["messages"]] == ["fork", "confirmed"]
+        assert "answer@example.org" not in repr(subsequent.input_payload)
+        assert [m.content for m in response["messages"]] == ["fork", "confirmed [이메일]"]
 
 
 async def test_foreign_checkpoint_in_ancestor_chain_prevents_delta_replay() -> None:

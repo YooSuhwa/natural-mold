@@ -75,7 +75,7 @@ test.describe('Wave 6 — chat enhancement captures', () => {
         title: '간식 선택',
         run: async (cid) => {
           await send(cid, examples.ko.tour.ASK_USER_FRUIT)
-          await page.getByText(/어떤 과일이 좋아요|🍎 사과/).last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
+          await page.getByText(/어떤 과일이 좋아요|🍎 꿀사과/).last().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
           await page.waitForTimeout(500)
         },
       },

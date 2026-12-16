@@ -409,14 +409,14 @@ section 5.
 
 ### Guardrail Korean model
 
-**Does Docker enable chat protection on startup?** A fresh installation starts the Korean
-personal data detector with chat protection off. On first startup, `pii-model-fetch`
+**Does Docker enable chat protection on startup?** Rooms redact personal data and prohibit original retention by default in companies without a saved policy or publication record. On first startup, `pii-model-fetch`
 downloads the pinned schift-ko-pii-v7 files (about 160 MB) and checks their hashes.
 A healthy `pii-detector` means the model has loaded.
 
-For web chat, set `CONVERSATION_GATE_WEB_ENABLED=true` in `backend/.env`, apply it to
-the running services, and publish the company policy in **Observe** or **Enforce** mode.
-Project room text also requires `CONVERSATION_GATE_ROOM_TEXT_ENABLED=true`. Observe records
+Admins can publish a policy for web chat. Protection restricts mid-run instructions, queue editing
+and certain tool views. Public links with protection hide files and traces. Company administrators can select
+**Off**, **Observe** or **Enforce** under **Settings → Company → Guardrails**.
+Explicit installation opt-outs and unpublished drafts are preserved. Observe records
 detections. Enforce applies the configured actions. Mandatory company rules take precedence
 in both modes. A policy can use local ko-pii rules or require the Korean model. If the required
 model is unavailable, affected requests are held. See the [Docker chat protection setup](docs/docker-quickstart.md#웹-채팅과-프로젝트-룸의-텍스트-보호).
@@ -592,7 +592,8 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | Stops issuing account emails when set to `true`. Previously issued valid codes and links can still be confirmed. |
 | `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `true` | Show the 3D sign-in mascot. Set to `false` at build time to use the fallback. Reduced motion and devices without WebGL2 use the fallback automatically. |
 | `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | Set to `false` on all instances during mixed-version upgrades. Existing weekly limits remain enforced and administrators can clear them. |
-| `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | Enable company text protection for web chat and for Rooms, respectively. Upgrade all API replicas and run workers before enabling the corresponding path and company policy. |
+| `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `true` | Install text processing for web chat and Rooms, respectively. Unconfigured companies redact Room text by default. Disabling Rooms text also pauses posts and edits. |
+| `CONVERSATION_GATE_WEB_DEFAULT_ENABLED` | `false` | Automatically apply installed web protection to companies without saved settings or a publication record. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | JSON list of MCP origins trusted to provide read-only annotations or hints. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant` (`multi_tenant` only), `invite_only` or `closed`. |
 | `DEPLOYMENT_MODE` | `single_tenant` | `multi_tenant` enables platform company management. |

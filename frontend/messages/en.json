@@ -4686,6 +4686,18 @@
           "name": "Tool action",
           "description": "Review the request before running this tool."
         },
+        "confirm_private_arguments": {
+          "name": "Use masked information",
+          "description": "If you approve, the tool will use the original values from your chat for this call only. Check the destination and arguments."
+        },
+        "confirm_gmail_recipient": {
+          "name": "Confirm Gmail recipient",
+          "description": "Review the message, then choose Edit and enter the recipient’s email. Approval uses this address only for this message."
+        },
+        "confirm_contact_search": {
+          "name": "Confirm contact search",
+          "description": "Check the server, then choose Edit and enter a name, phone number or email. Approval uses this value only for this search."
+        },
         "gmail_send": {
           "name": "Send email with Gmail",
           "description": "Send an email to the selected recipients."
@@ -4859,6 +4871,9 @@
         "title": "Title",
         "start_time": "Starts",
         "end_time": "Ends",
+        "body": "Message body",
+        "destination": "Destination",
+        "arguments": "Tool input",
         "subject": "Subject",
         "query": "Search terms",
         "change": "Change",
@@ -9221,6 +9236,7 @@
     }
   },
   "approvals": {
+    "privateReviewInChat": "Enter the private details and approve in chat",
     "title": "Approvals",
     "description": "Review requests from chats, schedules, and API runs. Decide how each run should proceed.",
     "tabs": {

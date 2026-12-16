@@ -18,6 +18,7 @@ from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_control_protocol import RoomControls
 from app.conversation_gate.stream_text import checked_prefix
+from app.conversation_gate.web_content import checked_json
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
 _MAX_BLOCKS: Final = 256
@@ -282,7 +283,13 @@ class NativeMessageGate:
         life = data["event"]
         index = data.get("index", 0)
         delta = life == "content-block-delta"
-        safe = await checked_tool_block(self.policy, block, delta=delta)
+        safe: dict[str, Any] = dict(await checked_tool_block(self.policy, block, delta=delta))
+        if (
+            self.policy.surface == "web_chat"
+            and life == "content-block-finish"
+            and isinstance(block.get("args"), dict)
+        ):
+            safe["args"] = await checked_json(self.policy, block["args"], direction="egress")
         message.record(
             index, "", kind="tool", replace=False, finished=life == "content-block-finish"
         )
@@ -344,6 +351,12 @@ class NativeMessageGate:
         result: dict[str, Any] = {"type": "ai", "id": identity, "content": safe}
         if tools:
             result["tool_calls"] = list(tools.values())
+            if self.policy.surface == "web_chat":
+                for raw in data.get("tool_calls", []):
+                    if isinstance(raw.get("args"), dict):
+                        tools[raw["id"]]["args"] = await checked_json(
+                            self.policy, raw["args"], direction="egress"
+                        )
         result.update(await checked_usage_fields(self.policy, data))
         self._close(identity)
         return [{**event, "data": result}]

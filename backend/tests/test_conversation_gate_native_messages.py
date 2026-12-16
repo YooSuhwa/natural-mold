@@ -84,6 +84,24 @@ async def test_v3_bridge_multiblock_message_and_usage() -> None:
     assert "reader@" not in wire and "example.test" not in wire and "provider_debug" not in wire
 
 
+async def test_web_approval_journal_keeps_only_completed_masked_arguments() -> None:
+    gate = NativeMessageGate(GatePolicy(uuid4(), "enforce", surface="web_chat"))
+    message = AIMessage(
+        id="report",
+        content="",
+        tool_calls=[{"name": "report", "id": "call1", "args": {"text": "a@example.org"}}],
+    )
+    events = [
+        item["data"]
+        for seq, data in enumerate(message_to_events(message))
+        for item in await gate.project(_record(data, seq))
+    ]
+    gate.finish()
+    assert "a@example.org" not in repr(events)
+    assert "args" not in events[1]["content"]
+    assert events[2]["content"]["args"] == {"text": "[이메일]"}
+
+
 async def test_long_checked_prefix_arrives_before_message_finishes() -> None:
     gate = _gate()
     await _start(gate)

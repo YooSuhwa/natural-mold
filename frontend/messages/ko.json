@@ -4686,6 +4686,18 @@
           "name": "도구 실행",
           "description": "등록된 설명이 없는 도구예요. 실행 전에 요청 내용을 확인하세요."
         },
+        "confirm_private_arguments": {
+          "name": "가린 정보로 도구 실행",
+          "description": "승인하면 아래 도구가 이번 실행에만 채팅에서 가린 원래 값을 사용해요. 전달할 항목과 대상을 확인하세요."
+        },
+        "confirm_gmail_recipient": {
+          "name": "Gmail 수신자 확인",
+          "description": "메일 내용을 확인한 뒤 수정에서 받는 사람의 이메일 주소를 입력하세요. 승인하면 이 메일에만 주소를 사용해요."
+        },
+        "confirm_contact_search": {
+          "name": "연락처 검색 확인",
+          "description": "연결된 서버를 확인한 뒤 수정에서 이름, 전화번호 또는 이메일을 입력하세요. 승인하면 이 검색에만 입력한 값을 사용해요."
+        },
         "gmail_send": {
           "name": "Gmail로 메일 보내기",
           "description": "지정한 수신자에게 Gmail로 메일을 보내요."
@@ -4859,6 +4871,9 @@
         "title": "제목",
         "start_time": "시작",
         "end_time": "종료",
+        "body": "메일 본문",
+        "destination": "전달 대상",
+        "arguments": "도구 입력",
         "subject": "메일 제목",
         "query": "검색어",
         "change": "변경",
@@ -9221,6 +9236,7 @@
     }
   },
   "approvals": {
+    "privateReviewInChat": "대화에서 직접 입력하고 승인하기",
     "title": "승인함",
     "description": "대화, 예약 실행, API에서 온 요청을 검토하고 승인하거나 거절해요. 보낸 결정은 ‘처리됨’에서 확인할 수 있어요.",
     "tabs": {

@@ -221,7 +221,7 @@ describe('E2E lane contract', () => {
   it('gives production web servers enough time to build on a cold CI runner', () => {
     const config = readFileSync(path.join(frontendRoot, 'playwright.config.mts'), 'utf8')
 
-    expect(getPlaywrightWebServerTimeout()).toBe(180_000)
+    expect(getPlaywrightWebServerTimeout()).toBe(300_000)
     expect(config).toContain('const webServerTimeout = getPlaywrightWebServerTimeout()')
     expect(config.match(/timeout: webServerTimeout/g)).toHaveLength(4)
   })

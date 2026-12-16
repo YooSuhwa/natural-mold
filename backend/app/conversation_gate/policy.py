@@ -31,6 +31,7 @@ from app.guardrails.rules import RuleSet, Stage
 from app.models.organization import Tenant
 from app.schemas.conversation_gate import (
     ROOM_GATE_PATHS,
+    SETTINGS_KEY,
     WEB_PUBLISHED_KEY,
     ConversationGateConfig,
     ConversationGateUpdate,
@@ -153,7 +154,7 @@ class GatePolicy:
     minimums: tuple[CompanyMinimum, ...] = ()
     entity_actions: tuple[tuple[str, EntityAction], ...] = ()
     output_hold: OutputHold = "progressive"
-    surface: Literal["room_text"] | None = field(default=None, kw_only=True)
+    surface: Literal["room_text", "web_chat"] | None = field(default=None, kw_only=True)
     _read_mac: Annotated[bytes, Field(exclude=True)] = field(
         default=b"", repr=False, compare=False, kw_only=True
     )
@@ -203,6 +204,7 @@ class GatePolicy:
         return replace(
             self,
             mode=config.web_mode if published else "off",
+            surface="web_chat" if published and self.surface != "room_text" else self.surface,
             configured_mode=config.web_mode,
             action=config.on_detection,
             detector_version=detector,
@@ -249,7 +251,7 @@ class GatePolicy:
             return "pending"
         return self.mode
 
-    def _snapshot_fields(self) -> dict[str, object]:
+    def _snapshot_fields(self) -> dict[str, JsonValue]:
         snapshot = _POLICY.dump_python(self, mode="json")
         if not self.entity_actions:
             snapshot.pop("entity_actions")
@@ -265,7 +267,7 @@ class GatePolicy:
         canonical = json.dumps([_GATE_REVISION, snapshot], sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()
 
-    def to_snapshot(self) -> dict[str, object]:
+    def to_snapshot(self) -> dict[str, JsonValue]:
         return {**self._snapshot_fields(), "version": self.version}
 
     @classmethod
@@ -292,6 +294,21 @@ def _attest_read(policy: GatePolicy) -> GatePolicy:
     return replace(policy, _read_mac=hmac.digest(_READ_KEY, policy.version.encode(), "sha256"))
 
 
+def web_publication(values: Mapping[str, object]) -> bool:
+    """Resolve the same policy during initial inspection and under the receipt lock."""
+    from app.conversation_gate.decisions import GateReason, GateRejected
+
+    if SETTINGS_KEY not in values and WEB_PUBLISHED_KEY not in values:
+        return (
+            settings.conversation_gate_web_enabled
+            and settings.conversation_gate_web_default_enabled
+        )
+    published = values.get(WEB_PUBLISHED_KEY, False)
+    if type(published) is not bool or (published and SETTINGS_KEY not in values):
+        raise GateRejected(GateReason.STALE_POLICY)
+    return published
+
+
 async def _company_settings(
     db: AsyncSession, tenant_id: UUID
 ) -> tuple[dict[str, JsonValue], datetime, bool]:
@@ -302,10 +319,7 @@ async def _company_settings(
     ).one_or_none()
     if row is None or not isinstance(row.settings, dict):
         raise GateRejected(GateReason.STALE_POLICY)
-    published = row.settings.get(WEB_PUBLISHED_KEY, False)
-    if type(published) is not bool:
-        raise GateRejected(GateReason.STALE_POLICY)
-    return row.settings, row.updated_at, published
+    return row.settings, row.updated_at, web_publication(row.settings)
 
 
 async def read_admission_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:
@@ -315,11 +329,29 @@ async def read_admission_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy
     return _attest_read(policy) if published else policy
 
 
+def _room_only_default(values: Mapping[str, object]) -> bool:
+    return (
+        SETTINGS_KEY not in values
+        and WEB_PUBLISHED_KEY not in values
+        and not web_publication(values)
+        and settings.conversation_gate_room_text_enabled
+    )
+
+
+async def company_gate_status(db: AsyncSession, tenant_id: UUID) -> tuple[GatePolicy, bool]:
+    """Report the independent Room default without treating it as a web publication."""
+    values, updated_at, published = await _company_settings(db, tenant_id)
+    room_only = _room_only_default(values)
+    policy = await _resolve_policy(db, tenant_id, values, updated_at, published or room_only)
+    return policy, room_only
+
+
 async def read_room_publication_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:
     """Attest the complete company policy for Rooms, including an explicit off decision."""
     from app.conversation_gate.decisions import GateReason, GateRejected
 
     values, updated_at, published = await _company_settings(db, tenant_id)
+    published = published or _room_only_default(values)
     policy = await _resolve_policy(db, tenant_id, values, updated_at, published)
     if not published and policy.configured_mode != "off":
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
@@ -355,7 +387,11 @@ async def _resolve_policy(
     from app.conversation_gate.decisions import GateReason, GateRejected
 
     try:
-        config = configured_policy(values)
+        config = (
+            ConversationGateConfig(web_mode="enforce", prohibit_original=True)
+            if published and SETTINGS_KEY not in values
+            else configured_policy(values)
+        )
         if published and config.web_mode == "off":
             raise GateRejected(GateReason.STALE_POLICY)
         company = policy_from_settings(values)

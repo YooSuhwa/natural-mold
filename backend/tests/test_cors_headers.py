@@ -35,7 +35,13 @@ _AG_UI_RUNS = "/api/conversations/00000000-0000-0000-0000-000000000001/ag-ui/run
 @pytest.mark.parametrize(
     ("path", "method", "request_headers"),
     [
+        (_AG_UI_RUNS, "POST", {"content-type", "x-csrf-token", "x-moldy-private-inputs"}),
         (_AG_UI_RUNS, "POST", {"content-type", "x-csrf-token", "x-moldy-connection-wait"}),
+        (
+            _AG_UI_RUNS,
+            "POST",
+            {"content-type", "x-csrf-token", "x-moldy-private-inputs", "x-moldy-connection-wait"},
+        ),
         (f"{_AG_UI_RUNS}/client-id/stream", "GET", {"last-event-id"}),
     ],
 )
@@ -78,6 +84,7 @@ async def test_ag_ui_exposes_run_and_queue_receipts_to_the_app_origin(
         "x-run-id",
         "x-moldy-run-id",
         "x-moldy-message-id",
+        "x-moldy-private-inputs",
         "x-moldy-input-id",
         "x-moldy-input-status",
         "x-moldy-input-revision",

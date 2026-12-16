@@ -72,6 +72,19 @@ class ToolResultIndex:
             source or event, artifact_recorder=artifact_recorder, next_seq=next_seq
         )
 
+    async def registered_files(
+        self, event: StoredProtocolEvent, recorder: ArtifactEventRecorder
+    ) -> list[dict[str, object]]:
+        if event["namespace"]:
+            return []
+        source = self.resolve(event)
+        if source is None or _failed(source["data"]):
+            return []
+        tool = _tool_result(source)
+        if not tool or not tool[1]:
+            return []
+        return await recorder.collect_after_tool_result(tool_name=tool[0], tool_call_id=tool[1])
+
     def resolve(self, event: StoredProtocolEvent) -> StoredProtocolEvent | None:
         data = event["data"]
         if event["method"] != "tools" or not isinstance(data, Mapping):

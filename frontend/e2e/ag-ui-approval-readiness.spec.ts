@@ -1,8 +1,14 @@
+import { usePublishedWebProtection } from './helpers/company-guardrails'
 import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext } from '@playwright/test'
 import { z } from 'zod'
 
-import { readAgUiSnapshot, snapshotToolCalls } from './helpers/chat-history-evidence'
+import {
+  readAgUiSnapshot,
+  readOwnedChatMessages,
+  resultsForStoredToolCall,
+  snapshotToolCalls,
+} from './helpers/chat-history-evidence'
 import { API_BASE, apiDeleteOk, apiPostJson, expect, loginApi, test } from './fixtures'
 import {
   databaseState,
@@ -19,7 +25,7 @@ const question = z.object({
   minSelections: z.literal(1),
   maxSelections: z.literal(1),
   options: z.tuple([
-    z.object({ id: z.literal('apple'), label: z.literal('🍎 사과') }),
+    z.object({ id: z.literal('apple'), label: z.literal('🍎 꿀사과') }),
     z.object({ id: z.literal('grape'), label: z.literal('🍇 포도') }),
     z.object({ id: z.literal('pear'), label: z.literal('🍐 배') }),
   ]),
@@ -127,6 +133,8 @@ async function setupQuestion(request: APIRequestContext, profile: Profile) {
   }
 }
 
+usePublishedWebProtection()
+
 for (const profile of ['native', 'middleware-backed'] as const) {
   test(
     'submits the first ' + profile + ' answer once after the durable approval snapshot arrives',
@@ -196,7 +204,7 @@ for (const profile of ['native', 'middleware-backed'] as const) {
       const selection = JSON.stringify({
         mode: 'option_list',
         selection: ['apple'],
-        labels: ['🍎 사과'],
+        labels: ['🍎 꿀사과'],
       })
 
       let released = false
@@ -289,7 +297,7 @@ for (const profile of ['native', 'middleware-backed'] as const) {
               requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
             ),
         )
-        const card = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 사과' })
+        const card = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 꿀사과' })
         await expect(card.locator('button:enabled')).toHaveCount(0)
         const before = databaseState(conversationId)
         expect(before.runs).toEqual([
@@ -351,11 +359,11 @@ for (const profile of ['native', 'middleware-backed'] as const) {
           )
           .toEqual({ total: 2, children: [['resume', 'completed']] })
         const { messages } = await readAgUiSnapshot(request, conversationId)
+        const retained = await readOwnedChatMessages(request, conversationId)
+        expect(resultsForStoredToolCall(retained, 'call_e2e_ask_user_fruit')).toEqual([selection])
         expect(
-          messages
-            .filter((message) => message.role === 'tool' && message.toolCallId === savedCalls[0].id)
-            .map((message) => message.content),
-        ).toEqual([selection])
+          messages.filter((message) => message.role === 'tool' && message.toolCallId === savedCalls[0].id),
+        ).toEqual([])
         const answers = messages.filter(
           (message) => message.role === 'assistant' && message.content === finalAnswer,
         )
