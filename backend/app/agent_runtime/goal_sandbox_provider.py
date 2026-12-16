@@ -10,11 +10,11 @@ import shlex
 import stat
 import tempfile
 from datetime import timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import UUID
 
 from opensandbox import Sandbox, SandboxManager
-from opensandbox.models.filesystem import WriteEntry
+from opensandbox.models.filesystem import MoveEntry, SetPermissionEntry, WriteEntry
 
 from app.agent_runtime import skill_sandbox
 from app.agent_runtime.skill_sandbox import (
@@ -88,8 +88,7 @@ async def _checked(sandbox: Sandbox, command: str) -> str:
 _PACKAGE_ROOT = "/workspace/.moldy-skills"
 
 
-async def _require_idle_processes(sandbox: Sandbox) -> None:
-    script = """
+_CHECK_IDLE = """
 import pathlib
 for status in pathlib.Path('/proc').glob('[0-9]*/status'):
     try:
@@ -99,38 +98,59 @@ for status in pathlib.Path('/proc').glob('[0-9]*/status'):
     if any(line.startswith('Uid:') and '1000' in line.split()[1:] for line in lines):
         raise SystemExit(1)
 """
-    await _checked(sandbox, shlex.join(["python", "-I", "-c", script]))
 
 
 async def prepare_workspace(
     sandbox: Sandbox, files: list[tuple[str, bytes]], *, new: bool, skill_hash: str
 ) -> None:
     """Select one measured skill's immutable code, preserving only the goal's intermediate files."""
-    await _require_idle_processes(sandbox)
     if not re.fullmatch(r"[0-9a-f]{64}", skill_hash):
         raise SkillSandboxError("goal workspace skill digest is invalid.")
-    if new:
-        await _checked(
-            sandbox,
-            f"install -d -m 0755 /workspace {_PACKAGE_ROOT} && "
-            f"install -d -m 0700 -o 1000 -g 1000 {WORK_DIR} {OUTPUT_DIR}",
-        )
     package = f"{_PACKAGE_ROOT}/{skill_hash}"
-    ready = f"{_PACKAGE_ROOT}/{skill_hash}.ready"
-    status = await sandbox.commands.run(f"test -f {ready}")
-    if status.exit_code == 1:
-        await _checked(sandbox, f"install -d -m 0755 {package}")
-        await sandbox.files.write_files(
-            [WriteEntry(path=f"{package}/{name}", data=content) for name, content in files]
-        )
-        await _checked(
-            sandbox, f"chown -R 0:0 {package} && chmod -R a+rX,a-w {package} && touch {ready}"
-        )
-    elif status.exit_code != 0:
+    ready = f"{package}.ready"
+    staging = f"{package}.upload"
+
+    # Each execd command incurs a round trip. Check for remaining processes before
+    # any change and only cross the upload boundary when this digest is missing.
+    prepare = [shlex.join(["python", "-I", "-c", _CHECK_IDLE])]
+    if new:
+        prepare += [
+            f"install -d -m 0755 /workspace {_PACKAGE_ROOT}",
+            f"install -d -m 0700 -o 1000 -g 1000 {WORK_DIR} {OUTPUT_DIR}",
+        ]
+    prepare += [
+        f"if test -f {ready}; then test -d {package} && status=cached; "
+        f"else test ! -e {package} && mkdir -m 0700 {staging} && status=upload; fi",
+        f"ln -sfnT {package} {SKILL_DIR}",
+        f"find {OUTPUT_DIR} -mindepth 1 -delete",
+        'echo "$status"',
+    ]
+    status = (await _checked(sandbox, " && ".join(prepare))).strip()
+    if status == "cached":
+        return
+    if status != "upload":
         raise SkillSandboxError("goal workspace skill package is unavailable.")
-    await _checked(
-        sandbox, f"ln -sfnT {package} {SKILL_DIR} && find {OUTPUT_DIR} -mindepth 1 -delete"
+    # The skill link cannot resolve until the complete, read-only tree is renamed.
+    # execd uses decimal digits for Unix permissions (555, not Python's 0o555).
+    entries = []
+    directories = {staging}
+    for name, content in files:
+        path = PurePosixPath(name)
+        if path.is_absolute() or not path.name or ".." in path.parts:
+            raise SkillSandboxError("goal workspace package path is invalid.")
+        entries.append(
+            WriteEntry(path=f"{staging}/{path}", data=content, mode=555, owner="root", group="root")
+        )
+        directories.update(f"{staging}/{parent}" for parent in path.parents if parent.name)
+    await sandbox.files.write_files(entries)
+    await sandbox.files.set_permissions(
+        [
+            SetPermissionEntry(path=d, mode=555, owner="root", group="root")
+            for d in sorted(directories)
+        ]
     )
+    await sandbox.files.move_files([MoveEntry(source=staging, destination=package)])
+    await sandbox.files.write_file(ready, b"ready", mode=444, owner="root", group="root")
 
 
 _SNAPSHOT = """
@@ -174,13 +194,12 @@ print(json.dumps(result, ensure_ascii=True))
 
 
 async def collect_outputs(sandbox: Sandbox) -> dict[str, bytes]:
-    await _require_idle_processes(sandbox)
     command = shlex.join(
         [
             "python",
             "-I",
             "-c",
-            _SNAPSHOT,
+            _CHECK_IDLE + _SNAPSHOT,
             OUTPUT_DIR,
             _EXPORT,
             str(MAX_OUTPUT_FILE_BYTES),
