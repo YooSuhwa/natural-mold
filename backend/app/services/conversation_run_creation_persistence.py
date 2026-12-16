@@ -240,6 +240,7 @@ async def mark_stale_active_runs(
         ConversationRun.is_active.is_(True),
         ConversationRun.status.in_(RUN_ACTIVE_STATUSES),
         reference_time <= stale_before,
+        or_(ConversationRun.runtime_materialized_at.is_(None), ConversationRun.status == "queued"),
         _unstarted_independent_handoff().is_not(True),
         ~_unstarted_room_handoff(),
     ]
@@ -266,7 +267,6 @@ async def mark_stale_active_runs(
             (
                 ConversationRun.id == worker_run_id,
                 ConversationRun.status.in_(("running", "canceling")),
-                ConversationRun.runtime_materialized_at.is_(None),
             )
         )
     conditions.append(ConversationRun.owner_generation == 0)
@@ -352,6 +352,7 @@ async def _pause_uncertain_owned_run_queues(
         ConversationRun.is_active.is_(True),
         ConversationRun.worker_instance_id.is_not(None),
         reference_time <= stale_before,
+        ConversationRun.runtime_materialized_at.is_(None),
         pending_input_exists,
     ]
     conditions.append(ConversationRun.owner_generation == 0)

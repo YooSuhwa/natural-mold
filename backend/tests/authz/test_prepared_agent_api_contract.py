@@ -18,14 +18,24 @@ from tests.authz import prepared_materialization_testkit as kit
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("shape", ["middleware", "model_params", "provider"])
 async def test_unsupported_shape_or_flag_off_uses_the_legacy_path(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool, shape: str
 ) -> None:
     apikit.enable(monkeypatch, enabled)
     api = await apikit.seed_api_run(db, tmp_path, monkeypatch)
     agent = await db.get(Agent, api.seeded.graph.agent_id)
     assert agent is not None
-    agent.middleware_configs = [{"type": "model_retry", "params": {}}]
+    if shape == "provider":
+        from app.models.model import Model
+
+        model = await db.get(Model, agent.model_id)
+        assert model is not None
+        model.provider = "bedrock"
+    elif shape == "model_params":
+        agent.model_params = {"reasoning_effort": "high"}
+    else:
+        agent.middleware_configs = [{"type": "model_retry", "params": {}}]
     await db.commit()
     calls: list[Any] = []
     materialized: list[Any] = []
@@ -64,9 +74,21 @@ async def _post_wait(client: AsyncClient, api: apikit.ApiRun, agent_id: str) -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("worker", [False, True])
 async def test_http_wait_response_contract_is_unchanged(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw_client: AsyncClient
+    db: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    raw_client: AsyncClient,
+    worker: bool,
 ) -> None:
+    from app.config import settings
+    from app.conversation_runs import site
+    from app.jobs import registry
+
+    monkeypatch.setattr(registry, "_TYPES", dict(registry._TYPES))
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
+    site.forget_workers()
     api = await apikit.seed_api_run(db, tmp_path, monkeypatch, with_child=False)
     agent = await db.get(Agent, api.execution.root_agent_id)
     assert agent is not None
@@ -78,10 +100,24 @@ async def test_http_wait_response_contract_is_unchanged(
         return "done"
 
     monkeypatch.setattr(runtime_service, "execute_agent_invoke", legacy)
+    apikit.enable(monkeypatch, False)
     legacy_body = await _post_wait(raw_client, api, agent_id)
     apikit.enable(monkeypatch)
     apikit.forbid_legacy(monkeypatch)
-    prepared_body = await _post_wait(raw_client, api, agent_id)
+    if worker:
+        from tests.test_agent_api_run_jobs import _call, _worker
+
+        monkeypatch.setattr(settings, "chat_run_execution", "worker")
+        try:
+            response = await _call(
+                raw_client, api.cleartext, agent_id, await _worker(), monkeypatch
+            )
+        finally:
+            site.forget_workers()
+        assert response.status_code == 200, response.text
+        prepared_body = response.json()
+    else:
+        prepared_body = await _post_wait(raw_client, api, agent_id)
 
     assert [api.seeded.root_model] == kit.SENDS
     assert set(prepared_body) == set(legacy_body)

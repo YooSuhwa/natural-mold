@@ -80,6 +80,8 @@ def test_fallback_allowlist_is_legacy_shapes_only() -> None:
     for reason in ("memory_tools", "provider_middleware:openai", "middleware:model_retry"):
         assert is_legacy_fallback(reason)
     assert is_legacy_fallback("child:agent_ab12:provider:bedrock")
+    assert is_legacy_fallback("child:agent_ab12:child_mcp")
+    assert is_legacy_fallback("tool_policy")
     for reason in ("inputs_unlocked", "skill_source_missing:x", "child:agent_ab12:surprise"):
         assert not is_legacy_fallback(reason)
 
@@ -152,3 +154,23 @@ async def test_spend_is_booked_after_the_prepared_lease_terminalized(
             )
         )
     assert spend is not None and (spend.total_tokens_in, spend.total_tokens_out) == (11, 7)
+
+
+@pytest.mark.parametrize("subject", ["", "child:agent_ab12:"])
+@pytest.mark.parametrize("excluded", [False, True])
+def test_connections_keep_per_call_authorization(
+    monkeypatch: pytest.MonkeyPatch, subject: str, excluded: bool
+) -> None:
+    from app.agent_runtime.prepared_run_input_policy import (
+        PreparedRunUnsupportedError,
+        require_frozen_connections,
+    )
+
+    monkeypatch.setattr("app.authz.runtime_access_planner.runtime_access_enforced", lambda: True)
+    require_frozen_connections([{}], excluded=False, subject=subject)
+    with pytest.raises(PreparedRunUnsupportedError) as caught:
+        require_frozen_connections(
+            [] if excluded else [{"credential_id": "bound"}], excluded=excluded, subject=subject
+        )
+    assert caught.value.reason == f"{subject}middleware:connection_guard"
+    assert is_legacy_fallback(caught.value.reason)

@@ -28,8 +28,7 @@ Output files: legacy trigger invoke writes model-visible
 ``/conversations/<thread_id>/...`` files through the shared runtime backend
 into the runtime data dir, where they stay on disk after the run. Under the
 lease that prefix is routed to ``<prepared_run_root_base()>/<run_id>/output``
-and the whole run root is removed after terminalization, so trigger-mode
-output files are NOT persisted by this entry (no artifact finalization yet).
+and successful outputs are ingested before the run root is removed.
 """
 
 from __future__ import annotations
@@ -67,6 +66,7 @@ from app.services.agent_execution_lifecycle import (
 )
 from app.services.conversation_run_state import transition_run
 from app.services.conversation_run_worker import get_run_task_registry
+from app.services.prepared_invoke_output import with_prepared_output
 from app.services.prepared_lease_cleanup import (
     abandon_activated_lease,
     fail_owned_run,
@@ -226,7 +226,10 @@ async def _prepare_in_session(
 @asynccontextmanager
 async def _owned_prepared(request: RuntimeOwnershipRequest, digest: str) -> AsyncIterator[None]:
     """Legacy owner supervision for a marked run; re-raises the original failure."""
-    owner = OwnedRuntime(request, get_run_task_registry().worker_instance_id)
+    owner = OwnedRuntime(
+        with_prepared_output(request, prepared_run_root_base()),
+        get_run_task_registry().worker_instance_id,
+    )
 
     async def failed(runtime: OwnedRuntime, error: BaseException) -> None:
         await fail_owned_run(runtime, error, digest)

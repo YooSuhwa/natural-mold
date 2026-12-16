@@ -10,6 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, noload
 
+from app.agent_runtime.prepared_run_registry import LEASE_MISSING
 from app.conversation_runs.site import API_JOB
 from app.jobs import wake
 from app.models.agent_api import AgentApiRun
@@ -116,12 +117,18 @@ async def project_owned_envelopes(
         step.status = workflow_step_status_for_run(run.status)
     if api_run is not None:
         api_run.status = api_status_for_run(run.status)
+        if run.status == "failed" and run.error_code == LEASE_MISSING:
+            api_run.finished_at = run.completed_at
+            api_run.error_code = run.error_code
+            api_run.error_message = run.error_message
         if run.status == "completed" and (
             api_answer is not None or api_run.mode in {"stream", "openai_stream"}
         ):
             api_run.output = {"answer": api_answer} if api_answer is not None else {}
             api_run.finished_at = run.completed_at
         if run.status == "canceled":
+            if run.runtime_materialized_at is not None:
+                api_run.finished_at = run.completed_at
             job_id = await db.scalar(
                 update(Job)
                 .where(
@@ -142,6 +149,11 @@ async def project_owned_envelopes(
                 await wake.announce(db, wake.job_key(job_id))
     if trigger_run is not None:
         trigger_run.status = trigger_status_for_run(run.status)
+        if run.status == "canceled" and run.runtime_materialized_at is not None:
+            trigger_run.finished_at = run.completed_at
+        if run.status == "failed" and run.error_code == LEASE_MISSING:
+            trigger_run.finished_at = run.completed_at
+            trigger_run.error_message = run.error_code
 
 
 async def active_unlinked_envelopes(

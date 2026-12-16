@@ -29,7 +29,7 @@ from tests.integration.agent_lifecycle_api_native_support import (
     native_api_harness,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("legacy_run_executor")]
 
 
 async def test_native_api_archive_after_config_before_wait_invoke(

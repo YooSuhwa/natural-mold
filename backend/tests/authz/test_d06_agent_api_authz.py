@@ -111,6 +111,7 @@ async def test_runtime_keeps_opaque_401_and_fails_closed(client, db, install) ->
     assert (await client.get("/v1/health")).status_code == 200
 
 
+@pytest.mark.usefixtures("legacy_run_executor")
 async def test_thread_lookup_and_run_wait_recheck_per_request(
     client, db, install, monkeypatch
 ) -> None:

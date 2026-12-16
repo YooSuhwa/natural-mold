@@ -301,7 +301,7 @@ class Settings(AuthzSettings):
     compaction_marker_enabled: bool = True
     chat_archive_writes_enabled: bool = True
     child_tasks_enabled: bool = False
-    prepared_run_lease_enabled: bool = False
+    prepared_run_lease_enabled: bool = True
     prepared_mcp_discovery_server_timeout_seconds: float = 3.0
     prepared_mcp_discovery_total_timeout_seconds: float = 5.0
     mcp_oauth_client_metadata_base_url: str = ""

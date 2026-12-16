@@ -195,6 +195,7 @@ async def test_legacy_keeps_the_silent_skip(db, monkeypatch) -> None:
     assert (runs, audits, fresh.failure_count) == ([], [], 0)
 
 
+@pytest.mark.usefixtures("legacy_run_executor")
 async def test_permitted_child_of_another_member_runs(db, monkeypatch) -> None:
     await add_member(db, THIRD_USER_ID)
     agent = await add_agent(db)
@@ -216,6 +217,7 @@ async def test_permitted_child_of_another_member_runs(db, monkeypatch) -> None:
     assert (run.status, run.reason_code, audits) == ("success", None, [])
 
 
+@pytest.mark.usefixtures("legacy_run_executor")
 async def test_legacy_trigger_with_a_subagent_builds_the_child(db, monkeypatch) -> None:
     """Unpatched child build: the tree lock's populate_existing must not leave the
     child's relationships unloaded (the loop reads child.model, links, skills)."""

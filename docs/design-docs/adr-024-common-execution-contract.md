@@ -25,13 +25,13 @@ Paths are relative to `backend/app/`.
 
 ### 1. Execution paths
 
-**Today.** Two paths exist. The default path builds the agent in
-`_prepare_agent`. The prepared lease path (`PREPARED_RUN_LEASE_ENABLED`, off by
+**Today.** Two paths exist. The legacy path builds the agent in
+`_prepare_agent`. The prepared lease path (`PREPARED_RUN_LEASE_ENABLED`, on by
 default, `config.py`) compiles the root and child graphs once and freezes the
 binding, snapshots, tool access and secrets in a process-local lease
 (`agent_runtime/runtime_config.py`). Only a digest is persisted
 (`models/conversation_run.py`, `runtime_materialized_at` + sha256). Shapes the
-lease cannot carry fall back to the default path for a listed reason
+lease cannot carry fall back to the legacy path for a listed reason
 (`agent_runtime/prepared_run_input_policy.py`, `LEGACY_FALLBACK_REASONS`).
 
 Entry points: chat (send, edit, regenerate, resume, `run.start`, `input.respond`,
@@ -41,12 +41,12 @@ have their own launchers; subagents are built in `agent_runtime/subagents.py`
 or inside the lease.
 
 **Rule.**
-- A feature PR states which paths it supports. Supporting only the default path
+- A feature PR states which paths it supports. Supporting only the legacy path
   is allowed, but the lease path must then fall back with a new
   `LEGACY_FALLBACK_REASONS` entry, never fail silently or run without the
   feature.
 - A feature that changes what the model or a tool sees is tested on both paths
-  or on the default path plus the fallback.
+  or on the legacy path plus the fallback.
 - Every entry point listed above is either supported or refused with an explicit
   error. A feature does not apply to chat only by accident.
 
@@ -110,8 +110,7 @@ company, an inactive user or a removed member. Queue launch re-authorizes the
 target and the frozen resource context (`services/conversation_run_queue_launch.py`).
 Under a lease, a fresh permit is taken before each provider call, tool call and
 child launch (`agent_runtime/lease_dispatch_permit.py`). The permit checks
-company, membership and user, not resource grants. The default path has no check
-during execution. `organizations.authz_epoch` is bumped on revocation but is not
+company, membership and user, not resource grants. The legacy path does not use this permit. `organizations.authz_epoch` is bumped on revocation but is not
 read by the runtime.
 
 **Rule.**
@@ -248,9 +247,18 @@ real downgrades. Behavior changes ship behind flags with a legacy fallback.
 - Same pattern for new tables and columns. A migration that cannot be reversed
   says so in its docstring and in the PR.
 - Turning a flag off must leave existing rows readable and runs recoverable.
-  Known gap to close before relying on it: with `PREPARED_RUN_LEASE_ENABLED`
-  off, the prepared-run orphan sweep is skipped
-  (`services/conversation_run_prepared_recovery.py`).
+  Set `PREPARED_RUN_LEASE_ENABLED=false` for the API and both workers to
+  route new ordinary runs through the legacy path. Independent jobs still
+  require leases. Eligible checkpoint-recoverable chat retains its generation
+  fence in either mode. Live chat tools and per-call connection checks also
+  retain their existing executor when a lease cannot carry them.
+- The durable marker pair selects prepared recovery in either mode
+  (`services/conversation_run_prepared_recovery.py`). A fresh remote heartbeat,
+  local task or live lease protects its owner. A lost lease ends the run and
+  its claimed input without replay. Pending UI inputs pause after failure.
+  Cancellation preserves the existing acknowledgment and Room stop rules.
+  Record incomplete usage when counters are missing. Never reconstruct a lease
+  from a checkpoint or rerun a tool to infer its result.
 - Tests: stop a backfill midway and rerun it; roll back and replay existing
   conversations.
 
@@ -280,8 +288,7 @@ messages and stream. There is no request idempotency outside chat queue inputs
   "Not applicable" is a valid answer with a reason.
 - Gaps recorded above are owned by the feature that first needs them: resource
   re-check at tool time (A1, A2, A3), `unknown` outcome (A3), unit usage events
-  (B1), quotas and trash (B3), idempotency keys on the API (E2), and the
-  prepared-run sweep with the flag off (before the lease becomes the default).
+  (B1), quotas and trash (B3), and idempotency keys on the API (E2).
 - Test names "all E2E pass" are not evidence by themselves. Results record
   which of scripted, live provider, native PostgreSQL with RLS, external OAuth
   and browser runs were executed.
