@@ -12,7 +12,7 @@ import uuid
 from typing import Any
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, HTTPStatusError, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -891,3 +891,121 @@ async def test_probe_endpoint_returns_soft_failure_when_oauth_refresh_fails(
     assert body["success"] is False
     assert body["tools"] == []
     assert "refresh token revoked" in body["error"]
+
+
+def _provider_answer(code: int) -> HTTPStatusError:
+    request = Request("POST", "https://issuer.example/token")
+    return HTTPStatusError(
+        f"{code} from provider", request=request, response=Response(code, request=request)
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [
+        (RuntimeError("refresh token revoked"), "auth_needed"),
+        (_provider_answer(503), "transient"),
+    ],
+)
+async def test_probe_endpoint_says_whether_a_failed_refresh_is_temporary(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch,
+    failure: Exception,
+    status: str,
+) -> None:
+    """The wizard tells provider trouble (try again later) from a refused refresh."""
+    cred = await create_test_credential(
+        db,
+        CredentialCreation(
+            definition_key="mcp_oauth2",
+            name="expired",
+            data={
+                "access_token": "old",
+                "refresh_token": "refresh",
+                "expires_at": 1,
+                "access_token_url": "https://issuer.example/token",
+                "client_id": "cid",
+                "authentication": "none",
+            },
+        ),
+        unit_context(TEST_USER_ID),
+    )
+    await db.commit()
+
+    async def fail_refresh(_credentials: dict[str, Any]) -> dict[str, Any]:
+        raise failure
+
+    monkeypatch.setattr(registry.require("mcp_oauth2"), "pre_authentication", fail_refresh)
+
+    response = await client.post(
+        "/api/mcp-servers/probe",
+        json={
+            "transport": "streamable_http",
+            "url": "https://mcp.example.com",
+            "credential_id": str(cred.id),
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["success"], body["status"]) == (False, status)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["test", "discover"])
+@pytest.mark.parametrize(
+    ("failure", "auth_status"),
+    [
+        (RuntimeError("refresh token revoked"), "auth_needed"),
+        (_provider_answer(503), "transient"),
+    ],
+)
+async def test_a_saved_servers_test_and_discover_say_whether_a_failed_refresh_is_temporary(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch,
+    action: str,
+    failure: Exception,
+    auth_status: str,
+) -> None:
+    """The detail dialog tells provider trouble (try again later) from a refused refresh."""
+    cred = await create_test_credential(
+        db,
+        CredentialCreation(
+            definition_key="mcp_oauth2",
+            name="expired",
+            data={
+                "access_token": "old",
+                "refresh_token": "refresh",
+                "expires_at": 1,
+                "access_token_url": "https://issuer.example/token",
+                "client_id": "cid",
+                "authentication": "none",
+            },
+        ),
+        unit_context(TEST_USER_ID),
+    )
+    server = McpServer(
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        user_id=TEST_USER_ID,
+        name="Expired OAuth MCP",
+        transport="streamable_http",
+        url="https://mcp.example.com",
+        credential_id=cred.id,
+    )
+    db.add(server)
+    await db.commit()
+
+    async def fail_refresh(_credentials: dict[str, Any]) -> dict[str, Any]:
+        raise failure
+
+    monkeypatch.setattr(registry.require("mcp_oauth2"), "pre_authentication", fail_refresh)
+
+    response = await client.post(f"/api/mcp-servers/{server.id}/{action}")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["success"], body["auth_status"]) == (False, auth_status)

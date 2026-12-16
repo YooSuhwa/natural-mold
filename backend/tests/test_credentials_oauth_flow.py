@@ -363,3 +363,138 @@ async def test_update_drops_oauth_session_when_mcp_server_url_changes(
     assert "access_token" not in payload
     assert "refresh_token" not in payload
     assert "expires_at" not in payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["disabled", "edited", "disabled_during_exchange"])
+async def test_oauth_popup_cannot_undo_a_later_change(
+    db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.routers import credential_oauth
+    from tests.conftest import TestSession
+
+    cred = await create_test_credential(
+        db,
+        CredentialCreation(
+            definition_key="mcp_oauth2",
+            name="Calendar",
+            data={
+                "client_id": "app",
+                "auth_url": "https://id.example/authorize",
+                "access_token_url": "https://id.example/token",
+            },
+        ),
+        unit_context(TEST_USER_ID),
+    )
+    await db.commit()
+    cid = cred.id
+    started = await client.post(f"/api/oauth2-credential/auth/{cid}")
+    assert started.status_code == 200
+    await db.refresh(cred)
+    original = cred.data_encrypted
+    check = AsyncMock()
+    monkeypatch.setattr(credential_oauth, "request_checks_after_change", check)
+
+    async def change_connection() -> None:
+        async with TestSession() as other:
+            row = await other.get_one(type(cred), cid)
+            if change == "edited":
+                row.name = "Different account"
+            else:
+                row.status = "disabled"
+            await other.commit()
+
+    if change != "disabled_during_exchange":
+        await change_connection()
+
+    async def exchange(data: dict[str, Any]) -> dict[str, Any]:
+        if change == "disabled_during_exchange":
+            await change_connection()
+        return {"access_token": "unexpected"}
+
+    grant = AsyncMock(side_effect=exchange)
+    monkeypatch.setattr(registry.require("mcp_oauth2"), "pre_authentication", grant)
+    response = await client.get(
+        "/api/oauth2-credential/callback", params={"code": "test", "state": started.json()["state"]}
+    )
+    assert response.status_code == 400
+    await db.refresh(cred)
+    assert cred.status == ("active" if change == "edited" else "disabled")
+    assert cred.data_encrypted == original
+    assert grant.await_count == int(change == "disabled_during_exchange")
+    check.assert_not_awaited()
+    assert (await db.execute(select(CredentialOAuthState))).scalar_one().consumed_at is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("grant", ["offline", "missing_refresh", "partial", "refused"])
+async def test_google_workspace_reconnect_exchanges_code_and_replaces_revoked_token(
+    db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch, grant: str
+) -> None:
+    import importlib
+    from urllib.parse import parse_qs, urlsplit
+
+    import httpx
+
+    cred = await create_test_credential(
+        db,
+        CredentialCreation(
+            definition_key="google_workspace_oauth2",
+            name="Workspace",
+            data={
+                "client_id": "app",
+                "client_secret": "test",
+                "refresh_token": "revoked",
+            },
+        ),
+        unit_context(TEST_USER_ID),
+    )
+    cred.status = "auth_needed"
+    await db.commit()
+    started = await client.post(f"/api/oauth2-credential/auth/{cred.id}")
+    assert started.status_code == 200
+    url = urlsplit(started.json()["authorization_url"])
+    assert url.hostname == "accounts.google.com"
+    query = parse_qs(url.query)
+    assert query["access_type"] == ["offline"] and query["prompt"] == ["consent"]
+    assert query["code_challenge_method"] == ["S256"]
+    assert "https://www.googleapis.com/auth/gmail.send" in query["scope"][0].split()
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "https://oauth2.googleapis.com/token"
+        form = parse_qs(request.content.decode())
+        assert form["grant_type"] == ["authorization_code"]
+        assert form["code"] == ["new-code"] and form["redirect_uri"] == query["redirect_uri"]
+        assert form["code_verifier"] and "refresh_token" not in form
+        if grant == "refused":
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        if grant == "missing_refresh":
+            return httpx.Response(200, json={"access_token": "fresh"})
+        if grant == "partial":
+            return httpx.Response(
+                200, json={"access_token": "fresh", "refresh_token": "rotated", "scope": "openid"}
+            )
+        return httpx.Response(200, json={"access_token": "fresh", "refresh_token": "rotated"})
+
+    google = importlib.import_module("app.credentials.definitions.google_workspace_oauth2")
+    monkeypatch.setattr(
+        google,
+        "outbound_http_client",
+        lambda **kw: AsyncClient(transport=httpx.MockTransport(provider)),
+    )
+    response = await client.get(
+        "/api/oauth2-credential/callback", params={"code": "new-code", "state": query["state"][0]}
+    )
+    await db.refresh(cred)
+    payload = credential_service.decrypt_data(cred.data_encrypted)
+    if grant != "offline":
+        assert response.status_code == 400
+        assert cred.status == "auth_needed"
+        assert payload["refresh_token"] == "revoked"
+        return
+    assert response.status_code == 200
+    assert cred.status == "active"
+    assert (payload["access_token"], payload["refresh_token"]) == ("fresh", "rotated")
+    assert "authorization_code" not in payload and "code_verifier" not in payload

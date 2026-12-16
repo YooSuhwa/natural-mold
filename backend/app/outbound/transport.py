@@ -28,7 +28,12 @@ from typing import Any, cast
 import httpcore
 import httpx
 
-from app.outbound.destination import OutboundBlockedError, check_bound_destination, require_https
+from app.outbound.destination import (
+    OutboundBlockedError,
+    OutboundResolveError,
+    check_bound_destination,
+    require_https,
+)
 from app.outbound.hosts import is_ip_literal, normalize_host, private_allowed
 
 Resolver = Callable[[str, int], Awaitable[list[str]]]
@@ -83,7 +88,7 @@ async def public_addresses(host: str, port: int, resolver: Resolver) -> list[str
     try:
         resolved = await resolver(host, port)
     except OSError as exc:
-        raise OutboundBlockedError(f"host '{host}' could not be resolved") from exc
+        raise OutboundResolveError(f"host '{host}' could not be resolved") from exc
     return _public(host, resolved)
 
 

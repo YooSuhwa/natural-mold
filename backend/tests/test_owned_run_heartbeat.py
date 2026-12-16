@@ -137,6 +137,42 @@ async def test_an_owned_run_poll_retries_after_a_lost_connection(
 
 
 @pytest.mark.asyncio
+async def test_an_owned_run_poll_retries_when_the_driver_is_out_of_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """asyncpg read the server's goodbye before the socket closed, so the next statement
+    raises its ``InternalClientError``. The poll, a fresh read and an idempotent beat, tries
+    again on a fresh session instead of ending the run."""
+    run, agent, conversation = await seed_runtime_run()
+    await _running(run.id, beat=_ago(3600), worker="api-1")
+    monkeypatch.setattr(conversation_run_worker, "_heartbeat_interval_seconds", lambda: 0.0)
+    monkeypatch.setattr(run_state_observer, "_RECONNECT_SECONDS", 0.05)
+    real = agent_execution_runtime.async_session
+    failures = 1
+
+    def out_of_step() -> Any:
+        nonlocal failures
+        if failures:
+            failures -= 1
+            raise asyncpg.InternalClientError(
+                "cannot switch to state 12; another operation (2) is in progress"
+            )
+        return real()
+
+    monkeypatch.setattr(agent_execution_runtime, "async_session", out_of_step)
+    owner = agent_execution_runtime.OwnedRuntime(runtime_request(run, agent, conversation), "api-1")
+
+    poll = asyncio.ensure_future(agent_execution_supervision.poll_cancel(owner, True))
+    await asyncio.sleep(0.6)
+
+    assert not poll.done()
+    poll.cancel()
+    assert failures == 0
+    beat = (await _status(run.id))[1]
+    assert beat is not None and beat > _ago(60)
+
+
+@pytest.mark.asyncio
 async def test_an_owned_run_poll_still_fails_on_an_error_that_is_not_a_lost_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -12,6 +12,7 @@ import {
   type Page,
 } from '@playwright/test'
 import { test, expect } from './fixtures'
+import { waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 import { approveExecuteInSkill, waitForAcceptedRunStart } from './langgraph-v3-helpers'
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? '8001'
@@ -577,10 +578,13 @@ test.describe('Document artifact viewers', () => {
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
 
     for (const item of cases) {
-      const parentRunId = await waitForAcceptedRunStart(page, setup.conversationId, () =>
-        sendMessage(page, `${item.marker} 문서를 생성해서 artifact viewer로 확인해줘.`),
+      const { runId: parentRunId, request } = await waitForAgUiStart(
+        page,
+        () => sendMessage(page, `${item.marker} 문서를 생성해서 artifact viewer로 확인해줘.`),
+        setup.conversationId,
       )
-      const resumedRunId = await approveExecuteInSkill(page, item.skill)
+      await errors.expectCompletedStream(request)
+      const resumedRunId = await approveExecuteInSkill(page, item.skill, errors)
       const resumed = await getJson<RunRow>(
         api,
         `${API_BASE}/api/conversations/${setup.conversationId}/runs/${resumedRunId}`,
@@ -595,6 +599,11 @@ test.describe('Document artifact viewers', () => {
         await checkPreviewZoom(artifactViewerPanel(page, item.filename))
       }
       await screenshot(page, captureDir, `${item.extension}-viewer.png`)
+      if (item !== cases.at(-1) || test.info().config.metadata.requireEngines) {
+        const panel = artifactViewerPanel(page, item.filename)
+        await panel.getByRole('button', { name: '패널 닫기', exact: true }).click()
+        await expect(panel).toBeHidden()
+      }
     }
 
     let lastName = cases[cases.length - 1].filename
@@ -2000,7 +2009,7 @@ test.describe('Document artifact viewers', () => {
       { title: '첨부 참조 검사' },
     )
     const flags = await getJson<{ read_v2: boolean }>(api, API_BASE + '/api/documents/capabilities')
-    expect(flags.read_v2).toBe(config.requireEngines)
+    expect(flags.read_v2).toBe(config.documentReadV2)
     const searches: string[] = []
     const track = (request: { url(): string }) => {
       const url = new URL(request.url())

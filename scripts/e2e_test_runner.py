@@ -62,6 +62,7 @@ from e2e_runner_scenario import (
     resource_facts,
     secrets_from_environment,
     selection_environment,
+    supports_local_trace,
 )
 from postgres_manifest_io import RunnerInterrupted, defer_cleanup_signals
 from postgres_runner_runtime import OwnedContainer
@@ -211,6 +212,12 @@ def _run(
             )
             secrets_to_scan += (inherited["E2E_LLM_API_KEY"], proxy.token)
         assert_ports_available(ports)
+        if (
+            not inherited.get("CI")
+            and inherited.get("E2E_LOCAL_TRACE") == "1"
+            and supports_local_trace(project, effective_arguments)
+        ):
+            env["E2E_LOCAL_TRACE"] = "1"
         execution = run_owned_process(
             playwright_argv(project, effective_arguments, selection_only=False),
             cwd=resources.run_root / "frontend",

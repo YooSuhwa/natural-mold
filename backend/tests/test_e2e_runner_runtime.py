@@ -15,6 +15,7 @@ import e2e_runner_runtime as runtime
 import postgres_runner_runtime as docker_runtime
 from e2e_cleanup_export_paths import read_regular
 from e2e_runner_runtime import ProvisioningError
+from e2e_runner_scenario import supports_local_trace
 
 
 def test_prepare_run_root_uses_physical_temp_parent_for_safe_receipt_reads(
@@ -189,3 +190,13 @@ def test_partial_cleanup_when_another_container_exits(
         runtime.provision_resources("scripted", "scripted-smoke")
     assert snapshots == 3
     assert error.value.cleanup["foreign_containers_preserved"] is preserved
+
+
+def test_local_trace_requires_explicit_scripted_regression_specs() -> None:
+    selected = ("e2e/design-baseline.spec.ts", "e2e/chat-langgraph-v3-regressions.spec.ts")
+    assert supports_local_trace("scripted-full", selected)
+    assert supports_local_trace("scripted-full", ("e2e/document-artifact-viewers.spec.ts",))
+    assert not supports_local_trace("scripted-full", ())
+    assert not supports_local_trace("scripted-full", (*selected, "e2e/account-mail.spec.ts"))
+    assert not supports_local_trace("live-manual", selected)
+    assert not supports_local_trace("scripted-capture", selected)

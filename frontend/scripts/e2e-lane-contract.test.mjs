@@ -57,6 +57,21 @@ import { collectJsonNodes, parseArguments, runIsolatedLane } from './run-e2e-lan
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 describe('E2E lane contract', () => {
+  it('preserves the runner trace opt-in across local scripted-full worker reloads only', () => {
+    const optIn = { E2E_LOCAL_TRACE: '1' }
+    const sanitize = (env) => sanitizePlaywrightEnvironment('scripted', env, 'scripted-full')
+    expect(sanitize(sanitize(optIn)).E2E_LOCAL_TRACE).toBe('1')
+    for (const env of [{}, { ...optIn, CI: '1' }, { ...optIn, E2E_SELECTION_ONLY: '1' }]) {
+      expect(sanitize(env).E2E_LOCAL_TRACE).toBeUndefined()
+    }
+    for (const project of ['scripted-smoke', 'scripted-capture', 'scripted-protected-webkit']) {
+      const env = project === 'scripted-protected-webkit' ? { ...optIn, E2E_PROTECTED_HTTPS: '1' } : optIn
+      expect(sanitizePlaywrightEnvironment('scripted', env, project).E2E_LOCAL_TRACE).toBeUndefined()
+    }
+    const live = { ...optIn, E2E_SELECTION_ONLY: '1' }
+    expect(sanitizePlaywrightEnvironment('live', live, 'live-manual').E2E_LOCAL_TRACE).toBeUndefined()
+  })
+
   it('enables attachment search in scripted-full without leaking it to smoke or live', () => {
     const full = sanitizePlaywrightEnvironment('scripted', {}, 'scripted-full')
     expect(full.DOCUMENT_READ_V2).toBe('true')

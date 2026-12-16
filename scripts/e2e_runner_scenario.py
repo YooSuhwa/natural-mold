@@ -72,6 +72,25 @@ def empty_cleanup() -> dict[str, bool | None]:
     }
 
 
+def supports_local_trace(project: Project, arguments: tuple[str, ...]) -> bool:
+    return (
+        project == "scripted-full"
+        and bool(arguments)
+        and set(arguments)
+        <= {
+            "e2e/chat-interactions.spec.ts",
+            "e2e/chat-langgraph-v3-regressions.spec.ts",
+            "e2e/chat-langgraph-v3.spec.ts",
+            "e2e/chat-run-lifecycle.spec.ts",
+            "e2e/chat-token-usage.spec.ts",
+            "e2e/design-baseline.spec.ts",
+            "e2e/document-artifact-viewers.spec.ts",
+            "e2e/draft-conversation-langgraph-v3.spec.ts",
+            "e2e/tool-approval.spec.ts",
+        }
+    )
+
+
 def playwright_argv(
     project: Project, arguments: tuple[str, ...], *, selection_only: bool
 ) -> list[str]:

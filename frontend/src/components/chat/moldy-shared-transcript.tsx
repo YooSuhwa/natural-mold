@@ -8,11 +8,15 @@ import { AgentAvatar } from '@/components/agent/agent-avatar'
 import { InboxMessageNote } from '@/components/chat/inbox-message-note'
 import { CollapsiblePill } from '@/components/chat/tool-ui/collapsible-pill'
 import { parseInboxMessage } from '@/lib/chat/inbox-message'
+import { stoppedForConnection } from '@/lib/share/connection-stop'
 import { extractChips, type ChipInfo } from '@/lib/share/extract-chips'
 import type { Message } from '@/lib/types'
 import type { SharedConversationView, TurnTrace } from '@/lib/types/share'
 
-export type MoldyPublicTranscript = Pick<SharedConversationView, 'messages' | 'agent' | 'traces'>
+export type MoldyPublicTranscript = Pick<
+  SharedConversationView,
+  'messages' | 'agent' | 'traces' | 'connection_stop_notice' | 'connection_stopped'
+>
 
 const SharedMarkdownContent = dynamic(
   () => import('@/components/chat/markdown-content').then((m) => m.MarkdownContent),
@@ -22,9 +26,22 @@ const SharedMarkdownContent = dynamic(
   },
 )
 
-export function MoldySharedTranscript({ messages, agent, traces }: MoldyPublicTranscript) {
+export function MoldySharedTranscript({
+  messages,
+  agent,
+  traces,
+  connection_stop_notice: connectionStops = false,
+  connection_stopped: requestStopped = false,
+}: MoldyPublicTranscript) {
   const t = useTranslations('sharedConversation')
-  const turnGroups = useMemo(() => groupMessagesIntoTurns(messages, traces), [messages, traces])
+  const status = useTranslations('chat.connection.status')
+  const turnGroups = useMemo(
+    () => groupMessagesIntoTurns(messages, traces, connectionStops),
+    [messages, traces, connectionStops],
+  )
+  const last = turnGroups.at(-1)
+  const trailingStop =
+    connectionStops && requestStopped && !(last?.kind === 'assistant' && last.stopped)
 
   return (
     <section className="py-10 sm:py-14">
@@ -38,9 +55,15 @@ export function MoldySharedTranscript({ messages, agent, traces }: MoldyPublicTr
               key={group.messages[0]?.id ?? `turn-${i}`}
               messages={group.messages}
               chips={group.chips}
+              stopped={group.stopped}
               agent={agent}
             />
           ),
+        )}
+        {trailingStop && (
+          <li className="text-center text-sm text-muted-foreground break-keep">
+            {status('sharedRecord')}
+          </li>
         )}
       </ol>
     </section>
@@ -49,7 +72,7 @@ export function MoldySharedTranscript({ messages, agent, traces }: MoldyPublicTr
 
 type TurnGroup =
   | { kind: 'user'; message: Message }
-  | { kind: 'assistant'; messages: Message[]; chips: ChipInfo[] }
+  | { kind: 'assistant'; messages: Message[]; chips: ChipInfo[]; stopped: boolean }
 
 export function isVisibleInPublic(message: Message): boolean {
   if (message.role === 'tool') return false
@@ -59,7 +82,11 @@ export function isVisibleInPublic(message: Message): boolean {
   )
 }
 
-function groupMessagesIntoTurns(messages: Message[], traces: TurnTrace[]): TurnGroup[] {
+function groupMessagesIntoTurns(
+  messages: Message[],
+  traces: TurnTrace[],
+  connectionStops: boolean,
+): TurnGroup[] {
   const groups: TurnGroup[] = []
   const tracesByMessage = new Map<string, number[]>()
   const legacyTraces: TurnTrace[] = []
@@ -79,8 +106,6 @@ function groupMessagesIntoTurns(messages: Message[], traces: TurnTrace[]): TurnG
     const turn = pending
     pending = []
     const visible = turn.filter(isVisibleInPublic)
-    if (!visible.length) return
-
     const matching = new Set<number>()
     for (const message of turn) {
       for (const trace of tracesByMessage.get(message.id) ?? []) {
@@ -88,12 +113,16 @@ function groupMessagesIntoTurns(messages: Message[], traces: TurnTrace[]): TurnG
       }
     }
     const linked = [...matching].sort((left, right) => left - right)
+    const last = linked.at(-1)
+    const stopped = connectionStops && last !== undefined && stoppedForConnection(traces[last])
+    if (!visible.length && !stopped) return
+
     for (const index of linked) usedTraces.add(index)
     const legacy = !linked.length ? legacyTraces[nextLegacyTrace++] : undefined
     const chips = legacy
       ? extractChips(legacy)
       : linked.flatMap((index) => extractChips(traces[index]))
-    groups.push({ kind: 'assistant', messages: visible, chips })
+    groups.push({ kind: 'assistant', messages: visible, chips, stopped })
   }
 
   for (const message of messages) {
@@ -146,12 +175,15 @@ function UserMessageItem({ message }: { message: Message }) {
 function AssistantTurnItem({
   messages,
   chips,
+  stopped,
   agent,
 }: {
   messages: Message[]
   chips: ChipInfo[]
+  stopped: boolean
   agent: SharedConversationView['agent']
 }) {
+  const t = useTranslations('chat.connection.status')
   return (
     <li className="space-y-3">
       <div className="flex items-center gap-2">
@@ -175,6 +207,7 @@ function AssistantTurnItem({
         {messages.map((m) => (
           <SharedMarkdownContent key={m.id} content={m.content} />
         ))}
+        {stopped && <p className="text-sm text-muted-foreground">{t('sharedRecord')}</p>}
       </div>
     </li>
   )

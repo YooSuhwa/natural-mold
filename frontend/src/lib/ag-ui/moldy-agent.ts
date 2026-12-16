@@ -3,6 +3,7 @@ import {
   HttpAgent,
   runHttpRequest,
   transformHttpEventStream,
+  type AgentStateMutation,
   type AgentSubscriber,
 } from '@ag-ui/client'
 import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
@@ -17,6 +18,16 @@ import {
   type ConversationGateNotice,
 } from '@/lib/chat-runs/conversation-gate-error'
 import { announceIfAgentNotReady } from '@/lib/chat/agent-not-ready-signal'
+import { parseConnectionDetails } from '@/lib/chat/connection-requirement'
+import {
+  announceConnectionCommandAccepted,
+  announceConnectionRequired,
+  connectionCommandOf,
+  connectionRequiredQueueError,
+  isConnectionRequiredFailure,
+  type ConnectionCommand,
+} from '@/lib/chat/connection-required-signal'
+import { announceConnectionWait, parseConnectionWaitStart } from '@/lib/chat/connection-wait'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 import type { QueueRunStartAcceptance } from '@/lib/chat/message-queue/server-message-queue-contract'
 import { queueInputText } from '@/lib/chat/message-queue/queue-message-projection'
@@ -57,6 +68,7 @@ export interface MoldyAgUiAgentOptions {
   readonly onQuotaDenied?: (stop: BudgetRecovery) => void
   readonly onBeforeSubmit?: () => void
   readonly onAccepted?: (receipt: MoldyAgUiAcceptance) => void
+  readonly onConnectionWaitAccepted?: () => void
   readonly onRunClaimed?: (binding: { publicRunId: string; physicalRunId: string }) => void
   readonly onPublicEvent?: (
     event: BaseEvent,
@@ -147,7 +159,11 @@ export class MoldyAgUiAgent extends HttpAgent {
     return signalForOrgScope(scope, path, local) ?? local
   }
 
-  private async request(path: string, init: RequestInit): Promise<Response> {
+  private async request(
+    path: string,
+    init: RequestInit,
+    connection?: ConnectionCommand | null,
+  ): Promise<Response> {
     const { options } = this.session
     const signal = this.scopeSignal(init.signal)
     signal.throwIfAborted()
@@ -169,6 +185,15 @@ export class MoldyAgUiAgent extends HttpAgent {
       const { code, message, details } = await readApiErrorBody(response, {
         fallbackCode: 'UNKNOWN_ERROR',
       })
+      if (connection && details) {
+        announceConnectionRequired({
+          conversationId: options.conversationId,
+          requirements: parseConnectionDetails(details),
+          command: connection,
+          status: response.status,
+          code,
+        })
+      }
       const gate = conversationGateFailure(code)
       if (gate) {
         throw new ApiError(
@@ -305,14 +330,19 @@ export class MoldyAgUiAgent extends HttpAgent {
         : undefined
     const display = session.localInput
     if (localInputId && display?.policyVersion()) display.replace(localInputId, '')
+    const connection = connectionCommandOf(input, command, activate)
     let response: Response
     try {
-      response = await this.request(session.path + '/runs', {
-        method: 'POST',
-        headers: { Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE },
-        body: JSON.stringify(command),
-        signal,
-      })
+      response = await this.request(
+        session.path + '/runs?connectionWait=1',
+        {
+          method: 'POST',
+          headers: { Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE },
+          body: JSON.stringify(command),
+          signal,
+        },
+        connection,
+      )
     } catch (error) {
       if (error instanceof ApiError && error.status === 429 && error.code === 'quota_exceeded') {
         const parsed = quotaStop.safeParse(error.details)
@@ -329,6 +359,7 @@ export class MoldyAgUiAgent extends HttpAgent {
         command.runId === this.webCommandId &&
         !signal.aborted &&
         (credential || disconnected) &&
+        !(connection && isConnectionRequiredFailure(error)) &&
         session.options.onSendFailure
       ) {
         const message = command.messages[0]
@@ -369,15 +400,17 @@ export class MoldyAgUiAgent extends HttpAgent {
     }
     try {
       const contentType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
-      if (
-        contentType !== 'text/event-stream' &&
-        (activate || contentType !== QUEUE_RECEIPT_MEDIA_TYPE)
-      ) {
+      const json = contentType === QUEUE_RECEIPT_MEDIA_TYPE
+      if (contentType !== 'text/event-stream' && !json) {
         throw new Error('Chat command did not return an event stream.')
       }
       const receipt = readAcceptance(response.headers, command.runId)
-      if (contentType === QUEUE_RECEIPT_MEDIA_TYPE) {
-        const body: unknown = await response.json()
+      const body: unknown = json ? await response.json() : undefined
+      const wait = json ? parseConnectionWaitStart(body) : null
+      if (json && !wait && activate) {
+        throw new Error('Chat command did not return an event stream.')
+      }
+      if (json) {
         if (
           !receipt.queue ||
           typeof body !== 'object' ||
@@ -387,6 +420,19 @@ export class MoldyAgUiAgent extends HttpAgent {
         )
           throw new Error('Chat queue receipt does not match the accepted input.')
       }
+      if (wait) {
+        announceConnectionWait({ conversationId: session.options.conversationId, ...wait })
+        if (connection)
+          announceConnectionCommandAccepted({
+            conversationId: session.options.conversationId,
+            command: connection,
+          })
+        if (activate) {
+          session.options.onConnectionWaitAccepted?.()
+          throw connectionRequiredQueueError()
+        }
+        return { response, receipt }
+      }
       if (localInputId) void this.replaceAcceptedInput(localInputId, response.headers)
       if (activate || receipt.physicalRunId !== null) {
         session.selection = receipt.publicRunId
@@ -394,6 +440,11 @@ export class MoldyAgUiAgent extends HttpAgent {
         session.generation++
       }
       if (activate) session.options.onAccepted?.(receipt)
+      if (connection)
+        announceConnectionCommandAccepted({
+          conversationId: session.options.conversationId,
+          command: connection,
+        })
       return { response, receipt }
     } catch (error) {
       void response.body?.cancel().catch(() => {})
@@ -596,6 +647,24 @@ export class MoldyAgUiAgent extends HttpAgent {
     } finally {
       this.finishReader()
     }
+  }
+
+  protected override onError(input: RunAgentInput, error: Error, subscribers: AgentSubscriber[]) {
+    if (!(error instanceof Error) || !isConnectionRequiredFailure(error))
+      return super.onError(input, error, subscribers)
+    let held = false
+    const hold: AgentSubscriber = {
+      onRunFailed: () => {
+        held = true
+        return { stopPropagation: true } as AgentStateMutation
+      },
+    }
+    return super.onError(input, error, [...subscribers, hold]).pipe(
+      map((mutation) => {
+        if (held) throw error
+        return mutation
+      }),
+    )
   }
 
   private async submitQueueCommand(

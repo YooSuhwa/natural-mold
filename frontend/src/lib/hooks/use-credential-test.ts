@@ -23,8 +23,13 @@ export function usePreviewTestCredential() {
   })
 }
 
+export type StartOAuth2Input = string | { readonly id: string; readonly scope?: string | null }
+
 export function useStartOAuth2() {
   return useMutation({
-    mutationFn: (id: string) => credentialsApi.startOAuth2(id),
+    mutationFn: (input: StartOAuth2Input) =>
+      typeof input === 'string' || !input.scope
+        ? credentialsApi.startOAuth2(typeof input === 'string' ? input : input.id)
+        : credentialsApi.startOAuth2(input.id, { scope: input.scope }),
   })
 }

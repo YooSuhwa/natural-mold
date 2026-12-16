@@ -3,6 +3,7 @@ import type { APIRequestContext, Page, Request } from '@playwright/test'
 import { z } from 'zod'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { branchStage, observeBranch } from './helpers/branch-observation'
+import { readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 import { observeChatTurns } from './helpers/turn-observation'
 
 const API =
@@ -92,8 +93,17 @@ test.describe('Chat interactions', () => {
     ).json()) as { id: string }
     await page.goto(`/agents/${agentId}/conversations/${conv.id}`)
     await fillComposer(page, text)
-    await page.getByRole('button', { name: /전송/ }).click()
-    await expect(page.getByText(text).first()).toBeVisible()
+    const accepted = await waitForAgUiStart(
+      page,
+      () => page.getByRole('button', { name: /전송/ }).click(),
+      conv.id,
+    )
+    const sent = readAgUiRunInput(accepted.request, conv.id)?.messages.at(-1)
+    expect(sent?.role).toBe('user')
+    if (Array.isArray(sent?.content)) expect(sent.content).toEqual([{ type: 'text', text }])
+    else expect(sent?.content).toBe(text)
+    const user = page.locator('[data-moldy-message-role="user"]')
+    await expect(user.getByText(text, { exact: true })).toBeVisible()
     await expect
       .poll(() => assistantCount(request, conv.id), { timeout: 60_000 })
       .toBeGreaterThan(0)

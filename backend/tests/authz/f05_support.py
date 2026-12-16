@@ -3,6 +3,7 @@
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import (
@@ -76,6 +77,13 @@ async def bind(
             credential_id=credential.id,
         )
     )
+    await db.commit()
+
+
+async def require_links(db: AsyncSession, agent: Agent) -> None:
+    """Mark the agent's tool and MCP tool links required (a run must not start without)."""
+    for model in (AgentToolLink, AgentMcpToolLink):
+        await db.execute(update(model).where(model.agent_id == agent.id).values(required=True))
     await db.commit()
 
 

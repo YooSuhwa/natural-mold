@@ -350,8 +350,12 @@ async def test_generate_system_prompt_success():
 
 
 @pytest.mark.asyncio
-async def test_generate_system_prompt_fallback():
+@pytest.mark.parametrize("manifest", [True, False])
+async def test_generate_system_prompt_fallback(
+    monkeypatch: pytest.MonkeyPatch, manifest: bool
+) -> None:
     """When LLM returns None, fallback prompt is generated."""
+    monkeypatch.setattr("app.config.settings.tool_manifest_prompt_enabled", manifest)
     with patch(
         "app.agent_runtime.builder.sub_agents.prompt_generator.invoke_for_text",
         new_callable=AsyncMock,
@@ -364,13 +368,22 @@ async def test_generate_system_prompt_fallback():
         result = await generate_system_prompt(intent, tools, [])
         assert "Weather Bot" in result
         assert "## Role" in result
-        assert "Web Search" in result
+        if manifest:
+            assert "## Workflow" in result
+            assert "## Tool Guidelines" not in result
+            assert "Web Search" not in result
+        else:
+            assert "Web Search" in result
         assert "전문적으로" in result and "전문적으로으로" not in result
 
 
 @pytest.mark.asyncio
-async def test_generate_system_prompt_no_tools_fallback():
+@pytest.mark.parametrize("manifest", [True, False])
+async def test_generate_system_prompt_no_tools_fallback(
+    monkeypatch: pytest.MonkeyPatch, manifest: bool
+) -> None:
     """Fallback prompt with no tools."""
+    monkeypatch.setattr("app.config.settings.tool_manifest_prompt_enabled", manifest)
     with patch(
         "app.agent_runtime.builder.sub_agents.prompt_generator.invoke_for_text",
         new_callable=AsyncMock,
@@ -380,7 +393,12 @@ async def test_generate_system_prompt_no_tools_fallback():
 
         intent = _make_intent()
         result = await generate_system_prompt(intent, [], [])
-        assert "사용 가능한 도구가 없습니다" in result
+        if manifest:
+            assert "## Workflow" in result
+            assert "## Tool Guidelines" not in result
+            assert "사용 가능한 도구가 없습니다" not in result
+        else:
+            assert "사용 가능한 도구가 없습니다" in result
 
 
 @pytest.mark.asyncio

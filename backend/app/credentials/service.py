@@ -391,6 +391,8 @@ async def update(
                 for key in OAUTH_PRESERVED_FIELDS:
                     if key in existing and key not in payload:
                         payload[key] = existing[key]
+        elif patch.merge_data:
+            payload = {**await tenant_encryption.open_payload(credential, db=db), **payload}
         await tenant_encryption.seal(credential, payload, db=db)
         metadata["data_changed"] = True
     if patch.is_shared is not None:

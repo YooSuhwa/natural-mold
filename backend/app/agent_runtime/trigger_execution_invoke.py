@@ -27,12 +27,14 @@ from app.agent_runtime.trigger_execution_materialization import (
 )
 from app.approvals.emergency import STOPPED_CODE
 from app.config import settings
+from app.credentials import connection_requirements as requirements
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.guardrails.history import watch_refused_input
 from app.guardrails.policy import resolve as resolve_guardrails
 from app.guardrails.policy import resolve_tool_risk
 from app.models.agent import Agent
+from app.models.conversation_run import ConversationRun
 from app.services import trigger_service
 
 logger = logging.getLogger("app.agent_runtime.trigger_executor")
@@ -177,11 +179,16 @@ async def invoke_trigger_run(
         conversation_id=conversation.id,
         root_agent_id=agent.id,
         context=context,
+        connection_skipped=tuple(cfg.connection_skipped),
     )
 
     async def legacy_fallback() -> Any:
         async with tenant_session(context, maker=_executor_attr("async_session")) as child_db:
             await _configure_legacy_children(child_db, agent, cfg)
+            started = await child_db.get(ConversationRun, accepted.run_id)
+            if started is not None and cfg.connection_skipped:
+                requirements.record_skipped(started, cfg.connection_skipped)
+                await child_db.commit()
         return await invoke()
 
     try:

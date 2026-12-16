@@ -310,7 +310,13 @@ export function observeCompletedAgUiResponseReads(options: {
         if (init.method !== 'GET' || init.body || url.searchParams.size !== 1) return promise
         runId = url.searchParams.get('runId')
       } else {
-        if (init.method !== 'POST' || typeof init.body !== 'string' || url.search) return promise
+        if (
+          init.method !== 'POST' ||
+          typeof init.body !== 'string' ||
+          (url.search && url.search !== '?connectionWait=1')
+        ) {
+          return promise
+        }
         const command: unknown = JSON.parse(init.body)
         if (
           !record(command) ||

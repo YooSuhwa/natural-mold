@@ -149,6 +149,15 @@ const answerChoice = z.strictObject({
   index: z.number().int().min(0).max(31),
   label: answerText(200),
 })
+const roomConnectionRequirement = z.looseObject({
+  version: z.literal(1),
+  reason: z.enum(['missing', 'expired', 'scope_upgrade', 'owner_repair', 'transient']),
+  resource: z.looseObject({
+    type: z.enum(['mcp_server', 'tool', 'skill']),
+    name: z.string().min(1),
+  }),
+  fixable_by: z.enum(['me', 'owner']),
+})
 const roomWaitAnswer = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('text'), prompt, answerToken }),
   z.strictObject({
@@ -176,6 +185,7 @@ const roomWaitAnswer = z.discriminatedUnion('kind', [
       .array(z.enum(['retry', 'skip', 'cancel']))
       .min(1)
       .max(3),
+    connection: optional(roomConnectionRequirement),
   }),
 ])
 

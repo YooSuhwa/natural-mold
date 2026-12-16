@@ -86,7 +86,7 @@ async def _require_connection(
     if (
         credential.id != expected.credential_id
         or credential.status != "active"
-        or credential.updated_at.isoformat() != expected.revision
+        or credential.connection_revision != expected.revision
         or tuple(sorted(credential.allowed_hosts or ())) != expected.allowed_hosts
     ):
         raise room_not_found()

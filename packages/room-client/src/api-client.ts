@@ -175,10 +175,15 @@ export async function apiFetchResponse(path: string, options?: RequestInit): Pro
   return withAuthRetry(path, signal, send)
 }
 
+async function finishNoContent<T>(response: Response): Promise<T> {
+  if (response.body) await response.text()
+  return undefined as T
+}
+
 export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await apiFetchResponse(path, options)
   if (!response.ok) await throwApiError(response, 'UNKNOWN_ERROR')
-  if (response.status === 204) return undefined as T
+  if (response.status === 204) return finishNoContent<T>(response)
   if (response.status === 202) {
     const text = await response.text()
     return (text ? JSON.parse(text) : undefined) as T
@@ -243,7 +248,7 @@ export async function apiUpload<T>(
 
   const response = await withAuthRetry(path, scopedSignal, send)
   if (!response.ok) await throwApiError(response, 'UPLOAD_ERROR')
-  if (response.status === 204) return undefined as T
+  if (response.status === 204) return finishNoContent<T>(response)
   return response.json()
 }
 

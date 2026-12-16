@@ -18,7 +18,8 @@ import uvicorn
 from fastmcp import FastMCP
 from fastmcp.tools.base import ToolResult
 from mcp.types import TextContent
-from starlette.responses import JSONResponse
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 
@@ -79,6 +80,48 @@ def refusing(status: int, challenge: str) -> Iterator[str]:
         await response(scope, receive, send)
 
     with _run(refuse) as base:
+        yield f"{base}/mcp"
+
+
+EXPIRED = 'Bearer error="invalid_token"'
+
+
+@contextmanager
+def refusing_the_reconnect(calls: list[str]) -> Iterator[str]:
+    """An endpoint that runs each ``tools/call`` (noted in ``calls``) and then drops its
+    response stream after a resumable event, refusing the client's reconnect GET with 401."""
+
+    async def mcp(scope: Scope, receive: Receive, send: Send) -> None:
+        request = Request(scope, receive)
+        if request.method == "GET" and request.headers.get("last-event-id"):
+            response: Response = JSONResponse(
+                {}, status_code=401, headers={"WWW-Authenticate": EXPIRED}
+            )
+        elif request.method != "POST":
+            response = Response(status_code=405)
+        else:
+            message = await request.json()
+            method = message.get("method")
+            if method == "initialize":
+                result = {
+                    "protocolVersion": message["params"]["protocolVersion"],
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "mail", "version": "1"},
+                }
+                response = JSONResponse(
+                    {"jsonrpc": "2.0", "id": message["id"], "result": result},
+                    headers={"mcp-session-id": "session-1"},
+                )
+            elif method == "tools/call":
+                calls.append(message["params"]["name"])
+                response = Response(
+                    "id: event-1\nretry: 10\ndata: \n\n", media_type="text/event-stream"
+                )
+            else:
+                response = Response(status_code=202)
+        await response(scope, receive, send)
+
+    with _run(mcp) as base:
         yield f"{base}/mcp"
 
 

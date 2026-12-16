@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { KeyRoundIcon, PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
@@ -34,13 +34,30 @@ interface CredentialBindingDialogProps {
   readonly agentName?: string | null
   readonly canContinue?: () => boolean
   readonly onConnected?: () => void
+  readonly mode?: 'choose' | 'create'
+  readonly createNotice?: ReactNode
 }
 
-function errorKey(error: unknown): 'typeMismatch' | 'notPerUser' | 'failed' {
+function errorKey(
+  error: unknown,
+): 'typeMismatch' | 'notPerUser' | 'unusable' | 'unusableConnectNew' | 'failed' {
   if (!(error instanceof ApiError)) return 'failed'
   if (error.code === 'credential_type_mismatch') return 'typeMismatch'
   if (error.code === 'credential_mode_not_per_user') return 'notPerUser'
+  if (error.code === 'credential_unusable') {
+    return error.details?.status === 'disabled' ? 'unusable' : 'unusableConnectNew'
+  }
   return 'failed'
+}
+
+type ListState = 'loading' | 'denied' | 'failed' | 'ready'
+
+function listState(data: unknown, error: unknown): ListState {
+  if (data) return 'ready'
+  if (!error) return 'loading'
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
+    ? 'denied'
+    : 'failed'
 }
 
 export function CredentialBindingDialog({
@@ -50,13 +67,24 @@ export function CredentialBindingDialog({
   agentName,
   canContinue,
   onConnected,
+  mode = 'choose',
+  createNotice,
 }: CredentialBindingDialogProps) {
   const t = useTranslations('readiness.binding')
-  const { data: credentials } = useCredentials()
+  const {
+    data: credentials,
+    error: listError,
+    refetch: reloadCredentials,
+    isFetching: listFetching,
+  } = useCredentials()
+  const list = listState(credentials, listError)
   const bind = useBindCredential()
   const { data: definitions } = useCredentialTypes()
   const { authorize } = useOAuthAuthorize()
   const [creating, setCreating] = useState(false)
+  const [created, setCreated] = useState(false)
+  const createdRef = useRef(false)
+  const createOnly = mode === 'create'
   const [awaitingOAuthId, setAwaitingOAuthId] = useState<string | null>(null)
   const mineId = useId()
   const { definitionKey } = target
@@ -92,9 +120,14 @@ export function CredentialBindingDialog({
     },
   })
 
-  const needsAuthorization = (credential: Credential) =>
-    credential.status !== 'active' &&
+  const hasOAuth = (credential: Credential) =>
     (definitions ?? []).some((d) => d.key === credential.definition_key && d.has_oauth)
+  const needsAuthorization = (credential: Credential) =>
+    credential.status !== 'active' && hasOAuth(credential)
+  const usable = (credential: Credential) =>
+    credential.status === 'active' ||
+    (hasOAuth(credential) &&
+      (credential.status === 'auth_needed' || credential.status === 'expired'))
 
   const connect = async (
     credentialId: string,
@@ -127,9 +160,40 @@ export function CredentialBindingDialog({
           oauth?.popup?.close()
           flowRef.current = null
           setAwaitingOAuthId(null)
-          toast.error(t(errorKey(error)))
+          const key = errorKey(error)
+          toast.error(t(key))
+          if (key === 'unusable' || key === 'unusableConnectNew') void reloadCredentials()
+          if (createOnly) {
+            createdRef.current = false
+            setCreated(false)
+            onOpenChange(false)
+          }
         },
       },
+    )
+  }
+
+  if (createOnly) {
+    return (
+      <CredentialCreateModal
+        open={open && !created}
+        onOpenChange={(next) => {
+          if (!next && !createdRef.current) onOpenChange(false)
+        }}
+        presetDefinitionKey={definitionKey ?? undefined}
+        initialName={target.resourceName}
+        authorizeOAuth
+        canContinue={canContinue}
+        notice={createNotice}
+        onCreated={(credentialId, options) => {
+          createdRef.current = true
+          setCreated(true)
+          void connect(
+            credentialId,
+            options?.oauthStarted ? { popup: options.popup, started: true } : undefined,
+          )
+        }}
+      />
     )
   }
 
@@ -151,7 +215,30 @@ export function CredentialBindingDialog({
             <h3 id={mineId} className="text-xs font-medium text-muted-foreground">
               {t('mine')}
             </h3>
-            {candidates.length === 0 ? (
+            {list === 'loading' ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {t('loading')}
+              </p>
+            ) : list === 'denied' || list === 'failed' ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center gap-3 rounded-md border border-border px-3 py-2"
+              >
+                <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+                  {t(list === 'denied' ? 'listDenied' : 'listFailed')}
+                </p>
+                {list === 'failed' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={listFetching}
+                    onClick={() => void reloadCredentials()}
+                  >
+                    {t('retry')}
+                  </Button>
+                )}
+              </div>
+            ) : candidates.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t('empty')}</p>
             ) : (
               <ul className="space-y-2">
@@ -163,12 +250,27 @@ export function CredentialBindingDialog({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{credential.name}</p>
                       <StatusChip variant={credential.status} className="mt-1" />
+                      {!usable(credential) && (
+                        <p
+                          id={`${mineId}-${credential.id}`}
+                          className="mt-1 text-xs text-muted-foreground"
+                        >
+                          {t(
+                            credential.status === 'disabled'
+                              ? 'unusableHint'
+                              : 'unusableHintConnectNew',
+                          )}
+                        </p>
+                      )}
                     </div>
                     <Button
                       size="sm"
-                      disabled={bind.isPending}
+                      disabled={bind.isPending || !usable(credential)}
+                      aria-describedby={
+                        usable(credential) ? undefined : `${mineId}-${credential.id}`
+                      }
                       onClick={() => {
-                        if (canContinue?.() === false) return
+                        if (canContinue?.() === false || !usable(credential)) return
                         void connect(
                           credential.id,
                           needsAuthorization(credential)
@@ -185,20 +287,22 @@ export function CredentialBindingDialog({
               </ul>
             )}
           </section>
-          <div className="flex items-center gap-3 rounded-md border border-dashed border-border px-3 py-2">
-            <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t('createHelp')}</p>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={bind.isPending}
-              onClick={() => {
-                if (canContinue?.() !== false) setCreating(true)
-              }}
-            >
-              <PlusIcon className="size-3.5" />
-              {t('create')}
-            </Button>
-          </div>
+          {list === 'ready' && (
+            <div className="flex items-center gap-3 rounded-md border border-dashed border-border px-3 py-2">
+              <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t('createHelp')}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={bind.isPending}
+                onClick={() => {
+                  if (canContinue?.() !== false) setCreating(true)
+                }}
+              >
+                <PlusIcon className="size-3.5" />
+                {t('create')}
+              </Button>
+            </div>
+          )}
         </DialogShell.Body>
         <DialogShell.Footer>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
