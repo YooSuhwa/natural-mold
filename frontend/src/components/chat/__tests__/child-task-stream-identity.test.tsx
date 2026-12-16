@@ -166,6 +166,7 @@ describe('managed child stream identity', () => {
       expect(screen.queryByText(snapshot.name)).not.toBeInTheDocument()
       expect(sdk.messages).not.toHaveBeenCalled()
 
+      await waitFor(() => expect(sdk.list).toHaveBeenCalledTimes(1))
       await act(async () => {
         finishLookup({ items: [], enabled: false, allow_legacy_details: true, next_offset: null })
       })
@@ -211,6 +212,7 @@ describe('managed child stream identity', () => {
     expect(
       screen.queryByRole('button', { name: 'Open Sensitive stream identity details' }),
     ).not.toBeInTheDocument()
+    await waitFor(() => expect(sdk.list).toHaveBeenCalledTimes(1))
     await act(async () => {
       finishLookup({ items: [], enabled: false, allow_legacy_details: true, next_offset: null })
     })
