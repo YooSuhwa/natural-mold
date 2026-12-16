@@ -13,6 +13,7 @@ from threading import Thread
 from typing import Any
 
 import docker
+from docker.errors import DockerException
 
 OUTPUT = Path("/run/moldy-sandbox")
 CONTROL = Path("/run/moldy-control")
@@ -42,7 +43,7 @@ def _sample(client: Any, item: dict, label: str, previous: dict) -> dict:
             if prior and prior["usage"] is not None and used >= prior["usage"]:
                 elapsed = result["clock"] - prior["clock"]
                 result["cpu"] = round((used - prior["usage"]) * 100 / elapsed, 1)
-        except (docker.errors.DockerException, OSError, KeyError, TypeError, ValueError) as exc:
+        except (DockerException, OSError, KeyError, TypeError, ValueError) as exc:
             logger.debug("Sandbox sample unavailable: %s", type(exc).__name__)
     return result
 
@@ -73,7 +74,7 @@ def _monitor(project: str, label: str) -> None:
                     previous = {}
             except FileNotFoundError:
                 pass
-            except (docker.errors.DockerException, OSError, KeyError, TypeError, ValueError) as exc:
+            except (DockerException, OSError, KeyError, TypeError, ValueError) as exc:
                 logger.warning("Sandbox metrics unavailable: %s", type(exc).__name__)
             time.sleep(3)
 

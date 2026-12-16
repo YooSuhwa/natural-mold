@@ -37,8 +37,6 @@ def goal_workspace_metadata(workspace_id: UUID) -> dict[str, str]:
 
 
 def _standby_image() -> dict[str, str]:
-    # Docker's info.image can be a display tag. Bind all 256 bits of the
-    # requested image ID using two OpenSandbox labels (63 characters each).
     digest = settings.skill_sandbox_image.removeprefix("sha256:")
     return {"image_sha256_a": digest[:32], "image_sha256_b": digest[32:]}
 
@@ -140,7 +138,6 @@ async def _local_helper(sandbox: Sandbox, command: str) -> str:
 
 
 async def _checked(sandbox: Sandbox, command: str) -> str:
-    # User scripts always use skill_sandbox.run_command with separate output streams.
     if settings.personal_docker:
         return await _local_helper(sandbox, command)
     result = await sandbox.commands.run(command)
@@ -174,8 +171,6 @@ async def prepare_workspace(
     ready = f"{package}.ready"
     staging = f"{package}.upload"
 
-    # Each execd command incurs a round trip. Check for remaining processes before
-    # any change and only cross the upload boundary when this digest is missing.
     prepare = [shlex.join(["python", "-I", "-c", _CHECK_IDLE])]
     if new:
         prepare += [
@@ -194,8 +189,6 @@ async def prepare_workspace(
         return
     if status != "upload":
         raise SkillSandboxError("goal workspace skill package is unavailable.")
-    # The skill link cannot resolve until the complete, read-only tree is renamed.
-    # execd uses decimal digits for Unix permissions (555, not Python's 0o555).
     entries = []
     directories = {staging}
     for name, content in files:

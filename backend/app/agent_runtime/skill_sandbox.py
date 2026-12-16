@@ -222,8 +222,6 @@ async def run_in_sandbox(
         read_skill_tree, skill_dir, settings.skill_max_package_bytes
     )
     outputs = await asyncio.to_thread(read_outputs, output_dir) if output_dir is not None else None
-    # Keep the same private input contract when a personal user switches reuse off.
-    # Do not include any other working files or send the input to a different package.
     name = document_input(args)
     if (
         name

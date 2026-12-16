@@ -71,8 +71,6 @@ class SandboxChange(BaseModel):
 class Document(BaseModel):
     revision: int = 0
     policy: SandboxPolicy | None = None
-    # Older installations used a counter. New clears use unique generations
-    # so an acknowledgement from another installation cannot resume this one.
     cleared: int = 0
     history: list[SandboxChange] = Field(default_factory=list)
 
@@ -123,7 +121,6 @@ def override() -> SandboxPolicy | None:
     try:
         return read().policy
     except (OSError, ValueError):
-        # Broken state must not silently re-enable sandbox execution.
         return SandboxPolicy(
             enabled=False,
             reuse=False,
@@ -159,7 +156,6 @@ async def stage(update: SandboxUpdate) -> AsyncIterator[Document]:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
-                # Another request can be awaiting a DB commit on this event loop.
                 await asyncio.sleep(0.025)
         doc = read()
         if doc.revision != update.revision:

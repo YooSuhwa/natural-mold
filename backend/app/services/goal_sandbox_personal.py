@@ -84,7 +84,5 @@ async def personal_workspace(db: AsyncSession, org: Organization | None) -> bool
         return False
     if personal:
         return org.created_by == members[0].user_id
-    # The legacy bootstrap company has no "personal" marker. Only accept the original
-    # account, before any additional accounts exist. Verified signups are not superusers.
     users = (await db.execute(select(User.id, User.is_active).limit(2))).all()
     return len(users) == 1 and users[0] == (members[0].user_id, True)

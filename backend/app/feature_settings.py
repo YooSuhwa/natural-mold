@@ -318,7 +318,6 @@ class Stored:
     organization: Mapping[str, object] = field(default_factory=dict)
     user: Mapping[str, object] = field(default_factory=dict)
 
-    # Runtime checks the exact package separately. Settings views have a deployment verdict.
     workspace_ready: bool | None = None
     personal_workspace: bool = False
 
@@ -470,7 +469,6 @@ def decide(
     if _operator_stopped(setting):
         return Effective(key, False, "operator", "operator", "operator_stop")
     if key == CHAT_WORKSPACE and stored.workspace_ready is False:
-        # The workspace readiness details explain the missing prerequisite. No layer vetoed it.
         return Effective(key, False, "operator", None, "workspace_not_ready")
     for needed in setting.requires:
         above = decide(needed, stored, registry=registry, _depth=_depth + 1) if _depth < 8 else None

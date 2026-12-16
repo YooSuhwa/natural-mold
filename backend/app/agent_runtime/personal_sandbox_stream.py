@@ -17,9 +17,6 @@ from opensandbox.models.execd import (
 
 from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
 
-# Runs as the same unprivileged UID as the skill. Drain both pipes through EOF,
-# including unterminated lines. Short ASCII frames avoid execd's line splitting
-# and UTF-8 decoding. Only the launcher, never the child's text, emits a receipt.
 _LAUNCHER = """
 import base64, hashlib, os, selectors, subprocess, sys
 child = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -63,7 +60,6 @@ async def run_verified(
         job_id = event.id
 
     def check_ready() -> None:
-        # execd may deliver its terminal event before the final output.
         if finished and expected_code is not None and not ready.done():
             ready.set_result(None)
 

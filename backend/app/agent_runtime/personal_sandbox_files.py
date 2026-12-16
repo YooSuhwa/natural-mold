@@ -54,8 +54,6 @@ async def stage_inputs(sandbox: Sandbox, inputs: dict[str, bytes]) -> None:
                 for name, data in inputs.items()
             ]
         )
-        # execd resolves named users. The bundled image runs scripts under a numeric
-        # UID with no passwd entry, so apply it once to the freshly cleared directory.
         await _checked(sandbox, f"chown -R {SANDBOX_UID}:{SANDBOX_UID} {OUTPUT_DIR}")
 
 
@@ -99,7 +97,6 @@ async def preserve_outputs(
     for old, new in changes.items():
         outputs[new] = outputs.pop(old)
 
-    # Document generators report their filename in JSON. Preserve arbitrary skill stdout.
     try:
         result = json.loads(stdout)
     except (ValueError, RecursionError):

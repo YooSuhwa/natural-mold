@@ -225,8 +225,6 @@ async def acquire(
     if row is None or row.state not in {"new", "ready", "paused"}:
         return None
     if row.state == "new" and standby is not None:
-        # The provisional INSERT is still private to this transaction. Only a
-        # fresh generation may replace its UUID and bind the unused provider.
         prepared = standby(scope)
         if prepared is not None:
             row.id, row.provider_id = prepared
@@ -377,8 +375,6 @@ async def abandon(
     row = await _owned(db, claim, now)
     if row is None or claim.action not in _WRITER_ACTIONS:
         return False
-    # A completed failed command has no output to recover. Keep any durable
-    # pending receipt fenced even if a caller reports a failure.
     discard = confirmed_failure and row.pending_manifest is None
     _settle(row, "retiring" if discard else "needs_recovery", _timestamp(now))
     await db.flush()

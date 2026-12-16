@@ -74,8 +74,6 @@ async def _copy_snapshot(
             await asyncio.to_thread(_copy_text_snapshot, src, target)
         else:
             await asyncio.to_thread(shutil.copytree, src, target)
-        # A marketplace release may use a source-specific digest. Runtime approval
-        # compares the installed package tree, including its file names and sizes.
         if _payload_skill_kind(version) == "package":
             return await asyncio.to_thread(compute_package_tree_hash, target)
         return version.content_hash

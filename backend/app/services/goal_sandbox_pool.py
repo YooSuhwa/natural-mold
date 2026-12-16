@@ -61,7 +61,6 @@ class WarmPool:
 
     def record_activity(self) -> None:
         if self.idle():
-            # The next maintenance tick may not yet have withdrawn the old slot.
             if self.slot is not None:
                 self.slot = replace(self.slot, deadline=0)
             self.retry_after = 0.0
@@ -69,8 +68,6 @@ class WarmPool:
         self.last_activity = time.monotonic()
 
     def take(self, scope: SandboxScope) -> tuple[UUID, str] | None:
-        # Synchronous on the worker loop. Removal and wakeup cannot interleave
-        # with another take, expiry or shutdown.
         slot = self.slot
         if (
             slot is None
@@ -118,8 +115,6 @@ class WarmPool:
             if slot.profile == profile and now < slot.deadline:
                 if slot.deadline - now > 40:
                     return
-                # Withdraw during renewal. No late renewal may shorten the
-                # lifetime of a workspace already handed to a conversation.
                 self.slot = None
                 try:
                     async with asyncio.timeout(10):
@@ -183,7 +178,6 @@ class WorkerPool:
         self.suspended = False
 
     def take(self, scope: SandboxScope) -> tuple[UUID, str] | None:
-        # Fence stale or cleared slots even between maintenance ticks.
         try:
             if sandbox_controls.read().revision != self.revision:
                 self.wake.set()
@@ -197,7 +191,6 @@ class WorkerPool:
 
     @property
     def _ack(self) -> Path:
-        # This volume is writable by workers. The policy volume remains read-only.
         return Path(settings.data_root) / ".sandbox-pool-resumed"
 
     def _awaiting_use(self, generation: int) -> bool:
@@ -215,7 +208,6 @@ class WorkerPool:
         try:
             generation = sandbox_controls.read().cleared
             if generation and generation != self.resumed:
-                # A command may arrive before the first tick after a clear.
                 marker = self._ack
                 temp = marker.with_suffix(f".{uuid4()}.tmp")
                 try:
@@ -233,7 +225,6 @@ class WorkerPool:
         self.record_completion()
 
     def record_completion(self) -> None:
-        # A run opened before a clear cannot acknowledge that clear on its way out.
         self.last_activity = time.monotonic()
         for slot in self.slots:
             slot.record_activity()
@@ -246,8 +237,6 @@ class WorkerPool:
         doc = sandbox_controls.read()
         policy = sandbox_controls.effective(doc)
         if self.revision != doc.revision:
-            # Withdraw the old generation before yielding. This also enforces
-            # a tighter project-wide cap without guessing how many are owned.
             await self.discard()
             self.suspended = self._awaiting_use(doc.cleared)
             self.revision = doc.revision

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Usage: sh docker/opensandbox/test-capacity.sh SERVER_IMAGE
 set -eu
 server=${1:?Pass the local OpenSandbox server image}
 docker run --rm --pull never --network none -i --entrypoint python "$server" - <<'PY'

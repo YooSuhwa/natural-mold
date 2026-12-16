@@ -89,8 +89,6 @@ async def run_if_eligible(
     timer = _Phases(claim)
     try:
         if claim.action == "create" and claim.provider_id is not None:
-            # No skill or input has been delivered. A stale standby can be
-            # retired here, but a user command must never be retried.
             confirmed_failure = True
             try:
                 async with asyncio.timeout(5):
@@ -231,7 +229,6 @@ async def run_if_eligible(
             and claim.provider_id is None
             and skill_sandbox.at_capacity(exc)
         ):
-            # Admission was denied before provisioning or dispatch of a command.
             confirmed_failure = True
             raise SkillSandboxError(skill_sandbox.CAPACITY_ERROR) from exc
         logger.warning("goal sandbox request failed: %s", type(exc).__name__)

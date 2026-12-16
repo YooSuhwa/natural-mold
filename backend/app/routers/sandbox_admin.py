@@ -48,7 +48,6 @@ async def _view(db: AsyncSession, doc: controls.Document) -> SandboxView:
         defaults=controls.defaults(),
         history=doc.history,
     )
-    # Stop collecting when the last operator leaves the page.
     (controls.CONTROL / "probe").touch()
     try:
         metrics = json.loads((controls.IDENTITY / "metrics.json").read_bytes())
@@ -130,7 +129,6 @@ async def _save(
     payload: controls.SandboxUpdate, request: Request, db: AsyncSession, user: CurrentUser
 ) -> SandboxView:
     async with controls.stage(payload) as doc:
-        # No fallible telemetry queries after the commit or publication.
         response = await _view(db, doc)
         await audit_service.record_event(
             db,

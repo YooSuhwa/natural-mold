@@ -1,10 +1,8 @@
 #!/bin/sh
-# Usage: sh docker/opensandbox/test-preinstall.sh SKILL_IMAGE SERVER_IMAGE
 set -eu
 skill=${1:?Pass the local skill image}
 server=${2:?Pass the local OpenSandbox server image}
 
-# Compare the installed files with the upstream image without exposing a socket.
 manifest() {
     docker run --rm --pull never --network none --entrypoint sh "$1" -ec '
         shift
@@ -23,7 +21,6 @@ test "$installed" = "$upstream"
 test "$(docker image inspect -f '{{index .Config.Labels "dev.moldy.opensandbox.execd"}}' "$skill")" \
     = opensandbox/execd:v1.1.0
 
-# Verify dispatch inside the built server, including a misleading request tag.
 docker run --rm --pull never --network none -i --entrypoint python "$server" - <<'PY'
 import os
 from types import SimpleNamespace

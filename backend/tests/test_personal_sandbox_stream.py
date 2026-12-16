@@ -14,7 +14,6 @@ from app.agent_runtime import skill_sandbox as skill
 
 
 def _frames() -> list[str]:
-    # Split a UTF-8 character across chunks. Marker-like user text is just data.
     data = "끝".encode()
     chunks = [("O", b"=fake\n\0" + data[:1]), ("E", b"error\nlast"), ("O", data[1:])]
     lines = [tag + base64.b64encode(chunk).decode() for tag, chunk in chunks]
@@ -36,7 +35,7 @@ def _sandbox(lines: list[str], *, delayed: bool = False) -> AsyncMock:
             await handlers.on_stdout(SimpleNamespace(text=line, is_error=False))
         if delayed:
             try:
-                await asyncio.Event().wait()  # Simulate the SDK waiting for stream EOF.
+                await asyncio.Event().wait()
             finally:
                 await sandbox.closed()
         await handlers.on_error(SimpleNamespace(value="9"))

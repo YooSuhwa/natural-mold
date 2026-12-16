@@ -39,8 +39,6 @@ def reserve(
     live: Callable[[], set[str]],
     directory: Path = _PENDING,
 ) -> Iterator[None]:
-    # Keep the critical section short. Hold only our own reservation while
-    # Docker starts the two containers. The SDK caller may already be gone.
     directory.mkdir(exist_ok=True)
     path = directory / f"{sandbox_id}.pending"
     with (directory / "gate").open("a") as gate:
@@ -90,14 +88,12 @@ def limit_creation(id_label: str) -> Callable:
                 summaries = service.docker_client.api.containers(
                     all=True, filters={"label": [id_label, "app=moldy"]}, trunc=False
                 )
-                # Count legacy unlabelled workspaces conservatively on upgrade.
                 return {
                     item["Labels"][id_label]
                     for item in summaries
                     if item["Labels"].get("moldy_project", project) == project
                 }
 
-            # Speculative work must leave one slot for foreground callers.
             standby = metadata.get("standby") == "true"
             with reserve(sandbox_id, limit - int(standby), live):
                 return provision(service, sandbox_id, request, *args, **kwargs)

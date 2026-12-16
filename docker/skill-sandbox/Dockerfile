@@ -31,7 +31,5 @@ COPY --from=skill-node /app/backend/skill-node /app/backend/skill-node
 
 ENV NODE_PATH=/app/backend/skill-node/node_modules
 
-# Preinstall the exact Linux payload distributed by OpenSandbox server 1.1.1.
-# The marker belongs to the final image only after all five copies succeed.
 COPY --from=execd /execd /bootstrap.sh /usr/local/bin/bwrap /usr/local/libexec/opensandbox-session-gate /usr/local/libexec/opensandbox-launcher /opt/opensandbox/
 LABEL dev.moldy.opensandbox.execd="opensandbox/execd:v1.1.0"

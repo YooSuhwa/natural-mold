@@ -1,5 +1,4 @@
 #!/bin/sh
-# Exercise the real pre-start hook in a disposable, networkless PID namespace.
 set -eu
 image=${1:?Pass the locally built sandbox-egress-image ID}
 docker run --rm --pull never --network none -i --entrypoint sh "$image" -s <<'CONTAINER'

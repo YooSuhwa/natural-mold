@@ -8,7 +8,6 @@ from typing import Final
 from app.agent_runtime.goal_sandbox_provider import valid_output_name
 from app.agent_runtime.skill_sandbox import MAX_OUTPUT_FILE_BYTES, OUTPUT_DIR, SkillSandboxError
 
-# Only used for the per-call private input compatibility path. Not a reuse policy.
 BUNDLED_DOCUMENT_HASHES: Final = {
     "docx-document": "087800f5f12af3ffa443235ab08791273d460f5bd4ecde117c102ec8442abefe",
     "pptx-presentation": "19e761df7bff2dac89668166761ab11376d44b0faa004fd221a06f83c47f37ba",

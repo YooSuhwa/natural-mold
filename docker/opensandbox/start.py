@@ -26,8 +26,6 @@ CONFIG = Path("/var/lib/opensandbox/sandbox.toml")
 
 client = docker.from_env()
 container = client.containers.get(socket.gethostname())
-# Pin the image of this project's completed build service, never a mutable global tag.
-# Only the OpenSandbox server needs the Docker socket. The app sees a read-only ID.
 pin = Path("/run/moldy-sandbox/image-id")
 project = container.labels.get("com.docker.compose.project")
 
@@ -59,7 +57,6 @@ if pin.parent.is_dir():
     if skill_image := built_image("skill-sandbox-image"):
         pin.write_text(skill_image, encoding="ascii")
 
-# The project label disambiguates multiple Compose stacks on one Docker host.
 os.environ.pop("MOLDY_SANDBOX_PROJECT", None)
 if project:
     local = (
@@ -95,8 +92,6 @@ default_egress = 'image = "opensandbox/egress:v1.1.7"'
 if default_egress in template and (egress_image := built_image("sandbox-egress-image")):
     template = template.replace(default_egress, f'image = "{egress_image}"')
 config = tomllib.loads(template)
-# Only the completed Compose skill build may supply the matching runtime.
-# Never inherit an image selection from the server environment.
 os.environ.pop("MOLDY_PREINSTALLED_IMAGE_ID", None)
 execd = config["runtime"]["execd_image"]
 if (
