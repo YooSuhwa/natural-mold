@@ -1,5 +1,7 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
+
 import { SectionInstructions, type ToolManifestSettings } from './section-instructions'
 import { SectionSubAgents } from './section-sub-agents'
 import { SectionModel } from './section-model'
@@ -84,9 +86,15 @@ export function FormMode({
   requiredLinkIds,
   onToggleRequired,
 }: FormModeProps) {
+  const t = useTranslations('agent.settings')
   const subAgents = useLinkedSubAgents(onRuntimePolicyChange ? selectedSubAgentIds : undefined)
   const content = (
-    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-auto p-3 sm:p-4">
+    <div
+      role="region"
+      aria-label={t('formRegion')}
+      tabIndex={0}
+      className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-auto p-3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-4"
+    >
       <SectionInstructions
         systemPrompt={systemPrompt}
         onSystemPromptChange={onSystemPromptChange}
