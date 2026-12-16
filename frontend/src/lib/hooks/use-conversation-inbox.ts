@@ -10,6 +10,7 @@ import {
 } from '@/lib/api/conversation-run-steers'
 import { isAgentInboxSource } from '@/lib/chat/inbox-message'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
+import { runSubscribedQuery } from './run-subscribed-query'
 import { useAgentInboxAccepting } from './use-feature-settings'
 
 const WAITING_MS = 1500
@@ -33,14 +34,16 @@ export function useAgentInboxSteers(conversationId: string | null | undefined, w
   const accepting = useAgentInboxAccepting()
   const history = useQuery({
     queryKey: conversationQueryKeys.steers(conversationId ?? ''),
-    queryFn: ({ signal }) => conversationRunSteersApi.list(conversationId ?? '', signal),
+    queryFn: ({ signal }) =>
+      runSubscribedQuery(signal, () => conversationRunSteersApi.list(conversationId ?? '', signal)),
     enabled: false,
     select: mayHaveOutstandingAgentSteers,
   })
   const enabled = Boolean(conversationId) && (accepting || history.data === true)
   const query = useQuery({
     queryKey: conversationQueryKeys.inbox(conversationId ?? ''),
-    queryFn: ({ signal }) => conversationInboxApi.list(conversationId ?? '', signal),
+    queryFn: ({ signal }) =>
+      runSubscribedQuery(signal, () => conversationInboxApi.list(conversationId ?? '', signal)),
     enabled,
     select: agentSteers,
     refetchInterval: (state) =>
