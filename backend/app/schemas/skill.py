@@ -174,3 +174,18 @@ class SkillCredentialBindingOut(BaseModel):
 
 class SkillCredentialBindingIn(BaseModel):
     credential_id: uuid.UUID
+
+
+class SkillRunKeyOut(BaseModel):
+    """A key the agent's run reads: where it comes from (``agent``: the agent pins it,
+    ``skill``: the caller's saved key) and the key the run gets (``None``: none usable)."""
+
+    requirement_key: str
+    required: bool
+    source: Literal["agent", "skill"] | None
+    credential_id: uuid.UUID | None
+
+
+class SkillRunKeysOut(BaseModel):
+    ready: bool
+    keys: list[SkillRunKeyOut]

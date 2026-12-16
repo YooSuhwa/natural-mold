@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.credential_access import AgentCredentialAccess
 from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
 from app.authz.runtime import legacy_service
+from app.credentials.connection_requirements import requirements_of
 from app.exceptions import AppError
 from app.models.organization import OrganizationMember
 from app.services import chat_service
@@ -22,6 +23,7 @@ from tests.authz.f05_support import (
     loaded,
     per_user_server,
     per_user_tool,
+    require_links,
     run_config,
     secret,
     shared_agent,
@@ -62,10 +64,15 @@ async def test_a_shared_per_user_mcp_server_uses_the_callers_connection(db: Asyn
     assert entry["credentials"]["token"] == "caller-mcp"
 
 
-async def test_a_missing_connection_is_a_typed_error_with_resource_ids(db: AsyncSession) -> None:
+@pytest.mark.parametrize("card", [True, False])
+async def test_a_missing_connection_is_a_typed_error_with_resource_ids(
+    db: AsyncSession, card: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.config.settings.tool_connection_card_enabled", card)
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
     server = await per_user_server(db, agent)
+    await require_links(db, agent)
     authz = enforce(
         _can_run(agent),
         (ME, "can_use", f"tool:{tool.id}"),
@@ -74,7 +81,14 @@ async def test_a_missing_connection_is_a_typed_error_with_resource_ids(db: Async
     with pytest.raises(AppError) as caught:
         await run_config(db, agent, authz)
     assert (caught.value.code, caught.value.status) == ("credential_binding_required", 409)
-    assert caught.value.details == {
+    details = dict(caught.value.details or {})
+    if card:
+        assert {item["resource"]["id"] for item in requirements_of(caught.value)} == {
+            str(tool.id),
+            str(server.id),
+        }
+        details.pop("connection")
+    assert details == {
         "resources": [
             {"resource_type": "tool", "resource_id": str(tool.id), "reason": "missing"},
             {"resource_type": "mcp_server", "resource_id": str(server.id), "reason": "missing"},
@@ -82,10 +96,15 @@ async def test_a_missing_connection_is_a_typed_error_with_resource_ids(db: Async
     }
 
 
-async def test_a_connection_whose_credential_lost_can_use_fails_closed(db: AsyncSession) -> None:
+@pytest.mark.parametrize("card", [True, False])
+async def test_a_connection_whose_credential_lost_can_use_fails_closed(
+    db: AsyncSession, card: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.config.settings.tool_connection_card_enabled", card)
     await add_member(db, THIRD_USER_ID)
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
+    await require_links(db, agent)
     lent = await secret(db, THIRD_USER_ID, "third-token")
     await bind(db, CALLER, "tool", tool.id, lent)
     still = (ME, "can_use", f"credential:{lent.id}")
@@ -116,9 +135,14 @@ async def test_a_fixed_agent_uses_the_owners_connection_for_every_caller(db: Asy
     assert entry["credential_subject_user_id"] == str(OWNER)
 
 
-async def test_a_fixed_run_refuses_the_connection_of_an_owner_who_left(db: AsyncSession) -> None:
+@pytest.mark.parametrize("card", [True, False])
+async def test_a_fixed_run_refuses_the_connection_of_an_owner_who_left(
+    db: AsyncSession, card: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.config.settings.tool_connection_card_enabled", card)
     agent = await shared_agent(db, mode="fixed")
     tool = await per_user_tool(db, agent)
+    await require_links(db, agent)
     await bind(db, OWNER, "tool", tool.id, await secret(db, OWNER, "owner-token"))
     fetched = await loaded(db, agent)
     member = await db.get(OrganizationMember, (TEST_ORG_ID, OWNER))

@@ -53,7 +53,12 @@ def _now() -> datetime:
 
 def runtime_name(config: dict[str, Any]) -> str:
     """The name a run gives this tool (``tool_factory`` / ``mcp_tool_loader`` rules)."""
-    from app.agent_runtime.tool_factory import _safe_tool_name, create_builtin_tool
+    from app.agent_runtime.tool_factory import (
+        _safe_tool_name,
+        create_builtin_tool,
+        registry_tool_name,
+    )
+    from app.tools.registry import registry
 
     key = str(config.get("definition_key") or "")
     if key == "mcp":
@@ -62,6 +67,9 @@ def runtime_name(config: dict[str, Any]) -> str:
         tool = create_builtin_tool(key)
         if tool is not None:
             return tool.name
+    definition = registry.get(key) if key else None
+    if definition is not None:
+        return registry_tool_name(config, definition)
     return _safe_tool_name(str(config.get("name") or key or "tool"))
 
 

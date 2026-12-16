@@ -1,4 +1,8 @@
+import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/errors'
+import { wireRequirement } from '@/lib/chat/__tests__/connection-requirement-fixtures'
+import { useMcpAppCallConnection } from '../call-connection'
 import { createMcpAppsScopedFetch } from '../scoped-fetch'
 
 const RUN_ID = '4dc6b0a0-8c0c-4eca-86be-758ba73a8a54'
@@ -96,5 +100,39 @@ describe('MCP Apps scoped RemoteHost fetch', () => {
     expect(payload.html).toContain('connect-src https://tiles.example.com')
     expect(payload.html).not.toContain('insecure.example.com')
     expect(payload.html).not.toContain('credential.example.com')
+  })
+
+  it('hands every refusal of a widget call to its card as a new list, even an identical one (C17)', async () => {
+    const refusal = () =>
+      new ApiError(409, 'credential_binding_required', 'Connect first', {
+        connection: { requirements: [wireRequirement()] },
+      })
+    const invoke = vi.fn()
+    const scopedFetch = createMcpAppsScopedFetch('conversation-c17', invoke)
+    const call = () =>
+      scopedFetch('/ignored-thread-wide-host', {
+        method: 'POST',
+        body: JSON.stringify({
+          method: 'tools/call',
+          params: { name: 'zoom_route', arguments: {}, serverId: ROUTE_TOKEN },
+        }),
+      })
+    const { result } = renderHook(() =>
+      useMcpAppCallConnection('conversation-c17', { runId: RUN_ID, toolCallId: 'call-route-1' }),
+    )
+
+    invoke.mockRejectedValueOnce(refusal())
+    await act(() => expect(call()).rejects.toBeInstanceOf(ApiError))
+    const first = result.current
+    expect(first).toHaveLength(1)
+
+    invoke.mockRejectedValueOnce(refusal())
+    await act(() => expect(call()).rejects.toBeInstanceOf(ApiError))
+    expect(result.current).toEqual(first)
+    expect(result.current).not.toBe(first)
+
+    invoke.mockResolvedValueOnce({ structuredContent: {} })
+    await act(() => call())
+    expect(result.current).toEqual([])
   })
 })

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url"
 import type { NextConfig } from "next"
 import createNextIntlPlugin from 'next-intl/plugin'
 
+import { documentViewers } from './scripts/document-viewers.mjs'
 import { getE2ERunPaths } from './scripts/e2e-lane-contract.mjs'
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts')
@@ -31,6 +32,7 @@ if (isAbsolute(nextDistDir) || nextDistDir === '..' || nextDistDir.startsWith(`.
 }
 
 const nextConfig: NextConfig = {
+  env: documentViewers(frontendRoot, process.env),
   ...(isolatedFrontendRoot ? {} : { output: "standalone" }),
   transpilePackages: ['@moldy/room-client'],
   distDir: nextDistDir,

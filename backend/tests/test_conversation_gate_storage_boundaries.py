@@ -68,12 +68,19 @@ async def test_web_rollout_leaves_other_presets_available_and_refuses_false_rout
     assert receipt.queued.admission_inspection_status == "not_required"
 
 
-async def test_inbox_rejects_missing_changed_or_retargeted_input(db: AsyncSession) -> None:
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_inbox_rejects_missing_changed_or_retargeted_input(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", enabled)
     marker = "synthetic-private-word"
     context = OrgContext(uuid4(), uuid4(), uuid4())
     post = UserMessage(uuid4(), context, "test-receipt", {"text": "accepted"}, [])
     scope, value = inbox_gate_value(post)
-    proof = admit_unenforced(scope, value)
+    if enabled:
+        _, proof = await admit(GatePolicy(context.tenant_id, "off"), scope, value)
+    else:
+        proof = admit_unenforced(scope, value)
     for attempt, token in (
         (post, None),
         (replace(post, input_payload={"text": marker}), proof),
@@ -83,7 +90,7 @@ async def test_inbox_rejects_missing_changed_or_retargeted_input(db: AsyncSessio
         (replace(post, client_request_id=marker), proof),
     ):
         with pytest.raises(GateRejected) as rejected:
-            await post_to_inbox(db, attempt, admitted=token)
+            await post_to_inbox(db, attempt, admitted=token, policy_version=proof.policy_version)
         assert rejected.value.reason == GateReason.INVALID_ADMISSION
         assert marker not in str(rejected.value)
     assert await db.scalar(select(func.count()).select_from(ConversationRunInput)) == 0

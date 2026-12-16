@@ -8,6 +8,7 @@ that goal as a condition of their recovery until a newer generation retires them
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy import Table, select
@@ -25,7 +26,7 @@ from app.config import settings
 from app.database import Base
 from app.error_codes import agent_not_found
 from app.exceptions import AppError
-from app.feature_settings import CHAT_WORKSPACE, decide, stored_values
+from app.feature_settings import CHAT_WORKSPACE, REGISTRY, decide, stored_values
 from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
 from app.models.agent import Agent
 from app.models.conversation import Conversation
@@ -33,10 +34,28 @@ from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization
 from app.models.skill import AgentSkillLink, Skill
 from app.services.goal_sandbox_leases import SandboxScope
+from app.services.goal_sandbox_personal import personal_workspace
 from app.services.goal_sandbox_profile import (
     goal_sandbox_provider_fingerprint,
     measured_skill_hashes,
 )
+
+
+def workspace_granted(org: Organization | None, *, personal: bool = False) -> bool:
+    """A registry default alone cannot authorize retaining an organization's data."""
+    if org is None or org.status != "active":
+        return False
+    stored = replace(stored_values(None, org.settings), personal_workspace=personal)
+    return (personal or stored.at("organization", REGISTRY[CHAT_WORKSPACE]) is True) and decide(
+        CHAT_WORKSPACE, stored
+    ).value is True
+
+
+async def workspace_allowed(db: AsyncSession, org: Organization | None) -> bool:
+    """Apply the same scope check before execution and when sweeping idle workspaces."""
+    if settings.personal_docker:
+        return await personal_workspace(db, org) and workspace_granted(org, personal=True)
+    return workspace_granted(org)
 
 
 def _denied() -> SkillSandboxError:
@@ -213,7 +232,10 @@ async def resolve_goal_sandbox_scope(
             or (descriptor.execution_profile or {}).get("network_domains")
         ):
             return None
-        hashes = await asyncio.to_thread(measured_skill_hashes, skill_hash)
+        if settings.personal_docker:
+            hashes = (skill_hash,)
+        else:
+            hashes = await asyncio.to_thread(measured_skill_hashes, skill_hash)
         if hashes is None:
             return None
     elif (
@@ -247,10 +269,7 @@ async def resolve_goal_sandbox_scope(
     attempt_id = _uuid((run.metadata_json or {}).get("goal_attempt_id"))
     if in_flight is None:
         org = await db.get(Organization, actor.org_id, populate_existing=True)
-        if (
-            org is None
-            or decide(CHAT_WORKSPACE, stored_values(None, org.settings)).value is not True
-        ):
+        if not await workspace_allowed(db, org):
             return None
     try:
         conversation = await _conversation(db, actor, run.agent_id, conversation_id)
@@ -269,10 +288,7 @@ async def resolve_goal_sandbox_scope(
         ):
             raise _denied()
         org = await db.get(Organization, actor.org_id, populate_existing=True)
-        if in_flight is None and (
-            org is None
-            or decide(CHAT_WORKSPACE, stored_values(None, org.settings)).value is not True
-        ):
+        if in_flight is None and not await workspace_allowed(db, org):
             return None
         approved = await _approved_skill_grants(
             db, actor, run.agent_id, descriptor.id, skill_hash, hashes

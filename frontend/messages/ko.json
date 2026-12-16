@@ -1801,7 +1801,8 @@
         "delegation_broken": "위임된 연결을 쓸 수 없어요",
         "required_unavailable": "필수 연결을 쓸 수 없어요",
         "auth_required": "연결 인증이 필요해요",
-        "authz_unavailable": "권한을 확인하지 못해 건너뛰었어요"
+        "authz_unavailable": "권한을 확인하지 못해 건너뛰었어요",
+        "connection_unavailable": "도구에 잠시 연결할 수 없어 실행하지 못했어요. 잠시 뒤에 다시 실행해 주세요."
       }
     },
     "context": {
@@ -2071,6 +2072,16 @@
       "instructionPlaceholder": "에이전트 지침을 입력하세요",
       "instructionFullscreen": "전체화면",
       "characterCount": "{count}자",
+      "toolManifestNotice": "이제 도구 목록은 실행할 때 자동으로 붙어요. 지침에 적어 둔 도구 목록은 지워도 돼요.",
+      "toolManifestPreview": {
+        "title": "실행할 때 붙는 도구 정보",
+        "description": "지침 뒤에 자동으로 붙는 내용이에요. 지금 내 계정으로 새 대화를 시작하면 붙을 내용을 보여 줘요.",
+        "loading": "도구 정보를 불러오는 중이에요.",
+        "error": "도구 정보를 불러오지 못했어요.",
+        "forbidden": "이 에이전트의 도구 정보를 볼 권한이 없어요. 소유자나 관리자에게 권한을 요청해 주세요.",
+        "notFound": "에이전트를 찾을 수 없어요. 삭제되었거나 더 이상 볼 수 없는 에이전트예요.",
+        "empty": "지금 구성에서는 붙는 도구 정보가 없어요."
+      },
       "identity": {
         "title": "자격증명 사용 방식",
         "description": "실행 시 누구의 자격증명을 사용할지 선택하세요.",
@@ -3052,6 +3063,8 @@
       "fieldCount": "전체 {total}개 중 {shown}개",
       "pageTable": "{page}쪽 · 표 {table}",
       "reportText": {
+        "body": "{page}쪽 · 본문",
+        "caption": "{page}쪽 · 표 제목",
         "headline": "{page}쪽 · 표지 제목",
         "summary": "{page}쪽 · 표지 요약",
         "insight": "{page}쪽 · 분석 요약",
@@ -3447,6 +3460,165 @@
       "oauthWaiting": "팝업에서 연결을 마치면 다시 시도해요",
       "oauthPopupBlocked": "팝업이 차단됐어요. 팝업을 허용한 뒤 다시 눌러 주세요.",
       "oauthStartFailed": "연결을 시작하지 못했어요"
+    },
+    "connection": {
+      "missing": {
+        "title": "{name} 연결이 필요해요",
+        "body": "요청을 처리하려면 {name} 계정을 연결해 주세요. 연결을 마치면 이어서 진행할게요."
+      },
+      "missingKey": {
+        "title": "{name} 키를 등록해 주세요",
+        "body": "요청을 처리하려면 {name}에 쓸 키를 등록해 주세요. 등록을 마치면 이어서 진행할게요."
+      },
+      "expired": {
+        "title": "{name}에 다시 연결해 주세요",
+        "body": "계정 연결이 만료됐어요. 다시 연결하면 이어서 진행할게요."
+      },
+      "expiredKey": {
+        "title": "{name} 키를 다시 등록해 주세요",
+        "body": "등록한 키를 쓸 수 없어요. 키를 다시 등록하면 이어서 진행할게요."
+      },
+      "scopeUpgrade": {
+        "title": "{name} 권한을 더 허용해 주세요",
+        "body": "이 작업에는 추가 권한이 필요해요. 권한을 허용하면 이어서 진행할게요."
+      },
+      "ownerRepair": {
+        "title": "{name} 계정 소유자가 다시 연결해야 해요",
+        "body": "함께 쓰는 계정이라 소유자만 다시 연결할 수 있어요. 소유자에게 알렸으니, 연결을 마치면 이어서 진행할게요."
+      },
+      "ownerRepairManual": {
+        "title": "{name} 계정 소유자가 다시 연결해야 해요",
+        "body": "함께 쓰는 계정이라 소유자만 다시 연결할 수 있어요. 소유자에게 다시 연결해 달라고 알린 뒤 ‘다시 확인’을 눌러 주세요."
+      },
+      "ownerSetup": {
+        "title": "{name} 연결은 에이전트 소유자가 해야 해요",
+        "body": "에이전트 소유자가 계정을 연결한 뒤 ‘다시 확인’을 눌러 주세요."
+      },
+      "transient": {
+        "title": "{name}에 잠시 연결할 수 없어요",
+        "body": "로그인은 다시 하지 않아도 돼요. 잠시 뒤에 ‘다시 시도’를 눌러 주세요."
+      },
+      "noContinue": {
+        "body": "{name} 계정을 연결한 뒤 다시 요청해 주세요."
+      },
+      "noContinueKey": {
+        "body": "{name}에 쓸 키를 등록한 뒤 다시 요청해 주세요."
+      },
+      "noContinueOwner": {
+        "body": "소유자가 계정을 고친 뒤에 한 번 더 요청해 주세요."
+      },
+      "noContinueTransient": {
+        "body": "잠시 뒤에 다시 요청해 주세요."
+      },
+      "optional": {
+        "title": "{name} 계정을 연결하면 더 정확하게 답할 수 있어요",
+        "body": "연결하지 않고 계속할 수도 있어요."
+      },
+      "skipped": {
+        "title": "{name} 연결 없이 답했어요",
+        "body": "연결하면 다음 요청부터 이 도구도 함께 쓸게요."
+      },
+      "skippedMulti": {
+        "title": "일부 도구 없이 답했어요",
+        "body": "연결하면 다음 요청부터 함께 쓸게요."
+      },
+      "skippedTransient": {
+        "item": "{name}: 잠시 연결할 수 없어 빼고 답했어요"
+      },
+      "skippedOwner": {
+        "item": "{name}: 소유자가 다시 연결해야 해요"
+      },
+      "multi": {
+        "title": "연결이 필요한 도구가 {count}개 있어요",
+        "connectedTitle": "필요한 연결을 모두 마쳤어요"
+      },
+      "apiKeyWarning": "키는 채팅에 붙여 넣지 마세요.",
+      "skillKey": {
+        "title": "{name} 키 등록",
+        "body": "이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 대화상자를 닫으면 이어서 진행할게요.",
+        "bodyOnSave": "이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 필요한 키를 모두 저장하면 바로 이어서 진행해요.",
+        "bodyNoContinue": "이 스킬에 쓸 키를 고르거나 새로 등록해 주세요. 마친 뒤 다시 요청해 주세요."
+      },
+      "sentText": "보낸 글",
+      "action": {
+        "oauth": "{name} 연결하기",
+        "oauthReconnect": "다시 연결하기",
+        "oauthScope": "권한 허용하기",
+        "binding": "{name} 연결하기",
+        "apiKey": "키 등록하기",
+        "recheck": "다시 확인",
+        "retry": "다시 시도",
+        "cancel": "작업 취소",
+        "skip": "연결 없이 계속",
+        "copyText": "보낸 글 복사",
+        "closeNotice": "연결 안내 닫기"
+      },
+      "status": {
+        "popupOpen": "열린 창에서 연결을 마쳐 주세요.",
+        "dialogOpen": "연결 대화상자에서 연결을 마쳐 주세요.",
+        "popupClosed": "로그인 창이 닫혔어요. 다시 연결하거나 작업을 취소할 수 있어요.",
+        "dialogClosed": "연결 대화상자를 닫았어요. 다시 연결하거나 작업을 취소할 수 있어요.",
+        "popupClosedRetry": "로그인 창이 닫혔어요. 다시 연결할 수 있어요.",
+        "dialogClosedRetry": "연결 대화상자를 닫았어요. 다시 연결할 수 있어요.",
+        "popupBlocked": "로그인 창이 차단됐어요. 브라우저에서 팝업을 허용한 뒤 연결 버튼을 다시 눌러 주세요.",
+        "startFailed": "로그인 창을 열지 못했어요. 연결 버튼을 다시 눌러 주세요.",
+        "checking": "연결을 확인하고 있어요.",
+        "connected": "연결됐어요. 이어서 진행할게요.",
+        "checkFailedOauth": "아직 연결되지 않았어요. 연결 창에서 마지막 단계까지 마쳤는지 확인해 주세요.",
+        "checkFailedSetup": "아직 연결되지 않았어요. 연결 설정을 저장했는지 확인해 주세요.",
+        "checkFailedOwner": "아직 소유자가 다시 연결하지 않았어요.",
+        "checkUnavailable": "지금은 연결을 확인하지 못했어요. 잠시 뒤에 ‘다시 확인’을 눌러 주세요.",
+        "keyCheckUnavailable": "지금은 이 키를 확인하지 못했어요. 잠시 뒤 ‘키 등록하기’를 다시 눌러 주세요.",
+        "continueUnavailable": "지금은 이어서 진행하지 못했어요. 잠시 뒤에 ‘다시 확인’을 눌러 주세요.",
+        "restored": "보낸 내용은 입력창에 다시 넣어 두었어요.",
+        "attachmentsNotRestored": "첨부 파일은 다시 올려 주세요.",
+        "textNotRestored": "입력창에 쓰던 글이 있어서 보낸 글은 넣지 않았어요. 아래에서 복사할 수 있어요.",
+        "copied": "보낸 글을 복사했어요.",
+        "connectedEdited": "연결됐어요. 고친 내용을 확인하고 보내기를 눌러 주세요.",
+        "connectedSend": "연결됐어요. 보낼 내용을 확인한 뒤 직접 보내 주세요.",
+        "retrying": "다시 시도할게요.",
+        "skipping": "{name} 없이 이어서 답할게요.",
+        "skippedConnected": {
+          "title": "{name} 연결을 마쳤어요",
+          "body": "다음 요청부터 함께 쓸게요."
+        },
+        "connectedNoContinue": {
+          "body": "다시 요청해 주세요."
+        },
+        "canceled": {
+          "title": "이 요청을 취소했어요",
+          "body": "나중에 연결해도 자동으로 실행하지 않아요."
+        },
+        "textRestored": "보낸 글은 입력창에 다시 넣어 두었어요.",
+        "alreadyContinuing": "이미 이어서 진행하고 있어요.",
+        "superseded": {
+          "title": "상황이 바뀌어서 이 요청은 이어서 진행하지 않아요"
+        },
+        "supersededInput": {
+          "title": "상황이 바뀌어서 이 요청은 보내지 않았어요",
+          "body": "보낸 글은 입력창에 다시 넣어 두었어요."
+        },
+        "supersededRetry": {
+          "title": "다른 요청이 먼저 처리돼서 이 요청은 이어서 진행하지 못했어요",
+          "body": "보낸 글은 입력창에 다시 넣어 두었어요."
+        },
+        "expiredInput": {
+          "title": "24시간 동안 연결되지 않아 요청을 취소했어요",
+          "body": "보낸 글은 입력창에 다시 넣어 두었어요."
+        },
+        "expiredRun": {
+          "title": "24시간 동안 연결되지 않아 자동으로 이어서 진행하지 않아요",
+          "body": "연결한 뒤 다시 시도해 주세요."
+        },
+        "otherSlots": "연결됐어요. 남은 확인을 마치면 이어서 진행할게요.",
+        "queueBlocked": "앞 요청이 연결을 기다리고 있어요. 그다음 차례로 보낼게요.",
+        "queueWaiting": "연결 기다리는 중",
+        "sharedRecord": "연결이 필요해 멈춘 요청이에요.",
+        "sent": "응답을 보냈어요.",
+        "canceling": "작업을 취소하고 있어요.",
+        "cancelFailed": "작업을 취소하지 못했어요. 다시 시도해 주세요.",
+        "resumeFailed": "응답을 보내지 못했어요. 다시 시도해 주세요."
+      }
     },
     "userInput": {
       "placeholder": "답변을 입력하세요…",
@@ -4514,6 +4686,18 @@
           "name": "도구 실행",
           "description": "등록된 설명이 없는 도구예요. 실행 전에 요청 내용을 확인하세요."
         },
+        "confirm_private_arguments": {
+          "name": "가린 정보로 도구 실행",
+          "description": "승인하면 아래 도구가 이번 실행에만 채팅에서 가린 원래 값을 사용해요. 전달할 항목과 대상을 확인하세요."
+        },
+        "confirm_gmail_recipient": {
+          "name": "Gmail 수신자 확인",
+          "description": "메일 내용을 확인한 뒤 수정에서 받는 사람의 이메일 주소를 입력하세요. 승인하면 이 메일에만 주소를 사용해요."
+        },
+        "confirm_contact_search": {
+          "name": "연락처 검색 확인",
+          "description": "연결된 서버를 확인한 뒤 수정에서 이름, 전화번호 또는 이메일을 입력하세요. 승인하면 이 검색에만 입력한 값을 사용해요."
+        },
         "gmail_send": {
           "name": "Gmail로 메일 보내기",
           "description": "지정한 수신자에게 Gmail로 메일을 보내요."
@@ -4687,6 +4871,9 @@
         "title": "제목",
         "start_time": "시작",
         "end_time": "종료",
+        "body": "메일 본문",
+        "destination": "전달 대상",
+        "arguments": "도구 입력",
         "subject": "메일 제목",
         "query": "검색어",
         "change": "변경",
@@ -4838,6 +5025,8 @@
         "testFailed": "테스트에 실패했습니다",
         "importedTools": "{count}개 도구를 가져왔습니다",
         "discoveryFailed": "도구 탐색에 실패했습니다",
+        "authTransient": "잠시 연결할 수 없어요. 잠시 뒤에 다시 시도해 주세요.",
+        "authUnusable": "비활성 또는 만료 상태인 자격증명이에요. 자격증명 화면에서 상태를 확인해 주세요.",
         "deleted": "서버가 삭제되었습니다",
         "deleteFailed": "삭제에 실패했습니다",
         "credentialUpdated": "자격증명이 업데이트되었습니다",
@@ -4926,6 +5115,8 @@
       "toast": {
         "required": "필수 항목을 먼저 입력하세요",
         "probeFailed": "프로브에 실패했습니다",
+        "probeTransient": "잠시 연결할 수 없어요. 잠시 뒤에 다시 시도해 주세요.",
+        "probeUnusable": "비활성 또는 만료 상태인 자격증명이에요. 자격증명 화면에서 상태를 확인해 주세요.",
         "importFailedAfterSave": "서버는 추가됐지만 도구 가져오기에 실패했습니다. 상세 페이지에서 다시 시도하세요.",
         "toolsAwaitReview": "도구 {count}개가 검토를 기다려요. 서버 상세에서 승인하면 에이전트에 연결할 수 있어요.",
         "added": "MCP 서버가 추가되었습니다",
@@ -6062,12 +6253,18 @@
       "credentialBindingsTitle": "자격증명 연결",
       "credentialBindingsDescription": "이 스킬이 실행될 때 사용할 자격증명을 선택하세요. 변경사항은 다음 실행부터 적용됩니다.",
       "credentialPlaceholder": "자격증명 선택",
+      "createCredential": "새로 등록",
+      "createCredentialFor": "{name} 새로 등록",
       "requiredCredential": "필수",
       "optionalCredential": "선택",
       "missingRequiredCredentials": "필수 자격증명 {count}개 미연결",
       "allRequiredCredentialsBound": "필수 자격증명이 모두 연결되었습니다",
       "credentialConnected": "연결됨",
       "credentialMissing": "미연결",
+      "agentPinnedKey": "이 에이전트는 이 항목에 따로 지정된 키를 써요. 여기서 고른 키는 이 에이전트에서 쓰이지 않아요.",
+      "agentPinnedKeyUnusable": "이 에이전트에 따로 지정된 키를 지금 쓸 수 없어요. 여기서 고른 키는 이 에이전트에서 쓰이지 않아요. 지정된 키가 내 자격증명이고 꺼져 있다면 자격증명 화면에서 다시 켤 수 있어요.",
+      "credentialBindingsLoadFailed": "스킬 자격증명 정보를 불러오지 못했어요.",
+      "credentialBindingsRetry": "다시 시도",
       "credentialUpdated": "스킬 자격증명이 업데이트되었습니다",
       "credentialCleared": "스킬 자격증명 연결을 해제했습니다",
       "credentialUpdateFailed": "자격증명 업데이트에 실패했습니다",
@@ -7074,6 +7271,10 @@
       "min": "{min} 이상이어야 합니다.",
       "max": "{max} 이하여야 합니다.",
       "invalidJson": "올바른 JSON 형식이 아닙니다."
+    },
+    "dynamicFields": {
+      "showValue": "값 보기",
+      "hideValue": "값 숨기기"
     },
     "healthHistory": {
       "loadFailed": "상태 확인 기록을 불러오지 못했습니다.",
@@ -8932,6 +9133,24 @@
       "failed": "연결하지 못했어요",
       "typeMismatch": "이 자격증명 유형은 이 서비스에 연결할 수 없어요",
       "notPerUser": "이 서비스는 사용자마다 연결하는 방식이 아니에요",
+      "replaceTitle": "{name} 공유 키 바꾸기",
+      "replaceDescription": "이 키는 이 도구를 쓰는 모든 사람이 함께 써요. 새 키를 넣으면 이 키를 쓰는 다른 곳에도 바로 적용돼요.",
+      "replaceSave": "키 바꾸기",
+      "replaceKeepHint": "필수 항목만 새로 넣으면 돼요. 다른 항목은 비워 두면 지금 값을 그대로 써요.",
+      "replaceConfirmTitle": "공유 키를 바꿀까요?",
+      "replaceConfirmBody": "바꾸면 이 키를 함께 쓰는 모든 사람과 도구가 새로 넣은 값을 써요. 바꾼 항목의 이전 값은 되돌릴 수 없어요.",
+      "replaceConfirmAction": "바꾸기",
+      "replaced": "공유 키를 바꿨어요",
+      "replaceFailed": "공유 키를 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+      "replaceUnavailable": "지금은 여기서 이 키를 바꿀 수 없어요. 자격증명 화면에서 키 상태를 확인해 주세요.",
+      "unusable": "이 자격증명은 지금 쓸 수 없어요. 자격증명 화면에서 다시 켜거나 새로 연결해 주세요.",
+      "unusableHint": "지금 쓸 수 없는 자격증명이에요. 자격증명 화면에서 다시 켜거나 새로 연결해 주세요.",
+      "unusableConnectNew": "이 자격증명은 지금 쓸 수 없어요. 새로 연결해 주세요.",
+      "unusableHintConnectNew": "지금 쓸 수 없는 자격증명이에요. 새로 연결해 주세요.",
+      "loading": "자격증명을 불러오는 중이에요",
+      "listDenied": "자격증명 목록을 볼 권한이 없어요. 관리자에게 문의해 주세요.",
+      "listFailed": "자격증명 목록을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+      "retry": "다시 시도",
       "close": "닫기",
       "oauthWaiting": "팝업에서 계정 연결을 마쳐 주세요. 끝나면 자동으로 연결돼요."
     },
@@ -8942,6 +9161,68 @@
     }
   },
   "systemStatus": {
+    "sandbox": {
+      "title": "샌드박스 관리",
+      "description": "이 Docker 설치에 적용돼요. 저장하면 새 실행부터 적용되고, 예비 환경은 워커가 차례로 조정해요.",
+      "fields": {
+        "enabled": "샌드박스 실행",
+        "reuse": "대화 작업공간 재사용",
+        "warm": "웜 풀 사용",
+        "max_count": "최대 샌드박스 수",
+        "reserve": "워커당 예비 환경 수",
+        "warm_idle": "웜 풀 유휴 시간(초)",
+        "idle": "작업공간 유휴 시간(초)",
+        "retention": "작업공간 보존 시간(초)"
+      },
+      "states": {
+        "running": "실행 중",
+        "ready": "재사용 대기",
+        "paused": "일시정지",
+        "standby": "예비",
+        "other": "기타"
+      },
+      "usage": "사용 중 {used} / {limit}",
+      "unlimited": "무제한",
+      "checked": "{time} 확인",
+      "resources": "환경별 리소스와 마지막 사용 시간",
+      "noSample": "최신 사용량을 기다리고 있어요. 수집이 지연되면 서버 상태를 확인하세요.",
+      "instance": "환경 {index}",
+      "last": "마지막 사용 {time}",
+      "unknown": "기록 없음",
+      "cpu": "CPU {value}%",
+      "memory": "메모리 {value} MiB",
+      "noCpu": "CPU 측정값 없음",
+      "noMemory": "메모리 측정값 없음",
+      "loading": "샌드박스 설정을 불러오고 있어요.",
+      "loadError": "샌드박스 설정을 불러오지 못했어요.",
+      "retry": "다시 시도",
+      "blocked": "새 스킬 실행을 차단해요. 진행 중인 작업은 계속되고 호스트에서 대신 실행하지 않아요.",
+      "isolated": "호출마다 새 환경을 만들고 실행 후 삭제해요.",
+      "scope": "조직이 허용한 오프라인 스킬에만 재사용을 적용해요. 조직이 설정한 더 짧은 시간은 유지돼요.",
+      "range": "{min}~{max} 사이의 정수",
+      "limits": "최대 수가 0이면 제한이 없어요. 예비 환경은 새 요청을 위해 한 자리를 남겨요. 보존 시간을 줄이면 기한이 지난 작업공간과 중간 파일이 정리돼요.",
+      "order": "작업공간 유휴 시간은 보존 시간 이하여야 해요.",
+      "changed": "다른 곳에서 설정이 바뀌었어요. 편집을 취소하고 최신 설정을 확인하세요.",
+      "saveError": "설정을 적용하지 못했어요. 입력값과 서버 상태를 확인하세요.",
+      "save": "샌드박스 설정 저장",
+      "reset": "기본값 불러오기",
+      "resetHint": "저장하면 설치 기본값으로 돌아가요.",
+      "cancel": "편집 취소",
+      "clear": "빈 예비 환경 모두 정리",
+      "clearHint": "대화 파일은 유지하고 다음 사용까지 예비 환경 보충을 멈춰요.",
+      "notice": {
+        "save": "샌드박스 설정을 저장했어요.",
+        "reset": "기본값을 복원했어요.",
+        "clear": "워커에 예비 환경 정리를 요청했어요."
+      },
+      "history": "최근 변경 이력",
+      "empty": "아직 변경 이력이 없어요.",
+      "events": {
+        "save": "설정 저장",
+        "reset": "기본값 복원",
+        "clear": "예비 환경 정리 요청"
+      }
+    },
     "title": "시스템 구성",
     "description": "이 설치가 어떤 구성 요소로 돌아가는지 설치 프로필 기준으로 확인합니다. 30초마다 다시 확인합니다.",
     "loading": "불러오는 중…",
@@ -9017,6 +9298,7 @@
     }
   },
   "approvals": {
+    "privateReviewInChat": "대화에서 직접 입력하고 승인하기",
     "title": "승인함",
     "description": "대화, 예약 실행, API에서 온 요청을 검토하고 승인하거나 거절해요. 보낸 결정은 ‘처리됨’에서 확인할 수 있어요.",
     "tabs": {
@@ -9800,6 +10082,7 @@
     },
     "saved": "기능 설정을 저장했습니다",
     "workspaceReadiness": {
+      "personal_docker": "개인용 로컬 Docker에서는 네트워크와 자격증명이 필요 없는 스킬이 같은 대화에서 각자의 작업환경을 재사용해요. 코드나 권한이 바뀌면 다시 확인해요.",
       "ready": "운영자가 실행 시간과 비용을 측정해 승인한 스킬 {count}개에만 적용돼요. 다른 스킬은 호출마다 새 작업환경에서 실행돼요.",
       "image_not_pinned": "운영자가 샌드박스 이미지를 고정된 digest로 지정하지 않아 모든 스킬이 호출마다 새 작업환경에서 실행돼요.",
       "no_evidence": "운영자가 재사용 측정 결과를 등록하지 않아 모든 스킬이 호출마다 새 작업환경에서 실행돼요.",
@@ -9881,7 +10164,7 @@
         },
         "workspace": {
           "label": "대화 작업공간 재사용",
-          "description": "같은 대화의 후속 작업이 중간 파일을 재사용합니다. 설치 운영자가 스킬 샌드박스를 켜고 고정 이미지에서 시간과 비용을 검증한 스킬에 적용됩니다.",
+          "description": "같은 대화에서 스킬을 다시 실행할 때 작업환경과 중간 파일을 이어서 사용합니다.",
           "idle_seconds": {
             "label": "작업공간 유휴 시간(초)",
             "description": "작업이 없는 공간을 이 시간 뒤 일시 중지합니다. 보존 기한이 먼저 지나면 삭제합니다."

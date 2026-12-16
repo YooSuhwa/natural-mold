@@ -21,7 +21,36 @@ from app.models.organization import Tenant
 from app.schemas.conversation_gate import WEB_PUBLISHED_KEY
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.legacy_chat_fixture import legacy_chat_settings
 from tests.test_guardrail_policy import _agent, _new_run, _run
+
+
+@pytest.mark.usefixtures("unconfigured_company", "automatic_web_protection")
+async def test_default_holds_uninspected_chat_until_explicit_opt_out(db: AsyncSession) -> None:
+    context = unit_context(TEST_USER_ID)
+    agent_id = await _agent(db)
+    conversation_id, _ = await _run(db, agent_id)
+    queued = ConversationRunInput(
+        conversation_id=conversation_id,
+        agent_id=agent_id,
+        user_id=context.user_id,
+        source="chat",
+        client_request_id="before-upgrade",
+        status="pending",
+        position=1,
+        input_payload={"messages": [{"role": "user", "content": "old@example.invalid"}]},
+    )
+    db.add(queued)
+    await db.commit()
+    with pytest.raises(GateRejected) as denied:
+        await queue_admission_policy(db, queued, context, conversation_source="ui")
+    assert denied.value.reason == GateReason.ROLLOUT_PAUSED
+    assert queued.status == "pending" and "old@example.invalid" not in str(denied.value)
+
+    tenant = await db.get_one(Tenant, context.tenant_id)
+    tenant.settings = {**tenant.settings, **legacy_chat_settings()}
+    await db.commit()
+    assert await queue_admission_policy(db, queued, context, conversation_source="ui") is None
 
 
 async def test_unpublished_template_does_not_hold_an_old_queue_input(db: AsyncSession) -> None:

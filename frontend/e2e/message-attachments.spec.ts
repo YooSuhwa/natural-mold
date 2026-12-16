@@ -1,3 +1,4 @@
+import { usePublishedWebProtection } from './helpers/company-guardrails'
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { isSeededScriptedModel } from './helpers/scripted-model'
@@ -23,6 +24,8 @@ test.describe('Message attachments', () => {
   let agentId: string
   let conversationId: string
   const filename = `e2e-note-${Date.now()}.txt`
+
+  usePublishedWebProtection()
 
   test.beforeAll(async ({ request }) => {
     csrf = await login(request)
@@ -73,7 +76,8 @@ test.describe('Message attachments', () => {
     const uploadResponse = page.waitForResponse(
       (r) => r.url().includes('/api/uploads') && r.request().method() === 'POST',
     )
-    await composer.fill('Here is a file.')
+    const contact = 'attachment-fixture@example.org'
+    await composer.fill(`Here is a file. ${contact}`)
     await page.getByRole('button', { name: /전송/ }).click()
 
     const upload = await uploadResponse
@@ -87,5 +91,15 @@ test.describe('Message attachments', () => {
 
     const fetched = await request.get(`${API}/api/uploads/${uploaded.id}`)
     expect(fetched.ok()).toBeTruthy()
+    await page.reload()
+    await expect(page.getByText('Here is a file. [이메일]').first()).toBeVisible()
+    await expect(page.getByText(contact)).toHaveCount(0)
+    await expect(page.getByText(filename).first()).toBeVisible()
+    const history = await request.get(`${API}/api/conversations/${conversationId}/messages`)
+    expect(history.ok()).toBeTruthy()
+    const transcript = await history.text()
+    expect(transcript).toContain(uploaded.id)
+    expect(transcript).toContain('Here is a file. [이메일]')
+    expect(transcript).not.toContain(contact)
   })
 })

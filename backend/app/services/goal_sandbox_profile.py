@@ -7,12 +7,12 @@ import json
 import math
 import re
 from collections.abc import Sequence
-from decimal import Decimal
+from decimal import Decimal, DecimalException
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from app.config import settings
 from app.skills.package_hash import digest_package_files
@@ -24,7 +24,7 @@ _PositiveTime = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 class _Workload(BaseModel):
     skill_tree_sha256: _Hash
-    skill_tree_sha256s: tuple[_Hash, _Hash] | None = None
+    skill_tree_sha256s: tuple[_Hash, _Hash]
     input_sha256: _Hash
     input_bytes: Annotated[int, Field(gt=0)]
 
@@ -50,17 +50,23 @@ class _Billing(BaseModel):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     evidence_ref: Annotated[str, Field(min_length=1)]
     totals: _Totals
+    totals_by_sandbox: dict[str, _Cost]
+    maintenance_cost: _Cost
+    idle_limit_seconds: int
+    retention_limit_seconds: int
 
 
 class _Report(BaseModel):
     schema_version: Literal[1]
     provider: Literal["opensandbox"]
     run_id: UUID
+    retained_first: StrictBool
+    idle_seconds: Annotated[float, Field(ge=0, le=3600)]
     profile: dict[str, object]
     workload: _Workload
     arms: _Comparison
     cost: _Billing
-    passes_time_and_cost: Literal[True]
+    passes_time_and_cost: StrictBool
 
 
 def skill_tree_digest(files: Sequence[tuple[str, bytes]]) -> str:
@@ -144,53 +150,96 @@ def _measured(skill_hash: str | None) -> tuple[Readiness, tuple[str, ...]]:
     path = settings.goal_sandbox_evidence_path
     if not re.fullmatch(r"(?:[^@\s]+@)?sha256:[0-9a-f]{64}", settings.skill_sandbox_image):
         return "image_not_pinned", ()
-    if (
-        path is None
-        or not path.is_absolute()
-        or not path.is_file()
-        or path.resolve().is_relative_to(Path(settings.data_root).resolve())
-    ):
-        return "no_evidence", ()
     try:
-        with path.open("rb") as stream:
+        if path is None or not path.is_absolute() or not path.is_file():
+            return "no_evidence", ()
+        resolved = path.resolve()
+        if resolved.is_relative_to(Path(settings.data_root).resolve()):
+            return "no_evidence", ()
+        with resolved.open("rb") as stream:
             raw = stream.read(65_537)
         if len(raw) > 65_536:
             return "evidence_invalid", ()
-        payload = json.loads(raw)
-        report = _Report.model_validate(payload)
-        verify_package_pair(payload)
-    except (AttributeError, OSError, KeyError, TypeError, ValueError):
+        readiness, approved = review_measurements(json.loads(raw))
+    except (OSError, RuntimeError, ValueError):
         return "evidence_invalid", ()
-    if report.profile != _profile():
-        return "profile_mismatch", ()
+    if skill_hash is not None and skill_hash not in approved:
+        return readiness, ()
+    return readiness, approved
+
+
+def _check_report(report: _Report) -> Readiness:
+    if (
+        report.profile != _profile()
+        or report.cost.idle_limit_seconds != settings.goal_sandbox_idle_seconds
+        or report.cost.retention_limit_seconds != settings.goal_sandbox_retention_seconds
+    ):
+        return "profile_mismatch"
     base, retained = report.arms.per_call, report.arms.retained
     costs = report.cost.totals
     ids = [*base.sandbox_ids, *retained.sandbox_ids]
-    hashes = report.workload.skill_tree_sha256s or (report.workload.skill_tree_sha256,)
+    hashes = report.workload.skill_tree_sha256s
     valid = (
         hashes[0] == report.workload.skill_tree_sha256
         and bool(report.cost.evidence_ref.strip())
         and len(base.sandbox_ids) == 2
         and len(retained.sandbox_ids) == 1
-        and all(ids)
+        and all(rid.strip() for rid in ids)
         and len(set(ids)) == 3
         and base.intermediate_sha256
         == base.result_sha256
         == retained.intermediate_sha256
         == retained.result_sha256
     )
-    if not valid:
-        return "evidence_invalid", ()
+    amounts = report.cost.totals_by_sandbox
+    if (
+        not valid
+        or set(amounts) != set(ids)
+        or sum(amounts[rid] for rid in base.sandbox_ids) != costs.per_call
+        or amounts[retained.sandbox_ids[0]] != costs.retained
+        or report.cost.maintenance_cost > costs.retained
+    ):
+        return "evidence_invalid"
     if not (
-        retained.total_seconds <= base.total_seconds
+        report.passes_time_and_cost
+        and retained.total_seconds <= base.total_seconds
         and costs.retained <= costs.per_call
         and (retained.total_seconds < base.total_seconds or costs.retained < costs.per_call)
     ):
-        return "not_better", ()
-    approved = tuple(dict.fromkeys(hashes))
-    if skill_hash is not None and skill_hash not in approved:
-        return "ready", ()
-    return "ready", approved
+        return "not_better"
+    return "ready"
+
+
+def review_measurements(payload: object) -> tuple[Readiness, tuple[str, ...]]:
+    """Require independent measurements in both orders for the same workload."""
+    if not isinstance(payload, list) or len(payload) != 2:
+        return "evidence_invalid", ()
+    try:
+        first, second = (_Report.model_validate(item) for item in payload)
+        for report, item in zip((first, second), payload, strict=True):
+            verify_package_pair(item)
+            status = _check_report(report)
+            if status != "ready":
+                return status, ()
+        ids = {
+            rid
+            for report in (first, second)
+            for arm in (report.arms.per_call, report.arms.retained)
+            for rid in arm.sandbox_ids
+        }
+        if (
+            first.run_id == second.run_id
+            or len(ids) != 6
+            or first.retained_first == second.retained_first
+            or first.idle_seconds != second.idle_seconds
+            or first.cost.currency != second.cost.currency
+            or payload[0]["workload"] != payload[1]["workload"]
+            or first.arms.per_call.result_sha256 != second.arms.per_call.result_sha256
+        ):
+            return "evidence_invalid", ()
+        return "ready", tuple(dict.fromkeys(first.workload.skill_tree_sha256s))
+    except (AttributeError, DecimalException, KeyError, OverflowError, TypeError, ValueError):
+        return "evidence_invalid", ()
 
 
 def measured_skill_hashes(skill_hash: str) -> tuple[str, ...] | None:

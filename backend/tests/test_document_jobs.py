@@ -1,3 +1,4 @@
+from hashlib import sha256
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -384,11 +385,18 @@ def test_local_ocr_honors_disabled_flag_with_models_present(tmp_path, monkeypatc
     monkeypatch.setattr(document_jobs.settings, "document_worker_image", "")
     models = tmp_path / "ocr-models/ppocr"
     models.mkdir(parents=True)
-    for name in ("det.onnx", "rec_korean.onnx", "rec_korean.yml"):
+
+    names = ("det.onnx", "rec_korean.onnx", "rec_korean.yml")
+    (tmp_path / "ocr.sha256").write_text(
+        "".join(f"{sha256(b'').hexdigest()}  /models/ppocr/{name}\n" for name in names)
+    )
+    for name in names:
         (models / name).touch()
     monkeypatch.setattr(document_jobs.settings, "document_ocr_enabled", False)
     assert not document_jobs.ocr_available()
     monkeypatch.setattr(document_jobs.settings, "document_ocr_enabled", True)
     assert document_jobs.ocr_available()
+    (models / "det.onnx").write_bytes(b"corrupt")
+    assert not document_jobs.ocr_available()
     (models / "det.onnx").unlink()
     assert not document_jobs.ocr_available()

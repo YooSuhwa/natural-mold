@@ -109,6 +109,10 @@ See the [Docker Compose installation guide](docs/docker-quickstart.md) for what 
 contains, how to change host ports (for example `MOLDY_POSTGRES_PORT`) and how
 to start over (`docker compose down -v` deletes the volumes).
 
+For automatic [document engine selection](scripts/document-engines/README.md), run
+`python3 scripts/document-engines/deploy.py auto up -d --build`. A verified bundle enables
+editing, conversions and OCR. Missing or invalid bundles retain the built-in previews.
+
 Signup verification and password reset use Resend. An operator sets the sending
 key and From address in **Settings → System Credentials → Account email**, then
 confirms a test email to activate the configuration. Moldy encrypts the saved key.
@@ -228,7 +232,7 @@ coffee or take a break. The Office menu also has Christmas and Halloween skins.
   rollback, evaluation (including a with/without-skill comparison and cost) and
   user feedback. Skill scripts run through `execute_in_skill`, which asks for
   approval by default and, with `SKILL_SANDBOX_ENABLED` (on in the Docker
-  stack), runs each call in a throwaway sandbox container.
+  stack), runs each call in an isolated sandbox.
 - **Approval and registration policies.** Companies can restrict approval modes
   for tools, MCP, skills, and subagents, and set registration review and sharing
   rules. When policy permits, a user can grant and revoke tool access for a single
@@ -288,8 +292,8 @@ upgrade.
   company, organization, user and agent (warnings at 80%, blocked at 100%).
 - **Member budgets.** The chat composer and **Settings → Usage** show weekly and
   monthly balances, the amount available under the current organization's limits,
-  and reset times. Enable `WEEKLY_LIMIT_WRITES_ENABLED` once all API and execution
-  workers support weekly limits to let administrators set them.
+  and reset times. Administrators can set weekly and monthly limits for
+  members by default. Company, organization and agent totals are monthly.
 - **Company SSO.** OIDC and LDAP/Active Directory, DNS domain verification,
   just-in-time provisioning and group-to-role mapping.
 - **Data isolation.** Optional company-scoped PostgreSQL row-level security,
@@ -383,8 +387,13 @@ Open `/office/studio` on the local address printed by Vite. See the [Office guid
 
 ### Skill sandbox
 
-In the Docker stack every `execute_in_skill` call runs in a new container that
-is deleted when the call ends. The script runs as an unprivileged user, sees
+On personal local Docker installations, eligible offline skills reuse their own
+workspace within a conversation by default. This includes uploaded packages.
+Moldy checks the installed files and current permissions on each call. Skills
+that need network access or credentials run in a fresh container for each call.
+Personal use requires no billing report or organization grant. See
+[eligibility and exceptions](docs/design-docs/skill-sandbox-docker.md#7-대화별-작업환경-재사용).
+The script runs as an unprivileged user, sees
 only that skill's files and the conversation's output files, gets credentials
 for that one command, and has no network unless the skill declares
 `requires_network` (internal addresses stay blocked even then).
@@ -392,7 +401,8 @@ for that one command, and has no network unless the skill declares
 ```bash
 docker compose ps opensandbox                       # sandbox server: healthy
 docker compose logs opensandbox                     # server log
-docker ps --filter name=sandbox-                    # sandboxes, only while a skill runs
+docker ps --filter name=sandbox-                    # active and retained sandboxes
+GOAL_SANDBOX_ENABLED=false docker compose up -d backend run-worker  # stop reuse only
 SKILL_SANDBOX_ENABLED=false docker compose up -d    # run scripts in the backend container instead
 ```
 
@@ -405,14 +415,14 @@ section 5.
 
 ### Guardrail Korean model
 
-**Does Docker enable chat protection on startup?** A fresh installation starts the Korean
-personal data detector with chat protection off. On first startup, `pii-model-fetch`
+**Does Docker enable chat protection on startup?** Rooms redact personal data and prohibit original retention by default in companies without a saved policy or publication record. On first startup, `pii-model-fetch`
 downloads the pinned schift-ko-pii-v7 files (about 160 MB) and checks their hashes.
 A healthy `pii-detector` means the model has loaded.
 
-For web chat, set `CONVERSATION_GATE_WEB_ENABLED=true` in `backend/.env`, apply it to
-the running services, and publish the company policy in **Observe** or **Enforce** mode.
-Project room text also requires `CONVERSATION_GATE_ROOM_TEXT_ENABLED=true`. Observe records
+Admins can publish a policy for web chat. Protection restricts mid-run instructions, queue editing
+and certain tool views. Public links with protection hide files and traces. Company administrators can select
+**Off**, **Observe** or **Enforce** under **Settings → Company → Guardrails**.
+Explicit installation opt-outs and unpublished drafts are preserved. Observe records
 detections. Enforce applies the configured actions. Mandatory company rules take precedence
 in both modes. A policy can use local ko-pii rules or require the Korean model. If the required
 model is unavailable, affected requests are held. See the [Docker chat protection setup](docs/docker-quickstart.md#웹-채팅과-프로젝트-룸의-텍스트-보호).
@@ -587,8 +597,9 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `ACCOUNT_MAIL_TEST_RECIPIENT` | empty | Fixed inbox for confirming a candidate account mail configuration. |
 | `ACCOUNT_MAIL_ISSUANCE_PAUSED` | `false` | Stops issuing account emails when set to `true`. Previously issued valid codes and links can still be confirmed. |
 | `NEXT_PUBLIC_MOLDY_LOGIN_3D` | `true` | Show the 3D sign-in mascot. Set to `false` at build time to use the fallback. Reduced motion and devices without WebGL2 use the fallback automatically. |
-| `WEEKLY_LIMIT_WRITES_ENABLED` | `false` | Allow administrators to set weekly member limits after all API processes and execution workers are upgraded. |
-| `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `false` | Enable company text protection for web chat and for Rooms, respectively. Upgrade all API replicas and run workers before enabling the corresponding path and company policy. |
+| `WEEKLY_LIMIT_WRITES_ENABLED` | `true` | Set to `false` on all instances during mixed-version upgrades. Existing weekly limits remain enforced and administrators can clear them. |
+| `CONVERSATION_GATE_WEB_ENABLED`, `CONVERSATION_GATE_ROOM_TEXT_ENABLED` | `true` | Install text processing for web chat and Rooms, respectively. Unconfigured companies redact Room text by default. Disabling Rooms text also pauses posts and edits. |
+| `CONVERSATION_GATE_WEB_DEFAULT_ENABLED` | `false` | Automatically apply installed web protection to companies without saved settings or a publication record. |
 | `MCP_READ_ONLY_TRUSTED_ORIGINS` | `[]` | JSON list of MCP origins trusted to provide read-only annotations or hints. |
 | `REGISTRATION_POLICY` | `default_org` | `default_org`, `personal_tenant` (`multi_tenant` only), `invite_only` or `closed`. |
 | `DEPLOYMENT_MODE` | `single_tenant` | `multi_tenant` enables platform company management. |
@@ -613,8 +624,9 @@ See the [environment file](backend/.env.example) for the full configuration.
 | `CHAT_STEER_ATTACHMENTS_ENABLED` | `true` | Lets an instruction for the working run ("apply now") carry attachments and resource references, handled as a run's own input. Set to `false` during upgrades until every API and worker process can read them (`docs/operator-setup.md` 10). `false` is the emergency stop: new ones are refused and accepted ones go to the next run with their files. |
 | `INBOX_AGENT_SOURCES_ENABLED` | `true` | Agents may put input into a conversation: a background subagent's result, its parent's follow-up, a request from another conversation and its reply. Set `false` during a rolling upgrade until every server runs a version that reads these rows (`docs/operator-setup.md` 9.2), and as the emergency stop. Receiving cross-conversation requests also requires the user to opt in. |
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | Runs a conversation may start in a row without anything typed by its user, and what they may cost together (`0`: no ceiling). An organization can lower the count. |
+| `TOOL_CONNECTION_CARD_ENABLED`, `TOOL_CONNECTION_WAIT_ENABLED`, `TOOL_CONNECTION_RUNTIME_ENABLED`, `TOOL_MANIFEST_PROMPT_ENABLED` | `true` | Tool connection cards, automatic continuation, in-run reconnection and tool prompts are enabled on fresh installs. Set individual switches to `false` in `backend/.env` and restart the API and both workers. New waits and in-run handling require cards. For upgrades with older clients, see [operator setup](docs/operator-setup.md) §14. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | Initial organization list for OpenAI conversation cache routing. Company Settings → Models shows the effective list for that company. Save it there to migrate. A saved list (including an empty list) overrides this variable for new runs. Re-saving the same selection is idempotent. Choose “Use installation setting” to roll back. |
-| `SKILL_SANDBOX_ENABLED` | `false` (`true` in the Docker stack) | Run each skill script in a throwaway OpenSandbox sandbox. No fallback to the host when the server is down. |
+| `SKILL_SANDBOX_ENABLED` | `false` (`true` in the Docker stack) | Isolate skill scripts using OpenSandbox. No fallback to the host when the server is down. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, empty | Sandbox server address and key. The Docker stack sets both (`opensandbox:8090`, a generated key). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (`true` in the Docker stack) | Reach the sandboxes through the server; needed when the backend runs in a container. |
 | `SKILL_SANDBOX_IMAGE` | `python:3.12-slim` (`moldy-skill-sandbox:local` in the Docker stack) | Sandbox image. `moldy-skill-sandbox` also has Node 26.15.0 and the skill-node packages. |

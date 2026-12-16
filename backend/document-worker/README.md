@@ -10,7 +10,7 @@ For Office and Hangul, the worker indexes images referenced by Markdown in docum
 
 The image checks the detector, recognizer and dictionary against ocr.sha256. On a connected build machine it downloads the pinned models if missing. For a build without access to the model host, run the commands below in advance and keep the verified files in ocr-models/ppocr/. The reader runs with KORDOC_OFFLINE=1 and a read-only model cache. A configured reader failure blocks the affected content. Without a configured or installed reader the legacy PDF text path remains available, without OCR.
 
-For local development install Poppler and Node 22 on PATH and run these commands in this directory. Enable OCR explicitly with `DOCUMENT_OCR_ENABLED=true` on the backend and execution workers. Local model files alone do not enable OCR.
+For local development install Poppler and Node 22 on PATH and run these commands in this directory. OCR is automatic after installation. Local development checks all three model hashes. Set `DOCUMENT_OCR_ENABLED=false` to disable it.
 
 ```sh
 uv venv --python 3.12
@@ -19,7 +19,7 @@ KORDOC_MODEL_CACHE="$PWD/ocr-models" node node_modules/kordoc/dist/cli.js check-
 sed 's@/models/@ocr-models/@' ocr.sha256 | shasum -a 256 -c -
 ```
 
-For a separate reader on Compose, run `docker compose -f docker-compose.yml -f docker-compose.documents.yml up -d --build` from the repository root. This overlay enables Office, Hangul and OCR. Set the other flags independently. It starts an unprivileged reader without network access. Only a Unix socket volume is shared with the backend and workers. Each request carries bytes, an allowed suffix and optional page or figure indices. Office suffixes can request local OCR with the +ocr modifier. The .figure operation accepts one image number and an optional region index from 1 to 5. The reader runs one isolated child at a time. A child has 56 seconds, the reader allows 65 seconds including queue time and the backend allows 70 seconds. A disconnected worker fails the read. A configured socket takes precedence over the CLI and local parser. The volume contains no documents. Remove the overlay and recreate the client services to disable the reader.
+For a separate reader on Compose, run `docker compose -f docker-compose.yml -f docker-compose.documents.yml up -d --build` from the repository root. This overlay enables Office, Hangul and OCR. Use `backend/.env` for explicit overrides. For a verified editor bundle use [automatic Compose selection](../../scripts/document-engines/README.md). It starts an unprivileged reader without network access. Only a Unix socket volume is shared with the backend and workers. Each request carries bytes, an allowed suffix and optional page or figure indices. Office suffixes can request local OCR with the +ocr modifier. The .figure operation accepts one image number and an optional region index from 1 to 5. The reader runs one isolated child at a time. A child has 56 seconds, the reader allows 65 seconds including queue time and the backend allows 70 seconds. A disconnected worker fails the read. A configured socket takes precedence over the CLI and local parser. The volume contains no documents. Remove the overlay and recreate the client services to disable the reader.
 
 For a network-isolated parser, build the container with `docker build -t moldy-document-reader:4.25.85 .` and set `DOCUMENT_WORKER_IMAGE=moldy-document-reader:4.25.85` on a backend with an available container runtime. Production does not use the local Python environment. The Docker CLI and the built image must be available to the service account. Do not mount a privileged runtime socket in a web container.
 
@@ -31,10 +31,10 @@ Dependabot checks the document worker for Kordoc updates daily once the configur
 
 ## Rollout
 
-Apply migrations through `i107_share_versions` before deploying the backend. The new features default to off. Set these values individually in the backend environment and restart each instance. Check `/api/documents/capabilities` as a signed-in user after each change.
+Apply migrations through `i107_share_versions` before deploying the backend. Reading, range tools and revisions default to on. Editor features follow the verified installation. Restart each instance after changing an override. Check `/api/documents/capabilities` as a signed-in user after each change.
 
 - Set `DOCUMENT_READ_V2=true` for cross-chat lookup, historical choices and new-chat handoff. With the flag off, new text references retain deferred reading, binary references use their original metadata-only representation, and new partial-read selections are disabled. Previously accepted references retain their original reader. Approvals without an original hash in either the saved request or the attachment record require a fresh upload. An explicit rejection remains possible.
-- Configure the worker image first, then set `DOCUMENT_PARSE_FORMATS=docx,pptx,xlsx,hwp,hwpx,xls,ppt,odt,hml` or a subset. Set `DOCUMENT_OCR_ENABLED=true` only when the worker includes the required OCR data.
+- The reader accepts the default list `DOCUMENT_PARSE_FORMATS=docx,pptx,xlsx,hwp,hwpx,xls,ppt,odt,hml` or a configured subset. Disable OCR on custom workers without the required model files.
 - Set `DOCUMENT_RANGE_TOOLS=true` to let the model request specific pages and sheet ranges.
 - Set `ARTIFACT_REVISIONS=true` to allow revision proposals and commits. Turning it off blocks new proposals and saves, including pending confirmations. The version history remains readable.
 

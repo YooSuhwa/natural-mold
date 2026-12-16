@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from uuid import UUID
 
-from ag_ui.core import RunAgentInput, TextPart
+from ag_ui.core import RunAgentInput
 from ag_ui.core import UserMessage as WireUserMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -121,9 +121,10 @@ async def check_new_web_post(
     retry_source = None
     prohibit_original = policy.prohibit_original
     input_payload = parsed.input_payload
+    attachments = parsed.attachment_ids
     request_id = web_request_id(run_input.run_id)
     if parsed.retry_input_id is not None:
-        input_payload, retry_source, previous = await read_protected_retry(
+        input_payload, retry_source, previous, attachments = await read_protected_retry(
             db,
             context,
             intake.scope.conversation_id,
@@ -140,23 +141,28 @@ async def check_new_web_post(
         last = run_input.messages[-1] if run_input.messages else None
         if (
             parsed.operation != "send"
-            or parsed.attachment_ids
-            or "resource_context" in input_payload
             or not isinstance(last, WireUserMessage)
             or len(last.id) > 200
-            or (
-                isinstance(last.content, list)
-                and any(not isinstance(p, TextPart) for p in last.content)
-            )
         ):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         public_message_id = last.id
+        if "resource_context" in input_payload:
+            from app.services.chat_resource_context_integration import (
+                freeze_resource_context_payload,
+            )
+            from app.services.chat_resource_context_sources import ResourceContextScope
+
+            input_payload = await freeze_resource_context_payload(
+                db,
+                ResourceContextScope(context, intake.agent_id, intake.scope.conversation_id),
+                input_payload,
+            )
     post = UserMessage(
         conversation_id=intake.scope.conversation_id,
         context=context,
         client_request_id=request_id,
         input_payload=input_payload,
-        attachment_ids=[],
+        attachment_ids=attachments,
         priority=100 if parsed.strategy == "interrupt" else 0,
         input_id=UUID(
             start_message_id(

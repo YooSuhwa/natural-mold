@@ -4,6 +4,12 @@ import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react
 
 import { useAgentInboxAccepting } from '@/lib/hooks/use-feature-settings'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
+import {
+  awaitsOwnConnection,
+  connectionHeldInputIds,
+  isActiveConnectionWait,
+  type QueueHoldingWait,
+} from '@/lib/chat/connection-wait'
 import { createServerMessageQueue } from './server-message-queue'
 import type {
   ServerMessageQueueController,
@@ -13,6 +19,7 @@ import type {
 
 const CLAIM_POLL_INTERVAL_MS = 1_000
 const INBOX_POLL_INTERVAL_MS = 10_000
+const NO_WAITS: readonly QueueHoldingWait[] = []
 
 type UseServerMessageQueueOptions = Pick<
   ServerMessageQueueOptions,
@@ -22,6 +29,7 @@ type UseServerMessageQueueOptions = Pick<
   readonly pollIntervalMs?: number
   readonly enabled?: boolean
   readonly outputPolicyVersion?: string
+  readonly connectionWaits?: readonly QueueHoldingWait[]
 }
 
 function randomRequestId(): string {
@@ -42,6 +50,7 @@ export function useServerMessageQueue({
   pollIntervalMs = CLAIM_POLL_INTERVAL_MS,
   enabled = true,
   outputPolicyVersion,
+  connectionWaits = NO_WAITS,
 }: UseServerMessageQueueOptions) {
   const controller = useMemo(
     () =>
@@ -75,7 +84,7 @@ export function useServerMessageQueue({
     if (enabled) void controller.refresh()
   }, [controller, enabled])
 
-  const awaitingClaim = isAwaitingClaim(snapshot)
+  const awaitingClaim = isAwaitingClaim(snapshot, connectionWaits)
   useEffect(() => {
     if (!enabled || !awaitingClaim) return
     const timer = window.setInterval(() => void controller.refresh(), pollIntervalMs)
@@ -85,11 +94,27 @@ export function useServerMessageQueue({
   return { controller, snapshot }
 }
 
-function isAwaitingClaim(snapshot: ServerMessageQueueSnapshot): boolean {
+function isAwaitingClaim(
+  snapshot: ServerMessageQueueSnapshot,
+  connectionWaits: readonly QueueHoldingWait[],
+): boolean {
+  const held = connectionHeldInputIds(snapshot.items, connectionWaits)
+  const { lastOperation } = snapshot
   return (
-    snapshot.lastOperation.kind === 'queued' ||
-    snapshot.lastOperation.kind === 'reconciling' ||
-    snapshot.items.some((item) => item.status === 'pending')
+    (lastOperation.kind === 'queued' && !held.has(lastOperation.inputId)) ||
+    lastOperation.kind === 'reconciling' ||
+    snapshot.items.some((item) => item.status === 'pending' && !held.has(item.id))
+  )
+}
+
+function holdsArrivals(
+  snapshot: ServerMessageQueueSnapshot,
+  connectionWaits: readonly QueueHoldingWait[],
+): boolean {
+  return (
+    connectionWaits.some(
+      (wait) => wait.targetKind === 'retry' && !!wait.inputId && isActiveConnectionWait(wait),
+    ) || snapshot.items.some((item) => awaitsOwnConnection(item, connectionWaits))
   )
 }
 
@@ -97,9 +122,14 @@ export function useWatchForQueueArrivals(
   conversationId: string | null | undefined,
   controller: ServerMessageQueueController,
   snapshot: ServerMessageQueueSnapshot,
+  connectionWaits: readonly QueueHoldingWait[] = NO_WAITS,
 ) {
   const enabled = useAgentInboxAccepting()
-  const watch = Boolean(conversationId) && enabled && !isAwaitingClaim(snapshot)
+  const watch =
+    Boolean(conversationId) &&
+    enabled &&
+    !isAwaitingClaim(snapshot, connectionWaits) &&
+    !holdsArrivals(snapshot, connectionWaits)
   useEffect(() => {
     if (!watch) return
     const refreshVisible = () => {

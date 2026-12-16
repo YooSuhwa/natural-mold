@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
@@ -151,11 +151,35 @@ class AgentConfig:
     room_peer_targets: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
     room_instructions: str | None = field(default=None, kw_only=True, repr=False)
     room_resume_signature: bytes | None = field(default=None, kw_only=True, repr=False)
+    connection_requirements: list[dict[str, Any]] = field(
+        default_factory=list, kw_only=True, repr=False
+    )
+    """Collect mode (2-2): the required connections a start waits for (internal form)."""
+    conversation_run_id: str | None = field(default=None, kw_only=True, repr=False)
+    """The ``ConversationRun`` a run pins its tool information block on when the run id it
+    is prepared under is another one (an Agent API run's public id)."""
 
     @property
     def room_execution(self) -> RoomExecutionContext | None:
         """The server-verified assignment carried through root and delegated configs."""
         return self.org_context if isinstance(self.org_context, RoomExecutionContext) else None
+
+    @property
+    def connection_skipped(self) -> list[dict[str, Any]]:
+        """Optional tools this run starts without (internal requirement format)."""
+        return list(self.access_plan.connection_skipped) if self.access_plan else []
+
+    def add_connection_skipped(self, items: Sequence[Mapping[str, Any]]) -> None:
+        """Count a subagent's left-out links as this run's too (one entry per resource),
+        so the answer's notice lists them. They offer no substitute here: the subagent's
+        own graph refuses, and this run does not have their tools. A link this run left
+        out too keeps this run's own offer."""
+        if not items or self.access_plan is None:
+            return
+        from app.credentials.connection_requirements import merged_children
+
+        combined = merged_children(self.access_plan.connection_skipped, items)
+        self.access_plan = replace(self.access_plan, connection_skipped=tuple(combined))
 
     @property
     def room_text_only(self) -> bool:

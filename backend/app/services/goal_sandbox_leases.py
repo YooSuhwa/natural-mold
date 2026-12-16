@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -188,7 +189,12 @@ def _settle(row: GoalSandbox, state: str, now: datetime) -> None:
 
 
 async def acquire(
-    db: AsyncSession, scope: SandboxScope, *, ttl: timedelta, now: datetime | None = None
+    db: AsyncSession,
+    scope: SandboxScope,
+    *,
+    ttl: timedelta,
+    now: datetime | None = None,
+    standby: Callable[[SandboxScope], tuple[UUID, str] | None] | None = None,
 ) -> SandboxClaim | None:
     timestamp = _timestamp(now)
     digest = scope.fingerprint
@@ -218,6 +224,10 @@ async def acquire(
     )
     if row is None or row.state not in {"new", "ready", "paused"}:
         return None
+    if row.state == "new" and standby is not None:
+        prepared = standby(scope)
+        if prepared is not None:
+            row.id, row.provider_id = prepared
     action: Action = (
         "create" if row.state == "new" else "resume" if row.state == "paused" else "connect"
     )
@@ -355,11 +365,18 @@ async def finish(
     return True
 
 
-async def abandon(db: AsyncSession, claim: SandboxClaim, *, now: datetime | None = None) -> bool:
+async def abandon(
+    db: AsyncSession,
+    claim: SandboxClaim,
+    *,
+    confirmed_failure: bool = False,
+    now: datetime | None = None,
+) -> bool:
     row = await _owned(db, claim, now)
     if row is None or claim.action not in _WRITER_ACTIONS:
         return False
-    _settle(row, "needs_recovery", _timestamp(now))
+    discard = confirmed_failure and row.pending_manifest is None
+    _settle(row, "retiring" if discard else "needs_recovery", _timestamp(now))
     await db.flush()
     return True
 
@@ -683,3 +700,22 @@ async def renew_conversation_reads(
     return await _update_reads(
         db, _reader_scope(tenant_id, org_id, user_id, conversation_id), tokens, ttl, now
     )
+
+
+@dataclass(frozen=True, slots=True)
+class SandboxActivity:
+    state: str
+    last_used_at: datetime
+
+
+async def sandbox_activity(db: AsyncSession, provider_ids: list[str]) -> dict[str, SandboxActivity]:
+    rows = await db.execute(
+        select(GoalSandbox.provider_id, GoalSandbox.state, GoalSandbox.last_used_at).where(
+            GoalSandbox.provider_id.in_(provider_ids)
+        )
+    )
+    return {
+        provider_id: SandboxActivity(state, last_used_at)
+        for provider_id, state, last_used_at in rows
+        if provider_id is not None
+    }

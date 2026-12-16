@@ -1,6 +1,7 @@
 'use client'
 
-import { use, useMemo, useSyncExternalStore } from 'react'
+import { use, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import Link from 'next/link'
 import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
@@ -32,7 +33,22 @@ export default function SharedConversationPage({ params }: PageProps) {
     () => !document.hidden,
     () => false,
   )
-  return visible ? <VisibleShare key={shareId} shareId={shareId} /> : <SharedSkeleton />
+  const [suspended, setSuspended] = useState(false)
+  useEffect(() => {
+    const hide = () => flushSync(() => setSuspended(true))
+    const restore = () => setSuspended(false)
+    window.addEventListener('pagehide', hide)
+    window.addEventListener('pageshow', restore)
+    return () => {
+      window.removeEventListener('pagehide', hide)
+      window.removeEventListener('pageshow', restore)
+    }
+  }, [])
+  return visible && !suspended ? (
+    <VisibleShare key={shareId} shareId={shareId} />
+  ) : (
+    <SharedSkeleton />
+  )
 }
 
 function VisibleShare({ shareId }: { shareId: string }) {
@@ -49,6 +65,7 @@ function VisibleShare({ shareId }: { shareId: string }) {
 function SharedArticle({ data: view }: { data: SharedConversationView }) {
   const data = useMemo(() => ({ ...view, agent: { ...view.agent, image_url: null } }), [view])
   const visibleMessages = useMemo(() => data.messages.filter(isVisibleInPublic), [data.messages])
+  const requestStopped = data.connection_stop_notice && data.connection_stopped
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -58,12 +75,18 @@ function SharedArticle({ data: view }: { data: SharedConversationView }) {
         <article className="mx-auto w-full max-w-3xl px-5 sm:px-6">
           <Hero data={data} messageCount={visibleMessages.length} />
 
-          {visibleMessages.length === 0 ? (
+          {visibleMessages.length === 0 && !requestStopped ? (
             <EmptyConversation />
           ) : (
             <MoldyChat
               preset="shared"
-              transcript={{ messages: data.messages, agent: data.agent, traces: data.traces }}
+              transcript={{
+                messages: data.messages,
+                agent: data.agent,
+                traces: data.traces,
+                connection_stop_notice: data.connection_stop_notice,
+                connection_stopped: data.connection_stopped,
+              }}
             />
           )}
         </article>

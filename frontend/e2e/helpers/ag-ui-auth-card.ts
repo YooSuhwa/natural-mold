@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { RunAgentInputSchema } from '@ag-ui/core/schemas'
 import { expect } from '../fixtures'
+import { agUiRunsRoute } from './ag-ui-stream-acceptance'
 
 interface AuthPause {
   id: string
@@ -75,7 +76,7 @@ export async function installAuthPause(page: Page, threadId: string, pause: Auth
       })
     })
   }
-  await page.route(`${base}/runs`, async (route) => {
+  await page.route(agUiRunsRoute(threadId), async (route) => {
     const input = RunAgentInputSchema.parse(route.request().postDataJSON())
     expect(input.threadId).toBe(threadId)
     expect(input.runId).not.toBe(issuer)

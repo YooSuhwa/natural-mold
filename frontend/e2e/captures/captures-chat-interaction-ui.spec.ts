@@ -106,7 +106,7 @@ test.describe('Chat interaction UI comparison captures', () => {
           csrfHeaders,
           agentId,
           examples.ko.tour.ASK_USER_FRUIT,
-          /어떤 과일이 좋아요|🍎 사과/,
+          /어떤 과일이 좋아요|🍎 꿀사과/,
           '01-ask-user-single.png',
         )
         await page.getByRole('option', { name: /직접 입력|Custom answer/ }).last().click()

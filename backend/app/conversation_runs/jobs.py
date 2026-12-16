@@ -53,6 +53,7 @@ from app.guardrails.pinning import (
 from app.jobs import registry, service
 from app.jobs.context import JobContext
 from app.jobs.registry import JobFailed
+from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -69,11 +70,25 @@ def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
     run = ConversationRun
     queued = ConversationRunInput
     assignment_run = RoomAssignmentRun
+    receipt = AgUiCommandReceipt
     return (
         select(
             run.status,
             run.is_active,
             run.source,
+            select(receipt.run_id)
+            .where(
+                receipt.run_id == run.id,
+                receipt.conversation_id == run.conversation_id,
+                receipt.tenant_id == run.tenant_id,
+                receipt.org_id == run.org_id,
+                receipt.user_id == run.user_id,
+                receipt.input_id.is_(None),
+                receipt.checkpoint_id.is_not(None),
+                receipt.delivery_encrypted.is_not(None),
+            )
+            .exists()
+            .label("has_delivery"),
             Conversation.source.label("conversation_source"),
             assignment_run.assignment_id.label("room_assignment_id"),
             assignment_run.input_id.label("room_input_id"),
@@ -178,6 +193,18 @@ def _bound_job_type(row: Row[Any], tenant_id: uuid.UUID, input_id: uuid.UUID | N
         raise GateRejected(GateReason.INVALID_ADMISSION)
     if policy is not None and policy.mode == "off":
         policy = None
+    if (
+        input_id is None
+        and row.input_id is None
+        and policy is None
+        and row.conversation_source in ("ui", "draft")
+        and row.source in ("edit", "regenerate", "resume")
+        and run_policy is not None
+        and run_policy.surface == "web_chat"
+        and run_policy.mode != "off"
+        and row.has_delivery
+    ):
+        return protected_job_type(run_policy.detector_version)
     if policy != run_policy or (policy is not None and input_id is None):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     return protected_job_type(policy.detector_version) if policy is not None else RUN_JOB

@@ -9,10 +9,11 @@ from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import _load_settings, settings
 from app.models.agent import Agent
 from app.models.audit_event import AuditEvent
 from app.models.organization import Organization, Tenant
+from app.services import audit_service
 from tests.authz.d04_support import OTHER_ORG_ID
 from tests.authz.e01_support import add_agent
 from tests.authz.e09_support import acting_as
@@ -35,10 +36,16 @@ from tests.authz.h06_support import (
     set_tenant_limits,
     spend,
 )
+from tests.conftest import TestSession
 
 __all__ = ["fresh_limits"]
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("fresh_limits")]
 URL = "/api/usage-limits"
+
+
+@pytest.fixture(autouse=True)
+def audit_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(audit_service, "async_session", TestSession)
 
 
 @pytest.fixture
@@ -261,6 +268,14 @@ async def test_weekly_policy_compatibility_and_edit_permissions(
     await grant_org_role(db, OTHER.id, "admin")
     base = f"/api/orgs/{TEST_ORG_ID}/limits"
     params = _query("user", ME.id)
+    monkeypatch.delenv("WEEKLY_LIMIT_WRITES_ENABLED", raising=False)
+    monkeypatch.setenv("MOLDY_DISABLE_ENV_FILE", "true")
+    enabled = _load_settings().weekly_limit_writes_enabled
+    assert enabled is True
+    monkeypatch.setenv("WEEKLY_LIMIT_WRITES_ENABLED", "false")
+    monkeypatch.setattr(
+        settings, "weekly_limit_writes_enabled", _load_settings().weekly_limit_writes_enabled
+    )
     with acting_as(test_app, OTHER, TEST_ORG_ID):
         for url, query, field in [
             (URL, params, "weekly_spend_limit"),
@@ -277,7 +292,9 @@ async def test_weekly_policy_compatibility_and_edit_permissions(
         assert wrong.status_code == 403
         current = (await client.get(URL, params=params)).json()
         assert current["weekly_limits_writable"] is False
-        monkeypatch.setattr(settings, "weekly_limit_writes_enabled", True)
+        monkeypatch.setattr(settings, "weekly_limit_writes_enabled", enabled)
+        assert (await client.get(URL, params=params)).json()["weekly_limits_writable"] is True
+        assert (await client.get(base)).json()["weekly_limits_writable"] is True
         await set_tenant_limits(db, monthly_spend_limit="100")
         await set_org_limit(db, "30")
         initial = await _put_org(
@@ -309,6 +326,15 @@ async def test_weekly_policy_compatibility_and_edit_permissions(
         assert Decimal(zero.json()["monthly_spend_limit"]) == 14
         assert Decimal(zero.json()["weekly_effective_limit"]) == 0
         monkeypatch.setattr(settings, "weekly_limit_writes_enabled", False)
+        rejected = await _put(
+            client, "user", ME.id, {"weekly_spend_limit": "2", "monthly_spend_limit": "3"}
+        )
+        assert rejected.status_code == 409
+        frozen = (await client.get(URL, params=params)).json()
+        assert Decimal(frozen["weekly_spend_limit"]) == 0
+        assert Decimal(frozen["monthly_spend_limit"]) == 14
+        monthly = await _put(client, "user", ME.id, {"monthly_spend_limit": "13"})
+        assert monthly.status_code == 200 and Decimal(monthly.json()["weekly_spend_limit"]) == 0
         cleared = await _put(client, "user", ME.id, {"weekly_spend_limit": None})
         assert cleared.json()["weekly_spend_limit"] is None
         assert Decimal(cleared.json()["weekly_effective_limit"]) == 15
@@ -317,3 +343,71 @@ async def test_weekly_policy_compatibility_and_edit_permissions(
     with acting_as(test_app, ME, TEST_ORG_ID):
         own = (await client.get(URL, params=params)).json()
         assert "member_defaults" not in own and "weekly_limits_writable" not in own
+
+
+async def test_monthly_only_totals_reject_weekly_and_support_clear(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession, agent_id: UUID
+) -> None:
+    await grant_company_role(db, OTHER.id, "admin")
+    with acting_as(test_app, OTHER, TEST_ORG_ID):
+        for scope, target in (
+            ("tenant", TEST_TENANT_ID),
+            ("org", TEST_ORG_ID),
+            ("agent", agent_id),
+        ):
+            bad = await _put(client, scope, target, {"weekly_spend_limit": "5"})
+            assert (
+                bad.status_code == 422 and bad.json()["error"]["code"] == "limit_field_not_allowed"
+            )
+            for amount in ("12", "0", None):
+                response = await _put(client, scope, target, {"monthly_spend_limit": amount})
+                assert response.status_code == 200
+                saved = (await client.get(URL, params=_query(scope, target))).json()
+                if amount is None:
+                    assert saved["monthly_spend_limit"] is None
+                else:
+                    assert Decimal(saved["monthly_spend_limit"]) == Decimal(amount)
+
+
+async def test_member_cannot_set_or_clear_weekly_policy(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession
+) -> None:
+    await seed_world(db)
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        for amount in ("1", None):
+            own = await _put(client, "user", ME.id, {"weekly_spend_limit": amount})
+            default = await _put_org(
+                client, f"/api/orgs/{TEST_ORG_ID}/limits", {"default_member_weekly_limit": amount}
+            )
+            for response in (own, default):
+                assert response.status_code == 403
+                assert response.json()["error"]["code"] == "permission_required"
+    denials = await db.scalars(select(AuditEvent).where(AuditEvent.action == "auth.access_denied"))
+    assert sum(event.reason_code == "permission_required" for event in denials) >= 4
+
+
+async def test_personal_workspace_admin_can_manage_own_member_budget(
+    raw_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")
+    monkeypatch.setattr(settings, "registration_policy", "personal_tenant")
+    monkeypatch.setattr(settings, "allow_first_user_as_admin", False)
+    registered = await raw_client.post(
+        "/api/auth/register",
+        json={"email": "budget@example.com", "password": "correct horse", "name": "Personal"},
+    )
+    assert registered.status_code == 201
+    raw_client.headers["X-CSRF-Token"] = registered.json()["csrf_token"]
+    user_id = UUID(registered.json()["user"]["id"])
+    for week, month in (("2", "9"), ("0", "8"), (None, None)):
+        updated = await _put(
+            raw_client, "user", user_id, {"weekly_spend_limit": week, "monthly_spend_limit": month}
+        )
+        assert updated.status_code == 200
+        mine = (await raw_client.get("/api/me/usage-limits")).json()
+        assert {p["period"]: Decimal(p["limit"]) for p in mine["periods"]} == {
+            key: Decimal(amount)
+            for key, amount in (("week", week), ("month", month))
+            if amount is not None
+        }
+        assert mine["is_blocked"] == (week == "0")

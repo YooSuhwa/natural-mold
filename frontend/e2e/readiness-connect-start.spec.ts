@@ -2,6 +2,7 @@ import type { Request } from '@playwright/test'
 
 import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
 import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { agUiRunsRoute } from './helpers/ag-ui-stream-acceptance'
 import { readinessServer } from './helpers/readiness-server'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { sendMessage } from './langgraph-v3-helpers'
@@ -72,7 +73,7 @@ test.describe('Readiness panel → connect → start (E2E #4)', () => {
     const refused: Request[] = []
     try {
       await server.install(page, agentId)
-      await page.route('**/api/conversations/*/ag-ui/runs', async (route) => {
+      await page.route(agUiRunsRoute(), async (route) => {
         const input = readAgUiRunInput(route.request())
         if (!input || input.resume?.length || input.messages.at(-1)?.role !== 'user')
           return route.fallback()

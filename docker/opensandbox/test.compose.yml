@@ -1,0 +1,14 @@
+services:
+  skill-sandbox-image:
+    image: ${COMPOSE_PROJECT_NAME}-skill:local
+  opensandbox:
+    env_file: !reset []
+    environment:
+      SKILL_SANDBOX_API_KEY: ${SKILL_SANDBOX_API_KEY:?}
+    ports:
+      - "127.0.0.1::8090"
+    depends_on: !override
+      skill-sandbox-image:
+        condition: service_completed_successfully
+      sandbox-egress-image:
+        condition: service_completed_successfully

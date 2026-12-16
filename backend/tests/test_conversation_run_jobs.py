@@ -177,7 +177,7 @@ async def _protected_input(db: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
     row = await db.get(ConversationRunInput, input_id)
     assert row
     policy = GatePolicy(tenant_id=OWNER.tenant_id, mode="enforce", configured_mode="enforce")
-    row.admission_policy_snapshot = policy.to_snapshot()
+    row.admission_policy_snapshot = dict(policy.to_snapshot())
     row.admission_policy_version = policy.version
     row.admission_inspection_status = "complete"
     row.admission_detector_version = policy.detector_version
@@ -220,7 +220,7 @@ async def test_off_input_uses_the_legacy_job_only_when_the_run_has_no_gate_marke
     queued = await db.get(ConversationRunInput, input_id)
     assert queued
     off = GatePolicy(tenant_id=OWNER.tenant_id, mode="off")
-    queued.admission_policy_snapshot = off.to_snapshot()
+    queued.admission_policy_snapshot = dict(off.to_snapshot())
     queued.admission_policy_version = off.version
     queued.admission_inspection_status = "not_required"
     claimed = await conversation_run_queue_service.claim_next_input(
@@ -432,6 +432,24 @@ def saver(monkeypatch: pytest.MonkeyPatch) -> InMemorySaver:
     monkeypatch.setattr(conversation_run_worker, "async_session", TestSession)
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
     return memory
+
+
+async def test_web_continuation_requires_a_matching_sealed_admission(
+    db: AsyncSession, saver: InMemorySaver, private_scopes: PrivateScopes
+) -> None:
+    case = await seed_deferred(db, private_scopes.first, saver=saver)
+    run = await db.get(ConversationRun, case.run_id)
+    assert run is not None
+    pin = GatePolicy(case.context.tenant_id, "enforce", surface="web_chat")
+    run.metadata_json = {**(run.metadata_json or {}), ADMISSION_METADATA_KEY: pin.to_snapshot()}
+    await db.commit()
+    with pytest.raises(delivery.InvalidDelivery):
+        await delivery._prepare(db, case.run_id)
+    case.receipt.delivery_encrypted = None
+    await db.flush()
+    with pytest.raises(GateRejected) as error:
+        await enqueue_run(db, case.context, run_id=case.run_id)
+    assert error.value.reason == GateReason.INVALID_ADMISSION
 
 
 async def test_an_accepted_resume_or_edit_is_handed_to_the_worker_once(

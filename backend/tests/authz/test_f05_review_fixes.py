@@ -20,6 +20,7 @@ from tests.authz.f05_support import (
     enforce,
     per_user_server,
     per_user_tool,
+    require_links,
     run_config,
     secret,
     shared_agent,
@@ -88,6 +89,7 @@ async def test_a_server_without_url_needs_no_connection(db: AsyncSession) -> Non
 async def test_an_inactive_connection_is_unusable(db: AsyncSession) -> None:
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
+    await require_links(db, agent)
     mine = await secret(db, CALLER, "caller-conn")
     mine.status = "disabled"
     await bind(db, CALLER, "tool", tool.id, mine)
@@ -100,6 +102,7 @@ async def test_an_inactive_connection_is_unusable(db: AsyncSession) -> None:
 async def test_an_inactive_shared_credential_is_refused(db: AsyncSession) -> None:
     agent = await shared_agent(db)
     tool = await per_user_tool(db, agent)
+    await require_links(db, agent)
     credential = await secret(db, OWNER, "owner-shared")
     tool.credential_mode, tool.credential_id = "shared", credential.id
     await db.commit()

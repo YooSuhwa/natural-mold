@@ -13,12 +13,14 @@ export function DocxPreview(props: ArtifactPreviewProps) {
   return <BuiltinDocx {...props} />
 }
 
-function WordBody({ artifact }: ArtifactPreviewProps) {
+function WordBody(props: ArtifactPreviewProps) {
+  const { artifact } = props
   const t = useTranslations('chat.rightRail.artifacts.documentPreview')
   const zoom = useTranslations('chat.documentRevision')
   const [fit, setFit] = useState(true)
   const binary = useArtifactArrayBuffer(artifact)
   const { frame, ready } = useOfficeFrame('word', binary.data, fit)
+  if (ready === false) return <BuiltinDocx {...props} />
   return (
     <DocumentPreviewShell
       artifact={artifact}
@@ -35,7 +37,7 @@ function WordBody({ artifact }: ArtifactPreviewProps) {
         </Button>
       }
       isLoading={binary.isLoading}
-      error={binary.error || ready === false ? t('errorTitle') : null}
+      error={binary.error ? t('errorTitle') : null}
     >
       <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
         {ready ? t('wordBody') : t('loading')}

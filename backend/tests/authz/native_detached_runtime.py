@@ -22,6 +22,7 @@ from app.services import memory_service
 from app.services.artifact_service import ArtifactDeltaRecorder
 from app.services.conversation_run_terminal_delivery import OwnerTerminalDelivery
 from tests.authz.test_registration_policy_integration import SignupApp
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +65,7 @@ async def create_lane(stack: SignupApp, context: OrgContext, model_id: UUID) -> 
     assert conversation.status_code == 201, conversation.text
     conversation_id = UUID(conversation.json()["id"])
     async with stack.sessions() as db:
+        await db.execute(opt_out_of_chat_gate(context.tenant_id))
         queued = await queue.enqueue_input(
             db,
             context=context,

@@ -275,3 +275,68 @@ async def test_other_company_cannot_see_or_modify_a_known_claim(
         )
     async with tenant_session(tenant, maker=app_maker) as db, db.begin():
         assert await leases.bind_provider(db, claim, "own-id")
+
+
+async def test_two_conversations_cannot_take_the_same_standby(
+    lab: RlsLab, app_maker: Maker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    from app.services import goal_sandbox_pool as pool
+
+    scope = _scope(lab)
+    monkeypatch.setattr(pool, "enabled", lambda: True)
+    worker = pool.WarmPool(app_maker)
+    wid = uuid4()
+    pid = str(uuid4())
+    worker.slot = pool.Standby(wid, pid, scope.image, time.monotonic() + 60)
+    ready = asyncio.Barrier(2)
+    tenant = SessionTenant(scope.tenant_id, scope.user_id)
+
+    async def claim_one(candidate: leases.SandboxScope) -> leases.SandboxClaim:
+        async with tenant_session(tenant, maker=app_maker) as db, db.begin():
+            await db.execute(sa.text("SELECT 1"))
+            await ready.wait()
+            claimed = await leases.acquire(db, candidate, ttl=TTL, standby=worker.take)
+            assert claimed is not None
+            return claimed
+
+    async with asyncio.timeout(30):
+        results = await asyncio.gather(
+            claim_one(scope), claim_one(replace(scope, conversation_id=uuid4()))
+        )
+    assert len({r.workspace_id for r in results}) == 2
+    assert {r.provider_id for r in results} == {pid, None}
+    (winner,) = [r for r in results if r.workspace_id == wid]
+    assert winner.provider_id == pid
+    async with tenant_session(tenant, maker=app_maker) as db, db.begin():
+        row = await db.get(GoalSandbox, wid)
+        assert (
+            row and row.provider_id == pid and row.conversation_id == winner.scope.conversation_id
+        )
+        assert await leases.lock_writer(db, winner)
+        assert not await leases.bind_provider(db, winner, "other")
+        assert await leases.acquire(db, winner.scope, ttl=TTL, standby=worker.take) is None
+
+
+async def test_rollback_does_not_recycle_a_standby(
+    lab: RlsLab, app_maker: Maker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    from app.services import goal_sandbox_pool as pool
+
+    monkeypatch.setattr(pool, "enabled", lambda: True)
+    worker = pool.WarmPool(app_maker)
+    scope = _scope(lab)
+    tenant = SessionTenant(scope.tenant_id, scope.user_id)
+    wid = uuid4()
+    worker.slot = pool.Standby(wid, str(uuid4()), scope.image, time.monotonic() + 60)
+    async with tenant_session(tenant, maker=app_maker) as db:
+        claim = await leases.acquire(db, scope, ttl=TTL, standby=worker.take)
+        assert claim and claim.workspace_id == wid
+        await db.rollback()
+    async with tenant_session(tenant, maker=app_maker) as db, db.begin():
+        assert await db.get(GoalSandbox, wid) is None
+        replacement = await leases.acquire(db, scope, ttl=TTL, standby=worker.take)
+        assert replacement and replacement.workspace_id != wid and replacement.provider_id is None

@@ -30,10 +30,8 @@ from app.authz.scoping import same_private_scope
 from app.config import settings
 from app.database import SessionTenant, platform_session, tenant_sessions
 from app.feature_settings import (
-    CHAT_WORKSPACE,
     WORKSPACE_IDLE_SECONDS,
     WORKSPACE_RETENTION_SECONDS,
-    decide,
     numeric_limit,
     stored_values,
 )
@@ -43,7 +41,7 @@ from app.models.organization import Organization, Tenant
 from app.services import goal_sandbox_leases as leases
 from app.services.cancel_deferred import finish_then_cancel
 from app.services.goal_sandbox_artifacts import check_goal_output_destinations, index_goal_outputs
-from app.services.goal_sandbox_policy import goal_scope_is_current
+from app.services.goal_sandbox_policy import goal_scope_is_current, workspace_allowed
 from app.services.goal_sandbox_profile import goal_sandbox_provider_fingerprint
 
 logger = logging.getLogger(__name__)
@@ -200,11 +198,7 @@ async def _sweep_org(
                 return
             org, tenant_status = owning_org
             workspace = stored_values(None, org.settings)
-            opted_in = (
-                tenant_status == "active"
-                and org.status == "active"
-                and decide(CHAT_WORKSPACE, workspace).value is True
-            )
+            opted_in = tenant_status == "active" and await workspace_allowed(db, org)
             retention_seconds = numeric_limit(WORKSPACE_RETENTION_SECONDS, workspace)
             idle_seconds = min(numeric_limit(WORKSPACE_IDLE_SECONDS, workspace), retention_seconds)
             now = datetime.now(UTC)

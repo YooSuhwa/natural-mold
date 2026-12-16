@@ -167,6 +167,7 @@ async def test_install_creates_skill_and_installation(
         assert skill.origin_kind in ("community", "imported_by_me")
         import asyncio
 
+        from app.skills.package_hash import compute_package_tree_hash
         from app.storage.paths import resolve_data_path
 
         assert skill.storage_path is not None
@@ -175,6 +176,8 @@ async def test_install_creates_skill_and_installation(
         )
         assert exists
         assert has_skill_md
+        assert skill.content_hash == await asyncio.to_thread(compute_package_tree_hash, version_dir)
+        assert _version.content_hash == "deadbeef" * 8
 
 
 def _check_skill_files(p: Path) -> tuple[bool, bool]:

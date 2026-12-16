@@ -53,6 +53,10 @@ def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
 class MarketplaceItem(NullableOrgScope, Base):
     """Catalog entry — a single shareable resource shell.
 
@@ -482,10 +486,10 @@ class SkillCredentialBinding(Base):
     )
     scope: Mapped[str] = mapped_column(String(20), nullable=False, default="skill")
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=_now
+        DateTime(timezone=True), nullable=False, default=_utc_now
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
     )
 
     skill: Mapped[Skill] = relationship("Skill", foreign_keys=[skill_id])

@@ -22,13 +22,19 @@ import os
 import re
 import shlex
 import sys
+import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from app.agent_runtime.sandbox_contract import (
+    MAX_OUTPUT_FILE_BYTES,
+    OUTPUT_DIR,
+    SkillRunResult,
+    SkillSandboxError,
+)
 from app.config import settings
 
 if TYPE_CHECKING:
@@ -39,10 +45,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 SKILL_DIR = "/workspace/skill"
-OUTPUT_DIR = "/workspace/outputs"
 _STARTED = "/workspace/.moldy-started"
 SANDBOX_UID = 1000
-MAX_OUTPUT_FILE_BYTES = 52_428_800
 MAX_OUTPUT_TOTAL_BYTES = 209_715_200
 _LIFETIME_MARGIN_SECONDS = 120
 _INTERNAL_RANGES = (
@@ -61,17 +65,17 @@ _DOMAIN = re.compile(r"^(\*\.)?([a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
 HOST_WORKSPACE_SKILLS = frozenset({"openwiki"})
 
 
-class SkillSandboxError(RuntimeError):
-    """The sandbox could not run the command; the message is shown to the model."""
+CAPACITY_ERROR = "Sandbox capacity reached. Retry after an environment is released."
 
 
-@dataclass(frozen=True, slots=True)
-class SkillRunResult:
-    stdout: str
-    stderr: str
-    returncode: int | None
-    timed_out: bool = False
-    sandbox_id: str | None = None
+def at_capacity(exc: BaseException) -> bool:
+    from opensandbox.exceptions import SandboxApiException
+
+    return (
+        isinstance(exc, SandboxApiException)
+        and exc.status_code == 429
+        and exc.error.code == "MOLDY_CAPACITY"
+    )
 
 
 def sandbox_argv(args: list[str]) -> list[str]:
@@ -96,7 +100,8 @@ def network_domains(profile: Mapping[str, Any] | None) -> tuple[str, ...]:
     declared = profile.get("network_domains")
     allowed = [*(declared if isinstance(declared, list) else [])]
     allowed += settings.skill_sandbox_allowed_domains.split(",")
-    return tuple(sorted({d.strip().lower() for d in allowed if valid_domain(d.strip().lower())}))
+    normalized = (d.strip().lower() for d in allowed if isinstance(d, str))
+    return tuple(sorted({d for d in normalized if valid_domain(d)}))
 
 
 def network_policy(domains: Sequence[str]) -> NetworkPolicy:
@@ -151,7 +156,7 @@ def read_skill_tree(root: Path, limit: int) -> list[tuple[str, bytes]]:
     return files
 
 
-def _read_outputs(output_dir: Path) -> list[tuple[str, bytes]]:
+def read_outputs(output_dir: Path) -> list[tuple[str, bytes]]:
     """The top-level output files a script may read (the host runner sees them too)."""
     if not output_dir.is_dir():
         return []
@@ -174,9 +179,10 @@ def _safe_name(name: str) -> bool:
 def _write_output(output_dir: Path, name: str, content: bytes) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     target = output_dir / name
-    tmp = output_dir / f".{name}.moldy-tmp"
-    tmp.write_bytes(content)
-    tmp.replace(target)
+    with tempfile.NamedTemporaryFile(dir=output_dir, delete_on_close=False) as stream:
+        stream.write(content)
+        stream.close()
+        Path(stream.name).replace(target)
 
 
 def _text(messages: list) -> str:
@@ -195,13 +201,36 @@ async def run_in_sandbox(
 ) -> SkillRunResult:
     from opensandbox.exceptions import SandboxException
 
+    from app.agent_runtime.personal_sandbox_document import (
+        BUNDLED_DOCUMENT_HASHES,
+        document_input,
+        read_input,
+    )
+    from app.skills.package_hash import digest_package_files
+
     skill_files = await asyncio.to_thread(
         read_skill_tree, skill_dir, settings.skill_max_package_bytes
     )
-    outputs = await asyncio.to_thread(_read_outputs, output_dir) if output_dir is not None else None
+    outputs = await asyncio.to_thread(read_outputs, output_dir) if output_dir is not None else None
+    name = document_input(args)
+    if (
+        name
+        and output_dir is not None
+        and outputs is not None
+        and not domains
+        and not set(env) - {"PYTHONPATH", "HOME", "SKILL_OUTPUT_DIR", "OUTPUTS_DIR"}
+        and await asyncio.to_thread(digest_package_files, sorted(skill_files))
+        in BUNDLED_DOCUMENT_HASHES.values()
+    ):
+        content = await asyncio.to_thread(read_input, output_dir, name)
+        if sum(len(data) for _, data in outputs) + len(content) > MAX_OUTPUT_TOTAL_BYTES:
+            raise SkillSandboxError("Document input exceeds the sandbox transfer limit.")
+        outputs.append((f".moldy-work/{name}", content))
     try:
         sandbox = await _create(timeout_seconds, domains)
     except SandboxException as exc:
+        if at_capacity(exc):
+            raise SkillSandboxError(CAPACITY_ERROR) from exc
         logger.warning("skill sandbox create failed: %s", type(exc).__name__)
         raise SkillSandboxError("skill sandbox is unavailable.") from exc
     try:
@@ -267,21 +296,29 @@ async def _upload(
 
 
 async def run_command(
-    sandbox: Sandbox, args: list[str], env: dict[str, str], timeout_seconds: float
+    sandbox: Sandbox,
+    args: list[str],
+    env: dict[str, str],
+    timeout_seconds: float,
+    *,
+    verified_stream: bool = False,
 ) -> SkillRunResult:
     from opensandbox.models.execd import RunCommandOpts
 
-    started = asyncio.get_running_loop().time()
-    execution = await sandbox.commands.run(
-        shlex.join(sandbox_argv(args)),
-        opts=RunCommandOpts(
-            working_directory=SKILL_DIR,
-            timeout=timedelta(seconds=timeout_seconds),
-            uid=SANDBOX_UID,
-            gid=SANDBOX_UID,
-            envs=env,
-        ),
+    opts = RunCommandOpts(
+        working_directory=SKILL_DIR,
+        timeout=timedelta(seconds=timeout_seconds),
+        uid=SANDBOX_UID,
+        gid=SANDBOX_UID,
+        envs=env,
     )
+    argv = sandbox_argv(args)
+    if verified_stream:
+        from app.agent_runtime.personal_sandbox_stream import run_verified
+
+        return await run_verified(sandbox, argv, opts, timeout_seconds)
+    started = asyncio.get_running_loop().time()
+    execution = await sandbox.commands.run(shlex.join(argv), opts=opts)
     elapsed = asyncio.get_running_loop().time() - started
     code = execution.exit_code
     timed_out = (code is None or code < 0) and elapsed >= timeout_seconds

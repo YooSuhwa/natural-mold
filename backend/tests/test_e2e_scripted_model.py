@@ -1270,7 +1270,7 @@ def test_e2e_scripted_model_returns_after_ask_user_tool_result() -> None:
     result = model.invoke(
         [
             HumanMessage(content=f"{ASK_USER_FRUIT_MARKER} 과일을 골라줘"),
-            ToolMessage(content="🍎 사과", tool_call_id=ASK_USER_FRUIT_TOOL_CALL_ID),
+            ToolMessage(content="🍎 꿀사과", tool_call_id=ASK_USER_FRUIT_TOOL_CALL_ID),
         ]
     )
 

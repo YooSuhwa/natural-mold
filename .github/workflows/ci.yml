@@ -289,7 +289,7 @@ jobs:
         working-directory: backend
         run: |
           set -o pipefail
-          uv run pytest -q -rs tests/external | tee "$RUNNER_TEMP/external.txt"
+          bash ../scripts/with-test-sandbox.sh uv run pytest -q -rs tests/external | tee "$RUNNER_TEMP/external.txt"
           ! grep -q "skipped" "$RUNNER_TEMP/external.txt"
 
       - name: Verify PostgreSQL and OpenFGA TLS with the private CA

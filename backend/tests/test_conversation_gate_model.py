@@ -320,3 +320,251 @@ async def test_company_email_block_checks_real_memory_and_accepts_clear_question
         assert len(model.seen) == 1
         if notes:
             assert notes in str(model.seen[0][0].content)
+
+
+@pytest.mark.parametrize(("offered", "review"), [(True, False), (False, False), (True, True)])
+async def test_protected_web_tool_round_trip(offered: bool, review: bool) -> None:
+    from langgraph.types import Command, Overwrite
+
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+
+    invoked = []
+
+    @tool
+    def deliver(text: str) -> str:
+        """Record the argument locally."""
+        invoked.append(text)
+        return "delivered result@example.org"
+
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
+    name = "deliver" if offered else "other"
+    model = _RecordingModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[{"name": name, "id": "call1", "args": {"text": "send " + EMAIL}}],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    config = _config()
+    upstream = InMemorySaver()
+    saver = ProtectedCheckpointSaver(
+        upstream, policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+    )
+    graph = _build_agent(
+        model,
+        [deliver],
+        "System",
+        conversation_gate=policy,
+        checkpointer=saver,
+        interrupt_on={"deliver": True} if review else None,
+        skills=["/skills/"] if review else None,
+    )
+    saver.bind_graph(graph)
+    payload = {"messages": Overwrite([HumanMessage(id="fork-input", content="hello " + EMAIL)])}
+    if not offered:
+        with pytest.raises(GateRejected):
+            await graph.ainvoke(payload, config, durability="sync")
+        assert not invoked
+        return
+    state = await graph.ainvoke(payload, config, durability="sync")
+    if review:
+        [pending] = state["__interrupt__"]
+        assert EMAIL not in repr(pending) and not invoked
+        state = await graph.ainvoke(
+            Command(resume={pending.id: {"decisions": [{"type": "approve"}]}}),
+            config,
+            durability="sync",
+        )
+    assert len(invoked) == 1 and invoked[0].startswith("send ") and EMAIL not in invoked[0]
+    assert len(model.seen) == 2 and "delivered" in repr(model.seen[-1])
+    assert state["messages"][-1].content == "done"
+    checkpoints = [row async for row in upstream.alist(config)]
+    assert checkpoints
+    for protected in [
+        model.seen,
+        checkpoints,
+        upstream.writes,
+        upstream.blobs,
+        state["messages"][1:],
+    ]:
+        assert EMAIL not in repr(protected) and "result@example.org" not in repr(protected)
+
+
+async def test_web_attachment_content_and_name_are_masked_before_model_and_storage(
+    tmp_path: Any,
+) -> None:
+    from PIL import Image
+
+    from app.agent_runtime.attachment_inputs import (
+        ATTACHMENT_REFS_KEY,
+        AttachmentFile,
+        AttachmentInputMiddleware,
+        AttachmentInputs,
+        attachment_ref,
+    )
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
+    model = _RecordingModel(responses=[AIMessage(content="done")])
+    config = _config()
+    upstream = InMemorySaver()
+    saver = ProtectedCheckpointSaver(
+        upstream, policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+    )
+    path = tmp_path / "note.txt"
+    path.write_text("public sample " + EMAIL)
+    pic = tmp_path / "pic.png"
+    Image.new("RGB", (5, 5)).save(pic)
+    files = [
+        AttachmentFile(str(uuid4()), EMAIL + ".txt", "text/plain", path),
+        AttachmentFile(str(uuid4()), "pic.png", "image/png", pic),
+    ]
+    middleware = AttachmentInputMiddleware(AttachmentInputs({f.id: f for f in files}, True))
+    refs = [
+        attachment_ref(
+            attachment_id=f.id,
+            filename=f.filename,
+            mime_type=f.mime_type,
+            form="text" if f.path == path else "image",
+        )
+        for f in files
+    ]
+    graph = _build_agent(
+        model, [], "System", middleware=[middleware], conversation_gate=policy, checkpointer=saver
+    )
+    saver.bind_graph(graph)
+    message = HumanMessage(
+        id="attachment-input", content="read", additional_kwargs={ATTACHMENT_REFS_KEY: refs}
+    )
+    state = await graph.ainvoke({"messages": [message]}, config, durability="sync")
+    assert state["messages"][-1].content == "done"
+    assert (
+        len(model.seen) == 1
+        and "public sample" in repr(model.seen[0])
+        and "base64" in repr(model.seen[0])
+    )
+    assert EMAIL not in repr(model.seen)
+    history = repr([upstream.writes, upstream.blobs, [row async for row in upstream.alist(config)]])
+    assert EMAIL not in history and "base64" not in history and all(f.id in history for f in files)
+
+
+async def test_protected_edit_from_first_checkpoint_rebuilds_masked_history() -> None:
+    from langgraph.types import Overwrite
+
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
+    model = _RecordingModel(responses=[AIMessage(content="original"), AIMessage(content="edited")])
+    config = _config()
+    upstream = InMemorySaver()
+    saver = ProtectedCheckpointSaver(
+        upstream, policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+    )
+    graph = _build_agent(model, [], "System", conversation_gate=policy, checkpointer=saver)
+    saver.bind_graph(graph)
+    await graph.ainvoke(
+        {"messages": [HumanMessage(content="first", id="first")]}, config, durability="sync"
+    )
+    root = [row async for row in upstream.alist(config)][-1].config
+    state = await graph.ainvoke(
+        {"messages": Overwrite([HumanMessage(content="edit " + EMAIL, id="second")])},
+        root,
+        durability="sync",
+    )
+    assert state["messages"][-1].content == "edited"
+    assert EMAIL not in repr(model.seen) and EMAIL not in repr(upstream.writes)
+
+
+async def test_web_todo_command_masks_updates_and_preserves_follow_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langgraph.pregel import _messages as graph_messages
+
+    monkeypatch.setattr(
+        graph_messages, "uuid4", lambda: UUID("deadcafe-abcd-4bad-8fac-a01012345678")
+    )
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
+    model = _RecordingModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "write_todos",
+                        "id": "todo-call",
+                        "args": {"todos": [{"content": "Review " + EMAIL, "status": "pending"}]},
+                    }
+                ],
+            ),
+            AIMessage(content="planned"),
+        ]
+    )
+    config = _config()
+    upstream = InMemorySaver()
+    saver = ProtectedCheckpointSaver(
+        upstream, policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+    )
+    graph = _build_agent(model, [], "System", conversation_gate=policy, checkpointer=saver)
+    saver.bind_graph(graph)
+    state = await graph.ainvoke(
+        {"messages": [HumanMessage(content="plan", id="plan")]}, config, durability="sync"
+    )
+    assert state["messages"][-1].content == "planned"
+    assert state["todos"][0]["content"].startswith("Review ")
+    assert EMAIL not in repr([state, model.seen, upstream.writes, upstream.blobs])
+
+
+async def test_rejected_tool_uses_safe_id_before_graph_reduction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langgraph.pregel import _messages
+    from langgraph.types import Command
+
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+    from tests.test_conversation_gate_runtime_ids import _PHONE_UUID
+
+    @tool
+    def denied() -> str:
+        """Never invoke a declined call."""
+        pytest.fail("rejected tool executed")
+
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
+    model = _RecordingModel(
+        responses=[
+            AIMessage(
+                content="",
+                id="proposal",
+                tool_calls=[{"name": "denied", "id": "call1", "args": {}}],
+            ),
+            AIMessage(content="done", id="completion"),
+        ]
+    )
+    config = _config()
+    upstream = InMemorySaver()
+    saver = ProtectedCheckpointSaver(
+        upstream, policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+    )
+    graph = _build_agent(
+        model,
+        [denied],
+        "System",
+        conversation_gate=policy,
+        checkpointer=saver,
+        interrupt_on={"denied": True},
+    )
+    saver.bind_graph(graph)
+    state = await graph.ainvoke(
+        {"messages": [HumanMessage(content="review", id="user")]}, config, durability="sync"
+    )
+    [pending] = state["__interrupt__"]
+    monkeypatch.setattr(_messages, "uuid4", lambda: UUID(_PHONE_UUID))
+    result = await graph.ainvoke(
+        Command(resume={pending.id: {"decisions": [{"type": "reject"}]}}), config, durability="sync"
+    )
+    assert result["messages"][-1].content == "done"
+    [rejection] = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+    assert rejection.status == "error" and rejection.id and rejection.id != _PHONE_UUID

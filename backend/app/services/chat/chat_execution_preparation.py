@@ -6,6 +6,7 @@ Moved unchanged from ``app.services.chat.conversations``, which re-exports every
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -34,8 +35,13 @@ from app.exceptions import AppError, ConflictError
 from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER, Agent
 from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.schemas.conversation_scope import ConversationPolicyTarget, ConversationPromotion
+from app.services.conversation_resume_types import (
+    ResumePayload,
+    ThreadInterrupt,
+    resume_decision_metadata,
+)
 from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
-from app.services.readiness_gate import abandons_run, require_agent_ready, resume_answers
+from app.services.readiness_gate import ends_run, require_agent_ready
 
 
 def conversation_title_from_content(content: str) -> str:
@@ -172,13 +178,17 @@ async def prepare_resumed_conversation(
     db: AsyncSession,
     conversation_id: uuid.UUID,
     context: OrgContext,
-    resume: object,
+    resume: ResumePayload,
+    pending_interrupts: Sequence[ThreadInterrupt],
     *,
     commit_policy_snapshot: bool = True,
 ) -> uuid.UUID:
-    """A resume: the G-02 readiness gate is skipped when every answer ends or abandons
-    the run (``abandons_run``), so a blocked agent never traps the user in an interrupt."""
-    ready = not abandons_run(resume_answers(resume))
+    """A resume: the G-02 readiness gate is skipped when the answers end the run by the
+    kinds of their pending slots (``ends_run``), so a blocked agent never traps the user in
+    an interrupt."""
+    answers = {item.interrupt_id: item.response for item in resume.submitted}
+    recorded = resume_decision_metadata(resume, pending_interrupts).get("resume_decisions")
+    ready = not ends_run(answers, recorded)
     return await prepare_executable_conversation(
         db, conversation_id, context, readiness=ready, commit_policy_snapshot=commit_policy_snapshot
     )

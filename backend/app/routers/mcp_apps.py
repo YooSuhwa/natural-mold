@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
+from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.schemas.mcp_apps import (
     McpAppsCallToolCommand,
@@ -54,7 +55,7 @@ async def read_mcp_app_widget_result(
     except mcp_apps_service.McpAppsError as exc:
         raise HTTPException(
             status_code=exc.status_code,
-            detail={"code": exc.code, "message": exc.message},
+            detail=_error_detail(exc, org_context),
             headers=headers,
         ) from exc
 
@@ -140,8 +141,22 @@ async def execute_mcp_apps_command(
     except mcp_apps_service.McpAppsError as exc:
         raise HTTPException(
             status_code=exc.status_code,
-            detail={"code": exc.code, "message": exc.message},
+            detail=_error_detail(exc, org_context),
         ) from exc
+
+
+def _error_detail(exc: mcp_apps_service.McpAppsError, viewer: OrgContext) -> dict[str, Any]:
+    """The error, plus the viewer's public connection requirements for the host's card;
+    the widget itself only ever receives the message."""
+    detail: dict[str, Any] = {"code": exc.code, "message": exc.message}
+    if exc.connection:
+        detail["connection"] = requirements.details_of(
+            [
+                requirements.to_public(req, viewer_user_id=viewer.user_id, can_view_config=False)
+                for req in exc.connection
+            ]
+        )
+    return detail
 
 
 def _verify_params_context(

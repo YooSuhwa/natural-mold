@@ -60,9 +60,13 @@ k8s/
 scripts/
 
 backend/data/
+docker/opensandbox/evidence/
+output/
 *.tar.gz
 dump.rdb
 
 certs/
 
 !scripts/document-engines/install-*.mjs
+
+frontend/public/document-engines/

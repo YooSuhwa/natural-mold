@@ -59,6 +59,7 @@ ErrorCode = Literal[
     "transfer_blocked",
     "personal_account_shared",
     "credential_mode_not_per_user",
+    "credential_unusable",
     "registration_not_approved",
     "registration_review_required",
     "credential_type_mismatch",
@@ -154,6 +155,11 @@ ERRORS: Final[Mapping[ErrorCode, ErrorSpec]] = MappingProxyType(
         ),
         "credential_mode_not_per_user": ErrorSpec(
             409, "사용자별 연결 방식인 도구·MCP 서버에만 내 계정을 연결할 수 있습니다"
+        ),
+        "credential_unusable": ErrorSpec(
+            409,
+            "사용할 수 없는 상태의 자격 증명입니다. "
+            "꺼 둔 자격 증명이면 다시 켜고, 아니면 새로 등록한 뒤 연결해 주세요",
         ),
         "registration_not_approved": ErrorSpec(
             409, "관리자 승인을 기다리는 도구·MCP 서버는 에이전트에 붙일 수 없습니다"

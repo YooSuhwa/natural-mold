@@ -22,6 +22,7 @@ from app.authz.policies import CANDIDATES, CAP, CATALOG, GOVERNANCE, RES, authz_
 from app.authz.resource_lifecycle import on_resource_created
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
+from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.error_codes import agent_not_found, image_not_found
 from app.exceptions import AppError, ExternalServiceError, ValidationError
@@ -34,6 +35,7 @@ from app.schemas.agent import (
     GenerateImageResponse,
     McpToolBrief,
     ToolBrief,
+    ToolManifestPreview,
 )
 from app.schemas.agent_access import AgentDetail, AgentListItem, AgentSummaryItem
 from app.schemas.agent_lifecycle import (
@@ -48,6 +50,7 @@ from app.services import (
     agent_access_views,
     agent_service,
     audit_service,
+    chat_service,
     image_service,
 )
 from app.services.agent_execution_owner import notify_local_owner
@@ -58,6 +61,7 @@ from app.services.agent_purge_types import AgentPurgeCommand
 from app.services.agent_update_service import linked_targets
 from app.services.conversation_run_worker import get_run_task_registry
 from app.services.image_preview import get_or_create_image_preview_async
+from app.services.tool_manifest_preview import tool_manifest_preview
 from app.tools.registry import registry as tool_registry
 from app.workflows import chat_tool as workflow_chat_tool
 
@@ -162,6 +166,7 @@ def _agent_to_response(agent: Agent) -> AgentResponse:
         updated_at=agent.updated_at,
         last_used_at=getattr(agent, "_last_used_at", None),
         unread_count=getattr(agent, "_unread_count", 0),
+        tool_manifest_prompt_active=bool(settings.tool_manifest_prompt_enabled),
     )
 
 
@@ -419,6 +424,24 @@ async def list_agent_workflow_tools(
         AgentWorkflowTool(**vars(link))
         for link in await workflow_chat_tool.list_links(db, context, agent.id)
     ]
+
+
+@router.get("/{agent_id}/tool-manifest-preview", response_model=ToolManifestPreview)
+@authz_policy(RES("agent", "can_view_config", param="agent_id", min_visible="can_run"))
+async def get_tool_manifest_preview(
+    agent_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> ToolManifestPreview:
+    """The tool information block a chat run the viewer starts now would attach (4-4):
+    for whoever may read the agent's settings, computed with their connections."""
+    await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_view_config")
+    agent = await chat_service.get_run_agent_with_tools(db, agent_id, context)
+    if agent is None:
+        raise agent_not_found()
+    return ToolManifestPreview(prompt=await tool_manifest_preview(db, agent, context, authz))
 
 
 @router.put("/{agent_id}/workflow-tools", response_model=list[AgentWorkflowTool])

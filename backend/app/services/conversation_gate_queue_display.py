@@ -15,6 +15,7 @@ from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.schemas.conversation_inbox import ConversationInboxItem
 from app.schemas.conversation_run_input import ConversationRunInputResponse
 from app.services.ag_ui_read_target import conversation_output_policy
+from app.services.tool_connection_wait_queue import queue_connection_waits
 
 
 async def _visible_text(policy: GatePolicy, text: str, *, identifier: bool = False) -> str | None:
@@ -96,12 +97,29 @@ async def visible_queue_inputs(
     """Call after committing mutations; list_inputs may still hold a conversation read lock."""
     policy = await _read_policy(db, context, conversation_id)
     rows = [ConversationRunInputResponse.model_validate(item) for item in items]
+    waits = await queue_connection_waits(db, [row.id for row in rows if row.status == "pending"])
+    for row in rows:
+        row.connection_wait = waits.get(row.id)
     if policy is None or policy.mode == "off" or not rows:
         return rows
     await db.rollback()
     for row in rows:
-        row.input_payload = await _visible_payload(policy, row.input_payload)
-        row.attachment_ids = []
+        original = row.input_payload
+        row.input_payload = await _visible_payload(policy, original)
+        if policy.surface == "web_chat" and row.input_payload:
+            from app.conversation_gate.web_content import checked_references
+            from app.schemas.chat_resource_context import INTERNAL_RESOURCE_CONTEXT_KEY
+            from app.services.chat_resource_context_payload import (
+                frozen_resource_context_from_payload,
+            )
+
+            if references := frozen_resource_context_from_payload(original):
+                row.input_payload[INTERNAL_RESOURCE_CONTEXT_KEY] = await checked_references(
+                    policy, references, direction="egress"
+                )
+            row.attachment_ids = [str(UUID(item)) for item in row.attachment_ids]
+        else:
+            row.attachment_ids = []
         row.client_request_id = await _visible_text(
             policy, row.client_request_id, identifier=True
         ) or str(row.id)

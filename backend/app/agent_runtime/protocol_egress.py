@@ -44,6 +44,25 @@ def _redact_direct_memory_payload(method: str, data: Any) -> Any:
 _EVENT_RECORD_COLLECTION_METHODS = frozenset(
     {"debug_traces", "protocol_replay", "share_traces", "traces"}
 )
+_SHARED_CONNECTION_ITEM_KEYS = ("resource_type", "resource_name", "reason", "fixable_by")
+
+
+def _shared_connection_items(data: Any) -> Any:
+    """Public share traces: an ``auth_required`` payload's items carry only the resource's
+    type and name, the reason and who can fix it."""
+    if isinstance(data, Mapping):
+        safe = {key: _shared_connection_items(value) for key, value in data.items()}
+        items = safe.get("items")
+        if safe.get("type") == "auth_required" and isinstance(items, list):
+            safe["items"] = [
+                {key: item[key] for key in _SHARED_CONNECTION_ITEM_KEYS if key in item}
+                for item in items
+                if isinstance(item, Mapping)
+            ]
+        return safe
+    if isinstance(data, Sequence) and not isinstance(data, str | bytes | bytearray):
+        return [_shared_connection_items(item) for item in data]
+    return data
 
 
 def _redact_nested_memory_events(
@@ -133,6 +152,8 @@ def project_and_redact_protocol_data(
         redact_memory=False,
         secret_values=secret_values,
     )
+    if method == "share_traces":
+        redacted = _shared_connection_items(redacted)
     if not redact_memory:
         return redacted
     direct = _redact_direct_memory_payload(method, redacted)

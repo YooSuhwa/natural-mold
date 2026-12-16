@@ -239,7 +239,13 @@ async def _open_connection(
         assert public is None or public.answer is None
         row = await project_item(db, scene.actor, target, event)
         assert row is not None and row.answer is not None
-        assert row.answer.model_dump(by_alias=True) == {
+        answer = row.answer.model_dump(by_alias=True)
+        connection = answer.pop("connection")
+        assert connection["resource"]["id"] == str(source.tool_id)
+        assert connection["fixable_by"] == "me"
+        assert connection["connect"]["credential_id"] is None
+        assert "subject_user_id" not in connection
+        assert answer == {
             "kind": "connection",
             "attempt": 1,
             "actions": ["retry", "skip", "cancel"],

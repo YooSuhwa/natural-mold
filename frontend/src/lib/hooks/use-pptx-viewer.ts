@@ -2,10 +2,12 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { startSlideViewer } from '@/lib/api/slide-preview'
 import { usePreviewPage } from './use-preview-page'
 
-const isolated = process.env.NEXT_PUBLIC_MOLDY_SLIDES === 'true'
+const installed = process.env.NEXT_PUBLIC_MOLDY_SLIDES === 'true'
 type Viewer = import('pptxviewjs').PPTXViewer | ReturnType<typeof startSlideViewer>
 
 export function usePptxViewer(bytes: ArrayBuffer | undefined) {
+  const [failed, setFailed] = useState<ArrayBuffer>()
+  const isolated = installed && failed !== bytes
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const frameRef = useRef<HTMLIFrameElement | null>(null)
   const viewerRef = useRef<Viewer | null>(null)
@@ -55,7 +57,9 @@ export function usePptxViewer(bytes: ArrayBuffer | undefined) {
         setSlideIndex(index)
         await viewer.renderSlide(index, canvasRef.current)
       } catch (error) {
-        if (!cancelled) setRenderError(error instanceof Error ? error.message : String(error))
+        if (cancelled) return
+        if (isolated) setFailed(bytes)
+        else setRenderError(error instanceof Error ? error.message : String(error))
       } finally {
         if (!cancelled) setIsRendering(false)
       }
@@ -65,7 +69,7 @@ export function usePptxViewer(bytes: ArrayBuffer | undefined) {
       viewer?.destroy()
       if (viewerRef.current === viewer) viewerRef.current = null
     }
-  }, [bytes, setSlideIndex])
+  }, [bytes, isolated, setSlideIndex])
 
   async function goToSlide(nextIndex: number) {
     if (!canvasRef.current || !viewerRef.current) return
