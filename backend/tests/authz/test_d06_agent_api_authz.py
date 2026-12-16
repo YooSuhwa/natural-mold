@@ -7,11 +7,13 @@ from collections.abc import Iterable, Iterator
 import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from sqlalchemy import select
 
 from app.authz.policies import CANDIDATES, KEY, PRIVATE, PUBLIC, policy_of
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService, ShadowSample, Verdict
 from app.main import create_app
+from app.models.audit_event import AuditEvent
 from tests.authz.authz_service_testkit import RecordingClient
 from tests.conftest import TEST_USER_ID
 from tests.test_agent_api_control_plane import _seed_agent
@@ -172,6 +174,8 @@ async def test_deployment_and_key_management_require_can_deploy(client, db, inst
     assert (await client.get("/api/agent-api/deployment-candidates")).json() == []
     forbidden = await client.post("/api/agent-api/deployments", json={"agent_id": str(agent.id)})
     assert forbidden.status_code == 403 and _code(forbidden) == "permission_required"
+    denied = await db.scalar(select(AuditEvent).where(AuditEvent.action == "auth.access_denied"))
+    assert denied is not None and denied.reason_code == "permission_required"
     install(_service("enforce"))
     hidden = await client.post("/api/agent-api/deployments", json={"agent_id": str(agent.id)})
     assert hidden.status_code == 404 and _code(hidden) == "AGENT_NOT_FOUND"

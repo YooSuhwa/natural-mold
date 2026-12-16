@@ -272,14 +272,24 @@ def raw_test_app() -> FastAPI:
 
 
 @pytest.fixture
-async def client(test_app: FastAPI) -> AsyncGenerator[AsyncClient, None]:
+def _client_audit_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Denial audits open their own session outside the client's get_db override."""
+    monkeypatch.setattr("app.services.audit_service.async_session", TestSession)
+
+
+@pytest.fixture
+async def client(
+    test_app: FastAPI, _client_audit_session: None
+) -> AsyncGenerator[AsyncClient, None]:
     transport = ASGITransport(app=test_app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
 
 
 @pytest.fixture
-async def raw_client(raw_test_app: FastAPI) -> AsyncGenerator[AsyncClient, None]:
+async def raw_client(
+    raw_test_app: FastAPI, _client_audit_session: None
+) -> AsyncGenerator[AsyncClient, None]:
     """App without auth/CSRF overrides — exercises real cookie + JWT flow.
 
     Used by /api/auth tests and the multi-user isolation matrix.
