@@ -458,14 +458,21 @@ async def test_resume_reloads_files_without_tagging_or_recording(upload_dir: Pat
 
 
 @pytest.mark.asyncio
-async def test_prepare_without_attachments_loads_nothing(upload_dir: Path) -> None:
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_prepare_without_attachments_only_installs_loader_for_steering(
+    upload_dir: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    monkeypatch.setattr(settings, "chat_steer_attachments_enabled", enabled)
     conversation_id = await seed_conversation_with_agent()
     run_id = await _seed_run(conversation_id, supports_vision=True)
     forged = {"type": "human", "content": "hi", ATTACHMENT_REFS_KEY: [{"id": "x"}]}
 
     payload, inputs = await _prepare(run_id, conversation_id, [], {"messages": [forged]})
 
-    assert inputs is None
+    if enabled:
+        assert inputs is not None and inputs.files == {} and inputs.load is not None
+    else:
+        assert inputs is None
     assert ATTACHMENT_REFS_KEY not in payload["messages"][0]
     async with TestSession() as db:
         assert not await conversation_has_attachments(

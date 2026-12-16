@@ -53,8 +53,12 @@ vi.mock('@assistant-ui/react', () => ({
 import { featureSettingsApi } from '@/lib/api/feature-settings'
 import { conversationInboxApi } from '@/lib/api/conversation-inbox'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
+import { CONNECTION_REQUIRED_OPERATION } from '@/lib/chat/connection-required-signal'
+import { connectionWaitListSchema } from '@/lib/chat/connection-wait'
+import { createConnectionWaitStore } from '@/lib/chat/connection-wait-store'
 import { ServerMessageQueueProvider } from '@/lib/chat/message-queue/server-message-queue-context'
 import type { ServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-contract'
+import { ConnectionWaitContext } from '@/components/chat/connection/use-connection-waits'
 import { render, screen, userEvent, within } from '../../../../../tests/test-utils'
 import { ServerMessageQueuePanel, type MessageQueueLabels } from '../server-message-queue-panel'
 
@@ -387,5 +391,161 @@ describe('ServerMessageQueuePanel', () => {
       list.mockRestore()
       settings.mockRestore()
     }
+  })
+
+  it('shows no generic failure for a connection refusal (cross-queue-panel-generic-failed)', () => {
+    const refused = {
+      lastOperation: {
+        kind: 'failed' as const,
+        requestId: 'request-1',
+        message: CONNECTION_REQUIRED_OPERATION,
+      },
+    }
+    const queue = controller()
+    vi.spyOn(queue, 'getSnapshot').mockReturnValue({ ...queue.getSnapshot(), ...refused })
+    const { unmount } = render(
+      <ServerMessageQueueProvider controller={queue}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+    expect(screen.getByText('Queue')).toBeInTheDocument()
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument()
+    unmount()
+
+    const empty = controller()
+    vi.spyOn(empty, 'getSnapshot').mockReturnValue({
+      ...empty.getSnapshot(),
+      ...refused,
+      items: [],
+      queuePaused: false,
+    })
+    const { container } = render(
+      <ServerMessageQueueProvider controller={empty}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+    expect(container.querySelector('[data-moldy-message-queue]')).toBeNull()
+  })
+
+  it('hides the empty queue once the input it sent ended, and shows no stale label above other inputs (2-7)', () => {
+    const settled = {
+      lastOperation: { kind: 'settled' as const, requestId: 'request-1', inputId: 'input-1' },
+    }
+    const busy = controller()
+    vi.spyOn(busy, 'getSnapshot').mockReturnValue({ ...busy.getSnapshot(), ...settled })
+    const { unmount } = render(
+      <ServerMessageQueueProvider controller={busy}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+    expect(screen.getByText('Queue')).toBeInTheDocument()
+    expect(screen.queryByText('Queued')).not.toBeInTheDocument()
+    unmount()
+
+    const empty = controller()
+    vi.spyOn(empty, 'getSnapshot').mockReturnValue({
+      ...empty.getSnapshot(),
+      ...settled,
+      items: [],
+      queuePaused: false,
+    })
+    const { container } = render(
+      <ServerMessageQueueProvider controller={empty}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+    expect(container.querySelector('[data-moldy-message-queue]')).toBeNull()
+  })
+
+  it('marks the input that waits for a connection, hides its steer, and marks the inputs behind it (2-7)', () => {
+    const queue = controller()
+    const [waiting, behind] = queue.getSnapshot().items
+    vi.spyOn(queue, 'getSnapshot').mockReturnValue({
+      ...queue.getSnapshot(),
+      items: [{ ...waiting, connection_wait: { wait_id: 'wait-1', status: 'waiting' } }, behind],
+    })
+    const { container } = render(
+      <ServerMessageQueueProvider controller={queue}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+    const row = (id: string) => {
+      const element = container.querySelector<HTMLElement>(`[data-moldy-queue-item="${id}"]`)
+      if (!element) throw new Error('Missing queue row ' + id)
+      return element
+    }
+    expect(within(row('input-1')).getByText('연결 기다리는 중')).toBeVisible()
+    expect(within(row('input-1')).queryByRole('button', { name: 'Steer' })).toBeNull()
+    expect(
+      within(row('input-2')).getByText('앞 요청이 연결을 기다리고 있어요. 그다음 차례로 보낼게요.'),
+    ).toBeVisible()
+    expect(within(row('input-2')).getByRole('button', { name: 'Steer' })).toBeVisible()
+  })
+
+  it('shows the connection wait of a queued input as a status that needs a connection (2-7)', () => {
+    const queue = controller()
+    const [waiting, behind] = queue.getSnapshot().items
+    vi.spyOn(queue, 'getSnapshot').mockReturnValue({
+      ...queue.getSnapshot(),
+      items: [{ ...waiting, connection_wait: { wait_id: 'wait-1', status: 'waiting' } }, behind],
+    })
+    const { container } = render(
+      <ServerMessageQueueProvider controller={queue}>
+        <ServerMessageQueuePanel labels={labels} />
+      </ServerMessageQueueProvider>,
+    )
+
+    const mark = container.querySelector('[data-moldy-queue-connection-wait="input-1"]')
+    const chip = mark?.querySelector('[data-status]')
+    expect(chip).toHaveAttribute('data-status', 'needs_connection')
+    expect(chip).toHaveTextContent('연결 기다리는 중')
+  })
+
+  it('marks the inputs held behind a failed input whose retry wait is active (2-4)', () => {
+    const queue = controller()
+    const [first, second] = queue.getSnapshot().items
+    vi.spyOn(queue, 'getSnapshot').mockReturnValue({
+      ...queue.getSnapshot(),
+      items: [
+        { ...first, id: 'input-failed', status: 'failed', run_id: 'run-failed', position: 0 },
+        first,
+        second,
+      ],
+    })
+    const store = createConnectionWaitStore('conversation-1', () => ({
+      onEnded: vi.fn(),
+      onGone: vi.fn(),
+      restoreText: () => ({ kind: 'restored' }),
+    }))
+    store.sync(
+      connectionWaitListSchema.parse([
+        {
+          waitId: 'wait-retry',
+          targetKind: 'retry',
+          status: 'waiting',
+          continuation: null,
+          lastOutcome: null,
+          sourceRunId: 'run-failed',
+          inputId: 'input-failed',
+          continuationRunId: null,
+          requirements: [],
+        },
+      ]),
+    )
+    const { container } = render(
+      <ServerMessageQueueProvider controller={queue}>
+        <ConnectionWaitContext.Provider value={{ store, interruptRunId: null }}>
+          <ServerMessageQueuePanel labels={labels} />
+        </ConnectionWaitContext.Provider>
+      </ServerMessageQueueProvider>,
+    )
+    for (const id of ['input-1', 'input-2']) {
+      const element = container.querySelector<HTMLElement>(`[data-moldy-queue-item="${id}"]`)
+      if (!element) throw new Error('Missing queue row ' + id)
+      expect(
+        within(element).getByText('앞 요청이 연결을 기다리고 있어요. 그다음 차례로 보낼게요.'),
+      ).toBeVisible()
+    }
+    expect(screen.queryByText('연결 기다리는 중')).toBeNull()
   })
 })

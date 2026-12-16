@@ -18,6 +18,7 @@ from app.agent_runtime.identity import (
     make_agent_runtime_name,
 )
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
+from app.agent_runtime.runtime.connection_guard import hold_subagent_guard
 from app.agent_runtime.runtime_component_builder import (
     _MOLDY_ACTOR_ID_KEY,
     _prepare_runtime_components,
@@ -25,6 +26,7 @@ from app.agent_runtime.runtime_component_builder import (
 from app.agent_runtime.runtime_config import AgentConfig, SpendModel
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
+from app.authz.runtime_access_planner import child_link_required
 from app.error_codes import agent_not_found
 from app.feature_settings import child_instructions_allowed
 from app.guardrails.tool_risk import skills_on
@@ -134,12 +136,10 @@ async def build_subagents_config(
         links = [link for link in links if link.sub_agent_id in allowed]
     tracked_conversation = None
     enabled = False
-    if (
-        links
-        and parent_cfg.run_path == "chat"
-        and not is_trigger_mode
-        and not parent_cfg.room_execution
-    ):
+    private_chat = (
+        parent_cfg.run_path == "chat" and not is_trigger_mode and not parent_cfg.room_execution
+    )
+    if links and private_chat:
         from app.child_tasks.persistence import has_open_child_tasks
         from app.guardrails.events import parse_uuid
 
@@ -183,7 +183,9 @@ async def build_subagents_config(
             identity=child_identity,
             conversation_id=parent_cfg.thread_id,
             root=False,
+            parent_required=child_link_required(plan, link),
         )
+        parent_cfg.add_connection_skipped(child_runtime.connection_skipped)
         parent_cfg.child_spend_models[child_identity.runtime_name] = SpendModel(
             child.model.id,
             float(child.model.cost_per_input_token)
@@ -251,6 +253,8 @@ async def build_subagents_config(
         }
         if components.middleware:
             spec["middleware"] = components.middleware
+        if private_chat:
+            hold_subagent_guard(spec, child_cfg)
         if tracked_conversation is not None:
             from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
             from app.chat_recovery.identity import child_runtime_pin

@@ -91,9 +91,24 @@ def test_the_installation_offers_the_features_unless_it_is_told_to_stop() -> Non
         "independent_chat_jobs_enabled",
         "chat_work_notifications_enabled",
         "inbox_agent_sources_enabled",
+        "child_tasks_enabled",
+        "chat_steer_attachments_enabled",
     ):
         assert fields[flag].default is True, flag
-    assert fields["child_tasks_enabled"].default is False
+
+
+@pytest.mark.parametrize("flag", ["child_tasks_enabled", "chat_steer_attachments_enabled"])
+def test_instruction_stop_is_explicit_and_independent(
+    monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    from app.config import _settings_from_env_file
+
+    for name in ("child_tasks_enabled", "chat_steer_attachments_enabled"):
+        monkeypatch.delenv(name.upper(), raising=False)
+    monkeypatch.setenv(flag.upper(), "false")
+    configured = _settings_from_env_file(None)
+    assert configured.child_tasks_enabled is (flag != "child_tasks_enabled")
+    assert configured.chat_steer_attachments_enabled is (flag != "chat_steer_attachments_enabled")
 
 
 @pytest.mark.parametrize(

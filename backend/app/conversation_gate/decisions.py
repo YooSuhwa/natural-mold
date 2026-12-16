@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
@@ -89,12 +90,19 @@ async def record_admitted_action(
     action: Literal["conversation.message_send", "conversation.run_steer_request"],
     *,
     run_id: uuid.UUID | None = None,
+    extra: Mapping[str, str] | None = None,
 ) -> None:
-    """The original headers, title and user profile are outside the protected audit contract."""
+    """The original headers, title and user profile are outside the protected audit contract.
+
+    ``extra`` names the server work that sent the action (a tool connection wait). A row
+    with observed counts is still stored as the gate's summary alone
+    (``audit_service.sanitize_metadata``).
+    """
     from app.services import audit_service
 
     scope = admitted.scope
     metadata: dict[str, object] = {
+        **(extra or {}),
         "policy_version": admitted.policy_version,
         "decision": admitted.outcome,
     }

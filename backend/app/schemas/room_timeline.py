@@ -1,6 +1,6 @@
 """Reader DTOs shared by the Room snapshot and its AG-UI observation."""
 
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -119,6 +119,11 @@ class RoomTimelineConnectionAnswer(_RoomTimelineAnswer):
     kind: Literal["connection"] = "connection"
     attempt: int = Field(ge=1, le=2_147_483_647)
     actions: list[Literal["retry", "skip", "cancel"]] = Field(min_length=1, max_length=3)
+    connection: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The requester's connection in the requirement format (card flag), left out with the
+    flag off; the existing fields stay. A room-client from before the field rejects an
+    answer that carries it, so the web and Office bundles ship with the updated
+    room-client before the flag is turned on (docs/operator-setup.md)."""
 
 
 type RoomTimelineAnswer = Annotated[

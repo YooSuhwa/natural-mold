@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from uuid import UUID
 
 from ag_ui.core import RunAgentInput
 from fastapi import HTTPException, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.models import validate_middleware_model_routes
@@ -20,16 +22,18 @@ from app.conversation_runs.inbox import (
     post_to_inbox,
 )
 from app.conversation_runs.sources import web_input_path
+from app.credentials import connection_requirements as requirements
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found
 from app.models.conversation import (
     ASSISTANT_EDIT_SOURCE,
     DEDICATED_CHAT_SOURCES,
     INDEPENDENT_JOB_SOURCE,
+    ROOM_SOURCE,
     WORKFLOW_EDIT_SOURCE,
     Conversation,
 )
-from app.models.conversation_run_input import JsonValue
+from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.schemas.conversation_graph_input import is_omitted_user_message
 from app.services import chat_service, conversation_run_service
 from app.services.ag_ui_commands import (
@@ -46,6 +50,7 @@ from app.services.ag_ui_start_input import (
     web_request_id,
 )
 from app.services.ag_ui_web_gate import CheckedPost, WebIntake, recheck_web_intake
+from app.services.chat.secrets import require_masked_read
 from app.services.chat_resource_context_integration import (
     QueuedResourceContextInput,
     freeze_queued_resource_context_payload,
@@ -54,6 +59,8 @@ from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_queue_payload import input_preview, string_content
 from app.services.conversation_run_queue_promotion import interrupt_active_for_input
+from app.services.tool_connection_wait_open import connection_wait_requested, open_input_wait
+from app.services.tool_connection_wait_queue import is_held, supersede_retry_waits
 from app.tenancy.limits import Subject, UsageLimits
 
 
@@ -76,13 +83,30 @@ async def accept_start(
     context: OrgContext,
     user: CurrentUser,
     conversation: Conversation,
-    request: Request,
+    request: Request | None,
     run_input: RunAgentInput,
     admission: CommandAdmission,
     intake: WebIntake | None = None,
     checked: CheckedPost | None = None,
+    queue_order: tuple[int, int] | None = None,
+    audit_metadata: Mapping[str, str] | None = None,
 ) -> AgUiRunBinding:
-    """Bind the validated command and work to the caller's open admission transaction."""
+    """Bind the validated command and work to the caller's open admission transaction.
+
+    Without ``request`` (a command the server submits for the user) the command can
+    neither fork nor interrupt the active run.
+
+    A browser send that says it shows a wait card (``X-Moldy-Connection-Wait: 1``, or
+    ``connectionWait=1`` in the address, which an older server's CORS check does not see)
+    on an unprotected conversation, with the wait flag, waits instead of failing when every
+    required connection is missing, expired or for its owner to repair (2-2): the input is
+    saved pending with its ``input`` wait, whose id goes to
+    ``request.state.tool_connection_wait_id``. A retry the user pressed ends the active
+    retry wait of the same failed run and takes the failed input's place in the queue,
+    as the server's retry would, so it runs before the inputs the wait held (2-A20h, D11).
+    On a protected conversation the gate's admission (``checked``) binds the queue place,
+    so a retry there, the user's or the server's, is queued as a new send would be.
+    """
     if (
         admission.context != context
         or admission.conversation_id != conversation.id
@@ -139,6 +163,8 @@ async def accept_start(
     agent_id = await chat_service.prepare_executable_conversation(
         db, conversation.id, context, commit_policy_snapshot=False
     )
+    if request is not None:
+        await require_masked_read(db, agent_id, context)
     if parsed.operation in {"send", "retry"}:
         await UsageLimits.check(
             db,
@@ -149,14 +175,37 @@ async def accept_start(
                 agent_id=agent_id,
             ),
         )
+    collect = (
+        request is not None
+        and parsed.operation == "send"
+        and connection_wait_requested(request)
+        and checked is None
+        and conversation.source != ROOM_SOURCE
+        and (intake is None or intake.policy.mode == "off")
+        and requirements.wait_enabled()
+    )
     cfg = await resolve_agent_context(
-        db, conversation.id, user, context=context, checkpoint_id=parsed.checkpoint_id
+        db,
+        conversation.id,
+        user,
+        context=context,
+        checkpoint_id=parsed.checkpoint_id,
+        connection_mode="collect" if collect else "raise",
     )
     validate_middleware_model_routes(cfg)
     if parsed.operation == "edit" or parsed.operation == "regenerate":
         from app.services.ag_ui_fork import accept_fork
+        from app.services.conversation_continuation_gate import fork_policy
 
+        operation = parsed.operation
+        policy = await fork_policy(db, conversation, context, cfg.runtime_profile)
+        if policy is not None:
+            parsed = parse_start_input(run_input, conversation.id, protected=True)
+            if not parsed.expected_head:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         assert parsed.checkpoint_id is not None  # noqa: S101 - validated fork controls
+        if request is None:
+            raise RuntimeError("A server-submitted command cannot fork the conversation")
         return await accept_fork(
             db=db,
             context=context,
@@ -164,7 +213,8 @@ async def accept_start(
             conversation=conversation,
             request=request,
             admission=admission,
-            operation=parsed.operation,
+            operation=operation,
+            policy=policy,
             cfg=cfg,
             checkpoint_id=parsed.checkpoint_id,
             expected_head=parsed.expected_head,
@@ -177,7 +227,7 @@ async def accept_start(
             db, intake, conversation, cfg.runtime_profile, inspected=checked is not None
         )
     payload = checked.post.input_payload if checked is not None else parsed.input_payload
-    attachments = parsed.attachment_ids
+    attachments = checked.post.attachment_ids if checked else parsed.attachment_ids
     request_id = web_request_id(run_input.run_id)
     if parsed.retry_input_id is not None:
         from app.services.ag_ui_retry import load_retry_start, recheck_protected_retry
@@ -203,6 +253,13 @@ async def accept_start(
                 input_id=parsed.retry_input_id,
                 public_run_id=admission.public_run_id,
             )
+        if request is not None and await supersede_retry_waits(db, context, parsed.retry_input_id):
+            place = await db.execute(
+                select(ConversationRunInput.priority, ConversationRunInput.position).where(
+                    ConversationRunInput.id == parsed.retry_input_id
+                )
+            )
+            queue_order = place.tuples().one()
         request_id = retry_request_id(parsed.retry_input_id)
     input_id, omitted_media = _queued_message_identity(payload)
     if omitted_media:
@@ -210,18 +267,29 @@ async def accept_start(
     await authorize_start_attachments(
         db, context, conversation.id, attachments, require_linked=parsed.operation == "retry"
     )
-    frozen = await freeze_queued_resource_context_payload(
-        db,
-        ResourceContextScope(context, agent_id, conversation.id),
-        QueuedResourceContextInput(conversation.id, request_id, payload),
-    )
+    resource_scope = ResourceContextScope(context, agent_id, conversation.id)
+    if checked is not None:
+        from app.services.chat_resource_context_integration import (
+            reauthorize_resource_context_payload,
+        )
+
+        await reauthorize_resource_context_payload(db, resource_scope, payload)
+        frozen = payload
+    else:
+        frozen = await freeze_queued_resource_context_payload(
+            db, resource_scope, QueuedResourceContextInput(conversation.id, request_id, payload)
+        )
+    priority, position = 100 if parsed.strategy == "interrupt" else 0, None
+    if queue_order is not None and checked is None:
+        priority, position = queue_order
     post = UserMessage(
         conversation_id=conversation.id,
         context=context,
         client_request_id=request_id,
         input_payload=frozen,
         attachment_ids=attachments,
-        priority=100 if parsed.strategy == "interrupt" else 0,
+        priority=priority,
+        position=position,
         input_id=input_id,
         gate_path=web_input_path(conversation.source, cfg.runtime_profile),
     )
@@ -240,6 +308,16 @@ async def accept_start(
         )
     if not enqueued.created:
         raise HTTPException(409, "This conversation input was already submitted")
+    if request is not None and cfg.connection_requirements:
+        wait = await open_input_wait(
+            db,
+            context=context,
+            conversation_id=conversation.id,
+            agent_id=agent_id,
+            input_id=enqueued.queued.id,
+            items=cfg.connection_requirements,
+        )
+        request.state.tool_connection_wait_id = wait.id
     await apply_start_effects(
         db,
         context=context,
@@ -252,18 +330,22 @@ async def accept_start(
         source="ag_ui",
         cfg=cfg,
         queued_input=enqueued.queued,
+        audit_metadata=audit_metadata,
     )
     if parsed.strategy == "interrupt":
-        active = await interrupt_active_for_input(
-            db,
-            conversation_id=conversation.id,
-            context=context,
-            user=user,
-            request=request,
-            admitted=checked.proof if checked else None,
-        )
-        if active is not None:
-            request.state.ag_ui_predecessor_id = active.id
+        if request is None:
+            raise RuntimeError("A server-submitted command cannot interrupt the active run")
+        if not await is_held(db, enqueued.queued.id):
+            active = await interrupt_active_for_input(
+                db,
+                conversation_id=conversation.id,
+                context=context,
+                user=user,
+                request=request,
+                admitted=checked.proof if checked else None,
+            )
+            if active is not None:
+                request.state.ag_ui_predecessor_id = active.id
     return await bind_command(db, admission, input_id=enqueued.queued.id)
 
 

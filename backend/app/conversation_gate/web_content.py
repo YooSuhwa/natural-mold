@@ -1,0 +1,190 @@
+"""Inspect web chat text while retaining typed references and tool routing identities."""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+from uuid import UUID
+
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.ingress import inspect_text
+from app.conversation_gate.policy import Direction, GatePolicy
+from app.conversation_gate.stream_text import checked_message_text
+from app.schemas.chat_resource_context import FrozenChatResourceContext
+
+
+async def checked_json(
+    policy: GatePolicy, value: Any, *, direction: Direction, depth: int = 0
+) -> Any:
+    """Never rewrite a schema key or silently turn an unknown object into text."""
+    if depth > 20:
+        raise GateRejected(GateReason.LIMIT_EXCEEDED)
+    if isinstance(value, str):
+        return await checked_message_text(policy, value, direction=direction)
+    if value is None or type(value) in (int, bool) or type(value) is float and math.isfinite(value):
+        return value
+    if isinstance(value, list):
+        return [
+            await checked_json(policy, item, direction=direction, depth=depth + 1) for item in value
+        ]
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            await inspect_text(policy, key, identifier="runtime", direction=direction)
+            result[key] = await checked_json(policy, item, direction=direction, depth=depth + 1)
+        return result
+    raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+
+
+async def checked_references(
+    policy: GatePolicy, frozen: FrozenChatResourceContext, *, direction: Direction = "ingress"
+) -> dict[str, Any]:
+    data = frozen.model_dump(mode="json")
+    for item in data["resources"]:
+        for key in (
+            "label",
+            "resolved_label",
+            "quote",
+            "comment",
+            "text",
+            "edit_hint",
+            "annotations",
+        ):
+            item[key] = await checked_json(policy, item[key], direction=direction)
+        for key in ("message_id", "mime_type", "working_branch"):
+            if item[key] is not None:
+                await inspect_text(policy, item[key], identifier="scoped", direction=direction)
+    return FrozenChatResourceContext.model_validate(data).model_dump(mode="json")
+
+
+async def checked_uploads(
+    policy: GatePolicy, refs: Any, direction: Direction
+) -> list[dict[str, Any]]:
+    if not isinstance(refs, list) or len(refs) > 512:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    result = []
+    for ref in refs:
+        if not isinstance(ref, dict) or not isinstance(ref.get("id"), str):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        try:
+            if str(UUID(ref["id"])) != ref["id"]:
+                raise ValueError
+        except ValueError:
+            raise GateRejected(GateReason.INVALID_ADMISSION) from None
+        clean = {"id": ref["id"]}
+        for key, value in ref.items():
+            if key == "id":
+                continue
+            if (
+                key in {"content_sha256", "approved_block", "annotation_scope"}
+                and isinstance(value, str)
+                and re.fullmatch("[a-f0-9]{64}", value)
+            ):
+                clean[key] = value
+            elif key in {"filename", "edit_hint"} and isinstance(value, str):
+                clean[key] = await checked_message_text(policy, value, direction=direction)
+            elif key in {
+                "mime_type",
+                "form",
+                "document_kind",
+                "working_branch",
+                "annotation_scope",
+            } and isinstance(value, str):
+                clean[key] = await inspect_text(
+                    policy, value, identifier="scoped", direction=direction
+                )
+            elif (
+                key == "working_generation"
+                and isinstance(value, str)
+                and re.fullmatch(r"[1-9][0-9]*", value)
+            ):
+                clean[key] = value
+            elif key in {"source_id", "source_conversation", "edit_target_id"} and isinstance(
+                value, str
+            ):
+                try:
+                    if str(UUID(value)) != value:
+                        raise ValueError
+                except ValueError:
+                    raise GateRejected(GateReason.INVALID_ADMISSION) from None
+                clean[key] = value
+            else:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        result.append(clean)
+    return result
+
+
+async def checked_call(policy: GatePolicy, call: Any, names: set[str]) -> Any:
+    from app.conversation_gate.message_tools import checked_message_tool_calls
+
+    [identity] = await checked_message_tool_calls(policy, [call])
+    if identity["name"] not in names or not isinstance(call.get("args"), dict):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    return {
+        **identity,
+        "type": "tool_call",
+        "args": await checked_json(policy, call["args"], direction="egress"),
+    }
+
+
+async def checked_web_channel(policy: GatePolicy, key: str, value: Any, names: set[str]) -> Any:
+    from langgraph.checkpoint.serde.types import INTERRUPT, RESUME, TASKS
+    from langgraph.types import Interrupt, Send
+
+    if key == TASKS:
+        if type(value) is list and len(value) <= 256:
+            return [await checked_web_channel(policy, key, item, names) for item in value]
+        if (
+            type(value) is Send
+            and value.node == "tools"
+            and value.timeout is None
+            and type(value.arg) is list
+            and len(value.arg) == 1
+        ):
+            return Send("tools", [await checked_call(policy, value.arg[0], names)])
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if key == INTERRUPT and type(value) in (tuple, list) and len(value) <= 256:
+        items = []
+        for item in value:
+            if (
+                type(item) is not Interrupt
+                or item.response_schema is not None
+                or not re.fullmatch("[0-9a-f]{32}", item.id)
+            ):
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            items.append(
+                Interrupt(
+                    value=await checked_json(policy, item.value, direction="egress"), id=item.id
+                )
+            )
+        return items
+    if key == RESUME and isinstance(value, list):
+        return await checked_json(policy, value, direction="ingress")
+    if key in ("todos", "files", "hitl_edited_tool_calls") and isinstance(value, (list, dict)):
+        return await checked_json(policy, value, direction="egress")
+    raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+
+
+async def checked_interrupt(policy: GatePolicy, raw: Any) -> dict[str, Any]:
+    """Recheck an authorized public approval without changing the resume token."""
+    from ag_ui.core import Interrupt
+    from pydantic import ValidationError
+
+    try:
+        item = Interrupt.model_validate(raw)
+    except ValidationError:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
+    if not item.id or len(item.id) > 200:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    data = item.model_dump(
+        mode="json", by_alias=True, exclude_none=True, include=set(Interrupt.model_fields)
+    )
+    if re.fullmatch("[0-9a-f]{32}", item.id):
+        data.pop("id")
+    checked = await checked_json(policy, data, direction="egress")
+    if checked.get("id", item.id) != item.id:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return {**checked, "id": item.id}

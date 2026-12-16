@@ -95,6 +95,30 @@ async def setup_db():
     share_cache.clear_all()
 
 
+@pytest.fixture
+def automatic_web_protection(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "conversation_gate_web_default_enabled", True)
+
+
+@pytest.fixture
+async def unconfigured_company(db: AsyncSession) -> None:
+    """Use a tenant without a saved preference, even after a module seeded memberships."""
+    from app.models.organization import Tenant
+    from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY
+    from tests.authz.unit_scope_fixture import TEST_TENANT_ID, ensure_unit_scope
+
+    await ensure_unit_scope(db, await override_get_current_user())
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    tenant.settings = {
+        key: value
+        for key, value in tenant.settings.items()
+        if key not in {SETTINGS_KEY, WEB_PUBLISHED_KEY}
+    }
+    await db.commit()
+
+
 @pytest.fixture(autouse=True)
 def _stub_llm_credential_resolution(monkeypatch):
     """Bypass the per-user credential gate in chat/trigger tests.
@@ -175,6 +199,11 @@ def _patch_conversation_run_worker_session(monkeypatch):
     monkeypatch.setattr("app.services.conversation_run_queue_worker.async_session", TestSession)
     monkeypatch.setattr("app.services.conversation_stream_service.async_session", TestSession)
     monkeypatch.setattr("app.services.skill_builder_finalize.async_session", TestSession)
+    monkeypatch.setattr("app.credentials.oauth_refresh.async_session", TestSession)
+    monkeypatch.setattr("app.services.tool_connection_wait_worker.async_session", TestSession)
+    monkeypatch.setattr("app.scheduler_tool_connection_waits.async_session", TestSession)
+    monkeypatch.setattr("app.services.tool_connection_wait_cleanup.async_session", TestSession)
+    monkeypatch.setattr("app.services.tool_connection_wait_open.async_session", TestSession)
     from app.database import platform_session
     from app.guardrails import model_settings
 

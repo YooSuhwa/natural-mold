@@ -178,7 +178,7 @@ test.describe('Chat transcript stability QA bundle', () => {
     test.setTimeout(120_000)
     setFailurePhase(testInfo.annotations, 'setup_agent')
     const setup = await setupLangGraphV3Agent(request)
-    const prompt = '사과, 포도, 배 중에 하나 선택하는 ask user 해줘'
+    const prompt = '꿀사과, 포도, 배 중에 하나 선택하는 ask user 해줘'
     let bodySucceeded = false
 
     try {
@@ -208,7 +208,7 @@ test.describe('Chat transcript stability QA bundle', () => {
         page.locator('[data-moldy-message-role="user"]').filter({ hasText: prompt }),
       ).toBeVisible({ timeout: 30_000 })
 
-      const askUserCards = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 사과' })
+      const askUserCards = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 꿀사과' })
       setFailurePhase(testInfo.annotations, 'wait_ask_user_card')
       await expect(askUserCards).toHaveCount(1, { timeout: 30_000 })
       await expect(askUserCards.first().getByText('어떤 과일이 좋아요?')).toBeVisible()
@@ -282,7 +282,7 @@ test.describe('Chat transcript stability QA bundle', () => {
     const setup = await setupLangGraphV3Agent(request)
     const firstPrompt = '안녕?'
     const secondPrompt = '반가워'
-    const askUserPrompt = '사과, 배, 포도 중에 하나 선택하는 ask user 해줘'
+    const askUserPrompt = '꿀사과, 배, 포도 중에 하나 선택하는 ask user 해줘'
 
     try {
       await page.goto(`${FRONTEND}/agents/${setup.parentAgentId}/conversations/new`)
@@ -319,7 +319,7 @@ test.describe('Chat transcript stability QA bundle', () => {
       await expect(
         page.locator('[data-moldy-message-role="user"]').filter({ hasText: askUserPrompt }),
       ).toBeVisible({ timeout: 30_000 })
-      const askUserCards = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 사과' })
+      const askUserCards = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 꿀사과' })
       await expect(askUserCards).toHaveCount(1, { timeout: 45_000 })
       await expect(page.getByText('네, 골라봐요!').last()).toBeVisible()
       await expect(askUserCards.first().getByText('어떤 과일이 좋아요?')).toBeVisible()
@@ -340,7 +340,7 @@ test.describe('Chat transcript stability QA bundle', () => {
       const conversationUrl = page.url()
       await page.reload()
       await expect(page).toHaveURL(conversationUrl)
-      const hydratedAskUserCards = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 사과' })
+      const hydratedAskUserCards = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 꿀사과' })
       await expect(hydratedAskUserCards).toHaveCount(1, { timeout: 45_000 })
       await expect(hydratedAskUserCards.first().getByText('어떤 과일이 좋아요?')).toBeVisible()
       await expect(

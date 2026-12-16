@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
+import { companyPolicyUrl, usePublishedWebProtection } from './helpers/company-guardrails'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
 const API =
@@ -24,6 +25,8 @@ test.describe('Public share link', () => {
   let csrf: Record<string, string>
   let agentId: string
   let conversationId: string
+
+  usePublishedWebProtection()
 
   test.beforeAll(async ({ request }) => {
     csrf = await login(request)
@@ -60,10 +63,28 @@ test.describe('Public share link', () => {
   }) => {
     test.setTimeout(90_000)
     const reqCsrf = await login(request)
-    const message = `E2E shared message ${Date.now()}`
+    const gate = await request.get(`${await companyPolicyUrl(request)}/conversation-gate`)
+    expect(gate.status()).toBe(200)
+    expect(await gate.json()).toMatchObject({
+      configured: {
+        web_mode: 'enforce',
+        on_detection: 'redact',
+        required_detector: 'common',
+        prohibit_original: true,
+      },
+      effective: {
+        web_ingress: 'enforce',
+        web_output: 'enforce',
+        room_ingress: 'enforce',
+        room_output: 'enforce',
+      },
+    })
+    const message = 'E2E shared message'
+    const email = 'share-default@example.com'
+    const phone = '010-1234-5678'
 
     await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-    await page.getByPlaceholder('메시지 입력...').fill(message)
+    await page.getByPlaceholder('메시지 입력...').fill(`${message} ${email} ${phone}`)
     await page.getByRole('button', { name: /전송/ }).click()
     await expect(page.getByText(message)).toBeVisible()
     await expect
@@ -77,6 +98,18 @@ test.describe('Public share link', () => {
         { timeout: 60_000, intervals: [1500] },
       )
       .toBeGreaterThan(0)
+
+    const history = await request.get(`${API}/api/conversations/${conversationId}/messages`)
+    expect(history.status()).toBe(200)
+    const stored = await history.text()
+    expect(stored).toContain(message)
+    expect(stored).toContain('[이메일]')
+    expect(stored).not.toContain(email)
+    expect(stored).not.toContain(phone)
+    await page.reload()
+    await expect(page.getByText(message)).toBeVisible()
+    await expect(page.getByText(email)).toHaveCount(0)
+    await expect(page.getByText(phone)).toHaveCount(0)
 
     const shareRes = await request.post(`${API}/api/conversations/${conversationId}/share`, {
       headers: reqCsrf,
@@ -99,6 +132,9 @@ test.describe('Public share link', () => {
       await pub.goto(`${FRONTEND}/shared/${shareToken}`)
       const transcript = pub.locator('[data-slot="moldy-shared-transcript"]')
       await expect(transcript.getByText(message)).toBeVisible({ timeout: 15_000 })
+      await expect(transcript).toContainText('[이메일]')
+      await expect(transcript).not.toContainText(email)
+      await expect(transcript).not.toContainText(phone)
       await expect(pub.getByRole('textbox')).toHaveCount(0)
       expect(ownerChatRequests).toEqual([])
     } finally {

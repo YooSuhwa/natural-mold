@@ -44,7 +44,10 @@ from app.schemas.conversation_run_message_links import (
 )
 from app.services import trace_debug_service, trace_storage
 from app.services.chat import secrets as chat_secrets
-from app.services.conversation_gate_diagnostics import allow_unprojected_history
+from app.services.conversation_gate_diagnostics import (
+    allow_unprojected_history,
+    protected_trace_headers,
+)
 from app.services.conversation_run_message_links import RunMessageLinkQuery, list_run_message_links
 
 router = APIRouter(tags=["conversations"])
@@ -157,7 +160,7 @@ async def list_traces(
     response.headers["Cache-Control"] = "private, no-store"
     async with allow_unprojected_history(db, conversation, context) as allowed:
         if not allowed:
-            return []
+            return await protected_trace_headers(db, conversation, context)
         return await _read_turn_traces(db, conversation, context)
 
 

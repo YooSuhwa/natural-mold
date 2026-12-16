@@ -160,3 +160,17 @@ async def test_oauth_metadata_of_an_mcp_server_is_read_through_the_gateway(
 
     assert found.authorization_servers == ["https://idp.example.com"]
     assert asked == ["https://mail.example.com/.well-known/oauth-protected-resource/mcp"]
+
+
+async def test_stdio_discovery_cannot_launch_a_backend_process_through_the_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.mcp.client import connect_and_list
+
+    def unexpected_process(*args: object, **kwargs: object) -> None:
+        pytest.fail("the gateway must not construct a local process transport")
+
+    monkeypatch.setattr(sdk, "StdioTransport", unexpected_process)
+    result = await connect_and_list(transport="stdio", command="echo", url=None)
+    assert result["success"] is False
+    assert result["error"] == "The MCP gateway cannot launch a local stdio process."

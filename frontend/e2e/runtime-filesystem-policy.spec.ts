@@ -191,7 +191,13 @@ async function expectSafeUnavailableToolResult(
   const results = resultsForStoredToolCall(messages, toolCallId)
   expect(results.length).toBeGreaterThan(0)
   for (const result of results) {
-    expect(result).toMatch(/(?:not a valid tool|unknown tool|unavailable)/i)
+    if (result.startsWith('[Connection Guard]')) {
+      expect(result).toBe(
+        "[Connection Guard] write_file: tool_not_allowed: this tool is not part of the agent's authorized tools",
+      )
+    } else {
+      expect(result).toMatch(/(?:not a valid tool|unknown tool|unavailable)/i)
+    }
     expect(result.length).toBeLessThanOrEqual(1_000)
     expect(result).not.toMatch(/\/(?:Users|private|home|var)\//)
     expect(result).not.toMatch(/(?:api[_-]?key|token|secret)\s*[:=]/i)

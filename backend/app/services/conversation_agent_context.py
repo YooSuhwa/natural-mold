@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +42,7 @@ from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_instructions import read_run_instructions
+from app.credentials.run_resolution import connections_collected
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ConflictError
@@ -101,8 +102,14 @@ async def resolve_agent_context(
     checkpoint_id: str | None = None,
     include_subagents: bool = True,
     room_text_policy: GatePolicy | None = None,
+    connection_mode: Literal["raise", "collect"] = "raise",
 ) -> AgentConfig:
-    """conversation + agent -> AgentConfig; ``include_subagents=False`` skips legacy children."""
+    """conversation + agent -> AgentConfig; ``include_subagents=False`` skips legacy children.
+
+    ``connection_mode="collect"`` (2-2): a required tool whose connection the start can
+    wait for is left out of the configuration and its requirement kept in
+    ``cfg.connection_requirements`` instead of failing the start.
+    """
 
     room = isinstance(context, RoomExecutionContext)
     if room_text_policy is not None and (
@@ -213,15 +220,17 @@ async def resolve_agent_context(
     used_credential_version = resolved_llm_credential_version() if room else None
     base_url = agent.model.base_url
 
-    runtime = await prepare_authorized_runtime(
-        agent,
-        path="chat",
-        context=context,
-        db=db,
-        identity=identity,
-        conversation_id=str(conversation_id),
-        model_only=room_text_policy is not None,
-    )
+    collected: list[dict[str, Any]] | None = [] if connection_mode == "collect" else None
+    with connections_collected(collected):
+        runtime = await prepare_authorized_runtime(
+            agent,
+            path="chat",
+            context=context,
+            db=db,
+            identity=identity,
+            conversation_id=str(conversation_id),
+            model_only=room_text_policy is not None,
+        )
 
     fallback_chain = await stream_attr("resolve_fallback_chain")(db, agent.model_fallback_list)
     fallback_chain = await bind_fallback_credentials(
@@ -327,15 +336,17 @@ async def resolve_agent_context(
     if not room:
         cfg.tool_grants = await live_tool_grants(db, conversation_id)
     if include_subagents and not cfg.independent_job and not cfg.room_text_only:
-        cfg.subagents_config, cfg.subagent_display_names = await build_subagents_config(
-            agent,
-            db=db,
-            parent_cfg=cfg,
-            is_trigger_mode=False,
-        )
+        with connections_collected(collected):
+            cfg.subagents_config, cfg.subagent_display_names = await build_subagents_config(
+                agent,
+                db=db,
+                parent_cfg=cfg,
+                is_trigger_mode=False,
+            )
         cfg.async_subagents = await async_subagent_targets(
             db, conv, context, runtime_policy.effective, cfg.subagents_config
         )
+    cfg.connection_requirements = collected or []
     cfg.secret_values.update(collect_cfg_secret_values(cfg))
     return cfg
 

@@ -35,6 +35,7 @@ from app.agent_runtime.deep_agent_middleware_factory import (
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.runtime.connection_guard_order import (
     order_connection_guard,
+    protect_web_approval,
     settle_connection_guard_approval,
 )
 from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
@@ -506,6 +507,13 @@ def build_agent_impl(
         compatible_subagents = guard_room_children(compatible_middleware, compatible_subagents)
     if conversation_gate is not None and conversation_gate.text_only_model:
         compatible_middleware = text_model_stack(compatible_middleware, conversation_gate, guard)
+        if conversation_gate.surface == "web_chat":
+            protect_web_approval(
+                compatible_middleware,
+                interrupt_on,
+                _agent_permissions(compatible_middleware, permissions),
+                resolved_backend,
+            )
         if memory is not None and not any(
             item.name == "MemoryMiddleware" for item in compatible_middleware
         ):

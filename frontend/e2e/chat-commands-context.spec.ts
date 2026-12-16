@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { APIRequestContext, Request } from '@playwright/test'
 
 import {
@@ -16,10 +17,12 @@ import { isSeededScriptedModel } from './helpers/scripted-model'
 
 function runStartResourceContext(request: Request): readonly unknown[] | null {
   const input = readAgUiRunInput(request)
-  if (!input || !isRecord(input.forwardedProps) || !isRecord(input.forwardedProps.moldy)) return null
+  if (!input || !isRecord(input.forwardedProps) || !isRecord(input.forwardedProps.moldy))
+    return null
   const context = input.forwardedProps.moldy.resourceContext
   if (!isRecord(context)) return null
-  if (!Array.isArray(context.resources)) throw new Error('AG-UI context resources were not an array')
+  if (!Array.isArray(context.resources))
+    throw new Error('AG-UI context resources were not an array')
   return context.resources
 }
 
@@ -57,7 +60,6 @@ async function attachedFileId(
 test.describe('Chat commands and authoritative resource context', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
-
   test('executes a real command, links a file snapshot, and rejects a non-owner', async ({
     page,
     request,
@@ -66,7 +68,8 @@ test.describe('Chat commands and authoritative resource context', () => {
     test.setTimeout(180_000)
     const setup = await setupLangGraphV3Agent(request)
     const foreign = await playwright.request.newContext({ baseURL: API_BASE })
-    const filename = `e2e-context-${Date.now()}.txt`
+    const suffix = randomUUID().replace(/\d/g, (n) => String.fromCharCode(103 + Number(n)))
+    const filename = `e2e-context-${suffix}.txt`
     let foreignAgentId: string | null = null
     let foreignCsrfToken: string | null = null
 
@@ -228,15 +231,12 @@ test.describe('Chat commands and authoritative resource context', () => {
       if (!isRecord(foreignConversation) || typeof foreignConversation.id !== 'string') {
         throw new Error('Foreign conversation create did not return an id')
       }
-      const denied = await foreign.post(
-        `/api/conversations/${foreignConversation.id}/ag-ui/runs`,
-        {
-          headers: foreignHeaders,
-          data: fixtureRunInput(foreignConversation.id, 'Denied cross-owner context.', {
-            moldy: { resourceContext: { resources: [{ kind: 'file', id: fileId }] } },
-          }),
-        },
-      )
+      const denied = await foreign.post(`/api/conversations/${foreignConversation.id}/ag-ui/runs`, {
+        headers: foreignHeaders,
+        data: fixtureRunInput(foreignConversation.id, 'Denied cross-owner context.', {
+          moldy: { resourceContext: { resources: [{ kind: 'file', id: fileId }] } },
+        }),
+      })
       expect(denied.status()).toBe(404)
     } finally {
       if (foreignAgentId && foreignCsrfToken) {

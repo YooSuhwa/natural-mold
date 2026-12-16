@@ -46,6 +46,7 @@ from app.agent_runtime.prepared_run_materializer import Trace, materialize_prepa
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.prepared_run_support import OnceCloser, bounded_cleanup
 from app.agent_runtime.runtime_config import PreparedRunBinding, PreparedRunLease
+from app.agent_runtime.tool_manifest import pins_new_manifest, stored_manifest, with_manifest
 from app.authz.conversation_run_scope import RunExecutionTarget, lock_executable_run
 from app.authz.room_execution_context import RoomExecutionContext
 from app.models.conversation_run import ConversationRun
@@ -160,10 +161,14 @@ async def materialize_and_activate(
             session_factory=session_factory,
             seams=seams,
             trace=trace,
+            tool_manifest=stored_manifest(run.metadata_json),
+            pin_tool_manifest=pins_new_manifest(run.source, run.metadata_json),
         )
         lease = materialized.lease
         await transient()
         trace("close_transient")
+        if materialized.tool_manifest is not None:
+            run.metadata_json = with_manifest(run.metadata_json, materialized.tool_manifest)
         run.runtime_materialized_at = datetime.now(UTC)
         run.runtime_materialization_sha256 = lease.digest
         await mark_running(db, run)

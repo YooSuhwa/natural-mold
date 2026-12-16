@@ -75,3 +75,13 @@ it('handles grouped pages and ignores private implementation folders', () => {
   const routes = [{ route: '/items/[id]', ready: 'article', prepare: async () => '/items/example' }]
   expect(checkRoutes(pages('', '(tools)/items/[id]', '_internal/example'), ['/'], routes)).toBe(2)
 })
+
+it('requires named, distinct browser states on pages with interactive fixtures', () => {
+  const root = pages('tools', 'items/[id]')
+  const detail = { route: '/items/[id]', states: ['Preview error'] }
+  const check = (states) => checkRoutes(root, [], [detail, { route: '/tools', states }])
+  for (const states of [[], ['  '], 'Open', ['Open', 'Open'], ['Preview error']]) {
+    expect(() => check(states)).toThrow(/state/)
+  }
+  expect(check(['Open', 'Empty'])).toBe(2)
+})

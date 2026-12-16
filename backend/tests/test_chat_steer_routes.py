@@ -302,11 +302,17 @@ async def test_apply_queued_item_is_atomic_and_replayable(
 
 
 @pytest.mark.usefixtures("enabled")
+@pytest.mark.parametrize(("enabled_attachments", "status"), [(False, 409), (True, 404)])
 async def test_apply_queued_attachment_keeps_input_and_run(
-    client: AsyncClient, db: AsyncSession
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled_attachments: bool,
+    status: int,
 ) -> None:
     from app.services import conversation_run_queue_service
 
+    monkeypatch.setattr(settings, "chat_steer_attachments_enabled", enabled_attachments)
     conversation_id, run_id = await active_run(db)
     item = await conversation_run_queue_service.enqueue_input(
         db,
@@ -322,7 +328,9 @@ async def test_apply_queued_attachment_keeps_input_and_run(
     await db.commit()
     path = f"/api/conversations/{conversation_id}/run-inputs/{item.id}/promote"
     result = await client.post(path, json={"expected_revision": 1, "target_run_id": str(run_id)})
-    assert result.status_code == 409
+    assert result.status_code == status
+    if not enabled_attachments:
+        assert "STEER_ATTACHMENTS_DISABLED" in result.text
     await db.refresh(item)
     assert item.status == "pending" and item.revision == 1
     assert (await client.get(f"/api/conversations/{conversation_id}/steers")).json() == []

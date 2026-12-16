@@ -155,3 +155,44 @@ async def test_exact_thresholds(db: AsyncSession, scope: str) -> None:
             assert sorted(w.payload["threshold"] for w in warnings) == [
                 v for v in (80, 100) if state.used * 10 >= v
             ]
+
+
+@pytest.mark.parametrize("default", [True, False])
+async def test_weekly_enforcement_survives_write_freeze(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, default: bool
+) -> None:
+    from types import SimpleNamespace
+
+    from app.config import settings
+
+    await seed_world(db)
+    subject = limits.subject_of(attribution((await add_agent(db)).id))
+    if default:
+        org = await db.get_one(Organization, TEST_ORG_ID)
+        org.settings = {**org.settings, "default_member_weekly_limit": "10"}
+    else:
+        member = await db.get_one(OrganizationMember, (TEST_ORG_ID, TEST_USER_ID))
+        member.weekly_spend_limit = Decimal(10)
+    monkeypatch.setattr(settings, "weekly_limit_writes_enabled", False)
+    tick = 0.0
+    monkeypatch.setattr(limits, "time", SimpleNamespace(monotonic=lambda: tick))
+    day = datetime.now(UTC).date()
+
+    async def add(amount: str) -> None:
+        await write_daily_spend(db, [posting(day, amount)])
+        await db.commit()
+
+    await add("7.99999999")
+    [initial] = await limits.UsageLimits.states(db, subject)
+    assert initial.source == ("org_default" if default else "member")
+    assert initial.used == Decimal("7.99999999")
+    await add("0.00000001")
+    tick = 9.999
+    assert await limits.UsageLimits.states(db, subject) == (initial,)
+    tick = 10.0
+    assert (await limits.UsageLimits.states(db, subject))[0].used == 8
+    await add("2")
+    with pytest.raises(AppError) as denied:
+        await limits.UsageLimits.check(db, subject)
+    assert denied.value.status == 429
+    assert (denied.value.details or {})["kind"] == "weekly_spend"

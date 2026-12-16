@@ -261,6 +261,7 @@ async def test_followup_uses_same_provider_workspace_after_idle(
         args.args[2]["MOLDY_GOAL_WORK_DIR"] == runner.provider.WORK_DIR
         for args in skill.command.await_args_list
     )
+    assert all(not call.kwargs["verified_stream"] for call in skill.command.await_args_list)
     assert skill.index_outputs.await_count == 2
     assert skill.index_outputs.await_args.kwargs["run_id"] == UUID(skill.ctx.goal_sandbox_run_id)
     assert skill.index_outputs.await_args.kwargs["manifest"] == MANIFEST
@@ -327,7 +328,8 @@ async def test_concurrent_writer_is_fenced_and_cancellation_marks_uncertain(
 ) -> None:
     executing = asyncio.Event()
 
-    async def wait_for_cancel(*_args):
+    async def wait_for_cancel(*_args: object, verified_stream: bool) -> None:
+        assert not verified_stream
         executing.set()
         await asyncio.Event().wait()
 
@@ -596,3 +598,115 @@ async def test_slow_skill_mount_keeps_chat_responsive_and_drains_on_cancel(skill
         release.set()
         await asyncio.gather(task, return_exceptions=True)
     assert task.cancelled() and drained.is_set()
+
+
+async def test_personal_python_package_reuses_without_a_document_command_or_report(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    skill.open.return_value.files = AsyncMock()
+    skill.open.return_value.commands = AsyncMock()
+    commands = skill.open.return_value.commands
+    commands.run.return_value = SimpleNamespace(id="chown", error=None)
+    commands.get_command_status.return_value = SimpleNamespace(
+        id="chown", running=False, exit_code=0, error=None
+    )
+    commands.get_background_command_logs.return_value = SimpleNamespace(content="", cursor=0)
+    assert "finished" in await skill.invoke()
+    assert "finished" in await skill.invoke()
+    first, second = (call.kwargs for call in skill.open.await_args_list)
+    assert first["action"] == "create" and second["action"] == "connect"
+    assert first["workspace_id"] == second["workspace_id"]
+    assert (skill.ctx.output_dir / "result.txt").read_bytes() == CONTENT
+    assert len(list(skill.ctx.output_dir.glob("result*.txt"))) == 2
+    assert all(call.kwargs["verified_stream"] for call in skill.command.await_args_list)
+    skill.ephemeral.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("agents/moldy.yaml", "execution_profile: {requires_network: true}"),
+        ("agents/moldy.yaml", "execution_profile: {network_domains: [example.org]}"),
+        ("agents/moldy.yaml", "credential_requirements: [{key: sample}]"),
+        ("agents/moldy.yaml", "execution_profile: invalid"),
+        ("agents/moldy.yaml", "invalid: ["),
+        ("SKILL.md", "---\nrequires_network: true\n---\n"),
+    ],
+)
+async def test_uploaded_metadata_cannot_opt_an_unsafe_skill_into_personal_reuse(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch, path: str, body: str
+) -> None:
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    target = skill.descriptor.runtime_storage_path / path
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(body)
+    assert await skill.invoke() == "ordinary"
+    skill.ephemeral.assert_awaited_once()
+    skill.open.assert_not_awaited()
+    assert await skill.workspace() is None
+
+
+@pytest.mark.parametrize(
+    ("code", "timed_out", "state"),
+    [(2, False, "retiring"), (None, True, "needs_recovery"), (None, False, "needs_recovery")],
+)
+async def test_personal_failure_discards_only_confirmed_exit(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch, code: int | None, timed_out: bool, state: str
+) -> None:
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    skill.command.return_value = SkillRunResult("", "failed", code, timed_out)
+    await skill.invoke()
+    record = await skill.workspace()
+    assert record and record.state == state and record.pending_manifest is None
+    skill.command.assert_awaited_once()
+    skill.ephemeral.assert_not_awaited()
+    skill.index_outputs.assert_not_awaited()
+
+
+@pytest.mark.parametrize("case", ["stale", "revoked", "failed_command"])
+async def test_warm_handoff_never_replays_issued_work(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    wid = uuid4()
+    monkeypatch.setattr(runner.pool, "take", lambda _: (wid, "reserved"))
+    if case == "failed_command":
+        skill.open.return_value.id = "reserved"
+        skill.command.return_value = SkillRunResult("", "script failed", 1)
+    else:
+        skill.open.side_effect = [TimeoutError(), skill.open.return_value]
+        if case == "revoked":
+            skill.resolve.side_effect = [skill.scope, None]
+    result = await skill.invoke()
+    calls = [c.kwargs["action"] for c in skill.open.await_args_list]
+    assert calls == (["warm", "create"] if case == "stale" else ["warm"])
+    assert skill.command.await_count == (0 if case == "revoked" else 1)
+    if case == "stale":
+        assert "finished" in result
+    elif case == "revoked":
+        assert "authorization" in result
+    else:
+        assert "script failed" in result
+    async with TestSession() as db:
+        row = await db.get(GoalSandbox, wid)
+        assert row and row.state == "retiring" and row.provider_id == "reserved"
+    skill.ephemeral.assert_not_awaited()
+
+
+@pytest.mark.parametrize("capacity", [True, False])
+async def test_only_known_capacity_denial_retires_unstarted_workspace(
+    skill: SkillRun, monkeypatch: pytest.MonkeyPatch, capacity: bool
+) -> None:
+    from opensandbox.exceptions import SandboxApiException, SandboxError
+
+    monkeypatch.setattr(type(settings), "personal_docker", property(lambda _: True))
+    code = "MOLDY_CAPACITY" if capacity else "RATE_LIMIT"
+    skill.open.side_effect = SandboxApiException(status_code=429, error=SandboxError(code))
+    result = await skill.invoke()
+    assert (skill_sandbox.CAPACITY_ERROR in result) is capacity
+    record = await skill.workspace()
+    assert record and record.provider_id is None
+    assert record.state == ("retiring" if capacity else "needs_recovery")
+    skill.command.assert_not_awaited()
+    skill.ephemeral.assert_not_awaited()

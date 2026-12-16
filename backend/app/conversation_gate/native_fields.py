@@ -22,6 +22,7 @@ from app.conversation_gate.room_control_protocol import (
     control_requested,
 )
 from app.conversation_gate.stream_text import checked_prefix
+from app.conversation_gate.web_content import checked_json
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
@@ -148,15 +149,20 @@ async def _state_message(
 async def _state(
     source: Mapping[str, Any], policy: GatePolicy, room_tools: RoomControls
 ) -> dict[str, Any]:
+    result: dict[str, Any] = {}
     for field in ("__interrupt__", "interrupts"):
         if slots := source.get(field):
-            await check_state_slots(policy, slots, room_tools)
-    result: dict[str, Any] = {}
+            if policy.surface == "web_chat":
+                result[field] = await checked_json(policy, _items(slots), direction="egress")
+            else:
+                await check_state_slots(policy, slots, room_tools)
     if "messages" in source:
         result["messages"] = [
             await _state_message(message, policy, room_tools)
             for message in _items(source["messages"])
         ]
+    if policy.surface == "web_chat" and source.get("todos"):
+        result["todos"] = await checked_json(policy, _items(source["todos"]), direction="egress")
     for field in ("__interrupt__", "todos", "files", "artifacts", "async_tasks", "tasks"):
         if field in source and source[field] in ([], {}):
             result[field] = [] if isinstance(source[field], list) else {}
@@ -257,6 +263,20 @@ async def _project(
         result = await _usage(data.get("payload"), policy, event["run_id"])
     elif method == "custom" and data.get("name") in _HELD_ANNOUNCEMENTS:
         return []
+    elif method == "input.requested" and policy.surface == "web_chat":
+        from app.agent_runtime.protocol_events import protocol_interrupts_from_event
+
+        slots = protocol_interrupts_from_event(event)
+        if not slots:
+            return []
+        [slot] = slots
+        if slot["ns"] or event["namespace"]:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        result = {
+            "namespace": [],
+            "interrupt_id": await _identifier(policy, slot["id"], runtime=True),
+            "payload": await checked_json(policy, slot["value"], direction="egress"),
+        }
     elif method == "input.requested" and policy.surface == "room_text":
         result = await control_requested(policy, data, event["namespace"], room_tools)
     elif method == "tools":

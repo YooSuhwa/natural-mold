@@ -59,7 +59,14 @@ class FrameBatch:
 
 
 class CommittedProjection:
-    def __init__(self, target: ReadTarget, secrets: Iterable[str]) -> None:
+    def __init__(
+        self,
+        target: ReadTarget,
+        secrets: Iterable[str],
+        *,
+        task_results: dict[str, str] | None = None,
+    ) -> None:
+        self._task_results = task_results
         self.scope = target.scope
         self.source_ordinal = 0
         self.generation: str | None = None
@@ -86,6 +93,14 @@ class CommittedProjection:
             else None
         )
         self._policy_snapshot = policy.to_snapshot() if self._publication and policy else None
+        self._approval_arguments: dict[str, str] | None = (
+            {}
+            if policy
+            and policy.surface == "web_chat"
+            and target.run
+            and target.run.status == "interrupted"
+            else None
+        )
         self._started = False
         self._terminal = False
         self._terminal_witness: str | None = None
@@ -100,6 +115,15 @@ class CommittedProjection:
         if self._terminal_witness != "interrupted":
             return ()
         return self._projector.unresolved_tool_calls
+
+    def approval_arguments(self) -> dict[str, str]:
+        if not self._approval_arguments:
+            return {}
+        return {
+            call.public_id: self._approval_arguments[call.public_id]
+            for call in self.interrupted_calls
+            if call.owner is None and call.public_id in self._approval_arguments
+        }
 
     @property
     def root_issuances(self) -> dict[tuple[str | None, str], str]:
@@ -149,6 +173,20 @@ class CommittedProjection:
             if self._publication is None:
                 frames.append(self._frame(payload, kind, ordinal, len(frames), source))
                 continue
+            if (
+                self._approval_arguments is not None
+                and payload["type"] == "TOOL_CALL_ARGS"
+                and not payload.get("subagentRunId")
+            ):
+                self._approval_arguments[payload["toolCallId"]] = payload["delta"]
+            if (
+                self._task_results is not None
+                and self._publication.policy.surface == "web_chat"
+                and payload["type"] == "TOOL_CALL_RESULT"
+                and not payload.get("subagentRunId")
+                and isinstance(payload.get("content"), str)
+            ):
+                self._task_results[payload["messageId"]] = payload["content"]
             visible = await self._publication.publish(
                 payload,
                 checked_row=checked_row,

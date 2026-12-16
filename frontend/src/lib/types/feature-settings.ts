@@ -45,6 +45,7 @@ export interface FeatureChange {
 
 export type WorkspaceReadinessCode =
   | 'ready'
+  | 'personal_docker'
   | 'image_not_pinned'
   | 'no_evidence'
   | 'evidence_invalid'

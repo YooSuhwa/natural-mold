@@ -16,6 +16,7 @@ from app.services.conversation_run_cancellation_recovery import (
     finalize_workerless_cancel_before_start,
 )
 from tests.authz.test_registration_policy_integration import signup_app
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 pytestmark = pytest.mark.integration
 
@@ -57,6 +58,7 @@ async def test_native_queue_claim_and_system_cancellation_after_user_revocation(
             user = await db.scalar(select(User).where(User.email == "native-queue@example.com"))
             assert user is not None
             context = await resolve_conversation_actor(db, conversation_id, user.id)
+            await db.execute(opt_out_of_chat_gate(context.tenant_id))
             queued = await queue.enqueue_input(
                 db,
                 context=context,

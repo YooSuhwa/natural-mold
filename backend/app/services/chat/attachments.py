@@ -23,6 +23,9 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import conversation_not_found
 from app.models.conversation import Conversation
+from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.message_attachment import MessageAttachment
 from app.schemas.conversation import FileItem
 from app.services.artifact_service import list_conversation_artifacts
@@ -42,16 +45,42 @@ def _unlink_paths(paths: Sequence[str]) -> None:
             logger.warning("orphan attachment file delete failed: %s", raw, exc_info=True)
 
 
+async def _pending_uploads(
+    db: AsyncSession, conversations: set[uuid.UUID]
+) -> set[tuple[uuid.UUID, str]]:
+    """Accepted instructions and queue entries can wait past the upload cutoff."""
+    if not conversations:
+        return set()
+    steer = ConversationRunSteer
+    queued = ConversationRunInput
+    refs = (
+        select(steer.conversation_id, steer.attachment_ids)
+        .where(
+            steer.conversation_id.in_(conversations),
+            steer.status.in_(("pending", "held", "needs_review")),
+        )
+        .union_all(
+            select(queued.conversation_id, queued.attachment_ids).where(
+                queued.conversation_id.in_(conversations),
+                or_(
+                    queued.status == "pending",
+                    (queued.status == "claimed")
+                    & queued.run_id.in_(
+                        select(ConversationRun.id).where(ConversationRun.is_active.is_(True))
+                    ),
+                ),
+            )
+        )
+    )
+    return {(cid, key) for cid, ids in await db.execute(refs) for key in ids}
+
+
 async def gc_orphan_attachments(db: AsyncSession, *, retention_hours: int) -> int:
     """Delete never-sent uploads (orphan ``message_attachments``) past the cutoff.
 
     ``POST /api/uploads`` creates a row with ``message_id IS NULL``; it is
-    stamped with the user's message id at turn finalize (M1). A row whose
-    ``message_id`` is still NULL after ``retention_hours`` was uploaded but
-    never sent (composer abandoned) — invisible to every read path and never
-    cleaned up, so both the DB row and its on-disk blob accumulate.
-
-    Retains upload references of saved document versions.
+    stamped with the user's message id at turn finalize (M1). Keep uploads
+    referenced by saved document versions and instructions awaiting delivery.
     Removes rows that are **both** ``message_id IS NULL`` AND older than the
     cutoff. The on-disk file is unlinked first (best-effort, off the event
     loop) so a delete failure can't strand bytes after the row is gone.
@@ -88,7 +117,14 @@ async def gc_orphan_attachments(db: AsyncSession, *, retention_hours: int) -> in
                 )
             )
         )
-        orphans = [o for o in orphans if o.id not in referenced]
+        pending = await _pending_uploads(
+            db, {o.conversation_id for o in orphans if o.conversation_id is not None}
+        )
+        orphans = [
+            o
+            for o in orphans
+            if o.id not in referenced and (o.conversation_id, str(o.id)) not in pending
+        ]
     if not orphans:
         return 0
 

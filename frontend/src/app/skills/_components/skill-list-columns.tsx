@@ -30,7 +30,7 @@ export function buildSkillColumns({
       cell: ({ row, table }) => (
         <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
           <SkillName skill={row.original} page={table.getState().pagination.pageIndex} />
-          <p className="text-xs truncate font-mono text-muted-foreground">
+          <p className="text-xs whitespace-normal font-mono text-muted-foreground">
             {row.original.slug}
             {row.original.version ? ` · v${row.original.version}` : ''}
           </p>

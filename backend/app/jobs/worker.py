@@ -92,6 +92,11 @@ class Worker:
             return platform_session("jobs.worker")
         return platform_session("jobs.worker", maker=self._maker)
 
+    async def maintain_standby(self) -> None:
+        from app.services.goal_sandbox_pool import maintain
+
+        await maintain(self._platform)
+
     def _company(self, claim: service.Claim) -> Callable[[], Any]:
         tenant = SessionTenant(claim.tenant_id, claim.actor_id)
         if self._maker is None:
@@ -371,9 +376,20 @@ async def serve(worker: Worker) -> None:
     runs = any(name in RUN_JOBS for name in worker.types)
     serve_runs(runs)
     stopping = asyncio.create_task(_stop_runs(worker)) if runs else None
+    standby = None
+    if (
+        settings.personal_docker
+        and settings.goal_sandbox_warm_pool_enabled
+        and any(name in CHAT_JOBS for name in worker.types)
+    ):
+        standby = asyncio.create_task(worker.maintain_standby())
     try:
         await worker.run_forever()
     finally:
+        if standby is not None:
+            standby.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await standby
         if stopping is not None:
             stopping.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):

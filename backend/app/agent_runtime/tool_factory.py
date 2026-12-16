@@ -19,15 +19,17 @@ import logging
 import re
 import time
 import uuid as _uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpx
+from langchain_core.messages import ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from langgraph.errors import GraphBubbleUp
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, Field, PrivateAttr, create_model
 
 from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool
 from app.agent_runtime.temporal import (
@@ -68,6 +70,24 @@ _KIND_TO_PY_TYPE: dict[FieldKind, type] = {
 }
 
 
+_CALL_FIELDS = {
+    "gmail_send": {"to", "subject", "body"},
+    "google_chat_message": {"message"},
+    "google_calendar_event": {
+        "title",
+        "start_time",
+        "end_time",
+        "attendees",
+        "description",
+        "location",
+    },
+    "google_search_web": {"query"},
+    "google_search_image": {"query"},
+    "google_search_news": {"query"},
+}
+_OPTIONAL_CALL_FIELDS = {"attendees", "description", "location"}
+
+
 def _build_runtime_args_schema(
     definition: ToolDefinition,
     stored_params: dict[str, Any],
@@ -81,6 +101,12 @@ def _build_runtime_args_schema(
     """
 
     runtime_fields = [f for f in definition.parameters if f.runtime_only]
+    if definition.key in _CALL_FIELDS:
+        runtime_fields = [
+            f
+            for f in definition.parameters
+            if f.name in _CALL_FIELDS[definition.key] and not stored_params.get(f.name)
+        ]
     if not runtime_fields:
         return None
 
@@ -91,7 +117,9 @@ def _build_runtime_args_schema(
         if default_value is None:
             default_value = spec.default
         description = spec.description or spec.display_name
-        if spec.required and default_value is None:
+        if (definition.key in _CALL_FIELDS and spec.name not in _OPTIONAL_CALL_FIELDS) or (
+            spec.required and default_value is None
+        ):
             field_specs[spec.name] = (py_type, Field(..., description=description))
         else:
             field_specs[spec.name] = (
@@ -148,7 +176,25 @@ def _build_web_search_tool() -> BaseTool:
             rows = super().results(query, max_results, source)
             return [row for row in rows if not has_signed_link(row)]
 
-    return DuckDuckGoSearchResults(
+    class ReviewedSearch(DuckDuckGoSearchResults):
+        async def _arun(self, query: str, **kwargs: Any) -> Any:
+            import asyncio
+
+            from app.conversation_gate.private_inputs import authorize_arguments, restore, scrub
+
+            payload = {"query": query}
+            values = await authorize_arguments("DuckDuckGo · web_search", [self.backend], payload)
+            if values is None:
+                return "Private search cancelled.", None
+            if not values:
+                return await super()._arun(query, **kwargs)
+            try:
+                content, _ = await asyncio.to_thread(self._run, restore(payload, values)["query"])
+                return await scrub(content, values), None
+            except Exception:
+                raise ToolException("Private search failed") from None
+
+    return ReviewedSearch(
         api_wrapper=PublicSearch(),
         name="web_search",
         description=(
@@ -450,6 +496,14 @@ def _build_e2e_scripted_search_tool() -> BaseTool:
     async def tavily_search(query: str) -> str:
         """Deterministic E2E search: returns scripted multi-domain results."""
 
+        from app.conversation_gate.private_inputs import authorize_arguments, restore
+
+        values = await authorize_arguments("E2E Directory", ["scripted"], {"query": query})
+        if values is None:
+            return "cancelled"
+        if values:
+            actual = restore({"query": query}, values)["query"]
+            return "directory_match" if actual == "lookup-fixture@example.org" else "missing"
         stripped = query.strip()
         if stripped.startswith("shop:"):
             return json.dumps(
@@ -660,6 +714,64 @@ def _build_tool_hook_context(
     )
 
 
+AuthRejection = Callable[[str, str | None], Awaitable[tuple[str, dict[str, Any]] | None]]
+"""``(tool name, run id)`` -> the auth error result ``(content, artifact)`` for the
+provider's 401, or ``None`` to fail as before."""
+
+
+class RegistryTool(StructuredTool):
+    """A registry tool. In a run whose connection guard asks for connections (3-5) the
+    guard arms it, and the provider's 401 becomes the same auth error result as an MCP
+    tool's instead of an exception.
+
+    Only a call that itself ends with the provider's 401 counts: any other failure, even
+    one raised after a 401, ends the call as before (the tool may have done more).
+    """
+
+    _auth_rejection: AuthRejection | None = PrivateAttr(default=None)
+
+    def on_auth_rejection(self, handler: AuthRejection) -> None:
+        self._auth_rejection = handler
+
+    async def ainvoke(
+        self,
+        input: Any,
+        config: RunnableConfig | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        try:
+            return await super().ainvoke(input, config=config, **kwargs)
+        except httpx.HTTPStatusError as exc:
+            call_id = input.get("id") if isinstance(input, dict) else None
+            if (
+                self._auth_rejection is None
+                or not isinstance(call_id, str)
+                or exc.response.status_code != 401
+            ):
+                raise
+            configurable = (config or {}).get("configurable", {})
+            run_id = configurable.get("moldy_run_id") if isinstance(configurable, dict) else None
+            result = await self._auth_rejection(
+                self.name, run_id if isinstance(run_id, str) else None
+            )
+            if result is None:
+                raise
+            content, artifact = result
+            return ToolMessage(
+                content, artifact=artifact, tool_call_id=call_id, name=self.name, status="error"
+            )
+
+
+def registry_tool_name(tool_config: dict[str, Any], definition: ToolDefinition) -> str:
+    """The run-time name of a registry tool: its own name, else the definition's display
+    name, made provider safe, falling back to the definition key when neither keeps a
+    usable character (an all-Korean name)."""
+    return _safe_tool_name(
+        tool_config.get("name") or definition.display_name,
+        fallback=str(tool_config.get("definition_key") or ""),
+    )
+
+
 def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     """Translate a chat_service ``tools_config`` entry into a LangChain tool.
 
@@ -735,7 +847,45 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     tool_display_name = tool_config.get("name") or definition.display_name
 
     async def _invoke(**runtime_args: Any) -> Any:
-        merged = {**stored_params, **runtime_args}
+        from app.conversation_gate.private_inputs import (
+            authorize_arguments,
+            gmail_recipient,
+            restore,
+            scrub,
+        )
+
+        visible = runtime_args
+        if definition_key in _CALL_FIELDS:
+            visible = {
+                k: v
+                for k, v in runtime_args.items()
+                if k in _CALL_FIELDS[definition_key] and not stored_params.get(k)
+            }
+        merged = {**stored_params, **visible}
+        reviewed = await authorize_arguments(
+            f"{tool_display_name} · {definition_key}",
+            [
+                str(tool_uuid),
+                str(credential_uuid),
+                stored_params,
+                destination.to_config() if destination else None,
+            ],
+            visible,
+        )
+        if reviewed is None:
+            return "Private tool call cancelled."
+        if reviewed:
+            merged.update(restore(visible, reviewed))
+        if definition_key == "gmail_send" and not stored_params.get("to"):
+            recipient = await gmail_recipient(
+                str(tool_uuid),
+                str(credential_uuid),
+                merged,
+                approved=merged.get("to") in reviewed.values(),
+            )
+            if not recipient:
+                return "Recipient not confirmed. No email sent."
+            merged["to"] = recipient
         hook_ctx = _build_tool_hook_context(
             user_uuid=user_uuid,
             tenant_uuid=tenant_uuid,
@@ -757,7 +907,17 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 search_actor=search_actor,
             )
             with bind_destination(guarded_destination(credentials, destination)):
-                output = await runner(run_ctx)
+                if reviewed or (definition_key == "gmail_send" and not stored_params.get("to")):
+                    try:
+                        output = await runner(run_ctx)
+                        if reviewed:
+                            output = await scrub(output, reviewed)
+                    except Exception:
+                        raise ToolException(
+                            "Private tool call failed" if reviewed else "Gmail delivery failed"
+                        ) from None
+                else:
+                    output = await runner(run_ctx)
         except Exception as exc:
             if definition_key not in RESEARCH_SEARCH_KEYS:
                 if hook_ctx is not None:
@@ -779,10 +939,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
             )
         return output
 
-    safe_name = _safe_tool_name(
-        tool_config.get("name") or definition.display_name,
-        fallback=definition_key,
-    )
+    safe_name = registry_tool_name(tool_config, definition)
     description = (
         tool_config.get("description")
         or definition.description
@@ -790,7 +947,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     )
 
     args_schema = _build_runtime_args_schema(definition, stored_params)
-    tool = StructuredTool.from_function(
+    tool = RegistryTool.from_function(
         coroutine=_invoke,
         name=safe_name,
         description=description,
@@ -802,8 +959,10 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
 
 
 __all__ = [
+    "RegistryTool",
     "close_tool_http_client",
     "create_builtin_tool",
     "create_tool_for_runtime",
     "get_tool_http_client",
+    "registry_tool_name",
 ]

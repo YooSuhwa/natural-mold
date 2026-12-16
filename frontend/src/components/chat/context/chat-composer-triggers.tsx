@@ -1,9 +1,12 @@
 'use client'
 
 import { ComposerPrimitive } from '@assistant-ui/react'
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 import { ChatCommandPopover } from '@/components/chat/commands/chat-command-popover'
+import { useComposerPopoverHost } from '@/components/chat/composer-column'
+import triggerStyles from '@/components/chat/context/chat-composer-triggers.module.css'
 import { ResourceContextPopover } from '@/components/chat/context/resource-context-popover'
 import type { ChatCommandDefinition } from '@/lib/chat/commands/chat-command-types'
 import type {
@@ -33,8 +36,34 @@ export function ChatComposerTriggers({
   readonly resourceLimitReason: string
   readonly onResourceSelect: (reference: ResourceContextReference) => void
 }) {
-  return (
-    <ComposerPrimitive.Unstable_TriggerPopoverRoot>
+  const host = useComposerPopoverHost()
+  const anchor = useRef<HTMLDivElement>(null)
+  const layer = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const from = anchor.current
+    const to = layer.current
+    if (!host || !from || !to) return
+    let frame = 0
+    const place = () => {
+      cancelAnimationFrame(frame)
+      if (!to.firstElementChild) return
+      const target = from.getBoundingClientRect()
+      const origin = host.getBoundingClientRect()
+      to.style.top = `${target.top - origin.top}px`
+      to.style.left = `${target.left - origin.left}px`
+      to.style.width = `${target.width}px`
+      frame = requestAnimationFrame(place)
+    }
+    const opened = new MutationObserver(place)
+    opened.observe(to, { childList: true })
+    place()
+    return () => {
+      opened.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [host])
+  const popovers = (
+    <>
       <ChatCommandPopover commands={commands} ariaLabel={commandAriaLabel} />
       <ResourceContextPopover
         candidates={resourceCandidates}
@@ -44,7 +73,19 @@ export function ChatComposerTriggers({
         limitReason={resourceLimitReason}
         onSelect={onResourceSelect}
       />
-      {children}
+    </>
+  )
+  return (
+    <ComposerPrimitive.Unstable_TriggerPopoverRoot>
+      {host
+        ? createPortal(
+            <div ref={layer} className={triggerStyles.popoverLayer}>
+              {popovers}
+            </div>,
+            host,
+          )
+        : popovers}
+      <div ref={anchor}>{children}</div>
     </ComposerPrimitive.Unstable_TriggerPopoverRoot>
   )
 }

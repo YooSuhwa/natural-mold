@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Collection
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final, Literal
 from uuid import UUID
 
 from langgraph.errors import GraphBubbleUp
@@ -14,6 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat_recovery.fence import RunFence, lock_run_fence, open_run_session
 from app.models.conversation_run import ConversationRunToolReceipt
+
+AUTH_REJECTED: Final = "auth_rejected"
+"""A write the provider refused for authentication (3-7): it had no effect, and its
+stored auth error result is replayed instead of calling the tool again."""
 
 
 class ToolRecoveryBlocked(GraphBubbleUp):
@@ -44,7 +48,11 @@ class ToolDispatch:
 
 
 async def reserve_dispatch(fence: RunFence, call: ToolDispatch) -> dict[str, Any] | None:
-    """Commit intent before invoking the tool; serialize with both dispatch and handoff."""
+    """Commit intent before invoking the tool; serialize with both dispatch and handoff.
+
+    A stored result comes back instead of a new dispatch: a completed read's, or the auth
+    error result of an ``auth_rejected`` write (whatever the connection flags say).
+    """
     async with open_run_session(fence) as db:
         run = await lock_run_fence(db, fence)
         receipt = await db.get(ConversationRunToolReceipt, (run.id, call.storage_id))
@@ -71,6 +79,10 @@ async def reserve_dispatch(fence: RunFence, call: ToolDispatch) -> dict[str, Any
                 or receipt.effect_kind != call.effect_kind
             ):
                 raise ToolRecoveryBlocked("tool_receipt_conflict")
+            if receipt.status == AUTH_REJECTED:
+                if not isinstance(receipt.result_json, dict):
+                    raise ToolRecoveryBlocked("tool_result_unavailable")
+                return receipt.result_json
             if not call.read_only:
                 raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
             if receipt.status == "completed":
@@ -85,8 +97,14 @@ async def reserve_dispatch(fence: RunFence, call: ToolDispatch) -> dict[str, Any
 
 
 async def confirm_dispatch(
-    fence: RunFence, call: ToolDispatch, result: dict[str, Any] | None
+    fence: RunFence,
+    call: ToolDispatch,
+    result: dict[str, Any] | None,
+    *,
+    status: Literal["completed", "auth_rejected"] = "completed",
 ) -> None:
+    """Close the started receipt; ``auth_rejected`` keeps the auth error result the model
+    received (``result``) for a later recovery generation of the run."""
     async with open_run_session(fence) as db:
         run = await lock_run_fence(db, fence)
         receipt = await db.get(ConversationRunToolReceipt, (run.id, call.storage_id))
@@ -98,14 +116,18 @@ async def confirm_dispatch(
         ):
             raise ToolRecoveryBlocked("tool_receipt_conflict")
         receipt.result_json = result
-        receipt.status = "completed"
+        receipt.status = status
         await db.commit()
 
 
 async def blocking_receipt_code(
     db: AsyncSession, run_id: UUID, *, completed_call_ids: Collection[str] = ()
 ) -> str | None:
-    """Run inside the scoped takeover transaction with the run row locked."""
+    """Run inside the scoped takeover transaction with the run row locked.
+
+    An ``auth_rejected`` write had no effect; like a completed read, it continues only with
+    its stored result or the committed checkpoint's.
+    """
     receipt = ConversationRunToolReceipt
     rows = await db.execute(
         select(
@@ -113,10 +135,10 @@ async def blocking_receipt_code(
         ).where(receipt.run_id == run_id)
     )
     confirmed = set(completed_call_ids)
-    missing_read = False
+    missing = False
     for call_id, effect, status, missing_result in rows:
-        if effect != "read":
+        if effect != "read" and status != AUTH_REJECTED:
             return "recovery_effect_unconfirmed"
-        if status == "completed" and missing_result and call_id not in confirmed:
-            missing_read = True
-    return "tool_result_unavailable" if missing_read else None
+        if status in ("completed", AUTH_REJECTED) and missing_result and call_id not in confirmed:
+            missing = True
+    return "tool_result_unavailable" if missing else None

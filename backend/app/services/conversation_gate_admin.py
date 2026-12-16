@@ -10,7 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.audit_actions import CONVERSATION_GATE_POLICY_UPDATE
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.korean_detector import required_detector_ready
-from app.conversation_gate.policy import GatePolicy, product_path_integrated, read_admission_policy
+from app.conversation_gate.policy import (
+    GatePolicy,
+    company_gate_status,
+    product_path_integrated,
+    read_admission_policy,
+)
 from app.conversation_runs.site import (
     require_gate_capable_workers,
     require_room_control_capable_workers,
@@ -34,12 +39,12 @@ from app.tenancy.admin_context import (
 
 
 async def view(db: AsyncSession, tenant_id: UUID) -> ConversationGateSettingsOut:
-    policy = await read_admission_policy(db, tenant_id)
+    policy, room_only = await company_gate_status(db, tenant_id)
     await db.rollback()
-    return await _view(policy)
+    return await _view(policy, room_only=room_only)
 
 
-async def _view(policy: GatePolicy) -> ConversationGateSettingsOut:
+async def _view(policy: GatePolicy, *, room_only: bool = False) -> ConversationGateSettingsOut:
     ready = (
         await required_detector_ready(policy.detector_version)
         if policy.mode != "off" and policy.required_detector == "kr_model"
@@ -48,6 +53,8 @@ async def _view(policy: GatePolicy) -> ConversationGateSettingsOut:
     effective: dict[GatePath, PathStatus] = {
         path: policy.path_status(path, required_detector_ready=ready) for path in get_args(GatePath)
     }
+    if room_only:
+        effective["web_ingress"] = effective["web_output"] = "not_applied"
     if effective["web_ingress"] in ("observe", "enforce"):
         try:
             await require_gate_capable_workers(queue_sessions())

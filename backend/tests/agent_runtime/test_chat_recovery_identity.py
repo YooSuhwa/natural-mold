@@ -98,6 +98,23 @@ def test_room_control_fields_preserve_existing_chat_recovery_pins(
     assert recovery_runtime_digest(replace(cfg, room_resume_signature=b"worker receipt")) is None
 
 
+def test_the_api_conversation_run_field_preserves_existing_chat_recovery_pins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run pinned before ``conversation_run_id`` existed keeps its pin, whatever the
+    field holds (the Agent API path sets it for its tool information block)."""
+    cfg = _config()
+    with monkeypatch.context() as legacy:
+        legacy.setattr(
+            identity,
+            "fields",
+            lambda config: [item for item in fields(config) if item.name != "conversation_run_id"],
+        )
+        old_pin = recovery_runtime_digest(cfg)
+    assert old_pin is not None and recovery_runtime_digest(cfg) == old_pin
+    assert recovery_runtime_digest(replace(cfg, conversation_run_id=str(uuid.uuid4()))) == old_pin
+
+
 def test_config_pin_tracks_effective_authority_and_ignores_the_resume_cursor() -> None:
     cfg = _config()
     original = recovery_runtime_digest(cfg)
@@ -114,6 +131,42 @@ def test_config_pin_tracks_effective_authority_and_ignores_the_resume_cursor() -
         replace(cfg, system_prompt="different instructions"),
     ):
         assert recovery_runtime_digest(changed) not in (original, None)
+
+
+def _oauth(cfg: AgentConfig, token: str, revision: str | None) -> AgentConfig:
+    """``cfg`` whose tool uses an OAuth token; ``revision`` is its connection revision."""
+    entry = {**cfg.tools_config[0], "credentials": {"access_token": token}}
+    if revision is not None:
+        entry[identity.CONNECTION_REVISION] = revision
+    return replace(cfg, tools_config=[entry], secret_values={token, "test-only"})
+
+
+def test_a_stored_pin_ignores_the_connection_revision_and_still_tracks_tokens() -> None:
+    """Stored work: runs pinned before version 2 have no version mark; their digest of the
+    same configuration is unchanged by the new tool config key."""
+    cfg = _config()
+    stored = recovery_runtime_digest(_oauth(cfg, "token-before", None))
+    assert stored is not None
+    assert recovery_runtime_digest(_oauth(cfg, "token-before", "rev-1")) == stored
+    run = SimpleNamespace(recovery_runtime_digest=stored, metadata_json={})
+    assert identity.recovery_pin_matches(run, _oauth(cfg, "token-before", "rev-1"))  # type: ignore[arg-type]
+    assert not identity.recovery_pin_matches(run, _oauth(cfg, "refreshed", "rev-1"))  # type: ignore[arg-type]
+
+
+def test_a_version_2_pin_follows_the_connection_not_its_refreshed_tokens() -> None:
+    """3-A16: another run's refresh changes the tokens, not the connection revision; a
+    reconnect or key change moves the revision and still stops the takeover."""
+    cfg = _config()
+    run = SimpleNamespace(recovery_runtime_digest=None, metadata_json={"other": 1})
+    assert identity.pin_recovery_digest(run, _oauth(cfg, "token-before", "rev-1"))  # type: ignore[arg-type]
+    assert run.metadata_json == {"other": 1, identity.RUNTIME_DIGEST_VERSION: 2}
+
+    assert identity.recovery_pin_matches(run, _oauth(cfg, "refreshed", "rev-1"))  # type: ignore[arg-type]
+    assert not identity.recovery_pin_matches(run, _oauth(cfg, "refreshed", "rev-2"))  # type: ignore[arg-type]
+    assert not identity.recovery_pin_matches(run, _oauth(cfg, "refreshed", None))  # type: ignore[arg-type]
+    plain = replace(cfg, tools_config=[{**cfg.tools_config[0], "credentials": {"token": "new"}}])
+    assert identity.pin_recovery_digest(run, cfg)  # type: ignore[arg-type]
+    assert not identity.recovery_pin_matches(run, plain)  # type: ignore[arg-type]
 
 
 async def test_takeover_crossing_seoul_midnight_keeps_the_prompt_but_the_clock_tool_is_live(

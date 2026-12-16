@@ -17,7 +17,21 @@ from ag_ui.core import (
 
 from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
+from app.conversation_gate.runtime_ids import unambiguous_uuid
+from app.guardrails.detectors import detect
 from app.marketplace.redaction import replace_prepared_secret_values
+
+
+def _generated_id(run_id: str, owner: str | None, source: str) -> str:
+    name = json.dumps([run_id, owner, source, "message"])
+    candidate = uuid5(NAMESPACE_URL, name)
+    if unambiguous_uuid(candidate) or not detect(str(candidate), ("common", "kr")):
+        return str(candidate)
+    for attempt in range(256):
+        replacement = uuid5(NAMESPACE_URL, f"{name}:{attempt}")
+        if unambiguous_uuid(replacement):
+            return str(replacement)
+    raise ValueError("Failed to derive an unambiguous message identity")
 
 
 def message_id(data: Mapping[str, Any]) -> str | None:
@@ -67,18 +81,14 @@ class PublicTextMessages:
         if raw_id is None and not starts:
             raw_id = self._active.get(owner)
         if raw_id is None:
-            raw_id = str(
-                uuid5(NAMESPACE_URL, json.dumps([self.run_id, owner, event_id, "message"]))
-            )
+            raw_id = _generated_id(self.run_id, owner, event_id)
         self.current[owner] = raw_id
         self._active[owner] = raw_id
         key = (owner, raw_id)
         if key not in self.messages:
             public_id = raw_id
             if owner is not None:
-                public_id = str(
-                    uuid5(NAMESPACE_URL, json.dumps([self.run_id, owner, raw_id, "message"]))
-                )
+                public_id = _generated_id(self.run_id, owner, raw_id)
             self.messages[key] = _Message(public_id)
         return self.messages[key]
 

@@ -24,6 +24,10 @@ const conversationRunInputSchema = z
     claimed_at: z.string().nullable(),
     created_at: z.string().min(1),
     updated_at: z.string().min(1),
+    connection_wait: z
+      .object({ wait_id: z.string().min(1), status: z.string().min(1) })
+      .readonly()
+      .nullish(),
   })
   .readonly()
 

@@ -27,6 +27,7 @@ from app.agent_runtime.runtime_policy import ASSISTANT_RUNTIME_POLICY
 from app.agent_runtime.thread_checkpointers import assistant_checkpointer
 from app.authz.assistant_scope import WRITE
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.error_codes import agent_not_found
 from app.services.system_credential_resolver import resolve_system_model
 
@@ -46,6 +47,54 @@ def _load_system_prompt() -> str:
             "You are Moldy Agent Assistant, an AI that modifies existing "
             "agent configurations. Always VERIFY before MODIFY."
         )
+
+
+_TEMPLATE_INTRO = "When writing system prompts, use this structure:\n"
+_PROCEDURE_INTRO = (
+    "When writing system prompts, use this structure. Do not write tool names or a tool "
+    "list: Moldy adds the tools of each run after the prompt when it runs. Describe only "
+    "the work procedure.\n"
+)
+_TOOL_GUIDELINES = (
+    "## Tool Guidelines\n"
+    "### `{tool_name}`\n"
+    "- Purpose: [what it does, 1-2 sentences]\n"
+    "- When: [specific trigger conditions, 2-4 items]\n"
+    "- Caution: [what to avoid, 2-4 items]\n\n"
+)
+_PROMPT_SYNC = (
+    (
+        "5. SYNC prompt: Update system prompt when adding/removing resources\n",
+        "5. SYNC prompt: Update system prompt when removing resources or adding a "
+        "middleware, subagent or skill; never write an added tool's name or usage into it\n",
+    ),
+    (
+        "4. update_system_prompt → Add usage guidelines (skills only when explicit "
+        "behavioral changes are needed)\n",
+        "4. update_system_prompt → Add usage guidelines for a middleware or subagent (skills "
+        "only when explicit behavioral changes are needed). Skip this step for a tool: Moldy "
+        "adds the tools of each run after the prompt, so do not write its name or usage\n",
+    ),
+    (
+        "- ALWAYS update system prompt after adding/removing resources\n",
+        "- ALWAYS update system prompt after removing resources or adding a middleware, "
+        "subagent or skill\n"
+        "- NEVER write an added tool's name or usage into the system prompt\n",
+    ),
+)
+
+
+def _system_prompt() -> str:
+    """The assistant's prompt; with ``tool_manifest_prompt_enabled`` its instruction template
+    has no ``## Tool Guidelines`` section and asks for the work procedure only, and adding a
+    tool no longer writes its usage into the agent's instructions (4-3, stage 4)."""
+    prompt = _load_system_prompt()
+    if not settings.tool_manifest_prompt_enabled:
+        return prompt
+    prompt = prompt.replace(_TOOL_GUIDELINES, "").replace(_TEMPLATE_INTRO, _PROCEDURE_INTRO)
+    for old, new in _PROMPT_SYNC:
+        prompt = prompt.replace(old, new)
+    return prompt
 
 
 def _assistant_write_interrupt_on(write_tools: list[Any]) -> dict[str, Any]:
@@ -110,7 +159,7 @@ def compile_assistant(
     return build_agent(
         model=model,
         tools=tools,  # type: ignore[arg-type]  # StructuredTool은 BaseTool 호환 (langchain runtime 동작 OK)
-        system_prompt=_load_system_prompt(),
+        system_prompt=_system_prompt(),
         middleware=[],
         interrupt_on=_assistant_write_interrupt_on(write_tools),
         checkpointer=checkpointer,

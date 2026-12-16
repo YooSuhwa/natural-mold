@@ -1,13 +1,32 @@
+import hashlib
+import json
 import os
+import re
 from pathlib import Path
 from typing import Final, Literal
 from uuid import UUID
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.authz.config import AuthzSettings
 from app.chat_gateway_origin import HttpOrigin, StreamRetryProvider
+
+_COMPOSE_IMAGE = Path("/run/moldy-sandbox/image-id")
+_BUNDLED_EVIDENCE = Path("/etc/moldy/workspace/approved.json")
+
+
+def _local_text_editor(frontend: Path) -> bool:
+    try:
+        pin = json.loads((frontend / "src/lib/api/text-engine.json").read_bytes())
+        script = frontend / "public/document-engines" / pin["build"] / "text.js"
+        return (
+            not script.is_symlink()
+            and pin["build"] == "text-0.14.625-1"
+            and hashlib.sha256(script.read_bytes()).hexdigest() == pin["script"]
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 class Settings(AuthzSettings):
@@ -103,8 +122,16 @@ class Settings(AuthzSettings):
     skill_sandbox_cpu: str = "1"
     skill_sandbox_memory: str = "512Mi"
     skill_sandbox_allowed_domains: str = ""
-    goal_sandbox_enabled: bool = False
-    goal_sandbox_evidence_path: Path | None = None
+    goal_sandbox_evidence_path: Path | None = Field(
+        default_factory=lambda: _BUNDLED_EVIDENCE if _BUNDLED_EVIDENCE.is_file() else None
+    )
+    goal_sandbox_enabled: bool = Field(
+        default_factory=lambda data: (
+            data["skill_sandbox_enabled"] and data["goal_sandbox_evidence_path"] is not None
+        )
+    )
+    goal_sandbox_warm_pool_enabled: bool = True
+    goal_sandbox_warm_pool_idle_seconds: int = Field(default=600, ge=5)
     goal_sandbox_idle_seconds: int = Field(default=600, ge=15)
     goal_sandbox_retention_seconds: int = Field(default=1_800, ge=60)
     guardrail_pii_model_url: str = ""
@@ -112,8 +139,13 @@ class Settings(AuthzSettings):
     guardrail_pii_model_timeout_seconds: float = 15.0
     guardrail_default_template: str = ""
     conversation_gate_ag_ui_max_bytes: int | None = Field(default=None, ge=1)
-    conversation_gate_web_enabled: bool = False
-    conversation_gate_room_text_enabled: bool = False
+    conversation_gate_web_enabled: bool = True
+    conversation_gate_web_default_enabled: bool = False
+    tool_connection_card_enabled: bool = True
+    tool_connection_wait_enabled: bool = True
+    tool_connection_runtime_enabled: bool = True
+    tool_manifest_prompt_enabled: bool = True
+    conversation_gate_room_text_enabled: bool = True
     jobs_worker_concurrency: int = 2
     chat_run_execution: Literal["api", "worker"] = "worker"
     chat_run_worker_concurrency: int = Field(default=4, ge=1)
@@ -136,10 +168,11 @@ class Settings(AuthzSettings):
     conversation_output_dir: str = "./data/conversations"
 
     upload_dir: str = "./data/uploads"
-    document_read_v2: bool = False
-    document_parse_formats: str = ""
-    document_range_tools: bool = False
-    artifact_revisions: bool = False
+    document_read_v2: bool = True
+    document_parse_formats: str = "docx,pptx,xlsx,hwp,hwpx,xls,ppt,odt,hml"
+    document_range_tools: bool = True
+    artifact_revisions: bool = True
+    document_editor_build: Literal["auto", "on", "off"] = "auto"
     document_editor_enabled: bool = False
     document_engine_socket_dir: str = ""
     document_engine_image: str = ""
@@ -154,7 +187,7 @@ class Settings(AuthzSettings):
     document_hangul_pdf_enabled: bool = False
     document_worker_socket: str = ""
     document_worker_image: str = ""
-    document_ocr_enabled: bool = False
+    document_ocr_enabled: bool = True
     upload_max_bytes: int = 20 * 1024 * 1024
 
     artifact_storage_backend: Literal["local", "s3"] = "local"
@@ -227,7 +260,7 @@ class Settings(AuthzSettings):
     agent_image_dir: str = "./data/agents"
     user_avatar_dir: str = "./data/users"
 
-    weekly_limit_writes_enabled: bool = False
+    weekly_limit_writes_enabled: bool = True
     rate_limit_enabled: bool = True
     share_public_rate_limit: str = "60/minute"
 
@@ -295,12 +328,12 @@ class Settings(AuthzSettings):
     projects_rooms_office_enabled: bool = True
     rooms_evaluated_routing_profiles: dict[UUID, str] = Field(default_factory=dict)
     inbox_agent_sources_enabled: bool = True
-    chat_steer_attachments_enabled: bool = False
+    chat_steer_attachments_enabled: bool = True
     inbox_auto_run_limit: int = Field(default=5, ge=1)
     inbox_auto_run_cost_limit: float = Field(default=0, ge=0)
     compaction_marker_enabled: bool = True
     chat_archive_writes_enabled: bool = True
-    child_tasks_enabled: bool = False
+    child_tasks_enabled: bool = True
     prepared_run_lease_enabled: bool = True
     prepared_mcp_discovery_server_timeout_seconds: float = 3.0
     prepared_mcp_discovery_total_timeout_seconds: float = 5.0
@@ -308,6 +341,72 @@ class Settings(AuthzSettings):
     mcp_oauth_client_deployment: str = "default"
 
     cors_allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    _compose_pin: str = PrivateAttr(default="")
+
+    @model_validator(mode="after")
+    def _pin_personal_image(self) -> "Settings":
+        if self.skill_sandbox_image == "moldy-skill-sandbox:local" and self._local_profile():
+            try:
+                pin = _COMPOSE_IMAGE.read_text(encoding="ascii").strip()
+            except (OSError, UnicodeError):
+                return self
+            if re.fullmatch(r"sha256:[0-9a-f]{64}", pin):
+                self._compose_pin = self.skill_sandbox_image = pin
+                if "goal_sandbox_enabled" not in self.model_fields_set:
+                    self.goal_sandbox_enabled = True
+        return self
+
+    def _local_profile(self) -> bool:
+        return (
+            self.app_env == "dev"
+            and self.install_profile == "minimal"
+            and self.storage_backend == self.artifact_storage_backend == "local"
+            and self.skill_sandbox_enabled
+            and self.skill_sandbox_use_server_proxy
+            and self.skill_sandbox_domain == "opensandbox:8090"
+            and bool(self.skill_sandbox_api_key)
+            and self.goal_sandbox_evidence_path is None
+        )
+
+    @property
+    def personal_docker(self) -> bool:
+        return (
+            self.goal_sandbox_enabled
+            and bool(self._compose_pin)
+            and self.skill_sandbox_image == self._compose_pin
+            and self._local_profile()
+        )
+
+    @model_validator(mode="after")
+    def _document_defaults(self) -> "Settings":
+        if self.document_editor_build == "off":
+            self.document_editor_enabled = False
+            return self
+        bundled = self.document_editor_build == "on" and all(
+            re.fullmatch(r"sha256:[a-f0-9]{64}", image)
+            for image in (
+                self.document_engine_image,
+                self.document_hangul_image,
+                self.document_print_image,
+            )
+        )
+        if "document_editor_enabled" not in self.model_fields_set:
+            self.document_editor_enabled = bundled or (
+                self.app_env == "dev"
+                and _local_text_editor(Path(__file__).resolve().parents[2] / "frontend")
+            )
+        if bundled:
+            for field in (
+                "document_slide_charts_enabled",
+                "document_sheet_charts_enabled",
+                "document_word_import_enabled",
+                "document_hangul_import_enabled",
+                "document_hangul_pdf_enabled",
+            ):
+                if field not in self.model_fields_set:
+                    setattr(self, field, True)
+        return self
 
     @property
     def cors_origins_list(self) -> list[str]:

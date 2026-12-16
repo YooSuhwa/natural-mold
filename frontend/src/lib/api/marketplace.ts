@@ -19,6 +19,7 @@ import type {
   PublishNewVersionBody,
   PublishSkillBody,
   SkillCredentialBinding,
+  SkillRunKeys,
   UpdateInstallationBody,
 } from '@/lib/types/marketplace'
 import type { Agent } from '@/lib/types'
@@ -197,5 +198,10 @@ export const skillCredentialApi = {
     apiFetch<void>(
       `/api/skills/${skillId}/credential-bindings/${encodeURIComponent(requirementKey)}`,
       { method: 'DELETE' },
+    ),
+
+  runKeys: (agentId: string, skillId: string) =>
+    apiFetch<SkillRunKeys>(
+      `/api/agents/${encodeURIComponent(agentId)}/skills/${encodeURIComponent(skillId)}/run-keys`,
     ),
 }

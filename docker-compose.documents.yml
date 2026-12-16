@@ -5,10 +5,10 @@ x-document-client: &document-client
   group_add: ["65534"]
   volumes:
     - document_socket:/run/documents:ro
+  env_file:
+    - ./docker/document-reader.env
   environment:
     DOCUMENT_WORKER_SOCKET: /run/documents/reader.sock
-    DOCUMENT_PARSE_FORMATS: ${DOCUMENT_PARSE_FORMATS:-docx,pptx,xlsx,hwp,hwpx,xls,ppt,odt,hml}
-    DOCUMENT_OCR_ENABLED: ${DOCUMENT_OCR_ENABLED:-true}
 
 services:
   document-reader:

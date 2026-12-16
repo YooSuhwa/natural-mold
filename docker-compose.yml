@@ -26,6 +26,15 @@ x-backend-entrypoint: &backend-entrypoint
     if [ "$${MOLDY_DEMO_SCRIPTED_MODEL:-false}" = true ]; then
       export E2E_SCRIPTED_MODEL_ENABLED=true
     fi
+    case "$${MOLDY_COMPOSE_GOAL_SANDBOX_ENABLED:-}" in
+      false|False|FALSE|0|off|OFF|no|NO) export GOAL_SANDBOX_ENABLED=false ;;
+    esac
+    case "$${MOLDY_COMPOSE_WARM_POOL_ENABLED:-}" in
+      false|False|FALSE|0|off|OFF|no|NO) export GOAL_SANDBOX_WARM_POOL_ENABLED=false ;;
+    esac
+    if [ -n "$${MOLDY_COMPOSE_WARM_IDLE:-}" ]; then
+      export GOAL_SANDBOX_WARM_POOL_IDLE_SECONDS="$$MOLDY_COMPOSE_WARM_IDLE"
+    fi
     exec "$$@"
   - moldy-env
 
@@ -50,8 +59,11 @@ x-run-environment: &run-environment
   MOLDY_DEMO_SCRIPTED_MODEL: ${MOLDY_DEMO_SCRIPTED_MODEL:-false}
   SKILL_SANDBOX_ENABLED: ${SKILL_SANDBOX_ENABLED:-true}
   SKILL_SANDBOX_DOMAIN: opensandbox:8090
-  SKILL_SANDBOX_USE_SERVER_PROXY: "true"
-  SKILL_SANDBOX_IMAGE: moldy-skill-sandbox:local
+  SKILL_SANDBOX_USE_SERVER_PROXY: ${SKILL_SANDBOX_USE_SERVER_PROXY:-true}
+  SKILL_SANDBOX_IMAGE: ${SKILL_SANDBOX_IMAGE:-moldy-skill-sandbox:local}
+  MOLDY_COMPOSE_WARM_IDLE: ${GOAL_SANDBOX_WARM_POOL_IDLE_SECONDS-}
+  MOLDY_COMPOSE_WARM_POOL_ENABLED: ${GOAL_SANDBOX_WARM_POOL_ENABLED-}
+  MOLDY_COMPOSE_GOAL_SANDBOX_ENABLED: ${GOAL_SANDBOX_ENABLED-}
   GUARDRAIL_PII_MODEL_URL: ${GUARDRAIL_PII_MODEL_URL-http://pii-detector:8095}
   OPENSEARCH_URL: ${OPENSEARCH_URL-}
 
@@ -166,7 +178,19 @@ services:
     image: moldy-skill-sandbox:local
     entrypoint: ["true"]
 
+  sandbox-egress-image:
+    build:
+      context: .
+      dockerfile: docker/opensandbox/egress.Dockerfile
+    entrypoint: ["true"]
+    network_mode: none
+
   opensandbox:
+    environment:
+      MOLDY_COMPOSE_SANDBOX_LIMIT: ${SKILL_SANDBOX_MAX_COUNT-}
+      APP_ENV: ${APP_ENV:-dev}
+      INSTALL_PROFILE: ${INSTALL_PROFILE:-minimal}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
     build:
       context: .
       dockerfile: docker/opensandbox/Dockerfile
@@ -179,6 +203,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - opensandbox_data:/var/lib/opensandbox
+      - sandbox_identity:/run/moldy-sandbox
+      - sandbox_control:/run/moldy-control:ro
       - moldy_runtime:/run/moldy:ro
     healthcheck:
       test:
@@ -195,6 +221,10 @@ services:
         condition: service_completed_successfully
       skill-sandbox-image:
         condition: service_completed_successfully
+        restart: true
+      sandbox-egress-image:
+        condition: service_completed_successfully
+        restart: true
     restart: unless-stopped
 
   pii-model-fetch:
@@ -361,9 +391,15 @@ services:
     env_file: *backend-env-file
     volumes:
       - backend_data:/app/data
+      - sandbox_identity:/run/moldy-sandbox:ro
+      - sandbox_control:/run/moldy-control:ro
+      - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
     depends_on:
+      mcp-runtime:
+        condition: service_healthy
+        required: false
       postgres:
         condition: service_healthy
       migrate:
@@ -387,6 +423,9 @@ services:
     env_file: *backend-env-file
     volumes:
       - backend_data:/app/data
+      - sandbox_identity:/run/moldy-sandbox:ro
+      - sandbox_control:/run/moldy-control
+      - ${GOAL_SANDBOX_EVIDENCE_DIR:-./docker/opensandbox/evidence}:/etc/moldy/workspace:ro
       - spend_journal:/var/lib/moldy-spend
       - moldy_runtime:/run/moldy:ro
     healthcheck:
@@ -409,7 +448,12 @@ services:
       authz-bootstrap:
         condition: service_completed_successfully
       opensandbox:
-        condition: service_started
+        condition: service_healthy
+        required: false
+        restart: true
+      mcp-runtime:
+        condition: service_healthy
+        required: false
     restart: unless-stopped
 
   run-worker:
@@ -458,6 +502,8 @@ volumes:
   openfga_data:
   moldy_runtime:
   opensandbox_data:
+  sandbox_identity:
+  sandbox_control:
   pii_model:
 
 secrets:

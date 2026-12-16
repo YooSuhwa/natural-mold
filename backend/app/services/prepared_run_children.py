@@ -38,6 +38,7 @@ from app.agent_runtime.subagents import (
     _subagent_description,
     _subagent_system_prompt,
 )
+from app.authz.runtime_access_planner import child_link_required
 from app.error_codes import agent_not_found
 from app.models.agent import Agent
 from app.services.authorized_runtime import (
@@ -89,7 +90,13 @@ async def resolve_prepared_children(
         subject = f"child:{identity.runtime_name}:"
         if child.model is None:
             raise unsupported(f"{subject}child_model_missing")
-        plan = await plan_authorized_runtime(child, context=context, identity=identity, root=False)
+        plan = await plan_authorized_runtime(
+            child,
+            context=context,
+            identity=identity,
+            root=False,
+            parent_required=child_link_required(parent_plan, link),
+        )
         if authorized_skills(plan):
             raise unsupported(f"{subject}child_skills")
         configured = configured_middleware_types(
@@ -107,6 +114,7 @@ async def resolve_prepared_children(
         child_runtime = await bind_authorized_runtime(
             plan, path="subagent", db=db, identity=identity, conversation_id=cfg.thread_id
         )
+        cfg.add_connection_skipped(child_runtime.connection_skipped)
         tool_configs = child_runtime.tools_config
         require_frozen_connections(tool_configs, excluded=bool(plan.excluded), subject=subject)
         cfg.child_spend_models[identity.runtime_name] = SpendModel(

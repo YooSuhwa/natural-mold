@@ -133,6 +133,11 @@ async def _verify(
         events = list(await db.scalars(select(SpendEvent)))
         assert events and {e.tenant_id for e in events} == {who.tenant_id}
         assert {e.event_id for e in events if e.settled_at} == {e.event_id for e in expected}
+        assert {
+            e.event_id: (e.model_id, e.tokens_in, e.tokens_out, e.cost_usd, e.request_count)
+            for e in events
+            if e.settled_at
+        } == {e.event_id: (e.model_id, e.tokens_in, e.tokens_out, e.cost_usd, 1) for e in expected}
         assert all((e.payload is None) == (e.settled_at is not None) for e in events)
 
 
@@ -505,9 +510,151 @@ async def test_loss_before_first_postgres_write(
                 if proc.is_alive():
                     proc.terminate()
                 proc.join()
-            await q.recover()
-            await q.recover()
+            if replica_only:
+                import secrets
+
+                from app.security import cipher, key_provider
+
+                assert replica is not None
+                [receipt] = replica.glob("charge-*.spend")
+                raw = receipt.read_bytes()
+                previous = key_provider.get_keys()
+                rotated = [cipher.CipherKey.from_hex(secrets.token_hex(32))]
+                monkeypatch.setattr(key_provider, "get_keys", lambda: rotated)
+                await q.recover()
+                assert receipt.read_bytes() == raw
+                async with AsyncSession(admin) as db:
+                    assert await db.scalar(text("SELECT count(*) FROM spend_events")) == 0
+                rotated.extend(previous)
+            replacement = DailySpendUpdateQueue()
+            replacement.journal_dir = q.journal_dir
+            replacement._session_factory = sessions
+            await replacement.recover()
+            assert replacement.journal_dir and not list(replacement.journal_dir.iterdir())
+            if replica_only:
+                replacement.replica_dir = tmp_path / "lost"
+                assert list(replacement.replica_dir.glob("charge-*.spend"))
+            await replacement.recover()
+            if replacement.replica_dir:
+                assert not list(replacement.replica_dir.iterdir())
             await _verify(sessions, entry, [entry])
         finally:
+            await app.dispose()
+            await admin.dispose()
+
+
+async def test_synthetic_provider_ledger(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Compare concurrent physical calls with independent synthetic provider records."""
+    import logging
+    from uuid import uuid5
+
+    from langchain_core.outputs import ChatGeneration, LLMResult
+
+    from app.agent_runtime.agent_stream_hooks import _hook_ctx_for_agent
+    from app.agent_runtime.spend_callback import SpendCallback
+    from scripts.summarize_spend_attempts import summarize
+
+    with rls_lab() as lab:
+        monkeypatch.setattr(settings, "db_rls_enabled", True)
+        admin = create_async_engine(async_url(lab.admin_url))
+        app = create_async_engine(async_url(lab.app_url))
+        sessions = async_sessionmaker(app, expire_on_commit=False)
+        queue = DailySpendUpdateQueue()
+        queue._session_factory = sessions
+        monkeypatch.setattr(spend_hook, "spend_queue", queue)
+        logger = logging.getLogger(SpendCallback.__module__)
+        caplog.set_level(logging.INFO, logger=logger.name)
+        logger.addHandler(caplog.handler)
+        try:
+            async with AsyncSession(admin) as db:
+                a = await _company(db, lab.tenant_a)
+                b = await _company(db, lab.tenant_b)
+                await db.commit()
+
+            async def callback(entry: SpendEntry) -> SpendCallback:
+                assert entry.user_id and entry.org_id
+                cfg = AgentConfig(
+                    "test",
+                    "synthetic",
+                    None,
+                    None,
+                    "",
+                    [],
+                    "ledger",
+                    org_context=OrgContext(
+                        tenant_id=entry.tenant_id, org_id=entry.org_id, user_id=entry.user_id
+                    ),
+                    agent_id=str(entry.agent_id),
+                    user_id=str(entry.user_id),
+                    model_id=str(entry.model_id),
+                    cost_per_input_token=0.01,
+                    cost_per_output_token=0.02,
+                )
+                ctx = _hook_ctx_for_agent(cfg)
+                assert ctx is not None
+                await SpendHook().async_pre_call_hook(ctx)
+                return SpendCallback(cfg, {}, ctx=ctx)
+
+            first, other = await callback(a), await callback(b)
+            runs = [uuid4() for _ in range(5)]
+            events = [uuid5(run, "moldy/spend/0") for run in runs]
+
+            async def send(cb: SpendCallback, i: int, usage: tuple[int, int] | None) -> None:
+                await cb.on_chat_model_start({}, [[]], run_id=runs[i])
+                response = LLMResult(generations=[[ChatGeneration(message=AIMessage("ok"))]])
+                if usage:
+                    response.llm_output = {
+                        "token_usage": {
+                            "prompt_tokens": usage[0],
+                            "completion_tokens": usage[1],
+                            "total_tokens": sum(usage),
+                        }
+                    }
+                if i in (1, 4):
+                    await cb.on_llm_error(
+                        asyncio.CancelledError(), run_id=runs[i], response=response
+                    )
+                else:
+                    await cb.on_llm_end(response, run_id=runs[i])
+
+            await asyncio.gather(
+                send(first, 0, (3, 2)),
+                send(first, 1, (7, 1)),
+                send(other, 2, (1, 9)),
+                send(first, 3, None),
+                send(other, 4, None),
+            )
+            await send(first, 0, (3, 2))
+            await queue.recover()
+            await _verify(
+                sessions,
+                a,
+                [
+                    replace(a, event_id=events[0], cost_usd=Decimal("0.07")),
+                    replace(
+                        a, event_id=events[1], tokens_in=7, tokens_out=1, cost_usd=Decimal("0.09")
+                    ),
+                ],
+            )
+            await _verify(
+                sessions,
+                b,
+                [
+                    replace(
+                        b, event_id=events[2], tokens_in=1, tokens_out=9, cost_usd=Decimal("0.19")
+                    ),
+                ],
+            )
+            async with AsyncSession(admin) as db:
+                assert set(await db.scalars(select(SpendEvent.event_id))) == set(events[:3])
+            assert summarize(caplog.messages, include_unconfirmed=True) == {
+                "events": 5,
+                "counts": {"started": 5, "measured": 3, "unreported": 1, "cancelled": 1},
+                "unconfirmed": {str(events[3]): "unreported", str(events[4]): "cancelled"},
+            }
+        finally:
+            logger.removeHandler(caplog.handler)
             await app.dispose()
             await admin.dispose()

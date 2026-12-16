@@ -18,6 +18,7 @@ An operator can reconcile an invoice or an allocated infrastructure cost record 
 Run the "assess" subcommand with the measurement and a JSON billing record containing
 run_id, currency (three letters), evidence_ref, and totals_by_sandbox (one decimal
 amount per measured resource). Include idle, storage, transfer, and cleanup charges.
+State the included maintenance_cost and its idle_limit_seconds and retention_limit_seconds.
 An undocumented cost leaves the comparison pending. Use --retained-first for a second
 run so order-dependent cold starts remain visible.
 """
@@ -410,6 +411,7 @@ async def measure(
         "input_bytes": size,
         "input_sha256": hashlib.sha256(source).hexdigest(),
         "idle_seconds": idle_seconds,
+        "retained_first": retained_first,
         "arms": {},
         "cost": None,
         "passes_time_and_cost": None,
@@ -484,11 +486,21 @@ def assess(report: dict, invoice: dict) -> dict:
         raise ValueError("Billing must cover exactly the measured sandbox IDs.")
     try:
         parsed = {rid: Decimal(str(amounts[rid])) for rid in expected_ids}
-    except InvalidOperation as exc:
+        maintenance = Decimal(str(invoice["maintenance_cost"]))
+    except (InvalidOperation, KeyError) as exc:
         raise ValueError("Invalid amount in billing records.") from exc
     if any(not amount.is_finite() or amount < 0 for amount in parsed.values()):
         raise ValueError("Billing totals must be finite and nonnegative.")
     costs = {name: sum(parsed[rid] for rid in arm["sandbox_ids"]) for name, arm in arms.items()}
+    if (
+        not maintenance.is_finite()
+        or not 0 <= maintenance <= costs["retained"]
+        or type(invoice.get("idle_limit_seconds")) is not int
+        or type(invoice.get("retention_limit_seconds")) is not int
+        or invoice["idle_limit_seconds"] < 15
+        or invoice["retention_limit_seconds"] < 60
+    ):
+        raise ValueError("Document maintenance included in the retained resource total.")
     base_time = arms["per_call"]["total_seconds"]
     keep_time = arms["retained"]["total_seconds"]
     less_cost = costs["retained"] < costs["per_call"]
@@ -501,6 +513,10 @@ def assess(report: dict, invoice: dict) -> dict:
         **report,
         "cost": {
             "currency": currency,
+            "totals_by_sandbox": {rid: str(amount) for rid, amount in parsed.items()},
+            "maintenance_cost": str(maintenance),
+            "idle_limit_seconds": invoice["idle_limit_seconds"],
+            "retention_limit_seconds": invoice["retention_limit_seconds"],
             "evidence_ref": invoice["evidence_ref"],
             "totals": {name: str(total) for name, total in costs.items()},
             "stage_totals": {
@@ -535,6 +551,9 @@ def main() -> None:
     bill.add_argument("--measurement", required=True, type=Path)
     bill.add_argument("--billing", required=True, type=Path)
     bill.add_argument("--out", required=True, type=Path)
+    bundle = commands.add_parser("bundle")
+    bundle.add_argument("--reports", required=True, nargs=2, type=Path)
+    bundle.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     if args.command == "measure":
         report = asyncio.run(
@@ -549,6 +568,17 @@ def main() -> None:
                 second_entrypoint=args.second_entrypoint,
             )
         )
+    elif args.command == "bundle":
+        from app.services.goal_sandbox_profile import review_measurements
+
+        pair = [json.loads(path.read_text()) for path in args.reports]
+        status, _ = review_measurements(pair)
+        data = json.dumps(pair, ensure_ascii=False) + "\n"
+        if status != "ready" or len(data.encode()) > 65_536:
+            parser.error(f"Cannot install this pair (status={status}, bytes={len(data.encode())}).")
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(data, encoding="utf-8")
+        return
     else:
         report = assess(
             json.loads(args.measurement.read_text()), json.loads(args.billing.read_text())

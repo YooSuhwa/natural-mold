@@ -20,6 +20,7 @@ interface CredentialPickerProps {
   value?: string | null
   onChange: (id: string | null) => void
   disabled?: boolean
+  ariaLabel?: string
   placeholder?: string
   clearable?: boolean
   includeCompany?: boolean
@@ -30,6 +31,7 @@ export function CredentialPicker({
   value,
   onChange,
   disabled,
+  ariaLabel,
   placeholder,
   clearable = true,
   includeCompany = false,
@@ -56,7 +58,7 @@ export function CredentialPicker({
       onValueChange={(v) => onChange(v === '__none__' ? null : v)}
       disabled={disabled || isLoading}
     >
-      <SelectTrigger className="w-full">
+      <SelectTrigger aria-label={ariaLabel} className="w-full min-h-9 pointer-coarse:min-h-11">
         <SelectValue placeholder={placeholderText}>
           {(selected) => {
             if (!selected || selected === '__none__') return placeholderText

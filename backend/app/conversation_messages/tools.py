@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.conversation_messages import ConversationMessageTool, service
 from app.conversation_messages.service import SendRefused, SendScope
 from app.database import async_session, tenant_session
+from app.services.tool_connection_wait_queue import is_held
 from app.tools.risk import RISK_METADATA_KEY, ToolRiskLevel, risk_metadata_dict
 
 SEND_TO_CONVERSATION: Final = "send_to_conversation"
@@ -57,6 +58,9 @@ def build_send_tool(scope: SendScope, *, session_factory: SessionFactory | None 
                 receipt, title = await service.send(
                     db, scope, target, message, expect_reply=expect_reply, tool_call_id=tool_call_id
                 )
+                placement = receipt.placement
+                if placement == "next_run" and await is_held(db, receipt.queued.id):
+                    placement = "connection"
                 await db.commit()
         except SendRefused as refused:
             return str(refused)
@@ -65,9 +69,12 @@ def build_send_tool(scope: SendScope, *, session_factory: SessionFactory | None 
         await service.after_send(target, receipt)
         when = {
             "next_run": "It starts working on it now.",
+            "connection": (
+                "It is waiting for a tool connection there and takes the request after that."
+            ),
             "running": "It is working and takes the request at its next step.",
             "held": "It is waiting for the user's approval and takes the request after that.",
-        }[receipt.placement]
+        }[placement]
         back = (
             " Its answer is sent back to you when it finishes."
             if expect_reply

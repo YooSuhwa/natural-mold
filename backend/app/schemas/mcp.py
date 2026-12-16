@@ -143,6 +143,7 @@ class McpTestResponse(BaseModel):
     server_info: dict[str, Any] = Field(default_factory=dict)
     tool_count: int = 0
     error: str | None = None
+    auth_status: str | None = None
 
 
 class McpDiscoverResponse(BaseModel):
@@ -150,6 +151,7 @@ class McpDiscoverResponse(BaseModel):
     status: str
     tools: list[McpToolResponse] = Field(default_factory=list)
     error: str | None = None
+    auth_status: str | None = None
 
 
 class McpProbeRequest(BaseModel):
@@ -180,6 +182,7 @@ class McpProbeResponse(BaseModel):
     server_info: dict[str, Any] = Field(default_factory=dict)
     tools: list[McpProbeTool] = Field(default_factory=list)
     error: str | None = None
+    status: str | None = None
 
 
 class McpToolWithServerResponse(BaseModel):

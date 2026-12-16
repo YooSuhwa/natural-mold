@@ -57,9 +57,12 @@ def web_request_id(public_run_id: str) -> str:
     return "agui:" + hashlib.sha256(public_run_id.encode()).hexdigest()
 
 
+RETRY_REQUEST_PREFIX = "agui-retry:"
+
+
 def retry_request_id(source_input_id: UUID) -> str:
     """All fresh attempts to retry the same failed turn share one queue key."""
-    return f"agui-retry:{source_input_id.hex}"
+    return f"{RETRY_REQUEST_PREFIX}{source_input_id.hex}"
 
 
 def start_message_id(
@@ -150,6 +153,10 @@ def parse_start_input(
         ):
             raise HTTPException(422, "The last message must be a root user message with an ID")
         text, media_ids, skipped = _user_content(last)
+        if protected and skipped:
+            from app.conversation_gate.decisions import GateReason, GateRejected
+
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         validate_chat_text(text)
         if media_ids:
             if controls.attachment_ids is not None and set(attachment_ids) != set(media_ids):

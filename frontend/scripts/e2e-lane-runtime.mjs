@@ -260,7 +260,7 @@ export function getPlaywrightExecutionPolicy() {
 }
 
 export function getPlaywrightWebServerTimeout() {
-  return 180_000
+  return 300_000
 }
 
 export function validateCaptureTour(lane, project, environment) {

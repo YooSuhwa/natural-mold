@@ -29,6 +29,7 @@ from app.services.ag_ui_commands import find_or_reserve
 from app.services.ag_ui_queue_branch import DEFAULT_BRANCH_AT_CLAIM
 from app.services.ag_ui_retry import load_retry_start
 from app.services.ag_ui_start import accept_start
+from app.services.ag_ui_web_gate import prepare_web_intake
 from app.services.conversation_run_service import transition_run
 from app.tenancy.checkpoint_audit import checkpoint_tenant
 from tests.authz.unit_scope_fixture import unit_context
@@ -68,9 +69,10 @@ async def _enqueue(
             }
         )
         digest = hashlib.sha256(wire.model_dump_json(by_alias=True).encode()).hexdigest()
-        admission = await find_or_reserve(db, OWNER, conversation_id, text, digest)
         conversation = await db.get(Conversation, conversation_id)
         assert conversation is not None
+        intake, _ = await prepare_web_intake(db, OWNER, conversation, wire)
+        admission = await find_or_reserve(db, OWNER, conversation_id, text, digest)
         binding = await accept_start(
             db=db,
             context=OWNER,
@@ -79,6 +81,7 @@ async def _enqueue(
             request=Request({"type": "http", "headers": []}),
             user=CurrentUser(id=OWNER.user_id, email="test@example.test", name="User"),
             run_input=wire,
+            intake=intake,
         )
         assert binding.input_id is not None
         queued = await db.get(ConversationRunInput, binding.input_id)

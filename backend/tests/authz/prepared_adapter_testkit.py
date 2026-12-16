@@ -34,6 +34,7 @@ from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.model import Model
 from app.services import agent_execution_runtime, conversation_stream_service, prepared_run_children
 from app.services import prepared_run_adapter as adapter
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.agent_execution_runtime import RuntimeOwnershipRequest
 from app.services.conversation_runtime_policy import _persist_snapshot
 from tests.authz import prepared_materialization_testkit as kit
@@ -60,6 +61,7 @@ async def seed(
     *,
     provider: str = "anthropic",
     with_child: bool = True,
+    admit_chat: bool = False,
     policy: ResolvedRuntimePolicy = STORED_POLICY,
     child_base_url: str | None = None,
 ) -> Seeded:
@@ -107,21 +109,30 @@ async def seed(
     conversation = await db.get(Conversation, graph.conversation_ids[0])
     assert conversation is not None
     _persist_snapshot(conversation, policy)
-    run = ConversationRun(
-        conversation_id=conversation.id,
-        agent_id=agent.id,
-        user_id=ctx.user_id,
-        source="chat",
-        status="queued",
-        is_active=True,
-    )
-    db.add(run)
+    if admit_chat:
+        await db.commit()
+        accepted = await admit_chat_execution(
+            db, OwnedExecutionRequest(conversation.id, agent.id, ctx, "chat", None)
+        )
+        run_id = accepted.run_id
+    else:
+        run = ConversationRun(
+            conversation_id=conversation.id,
+            agent_id=agent.id,
+            user_id=ctx.user_id,
+            source="chat",
+            status="queued",
+            is_active=True,
+        )
+        db.add(run)
+        await db.flush()
+        run_id = run.id
     await db.commit()
-    request = RuntimeOwnershipRequest(run.id, conversation.id, agent.id, ctx)
+    request = RuntimeOwnershipRequest(run_id, conversation.id, agent.id, ctx)
     user = CurrentUser(id=ctx.user_id, email="u@example.com", name="U", is_super_user=False)
     return Seeded(
         graph,
-        run.id,
+        run_id,
         request,
         user,
         root_model.model_name,
@@ -221,7 +232,7 @@ async def activate(
 
     kit.fresh_registry(monkeypatch)
     patch_keys(monkeypatch)
-    seeded = await seed(db)
+    seeded = await seed(db, admit_chat=True)
     prepare = resolver(seeded, tmp_path)
     built = factory(scripts(seeded))
     lease, used = await materialize(seeded, prepare, {}, factory=built)

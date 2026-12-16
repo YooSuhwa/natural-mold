@@ -1,3 +1,5 @@
+FROM opensandbox/execd:v1.1.0@sha256:6cf7dba2f21f0b536e100563d841ac58a9f31c2b0a081b7ac76796a24d6f47e2 AS execd
+
 FROM node:26.15.0-slim AS skill-node
 
 WORKDIR /app
@@ -28,3 +30,6 @@ COPY --from=skill-node /app/node_modules /app/node_modules
 COPY --from=skill-node /app/backend/skill-node /app/backend/skill-node
 
 ENV NODE_PATH=/app/backend/skill-node/node_modules
+
+COPY --from=execd /execd /bootstrap.sh /usr/local/bin/bwrap /usr/local/libexec/opensandbox-session-gate /usr/local/libexec/opensandbox-launcher /opt/opensandbox/
+LABEL dev.moldy.opensandbox.execd="opensandbox/execd:v1.1.0"

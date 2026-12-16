@@ -46,6 +46,7 @@ from tests.integration.agent_lifecycle_e2e_support import (
     assert_stopped_graph,
     prepare_witness,
 )
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 pytestmark = pytest.mark.integration
 
@@ -56,6 +57,12 @@ async def test_registered15_cross_surface_witness(
     """Drive one two-owner graph through archive, restore, rearchive, and purge."""
     async with registered_lifecycle_fixture(monkeypatch) as fixture:
         graph = fixture.graph
+        async with fixture.sessions() as db:
+            tenant_ids = await db.scalars(
+                select(Conversation.tenant_id).where(Conversation.id.in_(graph.conversation_ids))
+            )
+            await db.execute(opt_out_of_chat_gate(*tenant_ids.all()))
+            await db.commit()
         baseline = await prepare_witness(fixture, monkeypatch)
         assert graph.root_owner_id != graph.child_owner_id
         async with native_checkpointer():

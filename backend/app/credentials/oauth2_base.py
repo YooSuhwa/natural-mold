@@ -8,9 +8,14 @@ by acquiring ``SELECT ... FOR UPDATE`` before invoking :func:`refresh_oauth_toke
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Literal
+
+import httpx
 
 from app.credentials.domain import CredentialDefinition
+from app.outbound.destination import OutboundBlockedError, OutboundResolveError
+
+RefreshFailure = Literal["transient", "rejected"]
 
 
 def _coerce_epoch(value: Any) -> float | None:
@@ -77,9 +82,40 @@ async def refresh_oauth_token(
             f"{type(patch).__name__}"
         )
 
+    token = patch.get("access_token")
+    if not isinstance(token, str) or not token:
+        raise ValueError("OAuth token response must include access_token")
     refreshed = dict(credentials)
     refreshed.update(patch)
     return refreshed
 
 
-__all__ = ["is_token_expired", "refresh_oauth_token"]
+def classify_refresh_failure(exc: BaseException) -> RefreshFailure:
+    """``transient`` only for provider/network trouble worth retrying as is.
+
+    5xx/429 answers and transport errors (timeouts, connection, read, protocol) are
+    transient. ``OutboundBlockedError`` is the SSRF guard refusing a destination and
+    counts as rejected, except a DNS lookup failure (``OutboundResolveError``; the
+    connection pool re-raises the guard's error without its ``OSError`` cause).
+    Everything else (400/401/403, missing configuration, a response without a token) is
+    rejected.
+    """
+
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return "transient" if status >= 500 or status == 429 else "rejected"
+    if isinstance(exc, OutboundBlockedError):
+        return "transient" if isinstance(exc, OutboundResolveError) else "rejected"
+    if isinstance(exc, httpx.UnsupportedProtocol | httpx.ProxyError):
+        return "rejected"
+    if isinstance(exc, httpx.TransportError):
+        return "transient"
+    return "rejected"
+
+
+__all__ = [
+    "RefreshFailure",
+    "classify_refresh_failure",
+    "is_token_expired",
+    "refresh_oauth_token",
+]

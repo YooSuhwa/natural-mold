@@ -43,7 +43,7 @@ export function createFixtureAgent(
     if (savedSnapshot && url.endsWith('/ag-ui/snapshot') && options?.method === 'GET') {
       return Response.json(savedSnapshot)
     }
-    if (!url.endsWith('/ag-ui/runs') || options?.method !== 'POST') {
+    if (!/\/ag-ui\/runs(\?connectionWait=1)?$/.test(url) || options?.method !== 'POST') {
       throw new Error('Unexpected fixture request: ' + url)
     }
     const request: RunIds = JSON.parse(String(options?.body))

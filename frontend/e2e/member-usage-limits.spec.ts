@@ -248,7 +248,7 @@ test('일반 사용자의 채팅 링·모바일 시트·설정이 현재 조직�
       page.locator('form[data-moldy-thread-composer] button[type="submit"]').last(),
     ).toBeEnabled()
     await composer.press('Enter')
-    const card = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 사과' })
+    const card = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 꿀사과' })
     const apple = card.getByRole('option', { name: /사과/ })
     await expect(apple).toBeEnabled({ timeout: 35_000 })
     await setLimit('0')

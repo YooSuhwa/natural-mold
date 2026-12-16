@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import math
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
-from typing import Literal
+from typing import Any, Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from ag_ui.core import ActivityMessage, AssistantMessage, UserMessage
@@ -90,9 +91,29 @@ _METRIC_FIELDS = {
 }
 
 
+def verified_display_run_ids(display: MessagesEnvelope | None) -> set[str]:
+    """Only for run metadata loaded from the owner's scoped conversation query.
+
+    The latest physical run can belong to a sibling when an older branch is selected.
+    """
+    if display is None:
+        return set()
+    return {
+        str(value)
+        for run in (display.active_run, display.latest_run)
+        if run is not None
+        for value in (run.id, run.agent_id, run.parent_run_id)
+        if value is not None
+    }
+
+
 def protect_run_metadata[T: ConversationRunResponse](run: T | None) -> T | None:
     """Return only structured fields from a regular chat run the caller already authorized."""
-    if run is None or run.status not in RUN_STATUS_VALUES or run.source not in ("chat", "start"):
+    if (
+        run is None
+        or run.status not in RUN_STATUS_VALUES
+        or run.source not in ("chat", "start", "edit", "regenerate", "resume")
+    ):
         return None
     metrics = None
     if run.metrics:
@@ -135,6 +156,15 @@ def _read_secrets(values: Collection[str] | None) -> Iterator[None]:
     finally:
         if token is not None:
             reset_run_secrets(token)
+
+
+def _canonical_uuid(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(UUID(value)) == value
+    except ValueError:
+        return False
 
 
 class _HistoryProjection:
@@ -206,9 +236,46 @@ class _HistoryProjection:
         value = redact_protocol_data("messages", body, redact_memory=False)
         return await inspect_text(self.policy, value, direction="egress")
 
+    async def requirements(self, items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+        """Connection requirements: ids inspected like every other id, free text (names,
+        scope) like a body."""
+        if items is None:
+            return None
+        out: list[dict[str, Any]] = []
+        for item in items:
+            safe = copy.deepcopy(item)
+            resource = dict(safe.get("resource") or {})
+            if isinstance(resource.get("name"), str):
+                resource["name"] = await self.text(resource["name"])
+            connect = dict(safe.get("connect") or {})
+            for holder, key in ((resource, "id"), (connect, "credential_id")):
+                value = holder.get(key)
+                if value is None:
+                    continue
+                if _canonical_uuid(value):
+                    await self._identifier(value, "server")
+                else:
+                    holder[key] = None
+            for key in ("definition_key", "scope"):
+                if isinstance(connect.get(key), str):
+                    connect[key] = await self.text(connect[key])
+            safe["resource"], safe["connect"] = resource, connect
+            safe["tool_names"] = [
+                await self.text(name)
+                for name in safe.get("tool_names") or []
+                if isinstance(name, str)
+            ]
+            out.append(safe)
+        return out
+
     async def display(
-        self, envelope: MessagesEnvelope, *, linked_rows: set[str] | None = None
+        self,
+        envelope: MessagesEnvelope,
+        *,
+        linked_rows: set[str] | None = None,
+        owner: bool = False,
     ) -> MessagesEnvelope:
+        private_web = self.policy.surface == "web_chat" and (owner or linked_rows is not None)
         rows: list[MessageResponse] = []
         derived = {
             row.id
@@ -231,7 +298,8 @@ class _HistoryProjection:
                 (i for i, row in enumerate(envelope.messages) if row.role == "user"), default=-1
             )
         for index, row in enumerate(envelope.messages):
-            if row.role not in ("user", "assistant") or (
+            tool = private_web and row.role == "tool" and bool(row.tool_call_id)
+            if (not tool and row.role not in ("user", "assistant")) or (
                 row.role == "assistant" and index > last_user
             ):
                 continue
@@ -253,6 +321,21 @@ class _HistoryProjection:
             content = ""
             if linked_rows is None:
                 content = await self.text(row.content)
+            if tool:
+                await self.identifiers(row.tool_call_id, runtime=True)
+            attachments = []
+            if private_web and row.role == "user":
+                for item in row.attachments or []:
+                    await self._identifier(str(item.id), "scoped")
+                    await self._identifier(item.mime_type, True)
+                    attachments.append(
+                        item.model_copy(
+                            update={
+                                "filename": await self.text(item.filename),
+                                "url": f"/api/uploads/{item.id}",
+                            }
+                        )
+                    )
             usage = public_usage(row.usage.model_dump()) if row.usage else None
             rows.append(
                 MessageResponse(
@@ -260,6 +343,8 @@ class _HistoryProjection:
                     conversation_id=row.conversation_id,
                     role=row.role,
                     content=content,
+                    attachments=attachments or None,
+                    tool_call_id=row.tool_call_id if tool else None,
                     runtime_message_id=row.runtime_message_id,
                     created_at=row.created_at,
                     parent_id=row.parent_id,
@@ -315,6 +400,7 @@ class _HistoryProjection:
         unfinished_run_ids: Collection[str],
         authorized_children: Collection[tuple[str, str]],
         base_checkpoint: str | None,
+        sealed_messages: Mapping[tuple[str, str], str] | None = None,
     ) -> AgUiSnapshot:
         ids = snapshot.model_dump(include=_SNAPSHOT_IDS)
         for public, physical in (
@@ -350,6 +436,7 @@ class _HistoryProjection:
             identifiers=self.identifiers,
             unfinished_run_ids=unfinished,
             authorized_children=authorized_children,
+            sealed_messages=sealed_messages,
         )
         source_links = {link.message_id: link for link in snapshot.message_links}
         child_ids = {
@@ -358,6 +445,16 @@ class _HistoryProjection:
             if link.subagent_run_id or link.parent_tool_call_id
         }
         messages: list[PublicMessage] = []
+        if self.policy.surface == "web_chat" and sealed_messages:
+            for item in snapshot.messages:
+                link = source_links.get(item.id)
+                if (
+                    isinstance(item, AssistantMessage)
+                    and link
+                    and link.physical_run_id
+                    and sealed_messages.get((link.physical_run_id, item.id)) == item.content
+                ):
+                    complete_links.add(item.id)
         assistant_ids = {
             message.id
             for message in snapshot.messages
@@ -482,6 +579,10 @@ class _HistoryProjection:
                 AgUiSnapshotMessageLink.model_validate(
                     {
                         **refs,
+                        "quota_stop": link.quota_stop
+                        if self.policy.surface == "web_chat" and link.message_id in assistant_ids
+                        else None,
+                        "connection_skipped": await self.requirements(link.connection_skipped),
                         "created_at": link.created_at,
                         "checkpoint_id": await self.checkpoint(link.checkpoint_id),
                         "parent_checkpoint_id": await self.checkpoint(link.parent_checkpoint_id),
@@ -492,6 +593,37 @@ class _HistoryProjection:
                 )
             )
         linked_rows = {link.ui_message_id for link in links if link.ui_message_id}
+        if self.policy.surface == "web_chat" and snapshot.todos:
+            todos = []
+            for todo in snapshot.todos:
+                await self.identifiers(todo.id, runtime=True)
+                todos.append(todo.model_copy(update={"content": await self.text(todo.content)}))
+            ids["todos"] = todos
+        if self.policy.surface == "web_chat" and snapshot.approval_decisions:
+            decisions = []
+            for decision in snapshot.approval_decisions:
+                if decision.subagent_run_id is None:
+                    await self.identifiers(
+                        decision.message_id,
+                        decision.tool_call_id,
+                        decision.interrupt_id,
+                        runtime=True,
+                    )
+                    await self._identifier(decision.physical_run_id, "scoped")
+                    decisions.append(decision)
+            ids["approval_decisions"] = decisions
+        if self.policy.surface == "web_chat" and snapshot.interrupts:
+            from app.conversation_gate.web_content import checked_interrupt
+
+            await self.identifiers(snapshot.interrupt_run_id)
+            await self.identifiers(snapshot.physical_interrupt_run_id, runtime=True, server=True)
+            ids.update(
+                interrupt_run_id=snapshot.interrupt_run_id,
+                physical_interrupt_run_id=snapshot.physical_interrupt_run_id,
+                interrupts=[
+                    await checked_interrupt(self.policy, item) for item in snapshot.interrupts
+                ],
+            )
         return AgUiSnapshot.model_validate(
             {
                 **ids,
@@ -537,6 +669,7 @@ async def protect_snapshot(
     verified_input_ids: Collection[str] = (),
     verified_checkpoint_ids: Collection[str] = (),
     base_checkpoint: str | None = None,
+    sealed_messages: Mapping[tuple[str, str], str] | None = None,
     secret_values: Collection[str] | None = None,
 ) -> AgUiSnapshot:
     if policy.mode == "off":
@@ -547,7 +680,7 @@ async def protect_snapshot(
             policy, verified_server_ids, verified_input_ids, verified_checkpoint_ids
         )
         return await projection.snapshot(
-            snapshot, unfinished_run_ids, authorized_children, base_checkpoint
+            snapshot, unfinished_run_ids, authorized_children, base_checkpoint, sealed_messages
         )
 
 
@@ -559,6 +692,7 @@ async def protect_transcript(
     verified_input_ids: Collection[str] = (),
     verified_checkpoint_ids: Collection[str] = (),
     secret_values: Collection[str] | None = None,
+    owner: bool = False,
 ) -> MessagesEnvelope:
     if policy.mode == "off":
         return envelope
@@ -567,4 +701,4 @@ async def protect_transcript(
         projection = _HistoryProjection(
             policy, verified_server_ids, verified_input_ids, verified_checkpoint_ids
         )
-        return await projection.display(envelope)
+        return await projection.display(envelope, owner=owner)

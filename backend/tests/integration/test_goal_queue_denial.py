@@ -28,6 +28,7 @@ from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.authz.test_goal_rls_integration import _actor
 from tests.authz.test_goal_worker_race_integration import _terminal_run
 from tests.authz.test_private_queue_worker_read_order import private_selects
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -44,6 +45,7 @@ async def test_revoked_worker_releases_locks_before_separate_cleanup(
 ) -> None:
     with lab.admin.begin() as setup:
         tenant, org, owner, agent = _actor(setup, lab.tenant_a)
+        setup.execute(opt_out_of_chat_gate(tenant))
         setup.execute(sa.insert(TenantMember).values(tenant_id=tenant, user_id=owner))
         setup.execute(
             sa.insert(OrganizationMember).values(org_id=org, user_id=owner, tenant_id=tenant)

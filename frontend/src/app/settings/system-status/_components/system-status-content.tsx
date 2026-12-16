@@ -16,6 +16,8 @@ import type { SystemStatusOut, SystemVerdict } from '@/lib/types/system-status'
 import { cn } from '@/lib/utils'
 import { formatDisplayDateTime, formatDisplayNumber } from '@/lib/utils/display-format'
 
+import { SandboxAdmin } from './sandbox-admin'
+
 const VERDICT_CLASS: Record<SystemVerdict, string> = {
   ok: 'moldy-status-success',
   warning: 'moldy-status-warn',
@@ -104,6 +106,8 @@ function StatusBody({ status }: { status: SystemStatusOut }) {
           {t('profileHint')}
         </p>
       </div>
+
+      <SandboxAdmin />
 
       <SettingsSectionCard title={t('components.title')} description={t('components.description')}>
         <ul className="mt-4 divide-y divide-border">

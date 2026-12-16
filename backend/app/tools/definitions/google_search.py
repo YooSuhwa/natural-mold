@@ -56,7 +56,8 @@ def _params() -> list[FieldDef]:
             name="query",
             display_name="Search Query",
             kind=FieldKind.STRING,
-            required=True,
+            required=False,
+            description="Leave blank to supply this value at run time.",
         ),
         FieldDef(
             name="num",

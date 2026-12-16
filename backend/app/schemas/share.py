@@ -42,6 +42,11 @@ class SharedConversationView(BaseModel):
 
     ``traces`` (W6): turn별 SSE event 시퀀스. 공개 페이지에서 도구/Skill 칩
     렌더에 사용된다. 빈 배열이면 trace가 없는 (W5 머지 이전에 만들어진) 대화.
+    ``connection_stop_notice``: the tool connection card is on, so a request stopped for
+    a connection reads as such instead of a card (5).
+    ``connection_stopped``: with the card on, the conversation's latest request is stopped
+    for a connection, before it ran or in its run, so the record ends with that line (5).
+    Both are read for each request, never from the share cache.
     """
 
     share_token: str
@@ -51,3 +56,5 @@ class SharedConversationView(BaseModel):
     messages: list[MessageResponse]
     traces: list[TurnTraceResponse] = []
     shared_at: UtcDatetime
+    connection_stop_notice: bool = False
+    connection_stopped: bool = False
