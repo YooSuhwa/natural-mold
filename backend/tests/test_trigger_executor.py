@@ -21,6 +21,8 @@ from app.models.user import User
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, ensure_unit_scope
 from tests.conftest import TEST_USER_ID, TestSession
 
+pytestmark = pytest.mark.usefixtures("legacy_run_executor")
+
 
 async def _seed_full_setup(
     *,

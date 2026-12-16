@@ -38,7 +38,7 @@ from tests.test_agent_runtime_public_api import (
     _seed_deployed_agent_with_key as seed_deployed_agent_with_key,
 )
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("legacy_run_executor")]
 STREAM = "app.agent_api.runtime_service.execute_agent_stream"
 MESSAGES = [{"role": "user", "content": "Hi"}]
 

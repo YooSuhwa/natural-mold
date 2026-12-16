@@ -26,6 +26,7 @@ from app.agent_runtime.prepared_run_input_builder import PreparedChildSource
 from app.agent_runtime.prepared_run_input_policy import (
     configured_middleware_types,
     lease_model_spec,
+    require_frozen_connections,
     unsupported,
 )
 from app.agent_runtime.room_credentials import room_actor_policy
@@ -115,6 +116,7 @@ async def resolve_prepared_children(
         )
         cfg.add_connection_skipped(child_runtime.connection_skipped)
         tool_configs = child_runtime.tools_config
+        require_frozen_connections(tool_configs, excluded=bool(plan.excluded), subject=subject)
         cfg.child_spend_models[identity.runtime_name] = SpendModel(
             child.model.id,
             float(child.model.cost_per_input_token)

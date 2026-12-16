@@ -313,6 +313,7 @@ async def test_build_tools_config_blocks_mcp_credential_subject_mismatch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_run_executor")
 async def test_trigger_executor_uses_chat_service_prefetch() -> None:
     async with TestSession() as db:
         model = await _seed_user_and_model(db)

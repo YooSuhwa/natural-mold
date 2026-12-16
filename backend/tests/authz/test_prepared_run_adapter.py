@@ -19,7 +19,7 @@ from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
-from app.config import settings
+from app.config import _load_settings
 from app.conversation_reference.tools import REFERENCE_TOOL_NAMES
 from app.feature_settings import CHAT_PAST_CONVERSATIONS
 from app.models.agent import Agent
@@ -305,8 +305,12 @@ async def test_stored_middleware_that_never_runs_does_not_keep_the_run_off_the_l
     await get_prepared_run_registry().terminalize(seeded.run_id)
 
 
-def test_prepared_run_lease_gate_defaults_off() -> None:
-    assert settings.prepared_run_lease_enabled is False
+def test_prepared_run_lease_default_and_rollback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MOLDY_DISABLE_ENV_FILE", "true")
+    monkeypatch.delenv("PREPARED_RUN_LEASE_ENABLED", raising=False)
+    assert _load_settings().prepared_run_lease_enabled is True
+    monkeypatch.setenv("PREPARED_RUN_LEASE_ENABLED", "false")
+    assert _load_settings().prepared_run_lease_enabled is False
 
 
 @pytest.mark.asyncio

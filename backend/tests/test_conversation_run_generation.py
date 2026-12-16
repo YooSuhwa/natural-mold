@@ -31,14 +31,23 @@ from tests.integration._seed import seed_conversation_with_agent
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("model_retry", [False, True])
+@pytest.mark.parametrize("prepared", [False, True])
 async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completion(
     monkeypatch: pytest.MonkeyPatch,
     model_retry: bool,
+    prepared: bool,
 ) -> None:
     monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
-    monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)
+    monkeypatch.setattr(settings, "prepared_run_lease_enabled", prepared)
     monkeypatch.setattr(conversation_run_worker, "async_session", TestSession)
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
+
+    async def reject_preparation(*args: object, **kwargs: object) -> None:
+        pytest.fail("A recoverable generation cannot use a process-local lease")
+
+    monkeypatch.setattr(
+        "app.services.prepared_conversation_start._start_prepared", reject_preparation
+    )
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)

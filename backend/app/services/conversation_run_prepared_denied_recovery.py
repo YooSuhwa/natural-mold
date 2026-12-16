@@ -32,11 +32,13 @@ from app.agent_runtime.prepared_run_registry import (
     PreparedRunLeaseError,
     get_prepared_run_registry,
 )
+from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.authz.tenant_org_write_locks import lock_tenant_org_write
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import agent_lifecycle_locks
+from app.services.conversation_run_metrics_service import persist_run_metrics
 from app.services.conversation_run_state import transition_run
 
 _MESSAGE = "Prepared run could not be started"
@@ -98,6 +100,16 @@ async def lock_orphan_for_terminal_status(db: AsyncSession, row: Any) -> Convers
     )
 
 
+async def record_orphan_outcome(db: AsyncSession, run: ConversationRun) -> None:
+    """A crash lost the live counters. Never turn unknown usage into a zero bill."""
+    metrics = RunMetricsAccumulator(started_at=None, complete_event_capture=False)
+    await persist_run_metrics(
+        db,
+        run_id=run.id,
+        snapshot=metrics.finalize("canceled" if run.status == "canceled" else "failed"),
+    )
+
+
 async def terminalize_denied_orphan(
     db: AsyncSession, row: Any, *, worker_instance_id: str, stale_before: datetime
 ) -> bool:
@@ -126,5 +138,6 @@ async def terminalize_denied_orphan(
         for item in inputs.all():
             item.status = "failed"
         await transition_run(db, run, "failed", error_code=LEASE_MISSING, error_message=_MESSAGE)
+    await record_orphan_outcome(db, run)
     await db.commit()
     return True

@@ -5,9 +5,11 @@ import uuid
 import pytest
 from fastapi import HTTPException
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_conversation_agent_id
+from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.services import conversation_run_queue_service, conversation_run_service
 from app.services.conversation_run_queue_promotion import promote_pending_input
@@ -170,7 +172,7 @@ async def test_promote_pending_input_hides_foreign_conversation(
 
 
 @pytest.mark.asyncio
-async def test_promote_route_requires_csrf(raw_client: AsyncClient) -> None:
+async def test_promote_route_requires_csrf(raw_client: AsyncClient, db: AsyncSession) -> None:
     await register_session(raw_client, email="queue-promote-csrf@test.com", name="Queue CSRF")
 
     response = await raw_client.post(
@@ -180,6 +182,8 @@ async def test_promote_route_requires_csrf(raw_client: AsyncClient) -> None:
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "csrf_mismatch"
+    denied = await db.scalar(select(AuditEvent).where(AuditEvent.action == "auth.csrf_denied"))
+    assert denied is not None and denied.reason_code == "csrf_mismatch"
 
 
 @pytest.mark.asyncio

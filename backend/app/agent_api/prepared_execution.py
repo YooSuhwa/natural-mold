@@ -1,6 +1,6 @@
 """Agent API runs through the prepared lease (parent Task 10, internal I17).
 
-Opt-in behind ``settings.prepared_run_lease_enabled`` (``run_execution`` reads
+Enabled by default via ``settings.prepared_run_lease_enabled`` (``run_execution`` reads
 the flag). Instead of claiming ``queued -> running`` and preparing the agent
 inside the provider call, an accepted API run is:
 
@@ -27,7 +27,7 @@ run with ``prepared_run_locally_owned``.
 
 Run roots default to ``prepared_conversation_executor.prepared_run_root()``
 (outside the runtime data root the lease backend forbids) and are removed
-after terminalization; like the trigger entry, output files are not persisted.
+after terminalization, once successful output files have been ingested.
 
 Behaviour differences from the legacy API path:
 
@@ -84,6 +84,7 @@ from app.services.agent_execution_lifecycle import (
 )
 from app.services.agent_execution_supervision import ack_prestart_cancel
 from app.services.conversation_run_worker import get_run_task_registry
+from app.services.prepared_invoke_output import with_prepared_output
 from app.services.prepared_lease_cleanup import (
     abandon_activated_lease,
     fail_owned_run,
@@ -233,7 +234,10 @@ async def _prepared_ownership(
 ) -> AsyncIterator[OwnedRuntime]:
     """The legacy ownership lifecycle minus the claim (materialization marked running)."""
 
-    runtime = OwnedRuntime(_ownership(request), get_run_task_registry().worker_instance_id)
+    runtime = OwnedRuntime(
+        with_prepared_output(_ownership(request), _run_root_base()),
+        get_run_task_registry().worker_instance_id,
+    )
     digest = prepared.handle.digest
 
     owns_root = True

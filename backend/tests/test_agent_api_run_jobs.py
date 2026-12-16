@@ -39,7 +39,7 @@ from tests.test_agent_runtime_public_api import (
     _seed_deployed_agent_with_key as seed_deployed_agent_with_key,
 )
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("legacy_run_executor")]
 INVOKE = "app.agent_api.runtime_service.execute_agent_invoke"
 BODY = {"input": {"messages": [{"role": "user", "content": "Hi"}]}, "user": "external-user-1"}
 

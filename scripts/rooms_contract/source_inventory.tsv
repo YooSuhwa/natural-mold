@@ -1654,6 +1654,8 @@ services/conversation_run_execution.py	_run_conversation	watch_refused_connectio
 services/conversation_run_execution.py	_run_conversation._finalize_run_status	{'persist_resume_outputs': partial(persist_completed_outputs, run_id, cfg.org_context, cfg.secret_values)} if private_callbacks and moldy_source == 'resume' else {}	privacy
 services/conversation_run_execution.py	_run_conversation._finalize_run_status	{'retry_target': WorkerConversationTarget(conversation_id, cfg.org_context)} if connection and private_callbacks else {}	private-write
 services/conversation_run_execution.py	_settle_personal_conversation	cfg.room_execution is not None	private-only
+services/conversation_run_owned_start.py	prepare_owned_start	checkpoint_recovery=checkpoint_recovery	room-recovery
+services/conversation_run_owned_start.py	prepare_owned_start	cfg.room_execution is None	room-recovery
 services/conversation_run_owned_start.py	prepare_owned_start	bind_configured_room_news(session, run, room, selected_room_news(cfg.tools_config), recovering=True)	room-runtime
 services/conversation_run_owned_start.py	prepare_owned_start	bind_run_clock(run, selected_clock_id(cfg.tools_config), recovering=True)	room-runtime
 services/conversation_run_owned_start.py	prepare_owned_start	cfg.room_controls_enabled	room-runtime
@@ -1667,7 +1669,8 @@ services/conversation_run_owned_start.py	prepare_owned_start	selected_room_news(
 services/conversation_run_owned_start.py	prepare_owned_start	settings.chat_run_recovery_enabled and moldy_source in {'chat', 'start'} and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not attachment_ids) and (config_transform is None) and (executor_fn is execute_agent_stream_langgraph) and _ordinary_user_input(input_payload)	room-recovery
 services/conversation_run_owned_start.py	prepare_owned_start	transition = partial(_transition_to_running, require_owner_fence=True)	switch
 services/conversation_run_prepared_denied_recovery.py	terminalize_denied_orphan	run.status == 'canceling' and row.conversation_source != ROOM_SOURCE	room-recovery
-services/conversation_run_prepared_recovery.py	_candidates	Conversation.source.in_((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE))	room-recovery
+services/conversation_run_prepared_recovery.py	_terminalize	run.source == 'resume' and context is not None	room-recovery
+services/conversation_run_prepared_recovery.py	_terminalize	row.conversation_source == 'ui'	room-recovery
 services/conversation_run_prepared_recovery.py	_terminalize	room_context_for_run(db, row.id, conversation_id=row.conversation_id)	room-recovery
 services/conversation_run_prepared_recovery.py	_terminalize	row.conversation_source == ROOM_SOURCE	room-recovery
 services/conversation_run_prepared_recovery.py	_terminalize	row.conversation_source == ROOM_SOURCE	room-recovery
@@ -1798,6 +1801,7 @@ services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
 services/office_appearance.py	editable_agents	require_room_revocations_clear(db, actor, (f'room:{room_id}', *objects))	room-actor
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
+services/prepared_conversation_start.py	start_owned_run	cfg.run_path == 'chat' and (cfg.past_conversations or cfg.async_subagents or cfg.conversation_messages or cfg.workflow_tools)	room-proof
 services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	(room or cfg.room_execution) and (cfg.org_context != request.context or cfg.run_path != 'chat')	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	await child_instructions_allowed(db, request.context) or (run.source == 'resume' and run.parent_run_id is not None and await has_open_child_tasks(db, context=request.context, conversation_id=run.conversation_id))	no-child

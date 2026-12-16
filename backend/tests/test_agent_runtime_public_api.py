@@ -14,7 +14,7 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("legacy_run_executor")]
 
 
 async def _seed_deployed_agent_with_key(

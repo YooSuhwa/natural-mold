@@ -58,16 +58,19 @@ LEGACY_FALLBACK_REASONS: frozenset[str] = frozenset(
     {
         "attachment_input",
         "document_input",
+        "child_mcp",
         "child_model_missing",
         "child_skills",
         "guardrail_policy",
         "unattended_approval",
         "tool_approval",
         "tool_default",
+        "tool_policy",
         "llm_credential_missing",
         "memory_tools",
         "middleware",
         "model_fallback",
+        "model_params",
         "provider",
         "provider_middleware",
         "recursion_limit",
@@ -106,6 +109,13 @@ def lease_model_spec(
     params = dict(model_params or {})
     if "recursion_limit" in params:
         raise unsupported(f"{subject}recursion_limit")
+    if "reasoning_effort" in params or (
+        provider == "openai_compatible" and model_name == "claude-opus-5-5"
+    ):
+        from app.agent_runtime.lease_bound_model import reject_transport_overrides
+
+        reject_transport_overrides(params, where="lease model params")
+        raise unsupported(f"{subject}model_params")
     if context_window and "context_window" not in params:
         params["context_window"] = context_window
     return LeaseModelSpec(
@@ -133,6 +143,16 @@ def configured_middleware_types(
     ]
 
 
+def require_frozen_connections(
+    configs: Iterable[Mapping[str, Any]], *, excluded: bool, subject: str = ""
+) -> None:
+    """The lease cannot run ConnectionGuard's live per-call checks and interrupts."""
+    from app.authz.runtime_access_planner import runtime_access_enforced
+
+    if runtime_access_enforced() and (excluded or any(c.get("credential_id") for c in configs)):
+        raise unsupported(f"{subject}middleware:connection_guard")
+
+
 def require_lease_supported(
     cfg: AgentConfig,
     *,
@@ -152,6 +172,9 @@ def require_lease_supported(
         raise unsupported(f"{subject}middleware:{configured[0]}")
     if provider_middleware:
         raise unsupported(f"{subject}provider_middleware:{cfg.provider}")
+    require_frozen_connections(
+        cfg.tools_config, excluded=bool(cfg.access_plan and cfg.access_plan.excluded)
+    )
     stored = cfg.runtime_policy.source == "stored"
     if cfg.agent_skills and not stored:
         raise unsupported(f"{subject}skill_execution")
