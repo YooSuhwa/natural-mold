@@ -20,7 +20,7 @@ from app.agent_runtime.runtime_agent_builder import build_agent
 from app.authz.room_execution_scope import room_context_for_run
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.model_middleware import chat_model_build
-from app.conversation_gate.policy import GatePolicy, read_admission_policy
+from app.conversation_gate.policy import GatePolicy, read_room_publication_policy
 from app.conversation_gate.room_delivery import ROOM_ASSIGNMENT_FIXTURE_TEXT
 from app.models.organization import Tenant
 from app.schemas.conversation_gate import (
@@ -123,7 +123,7 @@ async def test_unoffered_task_cannot_reach_implicit_child(
             WEB_PUBLISHED_KEY: True,
         }
         await db.flush()
-        gate = await read_admission_policy(db, scope.tenant_id)
+        gate = await read_room_publication_policy(db, scope.tenant_id)
         thread = scope.conversation_id
 
     model = Provider(

@@ -141,6 +141,10 @@ async def test_share_cache_rechecks_archived_agent_before_cached_snapshot_use(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     case = secondary_fence_case
+    from tests.legacy_chat_fixture import opt_out_of_chat_gate
+
+    await case.db.execute(opt_out_of_chat_gate(case.private_scopes.first.tenant_id))
+    await case.db.commit()
     agent = await _agent(case, name="Task 12 shared", archived=False)
     conversation = await create_conversation(
         case.db,

@@ -137,11 +137,10 @@ async def _request(
     if web:
         readable, images = _web_text(list(readable))
     await _check_blocks(blocks, [message_text(m) for _, m in current_inputs(readable)], "input")
-    tools = (
-        [t for t in request.tools if isinstance(t, BaseTool)]
-        if web
-        else allowed_room_tools(policy, room, request.tools)
-    )
+    if web:
+        tools = [t for t in request.tools if isinstance(t, BaseTool)]
+    else:
+        tools = allowed_room_tools(policy, room, request.tools)
     if tools and not web:
         from app.agent_runtime.room_peer_tool import RoomPeerTool
 

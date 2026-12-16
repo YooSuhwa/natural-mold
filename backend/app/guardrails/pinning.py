@@ -12,6 +12,7 @@ tool the company switched off since is off for a resumed run too (tool-governanc
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
@@ -93,7 +94,7 @@ def restore_admission_policy(
     version: str | None,
     inspection: str | None,
     detector: str | None,
-    snapshot: dict[str, object] | None,
+    snapshot: Mapping[str, object] | None,
 ) -> GatePolicy | None:
     """Validate the admission fields of an input that is already scoped to its owner."""
     if snapshot is None:

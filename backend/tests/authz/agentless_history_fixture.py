@@ -25,6 +25,7 @@ from app.models.model import Model
 from app.models.organization import OrganizationMember
 from app.models.token_usage import TokenUsage
 from app.models.user import User
+from tests.legacy_chat_fixture import opt_out_of_chat_gate
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +57,7 @@ async def seed_native_history(
 ) -> NativeHistorySeed:
     membership = await db.get(OrganizationMember, (user.last_active_org_id, user.id))
     assert membership is not None
+    await db.execute(opt_out_of_chat_gate(membership.tenant_id))
     storage.joinpath("native-retained.txt").write_bytes(b"native-retained-history")
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     db.add(model)

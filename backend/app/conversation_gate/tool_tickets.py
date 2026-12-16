@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hmac
 import json
 import re
 import time
@@ -15,7 +14,7 @@ from app.authz.org_context import OrgContext
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
 from app.guardrails.actions import Applied, label
-from app.security import cipher, key_provider
+from app.security.chat_input_tickets import open_input_ticket, seal_input_ticket
 
 HEADER = "X-Moldy-Private-Inputs"
 LETTERS = str.maketrans("0123456789abcdef", "ghijklmnopqrstuv")
@@ -38,26 +37,6 @@ def capture_turn(context: OrgContext, conversation_id: UUID) -> Iterator[list[st
 
 def source_key(message_id: str) -> str:
     return UUID(message_id).hex.translate(LETTERS)
-
-
-def _keys(
-    context: OrgContext, conversation_id: UUID, policy: GatePolicy, source: str
-) -> list[cipher.CipherKey]:
-    scope = json.dumps(
-        [
-            "chat-input-v1",
-            str(context.tenant_id),
-            str(context.org_id),
-            str(context.user_id),
-            str(conversation_id),
-            policy.version,
-            source,
-        ]
-    ).encode()
-    return [
-        cipher.CipherKey.from_hex(hmac.digest(k.raw, scope, "sha256").hex())
-        for k in key_provider.get_keys()
-    ]
 
 
 def issue(policy: GatePolicy, message_id: str, text: str, applied: Applied) -> str:
@@ -88,7 +67,7 @@ def issue(policy: GatePolicy, message_id: str, text: str, applied: Applied) -> s
     body = json.dumps([int(time.time()) + _TTL, values], ensure_ascii=False)
     if len(body.encode()) > 2800:
         return applied.text
-    encrypted = cipher.encrypt(body, _keys(context, conversation_id, policy, source)[0])
+    encrypted = seal_input_ticket(body, context, conversation_id, policy.version, source)
     issued.append(source + "." + encrypted)
     return "".join(parts)
 
@@ -108,10 +87,10 @@ def recover(
                 continue
             try:
                 expires, values = json.loads(
-                    cipher.decrypt(blob, _keys(context, conversation_id, policy, source))
+                    open_input_ticket(blob, context, conversation_id, policy.version, source)
                 )
                 if time.time() < expires:
                     return {key: values[key] for key in labels}
-            except (cipher.DecryptionError, ValueError, KeyError):
+            except (ValueError, KeyError):
                 pass
     raise GateRejected(GateReason.INVALID_ADMISSION)

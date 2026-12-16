@@ -1075,7 +1075,6 @@ conversation_gate/egress.py	protects_storage_path	run_path in ('chat', 'channel'
 conversation_gate/history_messages.py	safe_history_message	policy.surface == 'room_text' and (isinstance(message, ToolMessage) or (isinstance(message, AIMessage) and message.tool_calls))	privacy
 conversation_gate/ingress.py	admit	scope.purpose != 'inbox' or scope.source != 'chat' or scope.path != 'web_ingress'	web
 conversation_gate/message_tools.py	checked_message_tool_calls	policy.surface == 'room_text' and calls	room-runtime
-conversation_gate/message_tools.py	checked_tool_block	policy.surface == 'room_text' or policy.mode != 'observe' or any((rule.direction == 'egress' for rule in policy.minimums))	room-runtime
 conversation_gate/metadata.py	VisibleTitles.for_list	web_input_path('ui', profile) != 'web_ingress'	web
 conversation_gate/model_messages.py	safe_message	policy.surface == 'room_text'	privacy
 conversation_gate/model_messages.py	safe_message	policy.surface == 'room_text' and message.name == RoomInstructionMiddleware.message_name	privacy
@@ -1199,7 +1198,6 @@ conversation_gate/room_text.py	inspect_room_text	policy.surface != 'room_text' o
 conversation_gate/room_text.py	recheck_room_policy	not isinstance(tenant, Tenant) or policy.tenant_id != tenant_id or policy.surface != 'room_text' or (not policy.matches_ingress_read(policy.version)) or (policy.tenant_etag != etag(tenant.updated_at))	room-version
 conversation_gate/room_text.py	require_room_control_workers	require_room_control_capable_workers(_session_factory())	room-version
 conversation_gate/snapshot.py	_HistoryProjection.display	envelope.conversation_source in ('ui', 'draft')	web
-conversation_gate/snapshot.py	protect_run_metadata	run is None or run.status not in RUN_STATUS_VALUES or run.source not in ('chat', 'start')	web
 conversation_messages/service.py	_resume_chain	chain.c.source == 'resume'	private-only
 conversation_messages/service.py	_resume_chain	run.source != 'resume' or run.parent_run_id is None	private-only
 conversation_messages/service.py	recover_replies	Conversation.source == 'ui'	private-only
@@ -1695,7 +1693,6 @@ services/conversation_run_queue_launch.py	_launch_claimed_input	identity.convers
 services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source == ROOM_SOURCE	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source == ROOM_SOURCE and run.status != 'queued'	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	isinstance(context, RoomExecutionContext) and source == ROOM_SOURCE and (queued.source in (ROOM_PEER_QUESTION, ROOM_HANDOFF))	room-handoff
-services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	credential
 services/conversation_run_queue_launch.py	_launch_claimed_input	resolved.runtime_profile != 'standard' or resolved.run_path != 'chat'	separate-queue
 services/conversation_run_queue_mutations.py	require_queue_executable	isinstance(context, RoomExecutionContext) or exc.code == 'AGENT_ARCHIVED'	separate-queue
@@ -2627,11 +2624,19 @@ authz/room_work_audience.py	_require_run_detail	automation_id	room-automation
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_ask_user_with_multiple_choices if cfg.extended_room_controls else room_ask_user	room-controls
 agent_runtime/runtime_config.py	AgentConfig.extended_room_controls	self.room_text_only and room is not None and (room.control_version == ROOM_CONTROL_VERSION)	room-controls
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.extended_room_controls	room-controls
+conversation_gate/message_tools.py	checked_tool_block	policy.surface != 'web_chat' and (policy.surface == 'room_text' or policy.mode != 'observe' or any((rule.direction == 'egress' for rule in policy.minimums)))	room-runtime
 conversation_gate/model_middleware.py	_TextHistory.awrap_model_call	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
 conversation_gate/model_middleware.py	_TextProvider._send	self.room is not None and self.policy.surface == 'room_text' and (isinstance(model, ChatAnthropic) or (isinstance(model, ChatOpenAI) and 'parallel_tool_calls' not in (model.disabled_params or {})))	room-controls
 conversation_gate/model_middleware.py	_TextProvider._send	self.room is not None and self.room.control_version == ROOM_CONTROL_VERSION	room-controls
 conversation_gate/model_middleware.py	_response	call['name'] == 'ask_user' and (not extended_room_controls) and set(call['args']) - {'question', 'options'}	room-controls
+conversation_gate/policy.py	GatePolicy.with_config	published and self.surface != 'room_text'	privacy
+conversation_gate/snapshot.py	protect_run_metadata	run is None or run.status not in RUN_STATUS_VALUES or run.source not in ('chat', 'start', 'edit', 'regenerate', 'resume')	web
 conversation_runs/jobs.py	room_job_type	return site.LEGACY_ROOM_TEXT_CONTROL_JOB	capable-worker
 conversation_runs/jobs.py	room_job_type	version == LEGACY_ROOM_CONTROL_VERSION	capable-worker
+conversation_runs/jobs.py	_bound_job_type	input_id is None and row.input_id is None and (policy is None) and (row.conversation_source in ('ui', 'draft')) and (row.source in ('edit', 'regenerate', 'resume')) and (run_policy is not None) and (run_policy.surface == 'web_chat') and (run_policy.mode != 'off') and row.has_delivery	capable-worker
 conversation_runs/room_controls.py	supports_room_controls	type(value) is int and value in SUPPORTED_ROOM_CONTROL_VERSIONS	capable-worker
 conversation_runs/room_controls.py	<module>	ROOM_CONTROL_VERSION: Final = 6	switch
+services/ag_ui_commands.py	_binding	and_(ConversationRun.source == 'edit', ConversationRun.metadata_json[ADMISSION_METADATA_KEY]['surface'].as_string() == 'web_chat')	private-write
+services/conversation_continuation_gate.py	fork_policy	web_input_path(conversation.source, profile) != 'web_ingress'	web
+services/conversation_gate_diagnostics.py	protected_trace_headers	conversation.agent_lifecycle_state == 'purged' or conversation.source not in {'ui', 'draft'}	web
+services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	credential
