@@ -3052,6 +3052,8 @@
       "fieldCount": "전체 {total}개 중 {shown}개",
       "pageTable": "{page}쪽 · 표 {table}",
       "reportText": {
+        "body": "{page}쪽 · 본문",
+        "caption": "{page}쪽 · 표 제목",
         "headline": "{page}쪽 · 표지 제목",
         "summary": "{page}쪽 · 표지 요약",
         "insight": "{page}쪽 · 분석 요약",

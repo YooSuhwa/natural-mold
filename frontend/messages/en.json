@@ -3052,6 +3052,8 @@
       "fieldCount": "Showing {shown} of {total}",
       "pageTable": "Page {page} · table {table}",
       "reportText": {
+        "body": "Page {page} · Body text",
+        "caption": "Page {page} · Table caption",
         "headline": "Page {page} · Cover title",
         "summary": "Page {page} · Cover summary",
         "insight": "Page {page} · Analysis summary",
