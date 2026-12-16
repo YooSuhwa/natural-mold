@@ -253,9 +253,11 @@ def _approvals(value: Mapping[str, Any]) -> JsonObject | None:
         if config is None or not isinstance(allowed := config.get("allowed_decisions"), list):
             return None
         # An ordinary tool cannot impersonate a direct-input approval by choosing its name.
-        if name in {"confirm_gmail_recipient", "confirm_contact_search"} and not config.get(
-            "private_binding"
-        ):
+        if name in {
+            "confirm_gmail_recipient",
+            "confirm_contact_search",
+            "confirm_private_arguments",
+        } and not config.get("private_binding"):
             return None
         private_file = private_memo_file_call(name, args)
         kinds = [

@@ -153,6 +153,21 @@ async def _request(
     if policy.surface == "room_text":
         texts.extend(room_history_tool_texts(readable, names))
     system = request.system_message
+    if provider and web and tools:
+        from app.conversation_gate.tool_tickets import MARKER
+
+        if any(isinstance(item, HumanMessage) and MARKER.search(item.text) for item in readable):
+            guidance = (
+                "For tool calls, copy numbered privacy placeholders from the user's message "
+                "verbatim into the corresponding argument, including brackets and number. "
+                "Never invent a placeholder or ask for the original value again. The user reviews "
+                "the destination before delivery. Clarify ambiguous choices by number."
+            )
+            system = (
+                SystemMessage(content=guidance)
+                if system is None
+                else system.model_copy(update={"content": message_text(system) + "\n\n" + guidance})
+            )
     if provider and not web and "ask_user" in names:
         if system is None:
             system = SystemMessage(content=ROOM_QUESTION_GUIDANCE)
@@ -284,7 +299,9 @@ class _TextHistory(AgentMiddleware):
             call = await checked_room_call(self.policy, request.tool_call, direction="egress")
         from app.conversation_gate.private_inputs import tool_scope
 
-        with tool_scope(self.policy, self.private_guard, call["id"]):
+        with tool_scope(
+            self.policy, self.private_guard, call["id"], request.state.get("messages", ())
+        ):
             result = await handler(request.override(tool_call=call))
         update = None
         if self.policy.surface == "web_chat" and isinstance(result, Command):

@@ -182,14 +182,17 @@ class MCPToolWithRetry(BaseTool):
             message = f"[MCP Tool Error] {self.name}: this tool is not available to you now"
             return (message, None) if self.response_format == "content_and_artifact" else message
         from app.conversation_gate.private_inputs import (
+            authorize_arguments,
             contact_query,
             contact_scope,
             masked_contact,
+            needs_review,
         )
 
-        query = None
+        query: str | dict[str, str] | None = None
         name = self._original_tool.name
-        if masked_contact(name, payload):
+        numbered = needs_review(payload)
+        if numbered or masked_contact(name, payload):
             context = self._decision_context
             auth = self._auth_context
             if (
@@ -206,19 +209,19 @@ class MCPToolWithRetry(BaseTool):
 
                 host = urlsplit(auth.server_url).hostname
                 source = f"{auth.server_name} ({host})" if host else auth.server_name
-                query = await contact_query(
-                    name,
-                    source,
-                    [
-                        context.server_id,
-                        context.tool_id,
-                        context.reviewed_fingerprint,
-                        auth.server_url,
-                        auth.credential_id,
-                    ],
-                    payload,
-                )
-                message = "Contact search cancelled."
+                identity = [
+                    context.server_id,
+                    context.tool_id,
+                    context.reviewed_fingerprint,
+                    auth.server_url,
+                    auth.credential_id,
+                ]
+                if numbered:
+                    query = await authorize_arguments(f"{source} · {name}", identity, payload)
+                    message = "Private tool call cancelled."
+                else:
+                    query = await contact_query(name, source, identity, payload)
+                    message = "Contact search cancelled."
             if not query:
                 await decided("denied", "contact_not_confirmed", 0)
                 return (

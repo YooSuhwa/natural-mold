@@ -15,7 +15,7 @@ from app.agent_runtime.conversation_checkpointer import conversation_checkpointe
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
-from app.conversation_gate.ingress import inspect_public_run_id, inspect_text
+from app.conversation_gate.ingress import inspect_public_run_id, inspect_with_observations
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.web_content import checked_references
 from app.dependencies import CurrentUser
@@ -100,10 +100,13 @@ async def accept_fork(
     if policy is not None:
         await inspect_public_run_id(policy, admission.public_run_id)
         if preview is not None:
-            preview = await inspect_text(policy, preview)
             messages = input_payload["messages"]
             if not isinstance(messages, list) or not isinstance(messages[0], dict):
                 raise HTTPException(422, "Invalid edit")
+            source = messages[0].get("id")
+            preview, _ = await inspect_with_observations(
+                policy, preview, source_id=source if isinstance(source, str) else None
+            )
             input_payload = {**input_payload, "messages": [{**messages[0], "content": preview}]}
     if operation == "regenerate" and (attachment_ids or "resource_context" in input_payload):
         raise HTTPException(status_code=422, detail="Regeneration accepts no new input")

@@ -518,3 +518,55 @@ async def test_web_todo_command_masks_updates_and_preserves_follow_up(
     assert state["messages"][-1].content == "planned"
     assert state["todos"][0]["content"].startswith("Review ")
     assert EMAIL not in repr([state, model.seen, upstream.writes, upstream.blobs])
+
+
+async def test_rejected_tool_uses_safe_id_before_graph_reduction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langgraph.pregel import _messages
+    from langgraph.types import Command
+
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+    from tests.test_conversation_gate_runtime_ids import _PHONE_UUID
+
+    @tool
+    def denied() -> str:
+        """Never invoke a declined call."""
+        pytest.fail("rejected tool executed")
+
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
+    model = _RecordingModel(
+        responses=[
+            AIMessage(
+                content="",
+                id="proposal",
+                tool_calls=[{"name": "denied", "id": "call1", "args": {}}],
+            ),
+            AIMessage(content="done", id="completion"),
+        ]
+    )
+    config = _config()
+    upstream = InMemorySaver()
+    saver = ProtectedCheckpointSaver(
+        upstream, policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+    )
+    graph = _build_agent(
+        model,
+        [denied],
+        "System",
+        conversation_gate=policy,
+        checkpointer=saver,
+        interrupt_on={"denied": True},
+    )
+    saver.bind_graph(graph)
+    state = await graph.ainvoke(
+        {"messages": [HumanMessage(content="review", id="user")]}, config, durability="sync"
+    )
+    [pending] = state["__interrupt__"]
+    monkeypatch.setattr(_messages, "uuid4", lambda: UUID(_PHONE_UUID))
+    result = await graph.ainvoke(
+        Command(resume={pending.id: {"decisions": [{"type": "reject"}]}}), config, durability="sync"
+    )
+    assert result["messages"][-1].content == "done"
+    [rejection] = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+    assert rejection.status == "error" and rejection.id and rejection.id != _PHONE_UUID

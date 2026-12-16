@@ -84,7 +84,7 @@ definition = ToolDefinition(
             placeholder="recipient@example.com",
             description=(
                 "Leave blank to choose a recipient at run time. For protected chat use "
-                "[이메일] for a masked address. The reviewer enters the destination separately."
+                "the exact numbered email placeholder in the user message for approval."
             ),
         ),
         FieldDef(

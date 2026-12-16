@@ -1407,3 +1407,35 @@ it.each([
   expect(screen.queryByDisplayValue(value)).toBeNull()
   expect(screen.queryByText(value)).toBeNull()
 })
+
+it('approves using the original chat arguments without another input field', async () => {
+  const onResumeDecisions = vi.fn().mockResolvedValue(undefined)
+  const addResult = vi.fn()
+  function Card() {
+    return renderApproval({
+      args: {
+        approval_id: 'private-action',
+        tool_name: 'confirm_private_arguments',
+        tool_args: {
+          destination: 'Directory · lookup_order',
+          arguments: '{"customer":"[이메일]#1"}',
+        },
+        allowed_decisions: ['approve', 'reject'],
+      },
+      status: { type: 'requires-action' },
+      addResult,
+    })
+  }
+  render(
+    <HiTLContext.Provider value={{ onResumeDecisions }}>
+      <Card />
+    </HiTLContext.Provider>,
+  )
+  expect(screen.getByText('Directory · lookup_order')).toBeInTheDocument()
+  expect(screen.getByText(/이메일\]#1/)).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByText('edit')).toBeNull()
+  fireEvent.click(screen.getByTestId('approval-approve-button'))
+  await waitFor(() => expect(onResumeDecisions).toHaveBeenCalledOnce())
+  expect(onResumeDecisions.mock.calls[0][0]).toEqual([{ type: 'approve' }])
+})

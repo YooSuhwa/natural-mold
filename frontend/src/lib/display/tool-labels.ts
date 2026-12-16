@@ -5,6 +5,7 @@ type Catalog = (key: string) => string
 const fields = {
   send_to_conversation: [],
   gmail_send: ['to', 'subject'],
+  confirm_private_arguments: ['destination', 'arguments'],
   confirm_gmail_recipient: ['subject', 'body', 'to'],
   confirm_contact_search: ['destination', 'query'],
   send_email: ['to', 'subject'],
@@ -52,7 +53,11 @@ const fields = {
 type Action = keyof typeof fields
 
 export function privateReview(name?: string) {
-  return name === 'confirm_gmail_recipient' || name === 'confirm_contact_search'
+  return (
+    name === 'confirm_private_arguments' ||
+    name === 'confirm_gmail_recipient' ||
+    name === 'confirm_contact_search'
+  )
 }
 
 function actionKey(name?: string): Action | 'unknown' {

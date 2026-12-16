@@ -287,8 +287,9 @@ async def test_split_text_parts_are_inspected_as_one_normalized_message(
 
 
 @pytest.mark.usefixtures("unconfigured_company")
+@pytest.mark.parametrize("ticket", [False, True])
 async def test_default_send_masks_before_storage_without_saving_a_policy(
-    db: AsyncSession, client: AsyncClient, draft: Conversation
+    db: AsyncSession, client: AsyncClient, draft: Conversation, ticket: bool
 ) -> None:
     tenant = await db.get_one(Tenant, TEST_TENANT_ID)
     assert SETTINGS_KEY not in tenant.settings and WEB_PUBLISHED_KEY not in tenant.settings
@@ -296,6 +297,7 @@ async def test_default_send_masks_before_storage_without_saving_a_policy(
     email, phone = "gate-default@example.com", "010-1234-5678"
     result = await client.post(
         _endpoint(draft.id),
+        headers={"X-Moldy-Private-Inputs": "1"} if ticket else {},
         json=ag_ui_run_input(
             draft.id,
             runId="default-send",
@@ -310,5 +312,15 @@ async def test_default_send_masks_before_storage_without_saving_a_policy(
     (receipt,) = (await db.scalars(select(AgUiCommandReceipt))).all()
     assert receipt.input_id == queued.id
     assert receipt.request_digest_version.startswith("tenant-hmac-v1:")
+    token = result.headers.get("X-Moldy-Private-Inputs")
+    if ticket:
+        assert token and email not in token and phone not in token
+        assert token not in repr((queued.__dict__, receipt.__dict__, result.text))
+        assert "[이메일]#1" in str(queued.input_payload) and "[전화번호]#2" in str(
+            queued.input_payload
+        )
+        assert result.headers["cache-control"] == "no-store"
+    else:
+        assert not token
     await db.refresh(tenant)
     assert tenant.settings == original

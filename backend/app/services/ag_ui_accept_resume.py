@@ -43,8 +43,14 @@ async def accept_resume(
     entries: Sequence[ResumeEntry],
     admission: CommandAdmission,
 ) -> AgUiRunBinding:
+    from app.conversation_gate.tool_tickets import HEADER
+
     verified = await verify_ag_ui_resume(
-        db, conversation=conversation, context=context, entries=entries
+        db,
+        conversation=conversation,
+        context=context,
+        entries=entries,
+        tickets=request.headers.get(HEADER),
     )
     agent_id = await chat_service.prepare_resumed_conversation(
         db, conversation.id, context, verified.resume, commit_policy_snapshot=False

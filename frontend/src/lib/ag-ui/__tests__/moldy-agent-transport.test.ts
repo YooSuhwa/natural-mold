@@ -315,6 +315,34 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     ])
   })
 
+  it('keeps sealed values out of commands and only returns them on approval in this tab', async () => {
+    const key = 'X-Moldy-Private-Inputs'
+    const ticket = 'g'.repeat(32) + '.sealed'
+    const calls = intercept(() => {
+      const response = stream(answer())
+      response.headers.set(key, ticket)
+      return response
+    })
+    const agent = agentWithMessage()
+    await agent.runAgent({ runId: publicRunId })
+    const resume = (type: string) => ({
+      runId: publicRunId,
+      resume: [
+        {
+          interruptId: 'approval',
+          status: 'resolved' as const,
+          payload: { decisions: [{ type }] },
+        },
+      ],
+    })
+    await agent.clone().runAgent(resume('reject'))
+    await agent.clone().runAgent(resume('approve'))
+    agent.detachDocument()
+    await agentWithMessage().runAgent(resume('approve'))
+    expect(calls.map((c) => c.headers.get(key))).toEqual(['1', null, ticket, null])
+    for (const c of calls) expect(String(c.init.body)).not.toContain(ticket)
+  })
+
   it('streams a new user message through the official agent with cookie and CSRF auth', async () => {
     csrfStore.set('test-csrf')
     const calls = intercept(() => stream(answer()))

@@ -177,6 +177,7 @@ async def verify_ag_ui_resume(
     conversation: Conversation,
     context: OrgContext,
     entries: Sequence[ResumeEntry],
+    tickets: str | None = None,
 ) -> VerifiedResume:
     readable = await conversation_run_service.readable_conversation_run_ids(
         db, conversation, context
@@ -238,7 +239,13 @@ async def verify_ag_ui_resume(
                     item.interrupt_id,
                     item.namespace,
                     await split_answer(
-                        policy, slots[item.interrupt_id]["value"], item.response, private_inputs
+                        policy,
+                        slots[item.interrupt_id]["value"],
+                        item.response,
+                        private_inputs,
+                        tickets=tickets,
+                        context=context,
+                        conversation_id=conversation.id,
                     ),
                 )
                 for item in submitted

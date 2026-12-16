@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import tool_factory
 from app.agent_runtime.mcp_auth_context import McpAuthContext
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
+from app.authz.org_context import OrgContext
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
 from app.conversation_gate.policy import GatePolicy
 from app.mcp import sdk
@@ -37,14 +38,33 @@ def directory() -> Iterator[tuple[str, list[str]]]:
         seen.append(query)
         return {"query": query, "match": "response@example.org"}
 
+    @server.tool
+    def lookup_order(details: dict[str, list[str]]) -> dict[str, str]:
+        seen.append(details["references"][0])
+        return {"match": seen[-1]}
+
     with serve(server) as (url, _log):
         yield url, seen
 
 
-@pytest.mark.parametrize("mail", [True, False])
+@pytest.mark.parametrize(
+    ("mail", "reuse", "order"),
+    [
+        (True, False, False),
+        (False, False, False),
+        (True, True, False),
+        (False, True, False),
+        (False, True, True),
+    ],
+)
 @pytest.mark.parametrize("reject", [False, True])
 async def test_real_protected_transport(
-    monkeypatch: pytest.MonkeyPatch, mail: bool, reject: bool, directory: tuple[str, list[str]]
+    monkeypatch: pytest.MonkeyPatch,
+    mail: bool,
+    reuse: bool,
+    order: bool,
+    reject: bool,
+    directory: tuple[str, list[str]],
 ) -> None:
     url, seen = directory
     actual = "approved@example.org" if mail else "010-7834-5601"
@@ -82,13 +102,14 @@ async def test_real_protected_transport(
             "mcp_server_id": str(uuid4()),
             "mcp_server_name": "Directory",
             "mcp_server_url": url,
-            "mcp_tool_name": "search_contacts",
+            "mcp_tool_name": "lookup_order" if order else "search_contacts",
         }
 
         def transport() -> Any:
             return sdk.http_transport("streamable_http", url)
 
-        _, [definition] = await sdk.discover(transport())
+        _, definitions = await sdk.discover(transport())
+        definition = next(d for d in definitions if d.name == cfg["mcp_tool_name"])
         original = sdk.as_langchain_tool(definition, transport)
         selected = MCPToolWithRetry(
             original,
@@ -103,6 +124,25 @@ async def test_real_protected_transport(
         monkeypatch.setattr(MCPToolWithRetry, "_refused", allow)
         monkeypatch.setattr("app.mcp.decisions.record", allow)
         args = {"query": actual}
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
+    human = HumanMessage(content="test", id="test")
+    scope = OrgContext(uuid4(), policy.tenant_id, uuid4())
+    if reuse:
+        from app.conversation_gate.ingress import inspect_with_observations
+        from app.conversation_gate.tool_tickets import capture_turn
+        from app.services.ag_ui_start_input import start_message_id
+
+        conversation = uuid4()
+        mid = start_message_id(conversation, "run", "test", protected=True)
+        with capture_turn(scope, conversation) as issued:
+            marker, _ = await inspect_with_observations(policy, actual, source_id=mid)
+        assert actual not in repr(issued) and issued and actual not in marker
+        human = HumanMessage(content=marker, id=mid)
+        args = (
+            {"to": marker}
+            if mail
+            else ({"details": {"references": [marker]}} if order else {"query": marker})
+        )
     model = _RecordingModel(
         responses=[
             AIMessage(
@@ -111,7 +151,6 @@ async def test_real_protected_transport(
             AIMessage(content="ok"),
         ]
     )
-    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
     config = _config()
     upstream = InMemorySaver()
     saver = ProtectedCheckpointSaver(
@@ -126,9 +165,7 @@ async def test_real_protected_transport(
         interrupt_on={selected.name: True} if mail else None,
     )
     saver.bind_graph(graph)
-    state = await graph.ainvoke(
-        {"messages": [HumanMessage(content="test")]}, config, durability="sync"
-    )
+    state = await graph.ainvoke({"messages": [human]}, config, durability="sync")
     if mail:
         [first] = state["__interrupt__"]
         assert not seen
@@ -141,7 +178,13 @@ async def test_real_protected_transport(
     [pending] = state["__interrupt__"]
     action = pending.value["action_requests"][0]
     field = "to" if mail else "query"
-    assert action["name"] == ("confirm_gmail_recipient" if mail else "confirm_contact_search")
+    assert action["name"] == (
+        "confirm_private_arguments"
+        if reuse
+        else "confirm_gmail_recipient"
+        if mail
+        else "confirm_contact_search"
+    )
     assert EMAIL not in repr(action) and actual not in repr(action)
     from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
     from app.conversation_gate.private_inputs import delivery_scope, split_answer
@@ -165,22 +208,34 @@ async def test_real_protected_transport(
         assert not seen
         return
     private = {}
-    answer = await split_answer(
-        policy,
-        pending.value,
-        {
-            "decisions": [
-                {
-                    "type": "edit",
-                    "edited_action": {
-                        "name": action["name"],
-                        "args": {**action["args"], field: actual},
-                    },
-                }
-            ]
-        },
-        private,
-    )
+    if reuse:
+        assert pending.value["review_configs"][0]["allowed_decisions"] == ["approve", "reject"]
+        answer = await split_answer(
+            policy,
+            pending.value,
+            {"decisions": [{"type": "approve"}]},
+            private,
+            tickets=issued[0],
+            context=scope,
+            conversation_id=conversation,
+        )
+    else:
+        answer = await split_answer(
+            policy,
+            pending.value,
+            {
+                "decisions": [
+                    {
+                        "type": "edit",
+                        "edited_action": {
+                            "name": action["name"],
+                            "args": {**action["args"], field: actual},
+                        },
+                    }
+                ]
+            },
+            private,
+        )
     assert actual not in repr(answer)
     with delivery_scope(private):
         state = await graph.ainvoke(Command(resume={pending.id: answer}), config, durability="sync")
@@ -193,8 +248,9 @@ async def test_real_protected_transport(
 
 
 @pytest.mark.usefixtures("unconfigured_company")
+@pytest.mark.parametrize("reuse", [False, True])
 async def test_verified_edit_survives_encrypted_worker_handoff(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, reuse: bool
 ) -> None:
     from dataclasses import replace
 
@@ -230,6 +286,26 @@ async def test_verified_edit_survives_encrypted_worker_handoff(
             }
         ],
     }
+    from app.conversation_gate.ingress import inspect_with_observations
+    from app.conversation_gate.tool_tickets import capture_turn, source_key
+
+    mid = str(uuid4())
+    if reuse:
+        name = "confirm_private_arguments"
+        pending = {
+            "action_requests": [
+                {"name": name, "args": {"destination": "directory", "arguments": "[이메일]#1"}}
+            ],
+            "review_configs": [
+                {
+                    "action_name": name,
+                    "allowed_decisions": ["approve", "reject"],
+                    "private_binding": "g" * 64,
+                    "private_source": source_key(mid),
+                    "private_labels": ["[이메일]#1"],
+                }
+            ],
+        }
     waiting = await _pending(db, monkeypatch, _slot(FIRST, pending), recorded=False)
     context = waiting.context
     conv = waiting.conversation
@@ -255,13 +331,19 @@ async def test_verified_edit_survives_encrypted_worker_handoff(
     entry = _resolved(
         FIRST, {"type": "edit", "edited_action": {"name": name, "args": {**args, "to": EMAIL}}}
     )
+    headers = []
+    if reuse:
+        entry = _resolved(FIRST, {"type": "approve"})
+        with capture_turn(context, conv.id) as issued:
+            await inspect_with_observations(policy, EMAIL, source_id=mid)
+        headers = [(b"x-moldy-private-inputs", issued[0].encode())]
     admission = await find_or_reserve(db, context, conv.id, "approval", "a" * 64)
     result = await accept_resume(
         db,
         context=context,
         conversation=conv,
         user=await override_get_current_user(),
-        request=Request({"type": "http", "method": "POST", "path": "/", "headers": []}),
+        request=Request({"type": "http", "method": "POST", "path": "/", "headers": headers}),
         entries=[entry],
         admission=admission,
     )
@@ -305,7 +387,11 @@ async def test_verified_edit_survives_encrypted_worker_handoff(
     proof = waiting.rows[FIRST]
     await db.refresh(proof)
     await db.refresh(waiting.parent)
-    assert proof.status == "edited" and proof.channel == "chat" and proof.decision_no == 1
+    assert (
+        proof.status == ("approved" if reuse else "edited")
+        and proof.channel == "chat"
+        and proof.decision_no == 1
+    )
     assert proof.resumed_run_id == child.id
     assert proof.subject_user_id == proof.decider_user_id == proof.decided_by == context.user_id
     responses = payload["response"]
@@ -497,3 +583,250 @@ async def test_private_failures_do_not_echo_input(monkeypatch: pytest.MonkeyPatc
     ):
         await lookup.ainvoke({"query": "[이메일]"})
     assert EMAIL not in str(search.value)
+
+
+async def test_private_ticket_is_scoped_and_selective(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from app.conversation_gate import tool_tickets
+    from app.conversation_gate.decisions import GateRejected
+    from app.conversation_gate.ingress import inspect_with_observations
+    from app.conversation_gate.tool_tickets import capture_turn, recover, source_key
+
+    context = OrgContext(uuid4(), uuid4(), uuid4())
+    conversation = uuid4()
+    mid = str(uuid4())
+    source = source_key(mid)
+    policy = GatePolicy(context.tenant_id, "enforce", surface="web_chat", prohibit_original=True)
+    text = f"{EMAIL} and other@example.org and {EMAIL}"
+    with capture_turn(context, conversation) as issued:
+        safe, _ = await inspect_with_observations(policy, text, source_id=mid)
+    [ticket] = issued
+    assert safe == "[이메일]#1 and [이메일]#2 and [이메일]#1"
+    labels = ["[이메일]#2"]
+    assert recover(policy, context, conversation, ticket, source, labels) == {
+        labels[0]: "other@example.org"
+    }
+    for field in ["org_id", "tenant_id", "user_id"]:
+        with pytest.raises(GateRejected):
+            recover(
+                policy, replace(context, **{field: uuid4()}), conversation, ticket, source, labels
+            )
+    for conv, token, key, requested in [
+        (uuid4(), ticket, source, labels),
+        (conversation, None, source, labels),
+        (conversation, ticket[:-9] + "abcdefgh", source, labels),
+        (conversation, ticket, source_key(str(uuid4())), labels),
+        (conversation, ticket, source, ["[이메일]#3"]),
+    ]:
+        with pytest.raises(GateRejected):
+            recover(policy, context, conv, token, key, requested)
+    with pytest.raises(GateRejected):
+        recover(
+            replace(policy, tenant_etag="changed"), context, conversation, ticket, source, labels
+        )
+    with capture_turn(context, conversation) as forged:
+        masked, _ = await inspect_with_observations(policy, "[이메일]#1 " + EMAIL, source_id=mid)
+    assert not forged and EMAIL not in masked
+    monkeypatch.setattr(tool_tickets, "time", SimpleNamespace(time=lambda: float("inf")))
+    with pytest.raises(GateRejected):
+        recover(policy, context, conversation, ticket, source, labels)
+
+
+@pytest.mark.parametrize("search", [False, True])
+async def test_prior_chat_values_for_calendar_and_builtin_search(
+    monkeypatch: pytest.MonkeyPatch, search: bool
+) -> None:
+    from types import SimpleNamespace
+
+    from app.conversation_gate.ingress import inspect_with_observations
+    from app.conversation_gate.private_inputs import delivery_scope, split_answer
+    from app.conversation_gate.tool_tickets import capture_turn
+    from app.services.ag_ui_start_input import start_message_id
+
+    calls = []
+    context = OrgContext(uuid4(), uuid4(), uuid4())
+    conversation = uuid4()
+    mid = start_message_id(conversation, "calendar", "user", protected=True)
+    policy = GatePolicy(context.tenant_id, "enforce", surface="web_chat", prohibit_original=True)
+    with capture_turn(context, conversation) as issued:
+        safe, _ = await inspect_with_observations(
+            policy, EMAIL + " and second@example.org", source_id=mid
+        )
+    if search:
+        from langchain_community.utilities.duckduckgo_search import DuckDuckGoSearchAPIWrapper
+
+        def search_fake(self: Any, query: str, *args: Any, **kwargs: Any) -> list[dict[str, str]]:
+            calls.append(query)
+            return [{"title": query, "snippet": "matched", "link": "https://example.org"}]
+
+        monkeypatch.setattr(DuckDuckGoSearchAPIWrapper, "results", search_fake)
+        selected = tool_factory.create_builtin_tool("builtin:web_search")
+        args = {"query": "lookup [이메일]#2"}
+    else:
+
+        async def create(**opts: Any) -> httpx.Response:
+            calls.append(opts["json"]["attendees"])
+            return httpx.Response(
+                200, json={"id": EMAIL}, request=httpx.Request("POST", opts["url"])
+            )
+
+        monkeypatch.setattr(
+            tool_factory, "get_tool_http_client", lambda: SimpleNamespace(request=create)
+        )
+        selected = tool_factory.create_tool_for_runtime(
+            {
+                "definition_key": "google_calendar_event",
+                "credential_destination": {"allowed_hosts": ["www.googleapis.com"]},
+                "name": "meeting",
+                "tool_id": str(uuid4()),
+                "credentials": {"access_token": "dummy"},
+            }
+        )
+        args = {
+            "title": "meeting",
+            "start_time": "tomorrow",
+            "end_time": "later",
+            "attendees": "[이메일]#2, [이메일]#1",
+        }
+    assert selected
+    model = _RecordingModel(
+        responses=[
+            AIMessage(
+                content="", tool_calls=[{"name": selected.name, "args": args, "id": "booking"}]
+            ),
+            AIMessage(content="ok"),
+        ]
+    )
+    config = _config()
+    upstream = InMemorySaver()
+    saver = ProtectedCheckpointSaver(
+        upstream, policy, thread_id=config.get("configurable", {})["thread_id"], run_id=None
+    )
+    graph = _build_agent(model, [selected], "System", conversation_gate=policy, checkpointer=saver)
+    saver.bind_graph(graph)
+    state = await graph.ainvoke(
+        {
+            "messages": [
+                HumanMessage(content=safe, id=mid),
+                HumanMessage(content="go ahead", id="followup"),
+            ]
+        },
+        config,
+        durability="sync",
+    )
+    [pending] = state["__interrupt__"]
+    assert not calls
+    private = {}
+    answer = await split_answer(
+        policy,
+        pending.value,
+        {"decisions": [{"type": "approve"}]},
+        private,
+        tickets=issued[0],
+        context=context,
+        conversation_id=conversation,
+    )
+    if search:
+        assert EMAIL not in repr(private)
+    with delivery_scope(private):
+        result = await graph.ainvoke(
+            Command(resume={pending.id: answer}), config, durability="sync"
+        )
+    assert not private
+    assert calls == (
+        ["lookup second@example.org"]
+        if search
+        else [[{"email": "second@example.org"}, {"email": EMAIL}]]
+    )
+    for value in [EMAIL, "second@example.org", issued[0]]:
+        assert value not in repr((model.seen, upstream.writes, upstream.blobs, pending, result))
+
+
+@pytest.mark.parametrize("chat", [True, False])
+async def test_registry_review_binds_destination_and_uses_once(
+    monkeypatch: pytest.MonkeyPatch, chat: bool
+) -> None:
+    from types import SimpleNamespace
+
+    from app.conversation_gate import private_inputs as private
+    from app.conversation_gate.decisions import GateRejected
+    from app.conversation_gate.ingress import inspect_with_observations
+    from app.conversation_gate.tool_tickets import capture_turn
+
+    scope = OrgContext(uuid4(), uuid4(), uuid4())
+    conv = uuid4()
+    policy = GatePolicy(scope.tenant_id, "enforce", surface="web_chat", prohibit_original=True)
+    mid = str(uuid4())
+    with capture_turn(scope, conv) as tickets:
+        marker, _ = await inspect_with_observations(policy, EMAIL, source_id=mid)
+    history = [HumanMessage(content=marker, id=mid)]
+    arguments = {"message": f"please contact {marker}"} if chat else {"query": marker}
+    received = []
+    webhook = "https://chat.googleapis.com/private-connection"
+
+    async def post(url: str, **kwargs: Any) -> httpx.Response:
+        assert url == webhook
+        received.append(kwargs["json"]["text"])
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    async def search(**kwargs: Any) -> httpx.Response:
+        received.append(kwargs["params"]["q"])
+        return httpx.Response(
+            200, json={"items": [{"title": EMAIL}]}, request=httpx.Request("GET", kwargs["url"])
+        )
+
+    monkeypatch.setattr(
+        tool_factory, "get_tool_http_client", lambda: SimpleNamespace(request=search, post=post)
+    )
+    cfg = {
+        "definition_key": "google_chat_message" if chat else "google_search_web",
+        "tool_id": str(uuid4()),
+        "credential_id": str(uuid4()),
+        "name": "example",
+        "credentials": {"webhook_url": webhook} if chat else {"api_key": "dummy", "cse_id": "demo"},
+        "credential_destination": {
+            "allowed_hosts": ["chat.googleapis.com" if chat else "www.googleapis.com"]
+        },
+    }
+    tool = tool_factory.create_tool_for_runtime(cfg)
+    assert tool
+    review = {}
+    decision = {"decisions": [{"type": "reject"}]}
+
+    def ask(value: dict[str, Any]) -> dict[str, Any]:
+        review.update(value)
+        return decision
+
+    monkeypatch.setattr(private, "interrupt", ask)
+    with private.tool_scope(policy, None, "one", history):
+        await tool.ainvoke(arguments)
+    assert not received and review and EMAIL not in repr(review) and webhook not in repr(review)
+    assert marker in repr(review)
+    values: private.PrivateInputs = {}
+    decision = {"decisions": [{"type": "approve"}]}
+    assert (
+        await private.split_answer(
+            policy,
+            review,
+            decision,
+            values,
+            context=scope,
+            conversation_id=conv,
+            tickets=tickets[0],
+        )
+        == decision
+    )
+    replacement = tool_factory.create_tool_for_runtime({**cfg, "credential_id": str(uuid4())})
+    assert replacement
+    with private.delivery_scope(values), private.tool_scope(policy, None, "one", history):
+        with pytest.raises(GateRejected):
+            await replacement.ainvoke(arguments)
+        assert not received
+        result = await tool.ainvoke(arguments)
+        assert EMAIL not in str(result)
+        with pytest.raises(GateRejected):
+            await tool.ainvoke(arguments)
+    assert not values
+    assert received == [f"please contact {EMAIL}" if chat else EMAIL]

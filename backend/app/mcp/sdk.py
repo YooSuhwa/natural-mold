@@ -427,7 +427,7 @@ def as_langchain_tool(
         schema["required"] = [r for r in schema.get("required") or [] if r not in hidden]
 
     async def call(**arguments: Any) -> tuple[list[Any], dict[str, Any] | None]:
-        from app.conversation_gate.private_inputs import current_contact
+        from app.conversation_gate.private_inputs import current_contact, restore, scrub
 
         merged = {**arguments, **dict(inject or {})}
         private = current_contact(definition.name)
@@ -435,27 +435,31 @@ def as_langchain_tool(
             from app.conversation_gate.web_content import checked_json
 
             policy, query = private
-            if "query" in hidden:
+            if isinstance(query, str) and "query" in hidden:
                 raise ToolException("Private search unavailable")
             try:
                 result = await call_tool(
                     make_transport(),
                     definition.name,
-                    {**merged, "query": query},
+                    {**restore(arguments, query), **dict(inject or {})}
+                    if isinstance(query, dict)
+                    else {**merged, "query": query},
                     request_timeout=request_timeout,
                 )
                 if result.is_error:
                     raise ToolException("Contact search failed")
                 # No raw echo, structured artifact or upstream exception may reach callbacks.
                 texts = [
-                    item.text.replace(query, "[개인정보]")
+                    item.text if isinstance(query, dict) else item.text.replace(query, "[개인정보]")
                     for item in result.content
                     if isinstance(item, mcp_types.TextContent)
                 ]
-                return [
-                    create_text_block(text=text)
-                    for text in await checked_json(policy, texts, direction="egress")
-                ], None
+                clean = (
+                    await scrub(texts, query)
+                    if isinstance(query, dict)
+                    else await checked_json(policy, texts, direction="egress")
+                )
+                return [create_text_block(text=text) for text in clean], None
             except Exception as exc:
                 from app.agent_runtime.mcp_auth_errors import classify_mcp_error
 

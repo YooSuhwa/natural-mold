@@ -50,7 +50,8 @@ definition = ToolDefinition(
             name="message",
             display_name="Message",
             kind=FieldKind.MULTILINE,
-            required=True,
+            required=False,
+            description="Leave blank to supply this value at run time.",
             type_options={"rows": 4},
         ),
         FieldDef(

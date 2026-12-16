@@ -135,6 +135,47 @@ test.describe('tool approval modes', () => {
     if (saved) await restoreCompanyPolicy(request, saved)
   })
 
+  test('uses a masked chat value only after approval without a second input', async ({
+    page,
+    request,
+  }) => {
+    csrf = await login(request)
+    const response = await request.post(`${API}/api/agents/${agentId}/conversations`, {
+      headers: csrf,
+      data: { title: '가린 정보 사용 확인' },
+    })
+    expect(response.ok()).toBeTruthy()
+    const { id } = (await response.json()) as { id: string }
+    const secret = 'lookup-fixture@example.org'
+    await page.goto(`/agents/${agentId}/conversations/${id}`)
+    const composer = page
+      .locator('form[data-moldy-thread-composer] textarea[data-moldy-composer-input="true"]')
+      .last()
+    await expect(composer).toBeVisible(SLOW)
+    await composer.fill(`E2E_PRIVATE_LOOKUP ${secret}`)
+    await composer.press('Enter')
+    await expect(page.getByText('E2E Directory').last()).toBeVisible(SLOW)
+    await expect(page.getByText('[이메일]#1', { exact: false }).last()).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(secret)
+    expect(await toolResults(request, id)).toBe(0)
+    const resumed = page.waitForRequest(
+      (req) => req.url().endsWith('/ag-ui/runs') && req.method() === 'POST',
+    )
+    await page.getByTestId('approval-approve-button').last().click()
+    const submitted = await resumed
+    expect(submitted.postData()).not.toContain(secret)
+    expect(submitted.headers()['x-moldy-private-inputs']).toBeTruthy()
+    await expect(page.getByText('Directory record found.').last()).toBeVisible(SLOW)
+    await activeRunIdle(request, id)
+    expect(await toolResults(request, id)).toBe(1)
+    const history = await request.get(`${API}/api/conversations/${id}/messages`)
+    expect(history.ok()).toBeTruthy()
+    expect(await history.text()).not.toContain(secret)
+    await page.reload()
+    await expect(page.getByText('Directory record found.').last()).toBeVisible(SLOW)
+    await expect(page.locator('body')).not.toContainText(secret)
+  })
+
   test('a conversation grant lifts the card for later calls', async ({ page, request }) => {
     csrf = await login(request)
     const created = await request.post(`${API}/api/agents/${agentId}/conversations`, {

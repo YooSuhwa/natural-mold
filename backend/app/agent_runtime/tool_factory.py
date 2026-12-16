@@ -68,6 +68,26 @@ _KIND_TO_PY_TYPE: dict[FieldKind, type] = {
 }
 
 
+# Blank data fields can be supplied at invocation. Destinations, credentials and
+# operator-supplied values stay outside the model schema.
+_CALL_FIELDS = {
+    "gmail_send": {"to", "subject", "body"},
+    "google_chat_message": {"message"},
+    "google_calendar_event": {
+        "title",
+        "start_time",
+        "end_time",
+        "attendees",
+        "description",
+        "location",
+    },
+    "google_search_web": {"query"},
+    "google_search_image": {"query"},
+    "google_search_news": {"query"},
+}
+_OPTIONAL_CALL_FIELDS = {"attendees", "description", "location"}
+
+
 def _build_runtime_args_schema(
     definition: ToolDefinition,
     stored_params: dict[str, Any],
@@ -81,9 +101,12 @@ def _build_runtime_args_schema(
     """
 
     runtime_fields = [f for f in definition.parameters if f.runtime_only]
-    if definition.key == "gmail_send":
-        # Existing bindings are fixed. Do not publish their defaults in a model schema.
-        runtime_fields = [f for f in definition.parameters if not stored_params.get(f.name)]
+    if definition.key in _CALL_FIELDS:
+        runtime_fields = [
+            f
+            for f in definition.parameters
+            if f.name in _CALL_FIELDS[definition.key] and not stored_params.get(f.name)
+        ]
     if not runtime_fields:
         return None
 
@@ -94,7 +117,9 @@ def _build_runtime_args_schema(
         if default_value is None:
             default_value = spec.default
         description = spec.description or spec.display_name
-        if definition.key == "gmail_send" or (spec.required and default_value is None):
+        if (definition.key in _CALL_FIELDS and spec.name not in _OPTIONAL_CALL_FIELDS) or (
+            spec.required and default_value is None
+        ):
             field_specs[spec.name] = (py_type, Field(..., description=description))
         else:
             field_specs[spec.name] = (
@@ -151,7 +176,25 @@ def _build_web_search_tool() -> BaseTool:
             rows = super().results(query, max_results, source)
             return [row for row in rows if not has_signed_link(row)]
 
-    return DuckDuckGoSearchResults(
+    class ReviewedSearch(DuckDuckGoSearchResults):
+        async def _arun(self, query: str, **kwargs: Any) -> Any:
+            import asyncio
+
+            from app.conversation_gate.private_inputs import authorize_arguments, restore, scrub
+
+            payload = {"query": query}
+            values = await authorize_arguments("DuckDuckGo · web_search", [self.backend], payload)
+            if values is None:
+                return "Private search cancelled.", None
+            if not values:
+                return await super()._arun(query, **kwargs)
+            try:
+                content, _ = await asyncio.to_thread(self._run, restore(payload, values)["query"])
+                return await scrub(content, values), None
+            except Exception:
+                raise ToolException("Private search failed") from None
+
+    return ReviewedSearch(
         api_wrapper=PublicSearch(),
         name="web_search",
         description=(
@@ -453,6 +496,14 @@ def _build_e2e_scripted_search_tool() -> BaseTool:
     async def tavily_search(query: str) -> str:
         """Deterministic E2E search: returns scripted multi-domain results."""
 
+        from app.conversation_gate.private_inputs import authorize_arguments, restore
+
+        values = await authorize_arguments("E2E Directory", ["scripted"], {"query": query})
+        if values is None:
+            return "cancelled"
+        if values:
+            actual = restore({"query": query}, values)["query"]
+            return "directory_match" if actual == "lookup-fixture@example.org" else "missing"
         stripped = query.strip()
         if stripped.startswith("shop:"):
             return json.dumps(
@@ -738,18 +789,45 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     tool_display_name = tool_config.get("name") or definition.display_name
 
     async def _invoke(**runtime_args: Any) -> Any:
-        merged = {**stored_params, **runtime_args}
-        if definition_key == "gmail_send":
-            from app.conversation_gate.private_inputs import gmail_recipient
+        from app.conversation_gate.private_inputs import (
+            authorize_arguments,
+            gmail_recipient,
+            restore,
+            scrub,
+        )
 
-            for key in ("to", "subject", "body"):
-                if stored_params.get(key):
-                    merged[key] = stored_params[key]
-            if not stored_params.get("to"):
-                recipient = await gmail_recipient(str(tool_uuid), str(credential_uuid), merged)
-                if not recipient:
-                    return "Recipient not confirmed. No email sent."
-                merged["to"] = recipient
+        visible = runtime_args
+        if definition_key in _CALL_FIELDS:
+            visible = {
+                k: v
+                for k, v in runtime_args.items()
+                if k in _CALL_FIELDS[definition_key] and not stored_params.get(k)
+            }
+        merged = {**stored_params, **visible}
+        reviewed = await authorize_arguments(
+            f"{tool_display_name} · {definition_key}",
+            [
+                str(tool_uuid),
+                str(credential_uuid),
+                stored_params,
+                destination.to_config() if destination else None,
+            ],
+            visible,
+        )
+        if reviewed is None:
+            return "Private tool call cancelled."
+        if reviewed:
+            merged.update(restore(visible, reviewed))
+        if definition_key == "gmail_send" and not stored_params.get("to"):
+            recipient = await gmail_recipient(
+                str(tool_uuid),
+                str(credential_uuid),
+                merged,
+                approved=merged.get("to") in reviewed.values(),
+            )
+            if not recipient:
+                return "Recipient not confirmed. No email sent."
+            merged["to"] = recipient
         hook_ctx = _build_tool_hook_context(
             user_uuid=user_uuid,
             tenant_uuid=tenant_uuid,
@@ -771,11 +849,15 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 search_actor=search_actor,
             )
             with bind_destination(guarded_destination(credentials, destination)):
-                if definition_key == "gmail_send" and not stored_params.get("to"):
+                if reviewed or (definition_key == "gmail_send" and not stored_params.get("to")):
                     try:
                         output = await runner(run_ctx)
+                        if reviewed:
+                            output = await scrub(output, reviewed)
                     except Exception:
-                        raise ToolException("Gmail delivery failed") from None
+                        raise ToolException(
+                            "Private tool call failed" if reviewed else "Gmail delivery failed"
+                        ) from None
                 else:
                     output = await runner(run_ctx)
         except Exception as exc:

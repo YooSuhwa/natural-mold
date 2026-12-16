@@ -35,7 +35,45 @@ HITL_SLOT = "HumanInTheLoopMiddleware"
 APPROVAL_NAME = "GuardedApprovalMiddleware"
 
 
-class GuardedApprovalMiddleware(HumanInTheLoopMiddleware):
+class ProtectedApprovalMiddleware(HumanInTheLoopMiddleware):
+    """Preserve native HITL decisions and allocate IDs before LangGraph does."""
+
+    @property
+    def name(self) -> str:
+        return HITL_SLOT
+
+    @staticmethod
+    def _process_decision(
+        decision: Any, tool_call: ToolCall, config: InterruptOnConfig
+    ) -> tuple[ToolCall | None, ToolMessage | None]:
+        from app.conversation_gate.runtime_ids import new_model_call_id
+
+        call, reply = HumanInTheLoopMiddleware._process_decision(  # noqa: SLF001
+            decision, tool_call, config
+        )
+        if reply is not None and reply.id is None:
+            reply.id = str(new_model_call_id())
+        return call, reply
+
+
+def protect_web_approval(
+    middleware: list[Any],
+    interrupt_on: dict[str, Any] | bool | None,
+    permissions: list[Any] | None,
+    backend: Any,
+) -> None:
+    # A connection guard already owns this slot and has its own approval step.
+    if any(item.name == HITL_SLOT for item in middleware):
+        return
+    merged = _merge_fs_interrupt_on(
+        _build_interrupt_on_from_permissions(permissions or [], backend),
+        interrupt_on if isinstance(interrupt_on, dict) else None,
+    )
+    if merged:
+        middleware.append(ProtectedApprovalMiddleware(interrupt_on=merged))
+
+
+class GuardedApprovalMiddleware(ProtectedApprovalMiddleware):
     """Deep Agents' approval step, run after ``ConnectionGuardMiddleware``."""
 
     @property
@@ -135,5 +173,6 @@ __all__ = [
     "GuardedApprovalMiddleware",
     "HITL_SLOT",
     "order_connection_guard",
+    "protect_web_approval",
     "settle_connection_guard_approval",
 ]

@@ -1,7 +1,7 @@
-"""One-off destinations supplied by the reviewer, never recovered from chat.
+"""Single-call private arguments released only by the reviewer.
 
 Only an authenticated pending interrupt can add a value to the private delivery.
-The graph sees a random reference. The run-local value is consumed once against
+The graph sees only placeholders or a reference. Each value is consumed once against
 the original tool, call, company, arguments and destination before transport.
 """
 
@@ -12,16 +12,21 @@ import json
 import re
 import secrets
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from typing import Any
+from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
+from langchain_core.messages import HumanMessage
 from langgraph.types import interrupt
 from pydantic import TypeAdapter
 
+from app.authz.org_context import OrgContext
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.tool_tickets import LETTERS as _LETTERS
+from app.conversation_gate.tool_tickets import MARKER, recover, source_key
 from app.conversation_gate.web_content import checked_json
 from app.guardrails.middleware import Guard
 
@@ -57,7 +62,7 @@ _CONTACTS = {
     "find_contacts",
     "searchContacts",
 }
-_LETTERS = str.maketrans("0123456789abcdef", "ghijklmnopqrstuv")
+_source: ContextVar[tuple[str, set[str]] | None] = ContextVar("private_source", default=None)
 
 
 @contextmanager
@@ -70,12 +75,29 @@ def delivery_scope(values: PrivateInputs) -> Iterator[None]:
 
 
 @contextmanager
-def tool_scope(policy: GatePolicy, blocks: Guard | None, call_id: str) -> Iterator[None]:
+def tool_scope(
+    policy: GatePolicy, blocks: Guard | None, call_id: str, messages: Any = ()
+) -> Iterator[None]:
+    source = None
+    if policy.surface == "web_chat":
+        human = next(
+            (
+                m
+                for m in reversed(messages)
+                if isinstance(m, HumanMessage) and MARKER.search(m.text)
+            ),
+            None,
+        )
+        if human and human.id:
+            with suppress(ValueError):
+                source = (source_key(human.id), set(MARKER.findall(human.text)))
+    origin = _source.set(source)
     token = _call.set((policy, blocks, call_id) if policy.surface == "web_chat" else None)
     try:
         yield
     finally:
         _call.reset(token)
+        _source.reset(origin)
 
 
 def _validate(field: str, value: Any) -> str:
@@ -106,7 +128,14 @@ def _validate(field: str, value: Any) -> str:
 
 
 async def split_answer(
-    policy: GatePolicy, pending: dict[str, Any], response: dict[str, Any], private: PrivateInputs
+    policy: GatePolicy,
+    pending: dict[str, Any],
+    response: dict[str, Any],
+    private: PrivateInputs,
+    *,
+    context: OrgContext | None = None,
+    conversation_id: UUID | None = None,
+    tickets: str | None = None,
 ) -> dict[str, Any]:
     # Check even the direct input against mandatory ingress blocks before separation.
     safe = await checked_json(policy, response, direction="ingress")
@@ -119,6 +148,30 @@ async def split_answer(
     [action] = pending["action_requests"]
     [choice] = response["decisions"]
     if choice["type"] == "reject":
+        return safe
+    if action["name"] == "confirm_private_arguments":
+        config = configs[0]
+        if (
+            policy.surface != "web_chat"
+            or choice["type"] != "approve"
+            or not re.fullmatch("[g-v]{64}", binding)
+            or not config.get("private_source")
+        ):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        values = recover(
+            policy,
+            context,
+            conversation_id,
+            tickets,
+            config["private_source"],
+            config["private_labels"],
+        )
+        for value in values.values():
+            await _require_contact_only(policy, value)
+        private[binding[:32]] = {
+            "binding": binding,
+            "value": json.dumps(values, ensure_ascii=False),
+        }
         return safe
     field = _FIELDS.get(action["name"])
     if (
@@ -144,7 +197,7 @@ async def _require_contact_only(policy: GatePolicy, value: str) -> None:
         await checked_json(policy, value, direction="ingress"),
         await checked_json(policy, value, direction="egress"),
     ):
-        if checked != value and checked not in {"[전화번호]", "[이메일]", "[이름]"}:
+        if checked != value and checked not in {"[전화번호]", "[이메일]", "[이름]", "[주소]"}:
             raise GateRejected(GateReason.POLICY_BLOCKED)
 
 
@@ -189,8 +242,10 @@ async def _confirm(name: str, identity: list[Any], args: dict[str, str]) -> str 
     return value
 
 
-async def gmail_recipient(tool_id: str, credential_id: str, params: dict[str, Any]) -> str | None:
-    if _call.get() is None:
+async def gmail_recipient(
+    tool_id: str, credential_id: str, params: dict[str, Any], *, approved: bool = False
+) -> str | None:
+    if approved or _call.get() is None:
         return _validate("to", params.get("to"))
     return await _confirm(
         "confirm_gmail_recipient",
@@ -219,11 +274,13 @@ async def contact_query(
     )
 
 
-_contact: ContextVar[tuple[str, str] | None] = ContextVar("private_contact_query", default=None)
+_contact: ContextVar[tuple[str, str | dict[str, str]] | None] = ContextVar(
+    "private_contact_query", default=None
+)
 
 
 @contextmanager
-def contact_scope(name: str, value: str | None) -> Iterator[None]:
+def contact_scope(name: str, value: str | dict[str, str] | None) -> Iterator[None]:
     token = _contact.set((name, value) if value else None)
     try:
         yield
@@ -231,7 +288,7 @@ def contact_scope(name: str, value: str | None) -> Iterator[None]:
         _contact.reset(token)
 
 
-def current_contact(name: str) -> tuple[GatePolicy, str] | None:
+def current_contact(name: str) -> tuple[GatePolicy, str | dict[str, str]] | None:
     contact = _contact.get()
     current = _call.get()
     if not contact:
@@ -239,3 +296,102 @@ def current_contact(name: str) -> tuple[GatePolicy, str] | None:
     if not current or contact[0] != name:
         raise GateRejected(GateReason.INVALID_ADMISSION)
     return current[0], contact[1]
+
+
+def _substitute(value: Any, mapping: dict[str, str], *, keys: bool = False) -> Any:
+    pattern = re.compile("|".join(re.escape(k) for k in sorted(mapping, key=len, reverse=True)))
+
+    def walk(item: Any) -> Any:
+        if isinstance(item, str):
+            return pattern.sub(lambda m: mapping[m[0]], item)
+        if isinstance(item, dict):
+            return {walk(k) if keys else k: walk(v) for k, v in item.items()}
+        if isinstance(item, list):
+            return [walk(v) for v in item]
+        return item
+
+    return walk(value)
+
+
+def restore(payload: dict[str, Any], values: dict[str, str]) -> dict[str, Any]:
+    return _substitute(payload, values) if values else payload
+
+
+async def scrub(output: Any, values: dict[str, str]) -> Any:
+    current = _call.get()
+    if not current or not values:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    clean = _substitute(output, {v: k for k, v in values.items()}, keys=True)
+    return await checked_json(current[0], clean, direction="egress")
+
+
+def needs_review(payload: dict[str, Any]) -> bool:
+    return bool(_call.get() and MARKER.search(json.dumps(payload, ensure_ascii=False, default=str)))
+
+
+async def authorize_arguments(
+    destination: str, identity: list[Any], payload: dict[str, Any]
+) -> dict[str, str] | None:
+    """Bind an approval to the exact masked call. Only transport code sees its values."""
+    if not needs_review(payload):
+        return {}
+    current = _call.get()
+    source = _source.get()
+    if not current or not source:
+        return None
+    policy, blocks, call_id = current
+    arguments = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    labels = sorted(set(MARKER.findall(arguments)))
+    if not set(labels) <= source[1]:
+        return None
+    name = "confirm_private_arguments"
+    material = json.dumps(
+        [str(policy.tenant_id), call_id, name, identity, source[0], destination, arguments],
+        sort_keys=True,
+        default=str,
+    )
+    binding = hashlib.sha256(material.encode()).hexdigest().translate(_LETTERS)
+    # Project the structured arguments before serializing the read-only summary.
+    # Flattening first would bypass key-based redaction for nested credentials.
+    from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
+
+    public = project_and_redact_protocol_data("tools", {"name": name, "args": payload})["args"]
+    shown = json.dumps(public, ensure_ascii=False, sort_keys=True)
+    if set(MARKER.findall(shown)) != set(labels):
+        return None
+    preview = await checked_json(
+        policy, {"destination": destination, "arguments": shown}, direction="egress"
+    )
+    answer = interrupt(
+        {
+            "action_requests": [{"name": name, "args": preview}],
+            "review_configs": [
+                {
+                    "action_name": name,
+                    "allowed_decisions": ["approve", "reject"],
+                    "private_binding": binding,
+                    "private_source": source[0],
+                    "private_labels": labels,
+                }
+            ],
+        }
+    )
+    [choice] = answer["decisions"]
+    if choice["type"] == "reject":
+        return None
+    private = _delivery.get()
+    entry = private.pop(binding[:32], None) if private and choice["type"] == "approve" else None
+    if not entry or entry["binding"] != binding:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    values: dict[str, str] = json.loads(entry["value"])
+    if sorted(values) != labels:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    for value in values.values():
+        await _require_contact_only(policy, value)
+    if blocks and blocks.rules.packs_for("tool_args"):
+        results = await blocks.check(
+            [json.dumps(restore(payload, values), ensure_ascii=False)], "tool_args", record=False
+        )
+        if any(result.blocked for result in results):
+            raise GateRejected(GateReason.POLICY_BLOCKED)
+    return values

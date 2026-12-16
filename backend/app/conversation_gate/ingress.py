@@ -234,6 +234,7 @@ async def inspect_with_observations(
     *,
     identifier: bool | Literal["runtime", "server", "scoped"] = False,
     direction: Direction = "ingress",
+    source_id: str | None = None,
 ) -> tuple[str, tuple[tuple[str, int], ...]]:
     if policy.mode == "off":
         return text, ()
@@ -316,7 +317,12 @@ async def inspect_with_observations(
             totals = tuple(
                 sorted((key, min(count, MAX_OBSERVED_COUNT)) for key, count in counts.items())
             )
-            safe = apply(text, redactions, _REDACT_RULES, "input", b"").text if redactions else text
+            applied = apply(text, redactions, _REDACT_RULES, "input", b"") if redactions else None
+            safe = applied.text if applied else text
+            if source_id and applied:
+                from app.conversation_gate.tool_tickets import issue
+
+                safe = issue(policy, source_id, text, applied)
             return safe, totals
     except TimeoutError:
         raise GateRejected(GateReason.TIMEOUT) from None
@@ -449,7 +455,11 @@ async def admit(
             for identifier in identifiers:
                 if identifier is not None:
                     await inspect_text(policy, identifier, identifier=True)
-            safe, observed = await inspect_with_observations(policy, message.content)
+            safe, observed = await inspect_with_observations(
+                policy,
+                message.content,
+                source_id=message.id if public_ids and not retry_input_id else None,
+            )
             if frozen is not None:
                 from app.conversation_gate.web_content import checked_references
 

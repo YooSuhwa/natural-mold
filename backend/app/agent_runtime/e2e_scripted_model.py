@@ -1275,6 +1275,10 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=runtime_todo_message)])
 
         if messages and isinstance(messages[-1], ToolMessage):
+            if "E2E_PRIVATE_LOOKUP" in human_text:
+                matched = "directory_match" in messages[-1].text
+                message = AIMessage(content="Directory record found." if matched else "No match.")
+                return ChatResult(generations=[ChatGeneration(message=message)])
             if _is_rejected_tool_message(messages[-1]):
                 content = HITL_REJECTED_ACK_CONTENT
                 if settings.e2e_fixture_locale == "en":
@@ -1457,6 +1461,17 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
+        if "E2E_PRIVATE_LOOKUP" in human_text:
+            from app.conversation_gate.tool_tickets import MARKER
+
+            marker = MARKER.search(human_text)
+            message = AIMessage(
+                content="",
+                tool_calls=_single_search_tool_call(
+                    "directory", marker[0] if marker else "missing"
+                ),
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         if SEARCH_GROUP_MARKER in human_text:
             message = AIMessage(content="", tool_calls=_search_group_tool_calls())
             return ChatResult(generations=[ChatGeneration(message=message)])
