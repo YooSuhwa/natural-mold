@@ -12,6 +12,7 @@ from uuid import UUID
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.callbacks import AsyncCallbackManager, BaseCallbackHandler, BaseCallbackManager
 from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages.block_translators.openai import convert_to_openai_image_block
 from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_core.runnables.config import patch_config, set_config_context
 from langgraph.config import get_config
@@ -22,7 +23,21 @@ def text_digest(text: str) -> str:
 
 
 def content_digest(content: str | list[Any]) -> str:
-    """Hash the exact model-facing blocks without retaining their text or bytes."""
+    """Hash the same blocks LangChain reports to on_chat_model_start.
+
+    The model receives native image blocks, but the callback sees data URLs.
+    Convert only the exact shape emitted by AttachmentInputMiddleware so extra
+    fields, order, MIME type and image bytes still affect the receipt.
+    """
+    if isinstance(content, list):
+        content = [
+            convert_to_openai_image_block(block)
+            if isinstance(block, dict)
+            and block.get("type") == "image"
+            and block.keys() == {"type", "base64", "mime_type"}
+            else block
+            for block in content
+        ]
     return text_digest(json.dumps(content, sort_keys=True, ensure_ascii=False))
 
 

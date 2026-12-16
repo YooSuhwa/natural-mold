@@ -8,11 +8,13 @@ run that was sent them ends first.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from anyio import Path as AsyncPath
 from fastapi import HTTPException
 from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
@@ -197,6 +199,37 @@ async def test_attachments_wait_for_the_installation_to_allow_them(
         select(MessageAttachment.conversation_id).where(MessageAttachment.id == upload_id)
     )
     assert linked is None
+
+
+@pytest.mark.parametrize("rollover", [False, True])
+async def test_expiry_spares_accepted_uploads_until_delivery(
+    db: AsyncSession, tmp_path: Path, rollover: bool
+) -> None:
+    from app.services.chat.attachments import gc_orphan_attachments
+
+    run = await _running(db)
+    pending = await _upload(db, tmp_path)
+    abandoned = await _upload(db, tmp_path)
+    pending.created_at = abandoned.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(
+        hours=48
+    )
+    await db.commit()
+    expired_id = abandoned.id
+    row = await _send(db, run, attachment_ids=[pending.id])
+    if rollover:
+        await conversation_run_service.transition_run(db, run, "completed")
+        await db.commit()
+        await queue_at_end(db, row, OWNER)
+        assert row.status == "queued"
+
+    assert await gc_orphan_attachments(db, retention_hours=24) == 1
+    await db.refresh(pending)
+    assert await AsyncPath(pending.storage_path).is_file()
+    assert await db.get(MessageAttachment, expired_id) is None
+    if not rollover:
+        with pytest.raises(AppError) as expired:
+            await _send(db, run, attachment_ids=[expired_id])
+        assert expired.value.status == 404
 
 
 async def test_an_upload_is_checked_and_linked_when_the_instruction_is_accepted(
@@ -595,7 +628,7 @@ async def test_a_run_without_uploads_adds_nothing_while_instructions_are_text_on
 
 
 @pytest.mark.parametrize(
-    "change", [None, "drop_attachment", "rewrite_attachment", "drop_reference"]
+    "change", [None, "drop_attachment", "rewrite_attachment", "drop_reference", "rewrite_image"]
 )
 async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str | None
@@ -618,6 +651,7 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
     from app.services.conversation_run_steers import CONVERSATION_STEERS
     from app.tenancy.checkpoint_audit import run_configurable
     from tests.sqlite_test_engine import TestSession
+    from tests.test_attachment_inputs import _png
 
     monkeypatch.setattr("app.services.document_jobs.tenant_sessions", lambda _: TestSession)
     monkeypatch.setattr(steer, "tenant_session", lambda _: TestSession())
@@ -635,6 +669,7 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
     )
     assert inputs is not None
     upload = await _upload(db, tmp_path, body=b"the supplier list from the file")
+    image = await _upload(db, tmp_path, name="photo.png", mime="image/png", body=_png())
     reference = await _upload(
         db, tmp_path, conversation_id=run.conversation_id, body=b"pinned reference text"
     )
@@ -666,7 +701,15 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
                 if isinstance(message.content, list) and any(
                     "the supplier list from the file" in str(block) for block in message.content
                 ):
-                    if change == "drop_attachment":
+                    if change == "rewrite_image":
+                        blocks = [
+                            {**block, "base64": "YWJj"}
+                            if isinstance(block, dict) and block.get("type") == "image"
+                            else block
+                            for block in message.content
+                        ]
+                        message = message.model_copy(update={"content": blocks})
+                    elif change == "drop_attachment":
                         message = message.model_copy(update={"content": message.content[:1]})
                     elif change == "rewrite_attachment":
                         message = message.model_copy(
@@ -721,7 +764,7 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
             db,
             run,
             "이 파일 기준으로",
-            attachment_ids=[upload.id],
+            attachment_ids=[upload.id, image.id],
             resources=ChatResourceContextRequest(
                 resources=[ChatResourceReference(kind="file", id=reference.id)]
             ),
@@ -738,6 +781,10 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
     blocks = instruction.content
     assert isinstance(blocks, list)
     assert blocks[0] == {"type": "text", "text": "이 파일 기준으로"}
+    images = [b for b in blocks if isinstance(b, dict) and b.get("type") == "image"]
+    if change not in {"drop_attachment", "rewrite_attachment"}:
+        assert len(images) == 1
+        assert (images[0]["base64"] == "YWJj") == (change == "rewrite_image")
     assert ("the supplier list from the file" in str(blocks[1:])) == (
         change not in {"drop_attachment", "rewrite_attachment"}
     )
