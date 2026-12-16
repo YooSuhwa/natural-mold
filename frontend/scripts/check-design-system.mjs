@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { findJsxDesignIssues } from './design/jsx-guards.mjs'
+import { legacyIconButtons } from './design/legacy-icon-buttons.mjs'
+
+export { findJsxDesignIssues }
 
 const SCANNED_EXTENSIONS = new Set(['.css', '.ts', '.tsx'])
 
@@ -924,6 +928,7 @@ async function findDesignSystemIssues(rootDir = path.join(process.cwd(), 'src'))
       ? ZERO_TOLERANCE_RULES.filter((rule) => rule.id !== 'large-radius-utility')
       : ZERO_TOLERANCE_RULES
     issues.push(...findRuleIssues(source, filePath, rules))
+    issues.push(...findJsxDesignIssues(source, filePath, legacyIconButtons))
     if (primitive) continue
     issues.push(...findArbitraryLayoutIssues(source, filePath))
     issues.push(...findPositioningIssues(source, filePath))
@@ -959,6 +964,7 @@ export async function findDesignSystemWarnings(rootDir = path.join(process.cwd()
 
 async function main() {
   for (const group of [
+    legacyIconButtons,
     ARBITRARY_LAYOUT_ALLOWLIST,
     POSITIONING_UTILITY_ALLOWLIST,
     TYPOGRAPHY_UTILITY_ALLOWLIST,
@@ -972,6 +978,7 @@ async function main() {
 
   if (issues.length === 0) {
     console.log('Design system guard passed.')
+    console.log(`Reviewed legacy icon buttons: ${legacyIconButtons.length} exact JSX exceptions.`)
     console.log(
       `Allowed inline style exceptions: ${STYLE_ATTRIBUTE_ALLOWLIST.length} documented dynamic/layout cases.`,
     )
