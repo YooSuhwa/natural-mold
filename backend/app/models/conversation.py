@@ -39,6 +39,7 @@ PRIVATE_CHAT_SOURCES = DEDICATED_CHAT_SOURCES | {SETTINGS_TEST_SOURCE}
 class Conversation(RequiredOrgScope, Base):
     __tablename__ = "conversations"
     __table_args__ = (
+        Index("uq_execution_conversation", "id", "org_id", "tenant_id", unique=True),
         *resource_scope_constraints("conversations", system=False),
         CheckConstraint(
             "agent_lifecycle_state IN ('active', 'archived', 'purged')",

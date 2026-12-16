@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 SCOPE_INFO_KEY = "moldy_db_scope"
 REASON_INFO_KEY = "moldy_db_reason"
 ORG_INFO_KEY = "moldy_db_org"
-_SETTINGS = ("app.tenant_id", "app.user_id", "app.scope")
+_SETTINGS = ("app.tenant_id", "app.user_id", "app.scope", "app.org_id")
 
 
 class TenantScoped(Protocol):
@@ -187,7 +187,7 @@ def _apply_scope(
         return
     values = session.info.get(SCOPE_INFO_KEY)
     if values:
-        sql, params = _set_config(values)
+        sql, params = _set_config({**values, "app.org_id": str(session_org(session) or "")})
         connection.execute(text(sql), params)
         return
     global _unbound_transactions
@@ -229,7 +229,7 @@ async def bind_tenant(session: AsyncSession, ctx: TenantScoped) -> None:
     if session.in_transaction():
         connection = (await session.connection()).sync_connection
         if connection is not None and _supports_transaction_settings(connection):
-            sql, params = _set_config(values)
+            sql, params = _set_config({**values, "app.org_id": str(session_org(session) or "")})
             await session.execute(text(sql), params)
 
 

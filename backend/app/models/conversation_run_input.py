@@ -30,6 +30,7 @@ class ConversationRunInput(Base):
 
     __tablename__ = "conversation_run_inputs"
     __table_args__ = (
+        Index("uq_execution_input", "id", "conversation_id", unique=True),
         Index("uq_room_input_run", "id", "conversation_id", "run_id", unique=True),
         Index("uq_room_input_delivery", "id", "conversation_id", "delivery_key", unique=True),
         UniqueConstraint(

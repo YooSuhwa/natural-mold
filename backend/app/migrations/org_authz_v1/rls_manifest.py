@@ -26,6 +26,16 @@ from app.migrations.org_authz_v1.rls_children import CHILDREN
 
 DIRECT_TENANT: Final = frozenset(
     {
+        "execution_attempts",
+        "execution_budget_periods",
+        "execution_charge_links",
+        "execution_company_charges",
+        "execution_continuations",
+        "execution_effects",
+        "execution_participants",
+        "execution_requests",
+        "execution_reservation_scopes",
+        "execution_reservations",
         "access_requests",
         "ag_ui_command_receipts",
         "agent_api_keys",

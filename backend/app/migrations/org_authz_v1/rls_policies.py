@@ -187,6 +187,22 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         return _goal_policy(quote, name)
     if name == "independent_chat_jobs":
         return _independent_job_policy(quote, name)
+    if name.startswith("execution_") and name in DIRECT_TENANT:
+        company = f"tenant_id = {TENANT}"
+        accounting = "current_setting('app.execution_accounting', true) = 'on'"
+        if name in {"execution_budget_periods", "execution_company_charges"}:
+            boundary = f"{company} AND {accounting}"
+            return TablePolicy(name, *_scoped(boundary, boundary))
+        org = "nullif(current_setting('app.org_id', true), '')::uuid"
+        write = f"{company} AND (org_id = {org} OR (scope_kind = 'tenant' AND {accounting}))"
+        read = write
+        if name in {
+            "execution_reservations",
+            "execution_reservation_scopes",
+            "execution_charge_links",
+        }:
+            read = f"({write}) OR ({company} AND {accounting})"
+        return TablePolicy(name, *_scoped(read, write))
     if name in DIRECT_TENANT:
         write = f"tenant_id = {TENANT}"
         read = f"({write} OR tenant_id IS NULL)" if name in PLATFORM_CATALOG else write
