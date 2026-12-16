@@ -140,6 +140,16 @@ export function sanitizePlaywrightEnvironment(lane, inheritedEnvironment, projec
         }
       : inheritedEnvironment
   const environment = buildLaneEnvironment(lane, sourceEnvironment, project)
+  // Workers reload playwright.config after the parent sanitizes its environment.
+  if (
+    lane === 'scripted' &&
+    project === 'scripted-full' &&
+    !selectionOnly &&
+    !inheritedEnvironment.CI &&
+    inheritedEnvironment.E2E_LOCAL_TRACE === '1'
+  ) {
+    environment.E2E_LOCAL_TRACE = '1'
+  }
   if (lane !== 'live' || selectionOnly) return environment
 
   let liveBaseUrl

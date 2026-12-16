@@ -171,6 +171,13 @@ test.describe('Chat token usage hover', () => {
     await page.route(`**/api/conversations/${CONVERSATION_ID}`, (route) =>
       route.fulfill({ json: FAKE_CONVERSATION }),
     )
+    await page.route(`**/api/conversations/${CONVERSATION_ID}/working-document?cv=2`, (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      return route.fulfill({
+        headers: { 'cache-control': 'private, no-store' },
+        json: { generation: 0, document: null },
+      })
+    })
     await page.route(`**/api/conversations/${CONVERSATION_ID}/files`, (route) =>
       route.fulfill({ json: [] }),
     )

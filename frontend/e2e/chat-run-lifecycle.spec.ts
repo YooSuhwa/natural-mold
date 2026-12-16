@@ -179,6 +179,9 @@ test.describe('Chat run lifecycle API contract', () => {
       const spinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
       await expect(spinner).toBeVisible({ timeout: 10_000 })
 
+      // Finish only page setup requests. The slow stream must still be running.
+      await errors.expectReadyForReload(conversationId)
+      await waitForRunStatus(request, conversationId, runId, 'running')
       await page.reload()
 
       await expect(spinner).toBeVisible({ timeout: 10_000 })
@@ -310,7 +313,18 @@ test.describe('Chat run lifecycle API contract', () => {
         .poll(() => errors.confirmStaleReattachment(conversationId, publicRunId, seededRun.id))
         .toBe(true)
       expect(errors.network).toEqual([])
-      await page.reload()
+      await errors.expectReadyForReload(conversationId)
+      const [restored] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            new URL(response.url()).pathname ===
+              `/api/conversations/${conversationId}/ag-ui/history-page`,
+        ),
+        page.reload(),
+      ])
+      expect(restored.ok()).toBe(true)
+      expect(await restored.json()).toMatchObject({ history: { threadId: conversationId } })
       await expect(staleNotice).toHaveCount(1)
       await expect(staleNotice).toBeVisible()
       await expect(spinner).toBeHidden()
