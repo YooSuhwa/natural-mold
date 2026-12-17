@@ -80,7 +80,11 @@ async def activate(db: AsyncSession, ctx: OrgContext, row: Message) -> UUID | No
             context=ctx,
             source="chat",
             input_preview=None,
-            run_metadata={"inbox_source": SOURCE, ACTIVATION: str(row.id)},
+            run_metadata={
+                "team_worker_version": 4,
+                "inbox_source": SOURCE,
+                ACTIVATION: str(row.id),
+            },
         ),
     )
     run = await db.get_one(ConversationRun, accepted.run_id)

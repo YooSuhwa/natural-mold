@@ -459,7 +459,7 @@ i61 이전 코드의 런 워커는 지시 행의 첨부·참조 열을 읽지 �
 ### 11.1 워커 실행으로 바꾸기
 
 1. `alembic upgrade head`로 마이그레이션을 적용합니다.
-2. 런 워커(`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run`, Compose의 `run-worker`)를 먼저 올리고 하트비트를 확인합니다.
+2. 런 워커(`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run`, Compose의 `run-worker`)를 먼저 올리고 하트비트를 확인합니다.
 3. API 프로세스를 새 버전으로 교체합니다. 회사 동시 실행 한도는 모든 프로세스가 새 버전이 된 뒤에야 모든 입구에서 같은 기준으로 셉니다.
 
 ### 11.2 API 실행으로 되돌리기
@@ -469,7 +469,7 @@ i61 이전 코드의 런 워커는 지시 행의 첨부·참조 열을 읽지 �
 
    ```sql
    SELECT type, state, count(*) FROM jobs
-   WHERE type IN ('conversation.run', 'conversation.run@v2', 'conversation.run@v3',
+   WHERE type IN ('conversation.run', 'conversation.run@v2', 'conversation.run@v3', 'conversation.run@v4',
                   'conversation.room.run@v1', 'conversation.room.run@v2',
                   'conversation.room.run@v3', 'conversation.room.run@v4', 'conversation.room.run@v5',
                   'conversation.room.run@v6', 'trigger.run', 'agent_api.run')

@@ -76,6 +76,9 @@ def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
             run.status,
             run.is_active,
             run.source,
+            run.metadata_json["team_worker_version"].as_integer().label("team_version"),
+            run.metadata_json["team_reply_resume"].label("team_resume"),
+            run.metadata_json["team_question_start"].label("team_start"),
             select(receipt.run_id)
             .where(
                 receipt.run_id == run.id,
@@ -210,6 +213,18 @@ def _bound_job_type(row: Row[Any], tenant_id: uuid.UUID, input_id: uuid.UUID | N
     return protected_job_type(policy.detector_version) if policy is not None else RUN_JOB
 
 
+def _worker_type(row: Row[Any], ordinary: str) -> str:
+    if row.team_version is None:
+        return ordinary
+    if (
+        row.team_version != 4
+        or ordinary in site.ROOM_JOBS
+        or (row.team_resume is None) == (row.team_start is None)
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return site.TEAM_RUN_JOB
+
+
 async def enqueue_run(
     db: AsyncSession,
     context: OrgContext,
@@ -236,7 +251,7 @@ async def enqueue_run(
         or (context.input_id is not None and context.input_id != input_id)
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    job_type = _bound_job_type(binding, context.tenant_id, input_id)
+    job_type = _worker_type(binding, _bound_job_type(binding, context.tenant_id, input_id))
     if (
         isinstance(context, RoomExecutionContext)
         and context.run_id is not None
@@ -314,6 +329,7 @@ async def _state(
             expected_type = protected_job_type(policy.detector_version)
         else:
             expected_type = RUN_JOB
+        expected_type = _worker_type(row, expected_type)
     except GateRejected:
         return None
     if expected_type != context.type:

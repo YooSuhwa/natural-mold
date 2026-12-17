@@ -638,6 +638,12 @@ async def exercise_slot(
     await db.refresh(reply)
     await db.commit()
     assert resumed and resumed != worker.id
+    from app.models.job import Job
+
+    assert (
+        await db.scalar(select(Job.type).filter_by(resource_id=str(resumed)))
+        == "conversation.run@v4"
+    )
     if scenario == "streak":
         from app.conversation_runs.automatic import automatic_limit_reached
 

@@ -245,7 +245,7 @@ These job types use the same chat executor. Scheduled firings use `trigger.run` 
 Agent API calls use `agent_api.run`.
 
 Compose starts the `run-worker` service by default. For a native install start it with
-`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run`.
+`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run`.
 Its concurrency is set by `CHAT_RUN_WORKER_CONCURRENCY`. Workflow and memory jobs use
 the general worker's slots.
 

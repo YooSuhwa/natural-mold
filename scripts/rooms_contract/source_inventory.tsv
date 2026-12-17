@@ -1247,6 +1247,7 @@ conversation_runs/jobs.py	_run_binding	run.metadata_json[ROOM_CONTROL_METADATA_K
 conversation_runs/jobs.py	_state	context.type not in CHAT_JOBS or context.actor_id is None	capable-worker
 conversation_runs/jobs.py	_state	row.conversation_source == ROOM_SOURCE	capable-worker
 conversation_runs/jobs.py	_state	row.is_active or row.conversation_source == ROOM_SOURCE	capable-worker
+conversation_runs/jobs.py	_worker_type	row.team_version != 4 or ordinary in site.ROOM_JOBS or (row.team_resume is None) == (row.team_start is None)	capable-worker
 conversation_runs/jobs.py	enqueue_run	context.assignment_id if isinstance(context, RoomExecutionContext) else None	capable-worker
 conversation_runs/jobs.py	enqueue_run	isinstance(context, RoomExecutionContext) and (context.access != 'execute' or (context.run_id is not None and context.run_id != run_id) or (context.input_id is not None and context.input_id != input_id))	capable-worker
 conversation_runs/jobs.py	enqueue_run	isinstance(context, RoomExecutionContext) and context.run_id is not None and (context.control_version != binding.control_pin)	capable-worker
@@ -1261,7 +1262,7 @@ conversation_runs/room_controls.py	<module>	ROOM_CONTROL_METADATA_KEY: Final = '
 conversation_runs/room_controls.py	verified_control_version	not present	capable-worker
 conversation_runs/room_controls.py	verified_control_version	not room_text or not isinstance(value, int) or (not supports_room_controls(value))	capable-worker
 conversation_runs/room_controls.py	verified_control_version	supports_room_controls(value)	capable-worker
-conversation_runs/site.py	<module>	CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)	capable-worker
+conversation_runs/site.py	<module>	CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, TEAM_RUN_JOB, *ROOM_JOBS)	capable-worker
 conversation_runs/site.py	<module>	GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v3'	capable-worker
 conversation_runs/site.py	<module>	LEGACY_GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v2'	capable-worker
 conversation_runs/site.py	<module>	LEGACY_ROOM_TEXT_CONTROL_JOB: Final = 'conversation.room.run@v5'	capable-worker
@@ -1274,7 +1275,7 @@ conversation_runs/site.py	requires_task_worker	source != INDEPENDENT_JOB_SOURCE	
 conversation_runs/site.py	run_worker_alive	job_type in CHAT_JOBS	capable-worker
 conversation_runs/site.py	runs_held_by_workers	job_type in CHAT_JOBS	capable-worker
 conversation_runs/site.py	runs_held_by_workers	or_(and_(Job.type.in_(CHAT_JOBS), Job.idempotency_key.in_(keys)), and_(Job.type == API_JOB, Job.resource_id.in_(keys)))	capable-worker
-conversation_runs/site.py	runs_held_by_workers	run_key and (job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS) or leased or await run_worker_alive(platform, job_type))	capable-worker
+conversation_runs/site.py	runs_held_by_workers	run_key and (job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, TEAM_RUN_JOB, *ROOM_JOBS) or leased or await run_worker_alive(platform, job_type))	capable-worker
 conversation_runs/sources.py	web_input_path	conversation_source == ROOM_SOURCE	web
 conversation_runs/sources.py	web_input_path	conversation_source in ('ui', 'draft') and runtime_profile == 'standard'	web
 credentials/company_use.py	company_credential_usable	run_source='CHAT'	credential

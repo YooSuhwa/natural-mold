@@ -94,7 +94,7 @@ async def queue_reply(db: AsyncSession, ctx: OrgContext, mid: UUID) -> UUID | No
                 input_preview=None,
                 parent_run_id=run.id,
                 interrupt_id=iid,
-                run_metadata={RESUME: binding},
+                run_metadata={"team_worker_version": 4, RESUME: binding},
                 store_private_command=True,
             ),
         )

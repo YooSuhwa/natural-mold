@@ -6,6 +6,21 @@ Both immediate callbacks and their independently scheduled retries are listed.
 """
 
 ENTRIES = {
+    "services.team_takeover.takeover": (
+        "personal",
+        "locked_orphan_lease_missing prepare start_conversation_run",
+        "Only a fenced chat run with the private team checkpoint can transfer.",
+    ),
+    "team.activation.activate": (
+        "personal",
+        "lock_team resolve inspect_pending admit_chat_execution enqueue_run",
+        "Require the original private parent before creating the question turn.",
+    ),
+    "team.wakeup.queue_reply": (
+        "personal",
+        "lock_team admit_chat_execution enqueue_stored_run",
+        "Resume only the parked independent task bound to this private team.",
+    ),
     "services.conversation_run_execution._run_conversation": (
         "assignment",
         "private_callbacks _settle_personal_conversation "
