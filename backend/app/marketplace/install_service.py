@@ -150,6 +150,9 @@ async def install_item(
         logger.info("marketplace_install_unsupported_resource_type %s", item.resource_type)
         raise marketplace_item_not_found()
 
+    from app.skills.intake.evidence import legacy_write
+
+    await legacy_write(db, context)
     existing = await _existing_installation(db, item=item, user=user, context=context)
     if existing is not None:
         if body.install_mode == "reuse_or_update":
@@ -215,6 +218,10 @@ async def update_installation(
     if item.latest_version_id is None:
         raise marketplace_item_not_found()
 
+    if item.resource_type == "skill" and body.strategy != "keep_current":
+        from app.skills.intake.evidence import legacy_write
+
+        await legacy_write(db, context)
     latest = await _resolve_version(db, item=item, version_id=None)
 
     skill = (

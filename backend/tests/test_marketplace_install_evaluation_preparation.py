@@ -85,7 +85,7 @@ async def test_marketplace_install_succeeds_when_auto_prepare_fails(
         await db.commit()
 
         with patch(
-            "app.services.skill_evaluation_set_preparation.generate_skill_smoke_eval_payload",
+            "app.services.skill_evaluation_set_preparation.load_embedded_payload",
             side_effect=RuntimeError("provider timeout"),
         ):
             response = await client.post(

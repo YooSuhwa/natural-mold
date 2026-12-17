@@ -38,8 +38,17 @@ from app.database import Base
 from app.models.organization_base import Identity, Timestamps
 
 APPROVAL_STATUSES: Final = ("pending", "approved", "edited", "rejected", "expired", "canceled")
-APPROVAL_SOURCES: Final = ("chat", "trigger", "api", "subagent", "workflow", "registration", "room")
-APPROVAL_KINDS: Final = ("tool", "business", "registration")
+APPROVAL_SOURCES: Final = (
+    "chat",
+    "trigger",
+    "api",
+    "subagent",
+    "workflow",
+    "registration",
+    "room",
+    "skill_intake",
+)
+APPROVAL_KINDS: Final = ("tool", "business", "registration", "skill_intake_review")
 APPROVAL_CHANNELS: Final = ("chat", "inbox", "expiry", "emergency_stop")
 _TABLE = "approval_requests"
 
@@ -55,6 +64,8 @@ KIND_CHECK: Final = _in("kind", APPROVAL_KINDS)
 SHAPE_CHECK: Final = (
     "(kind = 'tool' AND conversation_id IS NOT NULL AND run_id IS NOT NULL) OR "
     "(kind = 'business' AND workflow_step_run_id IS NOT NULL)"
+    " OR (kind='skill_intake_review' AND source='skill_intake' AND resource_id IS NOT NULL "
+    "AND org_id IS NOT NULL AND run_id IS NULL)"
     " OR (kind = 'registration' AND resource_type IS NOT NULL AND resource_id IS NOT NULL)"
 )
 
@@ -175,6 +186,9 @@ class ApprovalRequest(Identity, Timestamps, Base):
     )
     resource_type: Mapped[str | None] = mapped_column(String(40))
     resource_id: Mapped[UUID | None] = mapped_column()
+    skill_intake_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("skill_intakes.id", ondelete="CASCADE")
+    )
     subject_user_id: Mapped[UUID] = mapped_column(
         ForeignKey(
             "users.id", ondelete="CASCADE", name="fk_approval_requests_subject_user_id_users"

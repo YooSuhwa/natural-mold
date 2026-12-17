@@ -6,11 +6,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
-from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.skill_builder.agent import SkillBuilderChatModel
-from app.services.skill_evaluation_case_generator_llm import GeneratedSkillEvaluationPayload
 from app.skills import service as skill_service
 from tests.test_marketplace_install_evaluation_preparation import (
     _ensure_test_user,
@@ -53,7 +50,7 @@ async def test_marketplace_install_commits_before_auto_prepare(
     prepare.assert_awaited_once()
 
 
-async def test_marketplace_install_generates_evals_without_open_transaction(
+async def test_marketplace_install_never_prepares_a_model_or_generates_evals(
     client: AsyncClient,
     db: AsyncSession,
     tmp_path: Path,
@@ -63,34 +60,13 @@ async def test_marketplace_install_generates_evals_without_open_transaction(
         item = await _published_skill_item(db, tmp_path, include_evals=False)
         await db.commit()
 
-        async def build_model(_db: AsyncSession) -> SkillBuilderChatModel:
-            return SkillBuilderChatModel(
-                model=FakeListChatModel(responses=[]),
-                model_name="fake-smoke-model",
-            )
-
-        async def generate_payload(
-            generation_db: AsyncSession,
-            **_kwargs,
-        ) -> GeneratedSkillEvaluationPayload:
-            assert not generation_db.in_transaction()
-            return GeneratedSkillEvaluationPayload(
-                payload={
-                    "name": "Generated smoke evaluation",
-                    "evals": [{"input": "Summarize this note.", "expected": "Summary."}],
-                },
-                model_name="fake-smoke-model",
-            )
-
         with (
             patch(
-                "app.marketplace.evaluation_preparation.build_skill_builder_chat_model",
-                side_effect=build_model,
-            ),
+                "app.services.skill_evaluation_set_preparation.build_skill_builder_chat_model",
+            ) as model,
             patch(
                 "app.services.skill_evaluation_set_preparation.generate_skill_smoke_eval_payload",
-                side_effect=generate_payload,
-            ),
+            ) as generator,
         ):
             response = await client.post(
                 f"/api/marketplace/items/{item.id}/install",
@@ -99,10 +75,12 @@ async def test_marketplace_install_generates_evals_without_open_transaction(
 
     assert response.status_code == 201, response.text
     installed_skill_id = uuid.UUID(response.json()["installed_skill_id"])
-    assert await _latest_evaluation_set(db, installed_skill_id) is not None
+    model.assert_not_awaited()
+    generator.assert_not_awaited()
+    assert await _latest_evaluation_set(db, installed_skill_id) is None
 
 
-async def test_marketplace_install_succeeds_when_model_resolution_fails(
+async def test_marketplace_install_succeeds_when_embedded_preparation_fails(
     client: AsyncClient,
     db: AsyncSession,
     tmp_path: Path,
@@ -113,7 +91,7 @@ async def test_marketplace_install_succeeds_when_model_resolution_fails(
         await db.commit()
 
         with patch(
-            "app.marketplace.evaluation_preparation.build_skill_builder_chat_model",
+            "app.marketplace.evaluation_preparation.prepare_skill_evaluation_set",
             side_effect=RuntimeError("provider package missing"),
         ):
             response = await client.post(

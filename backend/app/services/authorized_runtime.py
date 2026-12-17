@@ -128,7 +128,14 @@ async def bind_authorized_runtime(
 ) -> AuthorizedRuntime:
     """Resolve the allowed links' credentials (``RunCredentialResolver``) and skills."""
     from app.services import chat_service
+    from app.skills.intake.evidence import verify
 
+    proofs = {}
+    for link in plan.skill_links:
+        if link.skill is not None:
+            evidence = await verify(db, plan.subject.context, link.skill)
+            if evidence:
+                proofs[str(link.skill.id)] = evidence.plan()
     skipped: list[dict[str, Any]] = []
     tools_config = await chat_service.build_tools_config(
         plan.agent,
@@ -144,7 +151,11 @@ async def bind_authorized_runtime(
     )
     if skipped:
         plan = replace(plan, connection_skipped=tuple(skipped))
-    return AuthorizedRuntime(path, plan, tools_config, authorized_skills(plan))
+    descriptors = authorized_skills(plan)
+    for raw in descriptors:
+        if raw.get("id") in proofs:
+            raw["inspection"] = proofs[raw["id"]]
+    return AuthorizedRuntime(path, plan, tools_config, descriptors)
 
 
 __all__ = [

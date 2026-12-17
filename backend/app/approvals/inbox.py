@@ -164,6 +164,10 @@ async def decide(
     if service.aware(row.expires_at) <= service.now():
         raise InboxError("approval_expired", "the approval request has expired")
     _check_decisions(row, decisions)
+    if row.kind == "skill_intake_review":
+        from app.skills.intake.review import decide as review
+
+        return await review(db, context, row, decisions)
     if row.source == "room":
         from app.approvals.room_waits import decide_room_approval
 
@@ -203,6 +207,12 @@ async def _decides(
     db: AsyncSession, row: ApprovalRequest, user: CurrentUser, context: OrgContext
 ) -> bool:
     """A registration is decided by administrators, anything else by its one decider."""
+    if row.kind == "skill_intake_review":
+        return (
+            row.org_id == context.org_id
+            and row.subject_user_id != context.user_id
+            and await registrations.can_decide(db, row, context)
+        )
     if row.kind == "registration":
         return await registrations.can_decide(db, row, context)
     return row.decider_user_id == user.id
@@ -369,6 +379,21 @@ async def _expire_one(due: _Due) -> None:
             await workflow_approvals.expire(db, row)
             await db.commit()
             return
+        if row.kind == "skill_intake_review":
+            from app.models.skill_intake import SkillIntake
+
+            await db.execute(
+                update(SkillIntake)
+                .where(SkillIntake.approval_id == row.id, SkillIntake.state == "awaiting_review")
+                .values(state="expired")
+            )
+            await db.execute(
+                update(ApprovalRequest)
+                .where(ApprovalRequest.id == row.id, ApprovalRequest.status == "pending")
+                .values(status="expired")
+            )
+            await db.commit()
+            return
         if row.kind == "registration":
             await registrations.expire(db, row)
             await db.commit()
@@ -495,7 +520,7 @@ async def notify_expiring() -> int:
                 kind="approval.expiring",
                 recipients=(
                     await registrations.deciders(db, row)
-                    if row.kind == "registration"
+                    if row.kind in ("registration", "skill_intake_review")
                     else [row.decider_user_id]
                 ),
                 tenant_id=row.tenant_id,

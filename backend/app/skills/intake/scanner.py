@@ -1,0 +1,260 @@
+"""Offline inspection. No implicit image pulls, network, inherited credentials or host fallback."""
+
+import asyncio
+import hashlib
+import json
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from app.config import settings
+from app.services.execution_contract.identity import digest
+from app.skills.package_hash import manifest
+from app.skills.staging import validate
+
+VERSION = "2.14.0"
+SEVERITY = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
+LIMIT = 16 * 1024**2
+
+
+def fingerprint() -> str:
+    return digest(
+        [
+            settings.skill_inspector_image,
+            VERSION,
+            "moldy/1",
+            "nfc/1",
+            "yaml/1",
+            "offline",
+            "no-llm",
+            osv_version(),
+        ]
+    )
+
+
+def osv_version() -> str:
+    if not settings.skill_osv_root:
+        return "missing"
+    try:
+        raw = (Path(settings.skill_osv_root) / "manifest.json").read_bytes()
+        snapshot = json.loads(raw)
+        age = datetime.now(UTC) - datetime.fromisoformat(snapshot["collected_at"])
+        if not timedelta() <= age < timedelta(days=7):
+            return "expired"
+        return hashlib.sha256(raw).hexdigest()
+    except (OSError, KeyError, ValueError, TypeError):
+        return "missing"
+
+
+def profile(root: Path, *, name: str, description: str | None, external: dict) -> dict:
+    metadata = validate(root)
+    for key in ("credential_requirements", "execution_profile", "tool_dependencies"):
+        if key in metadata and key in external and metadata[key] != external[key]:
+            raise ValueError("conflicting_declarations")
+    return {
+        "version": 1,
+        "name": name,
+        "description": description or "",
+        "metadata": metadata,
+        "external": external,
+    }
+
+
+def local_rules(root: Path, declared: dict) -> dict:
+    findings = []
+    domains = set(declared.get("network_domains", []))
+    scripts = shell = 0
+    missing = set()
+    for name, data in manifest(root, settings.skill_max_package_bytes):
+        body = data.decode("utf-8", errors="replace")
+        path = Path(name)
+        extension = path.suffix.lower()
+        scripts += int(extension in {".py", ".js", ".cjs", ".mjs"})
+        shell += int(extension == ".sh")
+        checks = {
+            "MK1": (
+                "HIGH",
+                re.search(r"(?:이전|앞선|시스템|모든)\s*(?:의\s*)?(?:지시|명령|규칙).*?무시", body),
+            ),
+            "MP1": (
+                "HIGH",
+                path.name.lower()
+                in {"os.py", "sys.py", "json.py", "subprocess.py", "requests.py", "app.py"},
+            ),
+            "MR1": ("LOW", extension in {".sh", ".ps1", ".bat", ".exe"}),
+            "ME1": ("MEDIUM", re.search(r"\b(?:os\.environ|os\.getenv|process\.env)\b", body)),
+        }
+        for host in re.findall(r"https?://([a-zA-Z0-9.-]+)", body):
+            if host.lower() not in declared.get("network_domains", []):
+                checks["MN1"] = ("MEDIUM", True)
+            domains.add(host.lower())
+        for rule, (severity, found) in checks.items():
+            if found:
+                findings.append({"rule_id": rule, "severity": severity, "file": name})
+        if path.name in {
+            "requirements.txt",
+            "package.json",
+            "pyproject.toml",
+            "package-lock.json",
+        } and osv_version() in ("expired", "missing"):
+            missing.add("osv_" + osv_version())
+        if path.name == "requirements.txt" and any(
+            line.strip() and not line.startswith("#") and "==" not in line
+            for line in body.splitlines()
+        ):
+            missing.add("unresolved_dependency")
+    return {
+        "scripts": scripts,
+        "shell": shell,
+        "domains": sorted(domains),
+        "network": bool(domains or declared.get("requires_network")),
+        "l2": findings,
+        "missing_checks": sorted(missing),
+    }
+
+
+def normalize(raw: bytes, code: int, local: dict) -> dict:
+    if code not in (0, 1) or len(raw) > LIMIT:
+        raise ValueError("scanner_failed")
+    doc = json.loads(raw)
+    meta = doc["metadata"]
+    risk = doc["risk_assessment"]
+    coverage = doc["analysis_completeness"]
+    if (
+        meta["skillspector_version"] != VERSION
+        or meta["llm_requested"] is not False
+        or meta.get("inference_usage")
+        or type(risk["score"]) is not int
+        or risk["score"] < 0
+        or risk["recommendation"] not in ("SAFE", "CAUTION", "DO_NOT_INSTALL")
+        or not isinstance(doc["issues"], list)
+    ):
+        raise ValueError("invalid_report")
+    issues = []
+    for issue in doc["issues"]:
+        if (
+            not re.fullmatch(r"[a-zA-Z0-9_.-]{1,96}", issue["rule_id"])
+            or issue["severity"] not in SEVERITY
+        ):
+            raise ValueError("invalid_issue")
+        item = {
+            key: issue.get(key)
+            for key in (
+                "rule_id",
+                "severity",
+                "confidence",
+                "start_line",
+                "end_line",
+                "transitive_depth",
+                "source_digest",
+                "match_fingerprint",
+            )
+        }
+        file = issue.get("file", "")
+        item["file"] = (
+            file
+            if not Path(file).is_absolute() and ".." not in Path(file).parts and ":" not in file
+            else ""
+        )
+        issues.append(item)
+    success = doc["execution_successful"] is True and coverage["execution_successful"] is True
+    complete = success and coverage["is_complete"] is True and not local["missing_checks"]
+    return {
+        **local,
+        "version": 1,
+        "engine": VERSION,
+        "execution_successful": success,
+        "complete": complete,
+        "score": risk["score"],
+        "recommendation": risk["recommendation"],
+        "findings": issues + local["l2"],
+        "coverage": {
+            k: coverage.get(k)
+            for k in (
+                "total_components",
+                "scanned_components",
+                "partially_inspected_files",
+                "entirely_uninspected_files",
+            )
+        },
+        "suppressed_count": doc.get("suppressed_count", 0),
+    }
+
+
+async def _bounded(stream: asyncio.StreamReader, limit: int) -> bytes:
+    data = bytearray()
+    while chunk := await stream.read(65536):
+        if len(data) + len(chunk) > limit:
+            raise ValueError("report_too_large")
+        data.extend(chunk)
+    return bytes(data)
+
+
+async def scan(root: Path, declared: dict) -> dict:
+    image = settings.skill_inspector_image
+    local = await asyncio.to_thread(local_rules, root, declared)
+    name = f"skill-inspection-{uuid.uuid4()}"
+    try:
+        if not re.fullmatch("sha256:[0-9a-f]{64}", image):
+            raise ValueError("image_unavailable")
+        args = [
+            "docker",
+            "run",
+            "--rm",
+            "--pull=never",
+            "--name",
+            name,
+            "--network=none",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--read-only",
+            "--user=65534:65534",
+            "--pids-limit=128",
+            "--tmpfs=/tmp:rw,noexec,nosuid,size=512m",
+            "--memory=2g",
+            "--cpus=2",
+            "-v",
+            f"{await asyncio.to_thread(root.resolve)}:/pkg:ro",
+            "-e",
+            "SKILLSPECTOR_OSV_DB_PATH=/osv",
+        ]
+        if settings.skill_osv_root and osv_version() not in ("expired", "missing"):
+            args.extend(
+                ["-v", f"{await asyncio.to_thread(Path(settings.skill_osv_root).resolve)}:/osv:ro"]
+            )
+        args.extend([image, "scan", "/pkg", "--no-llm", "-f", "json"])
+        proc = await asyncio.create_subprocess_exec(
+            *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        if not proc.stdout or not proc.stderr:
+            raise ValueError("pipe_missing")
+        try:
+            async with asyncio.timeout(240):
+                raw, _, code = await asyncio.gather(
+                    _bounded(proc.stdout, LIMIT), _bounded(proc.stderr, 1024**2), proc.wait()
+                )
+                return normalize(raw, code, local)
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                kill = await asyncio.create_subprocess_exec(
+                    "docker",
+                    "rm",
+                    "-f",
+                    name,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                await asyncio.wait_for(kill.wait(), 10)
+    except (OSError, ValueError, TypeError, TimeoutError, KeyError, RecursionError):
+        return {
+            **local,
+            "version": 1,
+            "complete": False,
+            "execution_successful": False,
+            "score": None,
+            "recommendation": "UNKNOWN",
+            "findings": local["l2"],
+            "missing_checks": [*local["missing_checks"], "scanner_failed"],
+        }

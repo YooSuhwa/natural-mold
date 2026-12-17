@@ -191,6 +191,10 @@ async def _validate_skill_ids_owned(
         )
     )
     valid = await _widen(db, context, "skill", skill_ids, {row[0] for row in result.all()})
+    from app.skills.intake.evidence import verify
+
+    for skill in await db.scalars(select(Skill).where(Skill.id.in_(valid))):
+        await verify(db, context, skill)
     invalid = [str(i) for i in skill_ids if i not in valid]
     if invalid:
         raise HTTPException(

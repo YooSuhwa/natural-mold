@@ -21,5 +21,10 @@ async def _probe(context: JobContext) -> dict[str, Any]:
 
 
 def register_builtin() -> None:
+    from app.skills.intake.worker import inspect
+    from app.skills.intake.workflow import JOB
+
+    if registry.get(JOB) is None:
+        registry.register(registry.JobType(JOB, inspect, lease_seconds=300, max_attempts=2))
     if registry.get(PROBE) is None:
         registry.register(registry.JobType(PROBE, _probe, lease_seconds=30, max_attempts=1))

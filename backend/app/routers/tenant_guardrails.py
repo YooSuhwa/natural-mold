@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.policies import GOVERNANCE, SELF, authz_policy
 from app.dependencies import CurrentUser, get_current_user, get_db, verify_csrf
+from app.exceptions import AppError
 from app.routers.conversation_gate_http import (
     BoundedConversationJsonRoute,
     ConversationErrorResponse,
@@ -38,14 +39,21 @@ from app.schemas.guardrails import (
     ToolPolicyUpdate,
 )
 from app.services import (
+    audit_service,
     conversation_gate_admin,
     conversation_gate_preview,
     guardrails_admin,
     registration_admin,
     tool_policies_admin,
 )
-from app.services.tenants.versioning import etag
-from app.tenancy.admin_context import TenantAdminContext
+from app.services.tenants.versioning import bump_timestamp, etag, parse_version, utc_timestamp
+from app.skills.intake.policy import ExceptionRule
+from app.skills.intake.policy import Policy as IntakePolicy
+from app.tenancy.admin_context import (
+    TenantAdminContext,
+    TenantAdminTarget,
+    load_tenant_admin_context,
+)
 
 router = APIRouter(
     prefix="/api/tenants/{tenant_id}/guardrails",
@@ -328,3 +336,122 @@ async def put_registration_settings(
     return JSONResponse(
         content=result.model_dump(mode="json"), headers={"ETag": etag(result.updated_at)}
     )
+
+
+def _intake_view(context):
+    rules = IntakePolicy.model_validate((context.tenant.settings or {}).get("skill_intake", {}))
+    return JSONResponse(
+        content=rules.model_dump(mode="json", exclude={"exceptions"}),
+        headers={"ETag": etag(context.tenant.updated_at)},
+    )
+
+
+@router.get("/skill-intake")
+@authz_policy(SELF)
+async def get_intake_policy(context: TenantAdminContext = Depends(company_context)):
+    return _intake_view(context)
+
+
+async def _intake_admin(db, context, match=None, *, read=False):
+    fresh = await load_tenant_admin_context(
+        db, context.actor, TenantAdminTarget(context.tenant.id, permission="can_manage_tenant")
+    )
+    if not read:
+        if not match:
+            raise AppError("version_required", "최신 설정을 먼저 불러와 주세요.", 428)
+        if parse_version(match, quoted=True) != utc_timestamp(fresh.tenant.updated_at):
+            raise AppError("stale_version", "설정이 바뀌었습니다. 다시 확인해 주세요.", 412)
+    return fresh, IntakePolicy.model_validate((fresh.tenant.settings or {}).get("skill_intake", {}))
+
+
+async def _save_intake(db, fresh, rules):
+    tenant = fresh.tenant
+    rules.version += 1
+    tenant.settings = {**(tenant.settings or {}), "skill_intake": rules.model_dump(mode="json")}
+    tenant.updated_at = bump_timestamp(tenant.updated_at)
+    await audit_service.record_event(
+        db,
+        actor_type="user",
+        actor_user_id=fresh.actor.id,
+        action="skill_intake.policy_changed",
+        target_type="tenant",
+        target_id=tenant.id,
+        tenant_id=tenant.id,
+        outcome="success",
+        metadata={"version": rules.version, "mode": rules.mode},
+    )
+    await db.commit()
+    await db.refresh(tenant)
+
+
+@router.put("/skill-intake")
+@authz_policy(GOVERNANCE)
+async def update_intake_policy(
+    payload: IntakePolicy,
+    db: AsyncSession = Depends(get_db),
+    context: TenantAdminContext = Depends(company_context),
+    if_match: str | None = Header(None),
+    _csrf: None = Depends(verify_csrf),
+):
+    fresh, rules = await _intake_admin(db, context, if_match)
+    payload.version = rules.version
+    payload.exceptions = rules.exceptions
+    await _save_intake(db, fresh, payload)
+    return _intake_view(fresh)
+
+
+@router.get("/skill-intake/exceptions")
+@authz_policy(GOVERNANCE)
+async def list_intake_exceptions(
+    db: AsyncSession = Depends(get_db), context: TenantAdminContext = Depends(company_context)
+):
+    fresh, rules = await _intake_admin(db, context, read=True)
+    return JSONResponse(
+        content=rules.model_dump(mode="json")["exceptions"],
+        headers={"ETag": etag(fresh.tenant.updated_at)},
+    )
+
+
+@router.post("/skill-intake/exceptions", status_code=201)
+@authz_policy(GOVERNANCE)
+async def add_intake_exception(
+    payload: ExceptionRule,
+    db: AsyncSession = Depends(get_db),
+    context: TenantAdminContext = Depends(company_context),
+    if_match: str | None = Header(None),
+    _csrf: None = Depends(verify_csrf),
+):
+    from app.config import settings
+    from app.models.organization import Organization
+    from app.skills.intake.evidence import now
+
+    fresh, rules = await _intake_admin(db, context, if_match)
+    org = await db.get(Organization, payload.org_id)
+    if not org or org.tenant_id != fresh.tenant.id:
+        raise AppError("not_found", "조직을 찾을 수 없습니다.", 404)
+    if (
+        settings.personal_docker
+        or len(rules.exceptions) >= 200
+        or payload.expires_at <= now()
+        or payload.rule in {"TT3", "YR1", "YR2", "SECRET", *rules.always_block_rules}
+        or any(r.id == payload.id for r in rules.exceptions)
+    ):
+        raise AppError("invalid_exception", "이 규칙에 예외를 추가할 수 없습니다.", 422)
+    rules.exceptions.append(payload)
+    await _save_intake(db, fresh, rules)
+    return payload
+
+
+@router.delete("/skill-intake/exceptions/{exception_id}", status_code=204)
+@authz_policy(GOVERNANCE)
+async def delete_intake_exception(
+    exception_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    context: TenantAdminContext = Depends(company_context),
+    if_match: str | None = Header(None),
+    _csrf: None = Depends(verify_csrf),
+) -> Response:
+    fresh, rules = await _intake_admin(db, context, if_match)
+    rules.exceptions = [r for r in rules.exceptions if r.id != exception_id]
+    await _save_intake(db, fresh, rules)
+    return Response(status_code=204)

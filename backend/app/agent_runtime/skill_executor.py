@@ -208,6 +208,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         if descriptor is None:
             return f"Error: skill not attached to this agent: {requested_slug}"
 
+        if ctx.recheck:
+            await ctx.recheck()
         resolved = descriptor.runtime_storage_path.resolve()
         if not resolved.is_relative_to(ctx.runtime_root.resolve()) or not resolved.is_dir():
             return f"Error: invalid skill directory: {skill_directory}"

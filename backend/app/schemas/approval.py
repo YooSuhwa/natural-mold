@@ -63,6 +63,7 @@ class InboxDecision(BaseModel):
 
     type: Literal["approve", "edit", "reject"]
     edited_action: EditedAction | None = None
+    decision_digest: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     message: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")

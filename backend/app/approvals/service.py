@@ -51,7 +51,7 @@ from app.services import audit_service
 if TYPE_CHECKING:
     from app.authz.room_execution_context import RoomExecutionContext
 
-_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(("registration",))
+_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(("registration", "skill_intake"))
 _NOT_APPROVALS: Final = frozenset({"ask_user"})
 _REASONS: Final = {"expiry": "approval_expired", "emergency_stop": "emergency_stop"}
 
@@ -568,7 +568,7 @@ async def _mine(
     personal = await readable_approval(db, context)
     own = and_(
         personal,
-        ApprovalRequest.kind != "registration",
+        ApprovalRequest.kind.notin_(("registration", "skill_intake_review")),
         ApprovalRequest.decider_user_id == context.user_id,
         or_(ApprovalRequest.org_id == context.org_id, ApprovalRequest.org_id.is_(None)),
     )
@@ -593,7 +593,13 @@ async def _mine(
     )
     if scope == "organization":
         registrations = and_(registrations, ApprovalRequest.org_id == context.org_id)
-    return or_(own, registrations)
+    reviews = and_(
+        ApprovalRequest.kind == "skill_intake_review",
+        ApprovalRequest.tenant_id == context.tenant_id,
+        ApprovalRequest.org_id == context.org_id,
+        ApprovalRequest.subject_user_id != context.user_id,
+    )
+    return or_(own, registrations, reviews)
 
 
 def _of_parent(context: OrgContext, parent_conversation_id: uuid.UUID) -> ColumnElement[bool]:

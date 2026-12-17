@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-import shutil
 import uuid
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
-from tempfile import TemporaryDirectory
+from pathlib import PurePosixPath
 
 from app.models.skill_builder_session import JsonValue
 from app.skills.package_hash import compute_package_tree_hash
 from app.skills.packager import PackageInfo, extract_package
-from app.storage.paths import ensure_relative, resolve_company_data_path, skill_storage_dir
+from app.storage.paths import resolve_company_data_path, skill_storage_dir
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,17 +25,16 @@ def replace_skill_storage(
     current_storage_path: str | None,
     zip_bytes: bytes,
 ) -> PackageReplacement:
-    storage_path = ensure_relative(
-        _skill_dir(skill_id, tenant_id, current_kind, current_storage_path)
-    )
+    from app.skills.staging import staging, validate
+    from app.storage.paths import tenant_relative
+
+    storage_path = tenant_relative(tenant_id, f"skill-versions/{skill_id}/{uuid.uuid4()}")
     root = resolve_company_data_path(storage_path, tenant_id)
-    with TemporaryDirectory() as temp_dir:
-        extracted = Path(temp_dir) / "skill"
+    with staging(tenant_id) as extracted:
         info = extract_package(zip_bytes, extracted)
+        validate(extracted)
         root.parent.mkdir(parents=True, exist_ok=True)
-        if root.exists():
-            shutil.rmtree(root)
-        shutil.copytree(extracted, root)
+        extracted.rename(root)
     return PackageReplacement(
         info=info,
         content_hash=compute_package_tree_hash(root),

@@ -45,6 +45,9 @@ async def upload_package_skill(
     authz: AuthzService = Depends(get_authz),
 ) -> SkillResponse:
     await require_create_skill(authz, context)
+    from app.skills.intake.evidence import legacy_write
+
+    await legacy_write(db, context)
     file_data = await file.read(settings.skill_max_package_bytes + 1)
     if len(file_data) > settings.skill_max_package_bytes:
         from app.exceptions import AppError

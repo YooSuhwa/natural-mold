@@ -127,6 +127,11 @@ async def prepare_runtime_components_impl(
     """Build standard or trigger components before Deep Agents graph creation."""
     assert_pre_marker("prepare_runtime_components_impl")
     cfg.agent_skills = [] if cfg.goal_followup else skills_on(cfg.tool_risk, cfg.agent_skills)
+    from app.skills.intake.evidence import guard_runtime
+
+    if cfg.agent_skills:
+        async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+            await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills)
 
     last_mark = bindings.perf_counter()
 
@@ -355,6 +360,13 @@ async def prepare_runtime_components_impl(
             and cfg.usage_root_agent_id is None
         ):
             skill_ctx.goal_sandbox_run_id = run_id
+
+        async def check_mounted():
+            async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+                await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills, skill_ctx)
+
+        await check_mounted()
+        skill_ctx.recheck = check_mounted
         if cfg.user_id and execute_skills:
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await bindings.resolve_runtime_credentials(skill_ctx, db=runtime_db, cfg=cfg)

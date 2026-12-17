@@ -255,6 +255,9 @@ async def publish_skill(
     )
     if skill is None or skill.user_id != user.id:
         raise skill_not_found()
+    from app.skills.intake.evidence import verify
+
+    await verify(db, context, skill, publish=True)
 
     if body.visibility not in ("private", "restricted", "public", "unlisted"):
         raise marketplace_invalid_visibility(f"unsupported publish visibility: {body.visibility}")

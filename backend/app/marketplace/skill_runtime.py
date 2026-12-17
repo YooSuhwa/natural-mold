@@ -138,6 +138,7 @@ class SkillToolContext:
         default_factory=dict, kw_only=True
     )
     document_script: Path | None = field(default=None, kw_only=True)
+    recheck: Callable[[], Awaitable[None]] | None = field(default=None, kw_only=True)
     requires_sandbox: bool = field(default=False, kw_only=True)
     tenant_id: uuid.UUID = field(kw_only=True)
 
@@ -214,7 +215,12 @@ def _materialize_skill(descriptor: SkillRuntimeDescriptor, runtime_root: Path) -
         target.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, target / "SKILL.md")
     else:
-        shutil.copytree(src, target, symlinks=False)
+        from app.skills.package_hash import manifest
+
+        for rel, body in manifest(src):
+            dest = target / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
 
 
 def _build_descriptor_from_skill_dict(

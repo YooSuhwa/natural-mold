@@ -79,6 +79,9 @@ async def create_text_skill(
     authz: AuthzService = Depends(get_authz),
 ):
     await require_create_skill(authz, context)
+    from app.skills.intake.evidence import legacy_write
+
+    await legacy_write(db, context)
     try:
         skill = await skill_service.create_text_skill(
             db,
@@ -419,6 +422,9 @@ async def export_package_skill(
     authz: AuthzService = Depends(get_authz),
 ) -> Response:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
+    from app.skills.intake.evidence import verify
+
+    await verify(db, context, skill, publish=True)
     if skill.kind != "package":
         raise invalid_skill_package("only package skills can be exported")
     try:

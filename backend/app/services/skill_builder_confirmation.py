@@ -93,7 +93,12 @@ async def confirm_builder_session(
     *,
     context: OrgContext,
     zip_from_workspace: bool = False,
+    inspected: bool = False,
 ) -> Skill:
+    if not inspected:
+        from app.skills.intake.evidence import legacy_write
+
+        await legacy_write(db, context)
     session = await load_mutation_session(db, SkillBuilderMutationTarget(session.id, context))
     require_session_workspace(session)
     user_id = context.user_id
