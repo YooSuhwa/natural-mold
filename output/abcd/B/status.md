@@ -45,3 +45,37 @@
 - register_profile은 배포자용으로 동일 규격은 재사용하고 폐기·교체된 규격은 거부. review_installed는 설치 원본을 변경하지 않고 조직·소유자별 기존 설치를 페이지로 재검사. D 판정과 전송 파일, 접속 세대, 명령, 승인 시점과 단가를 검증. S0 권한 잠금 이후 자료를 읽고 같은 거래에서 비용 예약. compare·동일 인자 병렬·D 누락·사전 허용 변조·OFF·계정과 리비전 변경을 추가.
 - matrix4.log 4개 통과. 14건씩 4회. 사전 허용은 서버 동의 함수에 동일한 요청 지문을 전달. 묶음 1회는 03, 개별 2회는 03·04, 두 도구에 명시한 always는 01~14. 승인 요청 생성·결정, 새 run과 워커, Docker 렌더 및 저장은 실제 처리. 모델·D·제공자와 재개 실행 생성은 시험에서 공급. 브라우저 카드 수와 별도. 각 8개 파일과 사진 2장 합계 0.068 USD 대역.
 - reg2.log 635 통과, 실패 2, 건너뜀 1. DOCX·HWP 업로드에 필요한 리더가 격리 환경에 빠졌고 한글 PDF 시험 플래그도 빠짐. 전용 reader 442138e88ba0 및 TEST_HANGUL_PDF=enabled 적용. reg3.log 640 통과, reg4.log 관련 220 통과(일부 중복). 비동기 Connection._cancel 및 LangGraph v3 베타 경고. alltypes.log 변경된 백엔드 앱·시험 Pyright 0, ruffall2.log Ruff 통과. docs2.log 286개 문서 등록 확인.
+
+## 최종 인수 결과
+
+기능 커밋 42a6b06ef까지 반영한 뒤 비용 카드 시각 표시와 실행 횟수 시험을 추가했다. 소스는 이 워크트리 안의 backend/app, 시험은 backend/tests 기준이다. 로그는 이 파일과 같은 디렉터리에 두고, 시나리오별 14건의 결정과 사유, 등록된 파일별 버전과 SHA-256, 엔진 해시는 acceptance.json에 기록했다. 각 단계의 테스트 수는 서로 겹친다.
+
+|검증|근거와 인수 기준|확인 결과 및 남은 범위|
+|---|---|---|
+|01 순차 실행|test_skill_plan_contract, execution_contract/test_skill_sequence, matrix5.log|4회 모두 14건 완료. 기본 내부 12건은 확인 0회. 사진을 포함해 사전 허용 0, 묶음 1, 개별 2, 명시적 항상 확인 14회. 준비 도구는 기본 정책의 묶음 시나리오에만 별도 사용. 승인 서비스 건수이며 실모델 화면 횟수는 미측정.|
+|02 설치와 입력|marketplace/skill_execution_profiles, skill_runtime, test_skill_profiles, test_skill_package_hash, test_marketplace_install|원본·마운트·배포 버전·검사 해시와 입력 파일 제한 대조. 재검사는 읽기 전용. D 미연결 설치 자동 승격 0. 운영 설치 데이터는 사용하지 않았다.|
+|03 연결|runtime/connection_guard, skill_approval, test_skill_connection_p16, test_connection_skip*, test_tool_connection_wait_resume*|실행 전 차단은 연결보다 앞선다. 기존 연결 건너뛰기·거절·재개 회귀 통과. A·D가 실제 바인딩을 반환하는 사진 계정 재연결은 통합 전이다.|
+|04 설정|routers/tool_approval, approvals/overrides, test_tool_approval_modes, test_company_execution_settings|신규 확인 설정, 412 충돌, 저장 전후 권한과 이전 대화 스냅샷 확인. 기존에 실행 권한이 없는 설정은 유지한다.|
+|05 환경|execution_plans, skill_adapters/isolated, test_skill_sandbox, test_diagram_skill|고정 Docker 이미지에서 실행. 일반 스크립트는 네트워크 없는 일회용 컨테이너, 도식은 전용 엔진에서 확인. 운영 소켓·개인 작업 환경의 검증되지 않은 조합은 자동 실행 보류. 전체 운영 조합 인수는 남았다.|
+|06 일반 스킬|test_skill_profiles, test_skill_plans|CSV 원본 값과 순서 유지, 다른 패키지·변경 파일·폐기된 버전 규격 재사용 금지. 일반 스크립트는 검사 통과와 실행 확인을 모두 요구한다.|
+|07 격리|skill_executor, skill_sandbox, skill_dispatch, test_skill_executor_sandbox_denials|상위 경로, 임의 인자, 형제 파일, 변조된 결과 거부. 장애 시 수집 방지. 허용되지 않은 연결과 통신은 중단.|
+|08 문서|document_studio, artifacts/chat_revisions, test_studio_publication, test_chat_document_revisions, test_hangul_print|수식 결과 30, HWPX 10쪽·그림 3개, PPTX 3장, PDF 10쪽과 3쪽. proofs의 13쪽 렌더를 육안 확인. 5·6쪽 모의 단색 PNG, 7쪽 도식. 실제 사진 품질은 미평가. 내장 SVG는 기존 검사에서 거부돼 통합 입력에 title과 desc를 추가했다. 원본 기준선은 유지.|
+|09 승인과 복구|skill_approval, skill_dispatch, chat_recovery/receipts, test_skill_plans|실제 LangGraph 중단·재개, 다른 실행 소유자, 취소·보류·거부·만료·명령 변경 시 효과 0, 승인 1회. duplicate-red.log에서 완료 명령 재실행 변이가 실패. 새 B 승인 복구의 워커 행은 시험에서 준비했다.|
+|10 지출|skill_images, test_skill_images, test_execution_contract|묶음과 개별 동의, 합계 조작, 계정·연결·검사·단가·기간 변경, 한도 부족, 잔여 예약 해제, 미확정 후 같은 영수증 2회 조회, 공통 예산 경합 검증. 실제 제공자 호출과 실결제는 0. 사전 허용은 서버 함수 시험만 수행.|
+|11 강제 정책과 표시|tool_modes, approvals/service, ag_ui_v1_interrupt_payload, image-consent, test_guardrail_approval, test_guardrail_tool_risk|규칙·마스킹 회귀, 금액과 결정 위치 확인. 미리보기 누락 시 거절만 허용. 운영 조직의 실제 정책과 민감값은 미사용.|
+|12 다른 경로|execution_contract/admission, test_parallel, test_agent_api_approval_wait, test_connection_subagent*, test_skill_builder_trigger_eval|대상은 S0 v1 신규 개인 UI 채팅. 기존 비대화형 경로는 종전 정책 유지. C 실제 마감·회신, 워크플로 화면 새로고침, 혼합 워커 실배포는 미확인.|
+|13 복귀|config, company_execution_settings, skill_plan_lifecycle, test_operations, test_skill_images, test_skill_plans|compare에서 효과·예약 0. OFF, 취소, 보존, 영수증 대조, 빈 DB 왕복 및 기록 보유 시 중단 확인. 실제 운영 전환·복귀는 미실시.|
+
+## 전환과 공동 작업 경계
+
+- S0의 기본값과 기존 요청 버전은 그대로 둔다. B 기본은 SKILL_POLICY_MODE=legacy, SKILL_INTERNAL_AUTO=false, SKILL_IMAGE_CONSENT=false. 비교 후 조직 설정과 신규 개인 채팅에 한해 enforce를 적용한다. 회사·대화·워커가 모두 지원해야 한다.
+- D의 read_inspection이 설치와 판정 근거를 검증하고 A의 연결 세대를 확인하기 전에는 자동 실행을 켜지 않는다. provider_for에 가격 상한과 중복 방지, 영수증 조회가 검증된 제공자가 없으면 전송을 막는다. 준비 도구와 모델이 사전 동의를 발급할 수 없다.
+- 복귀는 이미지부터 중지하고 unknown은 조회만 한다. 내부 자동화를 끄고 대기·전송·게시 여부를 확인한 뒤 legacy로 돌아간다. S0 중단 시 v1 신규 효과를 보류한다. 승인과 정산 기록이 있으면 다운그레이드하지 않는다.
+- 공통 수정 지점은 execution_contract/admission·effects·operations, chat_recovery/fence·receipts, approvals/service, RLS 목록·정책, 설정 및 번역, docs/document-inventory.yaml. B 마이그레이션은 i118의 단독 자식이며 다른 브랜치의 head는 통합하지 않았다.
+- G01·02·05는 요청·재개·효과, G03·04는 격리와 철회, G06~08은 인계와 공동 예산, G10·11은 S0 기존 인터페이스·전환 회귀로 대조했다. G12 원격 CI·병합 뒤 검증은 이번 범위 밖이다. T01·02·04·05·08·09는 로컬 경계와 대역, T06·10·11은 C 회신·A의 실제 MCP 계정·혼합 워커 검증이 남았다.
+
+## 마지막 재검증
+
+- matrix5.log에서 4개 조건 모두 저장된 모든 버전을 다시 읽고 두 PDF의 모든 쪽을 렌더했다. 한글 검증 조건을 같은 의미로 정돈한 최종 로컬 이미지 c69bd8cdf2b8로 hangul-final.log 6개, newimage.log 묶음 14건과 중복 복구 2개 통과. 이전 이미지와 보고서 PDF SHA-256이 같았다.
+- noimage-red.log에서 이미지 미지정 시 단위 시험이 실패했다. finalgraph.log에서 컨테이너 호출과 전달 파일을 직접 검사하는 대역으로 11개, 실제 이미지가 있는 환경에서 요금·규격 포함 35개 통과. 이미지가 없는 시험을 Docker 실행으로 집계하지 않았다.
+- card7.log는 실제 ApprovalRequestCard·CompanyExecutionFields를 임시로 번들해 Chromium에서 390px·1440px로 확인한 결과다. 금액이 있으면 두 장 허용, 누락되면 승인 불가. 실제 관리자 저장이나 실결제는 하지 않았다. card-390-false.png 등은 로컬 전용이다. ui4.log 121개, 시간 표시 변경 후 ui5.log 관련 55개 통과. fs.log 마지막 7개, static-final.log 및 comment-final.log 통과.

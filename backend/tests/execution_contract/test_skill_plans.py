@@ -152,7 +152,22 @@ async def resume_worker(db, run, ctx):
     "action", ["approved", "held", "tamper", "changed", "reject", "expired", "off"]
 )
 async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypatch, action):
+    from app.agent_runtime.skill_adapters import isolated
+
     run, fence, ctx, call, current = await fixture(db, tmp_path, monkeypatch)
+    invocations = []
+    container = isolated.container
+
+    async def record(engine, root, argv):
+        assert engine == settings.skill_sandbox_image
+        assert argv == ["scripts/clean.py"]
+        assert (root / "package" / argv[0]).read_bytes() == b'print("ok")'
+        invocations.append(tuple(argv))
+        if os.getenv("TEST_STUDIO_IMAGE"):
+            return await container(engine, root, argv)
+        return b""
+
+    monkeypatch.setattr(isolated, "container", record)
     model = ScriptedModel(
         responses=[AIMessage(id="one", content="", tool_calls=[call]), AIMessage("done")]
     )
@@ -241,6 +256,7 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
                 lambda req: pytest.fail("duplicate ran"),
             )
             assert prior.content == result["messages"][-2].content
+        assert len(invocations) == int(action == "approved")
         effects = (await db.scalars(select(Effect))).all()
         assert [e.state for e in effects] == (["completed"] if action == "approved" else [])
 

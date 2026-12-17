@@ -1,6 +1,6 @@
 'use client'
 
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import { z } from 'zod'
 
 const money = z.string().regex(/^\d{1,12}\.\d{8}$/)
@@ -44,10 +44,11 @@ export function readCost(raw: unknown, index?: number) {
 
 export function ImageConsent({ cost }: { cost: ReturnType<typeof readCost> }) {
   const t = useTranslations('chat.approval')
+  const format = useFormatter()
   if (!cost) return <p role="alert">{t('priceMissing')}</p>
   return (
     <div className="space-y-2 text-sm wrap-anywhere">
-      <p>
+      <p className="break-keep">
         {t('imageCost', {
           count: cost.items.length,
           provider: cost.provider,
@@ -69,7 +70,16 @@ export function ImageConsent({ cost }: { cost: ReturnType<typeof readCost> }) {
         <p>{t('imageRefs', { names: cost.reference_files.join(', ') })}</p>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        {t('imageExpiry', { expiry: new Date(cost.expires_at).toISOString() })}
+        {t('imageExpiry', {
+          expiry: format.dateTime(new Date(cost.expires_at), {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+            timeZoneName: 'short',
+          }),
+        })}
       </p>
     </div>
   )
