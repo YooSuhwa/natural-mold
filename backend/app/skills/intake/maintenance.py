@@ -7,7 +7,6 @@ from sqlalchemy import and_, or_, select
 
 from app.authz.org_context import OrgContext
 from app.authz.skill_intake_scope import installed_parent, revision_parent
-from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.organization import Tenant
 from app.models.skill import Skill
@@ -49,7 +48,7 @@ async def eligible_companies(platform, *, observe=False):
     return eligible
 
 
-async def backfill(platform, maker):
+async def backfill(platform, session_for):
     eligible = await eligible_companies(platform)
     if not eligible:
         return 0
@@ -104,7 +103,7 @@ async def backfill(platform, maker):
     for key, org, company, user, revision in targets:
         ctx = OrgContext(org, company, user)
         try:
-            async with tenant_session(ctx, maker=maker) as db:
+            async with session_for(ctx) as db:
                 skill = await db.scalar(
                     select(Skill).filter_by(id=key, **scope(ctx)).with_for_update()
                 )

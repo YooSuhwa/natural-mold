@@ -166,6 +166,22 @@ def _baseline_comparison(run_config: dict | None) -> bool:
     return True
 
 
+async def claim_queued(db: AsyncSession, run: SkillEvaluationRun) -> bool:
+    """Preparation can race a cancellation. Recheck under the row lock before writing."""
+    return (
+        await db.scalar(
+            select(SkillEvaluationRun.id)
+            .where(
+                SkillEvaluationRun.id == run.id,
+                SkillEvaluationRun.status == "queued",
+                SkillEvaluationRun.cancellation_requested_at.is_(None),
+            )
+            .with_for_update()
+        )
+        is not None
+    )
+
+
 async def mark_running(db: AsyncSession, run: SkillEvaluationRun) -> None:
     run.status = "running"
     run.started_at = _now()
@@ -189,7 +205,7 @@ async def mark_completed(
             update(SkillEvaluationRun)
             .where(
                 SkillEvaluationRun.id == run.id,
-                SkillEvaluationRun.status != "cancelled",
+                SkillEvaluationRun.status.in_(("running", "grading")),
                 SkillEvaluationRun.cancellation_requested_at.is_(None),
             )
             .values(
@@ -212,11 +228,19 @@ async def mark_completed(
     return result_row.rowcount == 1
 
 
-async def mark_failed(db: AsyncSession, run: SkillEvaluationRun, message: str) -> None:
-    run.status = "failed"
-    run.error_message = message[:500]
-    run.completed_at = _now()
-    await db.flush()
+async def mark_failed(db: AsyncSession, run: SkillEvaluationRun, message: str) -> bool:
+    """Do not overwrite a cancellation or completion committed after the last check."""
+    updated = await db.scalar(
+        update(SkillEvaluationRun)
+        .where(
+            SkillEvaluationRun.id == run.id,
+            SkillEvaluationRun.status.in_(("queued", "running", "grading")),
+        )
+        .values(status="failed", error_message=message[:500], completed_at=_now())
+        .returning(SkillEvaluationRun.id)
+    )
+    await db.refresh(run, ["status", "error_message", "completed_at", "cancellation_requested_at"])
+    return updated is not None
 
 
 async def mark_cancelled(db: AsyncSession, run: SkillEvaluationRun) -> None:

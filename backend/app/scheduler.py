@@ -665,7 +665,7 @@ async def orphan_attachment_gc_run() -> int:
 
             await purge(db)
             await sweep_abandoned(db)
-            await backfill(db, async_session)
+            await backfill(db, lambda ctx: tenant_session(ctx, maker=async_session))
             await inventory_revisions(db)
             from app.skills.intake.review import notify_new_reviewers
 

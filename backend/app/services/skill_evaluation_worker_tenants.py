@@ -15,9 +15,13 @@ from collections.abc import Callable
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.scoping import private_scope_predicate
+from app.authz.skill_binding_scope import skill_child_parent
 from app.database import SessionTenant, async_session, platform_session, tenant_session
+from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun
+from app.services.skill_evaluation_worker_leader import claim_recovery
 from app.services.skill_evaluation_worker_state import (
     RUN_LIFECYCLE_OPTIONS,
     mark_failed,
@@ -46,6 +50,25 @@ def company_filter(tenant_id: uuid.UUID | None) -> ColumnElement[bool]:
     return SkillEvaluationRun.skill_id.in_(select(Skill.id).where(owner))
 
 
+async def queued_evaluations(limit: int, factory):
+    """Only persisted v2 queue identities. The worker reauthorizes before loading inputs."""
+    async with platform_session("skill_evaluation.pending", maker=factory or async_session) as db:
+        return (
+            await db.execute(
+                select(SkillEvaluationRun.id, Skill.tenant_id, SkillEvaluationRun.user_id)
+                .join(Skill, skill_child_parent(SkillEvaluationRun))
+                .where(
+                    SkillEvaluationRun.status == "queued",
+                    Skill.tenant_id.is_not(None),
+                    SkillEvaluationRun.cancellation_requested_at.is_(None),
+                    SkillEvaluationRun.run_config["v"].as_integer() == 2,
+                )
+                .order_by(SkillEvaluationRun.created_at, SkillEvaluationRun.id)
+                .limit(limit)
+            )
+        ).all()
+
+
 async def interrupted_run_companies(db: AsyncSession) -> list[uuid.UUID | None]:
     rows = await db.execute(
         select(Skill.tenant_id)
@@ -62,10 +85,18 @@ async def mark_interrupted_runs(
     query = select(SkillEvaluationRun).options(RUN_LIFECYCLE_OPTIONS).where(INTERRUPTED)
     if company is not None:
         query = query.where(company)
-    result = await db.execute(query.execution_options(autoflush=False))
-    rows = list(result.scalars().all())
-    for run in rows:
-        await mark_failed(db, run, "interrupted: process restarted")
+    result = await db.execute(
+        query.with_for_update(skip_locked=True).execution_options(
+            autoflush=False, populate_existing=True
+        )
+    )
+    count = 0
+    for run in result.scalars():
+        if not await claim_recovery(db, run.id):
+            continue
+        if not await mark_failed(db, run, "interrupted: process restarted"):
+            continue
+        count += 1
         await record_run_audit(
             db,
             run,
@@ -74,13 +105,19 @@ async def mark_interrupted_runs(
             metadata={"reason": "worker_restart"},
         )
     await db.flush()
-    return len(rows)
+    return count
 
 
-async def _drain_paid(db, factory, tenant_id):
+def _open_evaluations():
+    return (
+        select(Participant.job_id)
+        .join(ExecutionRequest, ExecutionRequest.request_id == Participant.request_id)
+        .where(Participant.run_source == "skill_evaluation", ExecutionRequest.state == "running")
+    )
+
+
+async def _drain_paid(db, factory, tenant_id, cancelled):
     from app.authz.org_context import OrgContext
-    from app.authz.skill_binding_scope import skill_child_parent
-    from app.models.execution_contract import Participant
     from app.services.execution_contract.evaluation import finish_evaluation
 
     jobs = (
@@ -88,7 +125,7 @@ async def _drain_paid(db, factory, tenant_id):
             select(SkillEvaluationRun.id, Skill.org_id, SkillEvaluationRun.user_id)
             .join(Skill, skill_child_parent(SkillEvaluationRun))
             .where(
-                INTERRUPTED,
+                INTERRUPTED | SkillEvaluationRun.id.in_(cancelled),
                 Skill.tenant_id == tenant_id,
                 Skill.org_id.is_not(None),
                 SkillEvaluationRun.run_config["v"].as_integer() == 2,
@@ -99,22 +136,35 @@ async def _drain_paid(db, factory, tenant_id):
     for job, org, user in jobs:
         ctx = OrgContext(org, tenant_id, user)
         async with tenant_session(ctx, maker=factory or async_session) as scoped:
+            if not await claim_recovery(scoped, job):
+                continue
+            status = await scoped.scalar(
+                select(SkillEvaluationRun.status)
+                .join(Skill, skill_child_parent(SkillEvaluationRun))
+                .where(
+                    SkillEvaluationRun.id == job,
+                    private_scope_predicate(Skill, ctx),
+                )
+                .with_for_update(of=SkillEvaluationRun)
+            )
+            if status not in ("running", "grading", "cancelled"):
+                continue
             actor = await scoped.scalar(
-                select(Participant.participant_id).filter_by(
-                    job_id=job,
-                    run_source="skill_evaluation",
-                    tenant_id=tenant_id,
-                    org_id=org,
-                    caller_user_id=user,
+                _open_evaluations().where(
+                    Participant.job_id == job,
+                    Participant.tenant_id == tenant_id,
+                    Participant.org_id == org,
+                    Participant.caller_user_id == user,
                 )
             )
-            if actor is None:
+            if status == "cancelled" and actor is None:
                 continue
-            updated = await mark_interrupted_runs(scoped, company=SkillEvaluationRun.id == job)
-            if updated:
+            if status != "cancelled":
+                await mark_interrupted_runs(scoped, company=SkillEvaluationRun.id == job)
+            if actor is not None:
                 await finish_evaluation(scoped, ctx, job)
-                await scoped.commit()
-                count += updated
+            await scoped.commit()
+            count += 1
     return count
 
 
@@ -124,14 +174,32 @@ async def reconcile_interrupted_by_company(
     async with platform_session(
         "skill_evaluation.reconcile", maker=session_factory or async_session
     ) as db:
-        companies = await interrupted_run_companies(db)
+        companies = set(await interrupted_run_companies(db))
+        # A cancel commits before the in-flight model response. A crash in that window
+        # leaves an open S0 request even though the evaluation is already terminal.
+        cancelled: dict[uuid.UUID, list[uuid.UUID]] = {}
+        for tenant, job in await db.execute(
+            select(Skill.tenant_id, SkillEvaluationRun.id)
+            .join(SkillEvaluationRun, SkillEvaluationRun.skill_id == Skill.id)
+            .where(
+                SkillEvaluationRun.status == "cancelled",
+                SkillEvaluationRun.id.in_(_open_evaluations()),
+            )
+        ):
+            if tenant:
+                companies.add(tenant)
+                cancelled.setdefault(tenant, []).append(job)
     count = 0
-    for tenant_id in companies:
+    for tenant_id in sorted(companies, key=str):
         try:
             async with company_session(tenant_id, None, maker=session_factory) as db:
+                scope = company_filter(tenant_id)
                 if tenant_id:
-                    count += await _drain_paid(db, session_factory, tenant_id)
-                count += await mark_interrupted_runs(db, company=company_filter(tenant_id))
+                    count += await _drain_paid(
+                        db, session_factory, tenant_id, cancelled.get(tenant_id, [])
+                    )
+                    scope &= SkillEvaluationRun.run_config["v"].as_integer().is_distinct_from(2)
+                count += await mark_interrupted_runs(db, company=scope)
                 await db.commit()
         except Exception:
             logger.warning(

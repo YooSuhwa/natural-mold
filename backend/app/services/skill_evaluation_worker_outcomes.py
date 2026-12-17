@@ -36,7 +36,8 @@ async def mark_timeout_failed(
         else settings.skill_evaluation_run_timeout_seconds
     )
     timeout_message = f"timeout: evaluation run exceeded {effective}s"
-    await mark_failed(db, run, timeout_message)
+    if not await mark_failed(db, run, timeout_message):
+        return
     await record_run_audit(
         db,
         run,
@@ -52,7 +53,8 @@ async def mark_execution_error_failed(
     run: SkillEvaluationRun,
     exc: SkillEvaluationExecutionError,
 ) -> None:
-    await mark_failed(db, run, str(exc))
+    if not await mark_failed(db, run, str(exc)):
+        return
     await record_run_audit(
         db,
         run,

@@ -90,6 +90,7 @@ PLATFORM_REASONS: dict[str, str] = {
     "workflow.webhook": "workflow webhooks: find the webhook by its public address before any "
     "company is known (the token then picks the company and runner)",
     "audit.platform_event": "8.9 audit: platform events (denied before a company)",
+    "skill_evaluation.pending": "8.9 leader: discover queued v2 run, tenant and owner IDs only",
     "skill_evaluation.reconcile": "8.9 restart: leader lists companies of interrupted runs (H-07)",
     "skill_evaluation.system_skill": "8.9 system skills have no company: platform scope (H-07)",
     "authz.shadow_diffs": "8.9 instance-wide shadow observation (no tenant_id; dropped m91)",

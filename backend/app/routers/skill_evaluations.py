@@ -304,6 +304,9 @@ async def create_skill_evaluation_run(
         )
         await db.commit()
         await db.refresh(run)
+        if config is not None and skill_evaluation_worker.standby:
+            # The leader discovers committed v2 rows even when the API runs on another process.
+            return SkillEvaluationRunResponse.model_validate(run)
         skill_evaluation_worker.enqueue(
             run.id, tenant_id=skill.tenant_id, user_id=user.id, reserved=True
         )

@@ -149,6 +149,7 @@ def test_osv_replacement_and_integrity(tmp_path):
 
 @pytest.mark.parametrize("system_origin", [False, True])
 async def test_schedule_and_resume(client, db, tmp_path, monkeypatch, system_origin):
+    from app.database import tenant_session
     from app.skills.creation import TextSkillCreation
     from app.skills.intake import evidence, maintenance
     from tests.authz.unit_scope_fixture import create_test_text_skill
@@ -167,7 +168,12 @@ async def test_schedule_and_resume(client, db, tmp_path, monkeypatch, system_ori
     await db.commit()
     with pytest.raises(AppError):
         await evidence.verify(db, ctx, skill)
-    assert await maintenance.backfill(db, TestSession) == 1
+
+    def session_for(owner):
+        assert owner == ctx
+        return tenant_session(owner, maker=TestSession)
+
+    assert await maintenance.backfill(db, session_for) == 1
     await run_job()
     await db.refresh(skill)
     if system_origin:
@@ -176,7 +182,7 @@ async def test_schedule_and_resume(client, db, tmp_path, monkeypatch, system_ori
             await evidence.verify(db, ctx, skill)
     else:
         assert await evidence.verify(db, ctx, skill)
-    assert await maintenance.backfill(db, TestSession) == 0
+    assert await maintenance.backfill(db, session_for) == 0
 
 
 async def test_observe_preserves_legacy_and_does_not_hold(client, db, monkeypatch, tmp_path):

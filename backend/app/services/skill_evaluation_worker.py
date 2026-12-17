@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.skill_builder.eval_cancellation import EvalRunCancelled
 from app.config import settings
 from app.database import async_session
+from app.database_errors import CONNECTION_ERRORS
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.services.skill_evaluation_llm import LlmSkillEvaluationEvaluator
 from app.services.skill_evaluation_queue import (
@@ -22,6 +23,7 @@ from app.services.skill_evaluation_queue import (
 from app.services.skill_evaluation_service import effective_run_timeout_seconds
 from app.services.skill_evaluation_usage_ledger import record_evaluation_usage_nonfatal
 from app.services.skill_evaluation_worker_leader import (
+    own_evaluation,
     release_skill_evaluation_worker_leader,
     try_acquire_skill_evaluation_worker_leader,
 )
@@ -33,6 +35,7 @@ from app.services.skill_evaluation_worker_outcomes import (
 )
 from app.services.skill_evaluation_worker_state import (
     build_context,
+    claim_queued,
     load_run,
     mark_cancelled,
     mark_completed,
@@ -43,6 +46,7 @@ from app.services.skill_evaluation_worker_state import (
 from app.services.skill_evaluation_worker_tenants import (
     company_session,
     mark_interrupted_runs,
+    queued_evaluations,
     reconcile_interrupted_by_company,
 )
 from app.services.skill_evaluation_worker_types import (
@@ -69,6 +73,7 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
     _active_tasks: set[asyncio.Task[None]] = field(default_factory=set, init=False)
     _semaphore: asyncio.Semaphore | None = field(default=None, init=False)
     _stopping: asyncio.Event | None = field(default=None, init=False)
+    standby: bool = field(default=False, init=False)
     _holds_leader_lock: bool = field(default=False, init=False)
 
     async def start(
@@ -82,7 +87,8 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         if self._task is not None and not self._task.done():
             return True
         owns_database = self._session_factory is None or self._session_factory is async_session
-        if owns_database and not await try_acquire_skill_evaluation_worker_leader():
+        self.standby = owns_database and not await try_acquire_skill_evaluation_worker_leader()
+        if self.standby:
             return False
         self._holds_leader_lock = owns_database
         try:
@@ -134,6 +140,12 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         return await reconcile_interrupted_by_company(session_factory or self._session_factory)
 
     async def run_once(self, db: AsyncSession, run_id: uuid.UUID) -> SkillEvaluationRun | None:
+        async with own_evaluation(db, run_id) as acquired:
+            if not acquired:
+                return None
+            return await self._run_owned(db, run_id)
+
+    async def _run_owned(self, db: AsyncSession, run_id: uuid.UUID) -> SkillEvaluationRun | None:
         run = await load_run(db, run_id)
         if run is None:
             return None
@@ -145,8 +157,11 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         try:
             context = await build_context(db, run)
         except SkillEvaluationExecutionError as exc:
-            await mark_execution_error_failed(db, run, exc)
+            if await claim_queued(db, run):
+                await mark_execution_error_failed(db, run, exc)
             return run
+        if not await claim_queued(db, run):
+            return None
         await mark_running(db, run)
         await record_run_audit(db, run, "skill_evaluation.run_start")
         await mark_grading(db, run)
@@ -216,18 +231,41 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
     async def mark_interrupted_runs(self, db: AsyncSession) -> int:
         return await mark_interrupted_runs(db)
 
+    async def _refill(self) -> None:
+        room = self.queue_max_size - len(self._queue) - self._reserved_slots
+        if room <= 0:
+            return
+        for job, tenant, user in await queued_evaluations(room, self._session_factory):
+            if len(self._queue) + self._reserved_slots >= self.queue_max_size:
+                break
+            self.enqueue(job, tenant_id=tenant, user_id=user)
+
     async def _loop(self) -> None:
+        loop = asyncio.get_running_loop()
+        next_scan = 0.0
         while self._stopping is None or not self._stopping.is_set():
             self._active_tasks = {task for task in self._active_tasks if not task.done()}
             if len(self._active_tasks) >= max(1, self.max_concurrent):
                 await asyncio.wait(self._active_tasks, return_when=asyncio.FIRST_COMPLETED)
                 continue
+            if self._holds_leader_lock and loop.time() >= next_scan:
+                try:
+                    await self._refill()
+                except CONNECTION_ERRORS:
+                    logger.exception("Could not refresh the evaluation queue")
+                next_scan = loop.time() + 2
+                if self._stopping and self._stopping.is_set():
+                    break
             item = self.pop_next()
             if item is None:
                 wake = self._wake
                 if wake is None:
                     return
-                await wake.wait()
+                timeout = max(0, next_scan - loop.time()) if self._holds_leader_lock else None
+                try:
+                    await asyncio.wait_for(wake.wait(), timeout)
+                except TimeoutError:
+                    continue
                 wake.clear()
                 continue
             task = asyncio.create_task(self._execute_run(item))
