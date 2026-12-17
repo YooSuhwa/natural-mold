@@ -288,12 +288,27 @@ async def dispatch_tool(
         pins = Pins(
             fence.tenant, fence.pins_for(actor.actor_agent_id if actor.parent_path_id else None)
         )
+        from app.authz.execution_pins import ResourcePin, definition_pins
+        from app.authz.tool_definitions import DefinitionPin
+
+        versions = sorted(
+            (p.kind, str(p.resource_id), p.version, str(p.required), "direct")
+            if isinstance(p, DefinitionPin)
+            else (p.kind, str(p.resource_id), str(p.credential_id), p.revision, p.mode)
+            for p in [
+                *definition_pins(pins.credentials),
+                *(item for item in pins.credentials if isinstance(item, ResourcePin)),
+            ]
+        )
+        plan: list[object] = [call.tool_name, call.effect_kind, actor.policy_version]
+        if versions:
+            plan.append(versions)
         intent = Intent(
             call.call_id,
             call.slot or call.storage_id,
             "tool",
             call.logical_digest or call.arguments_sha256,
-            digest([call.tool_name, call.effect_kind, actor.policy_version]),
+            digest(plan),
             "read" if call.read_only else "none",
             str(call.invocation_id or "single"),
         )

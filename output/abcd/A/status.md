@@ -1,0 +1,12 @@
+# A 도구·검색·MCP
+
+- 전용 db34, codex/a-tools-search-mcp-app. 2026-12-17 origin/main = FETCH_HEAD = d7471e6d4de409a0e4ba7143ef67b38e5bd205ea. S0-1 포함, enforce 유지.
+- 공용 환경/데이터 링크만 확인. MOLDY_DISABLE_ENV_FILE, 별도 DATA_ROOT와 db34-abcd-a 전용 PostgreSQL moldy_abcd_a. 빈 DB에서 i118_execution_contract 적용 후 SELECT 확인. 기준 tests/execution_contract 68 passed (12.67s).
+- 00 점검 중. enqueue, link_retry, bind_chat, 승인 재개, 효과·예약·정산은 S0 재사용. 체크포인트 연결 대기와 승인 구별, 도구 정의·계정·목적지 고정 확인 필요.
+- 이후 A, B01/02/03a/04/03b, C01, C02 순서. B05/06, C03, C04, B07, B08은 기획서의 품질·비용·의존성 조건별로 검증하고 미달 시 비활성 유지.
+- B와 호출 계획·승인, C와 연결 대기·위임 중단, D와 설치 증거 경계가 겹침. 실제 병합·CI·배포 제외.
+
+## 00
+- 87·96·107 / G01·02·04·05·06·10 / T01·09·10. 서버 체크포인트 대기는 ag_ui_server_submission → execution_contract/chat에서 lease·대상·조직·사용자를 검증하고 connection으로 소비. input·retry는 기존 S0 유지.
+- 46·48·62·80·110. services/chat/runtime_context → authz/tool_definitions, execution_pins, execution_access → execution_contract/effects. 계정 없는 MCP도 등록·승인·연결·목적지·차단 상태를 재확인하고 계획에 연결 버전과 필수 여부를 포함. chat_recovery/identity의 이전 해시 입력에서 추가 필드 제외.
+- tests/execution_contract/test_tool_plans.py 신규 2건 미구현 실패 후 통과. 기존 회귀 375건 중 연결 수 호환 실패 2건 확인 후 ResourcePin에 정의를 결합. 변경 파일 pyright 오류 0. 재실행 중.

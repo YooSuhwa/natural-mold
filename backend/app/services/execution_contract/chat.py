@@ -1,6 +1,9 @@
 """UI chat adapter. The existing inbox comparison and approval claim run first-class."""
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -15,13 +18,70 @@ from app.config import settings
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
-from app.models.execution_contract import ExecutionRequest
+from app.models.execution_contract import Continuation, ExecutionRequest
 from app.models.tool_connection_wait import ToolConnectionWait
 
 from .admission import Resume, accept, bind_participant, request_for_run, validate_origin, wait_for
 from .identity import ContractError, Origin, Scope, digest, fingerprints
 
 logger = logging.getLogger(__name__)
+
+
+_connection = ContextVar[tuple[UUID, UUID] | None]("server_connection", default=None)
+
+
+@contextmanager
+def continuing_connection(wait_id: UUID, lease: UUID) -> Iterator[None]:
+    token = _connection.set((wait_id, lease))
+    try:
+        yield
+    finally:
+        _connection.reset(token)
+
+
+async def _resume(
+    db: AsyncSession, request: ExecutionRequest, parent: UUID, decision: str
+) -> Resume:
+    claim = _connection.get()
+    if claim is None:
+        return Resume("approval", parent, (decision,), request.revision)
+    wait_id, lease = claim
+    wait = await db.scalar(
+        select(ToolConnectionWait)
+        .filter_by(
+            id=wait_id,
+            tenant_id=request.tenant_id,
+            org_id=request.org_id,
+            user_id=request.caller_user_id,
+            conversation_id=request.conversation_id,
+            target_kind="checkpoint",
+            status="continuing",
+            source_run_id=parent,
+            lease_token=lease,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    pending = await db.scalar(
+        select(Continuation)
+        .filter_by(
+            request_id=request.request_id,
+            target_run_id=parent,
+            wait_kind="approval",
+            wait_ref=str(parent),
+            decision_ref=decision,
+            consumed_at=None,
+        )
+        .with_for_update()
+    )
+    if not wait or not pending or pending.input_revision != request.revision:
+        raise ContractError("stale")
+    # The original interrupt is classified before the asynchronous wait exists.
+    # Replace its provisional classification atomically with consuming the lease.
+    pending.wait_kind = "connection"
+    pending.wait_ref = str(wait_id)
+    await db.flush()
+    return Resume("connection", parent, (decision,), request.revision)
 
 
 def _observe(db: AsyncSession, origin: Origin) -> None:
@@ -161,7 +221,7 @@ async def bind_chat(db: AsyncSession, run: ConversationRun, ctx: OrgContext) -> 
         request = await request_for_run(db, parent.id)
         if not request or not run.interrupt_id:
             raise ContractError("stale")
-        resume = Resume("approval", parent.id, (run.interrupt_id,), request.revision)
+        resume = await _resume(db, request, parent.id, run.interrupt_id)
         actor = await bind_participant(db, request.request_id, run, resume_ref=resume)
         if actor.run_id != run.id:
             raise ContractError("stale")

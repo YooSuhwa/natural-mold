@@ -121,6 +121,13 @@ async def check_access(
         or actor.policy_version != (run.runtime_policy_hash or str(run.runtime_policy_version))
     ):
         return Decision("stale")
+    from app.authz.execution_pins import definition_pins
+    from app.authz.tool_definitions import current_definition
+
+    definitions = definition_pins(pins.credentials)
+    for definition in sorted(definitions, key=lambda p: (p.kind, p.resource_id.bytes)):
+        if not await current_definition(db, ctx, actor.actor_agent_id, definition):
+            return Decision("stale")
     credentials = set()
     resources = [p for p in pins.credentials if isinstance(p, ResourcePin)]
     for resource in sorted(resources, key=lambda r: (r.kind, r.resource_id.bytes)):

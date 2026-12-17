@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Final
 
@@ -153,7 +154,14 @@ async def submit_server_ag_ui_command(
 
     parsed = RunAgentInput.model_validate(run_input)
     async with company_keys_after_transaction():
-        with fresh_run_decision_scope(), requirements.card_semantics():
+        from app.services.execution_contract.chat import continuing_connection
+
+        continuation = (
+            continuing_connection(wait.id, wait.token)
+            if isinstance(wait, ContinuingWait) and parsed.resume
+            else nullcontext()
+        )
+        with fresh_run_decision_scope(), requirements.card_semantics(), continuation:
             accepted = await accept_ag_ui_command(
                 db,
                 request=None,
