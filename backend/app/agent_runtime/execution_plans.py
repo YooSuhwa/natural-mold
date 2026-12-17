@@ -158,9 +158,17 @@ async def resolve(
     db: AsyncSession, fence: RunFence, actor: Participant, name: str, args: dict, ctx
 ) -> Target:
     require(name in MANAGED)
+    require(
+        isinstance(args, dict) and all(isinstance(v, str) and v.strip() for v in args.values()),
+        "command_invalid",
+    )
     await check_company_access(db, fence)
     if name == "export_saved_pdf":
-        require(set(args) == {"filename", "version_id"})
+        require(set(args) == {"filename", "version_id"}, "command_invalid")
+        try:
+            version_id = UUID(args["version_id"])
+        except ValueError as exc:
+            raise ContractError("command_invalid") from exc
         refs = await chat_revisions.active(db, fence.tenant, fence.conversation_id, fence.run_id)
         filename = args["filename"]
         ext = filename.rsplit(".", 1)[-1].lower()
@@ -180,9 +188,7 @@ async def resolve(
             filename,
         )
         require(
-            row.current_version_id == UUID(args["version_id"])
-            and row.display_name == filename
-            and row.sha256,
+            row.current_version_id == version_id and row.display_name == filename and row.sha256,
             "version_conflict",
         )
         return Target(
@@ -373,15 +379,30 @@ async def load(db, fence, actor, call_id):
     )
 
 
+async def saved_policy(db, fence):
+    from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
+    from app.models.conversation import Conversation
+    from app.services.conversation_runtime_policy import snapshot_from_conversation
+
+    conversation = await db.get_one(Conversation, fence.conversation_id, populate_existing=True)
+    try:
+        return snapshot_from_conversation(conversation)
+    except RuntimePolicySnapshotError as exc:
+        raise ContractError("policy_changed") from exc
+
+
 async def policy_reasons(db, fence, name, target, reasons):
     reasons = list(reasons)
+    saved = await saved_policy(db, fence)
+    if saved is None:
+        reasons.append("legacy_unknown")
     tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
     risk = ((tenant.settings or {}).get("guardrails") or {}).get("tool_risk", {})
     if risk.get("code_execution" if name == "execute_in_skill" else "write_internal") == "approval":
         reasons.append("company_forced")
     if not target.image and (not settings.skill_internal_auto or not target.trusted):
         reasons.append("explicit_execution")
-    return reasons, risk
+    return reasons, risk, saved
 
 
 def explain(reasons, image):
@@ -405,7 +426,15 @@ async def prepare(
             and previous.plan["policy"] == policy
         )
         return previous
-    reasons, risk = await policy_reasons(db, fence, name, target, reasons)
+    reasons, risk, saved = await policy_reasons(db, fence, name, target, reasons)
+    if saved:
+        require(saved.policy_hash == actor.policy_version, "policy_changed")
+    version = digest(policy)
+    snapshot = await db.scalar(
+        select(SkillPolicySnapshot).filter_by(**scope(fence), policy_version=version)
+    )
+    if saved and snapshot and snapshot.origin == "legacy_unknown":
+        reasons.append("legacy_unknown")
     expiry = min(datetime.now(UTC) + timedelta(minutes=15), utc(req.deadline))
     if target.expires:
         expiry = min(expiry, utc(target.expires))
@@ -419,25 +448,10 @@ async def prepare(
         if ask:
             reasons.append("transfer_and_cost")
     decision, reasons = explain(reasons, target.image)
-    version = digest(policy)
-    snapshot = await db.scalar(
-        select(SkillPolicySnapshot).filter_by(**scope(fence), policy_version=version)
-    )
     if not snapshot:
-        from app.agent_runtime.runtime_policy import (
-            RuntimePolicySnapshotError,
-            runtime_policy_to_json,
-        )
-        from app.models.conversation import Conversation
-        from app.services.conversation_runtime_policy import snapshot_from_conversation
+        from app.agent_runtime.runtime_policy import runtime_policy_to_json
 
-        conversation = await db.get_one(Conversation, fence.conversation_id)
-        try:
-            saved = snapshot_from_conversation(conversation)
-        except RuntimePolicySnapshotError as exc:
-            raise ContractError("policy_changed") from exc
         if saved:
-            require(saved.policy_hash == actor.policy_version, "policy_changed")
             permissions = runtime_policy_to_json(saved.effective).copy()
             approval = permissions.pop("tool_approval", None)
             origin = "explicit" if approval or risk else "default"

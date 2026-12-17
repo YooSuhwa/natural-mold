@@ -367,4 +367,10 @@ async def _mark_uncertain(db: AsyncSession, *scope: Any) -> None:
             select(Reservation).where(Reservation.effect_id == row.effect_id).with_for_update()
         )
         if hold and hold.state == "dispatching":
+            if row.effect_kind == "paid":
+                from app.services.skill_plan_lifecycle import release_unstarted_image
+
+                if await release_unstarted_image(db, row, hold):
+                    row.state = attempt.outcome = "canceled"
+                    continue
             hold.state = "unknown"

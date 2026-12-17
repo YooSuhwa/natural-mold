@@ -96,6 +96,10 @@ node $S/drive.mjs <journey> [--run RUN_ID] [--headed]
 | `chat-send` | `features/chat-send.md` | composer send → streamed reply → survives reload + API |
 | `hitl-inbox` | `features/hitl-approval.md` | approve a weekly report, check the DOCX preview, reject a second request and verify both decisions |
 | `hitl-reject` | `features/hitl-approval.md` | approval card → 거부 → tool never ran |
+| `skill-approval-settings` | `features/hitl-approval.md` | save and reload approval settings on desktop and mobile |
+| `skill-approval-replay` | `features/hitl-approval.md` | opt-in fixture for document and image approvals, cancellation and recovery |
+| `skill-approval-workflow` | `features/hitl-approval.md` | opt-in fixture for workflow approval across worker restart |
+| `skill-approval-rollout` | `features/hitl-approval.md` | opt-in fixture for staged activation, rollback and receipt lookup |
 
 For a change not covered, write a journey file (put scratch ones anywhere; promote
 durable ones into `journeys/` and the feature map). Contract:

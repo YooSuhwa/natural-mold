@@ -38,17 +38,7 @@ Preconditions:
 - **Approval and history.** `node .agents/skills/verify-moldy/scripts/drive.mjs hitl-inbox`.
 - **Rejection and sidebar.** `node .agents/skills/verify-moldy/scripts/drive.mjs hitl-reject`.
 
-## Gotchas
-
-- The scripted model matches requests that mention tool use and approval.
-- Approving runs a real Node subprocess and needs `backend/skill-node/node_modules`
-  (`docx`, `xlsx`, `pptxgenjs`; `bun install --frozen-lockfile` at the repo root).
-- A retry message after rejection is a regression (resume race), not flake.
-- For ~150 ms while the resume run executes, the sidebar still shows the attention icon
-  (stale `interrupted` list entry). A screenshot taken right after `거부됨` can catch it;
-  only an icon that survives run idle is a bug.
-
-## Skill execution and payment consent
+### Skill execution and payment consent
 
 Use the Korean fixture, PostgreSQL 16, Docker and the same local packages as
 `backend/tests/execution_contract/test_skill_sequence.py`. Export immutable local
@@ -78,7 +68,8 @@ run directory, credentials, browser traces and raw logs out of Git.
 
 - Replay creates a fresh chat per case. Use e.g. `REPLAY_MODE=2,lost` on the
   drive command to repeat a subset. The zero-card case includes an explicit
-  prior choice for two specific images. A two-image card counts once. Compare
+  prior choice for two specific images. The scripted model waits eight seconds
+  after preparation at step 03 to allow that click. A two-image card counts once. Compare
   request, path, plan, approval position, resumed run and published version in
   `result.json`. A repeated card after reload has the same key.
 - Workflow restarts both workers while a business approval is pending, reloads
@@ -88,7 +79,7 @@ run directory, credentials, browser traces and raw logs out of Git.
   document automation separately. It looks up the original receipt twice.
   One send and a single charge must survive the final switch to legacy.
 
-### Receipt lookup during rollback
+#### Receipt lookup during rollback
 
 Leave image consent off while reconciling an unknown payment. In the configured
 backend environment, use `python -m app.services.skill_receipts TENANT_UUID ORG_UUID ITEM_UUID`
@@ -100,3 +91,13 @@ The production adapter requires a certified provider with a fixed upper bound,
 idempotent submission and receipt lookup. The fixture is confined to verification.
 Keep a compatible worker for existing plans. Restore the legacy policy for new
 requests only after checking pending approvals, outstanding effects and charges.
+
+## Gotchas
+
+- The scripted model matches requests that mention tool use and approval.
+- Approving runs a real Node subprocess and needs `backend/skill-node/node_modules`
+  (`docx`, `xlsx`, `pptxgenjs`; `bun install --frozen-lockfile` at the repo root).
+- A retry message after rejection is a regression (resume race), not flake.
+- For ~150 ms while the resume run executes, the sidebar still shows the attention icon
+  (stale `interrupted` list entry). A screenshot taken right after `거부됨` can catch it;
+  only an icon that survives run idle is a bug.

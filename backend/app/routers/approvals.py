@@ -13,7 +13,6 @@ Another person's request answers 404. A request already decided (here or in the 
 expired, or whose run no longer waits with the same arguments answers 409.
 """
 
-from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -144,30 +143,7 @@ async def _image_choice(db, context, run_id, choice=None):
             await images.preauthorize(db, fence, choice.batch_id, context.user_id, choice.digest)
             await db.commit()
             return None
-        actor, _, _ = await plans.authorize(db, fence, "prepare")
-        await plans.check_company_access(db, fence)
-        batch = await images.opened(db, fence, actor)
-        plans.require(
-            batch and batch.state == "prepared" and images.utc(batch.expires_at) > datetime.now(UTC)
-        )
-        group = await images.items(db, batch)
-        plans.require(len(group) == 2 and all(i.state == "unused" for i in group))
-        service = images.provider(fence)
-        quote = {
-            "batch_id": str(batch.batch_id),
-            "items": [i.fingerprint for i in group],
-            "max_total": format(batch.maximum, ".8f"),
-            "provider": service.name,
-            "model": service.model,
-        }
-        cost = await images.preview(db, quote, batch.expires_at)
-        plans.require(
-            all(
-                i.get("provider") == service.name and i.get("model") == service.model
-                for i in cost["items"]
-            )
-        )
-        bound = images.consent_digest(batch, group)
+        batch, bound, cost = await images.prepared_offer(db, fence, context.user_id)
         return {
             "batch_id": str(batch.batch_id),
             "digest": bound,

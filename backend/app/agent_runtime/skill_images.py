@@ -287,6 +287,22 @@ async def ensure_available(db, service):
     p.require(not excess, "provider_suspended")
 
 
+def _offer_key(service: Provider) -> str:
+    return digest(
+        [
+            service.name,
+            service.base_url,
+            p.fingerprint(service.account),
+            str(service.binding[0]),
+            service.binding[1],
+            service.engine,
+            service.rate,
+            format(service.maximum, ".8f"),
+            utc(service.until).isoformat(),
+        ]
+    )
+
+
 async def create_batch(db, fence, actor, prices, expiry):
     first = prices[0]
     s = first.service
@@ -313,7 +329,10 @@ async def create_batch(db, fence, actor, prices, expiry):
     db.add(batch)
     await db.flush()
     for i, q in enumerate(prices):
+        fingerprint = digest(q.identity())
         preview = {
+            "binding": [str(batch.batch_id), i, fingerprint],
+            "offer": _offer_key(q.service),
             "provider": s.name,
             "model": q.request["model"],
             "summary": q.summary,
@@ -327,7 +346,7 @@ async def create_batch(db, fence, actor, prices, expiry):
                 position=i,
                 maximum=s.maximum,
                 state="unused",
-                fingerprint=digest(q.identity()),
+                fingerprint=fingerprint,
                 preview=cipher.encrypt(json.dumps(preview), key_provider.get_active_key()),
             )
         )
@@ -362,8 +381,7 @@ async def opened(db, fence, actor):
     )
 
 
-async def preauthorize(db, fence, batch_id: UUID, subject: UUID, expected_digest: str):
-    """Consume an authenticated user's exact prior choice. Never exposed as a model tool."""
+async def prepared_offer(db, fence, subject: UUID):
     p.require(
         subject == fence.tenant.user_id
         and settings.skill_policy_mode == "enforce"
@@ -373,18 +391,26 @@ async def preauthorize(db, fence, batch_id: UUID, subject: UUID, expected_digest
     actor, _, _ = await p.authorize(db, fence, "prepare")
     await p.check_company_access(db, fence)
     batch = await opened(db, fence, actor)
-    p.require(
-        batch
-        and batch.batch_id == batch_id
-        and batch.state == "prepared"
-        and utc(batch.expires_at) > datetime.now(UTC)
-    )
+    p.require(batch and batch.state == "prepared" and utc(batch.expires_at) > datetime.now(UTC))
     group = await items(db, batch)
-    p.require(
-        group
-        and all(i.state == "unused" for i in group)
-        and expected_digest == consent_digest(batch, group)
-    )
+    p.require(len(group) == 2 and all(i.state == "unused" for i in group))
+    service = provider(fence)
+    quote = {
+        "preview_version": 1,
+        "batch_id": str(batch.batch_id),
+        "items": [i.fingerprint for i in group],
+        "max_total": format(batch.maximum, ".8f"),
+        "provider": service.name,
+        "model": service.model,
+    }
+    cost = await preview(db, quote, batch.expires_at, service=service)
+    return batch, consent_digest(batch, group), cost
+
+
+async def preauthorize(db, fence, batch_id: UUID, subject: UUID, expected_digest: str):
+    """Consume an authenticated user's exact prior choice. Never exposed as a model tool."""
+    batch, bound, _ = await prepared_offer(db, fence, subject)
+    p.require(batch.batch_id == batch_id and bound == expected_digest)
     batch.consent = expected_digest
     batch.state = "approved"
     await db.flush()
@@ -427,6 +453,7 @@ async def bind_item(db, fence, actor, price, expiry, separate):
         batch.state = "waiting"
     s = price.service
     quote = {
+        "preview_version": 1,
         "batch_id": str(batch.batch_id),
         "item_id": str(item.item_id),
         "items": [i.fingerprint for i in group],
@@ -437,7 +464,10 @@ async def bind_item(db, fence, actor, price, expiry, separate):
     return quote, min(expiry, utc(batch.expires_at)), ask
 
 
-async def preview(db, quote, expiry):
+async def preview(db, quote, expiry, *, service: Provider | None = None):
+    if "preview_version" in quote:
+        version = quote["preview_version"]
+        p.require(type(version) is int and version == 1, "plan_changed")
     batch = await db.get_one(ImageBatch, UUID(quote["batch_id"]))
     group = await items(db, batch)
     p.require(
@@ -445,10 +475,31 @@ async def preview(db, quote, expiry):
         and quote["max_total"] == format(batch.maximum, ".8f")
         and batch.maximum == sum(i.maximum for i in group)
     )
-    details = [json.loads(cipher.decrypt(i.preview, key_provider.get_keys())) for i in group]
-    p.require(
-        all(d["max"] == format(i.maximum, ".8f") for i, d in zip(group, details, strict=True))
-    )
+    details = []
+    for item in group:
+        try:
+            detail = json.loads(cipher.decrypt(item.preview, key_provider.get_keys()))
+        except (cipher.CipherError, TypeError, ValueError) as exc:
+            raise ContractError("plan_changed") from exc
+        p.require(isinstance(detail, dict))
+        binding = detail.pop("binding", None)
+        offer = detail.pop("offer", None)
+        if service is not None:
+            p.require(offer == _offer_key(service), "quote_expired")
+        p.require(
+            (
+                binding == [str(batch.batch_id), item.position, item.fingerprint]
+                or (binding is None and "preview_version" not in quote)
+            )
+            and detail.get("provider") == quote["provider"]
+            and detail.get("model") == quote["model"]
+            and detail.get("max") == format(item.maximum, ".8f")
+            and isinstance(detail.get("summary"), str)
+            and detail["summary"]
+            and isinstance(detail.get("reference_files"), list),
+            "plan_changed",
+        )
+        details.append(detail)
     return {
         "provider": quote["provider"],
         "model": quote["model"],
@@ -558,6 +609,23 @@ async def _reserve_authorized(db, fence, actor, plan, price, pins):
     return item.item_id, result
 
 
+def valid_receipt(receipt: object) -> bool:
+    if not (
+        isinstance(receipt, Receipt)
+        and isinstance(receipt.ref, str)
+        and receipt.ref.strip()
+        and isinstance(receipt.amount, Decimal)
+        and type(receipt.day) is date
+        and isinstance(receipt.data, bytes)
+    ):
+        return False
+    try:
+        budget.money(receipt.amount)
+    except ContractError:
+        return False
+    return True
+
+
 async def settle(db, item_id, attempt_id, receipt):
     link = await db.get_one(SkillCost, item_id, with_for_update=True, populate_existing=True)
 
@@ -565,18 +633,10 @@ async def settle(db, item_id, attempt_id, receipt):
     p.require(attempt.effect_id == link.effect_id)
     if receipt is None:
         return await reconcile(db, attempt_id, Evidence("unknown", ""))
+    p.require(valid_receipt(receipt), "provider_unknown")
     content = hashlib.sha256(receipt.data).hexdigest() if receipt.data else None
     ref = digest([link.provider, receipt.ref])
-    p.require(
-        isinstance(receipt, Receipt)
-        and isinstance(receipt.amount, Decimal)
-        and isinstance(receipt.data, bytes)
-        and receipt.ref
-        and link.receipt in (None, ref)
-        and receipt.amount.is_finite()
-        and link.image_sha256 in (None, content)
-        and budget.money(receipt.amount) == receipt.amount
-    )
+    p.require(link.receipt in (None, ref) and link.image_sha256 in (None, content))
     link.receipt = ref
     link.image_sha256 = content
     line = Line(uuid5(item_id, ref), receipt.amount, receipt.day, source=ref, account=link.provider)
@@ -598,7 +658,7 @@ async def recover_receipt(db, item_id, attempt_id, service: Provider):
     p.require(key)
     await db.commit()
     receipt = await service.lookup(key)
-    if receipt is None:
+    if not valid_receipt(receipt):
         return None
     from app.authz.execution_mode import bind_org
 
@@ -684,16 +744,7 @@ async def relay(fence, job, root):
         )
     except Exception:
         receipt = None
-    if receipt is not None and (
-        not isinstance(receipt, Receipt)
-        or not isinstance(receipt.amount, Decimal)
-        or not receipt.amount.is_finite()
-        or not receipt.ref
-        or not isinstance(receipt.data, bytes)
-        or receipt.amount < 0
-        or receipt.amount >= Decimal("1e12")
-        or receipt.amount.quantize(Decimal(".00000001")) != receipt.amount
-    ):
+    if not valid_receipt(receipt):
         receipt = None
     async with open_run_session(fence) as db:
         await settle(db, item_id, claim.attempt_id, receipt)

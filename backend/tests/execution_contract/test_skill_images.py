@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -188,6 +189,9 @@ async def test_limited_preapproval_and_transfer_binding(db, change, monkeypatch)
     monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
     monkeypatch.setattr(settings, "skill_image_consent", True)
     service = Fixture()
+    service.engine = "sha256:" + "b" * 64
+    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    monkeypatch.setattr(settings, "skill_image_providers", [service.name])
     q = images.Price(service, {"model": service.model, "prompt": "same"}, {}, "same", "b" * 64)
     batch = await images.create_batch(db, fence, actor, [q, q], service.until)
     await db.flush()
@@ -390,3 +394,109 @@ async def test_edit_locks_sources_and_keeps_the_original_order(monkeypatch):
     refs[names[0]].version = uuid4()
     second = await images.quote_image(None, fence, proof, cmd, {})
     assert first.identity() != second.identity()
+
+
+@pytest.mark.parametrize("transport_started", [False, True])
+@pytest.mark.parametrize("position", [0, 1])
+async def test_terminal_payment_only_releases_proven_unsent(db, transport_started, position):
+    from app.models.execution_contract import Attempt, Effect
+    from app.services.execution_contract.effects import mark_uncertain
+    from app.services.execution_contract.operations import cancel_plans
+
+    run, actor, fence = await owned(db)
+    s = Fixture()
+    prices = [images.Price(s, {"model": s.model, "prompt": n}, {}, n) for n in ("first", "second")]
+    await images.create_batch(db, fence, actor, prices, s.until)
+    await db.commit()
+    for n in range(position + 1):
+        quote, _, ask = await images.bind_item(db, fence, actor, prices[n], s.until, False)
+        plan = SimpleNamespace(
+            plan_id=None,
+            plan={"quote": quote},
+            request_id=actor.request_id,
+            path_id=actor.path_id,
+            plan_digest="c" * 64,
+            call_id=str(n),
+            state="approved",
+        )
+        if ask:
+            await images.consent(db, plan)
+        await db.commit()
+        item, claim = await images.reserve_and_claim(
+            db, fence, actor, plan, prices[n], Pins(fence.tenant)
+        )
+        await db.commit()
+        link = await db.get_one(images.SkillCost, item)
+        if n < position:
+            link.transport_started = True
+            await images.settle(
+                db,
+                item,
+                claim.attempt_id,
+                images.Receipt("first", Decimal(".034"), datetime.now(UTC).date(), b"image"),
+            )
+            await db.commit()
+    link.transport_started = transport_started
+    await db.commit()
+    for _ in range(2):
+        await mark_uncertain(db, run.id, fence.generation)
+        await cancel_plans(db, actor.request_id)
+        await db.commit()
+        hold = await db.get_one(Reservation, link.reservation_id, populate_existing=True)
+        assert hold.state == ("unknown" if transport_started else "released")
+        assert bool(hold.reconciliation_ref) is not transport_started
+        status = "unknown" if transport_started else "canceled"
+        assert (await db.get_one(Effect, link.effect_id)).state == status
+        assert (await db.get_one(Attempt, claim.attempt_id)).outcome == status
+        assert (await db.get_one(ImageItem, item)).state == (
+            "sent" if transport_started else "canceled"
+        )
+        assert await db.scalar(select(func.count()).select_from(ChargeLink)) == position
+        assert (await db.scalar(select(func.sum(ChargeLink.amount))) or 0) == position * Decimal(
+            ".034"
+        )
+        if not position:
+            assert (
+                await db.scalars(
+                    select(Reservation.state).where(
+                        Reservation.reservation_id != link.reservation_id
+                    )
+                )
+            ).all() == ["released"]
+
+
+@pytest.mark.parametrize("mutation", ["order", "damaged", "model", "provider", "preview_version"])
+async def test_quote_preview_must_match_original_items(db, mutation):
+    _, actor, fence = await owned(db)
+    s = Fixture()
+    prices = [images.Price(s, {"model": s.model, "prompt": n}, {}, n) for n in ("one", "two")]
+    batch = await images.create_batch(db, fence, actor, prices, s.until)
+    quote, expiry, _ = await images.bind_item(db, fence, actor, prices[0], s.until, False)
+    group = await images.items(db, batch)
+    if mutation == "order":
+        group[0].preview, group[1].preview = group[1].preview, group[0].preview
+    elif mutation == "damaged":
+        group[0].preview = "invalid"
+    else:
+        quote[mutation] = "different"
+    await db.flush()
+    with pytest.raises(ContractError):
+        await images.preview(db, quote, expiry)
+
+
+async def test_waiting_preview_before_binding_remains_readable_only_for_old_quote(db):
+    _, actor, fence = await owned(db)
+    service = Fixture()
+    price = images.Price(service, {"model": service.model, "prompt": "one"}, {}, "one")
+    batch = await images.create_batch(db, fence, actor, [price], service.until)
+    quote, expiry, _ = await images.bind_item(db, fence, actor, price, service.until, False)
+    (item,) = await images.items(db, batch)
+    expected = await images.preview(db, quote, expiry)
+    legacy = expected["items"][0]
+    assert "binding" not in legacy and "offer" not in legacy
+    item.preview = images.cipher.encrypt(json.dumps(legacy), images.key_provider.get_active_key())
+    await db.flush()
+    with pytest.raises(ContractError):
+        await images.preview(db, quote, expiry)
+    del quote["preview_version"]
+    assert await images.preview(db, quote, expiry) == expected

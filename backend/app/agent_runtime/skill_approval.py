@@ -121,7 +121,7 @@ class PrepareSkills(AgentMiddleware):
                     with chat_draft.chat(str(fence.conversation_id), state["messages"]):
                         target = await plans.resolve(db, fence, actor, name, call["args"], self.ctx)
                     if compare:
-                        causes, _ = await plans.policy_reasons(db, fence, name, target, reasons)
+                        causes, _, _ = await plans.policy_reasons(db, fence, name, target, reasons)
                         if target.image:
                             causes.append("transfer_and_cost")
                         candidate, causes = plans.explain(causes, target.image)
@@ -226,7 +226,12 @@ class PlannedApproval(GuardedApprovalMiddleware):
                     if plan.plan["quote"]:
                         from app.agent_runtime.skill_images import preview
 
-                        plan.cost_preview = await preview(db, plan.plan["quote"], plan.expires_at)
+                        try:
+                            plan.cost_preview = await preview(
+                                db, plan.plan["quote"], plan.expires_at
+                            )
+                        except ContractError as exc:
+                            raise ToolRecoveryBlocked("skill_plan_changed") from exc
                     checked[call["id"]] = plan
                     db.expunge(plan)
         return self.after_model(cast(PlanState, {**state, "_checked_skills": checked}), runtime)
@@ -285,6 +290,16 @@ class TailPrepare(PrepareSkills):
     @property
     def name(self):
         return HITL_SLOT
+
+
+async def _approval_preview(db, plan):
+    from app.agent_runtime.skill_images import preview
+    from app.approvals.service import ApprovalStale
+
+    try:
+        return await preview(db, plan.plan["quote"], plan.expires_at)
+    except ContractError as exc:
+        raise ApprovalStale("stale") from exc
 
 
 async def link_actions(db, row, payload):
@@ -351,9 +366,7 @@ async def link_actions(db, row, payload):
         ):
             raise ApprovalStale("stale")
         if plan.plan["quote"]:
-            from app.agent_runtime.skill_images import preview
-
-            expected = await preview(db, plan.plan["quote"], plan.expires_at)
+            expected = await _approval_preview(db, plan)
             if (
                 action.get("cost_required") is not True
                 or action.get("cost_preview") != expected
@@ -408,9 +421,7 @@ async def decide_actions(db, row):
             ):
                 raise ApprovalStale("stale")
             if plan.plan["quote"]:
-                from app.agent_runtime.skill_images import preview
-
-                expected = await preview(db, plan.plan["quote"], plan.expires_at)
+                expected = await _approval_preview(db, plan)
                 shown = row.actions[link.position]
                 if shown.get("cost_required") is not True or shown.get("cost_preview") != {
                     **expected,

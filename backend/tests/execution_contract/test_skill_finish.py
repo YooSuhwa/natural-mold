@@ -80,6 +80,13 @@ async def test_owner_choice_and_off_lookup(db, monkeypatch):
         await accept_images(run.id, choice, db=db, context=replace(scope, user_id=uuid4()))
     assert batch.state == "prepared"
     await db.commit()
+    s.account = "another"
+    with pytest.raises(ConflictError):
+        await accept_images(run.id, choice, db=db, context=scope)
+    assert batch.state == "prepared"
+    assert await prepared_images(run.id, db=db, context=scope) is None
+    s.account = "demo"
+    await db.commit()
     await accept_images(run.id, choice, db=db, context=scope)
     with pytest.raises(ConflictError):
         await accept_images(run.id, choice, db=db, context=scope)
@@ -101,10 +108,14 @@ async def test_owner_choice_and_off_lookup(db, monkeypatch):
     assert not s.lookups
     assert not await lookup_unknown(db, scope.tenant_id, scope.org_id, item)
     assert claim.provider_ref
+    for ref, day in (("  ", datetime.now(UTC).date()), ("proof", datetime.now(UTC))):
+        s.receipts[claim.provider_ref] = images.Receipt(ref, Decimal(".034"), day, b"")
+        assert not await lookup_unknown(db, scope.tenant_id, scope.org_id, item)
+        assert not (await db.scalars(select(ChargeLink.amount))).all()
     s.receipts[claim.provider_ref] = images.Receipt(
         "proof", Decimal(".034"), datetime.now(UTC).date(), b""
     )
     assert await lookup_unknown(db, scope.tenant_id, scope.org_id, item)
     assert await lookup_unknown(db, scope.tenant_id, scope.org_id, item)
-    assert s.lookups == [claim.provider_ref] * 2
+    assert s.lookups == [claim.provider_ref] * 4
     assert (await db.scalars(select(ChargeLink.amount))).all() == [Decimal(".034")]

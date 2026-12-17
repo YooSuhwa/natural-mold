@@ -91,6 +91,22 @@ class Pictures(Fixture):
         return self.sent.get(key)
 
 
+async def verified_chat(db, *, always=False):
+    from app.agent_runtime.runtime_policy import JsonObject, resolve_runtime_policy
+    from app.models.conversation import Conversation
+    from app.services.conversation_runtime_policy import _persist_snapshot
+
+    run, actor, fence = await enabled_chat(db)
+    settings: JsonObject = {
+        "tools": {name: {"mode": "always"} for name in ("execute_in_skill", "export_saved_pdf")}
+    }
+    policy = resolve_runtime_policy({"version": 1, "tool_approval": settings} if always else None)
+    _persist_snapshot(await db.get_one(Conversation, run.conversation_id), policy)
+    actor.policy_version = run.runtime_policy_hash = policy.policy_hash
+    await db.commit()
+    return run, actor, fence
+
+
 @pytest.mark.parametrize("asks", [1, 0, 2, 14])
 async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
     if not all(
@@ -141,7 +157,7 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
         monkeypatch.setattr(settings, key, value)
     for mod in (publish, authored, saved_documents):
         monkeypatch.setattr(mod, "async_session", TestSession)
-    run, actor, fence = await enabled_chat(db)
+    run, actor, fence = await verified_chat(db, always=asks == 14)
     run.run_source = "CHAT"
     run.metadata_json = {"skill_policy_mode": "enforce"}
     fence = replace(fence, skill_policy_mode="enforce")
@@ -457,7 +473,7 @@ async def test_diagram_independent_engine(db, monkeypatch, tmp_path, sandbox, co
             settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"]
         )
         monkeypatch.setattr(settings, "document_sheet_charts_enabled", True)
-    run, _, fence = await enabled_chat(db)
+    run, _, fence = await verified_chat(db)
     run.run_source = "CHAT"
     run.metadata_json = {"skill_policy_mode": "enforce"}
     fence = replace(fence, skill_policy_mode="enforce")

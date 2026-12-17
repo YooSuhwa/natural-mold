@@ -138,7 +138,8 @@ async def resume_worker(db, run, ctx):
         source="resume",
         run_source=run.run_source,
         parent_run_id=run.id,
-        runtime_policy_version=1,
+        runtime_policy_version=run.runtime_policy_version,
+        runtime_policy_hash=run.runtime_policy_hash,
         execution_contract_version=1,
         metadata_json=run.metadata_json,
     )
@@ -529,3 +530,67 @@ async def test_company_tightening_before_preflight_overrides_older_tool_list(
             assert not denied.get("skill_plans")
     assert not await db.scalar(select(SkillPlan))
     assert not await db.scalar(select(Effect))
+
+
+async def test_trusted_internal_requires_known_policy_origin(db, monkeypatch):
+    from app.agent_runtime import execution_plans as plans
+    from app.models.execution_contract import ExecutionRequest
+
+    _, actor, fence = await enabled_chat(db)
+    monkeypatch.setattr(settings, "skill_internal_auto", True)
+    request = await db.get_one(ExecutionRequest, actor.request_id)
+    call = {
+        "name": "export_saved_pdf",
+        "args": {"filename": "보고서.docx", "version_id": str(uuid4())},
+        "id": "pdf",
+    }
+    plan = await plans.prepare(
+        db,
+        fence,
+        actor,
+        request,
+        1,
+        "turn:0:0",
+        call,
+        plans.Target({"profile": None}, True),
+        [],
+        company=await plans.policy_key(db, fence.tenant.tenant_id),
+    )
+    assert plan.state == "waiting"
+    assert plan.decision == "ASK" and "legacy_unknown" in plan.reasons
+
+    # An earlier worker could have queued AUTO before checking the origin.
+    from app.agent_runtime import skill_dispatch
+
+    monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
+    plan.state = "approved"
+    plan.decision = "AUTO"
+    plan.reasons = ["verified_internal"]
+    plan.plan = dict(plan.plan, decision=plan.decision, reasons=plan.reasons)
+    plan.plan_digest = plans.digest(plan.plan)
+    with pytest.raises(plans.ContractError, match="policy_changed"):
+        await skill_dispatch.check(db, fence, actor, plan, call["name"], call["args"], None)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"filename": None, "version_id": "bad"},
+        {"filename": "보고서.hwpx", "version_id": []},
+        {"filename": "보고서.hwpx", "version_id": "bad"},
+    ],
+)
+async def test_invalid_pdf_calls_are_rejected_before_file_access(db, monkeypatch, args):
+    from app.agent_runtime import execution_plans as plans
+    from app.services.execution_contract.identity import ContractError
+
+    _, actor, fence = await enabled_chat(db)
+    fence = replace(fence, skill_policy_mode="enforce")
+    monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
+
+    async def unexpected(*a, **kw):
+        pytest.fail("invalid input reached file lookup")
+
+    monkeypatch.setattr(plans.chat_revisions, "active", unexpected)
+    with pytest.raises(ContractError, match="command_invalid"):
+        await plans.resolve(db, fence, actor, "export_saved_pdf", args, None)

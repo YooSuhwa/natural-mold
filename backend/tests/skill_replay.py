@@ -6,6 +6,7 @@ import json
 import os
 import runpy
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -182,8 +183,8 @@ async def seed(agent_id):
 
 
 def script(cid, mode):
-    if mode in ("0", "1", "lost", "reject", "cancel", "restart", "double", "unknown"):
-        yield (
+    def prepared_pair():
+        return (
             "prepare_image_batch",
             {
                 "items": [
@@ -199,6 +200,7 @@ def script(cid, mode):
             },
             0,
         )
+
     stream = sequence(cid)
     reply = None
     while True:
@@ -219,6 +221,17 @@ def script(cid, mode):
             and mode in ("double", "restart", "lost")
         ):
             break
+        if n == 3 and mode in (
+            "0",
+            "1",
+            "lost",
+            "reject",
+            "cancel",
+            "restart",
+            "double",
+            "unknown",
+        ):
+            yield prepared_pair()
         reply = yield name, args, n
 
 
@@ -266,6 +279,9 @@ def generate(self, messages, *args, **kwargs):
     if name not in self._bound_tool_names:
         print("Unavailable", name, self._bound_tool_names, flush=True)
         return answer("스킬 도구 없음")
+    if mode == "0" and n == 3 and results and results[-1].name == "prepare_image_batch":
+        # Simulate model latency so the user can opt in before the first paid call.
+        time.sleep(8)
     print("Replay step", mode, len(results), name, n, flush=True)
     return answer(
         calls=[{"name": name, "id": "call_" + uuid4().hex, "args": inputs, "type": "tool_call"}]

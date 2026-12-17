@@ -186,6 +186,22 @@ async def check(db, fence, actor, plan, name, args, ctx):
     )
     if plan.decision == "ASK":
         await verify_decision(db, plan, fence.run_id)
+    else:
+        saved = await p.saved_policy(db, fence)
+        snapshot = await db.scalar(
+            select(p.SkillPolicySnapshot).filter_by(
+                **p.scope(fence),
+                snapshot_id=plan.snapshot_id,
+                policy_version=p.digest(plan.plan["policy"]),
+            )
+        )
+        p.require(
+            saved
+            and saved.policy_hash == actor.policy_version
+            and snapshot
+            and snapshot.origin in ("default", "explicit"),
+            "policy_changed",
+        )
     if plan.plan["quote"]:
         await verify_image_consent(db, plan)
     target = await p.resolve(db, fence, actor, name, args, ctx)
