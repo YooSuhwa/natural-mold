@@ -26,6 +26,7 @@ from tests.test_team_split import call, prepare_team
     [
         "ready",
         "answer",
+        "user",
         "finished",
         "dispatched",
         "approval_first",
@@ -45,7 +46,9 @@ async def test_replacement(concurrent_sqlite_sessions, db, tmp_path, monkeypatch
 
 
 async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=None, interrupt=None):
-    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    registry, seed, prepare = await prepare_team(
+        db, tmp_path, monkeypatch, defaults="company" if state == "user" else None
+    )
     from app.models.memory import UserMemorySettings
     from app.services.prepared_run_adapter import (
         PreparedRunRequest,
@@ -95,7 +98,7 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
             await asyncio.Event().wait()
 
         async def pause(entry, workers):
-            if state == "answer":
+            if state in {"answer", "user"}:
                 if "answer" not in calls:
                     await progress(entry, workers)
                     return
@@ -105,7 +108,7 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
             await asyncio.Event().wait()
 
         with monkeypatch.context() as patch:
-            if state == "answer":
+            if state in {"answer", "user"}:
                 patch.setattr(split_wait, "try_resume", hold)
             elif state != "finished":
                 patch.setattr(split, "authorize", stop_before_dispatch)
@@ -154,6 +157,23 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
         session_factory=scoped, stale_before=utc_now_naive() - timedelta(hours=1)
     )
     assert not tasks.active_run_ids()
+    if state == "user":
+        from app.models.team import Message
+        from app.team.history import Choice, decide
+
+        assert not await sweep()
+        assert not tasks.active_run_ids() and not replacement.active_run_ids()
+        q = (await db.scalars(select(Message).filter_by(source_run_id=seed.run_id))).one()
+        assert q.decision == "user" and not q.accepted_at
+        await decide(
+            db,
+            ctx,
+            old.conversation_id,
+            q.team_id,
+            q.id,
+            Choice(version=q.version, action="answer", text="서울 조사"),
+        )
+        await db.commit()
     if state in {"approval_first", "connection_first", "rejected", "partial"}:
         from datetime import UTC, datetime
 
@@ -260,12 +280,12 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
         "completed",
         None,
         ["parent", "ask", "answer", "child", "단일 결과"]
-        if state == "answer"
+        if state in {"answer", "user"}
         else ["parent", "child", "단일 결과"],
     )
     assert current.owner_generation == old.generation + 1
     assert not replacement.active_run_ids()
-    if state == "answer":
+    if state in {"answer", "user"}:
         from app.models.team import Message
 
         delivered = (
@@ -273,7 +293,10 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
                 select(Message).filter_by(source_run_id=seed.run_id).order_by(Message.sequence)
             )
         ).all()
-        assert [r.kind for r in delivered] == ["question", "reply"]
+        assert [r.kind for r in delivered] == [
+            "question",
+            "decision" if state == "user" else "reply",
+        ]
         assert (
             delivered[1].read_at and delivered[1].consuming_generation == current.owner_generation
         )
@@ -289,15 +312,16 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
     assert attempts[0].id != attempts[1].id and attempts[0].lease_digest != attempts[1].lease_digest
 
 
+@pytest.mark.parametrize("kind", [None, "personal", "company", "legacy"])
 async def test_worker_admits_split_with_real_child_config(
-    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, kind
 ):
     from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
     from app.models.memory import UserMemorySettings
     from app.services.conversation_agent_context import resolve_agent_context
     from tests.authz.prepared_entry_testkit import enable
 
-    _, seed, _ = await prepare_team(db, tmp_path, monkeypatch)
+    _, seed, _ = await prepare_team(db, tmp_path, monkeypatch, defaults=kind)
     db.add(UserMemorySettings(user_id=seed.user.id, memory_write_policy="off"))
     await db.commit()
     harness = enable(
@@ -348,9 +372,13 @@ def install_model(monkeypatch, calls, dynamic, seed, state):
     def step(self, messages, *args, **kwargs):
         last = messages[-1]
         tools = [m for m in messages if isinstance(m, ToolMessage)]
-        if state == "answer" and split.child_scope.get() and not tools:
+        if state in {"answer", "user"} and split.child_scope.get() and not tools:
             out = call("list_teammates", "members")
-        elif state == "answer" and split.child_scope.get() and tools[-1].name == "list_teammates":
+        elif (
+            state in {"answer", "user"}
+            and split.child_scope.get()
+            and tools[-1].name == "list_teammates"
+        ):
             calls.append("ask")
             out = call(
                 "send_team_message",
@@ -361,18 +389,28 @@ def install_model(monkeypatch, calls, dynamic, seed, state):
                 required=True,
             )
         elif split.child_scope.get():
-            if state == "answer":
+            if state in {"answer", "user"}:
                 assert "서울 조사" in str(last.content)
             calls.append("child")
             out = AIMessage("단일 결과", id="single")
-        elif state == "answer" and "어느 지역인가요?" in str(last.content):
+        elif state in {"answer", "user"} and "어느 지역인가요?" in str(last.content):
             import re
 
             found = re.search(r"question_id[^0-9a-f]+([0-9a-f-]{36})", str(last.content))
             assert found
             calls.append("answer")
-            out = call("reply_team_message", "answer", question_id=found.group(1), text="서울 조사")
-        elif state == "answer" and tools and "단일 결과" not in str(last.content):
+            if state == "user":
+                out = call(
+                    "request_user_decision",
+                    "user",
+                    question_id=found.group(1),
+                    reason="조사 지역을 정해 주세요.",
+                )
+            else:
+                out = call(
+                    "reply_team_message", "answer", question_id=found.group(1), text="서울 조사"
+                )
+        elif state in {"answer", "user"} and tools and "단일 결과" not in str(last.content):
             assert len(tools) < 6
             out = call(
                 split.WAIT,

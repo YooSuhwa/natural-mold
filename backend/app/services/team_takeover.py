@@ -43,7 +43,7 @@ from app.services.prepared_run_adapter import (
     chat_config_resolver,
 )
 from app.services.prepared_run_decisions import predecided_run
-from app.team.access import deny, owner, snapshot
+from app.team.access import clock, deny, owner, snapshot
 from app.team.context import check_context
 from app.team.parking import price
 from app.team.runtime import runtime_session
@@ -263,6 +263,45 @@ async def prepare(db, run, ctx, user, worker, sessions, anchor):
         raise
 
 
+async def awaiting_user(db, team, run) -> bool:
+    from app.authz.execution_access import utc
+    from app.models.team import Message
+
+    rows = await db.execute(
+        select(Split, Message)
+        .join(Task, (Task.team_id == Split.team_id) & (Task.delegation_id == Split.delegation_id))
+        .join(
+            Message,
+            (Message.id == Task.waiting_for)
+            & (Message.sender_id == Task.id)
+            & (Message.team_id == Task.team_id),
+        )
+        .where(
+            Split.team_id == team.id,
+            Split.run_id == run.id,
+            Split.state == "waiting",
+            Message.source_run_id == run.id,
+            Message.decision == "user",
+            Message.accepted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    now = await clock(db)
+    held = False
+    for row, question in rows:
+        prior = await latest(db, row, run.runtime_materialization_sha256)
+        if (
+            prior.state != "waiting"
+            or not prior.checkpoint
+            or not question.reason
+            or question.kind != "question"
+            or utc(question.expires_at) <= now
+        ):
+            raise deny()
+        held = True
+    return held
+
+
 async def takeover(row, session_factory, worker, stale_before):
     from app.services.conversation_run_worker import start_conversation_run
 
@@ -327,7 +366,7 @@ async def takeover(row, session_factory, worker, stale_before):
         root = await resolve(
             db, team, session.task_id, await stored_pins(db, ctx, team, session.task_id), "send"
         )
-        if await blocked(db, root):
+        if await blocked(db, root) or await awaiting_user(db, team, run):
             return True
         account = await db.get(User, row.user_id)
         if not account or not account.is_active:

@@ -90,6 +90,7 @@ async def test_registered_and_temporary_compete_for_last_slot(engines, monkeypat
         "finished",
         "dispatched",
         "answer",
+        "user",
         "approval_first",
         "connection_first",
     ],
@@ -163,11 +164,12 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
 
     ctx = seed.graph.context
     with pytest.MonkeyPatch.context() as patch:
-        settings.team_split_enabled = True
-        settings.team_messaging_enabled = True
-        settings.team_messaging_budget = Decimal(100)
-        settings.execution_contract_trials = {ctx.tenant_id: [ctx.org_id]}
-        enable_child_instructions(patch, True)
+        if boundary != "user":
+            settings.team_split_enabled = True
+            settings.team_messaging_enabled = True
+            settings.team_messaging_budget = Decimal(100)
+            settings.execution_contract_trials = {ctx.tenant_id: [ctx.org_id]}
+            enable_child_instructions(patch, True)
         adapter.patch_keys(patch)
         patch.setattr(
             "app.agent_runtime.subagents.resolve_llm_api_key_for_agent",
@@ -212,7 +214,7 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
                 await asyncio.Event().wait()
 
             async def crash(entry, workers):
-                if boundary == "answer":
+                if boundary in {"answer", "user"}:
                     if "answer" not in calls:
                         await progress(entry, workers)
                         return
@@ -221,7 +223,7 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
                 pipe.send(calls)
                 await asyncio.Event().wait()
 
-            if boundary == "answer":
+            if boundary in {"answer", "user"}:
                 patch.setattr(split_wait, "try_resume", hold)
             elif boundary != "finished":
                 patch.setattr(split, "authorize", dispatch)

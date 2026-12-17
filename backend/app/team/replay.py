@@ -49,7 +49,12 @@ def blocked() -> ToolRecoveryBlocked:
 
 
 async def verified(
-    db: AsyncSession, s: TeamSession, call: ToolDispatch, receipt: ConversationRunToolReceipt
+    db: AsyncSession,
+    s: TeamSession,
+    call: ToolDispatch,
+    receipt: ConversationRunToolReceipt,
+    *,
+    takeover: bool = False,
 ) -> ToolMessage:
     fence = s.fence
     data = receipt.result_json
@@ -117,15 +122,38 @@ async def verified(
         q = await question(db, team, UUID(str(result.get("question_id"))))
         if (
             q.recipient_id != source.task.id
-            or q.decision != "user"
             or not q.reason
-            or q.accepted_at
-            or utc(q.expires_at) <= await clock(db)
+            or utc(q.consume_before or q.expires_at) <= await clock(db)
             or (s.activation and (q.id != s.activation or q.consuming_run_id != fence.run_id))
         ):
             raise blocked()
         author = await s.bind(db, team, q.sender_id, "read")
         await checked_body(db, q, author, source)
+        if takeover and q.decision == "decision" and q.accepted_at:
+            answer = await db.scalar(
+                select(Message).filter_by(
+                    team_id=team.id,
+                    question_id=q.id,
+                    kind="decision",
+                    sender_id=source.task.id,
+                    recipient_id=author.task.id,
+                    source_run_id=fence.run_id,
+                    source_generation=receipt.owner_generation,
+                    delivery_key=digest([str(fence.tenant.user_id), str(q.id), q.version - 1]),
+                )
+            )
+            if (
+                not answer
+                or answer.state not in ("next", "hold")
+                or answer.read_at
+                or not q.required
+                or author.task.waiting_for != q.id
+                or not source.run.runtime_materialization_sha256
+            ):
+                raise blocked()
+            await checked_body(db, answer, source, author)
+        elif q.decision != "user" or q.accepted_at:
+            raise blocked()
         if (await screen(db, source, author, q.reason))[0] != q.reason:
             raise blocked()
     elif call.tool_name in ("send_team_message", "reply_team_message"):
@@ -236,7 +264,7 @@ async def recovery_results(db: AsyncSession, fence: RunFence) -> frozenset[str]:
             )
             if call.storage_id != receipt.tool_call_id:
                 continue
-            await verified(db, session, call, receipt)
+            await verified(db, session, call, receipt, takeover=True)
             allowed.add(receipt.tool_call_id)
         except (ToolRecoveryBlocked, GateRejected, ContractError, ValueError, TypeError):
             continue
