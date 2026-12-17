@@ -201,3 +201,38 @@ async def test_emergency_stop_preserves_authorized_history_but_blocks_new_writes
             q.id,
             Choice(action="answer", version=q.version, text="서울"),
         )
+
+
+async def test_followup_cannot_reuse_a_revoked_source_even_after_request_rollover(db):
+    from dataclasses import replace
+
+    from app.chat_recovery.fence import ExecutionPermissionChanged
+    from app.models.organization import Organization
+    from app.team.access import clock
+    from app.team.context import require_current_context
+
+    root, a, b = await setup(db)
+    original = await send(db, a, "raw", "share", "외부 공개 금지", to=b.task_id)
+    original.read_at = await clock(db)
+    original.state = "consumed"
+    original.consuming_run_id = root.fence.run_id
+    original.consuming_checkpoint = "first"
+    await db.commit()
+    summary = await send(db, b, "summary", "report", "파생 내용", to=root.task_id)
+    summary.created_at = original.created_at
+    summary.state = "consumed"
+    summary.read_at = await clock(db)
+    summary.consuming_run_id = root.fence.run_id
+    summary.consuming_checkpoint = "second"
+    await db.commit()
+    later = replace(root.fence, run_id=uuid4())
+    await require_current_context(db, later)
+    ctx = later.tenant
+    org = await db.get_one(Organization, ctx.org_id)
+    org.settings = {"features": {"agents.team_parent": True, "agents.team_peer": False}}
+    await db.commit()
+    with pytest.raises(ExecutionPermissionChanged):
+        await require_current_context(db, later)
+    await require_current_context(db, replace(later, conversation_id=uuid4()))
+    conv = await db.get_one(Conversation, later.conversation_id)
+    assert not (await history(db, ctx, conv))["messages"]

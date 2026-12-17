@@ -5,11 +5,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.execution_access import utc
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import ExecutionPermissionChanged, RunFence
 from app.conversation_gate.decisions import GateRejected
-from app.models.execution_contract import Participant
 from app.models.team import Message, Team
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, deny, owner, pair, resolve, screen, stored_pins
@@ -26,8 +24,8 @@ def dependencies(rows: list[Message], sender: UUID, before: Message | None = Non
             continue
         if row.read_at is None or not row.consuming_checkpoint:
             raise deny()
-        if not before or utc(row.read_at) <= utc(before.created_at):
-            wanted.add(row.id)
+        # A wall-clock comparison cannot exclude a source after skew or delayed commit.
+        wanted.add(row.id)
     return wanted
 
 
@@ -82,21 +80,14 @@ async def check_context(
 
 async def require_current_context(db: AsyncSession, fence: RunFence) -> None:
     ctx = fence.tenant
-    team = await db.scalar(
+    teams = await db.scalars(
         select(Team)
         .filter_by(**owner(ctx), conversation_id=fence.conversation_id)
-        .where(
-            Team.request_id.in_(
-                select(Participant.request_id).where(Participant.run_id == fence.run_id)
-            ),
-            select(Message.id)
-            .where(Message.team_id == Team.id, Message.consuming_run_id.is_not(None))
-            .exists(),
-        )
+        .where(Team.sequence > 0)
+        .order_by(Team.id)
     )
-    if not team:
-        return
     try:
-        await check_context(db, ctx, team)
+        for team in teams:
+            await check_context(db, ctx, team)
     except (ContractError, GateRejected) as exc:
         raise ExecutionPermissionChanged("Team input permission changed") from exc
