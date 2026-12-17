@@ -170,10 +170,15 @@ async def verify_image_consent(db, plan):
 
 async def check(db, fence, actor, plan, name, args, ctx):
     p.verify(plan, args, name)
-    p.require(settings.skill_policy_mode == "enforce" and utc(plan.expires_at) > datetime.now(UTC))
+    p.require(settings.skill_policy_mode == "enforce", "policy_blocked")
+    p.require(
+        utc(plan.expires_at) > datetime.now(UTC),
+        "quote_expired" if plan.plan["quote"] else "scope_changed",
+    )
     p.require(
         plan.plan["policy"][0] == actor.policy_version
-        and plan.plan["policy"][2] == await p.policy_key(db, fence.tenant.tenant_id)
+        and plan.plan["policy"][2] == await p.policy_key(db, fence.tenant.tenant_id),
+        "policy_changed",
     )
     p.require(
         plan.decision == "ASK"
@@ -184,7 +189,9 @@ async def check(db, fence, actor, plan, name, args, ctx):
     if plan.plan["quote"]:
         await verify_image_consent(db, plan)
     target = await p.resolve(db, fence, actor, name, args, ctx)
-    p.require(target.evidence == plan.plan["target"])
+    p.require(
+        target.evidence == plan.plan["target"], "quote_expired" if target.image else "scope_changed"
+    )
     return target
 
 
@@ -209,7 +216,10 @@ async def claim(db, fence, call, args, ctx, lookup):
             **p.scope(fence), request_id=req.request_id, path_id=actor.path_id, call_id=call.call_id
         )
     )
-    p.require(plan and lookup == [str(plan.plan_id), plan.plan_digest])
+    p.require(
+        plan and lookup == [str(plan.plan_id), plan.plan_digest],
+        "plan_missing" if not plan or not lookup else "plan_changed",
+    )
     recover = plan.state == "dispatching" and bool(plan.plan.get("quote"))
     p.require(plan.state == "approved" or recover)
     if plan.decision == "ASK":
@@ -224,6 +234,8 @@ async def claim(db, fence, call, args, ctx, lookup):
         approved_digest=plan.plan_digest,
         approval_until=utc(plan.expires_at),
     )
+    if plan.plan["quote"]:
+        p.require(utc(plan.expires_at) > datetime.now(UTC), "quote_expired")
     owner = await _authorize_claim(db, fence, pins, call)
     p.require(actor.participant_id == owner.participant_id)
     locked = await p.load(db, fence, owner, call.call_id)
@@ -371,7 +383,10 @@ async def invoke(fence, call, request, handler):
             actor, _, _ = await p.authorize(db, fence, "read")
             plan = await p.load(db, fence, actor, call.call_id)
             lookup = request.state.get("skill_plans", {}).get(call.call_id)
-            p.require(plan and lookup == [str(plan.plan_id), plan.plan_digest])
+            p.require(
+                plan and lookup == [str(plan.plan_id), plan.plan_digest],
+                "plan_missing" if not plan or not lookup else "plan_changed",
+            )
             p.verify(plan, args, call.tool_name)
             if plan.state == "completed":
                 receipt = await db.scalar(
@@ -412,11 +427,22 @@ async def invoke(fence, call, request, handler):
                             db,
                         )
             except (OSError, ArtifactStorageBackendUnavailableError):
+                if job.payment and (retry or not job.payment[1].send):
+                    async with open_run_session(fence) as recovery_db:
+                        from app.models.skill_execution import SkillCost
+
+                        paid = await recovery_db.get(SkillCost, job.payment[0])
+                        if paid and paid.receipt:
+                            raise ContractError("save_pending") from None
                 if retry or not job.payment or not job.payment[1].send:
                     raise
         raise ToolRecoveryBlocked("tool_result_unavailable")
     except (ContractError, OSError, ValueError, TypeError, KeyError) as exc:
-        raise ToolRecoveryBlocked("skill_plan_changed") from exc
+        from app.agent_runtime.skill_errors import public_code
+
+        raise ToolRecoveryBlocked(
+            public_code(exc.code if isinstance(exc, ContractError) else "scope_changed")
+        ) from exc
 
 
 async def run_claimed(fence, call, request, handler, job, db):

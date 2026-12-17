@@ -107,7 +107,12 @@ def check(app, enabled):
             if method not in {"GET", "HEAD", "OPTIONS"}:
                 assert verify_csrf in graph, key
     assert public.keys() | manual.keys() | operators.keys() <= seen
-    assert len(seen) == (676 if enabled else 671)
+    assert {
+        "GET /api/approvals/runs/{run_id}/prepared-images",
+        "POST /api/approvals/runs/{run_id}/prepared-images",
+        "PATCH /api/agents/{agent_id}/tool-approval",
+    } <= seen
+    assert len(seen) == (679 if enabled else 674)
     return seen
 
 
@@ -222,7 +227,7 @@ async def test_anonymous_requests(monkeypatch):
                 expected = 404 if policy_kind(route.endpoint) == "SHARE_TOKEN" else 401
                 if response.status_code != expected or (spy and spy.await_count != 1):
                     failures[key] = response.status_code
-    assert checked == 654
+    assert checked == 657
     assert not failures, str(failures)
 
 

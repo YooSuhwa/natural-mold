@@ -13,10 +13,13 @@ Another person's request answers 404. A request already decided (here or in the 
 expired, or whose run no longer waits with the same arguments answers 409.
 """
 
-from typing import Annotated, Literal
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import inbox, run_status, service
@@ -103,3 +106,97 @@ async def list_run_status(
 ) -> RunStatusPage:
     items = await run_status.list_runs(db, context, state=state, limit=limit)
     return RunStatusPage(items=[RunStatusView.model_validate(item) for item in items])
+
+
+class ImageChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    batch_id: UUID
+    digest: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class PreparedImages(ImageChoice):
+    cost: dict[str, Any]
+
+
+async def _image_choice(db, context, run_id, choice=None):
+    from app.agent_runtime import execution_plans as plans
+    from app.agent_runtime import skill_images as images
+    from app.chat_recovery.fence import RunOwnershipLost, fence_for_run
+    from app.exceptions import ConflictError
+    from app.models.conversation_run import ConversationRun
+    from app.services.execution_contract.identity import ContractError
+
+    run = await db.scalar(
+        select(ConversationRun).filter_by(
+            id=run_id,
+            tenant_id=context.tenant_id,
+            org_id=context.org_id,
+            user_id=context.user_id,
+            status="running",
+            is_active=True,
+        )
+    )
+    try:
+        plans.require(run)
+        fence = fence_for_run(run)
+        plans.require(fence.skill_policy_mode == "enforce")
+        if choice:
+            await images.preauthorize(db, fence, choice.batch_id, context.user_id, choice.digest)
+            await db.commit()
+            return None
+        actor, _, _ = await plans.authorize(db, fence, "prepare")
+        await plans.check_company_access(db, fence)
+        batch = await images.opened(db, fence, actor)
+        plans.require(
+            batch and batch.state == "prepared" and images.utc(batch.expires_at) > datetime.now(UTC)
+        )
+        group = await images.items(db, batch)
+        plans.require(len(group) == 2 and all(i.state == "unused" for i in group))
+        service = images.provider(fence)
+        quote = {
+            "batch_id": str(batch.batch_id),
+            "items": [i.fingerprint for i in group],
+            "max_total": format(batch.maximum, ".8f"),
+            "provider": service.name,
+            "model": service.model,
+        }
+        cost = await images.preview(db, quote, batch.expires_at)
+        plans.require(
+            all(
+                i.get("provider") == service.name and i.get("model") == service.model
+                for i in cost["items"]
+            )
+        )
+        bound = images.consent_digest(batch, group)
+        return {
+            "batch_id": str(batch.batch_id),
+            "digest": bound,
+            "cost": {**cost, "action_index": 0},
+        }
+    except (ContractError, RunOwnershipLost) as exc:
+        if choice:
+            raise ConflictError(
+                "skill_plan_changed", "요청 정보가 달라졌어요. 다시 확인해 주세요."
+            ) from exc
+        return None
+
+
+@router.get("/runs/{run_id}/prepared-images", response_model=PreparedImages | None)
+@authz_policy(SELF)
+async def prepared_images(
+    run_id: UUID, db: AsyncSession = Depends(get_db), context: OrgContext = Depends(get_org_context)
+):
+    return await _image_choice(db, context, run_id)
+
+
+@router.post("/runs/{run_id}/prepared-images")
+@authz_policy(SELF)
+async def accept_images(
+    run_id: UUID,
+    body: ImageChoice,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict[str, bool]:
+    await _image_choice(db, context, run_id, body)
+    return {"accepted": True}

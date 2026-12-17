@@ -1010,3 +1010,20 @@ async def test_new_chat_only_and_full_save_sync(client: AsyncClient, db: AsyncSe
     assert applied["revision"] == 2
     assert applied["settings"]["paths"]["trigger"] == "auto"
     assert applied["settings"]["paths"]["chat"] == "auto"
+
+
+async def test_chat_can_require_explicit_pdf_approval(client, db, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "artifact_revisions", True)
+    monkeypatch.setattr(settings, "document_editor_enabled", True)
+    agent = await _agent_with_mail(db)
+    url = f"/api/agents/{agent.id}/tool-approval"
+    key = "builtin:export_saved_pdf"
+    view = (await client.get(url)).json()
+    assert any(t["key"] == key for t in view["tools"])
+    response = await client.patch(
+        url, headers={"If-Match": '"0"'}, json={"changes": [{"key": key, "mode": "always"}]}
+    )
+    assert response.status_code == 200
+    assert response.json()["settings"]["tools"][key] == {"mode": "always"}

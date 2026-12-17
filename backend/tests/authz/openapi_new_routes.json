@@ -3173,6 +3173,73 @@
         "tags": [
           "tool-approval"
         ]
+      },
+      "patch": {
+        "operationId": "patch_tool_approval_api_agents__agent_id__tool_approval_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolApprovalView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Tool Approval",
+        "tags": [
+          "tool-approval"
+        ]
       }
     },
     "/api/agents/{agent_id}/tool-manifest-preview": {
@@ -3737,6 +3804,112 @@
           }
         },
         "summary": "List Run Status",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/approvals/runs/{run_id}/prepared-images": {
+      "get": {
+        "operationId": "prepared_images_api_approvals_runs__run_id__prepared_images_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PreparedImages"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Prepared Images Api Approvals Runs  Run Id  Prepared Images Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepared Images",
+        "tags": [
+          "approvals"
+        ]
+      },
+      "post": {
+        "operationId": "accept_images_api_approvals_runs__run_id__prepared_images_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Accept Images Api Approvals Runs  Run Id  Prepared Images Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Images",
         "tags": [
           "approvals"
         ]
@@ -40573,6 +40746,23 @@
         "args": {
           "title": "Args"
         },
+        "cost_preview": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Preview"
+        },
+        "cost_required": {
+          "default": false,
+          "title": "Cost Required",
+          "type": "boolean"
+        },
         "description": {
           "anyOf": [
             {
@@ -40632,6 +40822,53 @@
       "title": "ApprovalAxes",
       "type": "object"
     },
+    "ApprovalChange": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Key",
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "never",
+                "always",
+                "when",
+                "auto",
+                "ask_all"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mode"
+        },
+        "rule": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rule"
+        }
+      },
+      "required": [
+        "key",
+        "mode"
+      ],
+      "title": "ApprovalChange",
+      "type": "object"
+    },
     "ApprovalDefaultUpdate": {
       "additionalProperties": false,
       "description": "A tool's (or MCP server's) own approval default; ``null`` clears it.",
@@ -40667,6 +40904,25 @@
         "items"
       ],
       "title": "ApprovalPage",
+      "type": "object"
+    },
+    "ApprovalPatch": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/components/schemas/ApprovalChange"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "title": "Changes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "changes"
+      ],
+      "title": "ApprovalPatch",
       "type": "object"
     },
     "ApprovalView": {
@@ -43267,6 +43523,7 @@
           "$ref": "#/components/schemas/CompanyRuntimeSettings",
           "default": {
             "artifact_write": "enabled",
+            "skill_approvals": "legacy",
             "todo": "enabled"
           }
         },
@@ -43304,6 +43561,15 @@
             "disabled"
           ],
           "title": "Artifact Write",
+          "type": "string"
+        },
+        "skill_approvals": {
+          "default": "legacy",
+          "enum": [
+            "legacy",
+            "verified"
+          ],
+          "title": "Skill Approvals",
           "type": "string"
         },
         "todo": {
@@ -50030,6 +50296,27 @@
         "next_offset"
       ],
       "title": "HistoryEvidence",
+      "type": "object"
+    },
+    "ImageChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "format": "uuid",
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batch_id",
+        "digest"
+      ],
+      "title": "ImageChoice",
       "type": "object"
     },
     "ImageDescriptionPolicy-Input": {
@@ -60705,6 +60992,33 @@
         "has_more"
       ],
       "title": "PlatformTenantPage",
+      "type": "object"
+    },
+    "PreparedImages": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "format": "uuid",
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "cost": {
+          "additionalProperties": true,
+          "title": "Cost",
+          "type": "object"
+        },
+        "digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "batch_id",
+        "digest",
+        "cost"
+      ],
+      "title": "PreparedImages",
       "type": "object"
     },
     "PreviewChange": {
@@ -74517,6 +74831,7 @@
           "default": {
             "runtime": {
               "artifact_write": "enabled",
+              "skill_approvals": "legacy",
               "todo": "enabled"
             },
             "timezone": "Asia/Seoul"
@@ -75060,6 +75375,10 @@
           ],
           "title": "Allowed Modes"
         },
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
         "cells": {
           "items": {
             "$ref": "#/components/schemas/ToolApprovalCell"
@@ -75097,12 +75416,24 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "restriction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Restriction"
         }
       },
       "required": [
         "key",
         "name",
         "kind",
+        "available",
         "locked",
         "cells"
       ],
@@ -75215,6 +75546,10 @@
           ],
           "title": "Allowed Modes"
         },
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
         "cells": {
           "items": {
             "$ref": "#/components/schemas/ToolApprovalCell"
@@ -75242,6 +75577,17 @@
           "title": "Name",
           "type": "string"
         },
+        "restriction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Restriction"
+        },
         "source": {
           "anyOf": [
             {
@@ -75258,6 +75604,7 @@
         "key",
         "name",
         "level",
+        "available",
         "locked",
         "grantable",
         "cells"
@@ -75350,6 +75697,10 @@
           "title": "Parts",
           "type": "array"
         },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
         "settings": {
           "anyOf": [
             {
@@ -75361,6 +75712,10 @@
             }
           ],
           "title": "Settings"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
         },
         "tools": {
           "items": {
@@ -75379,6 +75734,8 @@
         }
       },
       "required": [
+        "revision",
+        "source",
         "settings",
         "company_actions",
         "company_always_ask",

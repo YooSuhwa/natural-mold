@@ -21,6 +21,7 @@ from collections.abc import Mapping
 
 from app.agent_runtime.runtime.model_refusal import RUN_ERROR_CODE as REFUSAL_RUN_ERROR_CODE
 from app.agent_runtime.runtime.model_refusal import classify_refusal
+from app.agent_runtime.skill_errors import MESSAGES as SKILL_ERRORS
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.conversation_gate.decisions import GateRejected
 from app.exceptions import RoomBudgetExceeded
@@ -51,8 +52,10 @@ ROOM_BUDGET_RUN_CODES = frozenset(
         "unquoted_model",
     )
 )
+
 _PROTECTED_RUN_CODES = (
-    frozenset(DENIAL_RUN_ERROR_CODES.values())
+    frozenset(SKILL_ERRORS)
+    | frozenset(DENIAL_RUN_ERROR_CODES.values())
     | {
         REFUSAL_RUN_ERROR_CODE,
         PartialModelStreamError.code,

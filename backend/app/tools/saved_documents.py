@@ -131,9 +131,18 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
 
             job = active()
             if job and job.publication:
+                from app.chat_recovery.fence import current_run_fence
+
+                fence = current_run_fence()
+                if not fence or (ctx.tenant_id, ctx.org_id, ctx.user_id) != (
+                    fence.tenant.tenant_id,
+                    fence.tenant.org_id,
+                    fence.tenant.user_id,
+                ):
+                    raise ValueError("approval required")
                 return await chat_revisions.export_pdf(
                     job.publication.db,
-                    ctx,
+                    fence.tenant,
                     cid,
                     run,
                     filename,

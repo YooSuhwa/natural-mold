@@ -164,15 +164,9 @@ class PrepareSkills(AgentMiddleware):
                         continue
                     logger.info("skill decision=BLOCK reason=%s", code)
                     if not compare:
-                        message = {
-                            "connection_required": "먼저 사진 서비스에 연결해 주세요.",
-                            "engine_unavailable": "이 환경에서는 파일을 안전하게 변환할 수 없어요.",
-                            "provider_unavailable": "전송 조건과 요금 한도를 확인할 수 없어요.",
-                            "version_conflict": "문서가 바뀌었어요. 최신 버전을 확인해 주세요.",
-                            "inspection_missing": "스킬 검사 결과를 확인할 수 없어요.",
-                            "inspection_held": "스킬 검사가 끝날 때까지 실행할 수 없어요.",
-                            "isolation_failed": "격리된 실행 환경을 준비할 수 없어요.",
-                        }.get(code, "실행할 수 없어요. 요청과 권한을 확인해 주세요.")
+                        from app.agent_runtime.skill_errors import MESSAGES, public_code
+
+                        message = MESSAGES[public_code(code)]
                         refused.append(
                             ToolMessage(
                                 content=message,

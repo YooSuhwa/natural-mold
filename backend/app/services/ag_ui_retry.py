@@ -43,6 +43,8 @@ from app.services.conversation_run_queue_payload import validate_queue_input_pay
 from app.services.partial_model_output import PARTIAL_OUTPUT_KEY, PARTIAL_STREAM_ERROR
 
 _REVIEW_REQUIRED = {
+    "skill_save_pending",
+    "skill_provider_unknown",
     "recovery_effect_unconfirmed",
     "recovery_steer_unconfirmed",
     "recovery_output_started",

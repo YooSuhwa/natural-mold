@@ -32,6 +32,7 @@ import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import { agUiAttachmentAdapter, agUiFeedbackAdapter } from '@/lib/ag-ui/chat-adapters'
 import { useAgUiChatActions } from '@/lib/ag-ui/chat-actions'
 import { useAgUiHitlActions } from '@/lib/ag-ui/chat-actions-interrupts'
+import { PreparedImages } from '@/components/approvals/prepared-images'
 import { LocalSendIssue } from './failed-message-retry'
 import type { LocalSendFailure } from '@/lib/ag-ui/moldy-agent'
 import { useChatSession } from '@/lib/ag-ui/use-chat-session'
@@ -367,7 +368,9 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     currentFailure === activityRunId &&
     (!selectedRun || currentFailure === selectedRun) &&
     !state.activeRunId &&
-    (failureReason === 'model_refused' || failureReason?.startsWith('gate_'))
+    (failureReason === 'model_refused' ||
+      failureReason?.startsWith('gate_') ||
+      failureReason?.startsWith('skill_'))
       ? failureReason
       : undefined
   const tip = state.snapshot?.activeTipMessageId
@@ -432,6 +435,13 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                   refresh={refreshPending}
                 />
               ))}
+            {state.activeRunId &&
+              state.physicalRunId &&
+              !historyWithheld &&
+              !threadProps.readOnlyConversation &&
+              !state.interrupts.length && (
+                <PreparedImages key={state.physicalRunId} runId={state.physicalRunId} />
+              )}
             {quota && <BudgetNotice budget={quota} />}
             {threadProps.composerHint}
           </>

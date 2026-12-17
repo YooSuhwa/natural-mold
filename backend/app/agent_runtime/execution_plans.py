@@ -265,7 +265,10 @@ async def resolve(
             and cmd[1:3] == ("scripts/prepare.py", "--input")
             and slug in ctx.studio_publishers
         )
-        draft = chat_draft.prepare(slug, cmd[3])
+        try:
+            draft = chat_draft.prepare(slug, cmd[3])
+        except ValueError as exc:
+            raise ContractError("review_changed") from exc
         require(await document_engine.available("studio"), "engine_unavailable")
         engine = document_engine.image("studio")
         files = await inputs(db, fence, list(draft.job.inputs))
@@ -283,7 +286,10 @@ async def resolve(
             and await document_engine.available("diagram"),
             "engine_unavailable",
         )
-        chat_draft.diagram_source(cmd[2], Path(cmd[3]).stem)
+        try:
+            chat_draft.diagram_source(cmd[2], Path(cmd[3]).stem)
+        except ValueError as exc:
+            raise ContractError("draft_incomplete") from exc
         engine = document_engine.image("diagram")
     elif adapter == "image":
         from app.agent_runtime.skill_images import quote_image

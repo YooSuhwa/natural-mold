@@ -93,9 +93,9 @@ def provider(fence) -> Provider:
         or not service.rate
         or not service.account
         or budget.money(service.maximum) <= 0
-        or utc(service.until) <= datetime.now(UTC)
     ):
         raise ContractError("provider_unavailable")
+    p.require(utc(service.until) > datetime.now(UTC), "quote_expired")
     return service
 
 
@@ -314,6 +314,8 @@ async def create_batch(db, fence, actor, prices, expiry):
     await db.flush()
     for i, q in enumerate(prices):
         preview = {
+            "provider": s.name,
+            "model": q.request["model"],
             "summary": q.summary,
             "max": format(s.maximum, ".8f"),
             "reference_files": list(q.references),
@@ -557,7 +559,7 @@ async def _reserve_authorized(db, fence, actor, plan, price, pins):
 
 
 async def settle(db, item_id, attempt_id, receipt):
-    link = await db.get_one(SkillCost, item_id, with_for_update=True)
+    link = await db.get_one(SkillCost, item_id, with_for_update=True, populate_existing=True)
 
     attempt = await db.get_one(Attempt, attempt_id)
     p.require(attempt.effect_id == link.effect_id)
@@ -566,7 +568,10 @@ async def settle(db, item_id, attempt_id, receipt):
     content = hashlib.sha256(receipt.data).hexdigest() if receipt.data else None
     ref = digest([link.provider, receipt.ref])
     p.require(
-        receipt.ref
+        isinstance(receipt, Receipt)
+        and isinstance(receipt.amount, Decimal)
+        and isinstance(receipt.data, bytes)
+        and receipt.ref
         and link.receipt in (None, ref)
         and receipt.amount.is_finite()
         and link.image_sha256 in (None, content)
@@ -589,11 +594,15 @@ async def recover_receipt(db, item_id, attempt_id, service: Provider):
     )
     effect = await db.get_one(Effect, link.effect_id)
     key = effect.provider_ref
+    scope = (link.tenant_id, link.org_id)
     p.require(key)
     await db.commit()
     receipt = await service.lookup(key)
     if receipt is None:
         return None
+    from app.authz.execution_mode import bind_org
+
+    await bind_org(db, *scope)
     result = await settle(db, item_id, attempt_id, receipt)
     await db.commit()
     return result
@@ -693,7 +702,10 @@ async def relay(fence, job, root):
         raise ContractError("provider_unknown")
     p.require(receipt.amount <= price.service.maximum, "provider_suspended")
     await recheck()
-    return save(root, item_id, receipt.data)
+    try:
+        return save(root, item_id, receipt.data)
+    except (ValueError, ContractError, Image.DecompressionBombError) as exc:
+        raise ContractError("save_pending") from exc
 
 
 def save(root, item_id, data):

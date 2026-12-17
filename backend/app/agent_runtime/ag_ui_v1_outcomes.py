@@ -19,9 +19,11 @@ from app.agent_runtime.protocol_events import (
     protocol_interrupts_from_event,
 )
 from app.agent_runtime.run_error_codes import DENIAL_RUN_ERROR_CODES
+from app.agent_runtime.skill_errors import MESSAGES as SKILL_ERRORS
 from app.conversation_gate.decisions import GateReason
 
 PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
+    *SKILL_ERRORS,
     *(reason.value for reason in GateReason),
     "run_failed",
     "runtime_error",
