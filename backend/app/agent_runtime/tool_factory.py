@@ -131,19 +131,29 @@ def _build_runtime_args_schema(
     if definition.key in RESEARCH_SEARCH_KEYS:
         from pydantic import model_validator
 
-        from app.tools.definitions.search_transport import CALENDAR_FIELDS
+        from app.services.search_credentials import local_search_rejection
+        from app.tools.definitions.search_transport import (
+            ResearchSearchError,
+            reject_calendar_fields,
+            require_managed_connection,
+        )
 
         # Validate before Pydantic can discard extra fields. Keep the published
         # schema and old approval inputs identical for supported calls.
         class SearchArguments(BaseModel):
             @model_validator(mode="before")
             @classmethod
-            def check_period(cls, value: Any) -> Any:
-                if isinstance(value, dict) and (
-                    CALENDAR_FIELDS.intersection(value)
-                    or ("time_range" in value and "time_range" not in cls.model_fields)
-                ):
-                    raise ToolException("capability_unsupported")
+            def check_search_arguments(cls, value: Any) -> Any:
+                if not isinstance(value, dict):
+                    return value
+                try:
+                    require_managed_connection(value)
+                    reject_calendar_fields(value)
+                    if "time_range" in value and "time_range" not in cls.model_fields:
+                        raise ResearchSearchError("capability_unsupported")
+                except ResearchSearchError as error:
+                    local_search_rejection(error)
+                    raise ToolException(str(error)) from None
                 return value
 
         return create_model(model_name, __base__=SearchArguments, **field_specs)
@@ -864,7 +874,8 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     runner = definition.runner
 
     tool_uuid = _safe_uuid(tool_config.get("tool_id"))
-    credential_uuid = _safe_uuid(tool_config.get("credential_id"))
+    credential_id = tool_config.get("credential_id")
+    credential_uuid = _safe_uuid(credential_id)
     user_uuid = _safe_uuid(tool_config.get("user_id"))
     tenant_uuid = _safe_uuid(tool_config.get("tenant_id"))
     agent_uuid = _safe_uuid(tool_config.get("agent_id"))
@@ -932,6 +943,10 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
             await hooks.run_pre(hook_ctx)
         started = time.monotonic()
         try:
+            if definition_key in RESEARCH_SEARCH_KEYS:
+                from app.tools.definitions.search_transport import require_managed_connection
+
+                require_managed_connection(merged, credential_id)
             client = get_tool_http_client()
             run_ctx = ToolRunContext(
                 parameters=merged,

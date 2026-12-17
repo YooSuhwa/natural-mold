@@ -37,17 +37,13 @@ def _int_param(value: Any, default: int, minimum: int, maximum: int) -> int:
 
 async def _run_tavily_search(ctx: ToolRunContext) -> dict[str, Any]:
     from app.services.search_credentials import send_search
-    from app.tools.definitions.search_transport import reject_calendar_fields
+    from app.tools.definitions.search_transport import (
+        reject_calendar_fields,
+        require_managed_connection,
+    )
 
+    require_managed_connection(ctx.parameters, ctx.credentials)
     reject_calendar_fields(ctx.parameters)
-
-    if ctx.credentials is not None or {
-        "api_key",
-        "credential_id",
-        "endpoint",
-        "authorization",
-    }.intersection(ctx.parameters):
-        raise ResearchSearchError("Use the approved organization search connection.")
 
     query = _string_param(ctx.parameters.get("query"))
     if not query:
@@ -102,7 +98,7 @@ async def _run_tavily_search(ctx: ToolRunContext) -> dict[str, Any]:
 definition = ToolDefinition(
     key="tavily_search",
     display_name="Tavily Search",
-    description="Search the live web with Tavily using a backend-hosted API key.",
+    description="Search Tavily using the company key approved for this organization.",
     icon_id="search",
     category="search",
     risk_level=ToolRiskLevel.READ_ONLY,

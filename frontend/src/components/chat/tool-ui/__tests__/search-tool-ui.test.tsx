@@ -125,6 +125,12 @@ it.each([
   ['search_connection_changed', 'failure.changed'],
   ['price_required', 'failure.company'],
   ['provider_disabled', 'failure.policy'],
+  ['Use the approved organization search connection.', 'failure.connection'],
+  ['search_access_revoked', 'failure.policy'],
+  ['capability_unsupported', 'failure.period'],
+  ['execution_path_unsupported', 'failure.unsupported'],
+  ['search_already_dispatched', 'failure.unconfirmed'],
+  ['search_outcome_unknown', 'failure.unconfirmed'],
   ['Error: https://example.org/private', 'failure.unknown'],
 ])('shows a safe action when search stops (%s)', (message, key) => {
   render(

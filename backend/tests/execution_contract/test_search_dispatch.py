@@ -15,6 +15,7 @@ from app.models.credential import Credential
 from app.models.execution_contract import CompanyCharge, Effect, Reservation
 from app.models.organization import Tenant
 from app.models.research_dispatch import ResearchAttempt
+from app.models.tool_request_plan import ToolRequestPlan
 from app.services.research_search_policy import SearchPolicyError
 from app.services.search_credentials import search_dispatch_scope, send_search
 from app.tenancy.limit_usage import Subject
@@ -77,6 +78,10 @@ async def setup(db, monkeypatch):
         "company_stop",
         "wrong_org",
         "no_dispatch",
+        "missing_plan",
+        "observe",
+        "off",
+        "emergency",
     ],
 )
 async def test_dispatch_once(db, monkeypatch, outcome):
@@ -115,6 +120,12 @@ async def test_dispatch_once(db, monkeypatch, outcome):
         monkeypatch.setattr(settings, "research_tavily_enabled", False)
     elif outcome == "company_stop":
         monkeypatch.setattr(settings, "research_company_keys", False)
+    elif outcome in ("observe", "off"):
+        monkeypatch.setattr(settings, "execution_contract_mode", outcome)
+    elif outcome == "emergency":
+        monkeypatch.setattr(settings, "execution_contract_stopped", True)
+    elif outcome == "missing_plan":
+        await db.delete((await db.scalars(select(ToolRequestPlan))).one())
     elif outcome == "wrong_org":
         actor = replace(actor, org_id=uuid4())
     elif outcome == "no_dispatch":
@@ -166,6 +177,9 @@ async def test_dispatch_once(db, monkeypatch, outcome):
     assert (await db.scalars(select(CompanyCharge.amount_usd))).all() == (
         [Decimal("0.01")] if outcome in ("ok", "unrelated", "discount") else []
     )
+    if not sends:
+        assert not (await db.scalars(select(Reservation))).all()
+        assert not (await db.scalars(select(Effect))).all()
     if outcome == "discount":
         assert await db.scalar(select(ResearchAttempt.credits)) == 1
     if outcome in ("lost", "missing_usage", "invalid_usage", "overrun"):

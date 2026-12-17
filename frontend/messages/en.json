@@ -4218,6 +4218,9 @@
         "excerpts": "This search returned summaries or excerpts. It did not open the source pages.",
         "failure": {
           "temporary": "Research search is temporarily unavailable. Retry later.",
+          "connection": "Only the organization's approved search connection is available. Omit any key or provider selection.",
+          "unsupported": "Search is unavailable for this run. Check the search settings in chat.",
+          "unconfirmed": "The result of an earlier search request is unconfirmed. Check usage before retrying to avoid duplicate charges.",
           "changed": "The search connection changed. Check it before starting a new request.",
           "company": "Ask the company administrator to check the search key and price.",
           "limit": "The usage limit has been reached. Ask the organization administrator to check the limit.",

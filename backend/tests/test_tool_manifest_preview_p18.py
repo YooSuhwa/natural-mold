@@ -1291,3 +1291,60 @@ async def test_trigger_preview_omits_interactive_tools_and_uses_schedule_zone(
     assert response.status_code == 200, response.text
     assert "Europe/Paris" in response.text and "회차 예정" in response.text
     assert "ask_user" not in response.text and "calculator" in response.text
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("role", ["runner", "viewer", "editor", "owner"])
+async def test_saved_and_draft_preview_permissions_are_independent(
+    client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch, enabled, role
+):
+    from app.models.execution_contract import Reservation
+    from app.models.spend_event import SpendEvent
+
+    _no_refresh(monkeypatch)
+    monkeypatch.setattr(settings, "tool_manifest_prompt_enabled", enabled)
+    creator = TEST_USER_ID if role == "owner" else OWNER
+    saved = await seed_agent(owner=creator, grant_to_me=role != "owner")
+    await _with_web_search(saved, creator)
+    agent_id = uuid.UUID(saved)
+    permissions = ["can_run"]
+    if role != "runner":
+        permissions.append("can_view_config")
+    if role in ("editor", "owner"):
+        permissions.append("can_edit")
+    permissions_service = enforce_agents(*[(ME, p, agent_id) for p in permissions])
+    monkeypatch.setattr("app.authz.runtime._current", permissions_service)
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("preview opened an external connection")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", unexpected)
+    with authz_override(test_app, permissions_service):
+        original = await client.get(_preview_url(saved))
+        draft = await client.post(
+            "/api/agents/prompt-preview",
+            json={"agent_id": saved, "draft": {"system_prompt": "draft only", "tool_ids": []}},
+        )
+        after = await client.get(_preview_url(saved))
+    assert original.status_code == after.status_code and original.json() == after.json()
+    if role == "runner":
+        assert original.status_code in (403, 404)
+    else:
+        assert original.status_code == 200, original.text
+        assert set(original.json()) == {"prompt"}
+        assert "draft only" not in original.text
+        if enabled:
+            assert WEB_SEARCH in original.json()["prompt"]
+        else:
+            assert original.json()["prompt"] == ""
+    if role in ("editor", "owner"):
+        assert draft.status_code == 200, draft.text
+        assert draft.json()["blocks"][0] == {"origin": "author", "text": "draft only"}
+        assert "web_search" not in str(draft.json()["tools"])
+    else:
+        assert draft.status_code in (403, 404)
+        assert "draft only" not in draft.text and "secret prompt" not in draft.text
+    async with TestSession() as db:
+        assert (await db.get_one(Agent, agent_id)).system_prompt == "secret prompt"
+        assert await db.scalar(select(SpendEvent)) is None
+        assert await db.scalar(select(Reservation)) is None

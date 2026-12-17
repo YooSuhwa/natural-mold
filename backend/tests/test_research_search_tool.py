@@ -538,3 +538,78 @@ async def test_fixed_legacy_connector_does_not_discard_a_model_period(monkeypatc
     result = await tool.ainvoke({"query": "지난주", "time_range": "week"})
     assert result == "capability_unsupported"
     runner.assert_not_awaited()
+
+
+@pytest.mark.parametrize("definition_key", ["research_search", "tavily_search"])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "credential_id",
+        "api_key",
+        "endpoint",
+        "authorization",
+        "provider",
+        "connection_id",
+        "provider_name",
+        "api_url",
+        "connection_revision",
+        "key_id",
+        "accountId",
+        "X-API-Key",
+    ],
+)
+async def test_search_cannot_silently_drop_a_connection_choice(
+    db, actor, monkeypatch, definition_key, field
+):
+    await permit(db, actor, ["tavily", "searxng"])
+    sent = []
+
+    def handler(request):
+        sent.append(request.url.host)
+        return httpx.Response(200, json={"results": []})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        monkeypatch.setattr(tool_factory, "get_tool_http_client", lambda: client)
+        for hook in ("run_pre", "run_post", "run_failure"):
+            monkeypatch.setattr(tool_factory.hooks, hook, AsyncMock())
+        tool = tool_factory.create_tool_for_runtime(
+            {
+                "definition_key": definition_key,
+                "name": "search",
+                "tenant_id": str(actor.tenant_id),
+                "org_id": str(actor.org_id),
+                "user_id": str(actor.user_id),
+            }
+        )
+        assert tool and field not in tool.args
+        params = {"query": "public bulletin", field: "not-the-company-account"}
+        result = await tool.ainvoke(params)
+        assert not sent
+        assert "approved organization search connection" in str(result)
+        assert params[field] not in str(result)
+        runner = registry.require(definition_key).runner
+        assert runner
+        with pytest.raises(ResearchSearchError, match="approved organization search connection"):
+            await runner(ToolRunContext(params, None, client, actor))
+        assert not sent
+        assert not await db.scalar(select(func.count()).select_from(ResearchSearchUsage))
+
+
+@pytest.mark.parametrize("definition_key", ["research_search", "tavily_search"])
+async def test_unresolved_saved_search_account_never_uses_the_company_key(
+    monkeypatch, definition_key
+):
+    runner = AsyncMock()
+    monkeypatch.setattr(registry.require(definition_key), "runner", runner)
+    tool = tool_factory.create_tool_for_runtime(
+        {
+            "definition_key": definition_key,
+            "name": "search",
+            "credential_id": "8bc18352-7c63-494c-ba00-28b87ddf979e",
+            "credentials": None,
+        }
+    )
+    assert tool
+    result = await tool.ainvoke({"query": "weather"})
+    assert result == "Use the approved organization search connection."
+    runner.assert_not_awaited()

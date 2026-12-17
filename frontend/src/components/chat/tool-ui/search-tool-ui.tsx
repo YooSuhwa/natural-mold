@@ -99,11 +99,18 @@ function SearchResultCard({ item }: { item: SearchResultItem }) {
 
 function searchFailure(message: string) {
   if (/temporarily unavailable|Retry later/i.test(message)) return 'temporary'
+  if (/search_outcome_unknown|search_already_dispatched/.test(message)) return 'unconfirmed'
+  if (/execution_path_unsupported/.test(message)) return 'unsupported'
+  if (/approved organization search connection/.test(message)) return 'connection'
   if (/search_connection_changed/.test(message)) return 'changed'
   if (/price_required|search_not_configured|search_key_unavailable/.test(message)) return 'company'
   if (/budget is exhausted|limit is exhausted/.test(message)) return 'limit'
-  if (/requested period|unsupported_period/.test(message)) return 'period'
-  if (/provider_disabled|providers are not enabled|not permitted|not authorized/.test(message))
+  if (/requested period|unsupported_period|capability_unsupported/.test(message)) return 'period'
+  if (
+    /search_access_revoked|provider_disabled|providers are not enabled|not permitted|not authorized/.test(
+      message,
+    )
+  )
     return 'policy'
   return 'unknown'
 }
@@ -151,7 +158,7 @@ export function SearchRender({
   const hasBody = !isRunning && (items.length > 0 || Boolean(answer) || Boolean(errorMessage))
   const body = hasBody ? (
     <div className="space-y-1.5">
-      {errorMessage && <p className="text-xs text-foreground">{errorMessage}</p>}
+      {errorMessage && <p className="break-keep text-xs text-foreground">{errorMessage}</p>}
       {managed && provider && <p className="text-xs text-muted-foreground">{t('excerpts')}</p>}
       {answer ? (
         <div

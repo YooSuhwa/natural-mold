@@ -284,6 +284,14 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     await page.reload()
     await expect(page.getByText('Default tools complete.', { exact: true })).toBeVisible()
     expect((await observations()).calls).toEqual(afterProbe.calls)
+    const override = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_OVERRIDE')
+    expect(override.result).toContain('approved organization search connection')
+    const blockedConnection = page.getByText(/조직에서 승인한 검색 연결만 사용할 수 있어요/)
+    await expect(blockedConnection).toBeVisible()
+    await page.reload()
+    await expect(blockedConnection).toBeVisible()
+    expect((await observations()).calls).toEqual(afterProbe.calls)
+    expect(await readiness()).toMatchObject({ remaining: 4 })
     const paid = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_PAID')
     expect(JSON.parse(paid.result)).toMatchObject({
       provider: 'tavily',
@@ -353,10 +361,10 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
       body: JSON.stringify({
         installedVersion: old.version_label,
         upgradedVersion: next.version_label,
-        runs: [paid.runId, completed.runId, unsupported.runId, blocked.runId],
+        runs: [override.runId, paid.runId, completed.runId, unsupported.runId, blocked.runId],
         calls: observed.calls.slice(baseline.calls.length),
         citation: result.results[0],
-        noDispatchCases: ['unsupported week', 'no approved provider'],
+        noDispatchCases: ['connection override', 'unsupported week', 'no approved provider'],
       }),
     })
   } finally {

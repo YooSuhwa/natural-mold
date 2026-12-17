@@ -45,6 +45,45 @@ def reject_calendar_fields(params: dict[str, Any]) -> None:
         raise ResearchSearchError("capability_unsupported")
 
 
+_CONNECTION_FIELDS = frozenset(
+    {
+        "account",
+        "accountid",
+        "apibase",
+        "apikey",
+        "apiurl",
+        "authorization",
+        "baseurl",
+        "connection",
+        "connectionid",
+        "connectionrevision",
+        "credential",
+        "credentialid",
+        "credentials",
+        "endpoint",
+        "headers",
+        "keyid",
+        "provider",
+        "providerid",
+        "providername",
+        "providers",
+        "searxngendpoint",
+        "tavilyapikey",
+        "xapikey",
+    }
+)
+
+
+def require_managed_connection(params: dict[str, Any], credential: object = None) -> None:
+    """Never reinterpret a caller-selected connection as a request to bill the company."""
+    if credential is not None or any(
+        key.strip().casefold().replace("_", "").replace("-", "") in _CONNECTION_FIELDS
+        for key in params
+        if isinstance(key, str)
+    ):
+        raise ResearchSearchError("Use the approved organization search connection.")
+
+
 class SearchUnavailable(ResearchSearchError):
     """A transient failure for which one approved alternate may be tried."""
 

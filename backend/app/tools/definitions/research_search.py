@@ -16,6 +16,7 @@ from app.services import research_search_policy
 from app.tools.definitions.search_transport import (
     ResearchSearchError,
     SearchUnavailable,
+    require_managed_connection,
 )
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.parameters import FieldDef, FieldKind
@@ -126,14 +127,6 @@ async def _search(
 ) -> list[dict[str, Any]]:
     from app.services.search_credentials import send_search
 
-    if ctx.credentials is not None or {
-        "api_key",
-        "credential_id",
-        "endpoint",
-        "authorization",
-    }.intersection(ctx.parameters):
-        raise ResearchSearchError("Use the approved organization search connection.")
-
     period = {"time_range": request.time_range} if request.time_range else {}
     payload: dict[str, Any] = (
         {
@@ -164,6 +157,7 @@ async def _search(
 
 
 async def run_research_search(ctx: ToolRunContext) -> dict[str, Any]:
+    require_managed_connection(ctx.parameters, ctx.credentials)
     request = SearchRequest.from_parameters(ctx.parameters)
     providers = await research_search_policy.load_plan(ctx.search_actor)
     last_error: SearchUnavailable | None = None

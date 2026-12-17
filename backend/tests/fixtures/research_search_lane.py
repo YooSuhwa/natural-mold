@@ -35,6 +35,7 @@ SOURCE_TITLE = "Updated research bulletin"
 TAVILY_KEY = "local-fixture-key"
 SEARCH_QUERY = "research bulletin"
 PERIODS = {
+    "E2E_RESEARCH_OVERRIDE": "day",
     "E2E_RESEARCH_PAID": "day",
     "E2E_RESEARCH_FALLBACK": "month",
     "E2E_RESEARCH_WEEK": "week",
@@ -106,6 +107,9 @@ class ResearchScriptedModel(E2EScriptedChatModel):
                             "query": SEARCH_QUERY,
                             "time_range": PERIODS[marker],
                             "max_results": 3,
+                            **(
+                                {"provider": "searxng"} if marker == "E2E_RESEARCH_OVERRIDE" else {}
+                            ),
                         },
                     }
                 ],
