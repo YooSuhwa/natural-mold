@@ -73,3 +73,19 @@ export interface SkillContentUpdateRequest {
 export interface SkillTextContent {
   content: string
 }
+
+export interface SkillRequirement {
+  logical_key: string
+  kind: 'tool' | 'mcp'
+  target_id: string
+  required: boolean
+  exposure: 'skill'
+  operations: ('read' | 'write' | 'delete' | 'send')[]
+}
+export interface SkillRequirements {
+  revision_id: string | null
+  etag: string
+  requirements: SkillRequirement[]
+  unresolved: Record<string, string>
+  affected_links: number
+}

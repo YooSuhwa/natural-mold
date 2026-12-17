@@ -77,6 +77,10 @@ async def create_revision_for_skill(
     )
     db.add(revision)
     await db.flush()
+    if not (metadata_json or {}).get("tool_requirements"):
+        from app.services.skill_requirements import inherit
+
+        await inherit(db, skill, restored_from_revision_id or parent_revision_id, revision.id)
     skill.current_revision_id = revision.id
     await db.flush()
     return revision

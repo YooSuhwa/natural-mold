@@ -44,7 +44,13 @@ from app.schemas.skill_feedback import (
 )
 from app.schemas.skill_usage import SkillUsageDailyPointResponse, SkillUsageSummaryResponse
 from app.schemas.tool_approval import ApprovalDefaultUpdate, default_change
-from app.services import skill_feedback_service, skill_revision_mutations, skill_usage_service
+from app.schemas.tool_requirements import Requirements, RequirementView
+from app.services import (
+    skill_feedback_service,
+    skill_requirements,
+    skill_revision_mutations,
+    skill_usage_service,
+)
 from app.skills import service as skill_service
 from app.skills.creation import TextSkillCreation
 from app.skills.inspector import SkillMetadataError
@@ -456,3 +462,43 @@ async def delete_skill(
     await skill_service.delete_skill(db, skill, context)
     await db.commit()
     await apply_lifecycle(deleted, authz)
+
+
+@router.get("/{skill_id}/tool-requirements")
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def get_tool_requirements(
+    skill_id: uuid.UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> RequirementView:
+    skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+    response.headers["ETag"] = skill_requirements.tag(skill)
+    return await skill_requirements.view(db, skill, context)
+
+
+@router.put("/{skill_id}/tool-requirements")
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def put_tool_requirements(
+    skill_id: uuid.UUID,
+    body: Requirements,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> RequirementView:
+    skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+    parent, revision = await skill_requirements.save(
+        db, skill, context, body, request.headers.get("If-Match")
+    )
+    result = await skill_requirements.view(db, skill, context)
+    response.headers["ETag"] = skill_requirements.tag(skill)
+    await db.commit()
+    await record_revision_create_audits(
+        db, user=user, request=request, baseline=parent.baseline_revision, revision=revision
+    )
+    return result

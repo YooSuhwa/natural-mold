@@ -300,6 +300,18 @@ async def create_agent_from_blueprint(
         source = await read_blueprint(db, blueprint_id, actor_context)
         blueprint = source.row
         spec = source.spec
+        from app.marketplace.dependency_plans import needs_evidence, pending
+
+        if (
+            needs_evidence(dict(spec))
+            or body.plan_id
+            or body.bindings
+            or body.consents
+            or body.excluded_paths
+            or body.digest
+            or body.client_request_id
+        ):
+            raise pending()
         credential_bindings = await _validate_credential_bindings(
             db,
             spec=spec,

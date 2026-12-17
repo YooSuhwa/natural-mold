@@ -69,6 +69,11 @@ from app.models.guardrail_template import (
 from app.models.health_check_history import HealthCheckHistory
 from app.models.image_description_charge import ImageDescriptionCharge
 from app.models.independent_chat_job import IndependentChatJob
+from app.models.installation_plan import (
+    InstallationDependency,
+    InstallationPlan,
+    SkillToolRequirement,
+)
 from app.models.job import Job, JobWorker
 from app.models.login_session import LoginSession
 from app.models.marketplace import (
@@ -163,6 +168,9 @@ from app.models.workflow_start import WorkflowSchedule, WorkflowWebhook
 
 __all__ = [
     "ExecutionRequest",
+    "InstallationPlan",
+    "InstallationDependency",
+    "SkillToolRequirement",
     "ResearchAttempt",
     "ResearchRun",
     "ResearchProbe",

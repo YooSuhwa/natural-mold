@@ -8,6 +8,7 @@ export type SkillListQueryParams = {
 export const skillQueryKeys = {
   all: ['skills'] as const,
   list: (params?: SkillListQueryParams) => ['skills', params ?? {}] as const,
+  requirements: (id: string) => ['skills', id, 'requirements'] as const,
   detail: (skillId: string | null | undefined) => ['skills', skillId] as const,
   files: (skillId: string | null | undefined) => ['skills', skillId, 'files'] as const,
   content: (skillId: string | null | undefined) => ['skills', skillId, 'content'] as const,

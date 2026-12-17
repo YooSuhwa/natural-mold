@@ -6439,7 +6439,24 @@
         "actionsTitle": "Publish · Export · Delete",
         "deleteHint": "Connected to {count} agents — deleting also removes those links.",
         "deleteTitle": "Delete {name}",
-        "deleteDescription": "This also removes links from {count} connected agents and cannot be undone."
+        "deleteDescription": "This also removes links from {count} connected agents and cannot be undone.",
+        "requirements": {
+          "title": "Required tools",
+          "hint": "Linked agents · {count}. Requirements are saved to a new version. New tools remain unavailable until inspection and consent.",
+          "missing": "Access to a tool has changed. Check the connection before editing.",
+          "required": "Required",
+          "scope": "Access requested",
+          "read": "Read",
+          "write": "Write",
+          "send": "Send",
+          "delete": "Delete",
+          "remove": "Remove",
+          "add": "Add tool",
+          "empty": "No tools available",
+          "save": "Save requirements",
+          "saved": "Saved a new version.",
+          "error": "Check connections and edit permissions."
+        }
       },
       "list": {
         "uploadPackage": "Upload package",
@@ -6837,6 +6854,15 @@
         "loadVersion": "Could not load version details. Retry to set up its credentials.",
         "failed": "Installation failed.",
         "network": "A network error occurred. Please try again."
+      },
+      "plan": {
+        "pending": "This version requires inspection and connection review before installation.",
+        "error": "Check the selected version and your permissions.",
+        "required": "Required",
+        "optional": "Optional",
+        "depth": "Beyond delegation depth",
+        "review": "Review required",
+        "check": "Review connections"
       }
     },
     "publishWizard": {

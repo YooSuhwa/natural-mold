@@ -188,7 +188,14 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         return _goal_policy(quote, name)
     if name == "independent_chat_jobs":
         return _independent_job_policy(quote, name)
-    if name in {"tool_request_plans", "research_runs", "research_attempts"}:
+    if name in {
+        "installation_plans",
+        "installation_dependencies",
+        "skill_tool_requirements",
+        "tool_request_plans",
+        "research_runs",
+        "research_attempts",
+    }:
         org = "nullif(current_setting('app.org_id', true), '')::uuid"
         boundary = f"tenant_id = {TENANT} AND org_id = {org}"
         return TablePolicy(name, *_scoped(boundary, boundary))

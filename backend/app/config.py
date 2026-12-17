@@ -64,6 +64,7 @@ class Settings(AuthzSettings):
     google_cse_id: str = ""
 
     basic_tools_v2: bool = False
+    tool_installation_v2: bool = False
     research_company_keys: bool = False
     research_tavily_enabled: bool = False
 

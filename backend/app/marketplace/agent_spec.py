@@ -621,6 +621,17 @@ async def publish_agent(
             raise marketplace_manage_forbidden()
 
     payload = build_agent_spec_payload(agent, fallback_models=fallback_models)
+    from app.marketplace.dependency_plans import portable_graph
+
+    graph = await portable_graph(db, "agent", agent, canonical_json_hash(payload))
+    if graph:
+        payload["manifest_version"] = 2
+        payload["dependency_graph"] = graph
+        for row in payload["capabilities"]["mcp_tools"]:
+            server = row["server"]
+            row["server"] = {"transport": server.get("transport")}
+        for row in payload["capabilities"]["tools"]:
+            row["parameters"] = {}
     content_bytes = canonical_json_bytes(payload)
     content_hash = canonical_json_hash(payload)
 

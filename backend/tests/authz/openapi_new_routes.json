@@ -13337,6 +13337,59 @@
         ]
       }
     },
+    "/api/marketplace/items/{item_id}/install-plan": {
+      "post": {
+        "operationId": "plan_install_api_marketplace_items__item_id__install_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan Install",
+        "tags": [
+          "marketplace"
+        ]
+      }
+    },
     "/api/marketplace/items/{item_id}/tenant-publication": {
       "delete": {
         "operationId": "withdraw_tenant_publication_api_marketplace_items__item_id__tenant_publication_delete",
@@ -27775,6 +27828,100 @@
         "summary": "Rollback Skill Revision",
         "tags": [
           "skill-revisions"
+        ]
+      }
+    },
+    "/api/skills/{skill_id}/tool-requirements": {
+      "get": {
+        "operationId": "get_tool_requirements_api_skills__skill_id__tool_requirements_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequirementView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tool Requirements",
+        "tags": [
+          "skills"
+        ]
+      },
+      "put": {
+        "operationId": "put_tool_requirements_api_skills__skill_id__tool_requirements_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Requirements"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequirementView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Tool Requirements",
+        "tags": [
+          "skills"
         ]
       }
     },
@@ -45960,6 +46107,35 @@
     },
     "CreateAgentFromBlueprintIn": {
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
         "credential_bindings": {
           "additionalProperties": {
             "format": "uuid",
@@ -45977,6 +46153,26 @@
           ],
           "title": "Dependency Strategy",
           "type": "string"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
         },
         "model_fallback_ids": {
           "anyOf": [
@@ -46015,6 +46211,18 @@
             }
           ],
           "title": "Name"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
         }
       },
       "title": "CreateAgentFromBlueprintIn",
@@ -51059,6 +51267,35 @@
     },
     "InstallMarketplaceItemIn": {
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
         "credential_bindings": {
           "additionalProperties": {
             "format": "uuid",
@@ -51066,6 +51303,26 @@
           },
           "title": "Credential Bindings",
           "type": "object"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
         },
         "install_missing_credentials": {
           "default": "needs_setup",
@@ -51096,6 +51353,18 @@
             }
           ],
           "title": "Name Override"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
         },
         "version_id": {
           "anyOf": [
@@ -60729,6 +60998,67 @@
       ],
       "type": "string"
     },
+    "Path": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "agent",
+            "skill",
+            "mcp",
+            "tool"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "logical_key": {
+          "pattern": "^[a-z][a-z0-9._-]{0,79}$",
+          "title": "Logical Key",
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Operations",
+          "type": "array"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "inspection_required",
+            "binding_required",
+            "depth_exceeded",
+            "consent_required"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_key",
+        "kind",
+        "version",
+        "path",
+        "required",
+        "operations",
+        "status"
+      ],
+      "title": "Path",
+      "type": "object"
+    },
     "PendingCount": {
       "properties": {
         "count": {
@@ -60893,6 +61223,81 @@
         "after_paragraph"
       ],
       "title": "PlacedWordTable",
+      "type": "object"
+    },
+    "PlanRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "installation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Installation Id"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version Id"
+        }
+      },
+      "title": "PlanRequest",
+      "type": "object"
+    },
+    "PlanView": {
+      "properties": {
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "dependencies": {
+          "items": {
+            "$ref": "#/components/schemas/Path"
+          },
+          "title": "Dependencies",
+          "type": "array"
+        },
+        "digest": {
+          "title": "Digest",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "plan_id": {
+          "format": "uuid",
+          "title": "Plan Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plan_id",
+        "client_request_id",
+        "digest",
+        "expires_at",
+        "dependencies"
+      ],
+      "title": "PlanView",
       "type": "object"
     },
     "PlatformTenantCreate": {
@@ -63311,6 +63716,130 @@
         "admission_budget_ms"
       ],
       "title": "RequiredDetectorReadiness",
+      "type": "object"
+    },
+    "Requirement": {
+      "additionalProperties": false,
+      "properties": {
+        "exposure": {
+          "const": "skill",
+          "title": "Exposure",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "tool",
+            "mcp"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "logical_key": {
+          "pattern": "^[a-z][a-z0-9._-]{0,79}$",
+          "title": "Logical Key",
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "enum": [
+              "read",
+              "write",
+              "send",
+              "delete"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Operations",
+          "type": "array"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_key",
+        "kind",
+        "target_id",
+        "required",
+        "exposure",
+        "operations"
+      ],
+      "title": "Requirement",
+      "type": "object"
+    },
+    "RequirementView": {
+      "additionalProperties": false,
+      "properties": {
+        "affected_links": {
+          "title": "Affected Links",
+          "type": "integer"
+        },
+        "etag": {
+          "title": "Etag",
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/components/schemas/Requirement"
+          },
+          "maxItems": 100,
+          "title": "Requirements",
+          "type": "array"
+        },
+        "revision_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revision Id"
+        },
+        "unresolved": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Unresolved",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requirements",
+        "etag",
+        "revision_id",
+        "affected_links",
+        "unresolved"
+      ],
+      "title": "RequirementView",
+      "type": "object"
+    },
+    "Requirements": {
+      "additionalProperties": false,
+      "properties": {
+        "requirements": {
+          "items": {
+            "$ref": "#/components/schemas/Requirement"
+          },
+          "maxItems": 100,
+          "title": "Requirements",
+          "type": "array"
+        }
+      },
+      "required": [
+        "requirements"
+      ],
+      "title": "Requirements",
       "type": "object"
     },
     "ResearchSearchPolicy": {
@@ -78456,6 +78985,67 @@
     },
     "UpdateMarketplaceInstallationIn": {
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
+        },
         "strategy": {
           "enum": [
             "overwrite",

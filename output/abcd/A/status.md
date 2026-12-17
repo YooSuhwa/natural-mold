@@ -42,3 +42,7 @@
 ## C01 및 C02 순환
 - routers/agents, services/prompt_preview, tool_manifest_preview, agent_update_service, dependency_graph, form-mode/draft-preview. 조회와 편집 분리, 생성·편집 시 저장 전 현재 채팅 기준 추정, If-Match 충돌 검사. 기존 승인된 링크를 투영한 뒤 저장본 실행 조립 재사용. 3개 에이전트 순환 MissingGreenlet 재현 후 저장 전·조직 잠금 안 재검사.
 - 미리보기 405 및 신설 에이전트 이름 규격 422 수정 후 71 passed, 위임 재확인 2건 실패 수정 후 48 passed. 실제 수동 생성 화면에서 1440/390px 초안별 본문 일치, 페이지 넘침 0. Next 언어·테마 전체 조합과 예약 실행·실행별 차이·토큰 정확도는 미확인. 신규 자식은 예상 상태.
+
+## C02 검사 전 단계
+- backend/app/services/skill_requirements, marketplace/dependency_plans, intake_boundary, a_db34_install 및 설치·갱신·생성 경계. 승인된 대상만 요구사항으로 저장. 리비전·ETag 분리, 15분 계획과 경로별 검사. 검사 결과를 클라이언트가 지정할 수 없음. tool_installation_v2 기본 OFF. v2는 OFF여도 기존 경로로 우회 불가.
+- test_installation_dependencies, OpenAPI 5 passed. 마켓·스킬 회귀 330 passed, UI 회귀 44 passed, 전용 PG 19 passed. T03의 required+202 pending으로 활성·설치 0건 확인. D의 201 실검사·설치·활성화·재확인은 미통합. 전용 DB 실제 브라우저에서 스킬 설정에 필수 조회 추가·저장·새로고침, 390/1440px 확인.

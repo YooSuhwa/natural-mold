@@ -2,6 +2,8 @@ import { withProtectedFileVersion } from '@/lib/protected-url'
 import { API_BASE, apiFetch, apiFetchText, apiUpload } from './client'
 import type {
   Skill,
+  SkillRequirements,
+  SkillRequirement,
   SkillContentUpdateRequest,
   SkillCreateRequest,
   SkillFileEntry,
@@ -12,6 +14,14 @@ import type {
 import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
 
 export const skillsApi = {
+  requirements: (id: string) =>
+    apiFetch<SkillRequirements>('/api/skills/' + id + '/tool-requirements'),
+  putRequirements: (id: string, etag: string, requirements: SkillRequirement[]) =>
+    apiFetch<SkillRequirements>('/api/skills/' + id + '/tool-requirements', {
+      method: 'PUT',
+      headers: { 'If-Match': etag },
+      body: JSON.stringify({ requirements }),
+    }),
   list: (params?: { kind?: SkillKind; q?: string }) => {
     const search = new URLSearchParams()
     if (params?.kind) search.set('kind', params.kind)

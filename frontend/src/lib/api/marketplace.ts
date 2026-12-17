@@ -70,6 +70,14 @@ export const marketplaceApi = {
   getVersion: (versionId: string) =>
     apiFetch<MarketplaceVersionDetail>(`/api/marketplace/versions/${versionId}`),
 
+  plan: (itemId: string, versionId: string, token: string) =>
+    apiFetch<{
+      plan_id: string
+      dependencies: { path: string; required: boolean; status: string; operations: string[] }[]
+    }>('/api/marketplace/items/' + itemId + '/install-plan', {
+      method: 'POST',
+      body: JSON.stringify({ version_id: versionId, client_request_id: token }),
+    }),
   install: (itemId: string, body: InstallMarketplaceItemBody) =>
     apiFetch<MarketplaceInstallation>(`/api/marketplace/items/${itemId}/install`, {
       method: 'POST',

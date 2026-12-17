@@ -49,6 +49,7 @@ from app.error_codes import (
 )
 from app.exceptions import AppError
 from app.marketplace.access import ItemAuthorizer, can_install_item
+from app.marketplace.dependency_plans import require_evidence
 from app.marketplace.install.agent_blueprint import (
     _install_agent_blueprint_item,
     _overwrite_agent_blueprint_installation,
@@ -125,6 +126,7 @@ async def install_item(
 
     version = await _resolve_version(db, item=item, version_id=body.version_id)
     await lock_marketplace_item_install(db, item_id=item.id)
+    await require_evidence(db, context, version, body)
 
     if item.resource_type == "mcp":
         return await _install_mcp_item(
@@ -216,6 +218,8 @@ async def update_installation(
         raise marketplace_item_not_found()
 
     latest = await _resolve_version(db, item=item, version_id=None)
+    if body.strategy != "keep_current":
+        await require_evidence(db, context, latest, body, installation.id)
 
     skill = (
         await db.scalar(

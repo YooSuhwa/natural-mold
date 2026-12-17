@@ -19,7 +19,11 @@ import { CredentialBadge } from '@/components/marketplace/badges/credential-badg
 import { OriginBadge } from '@/components/marketplace/badges/origin-badge'
 import { SupportBadge } from '@/components/marketplace/badges/support-badge'
 import { ApiError } from '@/lib/api/client'
-import { useInstallItem, useMarketplaceVersion } from '@/lib/hooks/use-marketplace'
+import {
+  useReviewInstallation,
+  useInstallItem,
+  useMarketplaceVersion,
+} from '@/lib/hooks/use-marketplace'
 import { useCredentials } from '@/lib/hooks/use-credentials'
 import type { Credential } from '@/lib/types/credential'
 import type {
@@ -77,6 +81,20 @@ export function InstallWizard({ item, open, onOpenChange }: InstallWizardProps) 
     )
   }
 
+  if (
+    versionDetail &&
+    (versionDetail.payload?.manifest_version === 2 || versionDetail.payload?.dependency_graph)
+  ) {
+    return (
+      <PlanReview
+        key={versionDetail.id}
+        item={item}
+        version={versionDetail.id}
+        open={open}
+        onOpenChange={onOpenChange}
+      />
+    )
+  }
   return (
     <InstallWizardInner
       key={item.id}
@@ -597,5 +615,48 @@ function DoneStep({
         </Button>
       </div>
     </div>
+  )
+}
+
+function PlanReview({
+  item,
+  version,
+  open,
+  onOpenChange,
+}: {
+  item: MarketplaceItem
+  version: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const t = useTranslations('marketplace.installWizard')
+  const plan = useReviewInstallation(item.id, version)
+  const [token] = useState(() => crypto.randomUUID())
+  return (
+    <DialogShell open={open} onOpenChange={onOpenChange} size="lg" height="fixed">
+      <DialogShell.Header title={t('title', { name: item.name })} />
+      <DialogShell.Body>
+        <p className="text-sm">{t('plan.pending')}</p>
+        {plan.isError && <p role="alert">{t('plan.error')}</p>}
+        <ul className="divide-y divide-border">
+          {plan.data?.dependencies.map((dep) => (
+            <li key={dep.path} className="break-all py-3 text-sm">
+              {dep.path} · {t(dep.required ? 'plan.required' : 'plan.optional')} ·{' '}
+              {t(dep.status === 'depth_exceeded' ? 'plan.depth' : 'plan.review')}
+            </li>
+          ))}
+        </ul>
+      </DialogShell.Body>
+      <DialogShell.Footer>
+        <Button variant="outline" onClick={() => onOpenChange(false)}>
+          {t('actions.close')}
+        </Button>
+        {!plan.data && (
+          <Button disabled={plan.isPending} onClick={() => plan.mutate(token)}>
+            {t('plan.check')}
+          </Button>
+        )}
+      </DialogShell.Footer>
+    </DialogShell>
   )
 }
