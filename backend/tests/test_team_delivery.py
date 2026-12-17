@@ -154,3 +154,34 @@ async def test_reply_cannot_clear_approval_connection_or_queue_pause(db, first):
     assert team.automatic == 1
     assert (await prepare(db, a, answer.id, QUOTE)).id == delivery.id
     assert team.automatic == 1
+
+
+async def test_scheduler_expires_open_wait_before_repeated_sweep(db, monkeypatch):
+    from datetime import timedelta
+
+    from app import scheduler
+    from app.models.team import Task
+    from app.team.messages import wait_for_reply
+    from tests.conftest import TestSession
+
+    monkeypatch.setattr(scheduler, "async_session", TestSession)
+    root, a, _ = await setup(db)
+    q = await send(db, a, "expiry", "question", "범위?", to=root.task_id, required=True)
+    await wait_for_reply(db, a, q.id, checkpoint="checkpoint", interrupt="question")
+    await db.commit()
+    receipt = await prepare(db, root, q.id, QUOTE)
+    await db.commit()
+    q.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    await db.commit()
+    for _ in range(2):
+        await scheduler.sweep_stale_conversation_runs()
+        await db.refresh(q)
+        await db.refresh(receipt)
+        assert q.decision == "expired" and q.state == "expired"
+        assert not receipt.active and receipt.state == "expired"
+        hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)
+        assert hold.state == "released"
+        task = await db.get_one(Task, a.task_id, populate_existing=True)
+        assert task.state == "expired" and task.waiting_for is None
+        assert (await db.get_one(Team, root.team_id, populate_existing=True)).held_replies == 0
+        await db.commit()
