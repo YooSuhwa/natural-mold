@@ -233,3 +233,19 @@ async def resume_conversation_run_inputs(
         queue_paused=conversation.queue_paused,
         items=await visible_queue_inputs(db, context, conversation_id, items),
     )
+
+
+@router.get("/api/conversations/{conversation_id}/message-origins")
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def list_message_origins(
+    conversation_id: uuid.UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+):
+    from app.services.message_origins import message_origins
+
+    response.headers["Cache-Control"] = "private, no-store"
+    conversation = await require_private_conversation(db, conversation_id, context)
+    return await message_origins(db, conversation, context)

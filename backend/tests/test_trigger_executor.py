@@ -414,7 +414,12 @@ async def test_execute_trigger_passes_messages():
 
     assert captured_args[0].provider_api_keys == {"openai": "test-api-key"}
     assert captured_args[0].runtime_policy.source == "legacy_compat"
-    assert captured_args[1] == [{"role": "user", "content": "뉴스 검색해줘"}]
+    async with TestSession() as session:
+        firing = (
+            await session.scalars(select(AgentTriggerRun).filter_by(trigger_id=trigger_id))
+        ).one()
+        expected = str(uuid.uuid5(firing.id, "moldy.schedule.input.v1"))
+    assert captured_args[1] == [{"role": "user", "content": "뉴스 검색해줘", "id": expected}]
     assert captured_kwargs["moldy_source"] == "trigger"
     assert captured_kwargs["run_id"]
 
@@ -619,7 +624,12 @@ async def test_execute_trigger_passes_user_message():
 
         await execute_trigger(str(trigger_id))
 
-    assert captured_args[1] == [{"role": "user", "content": "뉴스 검색해줘"}]
+    async with TestSession() as session:
+        firing = (
+            await session.scalars(select(AgentTriggerRun).filter_by(trigger_id=trigger_id))
+        ).one()
+        expected = str(uuid.uuid5(firing.id, "moldy.schedule.input.v1"))
+    assert captured_args[1] == [{"role": "user", "content": "뉴스 검색해줘", "id": expected}]
 
 
 async def _insert_running_run(

@@ -85,9 +85,15 @@ async def _configure_trigger_subagents(request: _TriggerSubagentBuild) -> None:
 
 
 async def _invoke_trigger(request: _TriggerInvocation) -> str | TriggerAwaitingApproval:
+    from app.agent_runtime.message_utils import RuntimeMessage
+    from app.services.message_origins import schedule_input_id
+
+    message: RuntimeMessage = {"role": "user", "content": request.input_message}
+    if request.trigger_run_id:
+        message["id"] = schedule_input_id(request.trigger_run_id)
     output = await execute_agent_invoke(
         request.config,
-        [{"role": "user", "content": request.input_message}],
+        [message],
         run_id=str(request.run_id),
         moldy_source="trigger",
     )

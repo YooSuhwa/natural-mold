@@ -378,3 +378,21 @@ async def delete_agent_trigger(
         trigger=trigger,
     )
     await trigger_service.delete_trigger(db, trigger, context)
+
+
+@router.get("/api/triggers/{trigger_id}/runs/{run_id}", response_model=TriggerRunResponse)
+@authz_policy(TRIGGER)
+async def read_trigger_run(
+    trigger_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+):
+    trigger = await trigger_service.get_trigger(db, trigger_id, context)
+    if not trigger:
+        raise trigger_not_found()
+    run = await get_trigger_run(db, trigger_id, user.id, run_id)
+    if not run or run.tenant_id != context.tenant_id or run.agent_id != trigger.agent_id:
+        raise trigger_not_found()
+    return run

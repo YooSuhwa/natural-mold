@@ -32,6 +32,7 @@ type RuntimeMessageContent = str | list[str | dict[str, JsonValue]]
 
 
 class RuntimeMessage(TypedDict, total=False):
+    id: str
     role: Required[str]
     content: Required[RuntimeMessageContent]
     additional_kwargs: dict[str, JsonValue]
