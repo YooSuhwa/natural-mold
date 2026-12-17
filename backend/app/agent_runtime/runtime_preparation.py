@@ -392,6 +392,15 @@ async def prepare_runtime_components_impl(
             )
         else:
             langchain_tools.append(bindings.create_skill_execute_tool(skill_ctx))
+            if (
+                planned
+                and settings.skill_image_consent
+                and "image-generation" in skill_ctx.descriptors
+            ):
+                from app.agent_runtime.skill_images import batch_tool, provider_for
+
+                if provider_for(fence):
+                    langchain_tools.append(batch_tool(skill_ctx))
             system_prompt += (
                 "\n\n## 스킬 사용 규칙\n"
                 "스킬을 사용할 때는 반드시 read_file 도구로 SKILL.md를 먼저 읽고 "

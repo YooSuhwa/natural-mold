@@ -44,6 +44,7 @@ def validate(cmd: tuple[str, ...], spec: dict) -> list[str]:
 
 
 def stage(root: Path, files: dict[str, bytes]):
+    root.mkdir(exist_ok=True)
     for name, data in files.items():
         require(not Path(name).is_absolute() and ".." not in Path(name).parts)
         path = root / name
@@ -66,7 +67,9 @@ def verify(source: bytes, result: bytes):
     )
 
 
-async def container(engine: str, root: Path, argv: list[str]) -> bytes:
+async def container(
+    engine: str, root: Path, argv: list[str], *, launcher: str | None = None
+) -> bytes:
     name = "moldy-skill-" + uuid4().hex
     proc = await asyncio.create_subprocess_exec(
         "docker",
@@ -93,7 +96,7 @@ async def container(engine: str, root: Path, argv: list[str]) -> bytes:
         engine,
         "-B",
         "-c",
-        _LAUNCH,
+        launcher or _LAUNCH,
         *argv,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,

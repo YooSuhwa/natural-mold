@@ -155,6 +155,7 @@ def upgrade() -> None:
         batch_id UUID NOT NULL,
         position INTEGER NOT NULL,
         fingerprint VARCHAR NOT NULL,
+        preview VARCHAR NOT NULL,
         maximum NUMERIC(20, 8) NOT NULL,
         plan_id UUID,
         state VARCHAR NOT NULL,

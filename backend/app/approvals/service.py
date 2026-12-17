@@ -135,6 +135,13 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
             if isinstance(shown, Mapping)
             else None,
             "allowed_decisions": _allowed(payload, index, action.get("name")),
+            **(
+                {"cost_preview": {**shown["cost_preview"], "action_index": index}}
+                if isinstance(shown, Mapping)
+                and shown.get("name") == "execute_in_skill"
+                and isinstance(shown.get("cost_preview"), dict)
+                else {}
+            ),
         }
         for index, (action, shown) in enumerate(zip(actions, masked, strict=True))
     ]
@@ -357,7 +364,8 @@ async def record_pending(
         db.add(row)
         created.append(row)
         if (
-            run.execution_contract_version
+            room_context is None
+            and run.execution_contract_version
             and (run.metadata_json or {}).get("skill_policy_mode") == "enforce"
         ):
             from app.agent_runtime.skill_approval import link_actions

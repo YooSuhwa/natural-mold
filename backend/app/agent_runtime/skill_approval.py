@@ -188,6 +188,10 @@ class PlannedApproval(GuardedApprovalMiddleware):
                     if not plan or ref != [str(plan.plan_id), plan.plan_digest]:
                         raise ToolRecoveryBlocked("skill_plan_changed")
                     plans.verify(plan, call["args"], call["name"])
+                    if plan.plan["quote"]:
+                        from app.agent_runtime.skill_images import preview
+
+                        plan.cost_preview = await preview(db, plan.plan["quote"], plan.expires_at)
                     checked[call["id"]] = plan
                     db.expunge(plan)
         return self.after_model({**state, "_checked_skills": checked}, runtime)
@@ -205,7 +209,7 @@ class PlannedApproval(GuardedApprovalMiddleware):
             review["skill_plan"] = [str(plan.plan_id), plan.plan_digest]
             action["description"] = "이 요청에 한해 작업을 실행합니다."
             if plan.plan["quote"]:
-                action["cost_preview"] = plan.plan["quote"]["preview"]
+                action["cost_preview"] = plan.cost_preview
         return action, review
 
 

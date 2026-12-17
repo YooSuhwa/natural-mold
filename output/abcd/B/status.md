@@ -12,3 +12,7 @@
 - models/skill_execution.py 및 b119_skill_plans는 S0 i118에서 단독 분기. 실행 규격·설정·승인 위치·묶음만 별도 보관. 비용 효과, 선점, 예약, 정산은 S0 사용. bmig.log 실제 PG16 적용.
 - marketplace/skill_execution_profiles.py 및 runtime_preparation.py에서 D 리비전 검증 후 실행 트리만 복사. D read_inspection 미연결 시 차단. app/agent_runtime/execution_plans.py, skill_approval.py, skill_dispatch.py에서 호출을 체크포인트, 승인 위치, 재개 실행과 S0 effect에 결합. 기존 무표식 요청과 S0 모드는 유지. 신규 B 스위치는 legacy, 내부 자동·사진 모두 꺼짐.
 - graph3.log 7 passed. 실제 LangGraph 승인 중단 → approval_requests 기록·결정 → 다른 run/worker로 재개 및 Docker 실행. 대역은 모델·D, 재개 실행 행은 시험에서 생성. 보류·변조·거절·만료·OFF 효과 0. 전용 시험 이미지 TEST_STUDIO_IMAGE 사용. 미완료 사항은 결제 연결, 설정과 UI, 보존과 통합 회귀.
+
+## 04·07 비용과 사진
+
+- f2926cc42 후속. skill_images.py에서 원본 요청 구성 확인, 묶음별 동의 및 항목별 S0 선점, 비용 예약, 미확정 보존, 조회 및 중복 영수증 검증. 실 제공자는 인증된 어댑터가 없어 차단. 가격과 영수증은 대역. images2.log 6 passed, reg1.log 148 passed, pg1.log 실제 PG 6 passed. down2.log 신규 미리보기 열 포함 빈 B 테이블 왕복 확인.

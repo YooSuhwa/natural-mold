@@ -204,6 +204,7 @@ class ImageItem(Private, Base):
     batch_id: Mapped[UUID]
     position: Mapped[int]
     fingerprint: Mapped[str]
+    preview: Mapped[str]
     maximum: Mapped[Decimal] = mapped_column(MONEY)
     plan_id: Mapped[UUID | None]
     state: Mapped[str]
