@@ -1,5 +1,5 @@
 'use client'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, apiUpload } from '@/lib/api/client'
 import { useActiveOrganization } from '@/lib/hooks/use-organizations'
 import { useSession } from '@/lib/auth/session'
@@ -8,6 +8,8 @@ const intakeKeys = {
   capabilities: (scope: readonly (string | undefined)[]) =>
     ['skill-intakes', ...scope, 'capabilities'] as const,
   mine: (scope: readonly (string | undefined)[]) => ['skill-intakes', ...scope, 'mine'] as const,
+  request: (scope: readonly (string | undefined)[], id?: string) =>
+    ['skill-intakes', ...scope, 'request', id] as const,
   installed: (scope: readonly (string | undefined)[], id: string) =>
     ['skill-intakes', ...scope, 'installed', id] as const,
   root: (name: string) => [name] as const,
@@ -119,20 +121,42 @@ export function useIntakeAction() {
     },
   })
 }
-export function useIntakes() {
+function pollDelay(rows: Intake[], count: number) {
+  if (rows.some((row) => row.state === 'inspecting'))
+    return Math.min(10000, 2000 * Math.max(1, count))
+  return rows.some((row) => row.state === 'awaiting_review') ? 10000 : false
+}
+
+export function useIntakes(requestId?: string) {
   const options = useIntakeOptions()
-  const query = useQuery({
-    queryKey: intakeKeys.mine(options.scope),
-    queryFn: () => apiFetch<Intake[]>(root + '?limit=100'),
-    enabled: options.enforced,
-    refetchInterval: (query) =>
-      query.state.data?.some((row) => row.state === 'inspecting')
-        ? 2000
-        : query.state.data?.some((row) => row.state === 'awaiting_review')
-          ? 10000
-          : false,
+  const pinned = useQuery({
+    queryKey: intakeKeys.request(options.scope, requestId),
+    enabled: options.enforced && !!requestId,
+    retry: false,
+    queryFn: () => apiFetch<Intake>(root + '/' + encodeURIComponent(requestId ?? '')),
+    refetchInterval: ({ state }) =>
+      !state.error && state.data ? pollDelay([state.data], state.dataUpdateCount) : false,
+    refetchIntervalInBackground: false,
   })
-  return { ...query, options }
+  const query = useInfiniteQuery({
+    queryKey: intakeKeys.mine(options.scope),
+    initialPageParam: '',
+    queryFn: ({ pageParam }) =>
+      apiFetch<Intake[]>(
+        root + '?limit=100' + (pageParam ? '&cursor=' + encodeURIComponent(pageParam) : ''),
+      ),
+    getNextPageParam: (page) => (page.length === 100 ? page.at(-1)?.id : undefined),
+    enabled: options.enforced,
+    refetchInterval: ({ state }) =>
+      state.data ? pollDelay(state.data.pages.flat(), state.dataUpdateCount) : false,
+    refetchIntervalInBackground: false,
+  })
+  const rows = query.data?.pages.flat()
+  const data =
+    !pinned.isError && pinned.data
+      ? [pinned.data, ...(rows ?? []).filter((row) => row.id !== requestId)]
+      : rows
+  return { ...query, data, options, pinned }
 }
 export function useInspection(skillId: string) {
   const options = useIntakeOptions()

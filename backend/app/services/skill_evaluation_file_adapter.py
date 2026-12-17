@@ -64,7 +64,11 @@ def _normalize_case(case: JsonObject, *, index: int) -> JsonObject:
         raise SkillEvaluationFileAdapterError(f"eval case {index} must include input or prompt")
     result["expected"] = case.get("expected", case.get("expected_output", case.get("ground_truth")))
     metadata = _metadata(result.get("metadata"))
-    if EXTENDED.intersection(case):
+    if "files" in case:
+        metadata["files"] = case["files"]
+    if "id" in case and "input" in case:
+        metadata["id"] = case["id"]
+    if EXTENDED.intersection(case) or EXTENDED.intersection(metadata):
         metadata.update({k: case[k] for k in EXTENDED | {"files", "id"} if k in case})
         metadata["source_schema"] = "skill_evaluator"
         original: list[JsonValue] = []
@@ -87,7 +91,8 @@ def _moldy_case(case: JsonObject) -> JsonObject:
 
 
 def _claude_case(case: JsonObject) -> JsonObject:
-    metadata: JsonObject = {"source_schema": "claude_skill_creator"}
+    metadata = _metadata(case.get("metadata"))
+    metadata["source_schema"] = "claude_skill_creator"
     external_id = case.get("id")
     if isinstance(external_id, str) and external_id:
         metadata["external_id"] = external_id

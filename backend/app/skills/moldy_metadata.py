@@ -5,7 +5,6 @@ from collections.abc import Mapping, Sequence
 from importlib import import_module
 from typing import Any
 
-import frontmatter
 import yaml
 
 from app.schemas.skill_builder import SkillDraftFile
@@ -22,10 +21,37 @@ def load_moldy_metadata(
     return parse_moldy_metadata_content(moldy_file.content)
 
 
+class _DeclarationLoader(yaml.SafeLoader):
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            raise yaml.YAMLError("Aliases are not supported")
+        return super().compose_node(parent, index)
+
+    def construct_mapping(self, node, deep=False):
+        keys = set()
+        for key, _ in node.value:
+            if key.tag != "tag:yaml.org,2002:str" or key.value in keys:
+                raise yaml.YAMLError("Expected unique string keys")
+            keys.add(key.value)
+        return super().construct_mapping(node, deep=deep)
+
+
 def parse_moldy_metadata_content(content: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     try:
-        loaded = frontmatter.YAMLHandler().load(content)
-    except yaml.YAMLError as exc:
+        loader = _DeclarationLoader(content)
+        try:
+            loaded = loader.get_single_data()
+        finally:
+            loader.dispose()
+        if isinstance(loaded, dict) and "tool_dependencies" in loaded:
+            tools = loaded.pop("tool_dependencies")
+            profile = loaded.setdefault("execution_profile", {})
+            if (
+                not isinstance(profile, dict)
+                or profile.setdefault("tool_dependencies", tools) != tools
+            ):
+                raise yaml.YAMLError("Conflicting tool declarations")
+    except (yaml.YAMLError, RecursionError, ValueError, OverflowError) as exc:
         return {}, [
             _issue(
                 "MOLDY_METADATA_INVALID",

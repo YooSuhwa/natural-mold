@@ -2,6 +2,7 @@
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import { useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { useLocale, useTranslations, useNow } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -56,7 +57,9 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
           {row.state === 'inspecting' && t('progress', { percent: row.progress ?? 0 })}
         </span>
       </div>
-      {row.created_at && <p>{t('submitted', { date: formatDisplayDateTime(row.created_at) })}</p>}
+      {row.created_at && (
+        <p>{t('submitted', { date: formatDisplayDateTime(row.created_at, { locale }) })}</p>
+      )}
       {row.source.count && (
         <p>
           {t('packageInfo', {
@@ -196,7 +199,12 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
 
 export function SkillIntakes() {
   const t = useTranslations('skill.intake')
-  const { data, options, isError, refetch } = useIntakes()
+  const requested = useSearchParams().get('intake') ?? ''
+  const requestId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requested)
+    ? requested.toLowerCase()
+    : undefined
+  const { data, options, isError, refetch, pinned, hasNextPage, fetchNextPage, isFetching } =
+    useIntakes(requestId)
   const action = useIntakeAction()
   const [ref, setRef] = useState('')
   const [url, setUrl] = useState('')
@@ -206,13 +214,14 @@ export function SkillIntakes() {
     data?.filter((row) => !['canceled', 'committed', 'expired'].includes(row.state)) ?? []
   return (
     <details
-      className="moldy-muted-panel mb-3 max-h-80 shrink-0 overflow-auto p-3"
-      open={rows.length > 0 || undefined}
+      className="moldy-muted-panel mb-3 max-h-96 shrink-0 overflow-auto p-3"
+      open={rows.length > 0 || !!requestId || undefined}
     >
       <summary className="cursor-pointer text-body font-medium">
         {t('title', { count: rows.length })}
       </summary>
       <div className="mt-3 grid min-w-0 gap-3">
+        {pinned.isError && <p role="alert">{t('requestUnavailable')}</p>}
         {isError ? (
           <Button variant="outline" onClick={() => void refetch()}>
             {t('retry')}
@@ -223,7 +232,12 @@ export function SkillIntakes() {
           rows.map((row) => <IntakeCard key={row.id} row={row} />)
         )}
         {data?.some((row) => ['canceled', 'committed', 'expired'].includes(row.state)) && (
-          <details>
+          <details
+            open={
+              (pinned.data && ['canceled', 'committed', 'expired'].includes(pinned.data.state)) ||
+              undefined
+            }
+          >
             <summary className="cursor-pointer text-body">{t('closedRequests')}</summary>
             <div className="mt-2 grid gap-2">
               {data
@@ -233,6 +247,11 @@ export function SkillIntakes() {
                 ))}
             </div>
           </details>
+        )}
+        {hasNextPage && (
+          <Button variant="outline" disabled={isFetching} onClick={() => void fetchNextPage()}>
+            {t('olderRequests')}
+          </Button>
         )}
         {!options.data?.stopped && options.data?.sources.includes('attachment') && (
           <label className="grid gap-2">
@@ -320,6 +339,7 @@ export function SkillIntakes() {
 
 export function InstalledInspection({ skillId }: { skillId: string }) {
   const t = useTranslations('skill.intake')
+  const locale = useLocale()
   const { data } = useInspection(skillId)
   const action = useIntakeAction()
   if (!data) return null
@@ -330,7 +350,9 @@ export function InstalledInspection({ skillId }: { skillId: string }) {
         <span>{t('quality', { grade: data.quality.grade, score: data.quality.score })}</span>
       )}
       {data.grace_until && (
-        <span>{t('graceUntil', { date: formatDisplayDateTime(data.grace_until) })}</span>
+        <span>
+          {t('graceUntil', { date: formatDisplayDateTime(data.grace_until, { locale }) })}
+        </span>
       )}
       {!!data.history?.length && (
         <details>

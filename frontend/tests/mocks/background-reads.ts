@@ -23,6 +23,14 @@ export function backgroundReads(base: string) {
       'conversations/:id/files',
       'conversations/:id/tool-grants',
     ].map((path) => http.get(api + path, () => HttpResponse.json([]))),
+    http.get(api + 'skill-intakes/capabilities', () =>
+      HttpResponse.json({
+        mode: 'off',
+        sources: ['text', 'upload', 'builder', 'marketplace', 'existing'],
+        stopped: false,
+        evaluation_enabled: false,
+      }),
+    ),
     http.get(api + 'auth/me', () =>
       HttpResponse.json({
         id: 'user-1',
@@ -62,8 +70,12 @@ export function backgroundReads(base: string) {
     http.get(api + 'documents/attachments', () =>
       HttpResponse.json({ items: [], next_cursor: null }),
     ),
-    http.get(api + 'conversations/:id/runs/:runId/documents', () => HttpResponse.json({ items: [] })),
-    http.get(api + 'conversations/:id/messages/:messageId/evidence', () => HttpResponse.json({ items: [] })),
+    http.get(api + 'conversations/:id/runs/:runId/documents', () =>
+      HttpResponse.json({ items: [] }),
+    ),
+    http.get(api + 'conversations/:id/messages/:messageId/evidence', () =>
+      HttpResponse.json({ items: [] }),
+    ),
     http.get(api + 'artifacts', () =>
       HttpResponse.json({ items: [], next_cursor: null, has_more: false }),
     ),

@@ -53,6 +53,8 @@ def validate_cases(cases: list, *, slug: str | None = None):
     for case in cases:
         if not isinstance(case, dict):
             raise ValueError("invalid_case")
+        if slug is not None and "input" not in case:
+            raise ValueError("invalid_input")
         for key in ("input", "expected"):
             names = (
                 ("input", "prompt", "question")
@@ -60,19 +62,36 @@ def validate_cases(cases: list, *, slug: str | None = None):
                 else ("expected", "expected_output", "ground_truth")
             )
             values = [case[n] for n in names if n in case]
-            if values and any(value != values[0] for value in values):
+            if values and any(
+                type(value) is not type(values[0]) or value != values[0] for value in values
+            ):
                 raise ValueError("conflicting_aliases")
-        if "id" in case:
-            key = case["id"]
-            if type(key) not in (str, int) or str(key) in seen:
-                raise ValueError("invalid_case_id")
-            seen.add(str(key))
-        meta = case.get("metadata") or {}
+            if key == "input" and values:
+                value = values[0]
+                if not (
+                    (isinstance(value, str) and value.strip())
+                    or (isinstance(value, dict) and value)
+                ):
+                    raise ValueError("invalid_input")
+        meta = case.get("metadata", {})
+        if meta is None:
+            meta = {}
         if not isinstance(meta, dict):
             raise ValueError("invalid_metadata")
         if any(meta[key] != case[key] for key in meta.keys() & case.keys()):
             raise ValueError("conflicting_metadata")
         fields = {**meta, **case}
+        if "id" in fields or "external_id" in meta:
+            key = fields.get("id", meta.get("external_id"))
+            if (
+                type(key) not in (str, int)
+                or not str(key).strip()
+                or str(key) in seen
+                or "external_id" in meta
+                and meta["external_id"] != key
+            ):
+                raise ValueError("invalid_case_id")
+            seen.add(str(key))
         expected = fields.get("expected_skill")
         if (
             expected is not None
@@ -86,6 +105,14 @@ def validate_cases(cases: list, *, slug: str | None = None):
                 isinstance(value, str) and value.strip() for value in values
             ):
                 raise ValueError("invalid_list")
+        alternatives = fields.get("acceptable_skills", [])
+        if alternatives and (
+            not expected
+            or len(set(alternatives)) != len(alternatives)
+            or len(set(alternatives) - {expected}) > 9
+            or any(s != s.strip() for s in alternatives)
+        ):
+            raise ValueError("invalid_acceptable_skills")
         for path in fields.get("files", []):
             safe_path(path)
         for key in ("expected_behavior", "description"):
@@ -163,7 +190,13 @@ def calls(positive: int, repeats: int, triggers: int, comparison: bool) -> tuple
 
 
 def grade(raw: str) -> dict:
-    obj = json.loads(raw)
+    def unique_fields(entries):
+        result = dict(entries)
+        if len(result) != len(entries):
+            raise ValueError("invalid_grade")
+        return result
+
+    obj = json.loads(raw, object_pairs_hook=unique_fields)
     if (
         not isinstance(obj, dict)
         or set(obj) != {"criteria", "goal_met"}

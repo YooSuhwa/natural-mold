@@ -217,6 +217,11 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         sandboxed = settings.skill_sandbox_enabled
         if settings.app_env == "production" and not sandboxed:
             return "Error: skill sandbox is required in production."
+        if (
+            not sandboxed
+            and (descriptor.execution_profile or {}).get("requires_sandbox", False) is not False
+        ):
+            return "Error: this skill requires an isolated skill sandbox."
         if ctx.requires_sandbox and not sandboxed:
             return "Error: a room skill requires an isolated skill sandbox."
         if sandboxed and descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS:

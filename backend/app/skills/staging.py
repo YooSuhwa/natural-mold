@@ -42,6 +42,64 @@ def check_text(text: str) -> bytes:
     return data
 
 
+def validate_profile(profile: dict) -> None:
+    from app.agent_runtime.skill_execution_policy import timeout_error
+
+    if not isinstance(profile, dict):
+        raise ValueError
+    for key in ("requires_network", "requires_workspace", "requires_sandbox"):
+        if not isinstance(profile.get(key, False), bool):
+            raise ValueError
+    if "timeout_seconds" in profile and timeout_error(profile["timeout_seconds"]):
+        raise ValueError
+    if "runtime" in profile and (
+        not isinstance(profile["runtime"], str) or not profile["runtime"].strip()
+    ):
+        raise ValueError
+    if "entrypoint" in profile:
+        path = profile["entrypoint"]
+        if not isinstance(path, str) or is_excluded_package_path(canonical_path(path)):
+            raise ValueError
+    domains = profile.get("network_domains", [])
+    tools = profile.get("tool_dependencies", [])
+    if not isinstance(domains, list) or not all(
+        isinstance(d, str) and valid_domain(d) for d in domains
+    ):
+        raise ValueError
+    if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
+        raise ValueError
+    if tools:
+        from app.agent_runtime.skill_tool_dependencies import SUPPORTED_SKILL_TOOL_DEPENDENCIES
+
+        if set(tools) - SUPPORTED_SKILL_TOOL_DEPENDENCIES or len(set(tools)) != len(tools):
+            raise ValueError
+
+
+def validate_requirements(requirements: list) -> None:
+    if not isinstance(requirements, list):
+        raise ValueError
+    keys = set()
+    for item in requirements:
+        if (
+            not isinstance(item, dict)
+            or type(item.get("required")) is not bool
+            or not all(
+                isinstance(item.get(k), str) and item[k].strip()
+                for k in ("key", "definition_key", "label")
+            )
+            or item["key"] in keys
+        ):
+            raise ValueError
+        fields = item.get("fields", [])
+        if not isinstance(fields, list) or not all(
+            isinstance(field, str) and field for field in fields
+        ):
+            raise ValueError
+        keys.add(item["key"])
+    if validate_credential_requirements(requirements):
+        raise ValueError
+
+
 def declaration(root: Path) -> dict:
     path = root / "agents/moldy.yaml"
     if not path.exists():
@@ -50,15 +108,14 @@ def declaration(root: Path) -> dict:
         metadata, errors = parse_moldy_metadata_content(path.read_text(encoding="utf-8"))
         profile = metadata.get("execution_profile", {})
         requirements = metadata.get("credential_requirements", [])
-        domains = profile.get("network_domains", [])
-        tools = metadata.get("tool_dependencies", [])
+        validate_profile(profile)
+        validate_requirements(requirements)
         if (
             errors
             or set(metadata)
             - {
                 "execution_profile",
                 "credential_requirements",
-                "tool_dependencies",
                 "schema_version",
                 "version",
                 "name",
@@ -73,21 +130,12 @@ def declaration(root: Path) -> dict:
                 "entrypoint",
                 "timeout_seconds",
                 "requires_workspace",
+                "tool_dependencies",
             }
-            or not isinstance(profile.get("requires_network", False), bool)
-            or not isinstance(domains, list)
-            or not all(isinstance(d, str) and valid_domain(d) for d in domains)
-            or not isinstance(tools, list)
-            or not all(isinstance(t, str) and t for t in tools)
-            or not isinstance(requirements, list)
-            or any(
-                not isinstance(r, dict) or type(r.get("required")) is not bool for r in requirements
-            )
-            or validate_credential_requirements(requirements)
         ):
             raise ValueError
         return metadata
-    except (UnicodeError, AttributeError, TypeError, ValueError):
+    except (UnicodeError, AttributeError, TypeError, ValueError, PackageHashError):
         raise invalid_skill_package("agents/moldy.yaml의 실행 설정을 확인해 주세요.") from None
 
 
@@ -118,12 +166,17 @@ def promote(db: AsyncSession, root: Path, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         raise invalid_skill_package("저장 위치가 이미 사용 중입니다.")
-    root.rename(target)
     session = db.sync_session
-    txn = session.get_nested_transaction() or session.get_transaction()
+    txn = session.get_nested_transaction() or session.get_transaction() or session.begin()
+    transactions = set()
+    while txn is not None:
+        transactions.add(txn)
+        txn = txn.parent
+    root.rename(target)
 
     def cleanup(_, previous):
-        if previous is txn:
+        if previous in transactions:
+            transactions.clear()
             shutil.rmtree(target, ignore_errors=True)
 
     event.listen(session, "after_soft_rollback", cleanup)

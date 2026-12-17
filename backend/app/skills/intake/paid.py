@@ -30,7 +30,7 @@ from app.services.skill_evaluation_worker_types import (
     SkillEvaluationExecutionError,
     SkillEvaluationResult,
 )
-from app.skills.package_hash import compute_package_tree_hash
+from app.skills.package_hash import PackageHashError, compute_package_tree_hash
 from app.skills.prompt import build_skills_prompt
 
 from . import policy
@@ -39,7 +39,7 @@ from .evidence import held, now, utc, verify
 
 INPUT_LIMIT = 16384
 OUTPUT_LIMIT = 1024
-PROMPT = "independent-2"
+PROMPT = "independent-3"
 rng = SystemRandom()
 
 
@@ -60,6 +60,38 @@ def fields(case):
 
 def positive(case):
     return fields(case).get("expected_skill", "target") not in (None, "")
+
+
+def alternatives(cases, slug):
+    return {name for c in cases for name in fields(c).get("acceptable_skills", [])} - {slug}
+
+
+async def validate_alternatives(db, ctx, skill, cases):
+    requested = alternatives(cases, skill.slug)
+    if not requested:
+        return
+    if len(requested) > 9:
+        raise ValueError("too_many_candidates")
+    rows = list(
+        await db.scalars(
+            private_scoped(select(Skill), Skill, ctx).where(Skill.slug.in_(requested)).limit(10)
+        )
+    )
+    if len(rows) != len(requested) or {s.slug for s in rows} != requested:
+        raise ValueError("invalid_candidate")
+    for row in rows:
+        try:
+            if not await verify(db, ctx, row, required=True):
+                raise ValueError("invalid_candidate")
+        except AppError:
+            raise ValueError("invalid_candidate") from None
+
+
+def has_goal(case):
+    value = case.get("expected")
+    if isinstance(value, str):
+        return bool(value.strip())
+    return value is not None and value != [] and value != {}
 
 
 def validate_materials(cases, tree):
@@ -115,7 +147,7 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, 
 
         try:
             validate_materials(cases.evals, dict(files(skill)))
-        except (KeyError, ValueError, OSError):
+        except (KeyError, ValueError, OSError, PackageHashError):
             raise held() from None
     if opts.get("generate_cases"):
         if opts["repeats"] != 1 or opts["baseline_comparison"] or opts["trigger_enabled"]:
@@ -188,10 +220,11 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, 
         }
     ]
     if triggers:
+        requested = alternatives(cases.evals, skill.slug)
         others = await db.scalars(
             private_scoped(select(Skill), Skill, ctx)
             .where(Skill.id != skill.id)
-            .order_by(Skill.id)
+            .order_by(Skill.slug.in_(requested).desc(), Skill.id)
             .limit(100)
         )
         for other in others:
@@ -456,7 +489,7 @@ async def evaluate(db, context):
             rng.shuffle(arms)
             for arm in arms:
                 result = None
-                if case.get("expected"):
+                if has_goal(case):
                     for attempt in range(2):
                         raw = await call(
                             f"grade/{i}/{repeat}/{arm}/{attempt}",
@@ -482,7 +515,7 @@ async def evaluate(db, context):
                     await measure_checks(info.get("checks", []), answers[arm])
                 )
                 row[arm].append(result)
-        if case.get("expected") and opts["baseline_comparison"]:
+        if has_goal(case) and opts["baseline_comparison"]:
             pairs.append(
                 [
                     [grade_row["goal_met"] if grade_row else None for grade_row in row[arm]]
@@ -499,7 +532,7 @@ async def evaluate(db, context):
             accuracy = row["selection_rate"] if positive(case) else 1 - row["selection_rate"]
             row["trigger_accuracy"] = accuracy
             triggers.append(accuracy)
-        if positive(case) and case.get("expected"):
+        if positive(case) and has_goal(case):
             valid_scores = [g["goal_met"] for g in row["with_skill"] if g is not None]
             if len(valid_scores) == opts["repeats"]:
                 row["pass_rate"] = sum(valid_scores) / len(valid_scores)
@@ -514,7 +547,7 @@ async def evaluate(db, context):
     summary["missing_grades"] = sum(
         g is None
         for row, case in zip(rows, context.evals, strict=True)
-        if case.get("expected")
+        if has_goal(case)
         for arm in ("with_skill", "without_skill")
         for g in row[arm]
     )
@@ -523,7 +556,7 @@ async def evaluate(db, context):
     elif (
         not opts["baseline_comparison"]
         and scores
-        and len(scores) == sum(positive(c) for c in context.evals)
+        and len(scores) == sum(positive(c) and has_goal(c) for c in context.evals)
     ):
         summary["pass_rate"] = sum(scores) / len(scores)
     summary["selection_errors"] = sum(

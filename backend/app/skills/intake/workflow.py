@@ -180,7 +180,10 @@ async def submit(
             row.revision_id = body.current_revision_id
             from .evidence import require_revision
 
-            original = files(body)
+            try:
+                original = files(body)
+            except (PackageHashError, ValueError, OSError):
+                raise held() from None
             await require_revision(db, body, original)
             for name, data in original:
                 path = root / name
@@ -211,18 +214,17 @@ async def submit(
             if source == "builder":
                 external.description = candidate.description
                 external.version = candidate.version
-            scanner.profile(
-                root,
-                name=external.name,
-                description=external.description,
-                external={
-                    "credential_requirements": external.credential_requirements or [],
-                    "execution_profile": external.execution_profile or {},
-                },
-            )
             candidate = external
         check_text(candidate.name + " " + (candidate.description or ""))
-        validate(root)
+        scanner.profile(
+            root,
+            name=candidate.name,
+            description=candidate.description,
+            external={
+                "credential_requirements": candidate.credential_requirements or [],
+                "execution_profile": candidate.execution_profile or {},
+            },
+        )
         row.profile_digest = profile_hash(candidate)
         entries = list(manifest(root, settings.skill_max_package_bytes))
         row.content_hash = digest_package_files(entries)
@@ -431,6 +433,19 @@ async def view(db, row):
     }
 
 
+async def matches_installation(db, skill, row, item):
+    from .evidence import require_revision
+
+    if owner(skill) != owner(row) or profile_hash(skill) != item.profile_digest:
+        return False
+    try:
+        current = files(skill)
+        await require_revision(db, skill, current)
+        return digest_package_files(current) == row.content_hash
+    except (AppError, OSError, ValueError, PackageHashError):
+        return False
+
+
 async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
     if unpack != (row.source_ref.get("purpose") == "draft"):
         raise conflict()
@@ -455,12 +470,16 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
         raise conflict("decision_changed")
     if outcome["decision"] != "allow":
         raise held()
-    entries = list(manifest(stage(row), settings.skill_max_package_bytes))
+    try:
+        entries = list(manifest(stage(row), settings.skill_max_package_bytes))
+    except (OSError, ValueError, PackageHashError):
+        raise conflict() from None
     if digest_package_files(entries) != row.content_hash:
         raise conflict()
     if row.source == "github":
         from .github import public
 
+        await registration.admit(db, ctx, "skill")
         await public(rules, row.source_ref["repo"])
     if row.source == "attachment":
         from . import attachments
@@ -528,10 +547,7 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
         created is not None and not isinstance(created, LifecycleChange)
     ):
         raise conflict()
-    if (
-        profile_hash(skill) != item.profile_digest
-        or digest_package_files(files(skill)) != row.content_hash
-    ):
+    if not await matches_installation(db, skill, row, item):
         raise conflict()
     link = await installation(db, row, skill)
     if link.intake_id != row.id:
@@ -627,11 +643,11 @@ async def inspected_existing(db, ctx, row, outcome, item):
         link.hold_state = "held"
     if outcome["decision"] != "allow":
         return
-    if (
-        digest_package_files(files(skill)) != row.content_hash
-        or profile_hash(skill) != row.profile_digest
-    ):
+    if not await matches_installation(db, skill, row, item):
+        link.hold_state = "held"
+        link.grace_until = None
         row.state = "expired"
+        await audit(db, row, "held")
         return
     link.inspection_id = item.id
     link.hold_state = "active"

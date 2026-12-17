@@ -9,7 +9,7 @@ from pathlib import Path
 from app.config import settings
 from app.services.execution_contract.identity import digest
 from app.skills.package_hash import manifest
-from app.skills.staging import validate
+from app.skills.staging import validate, validate_profile, validate_requirements
 
 VERSION = "2.14.0"
 SEVERITY = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
@@ -21,9 +21,9 @@ def fingerprint() -> str:
         [
             settings.skill_inspector_image,
             VERSION,
-            "moldy/3",
+            "moldy/4",
             "nfc/1",
-            "yaml/1",
+            "yaml/2",
             "offline",
             "no-llm",
             osv_version(),
@@ -44,6 +44,8 @@ def osv_version() -> str:
 
 def profile(root: Path, *, name: str, description: str | None, external: dict) -> dict:
     metadata = validate(root)
+    validate_profile(external.get("execution_profile", {}))
+    validate_requirements(external.get("credential_requirements", []))
     for key in ("credential_requirements", "execution_profile", "tool_dependencies"):
         if key in metadata and key in external and metadata[key] != external[key]:
             raise ValueError("conflicting_declarations")
@@ -171,7 +173,9 @@ def local_rules(root: Path, declared: dict) -> dict:
         "scripts": scripts,
         "shell": shell,
         "domains": sorted(domains),
-        "network": bool(domains or declared.get("requires_network")),
+        "network": bool(
+            domains or declared.get("requires_network") or declared.get("tool_dependencies")
+        ),
         "l2": findings,
         "missing_checks": sorted(missing),
     }

@@ -58,6 +58,14 @@ async def test_review_is_not_install(client, db, monkeypatch, tmp_path):
     with pytest.raises(AppError):
         await review.decide(db, admin, row, [decision])
     assert not await db.scalar(select(Skill))
+    from app.models.notification import Notification
+
+    notice = await db.scalar(
+        select(Notification).filter_by(
+            user_id=TEST_USER_ID, kind="approval.decided", target_id=row.id
+        )
+    )
+    assert notice and notice.link == "/skills?intake=" + start.json()["id"]
     assert (await client.post(url + "/commit", headers=KEY, json=proof)).status_code == 201
 
 

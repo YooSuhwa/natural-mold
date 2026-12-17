@@ -390,11 +390,13 @@ async def guard_runtime(db, ctx, descriptors, mounted=None):
             raise held()
         if mounted is not None:
             descriptor = mounted.descriptors.get(found.slug)
-            if (
-                not descriptor
-                or compute_package_tree_hash(descriptor.runtime_storage_path)
-                != evidence.execution_tree_hash
-            ):
+            if not descriptor:
+                raise held()
+            try:
+                actual = compute_package_tree_hash(descriptor.runtime_storage_path)
+            except (OSError, ValueError, PackageHashError):
+                raise held() from None
+            if actual != evidence.execution_tree_hash:
                 raise held()
 
 

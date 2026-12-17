@@ -17,6 +17,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import select
 
+from app.authz import registration
 from app.authz.execution_mode import bind_org
 from app.authz.private_actor import require_private_actor
 from app.config import settings
@@ -276,6 +277,7 @@ async def receive(db, ctx, key, data):
     )
     if len(recent) >= 10:
         raise AppError("rate_limit", "한 시간에 최대 10건까지 접수할 수 있습니다.", 429)
+    await registration.admit(db, ctx, "skill")
     ref = await resolve(rules, data)
     for item in recent:
         if (
@@ -327,6 +329,7 @@ async def choose(db, ctx, row, data, key):
         raise workflow.conflict()
     if data.path not in ref["candidates"]:
         raise invalid()
+    await registration.admit(db, ctx, "skill")
     await public(await policy.current(db, ctx.tenant_id), ref["repo"])
     cache = stage(row).parent / "source.zip"
     try:

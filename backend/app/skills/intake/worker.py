@@ -13,7 +13,7 @@ from app.jobs.registry import JobCanceled
 from app.models.job import Job
 from app.models.skill_intake import SkillInspection, SkillIntake
 from app.services.execution_contract.identity import digest
-from app.skills.package_hash import compute_package_tree_hash
+from app.skills.package_hash import PackageHashError, compute_package_tree_hash
 
 from . import policy, scanner, workflow
 from .evidence import decision, now, owner, stage
@@ -142,7 +142,7 @@ async def complete(job, ctx, root, expected, profile, fingerprint, cached):
             or fingerprint != scanner.fingerprint()
         ):
             raise ValueError
-    except (ValueError, OSError, TimeoutError):
+    except (ValueError, OSError, TimeoutError, PackageHashError):
         async with job.session() as db:
             row = await fence(db, ctx, job)
             row.state = "retry_required"

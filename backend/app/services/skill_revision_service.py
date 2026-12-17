@@ -22,11 +22,6 @@ from app.services.skill_revision_storage import write_skill_revision_snapshot
 from app.skills import service as skill_service
 from app.skills.display_limits import DISPLAY_TEXT_SNIFF_BYTES, MAX_DISPLAY_TEXT_BYTES
 from app.skills.inspector import parse_skill_md
-from app.skills.moldy_metadata import (
-    credential_requirements_from_metadata,
-    execution_profile_from_metadata,
-    parse_moldy_metadata_content,
-)
 from app.skills.package_metadata import refresh_package_metadata, sync_frontmatter
 from app.skills.packager import PackageError
 from app.storage.paths import company_storage_value
@@ -191,7 +186,6 @@ async def rollback_to_revision(
             raise SkillRevisionSnapshotMissing("revision snapshot package is invalid") from exc
         refresh_package_metadata(skill)
         sync_frontmatter(skill, skill_service.get_file_bytes(skill, "SKILL.md"))
-        _sync_moldy_runtime_columns(skill)
         skill.last_modified_at = datetime.now(UTC).replace(tzinfo=None)
         await db.flush()
     return await create_revision_for_skill(
@@ -303,20 +297,6 @@ def _load_revision_file_content_sync(object_key: str | bytes, relative_path: str
         if len(raw) > MAX_DISPLAY_TEXT_BYTES or b"\x00" in raw:
             return None
         return raw.decode("utf-8", errors="replace")
-
-
-def _sync_moldy_runtime_columns(skill: Skill) -> None:
-    try:
-        raw = skill_service.get_file_bytes(skill, "agents/moldy.yaml").decode("utf-8")
-    except FileNotFoundError:
-        metadata: dict[str, JsonValue] = {}
-    else:
-        parsed, _issues = parse_moldy_metadata_content(raw)
-        metadata = parsed
-    requirements = credential_requirements_from_metadata(metadata)
-    profile = execution_profile_from_metadata(metadata)
-    skill.credential_requirements = [dict(item) for item in requirements] or None
-    skill.execution_profile = dict(profile) or None
 
 
 class SkillRevisionNotFound(LookupError):

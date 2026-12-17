@@ -26,7 +26,7 @@ async def dispatch(db, tenant, org, owner, key, event, *, admins=False):
         org_id=org,
         target=Target("skill_status", key),
         payload={"status": event},
-        link="/skills",
+        link="/skills" if event.startswith("platform_") else f"/skills?intake={key}",
     )
     if admins:
         audience = await administrators(db, tenant, org)

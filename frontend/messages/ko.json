@@ -6549,6 +6549,8 @@
       "tree": "파일 해시",
       "declaration": "실행 선언 해시",
       "inspector": "검사기 지문",
+      "olderRequests": "이전 요청 더 보기",
+      "requestUnavailable": "요청을 열 수 없습니다. 현재 회사와 조직을 확인해 주세요.",
       "closedRequests": "최근 완료·취소·만료된 요청",
       "committed": "확정 완료",
       "expired": "만료됨",

@@ -121,7 +121,7 @@ async def build_context(
     from app.skills.intake import paid
     from app.skills.intake.evaluation import strip_commands
     from app.skills.intake.evidence import verify
-    from app.skills.package_hash import compute_package_tree_hash
+    from app.skills.package_hash import PackageHashError, compute_package_tree_hash
 
     config = authorized_run.run_config or {}
     skill = target.skill
@@ -141,7 +141,7 @@ async def build_context(
             mount = runtime_context.descriptors[skill.slug].runtime_storage_path
             if compute_package_tree_hash(mount) != proof.execution_tree_hash:
                 raise SkillEvaluationExecutionError("stale_evaluation")
-    except (AppError, KeyError, OSError, ValueError):
+    except (AppError, KeyError, OSError, ValueError, PackageHashError):
         raise SkillEvaluationExecutionError("skill_held") from None
     return SkillEvaluationContext(
         run_id=run.id,

@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -36,6 +36,7 @@ const split = (s: string) =>
   )
 
 export function SkillIntakePolicy({ tenantId, isAdmin }: { tenantId: string; isAdmin: boolean }) {
+  const locale = useLocale()
   const t = useTranslations('skill.policy')
   const { read, update, operations, retry } = useIntakePolicy(tenantId, isAdmin)
   const [draft, set] = useState<{ policy: Policy; etag: string } | null>(null)
@@ -65,7 +66,8 @@ export function SkillIntakePolicy({ tenantId, isAdmin }: { tenantId: string; isA
           {operations.data.failed.map((item) => (
             <div key={item.id} className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <span>
-                {t(item.source)} · {formatDisplayDateTime(item.created_at)} · {item.id.slice(0, 8)}
+                {t(item.source)} · {formatDisplayDateTime(item.created_at, { locale })} ·{' '}
+                {item.id.slice(0, 8)}
               </span>
               <Button
                 variant="outline"
@@ -175,7 +177,8 @@ export function SkillIntakePolicy({ tenantId, isAdmin }: { tenantId: string; isA
               {read.data?.exceptions.map((item) => (
                 <div key={item.id} className="my-2 flex flex-wrap items-center gap-2">
                   <span>
-                    {item.rule} · {item.reason} · {formatDisplayDateTime(item.expires_at)}
+                    {item.rule} · {item.reason} ·{' '}
+                    {formatDisplayDateTime(item.expires_at, { locale })}
                   </span>
                   <Button
                     variant="outline"

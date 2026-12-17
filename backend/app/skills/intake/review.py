@@ -139,7 +139,7 @@ async def decide(db, ctx, approval, decisions):
         target=Target("approval_request", approval.id),
         actor_id=ctx.user_id,
         payload={"source": "skill_intake", "status": row.state},
-        link="/skills",
+        link=f"/skills?intake={row.id}",
     )
     await workflow.audit(db, row, "decided", ctx.user_id)
     await db.commit()

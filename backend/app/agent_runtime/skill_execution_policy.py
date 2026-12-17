@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import math
 import os
 import re
 import shlex
@@ -116,10 +117,17 @@ def skill_timeout_policy_error(descriptor: SkillRuntimeDescriptor) -> str | None
     raw = profile.get("timeout_seconds")
     if raw is None:
         return None
-    try:
-        seconds = float(raw)
-    except (TypeError, ValueError):
+    return timeout_error(raw)
+
+
+def timeout_error(raw: object) -> str | None:
+    if (
+        not isinstance(raw, (float, int))
+        or isinstance(raw, bool)
+        or (isinstance(raw, float) and not math.isfinite(raw))
+    ):
         return "Error: timeout_seconds must be a number."
+    seconds = raw
     if seconds <= 0 or seconds > _MAX_SKILL_TIMEOUT_SECONDS:
         return f"Error: timeout_seconds must be between 0 and {_MAX_SKILL_TIMEOUT_SECONDS:g}."
     return None

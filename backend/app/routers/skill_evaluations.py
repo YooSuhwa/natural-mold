@@ -89,6 +89,7 @@ async def create_skill_evaluation(
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
     try:
         validate_cases(data.evals, slug=skill.slug)
+        await paid.validate_alternatives(db, context, skill, data.evals)
     except ValueError as exc:
         raise AppError("invalid_cases", "평가 항목과 대상 스킬을 확인해 주세요.", 422) from exc
     row = await skill_evaluation_service.create_evaluation_set(
@@ -548,6 +549,7 @@ async def edit_set(
     old = await _editable_set(db, skill, context, evaluation_set_id, if_match)
     try:
         validate_cases(data.evals, slug=skill.slug)
+        await paid.validate_alternatives(db, context, skill, data.evals)
     except ValueError as exc:
         raise AppError("invalid_cases", "평가 항목을 확인해 주세요.", 422) from exc
     new = await skill_evaluation_service.create_evaluation_set(
