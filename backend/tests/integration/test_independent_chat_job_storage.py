@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from alembic import command
 from app.agent_runtime.identity import make_agent_runtime_name
 from app.config import settings
-from app.models import Agent, Conversation, ConversationRun, ConversationRunAgent, Model, User
+from app.models import Agent, Conversation, ConversationRunAgent, Model, User
+from app.models.conversation_run import utc_now_naive
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.organization import Organization
 from tests.authz.i06_rls_lab import BACKEND, RlsLab, async_url, rls_lab
@@ -69,6 +70,10 @@ def _seed(db: Session, tenant: UUID) -> Handoffs:
 
     parent, child = seed_agent("Parent"), seed_agent("Child")
 
+    runs = sa.Table(
+        "conversation_runs", sa.MetaData(), autoload_with=db.connection(), resolve_fks=False
+    )
+
     def accepted(agent: sa.Row[tuple[UUID, str]], source: str) -> tuple[UUID, UUID]:
         conversation = Conversation(
             agent_id=agent.id,
@@ -79,22 +84,27 @@ def _seed(db: Session, tenant: UUID) -> Handoffs:
         )
         db.add(conversation)
         db.flush()
-        run = ConversationRun(
-            conversation_id=conversation.id,
-            agent_id=agent.id,
-            source="chat",
-            status="completed",
-            is_active=False,
-            **scope,
-        )
-        db.add(run)
-        db.flush()
-        db.add(
-            ConversationRunAgent(
-                run_id=run.id, agent_id=agent.id, agent_id_snapshot=agent.id, role="root", path=[]
+        run_id = uuid4()
+        now = utc_now_naive()
+        db.execute(
+            runs.insert().values(
+                id=run_id,
+                conversation_id=conversation.id,
+                agent_id=agent.id,
+                source="chat",
+                status="completed",
+                is_active=False,
+                created_at=now,
+                updated_at=now,
+                **scope,
             )
         )
-        return conversation.id, run.id
+        db.add(
+            ConversationRunAgent(
+                run_id=run_id, agent_id=agent.id, agent_id_snapshot=agent.id, role="root", path=[]
+            )
+        )
+        return conversation.id, run_id
 
     parent_conv, parent_run = accepted(parent, "ui")
     db.add(

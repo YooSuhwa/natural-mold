@@ -187,39 +187,43 @@ async def claim_without_pin(
 ) -> UUID:
     queue = await deployed_table(db, "conversation_run_inputs")
     queued = (await db.execute(sa.select(queue).where(queue.c.id == input_id))).one()
-    run = ConversationRun(
-        id=uuid4(),
-        conversation_id=owner.conversation,
-        agent_id=queued.agent_id,
-        user_id=owner.context.user_id,
-        tenant_id=owner.context.tenant_id,
-        org_id=owner.context.org_id,
-        source="chat",
-        status="queued",
-        is_active=True,
-        metadata_json={
-            "queue_input_id": str(queued.id),
-            "client_request_id": queued.client_request_id,
-            "checkpoint_id": None,
-            **({"ag_ui_default_branch_at_claim": True} if attested_default else {}),
-        },
-    )
-    db.add(run)
-    await db.flush()
+    runs = await deployed_table(db, "conversation_runs")
+    run_id = uuid4()
     now = utc_now_naive()
+    await db.execute(
+        runs.insert().values(
+            id=run_id,
+            conversation_id=owner.conversation,
+            agent_id=queued.agent_id,
+            user_id=owner.context.user_id,
+            tenant_id=owner.context.tenant_id,
+            org_id=owner.context.org_id,
+            source="chat",
+            status="queued",
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+            metadata_json={
+                "queue_input_id": str(queued.id),
+                "client_request_id": queued.client_request_id,
+                "checkpoint_id": None,
+                **({"ag_ui_default_branch_at_claim": True} if attested_default else {}),
+            },
+        )
+    )
     await db.execute(
         queue.update()
         .where(queue.c.id == input_id)
         .values(
             status="claimed",
-            run_id=run.id,
+            run_id=run_id,
             claimed_at=now,
             updated_at=now,
             revision=queued.revision + 1,
         )
     )
     await db.commit()
-    return run.id
+    return run_id
 
 
 @pytest.mark.parametrize("provisional", [False, True], ids=["original-i51", "guarded-i51"])
