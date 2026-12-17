@@ -137,6 +137,8 @@ async def send(
         raise deny()
     target = await s.bind(db, team, target_id, "read")
     pair(sender, target, answer=q is not None)
+    if target.task.mode == "root" and target.run.status == "completed" and kind == "question":
+        raise ContractError("wait_unavailable")
     key = digest([str(team.id), str(sender.task.id), str(sender.participant.request_id), call_id])
     return await record(db, team, sender, target, key, kind, text, required, q)
 

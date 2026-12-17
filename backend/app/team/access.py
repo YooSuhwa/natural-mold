@@ -302,6 +302,9 @@ async def resolve(
     )
     if not task or not settings.inbox_agent_sources_enabled:
         raise deny()
+    passive = (
+        task.mode == "root" and task.state == "idle" and (action == "read" or posted_reply)
+    ) or (posted_reply and task.mode == "independent" and task.state == "completed")
     actor = await db.get_one(Participant, task.participant_id, populate_existing=True)
     if (
         not actor.run_id
@@ -311,9 +314,7 @@ async def resolve(
             await check_access(
                 db,
                 actor.participant_id,
-                "publish"
-                if posted_reply and task.mode == "independent" and task.state == "completed"
-                else action,
+                "publish" if passive else action,
                 pins,
             )
         ).allowed
@@ -363,12 +364,7 @@ async def resolve(
     elif task.mode != "root":
         raise deny()
     if action != "publish":
-        completed = (
-            posted_reply
-            and task.mode == "independent"
-            and task.state == "completed"
-            and run.status == "completed"
-        )
+        completed = passive and run.status == "completed"
         if (
             not settings.team_messaging_enabled
             or team.closed

@@ -56,6 +56,8 @@ def call(name, **args):
         "rollback",
         "peer",
         "peer_cancel",
+        "peer_parent_done",
+        "parent_done",
         "direct",
         "paused",
     ],
@@ -68,7 +70,7 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(
 
 async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
     paused = scenario in ("paused", "peer_paused")
-    peer = scenario in ("peer", "peer_cancel", "peer_paused")
+    peer = scenario in ("peer", "peer_cancel", "peer_paused", "peer_parent_done")
     import json
 
     from langchain_core.messages import ToolMessage
@@ -84,6 +86,10 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         second = await _start(db, parent, call="second")
     assert await _working(db, parent) == {first.child_run_id}
     await db.commit()
+    if scenario == "peer_parent_done":
+        from tests.test_async_tasks import _end
+
+        await _end(db, parent.run_id)
     if scenario == "quota":
         from app.models.organization import Tenant
         from app.tenancy.limit_capacity import active_run_count, reset_rate_windows
@@ -377,6 +383,12 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         await answer_in_active_graph(owner, q.id)
     reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
     await db.commit()
+    if scenario == "parent_done":
+        from tests.test_async_tasks import _end
+
+        await _end(db, parent.run_id)
+        await db.refresh(team)
+        assert not team.closed
     if scenario in ("quota", "approval", "connection", "revoked", "expired_reply"):
         from app.team.wakeup import try_queue
 
@@ -587,6 +599,9 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         await db.refresh(task)
         assert task.state == "completed"
         assert await open_agent_task_count(db, conv.id, OWNER) == 0
+        if scenario in ("parent_done", "peer_parent_done"):
+            await db.refresh(team)
+            assert team.closed
         hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)
         if scenario == "rollback":
             assert hold.actual_amount is None and hold.state == "unknown"

@@ -48,6 +48,24 @@ async def settle(
         )
     }
     now = await clock(db)
+    root = next((t for t in tasks.values() if t.mode == "root"), None)
+    if (
+        terminal == "completed"
+        and root
+        and any(
+            t.mode == "independent"
+            and t.state in ("running", "waiting", "queued")
+            and utc(t.deadline) > now
+            for t in tasks.values()
+        )
+    ):
+        # The chat turn ended, but its registered background jobs have their
+        # own requests. Do not revoke their waiting rights or accepted replies.
+        root.state = "idle"
+        for t in tasks.values():
+            if t.mode == "delegated" and t.state == "running":
+                t.state = "completed"
+        terminal = None
     if terminal or now >= utc(team.closes_at):
         team.closed = True
     stopped = {
@@ -114,6 +132,14 @@ async def settle(
                 sender.state = reason
                 stopped.add(sender.id)
                 changed = True
+    if (
+        root
+        and root.state == "idle"
+        and not any(t.mode == "independent" and t.id not in stopped for t in tasks.values())
+    ):
+        team.closed = True
+        root.state = "completed"
+        stopped.add(root.id)
     for row in rows:
         if row.state not in (
             "next",

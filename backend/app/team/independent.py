@@ -117,8 +117,7 @@ async def register_job(
         budget=settings.team_messaging_budget,
     )
 
-    if target.effective.team_peer:
-        await add_queued(db, ctx, job, person, parent_task.team_id)
+    await add_queued(db, ctx, job, person, parent_task.team_id)
 
 
 def queued_digest(job: IndependentChatJob, actor: Participant) -> str:
