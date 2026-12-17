@@ -97,17 +97,27 @@ export function SkillEvaluationSetCard({
   const cancelRun = useCancelSkillEvaluationRun(skillId, set.id)
   const [estimate, setEstimate] = useState<SkillEvaluationRunEstimate | null>(null)
   const [estimateOpen, setEstimateOpen] = useState(false)
+  const [generating, setGenerating] = useState(false)
   const [baselineComparison, setBaselineComparison] = useState(true)
   const estimateRequestId = useRef(0)
   const latestRun = set.latest_run
   const canCancel = latestRun ? CANCELLABLE_RUN_STATUS[latestRun.status] : false
   const isMutating = runAgain.isPending || estimateRun.isPending || cancelRun.isPending
 
-  function requestEstimate(next: boolean, openOnSuccess: boolean): void {
+  function requestOptions(next: boolean, proposal: boolean) {
+    return {
+      ...settings,
+      version: 2 as const,
+      baseline_comparison: next,
+      ...(proposal ? { generate_cases: true, repeats: 1, trigger_enabled: false } : {}),
+    }
+  }
+  function requestEstimate(next: boolean, openOnSuccess: boolean, proposal = false): void {
     const requestId = (estimateRequestId.current += 1)
-    estimateRun.mutate(quoted ? { version: 2, ...settings, baseline_comparison: next } : next, {
+    estimateRun.mutate(quoted ? requestOptions(next, proposal) : next, {
       onSuccess: (nextEstimate) => {
         if (requestId !== estimateRequestId.current) return
+        setGenerating(proposal)
         setEstimate(nextEstimate)
         if (openOnSuccess) setEstimateOpen(true)
       },
@@ -129,9 +139,7 @@ export function SkillEvaluationSetCard({
     runAgain.mutate(
       quoted
         ? {
-            version: 2,
-            ...settings,
-            baseline_comparison: baselineComparison,
+            ...requestOptions(baselineComparison, generating),
             quote_id: estimate?.quote_id,
             budget_usd: estimate?.maximum_usd,
             expires_at: estimate?.expires_at,
@@ -252,11 +260,24 @@ export function SkillEvaluationSetCard({
             />
             {intro('trigger')}
           </label>
+          {canEdit && (
+            <Button
+              variant="outline"
+              disabled={isMutating || canCancel}
+              onClick={() => {
+                setBaselineComparison(false)
+                requestEstimate(false, true, true)
+              }}
+            >
+              {intro('generate')}
+            </Button>
+          )}
           {(estimateRun.isError || runAgain.isError) && <p role="alert">{intro('quoteError')}</p>}
         </div>
       )}
       <SkillEvaluationEstimateDialog
         key={estimate?.quote_id}
+        generating={generating}
         quoted={quoted}
         failed={estimateRun.isError}
         open={estimateOpen}

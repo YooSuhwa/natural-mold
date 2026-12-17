@@ -122,9 +122,11 @@ export function useInspection(skillId: string) {
     enabled: options.enforced,
     retry: false,
     queryFn: () =>
-      apiFetch<{ hold_state: string; intake_id: string | null }>(
-        `/api/skills/${skillId}/inspection`,
-      ),
+      apiFetch<{
+        hold_state: string
+        intake_id: string | null
+        quality?: { grade: string; score: number } | null
+      }>(`/api/skills/${skillId}/inspection`),
     refetchInterval: (query) =>
       query.state.data?.hold_state === 'pending' && query.state.data.intake_id ? 3000 : false,
   })

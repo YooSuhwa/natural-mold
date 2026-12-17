@@ -2,7 +2,7 @@
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import { useState } from 'react'
 import Link from 'next/link'
-import { useTranslations, useNow } from 'next-intl'
+import { useLocale, useTranslations, useNow } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -14,6 +14,7 @@ import {
 } from '@/lib/hooks/use-skill-intakes'
 
 export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string) => void }) {
+  const locale = useLocale()
   const t = useTranslations('skill.intake')
   const action = useIntakeAction()
   const info = row.inspection
@@ -111,7 +112,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
         </label>
       )}
       <p className="text-caption text-muted-foreground">
-        {t('expires', { date: formatDisplayDateTime(row.expires_at) })}
+        {t('expires', { date: formatDisplayDateTime(row.expires_at, { locale }) })}
       </p>
       <div className="flex flex-wrap gap-2">
         {row.allowed_actions
@@ -237,6 +238,9 @@ export function InstalledInspection({ skillId }: { skillId: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-body" role="status">
       <strong>{t(data.hold_state)}</strong>
+      {data.quality && (
+        <span>{t('quality', { grade: data.quality.grade, score: data.quality.score })}</span>
+      )}
       {data.hold_state !== 'active' && (
         <Link href="/skills" className="underline">
           {t('resume')}

@@ -31,6 +31,7 @@ export type EvaluationOptions = {
   baseline_comparison: boolean
   repeats: number
   trigger_enabled: boolean
+  generate_cases?: boolean
   grader_model_id: string
   paid_consent?: boolean
   external_consent?: boolean

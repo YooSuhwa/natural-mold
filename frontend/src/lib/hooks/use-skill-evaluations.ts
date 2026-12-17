@@ -46,6 +46,12 @@ export function useSkillEvaluationSets(skillId: string | null | undefined) {
     queryKey: skillEvaluationKeys.sets(skillId),
     queryFn: () => skillEvaluationsApi.listSets(requireQueryId(skillId, 'skillId')),
     enabled: !!skillId,
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (set) => set.latest_run && ACTIVE_EVALUATION_RUN_STATUSES.has(set.latest_run.status),
+      )
+        ? 2000
+        : false,
   })
 }
 
@@ -135,6 +141,8 @@ export function useInvalidateSkillMetricsOnRunCompletion(
 
   useEffect(() => {
     if (hadActiveRef.current && !hasActive && skillId) {
+      qc.invalidateQueries({ queryKey: skillEvaluationKeys.sets(skillId), exact: true })
+      qc.invalidateQueries({ queryKey: skillQueryKeys.detail(skillId), exact: true })
       qc.invalidateQueries({ queryKey: skillEvaluationKeys.versionStats(skillId) })
       qc.invalidateQueries({ queryKey: skillQueryKeys.feedback(skillId) })
       qc.invalidateQueries({ queryKey: skillQueryKeys.usageRoot(skillId) })

@@ -144,12 +144,21 @@ export function SkillEvaluationTab({
             )}
           </section>
         </div>
-        <SkillEvaluationRunDetail
-          currentSkillContentHash={resolvedContentHash}
-          isLoading={runsQuery.isLoading}
-          run={selectedRun}
-          skillId={skillId}
-        />
+        {selectedRun?.summary?.status === 'proposal' && selectedRun.case_results && canEdit ? (
+          <CaseEditor
+            key={selectedRun.id}
+            skillId={skillId}
+            slug={slug}
+            proposals={selectedRun.case_results}
+          />
+        ) : (
+          <SkillEvaluationRunDetail
+            currentSkillContentHash={resolvedContentHash}
+            isLoading={runsQuery.isLoading}
+            run={selectedRun}
+            skillId={skillId}
+          />
+        )}
       </div>
     </div>
   )

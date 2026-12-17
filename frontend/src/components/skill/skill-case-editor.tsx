@@ -14,13 +14,18 @@ import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
 function record(item: JsonValue | undefined): item is JsonObject {
   return !!item && typeof item === 'object' && !Array.isArray(item)
 }
-export function CaseEditor(props: { skillId: string; slug?: string; set?: SkillEvaluationSet }) {
+export function CaseEditor(props: {
+  skillId: string
+  slug?: string
+  set?: SkillEvaluationSet
+  proposals?: readonly JsonValue[]
+}) {
   const t = useTranslations('skill.intake')
   const [open, setOpen] = useState(false)
   return (
     <div className="mt-2">
       <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {t(props.set ? 'edit' : 'add')}
+        {t(props.proposals ? 'reviewProposal' : props.set ? 'edit' : 'add')}
       </Button>
       {open && <EditCases {...props} close={() => setOpen(false)} />}
     </div>
@@ -29,11 +34,13 @@ export function CaseEditor(props: { skillId: string; slug?: string; set?: SkillE
 
 function EditCases({
   skillId,
+  proposals,
   set,
   slug,
   close,
 }: {
   skillId: string
+  proposals?: readonly JsonValue[]
   set?: SkillEvaluationSet
   slug?: string
   close: () => void
@@ -43,7 +50,7 @@ function EditCases({
   const [name, setName] = useState(set?.name ?? '')
   const [cases, update] = useState<JsonObject[]>(
     () =>
-      set?.evals.map((item) => (record(item) ? item : { input: String(item) })) ?? [
+      (proposals ?? set?.evals)?.map((item) => (record(item) ? item : { input: String(item) })) ?? [
         { input: '', expected_skill: slug ?? '' },
       ],
   )

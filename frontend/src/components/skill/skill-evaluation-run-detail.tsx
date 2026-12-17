@@ -211,6 +211,18 @@ export function SkillEvaluationRunDetail({
                       <span className="text-xs text-muted-foreground">{status}</span>
                     ) : null}
                   </div>
+                  {typeof record?.trigger_accuracy === 'number' && (
+                    <p className="mt-2 text-body">
+                      {t('metric.triggerAccuracy', {
+                        rate: normalizedRate(record.trigger_accuracy),
+                      })}
+                    </p>
+                  )}
+                  {typeof record?.pass_rate === 'number' && (
+                    <p className="mt-2 text-body">
+                      {t('metric.passRate', { rate: normalizedRate(record.pass_rate) })}
+                    </p>
+                  )}
                   {feedback ? <p className="mt-2 text-xs">{feedback}</p> : null}
                   {evidence ? (
                     <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{evidence}</p>

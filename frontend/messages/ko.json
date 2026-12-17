@@ -6437,6 +6437,12 @@
     "changeFilters": "검색어나 필터를 바꿔 보세요.",
     "loadingList": "스킬을 불러오고 있어요.",
     "intake": {
+      "quality": "정적 품질 {grade} · {score}점",
+      "generationExternal": "스킬 본문을 {provider}에 보내는 데 동의해요.",
+      "generate": "평가 항목 생성 비용 확인",
+      "generateHelp": "스킬 본문을 모델에 보내 평가 항목을 최대 5개 제안받습니다. 검토 후 새 셋으로 저장할 수 있습니다.",
+      "generateConfirm": "평가 항목 제안받기",
+      "reviewProposal": "제안 검토 및 새 셋으로 저장",
       "marketHelp": "게시된 이름과 버전으로 검사합니다. 필요한 연결은 설치 후 설정해 주세요.",
       "marketConfirm": "이 버전의 검사를 시작할까요? 결과를 확인한 뒤 설치할 수 있어요.",
       "attachmentFile": "검사할 스킬 패키지 첨부(.skill, .zip)",

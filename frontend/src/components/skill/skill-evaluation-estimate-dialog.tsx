@@ -3,7 +3,7 @@ import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
 import { useState, useEffect } from 'react'
 import { Clock3 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 
 import {
   AlertDialog,
@@ -22,6 +22,7 @@ import { formatDisplayUsd } from '@/lib/utils/display-format'
 import type { SkillEvaluationRunEstimate } from '@/lib/types/skill-evaluation'
 
 type SkillEvaluationEstimateDialogProps = {
+  readonly generating?: boolean
   readonly quoted?: boolean
   readonly failed?: boolean
   readonly open: boolean
@@ -44,6 +45,7 @@ function roundedSeconds(value: number): number {
 }
 
 export function SkillEvaluationEstimateDialog({
+  generating,
   quoted,
   failed,
   open,
@@ -56,6 +58,7 @@ export function SkillEvaluationEstimateDialog({
   onOpenChange,
   onConfirm,
 }: SkillEvaluationEstimateDialogProps) {
+  const locale = useLocale()
   const t = useTranslations('skill.detailDialog.evaluation')
 
   const intro = useTranslations('skill.intake')
@@ -77,9 +80,9 @@ export function SkillEvaluationEstimateDialog({
           <AlertDialogMedia>
             <Clock3 aria-hidden="true" />
           </AlertDialogMedia>
-          <AlertDialogTitle>{t('estimateTitle')}</AlertDialogTitle>
+          <AlertDialogTitle>{generating ? intro('generate') : t('estimateTitle')}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t('estimateDescription', { name: setName })}
+            {generating ? intro('generateHelp') : t('estimateDescription', { name: setName })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {estimate ? (
@@ -128,35 +131,39 @@ export function SkillEvaluationEstimateDialog({
                 </div>
               ) : null}
             </dl>
-            <label
-              htmlFor={BASELINE_TOGGLE_ID}
-              className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 p-3 text-sm"
-            >
-              <span className="flex flex-col gap-0.5">
-                <span id={BASELINE_LABEL_ID} className="font-medium">
-                  {t('estimateBaseline')}
+            {!generating && (
+              <label
+                htmlFor={BASELINE_TOGGLE_ID}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 p-3 text-sm"
+              >
+                <span className="flex flex-col gap-0.5">
+                  <span id={BASELINE_LABEL_ID} className="font-medium">
+                    {t('estimateBaseline')}
+                  </span>
+                  <span id={BASELINE_HINT_ID} className="text-xs text-muted-foreground">
+                    {t('estimateBaselineHint')}
+                  </span>
                 </span>
-                <span id={BASELINE_HINT_ID} className="text-xs text-muted-foreground">
-                  {t('estimateBaselineHint')}
-                </span>
-              </span>
-              <Checkbox
-                id={BASELINE_TOGGLE_ID}
-                checked={baselineComparison}
-                onCheckedChange={(next) => onBaselineComparisonChange(Boolean(next))}
-                disabled={isPending || isEstimating}
-                aria-labelledby={BASELINE_LABEL_ID}
-                aria-describedby={BASELINE_HINT_ID}
-                data-testid="estimate-baseline-toggle"
-              />
-            </label>
+                <Checkbox
+                  id={BASELINE_TOGGLE_ID}
+                  checked={baselineComparison}
+                  onCheckedChange={(next) => onBaselineComparisonChange(Boolean(next))}
+                  disabled={isPending || isEstimating}
+                  aria-labelledby={BASELINE_LABEL_ID}
+                  aria-describedby={BASELINE_HINT_ID}
+                  data-testid="estimate-baseline-toggle"
+                />
+              </label>
+            )}
             {quoted && (
               <div className="grid gap-2 text-body [overflow-wrap:anywhere]">
                 <p>{intro('revision', { id: estimate.revision_id ?? '—' })}</p>
                 <p>
                   {intro('maximum', { count: estimate.max_model_calls ?? 0 })} ·{' '}
                   {intro('expires', {
-                    date: estimate.expires_at ? formatDisplayDateTime(estimate.expires_at) : '—',
+                    date: estimate.expires_at
+                      ? formatDisplayDateTime(estimate.expires_at, { locale })
+                      : '—',
                   })}
                 </p>
                 <label className="flex min-h-11 items-center gap-2">
@@ -165,7 +172,14 @@ export function SkillEvaluationEstimateDialog({
                 </label>
                 <label className="flex min-h-11 items-center gap-2">
                   <Checkbox checked={external} onCheckedChange={(v) => setExternal(Boolean(v))} />
-                  {intro('external', { provider: estimate.provider ?? '—' })}
+                  {intro(generating ? 'generationExternal' : 'external', {
+                    provider:
+                      estimate.provider === 'openai'
+                        ? 'OpenAI'
+                        : estimate.provider === 'anthropic'
+                          ? 'Anthropic'
+                          : (estimate.provider ?? '—'),
+                  })}
                 </label>
                 {(expired || failed) && <p role="alert">{intro('quoteError')}</p>}
               </div>
@@ -182,7 +196,11 @@ export function SkillEvaluationEstimateDialog({
               Boolean(quoted && (!external || !paid || expired || failed || !estimate?.quote_id))
             }
           >
-            {isPending ? t('runAgainPending') : t('estimateConfirm')}
+            {isPending
+              ? t('runAgainPending')
+              : generating
+                ? intro('generateConfirm')
+                : t('estimateConfirm')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
