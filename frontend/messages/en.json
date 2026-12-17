@@ -10078,6 +10078,17 @@
     }
   },
   "featureSettings": {
+    "team": {
+      "title": "Agent messaging",
+      "timing": "Changes are saved immediately. New permissions apply to future delegations. Restrictions apply immediately. Only eligible runs can send messages.",
+      "blocked": "Disabled by a higher-level setting.",
+      "on": "Allowed",
+      "off": "Blocked",
+      "reset": "Reset",
+      "resetField": "Reset {label}",
+      "failed": "Could not save. Review the current settings and try again.",
+      "default": "Default · Off"
+    },
     "status": {
       "applied": "In effect · {value} · {layer}",
       "default": "Default",
@@ -10202,6 +10213,14 @@
         }
       },
       "agents": {
+        "team_parent": {
+          "label": "Message the main agent",
+          "description": "Subagents can ask the main agent questions and share updates."
+        },
+        "team_peer": {
+          "label": "Message other subagents",
+          "description": "Subagents on the same task can exchange questions and replies."
+        },
         "async_subagents": {
           "label": "Separate jobs for subagents",
           "description": "The agent runs a connected subagent apart from the conversation and gets its result.",

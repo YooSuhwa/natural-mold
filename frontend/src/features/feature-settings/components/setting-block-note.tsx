@@ -32,6 +32,8 @@ export const KNOWN_FEATURES = new Set([
   'chat.workspace.retention_seconds',
   'chat.work_notifications',
   'chat.conversation_messages',
+  'agents.team_parent',
+  'agents.team_peer',
   'agents.async_subagents',
   'agents.async_subagents.user_started',
   'agents.async_subagents.child_instructions',
