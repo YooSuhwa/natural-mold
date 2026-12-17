@@ -125,6 +125,7 @@ agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	allow_child
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	bindings.ask_user_tool if interactive else None	room-instructions
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.room_execution is not None or (isinstance(cfg, OrganizationChatConfig) and cfg.run_path == 'chat')	archive
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path == 'chat'	media
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path == 'trigger'	envelope
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path in ('chat', 'channel')	privacy
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	interactive	room-instructions
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	interactive = not (trigger or cfg.independent_job or cfg.room_text_only)	switch
@@ -323,6 +324,7 @@ agent_runtime/runtime/shared_memo.py	memo_proposals_enabled	cfg.room_execution i
 agent_runtime/runtime/usage_guard.py	with_usage_guard	context if isinstance(context, RoomExecutionContext) and is_root else None	room-cost
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.room_execution is not None	room-runtime
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path == 'chat'	media
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path == 'trigger'	envelope
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path in ('chat', 'channel')	privacy
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path in ('chat', 'channel') and cfg.runtime_profile == 'standard'	privacy
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.subagents_config and cfg.run_path == 'chat' and (not is_trigger_mode)	no-child
@@ -348,6 +350,7 @@ agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not cfg.roo
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not cfg.room_text_only and (not stored_policy or filesystem_mode == 'artifact_write')	room-runtime
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not execute_skills	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not governed and memory_access(cfg.run_path).memo_mount	switch
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not is_trigger_mode and (not cfg.room_execution)	no-child
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not stored_policy and (cfg.room_execution is None or settings.skill_sandbox_enabled)	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not stored_policy and cfg.room_execution is None and (not is_trigger_mode) and (cfg.run_path == 'chat') and (cfg.usage_root_agent_id is None)	room-runtime
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	room_guard = RoomCallGuard.for_config(cfg)	switch
@@ -1797,6 +1800,7 @@ services/memory_writes.py	MemoryWrite	run_path: str = 'chat'	no-personal
 services/memory_writes.py	write_memory	isinstance(context, RoomExecutionContext) or not attached	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
+services/message_origins.py	message_origins	ConversationRun.run_source == 'TRIGGER'	private-read
 services/office_appearance.py	editable_agents	require_room_revocations_clear(db, actor, (f'room:{room_id}', *objects))	room-actor
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
@@ -1815,6 +1819,7 @@ services/prepared_run_adapter.py	PreparedRunResolver.__call__	resolved.children 
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	selected_room_news(cfg.tools_config)	room-runtime
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	self._memory.context(cfg, db)	switch
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	run.source == 'resume'	credential
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	track_child_tasks and run.execution_contract_version == 1 and (run.source == 'chat') and (run.run_source == 'CHAT')	no-child
 services/prepared_run_adapter.py	chat_config_resolver.resolve	admission_policy_for_run(run.metadata_json, context.tenant_id) if isinstance(context, RoomExecutionContext) else None	room-runtime
 services/prepared_run_adapter.py	chat_config_resolver.resolve	cfg.run_path = origin	mapper
 services/prepared_run_adapter.py	chat_config_resolver.resolve	gate is not None and gate.surface == 'room_text'	room-runtime
@@ -2570,6 +2575,12 @@ services/trace_storage.py	get_readable_conversation_traces	conversation.source !
 services/workflow_editor_conversation.py	bind_workflow_editor	source=WORKFLOW_EDIT_SOURCE	panel
 services/workflow_editor_conversation.py	require_workflow_editor	conversation.source != WORKFLOW_EDIT_SOURCE or conversation.agent_id != carrier_id(context, 'workflow-editor') or workflow_id is None or (conversation.id != _conversation_id(context, workflow_id))	panel
 services/workflow_editor_conversation.py	resolve_workflow_editor	run_path=WORKFLOW_EDIT_SOURCE	panel
+team/access.py	join	not conv or conv.source != 'ui' or req.source_kind not in ('chat', 'start') or (run.run_source != 'CHAT') or (not actor.actor_agent_id) or (run.execution_contract_version != 1) or (actor.run_id != run.id) or run.cancel_requested_at or (actor.resource_owner_user_id != ctx.user_id) or (bool(actor.parent_path_id) != bool(delegation)) or (not set(fence.pins_for(actor.actor_agent_id if delegation else None)).issubset(pins.credentials))	no-child
+team/access.py	resolve	run.conversation_id != conv.id or conv.source != 'ui' or run.execution_contract_version != 1 or ((conv.active_branch_checkpoint_id or 'default') != task.branch) or (task.branch != team.branch) or (snapshot(run, pins) != task.runtime_digest)	no-child
+team/lease.py	admitted	archived or not fence or fence.contract_version != 1 or binding.independent_job or binding.room_context or (binding.run_id != fence.run_id) or (binding.conversation_id != fence.conversation_id) or ((binding.tenant_id, binding.org_id, binding.user_id) != (fence.tenant.tenant_id, fence.tenant.org_id, fence.tenant.user_id)) or (descriptor.access_class != 'live_application_resource') or (descriptor.resource_arg != '__team_conversation') or (census.preloaded_resources.get(descriptor.name) != frozenset({str(binding.conversation_id)})) or (census.participant not in binding.participant_paths) or (child and (not child.lifecycle.session_scope or dict(fence.child_paths).get(census.participant) != child.lifecycle.child_agent_id)) or (not child and census.participant != 'root')	no-child
+team/offers.py	eligible	not settings.inbox_agent_sources_enabled or not available(ctx.tenant_id, ctx.org_id) or (not parent.agent_id) or (not child.agent_id) or (parent.org_context != child.org_context) or (parent.run_path != 'chat') or parent.room_execution or (parent.runtime_profile != 'standard') or parent.goal_context or parent.async_subagents or parent.conversation_messages or (parent.user_id != str(ctx.user_id)) or (child.user_id != str(ctx.user_id)) or (not child_runtime_pin(child, {'tools': []}))	no-child
+team/offers.py	offer_tools	cfg.run_path != 'chat' or not recovery_runtime_digest(cfg, version=2)	no-child
+team/offers.py	prepared_agents	not settings.inbox_agent_sources_enabled or not available(ctx.tenant_id, ctx.org_id) or (not cfg.agent_id) or (cfg.run_path != 'chat') or cfg.room_execution or (cfg.runtime_profile != 'standard') or cfg.goal_context or cfg.goal_followup or cfg.independent_job or (cfg.user_id != str(ctx.user_id))	no-child
 tenancy/attribution.py	<module>	ExecutionSource = Literal['chat', 'trigger', 'api', 'workflow']	billing
 tenancy/attribution.py	<module>	_SOURCES: dict[str, tuple[str, InvokerType]] = {'chat': ('CHAT', 'user'), 'trigger': ('TRIGGER', 'schedule'), 'api': ('API', 'api'), 'workflow': ('WORKFLOW', 'user')}	billing
 tenancy/attribution.py	attribute_run	_SOURCES[source]	billing
