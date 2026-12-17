@@ -12,7 +12,12 @@ import { Button } from '@/components/ui/button'
 const fields = ['team_parent', 'team_peer'] as const
 type Direction = (typeof fields)[number]
 type Settings = Record<Direction, boolean | null>
-type View = Settings & { revision: number; effective: Settings; ceiling: Settings }
+type View = Settings & {
+  revision: number
+  budget_enabled: boolean
+  effective: Settings
+  ceiling: Settings
+}
 
 export function TeamPolicy({ agentId }: { agentId: string }) {
   const t = useTranslations('featureSettings')
@@ -38,6 +43,11 @@ export function TeamPolicy({ agentId }: { agentId: string }) {
   }
   return (
     <SettingsSectionCard title={t('team.title')} description={t('team.timing')}>
+      {view.budget_enabled === false && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('team.budgetStopped')}
+        </p>
+      )}
       {fields.map((field) => {
         const label = t(`features.agents.${field}.label`)
         return (

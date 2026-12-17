@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.feature_settings import REGISTRY, TEAM_PARENT, TEAM_PEER, decide, load_stored
 from app.models.agent import Agent
 from app.models.team import TeamSetting
@@ -21,6 +22,7 @@ class Policy(BaseModel):
 
 
 class PolicyView(Policy):
+    budget_enabled: bool
     ceiling: Grants
     effective: Grants
 
@@ -51,6 +53,7 @@ async def read_policy(
         revision=row.revision if row else 0,
         team_parent=parent,
         team_peer=peer,
+        budget_enabled=bool(settings.team_messaging_budget),
         ceiling=ceiling,
         effective=Grants(
             ceiling.team_parent and parent is not False, ceiling.team_peer and peer is not False

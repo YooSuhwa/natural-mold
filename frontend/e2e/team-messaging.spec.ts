@@ -8,7 +8,7 @@ const id = z.object({ id: z.uuid() })
 
 test('new agents inherit both messaging switches on and keep the peer choice separate', async ({
   page,
-}) => {
+}, testInfo) => {
   const request = page.request
   const csrf = await loginApi(request)
   const agent = id.parse(
@@ -23,6 +23,7 @@ test('new agents inherit both messaging switches on and keep the peer choice sep
   const initial = z
     .object({
       revision: z.literal(0),
+      budget_enabled: z.boolean(),
       team_parent: z.null(),
       team_peer: z.null(),
       ceiling: z.object({ team_parent: z.boolean(), team_peer: z.boolean() }),
@@ -32,11 +33,20 @@ test('new agents inherit both messaging switches on and keep the peer choice sep
   await page.goto('/agents/' + agent.id + '/settings')
   const parent = page.getByRole('switch', { name: '메인에게 메시지 보내기' })
   const peer = page.getByRole('switch', { name: '하위 에이전트끼리 메시지 보내기' })
+  const profile = testInfo.project.metadata.teamMessaging
+  expect(initial.budget_enabled).toBe(profile !== 'zero')
+  expect(initial.ceiling).toEqual({ team_parent: profile !== 'off', team_peer: profile !== 'off' })
+  const warning = page.getByText(/협업 예산이 없어/)
+  if (profile === 'zero') await expect(warning).toBeVisible()
+  else await expect(warning).toHaveCount(0)
   expect(initial.effective).toEqual(initial.ceiling)
   await expect(parent).toBeChecked({ checked: initial.ceiling.team_parent })
   await expect(peer).toBeChecked({ checked: initial.ceiling.team_peer })
   if (!initial.ceiling.team_parent) {
     await expect(parent).toBeDisabled()
+    await expect(peer).toBeDisabled()
+    await peer.scrollIntoViewIfNeeded()
+    await expect(peer).toBeInViewport()
     const denied = await request.put(url, {
       headers: csrf,
       data: { revision: 0, team_parent: true, team_peer: null },
@@ -69,6 +79,9 @@ test('new agents inherit both messaging switches on and keep the peer choice sep
       effective: { team_parent: true, team_peer: false },
     })
   await page.reload()
+  await peer.scrollIntoViewIfNeeded()
+  await expect(peer).toBeInViewport()
+  await expect(parent).toBeInViewport()
   await expect(parent).toBeChecked()
   await expect(peer).not.toBeChecked()
 })

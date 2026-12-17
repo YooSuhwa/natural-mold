@@ -10132,6 +10132,7 @@
   },
   "featureSettings": {
     "team": {
+      "budgetStopped": "Sending and automatic resumption are paused because there is no collaboration budget. These permissions apply when the budget is restored.",
       "title": "Agent messaging",
       "timing": "Changes are saved immediately. New permissions apply to future delegations. Restrictions apply immediately. Both agents must allow messaging. Automatic resumption requires known model rates and available budget.",
       "blocked": "Disabled by a higher-level setting.",
