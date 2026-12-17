@@ -58,6 +58,12 @@ export const LIVE_E2E_CASES = Object.freeze([
     spec: 'e2e/agent-live-quality.spec.ts',
     title: 'follows a bounded instruction through a live model chat',
   }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L01 · 메인에게 범위 확인' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L02 · 형제에게 직접 질문' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L03 · 같은 이름의 두 작업' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L04 · 사용자 판단과 재개' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L05 · 중지와 늦은 회신' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L06 · 도구를 지정하지 않은 협업' }),
 ])
 
 export const LIVE_E2E_SPECS = Object.freeze([...new Set(LIVE_E2E_CASES.map(({ spec }) => spec))])

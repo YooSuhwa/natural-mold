@@ -483,6 +483,12 @@ describe('prepared E2E lane boundary', () => {
         project: 'live-manual',
         title: 'creates and deletes a system credential through the catalog modal',
       },
+      { file: 'team-messaging-live.spec.ts', project: 'live-manual', title: 'L01 · 메인에게 범위 확인' },
+      { file: 'team-messaging-live.spec.ts', project: 'live-manual', title: 'L02 · 형제에게 직접 질문' },
+      { file: 'team-messaging-live.spec.ts', project: 'live-manual', title: 'L03 · 같은 이름의 두 작업' },
+      { file: 'team-messaging-live.spec.ts', project: 'live-manual', title: 'L04 · 사용자 판단과 재개' },
+      { file: 'team-messaging-live.spec.ts', project: 'live-manual', title: 'L05 · 중지와 늦은 회신' },
+      { file: 'team-messaging-live.spec.ts', project: 'live-manual', title: 'L06 · 도구를 지정하지 않은 협업' },
     ])
   }, 60_000)
 

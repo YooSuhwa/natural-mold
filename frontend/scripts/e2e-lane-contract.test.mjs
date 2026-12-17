@@ -701,7 +701,7 @@ describe('E2E lane contract', () => {
     )
   })
 
-  it('contains only the five explicitly selected live scenarios', () => {
+  it('contains only the eleven explicitly selected live scenarios', () => {
 
     expect(LIVE_E2E_CASES).toEqual([
       {
@@ -724,18 +724,26 @@ describe('E2E lane contract', () => {
         spec: 'e2e/agent-live-quality.spec.ts',
         title: 'follows a bounded instruction through a live model chat',
       },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L01 · 메인에게 범위 확인' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L02 · 형제에게 직접 질문' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L03 · 같은 이름의 두 작업' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L04 · 사용자 판단과 재개' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L05 · 중지와 늦은 회신' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L06 · 도구를 지정하지 않은 협업' },
     ])
     expect(LIVE_E2E_SPECS).toEqual([
       'e2e/builder.spec.ts',
       'e2e/operator-screens.spec.ts',
       'e2e/agent-triggers.spec.ts',
       'e2e/agent-live-quality.spec.ts',
+      'e2e/team-messaging-live.spec.ts',
     ])
     expect(LIVE_E2E_SPEC_GLOBS).toEqual([
       '**/builder.spec.ts',
       '**/operator-screens.spec.ts',
       '**/agent-triggers.spec.ts',
       '**/agent-live-quality.spec.ts',
+      '**/team-messaging-live.spec.ts',
     ])
   })
 

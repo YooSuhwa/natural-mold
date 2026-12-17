@@ -168,6 +168,13 @@ async def seed_e2e_llm(db: AsyncSession) -> Model | None:
         model.is_visible = True
         await db.flush()
 
+    from app.team.e2e_reply import live_root
+
+    if live_root() and model_name == "claude-sonnet-4-6" and model.source == "seed":
+        model.context_window = 32768
+        model.max_output_tokens = 1024
+        model.cost_per_input_token = Decimal("0.000003")
+        model.cost_per_output_token = Decimal("0.000015")
     for role in _E2E_LLM_ROLES:
         setting = (
             await db.execute(

@@ -130,6 +130,28 @@ Edit `backend/app/seed/e2e_examples.json` for the shared names and example promp
 Use `E2E_CAPTURE_TOUR=1` on its own for the broader Korean tour. Its scripted model
 resolves natural requests to the internal scenarios without adding markers to chat history.
 
+## Team messaging live selection, 2026-12-17
+
+The fixed live lane selects eleven tests. The original five remain in the lane.
+The six cases in `team-messaging-live.spec.ts` each start three fresh conversations
+with synthetic data. Listing them runs no models. A full run needs a separate
+allowance for the original tests and all eighteen messaging rounds, including
+failed calls. Check the allowance before launching the lane.
+
+The isolated live seed uses a 32,768 token context and at most 1,024 output
+tokens for `claude-sonnet-4-6`. The [public reference rates](https://platform.claude.com/docs/en/about-claude/pricing)
+are USD 3 per million input tokens and USD 15 per million output tokens. Verify
+the actual gateway tariff separately. A zero or unknown price cannot authorize
+a paid team wakeup.
+
+In L03, only a first description line beginning with `공개 업무 범위 · ` declares
+the public assignment shown to peers. Keep private data in the assigned
+agent's instructions. L05 uses a one-time barrier under the owned run directory.
+A reply must acknowledge the conversation, nonce, run and question before
+cancellation. The worker rechecks permissions and cancellation after release.
+The browser tests check UI and persisted history. Review model events,
+checkpoint identities, delegation IDs and charges separately before accepting a run.
+
 ## Member spending limits, 2026-12-04
 
 The personal usage page now reports the current organization's billing month. Its cost,
