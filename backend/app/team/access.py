@@ -292,6 +292,7 @@ async def resolve(
     *,
     accepted: bool = False,
     posted_reply: bool = False,
+    owner_decision: bool = False,
 ) -> Bound:
     ctx = pins.context
     Scope(ctx.tenant_id, ctx.org_id).require_active()
@@ -303,7 +304,9 @@ async def resolve(
     if not task or not settings.inbox_agent_sources_enabled:
         raise deny()
     passive = (
-        task.mode == "root" and task.state == "idle" and (action == "read" or posted_reply)
+        task.mode == "root"
+        and task.state == "idle"
+        and (action == "read" or posted_reply or owner_decision)
     ) or (posted_reply and task.mode == "independent" and task.state == "completed")
     actor = await db.get_one(Participant, task.participant_id, populate_existing=True)
     if (

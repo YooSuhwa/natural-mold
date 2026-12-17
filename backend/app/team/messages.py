@@ -343,6 +343,10 @@ async def request_user_decision(
 ) -> Message:
     team, receiver = await s.begin(db)
     q = await question(db, team, qid)
+    if s.activation and (
+        s.activation != q.id or q.consuming_run_id != s.fence.run_id or not q.read_at
+    ):
+        raise deny()
     if q.recipient_id != s.task_id or utc(q.expires_at) <= await clock(db):
         raise deny()
     sender = await s.bind(db, team, q.sender_id, "read")

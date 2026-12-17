@@ -213,7 +213,12 @@ async def decide(
         db, team, q.sender_id, await stored_pins(db, ctx, team, q.sender_id), "read"
     )
     target = await resolve(
-        db, team, q.recipient_id, await stored_pins(db, ctx, team, q.recipient_id), "send"
+        db,
+        team,
+        q.recipient_id,
+        await stored_pins(db, ctx, team, q.recipient_id),
+        "send",
+        owner_decision=q.decision == "user",
     )
     await checked_body(db, q, source, target)
     pair(target, source, answer=True)

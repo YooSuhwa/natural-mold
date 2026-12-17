@@ -52,6 +52,8 @@ def call(name, **args):
         "cancel",
         "stop",
         "decision",
+        "parent_decision",
+        "parent_stop",
         "cancel_queued",
         "rollback",
         "peer",
@@ -355,7 +357,7 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         connection = await _hold(db, initial_input)
     child.queue_paused = paused or scenario in ("revoked", "expired_reply")
     await db.commit()
-    if scenario in ("decision", "stop"):
+    if scenario in ("decision", "stop", "parent_decision", "parent_stop"):
         from app.team.history import Choice, decide
         from app.team.messages import request_user_decision
         from app.team.runtime import runtime_session
@@ -369,14 +371,30 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
             await service.get_task(db, parent.scope, first.id)
         ).out.status == "waiting_for_decision"
         await db.refresh(q)
+        if scenario in ("parent_decision", "parent_stop"):
+            from tests.test_async_tasks import _end
+
+            await _end(db, parent.run_id)
+            from app.services.execution_contract.identity import ContractError
+            from app.team.access import resolve, stored_pins
+
+            with pytest.raises(ContractError):
+                await resolve(
+                    db,
+                    team,
+                    q.recipient_id,
+                    await stored_pins(db, OWNER, team, q.recipient_id),
+                    "send",
+                )
+            await db.commit()
         choice = (
             Choice(version=q.version, action="stop")
-            if scenario == "stop"
+            if scenario in ("stop", "parent_stop")
             else Choice(version=q.version, action="answer", text="국내만")
         )
         wake = await decide(db, OWNER, conv.id, team.id, q.id, choice)
         await db.commit()
-        if scenario == "stop":
+        if scenario in ("stop", "parent_stop"):
             assert (
                 not wake
                 and (await service.get_task(db, parent.scope, first.id)).out.status == "canceled"
