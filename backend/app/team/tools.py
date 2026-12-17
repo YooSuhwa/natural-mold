@@ -278,7 +278,9 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
         make(
             "reply_team_message",
             "Reply once only to an incoming question addressed to you. "
-            "Never reply to a reply, decision or skip. Use those to finish your task. "
+            "Copy its exact question_id. If you have the answer, reply directly before "
+            "other tools. Never invent IDs, use placeholders or reply to a reply, "
+            "decision or skip. Use those to finish your task. "
             "This cannot approve a tool.",
             Answer,
         ),

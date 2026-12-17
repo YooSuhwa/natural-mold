@@ -854,7 +854,15 @@ async def test_rejected_parallel_question_keeps_the_accepted_wait(
     await listening_peer(db, tmp_path, monkeypatch, registered=True, rejected_peer=True)
 
 
-async def listening_peer(db, tmp_path, monkeypatch, *, registered, rejected_peer=False):
+async def test_open_question_reference_survives_an_intermediate_tool(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    await listening_peer(db, tmp_path, monkeypatch, registered=True, intermediate=True)
+
+
+async def listening_peer(
+    db, tmp_path, monkeypatch, *, registered, rejected_peer=False, intermediate=False
+):
     import asyncio
 
     from sqlalchemy import select
@@ -870,7 +878,9 @@ async def listening_peer(db, tmp_path, monkeypatch, *, registered, rejected_peer
     }
     await db.commit()
     seen = []
-    step = peer_model(seed, registered, seen, rejected_peer=rejected_peer)
+    step = peer_model(
+        seed, registered, seen, rejected_peer=rejected_peer, intermediate=intermediate
+    )
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
     scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
@@ -886,7 +896,7 @@ async def listening_peer(db, tmp_path, monkeypatch, *, registered, rejected_peer
                     {"messages": list(lease.messages)}, lease.config, durability="sync"
                 )
         assert seen[:4] == ["parent", "writer", "writer", "source"]
-        assert seen.count("source") == 2 and seen.count("writer") == 3
+        assert seen.count("source") == (3 if intermediate else 2) and seen.count("writer") == 3
         assert [
             json.loads(str(m.content))["result"]
             for m in result["messages"]
@@ -992,7 +1002,7 @@ async def test_listener_loses_permission_before_first_model(
         await registry.terminalize(seed.run_id)
 
 
-def peer_model(seed, registered, seen, *, rejected_peer=False):
+def peer_model(seed, registered, seen, *, rejected_peer=False, intermediate=False):
     import re
 
     from app.team.split import TEMP, child_scope
@@ -1011,13 +1021,23 @@ def peer_model(seed, registered, seen, *, rejected_peer=False):
             if item.tool_call_id == "source":
                 if not tools:
                     assert "sample count?" in content
-                    match = re.search(r"question_id[^0-9a-f]+([0-9a-f-]{36})", content)
+                    if intermediate:
+                        return emit(call("list_teammates", "check_scope"))
+                system = str([m.content for m in messages if m.type == "system"])
+                if not tools or tools[-1].name == "list_teammates":
+                    if intermediate:
+                        assert "sample count?" not in system
+                    match = re.search(
+                        r"question_id[^0-9a-f]+([0-9a-f-]{36})", system if intermediate else content
+                    )
                     assert match
                     return emit(
                         call(
                             "reply_team_message", "answer", question_id=match.group(1), text="seven"
                         )
                     )
+                if intermediate:
+                    assert "Open team question_id" not in system
                 return emit(AIMessage("answered", id="sent"))
             if not tools:
                 return emit(call("list_teammates", "people"))

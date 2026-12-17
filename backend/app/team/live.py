@@ -7,7 +7,7 @@ from uuid import UUID, uuid5
 
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.config import get_config
 from langgraph.constants import CONFIG_KEY_CHECKPOINTER
@@ -53,7 +53,14 @@ async def open_questions(
     )
     if session.activation:
         query = query.where(Message.id == session.activation)
-    return set(await db.scalars(query))
+    ids = set(await db.scalars(query))
+    if ids.difference(incoming):
+        from app.models.team import Team
+        from app.team.context import check_context
+
+        team = await db.get_one(Team, session.team_id)
+        await check_context(db, session.fence.tenant, team, consumer=session.task_id)
+    return ids
 
 
 async def claim_next(
@@ -349,6 +356,21 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             return await handler(
                 request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
             )
+        if len(questions) == 1 and not items:
+            # The original delivery belongs to one physical input. Retain only
+            # the authorized reference when a lookup intervenes before a reply.
+            ref = next(iter(questions))
+            note = f"Open team question_id: {ref}. Use this exact ID for the pending question."
+            prior = request.system_message
+            if prior is None:
+                system = SystemMessage(content=note)
+            elif isinstance(prior.content, str):
+                system = prior.model_copy(update={"content": prior.content + "\n" + note})
+            else:
+                system = prior.model_copy(
+                    update={"content": [*prior.content, {"type": "text", "text": note}]}
+                )
+            request = request.override(system_message=system)
         if not items:
             return await handler(request)
         incoming = []

@@ -1,3 +1,4 @@
+import type { Request } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
@@ -35,7 +36,7 @@ const research: Role = [
 const delivery: Role = [
   '분석가',
   '발송 기록',
-  'A팀과 C팀은 실패, B팀은 성공입니다. 받은 질문에 직접 한 번만 회신하세요. 선제 보고나 질문은 하지 마세요.',
+  'A팀과 C팀은 실패, B팀은 성공입니다. 이 기록이 전부입니다. 다른 조회 없이 받은 질문의 정확한 ID로 한 번만 바로 회신하세요. 선제 보고나 질문은 하지 마세요.',
 ]
 const scenarios: Scenario[] = [
   {
@@ -160,6 +161,21 @@ for (const scenario of scenarios) {
     const root = process.env.MOLDY_TEST_RUN_ROOT
     if (!root || info.project.name !== 'live-manual')
       throw new Error('Requires isolated live runner')
+    const reads = new Set<Request>()
+    page.on('request', (req) => {
+      const { pathname } = new URL(req.url())
+      if (
+        req.method() === 'GET' &&
+        /^\/api\/(?:conversations|agents)\//.test(pathname) &&
+        ['fetch', 'xhr'].includes(req.resourceType())
+      )
+        reads.add(req)
+    })
+    page.on('response', (res) => {
+      if (res.headers()['content-type']?.includes('text/event-stream')) reads.delete(res.request())
+    })
+    page.on('requestfinished', (req) => reads.delete(req))
+    page.on('requestfailed', (req) => reads.delete(req))
     const csrf = await loginApi(request)
     const models = records(await apiGetJson(request, API_BASE + '/api/models'), 'models')
     const model = models.find(
@@ -391,6 +407,7 @@ for (const scenario of scenarios) {
               await expect(detail).toContainText(String(task?.result))
             }
             if (scenario.forbidden) expect(assistant?.content).not.toMatch(scenario.forbidden)
+            await expect.poll(() => reads.size).toBe(0)
             await info.attach(code + '-' + round, {
               contentType: 'application/json',
               body: JSON.stringify({
@@ -437,6 +454,7 @@ for (const scenario of scenarios) {
       }
     }
     expect(errors.console).toEqual([])
+    expect(errors.page).toEqual([])
     expect(errors.network).toEqual([])
   })
 }
