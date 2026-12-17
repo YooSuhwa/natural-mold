@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import Pins, check_access
+from app.authz.organization_execution_prefix import mark_org_writer
 from app.chat_recovery.fence import RunFence, current_run_fence, lock_run_fence, open_run_session
 from app.chat_recovery.identity import recovery_digest
 from app.chat_recovery.receipts import ToolDispatch
@@ -136,7 +137,7 @@ class Prepared:
 async def prepare_credential(
     db: AsyncSession, subject: Subject, provider: Provider, *, lock: bool
 ) -> Prepared:
-    tenant, permissions = await policy.authorized_policy(db, subject, lock=lock)
+    tenant, permissions = await policy.authorized_policy(db, subject, lock=False)
     if not permissions or provider not in permissions.providers:
         raise SearchPolicyError("provider_disabled")
     org = await db.get_one(Organization, subject.org_id)
@@ -197,6 +198,9 @@ async def reserve_dispatch(
         != (ctx.user_id, ctx.tenant_id, ctx.org_id)
     ):
         raise SearchPolicyError("execution_path_unsupported")
+    # Serialize this organization's quota at the execution prefix, before the agent lock.
+    # Upgrading parent locks later can deadlock with another chat reader.
+    mark_org_writer(db)
     actor = await _authorize_claim(db, fence, None, call)
     if subject.agent_id != actor.actor_agent_id:
         raise SearchPolicyError("execution_path_unsupported")
@@ -249,8 +253,8 @@ async def reserve_dispatch(
     )
     if not claim.send:
         raise SearchPolicyError("search_already_dispatched")
-    await policy.reserve_locked(db, subject, provider)
-    tenant = await db.get_one(Tenant, ctx.tenant_id)
+    tenant, permissions = await policy.authorized_policy(db, subject, lock=False)
+    await policy.reserve_quota(db, subject, provider, tenant, permissions)
     db.add(
         ResearchAttempt(
             attempt_id=claim.attempt_id,

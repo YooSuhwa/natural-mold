@@ -77,13 +77,18 @@ async def reserve_attempt(actor: ResearchSearchActor | None, provider: Provider)
     if actor is None:
         raise SearchPolicyError("Research search requires an authorized organization")
     async with tenant_session(actor) as db, db.begin():
-        return await reserve_locked(db, actor, provider)
+        tenant, policy = await authorized_policy(db, actor, lock=True)
+        return await reserve_quota(db, actor, provider, tenant, policy)
 
 
-async def reserve_locked(
-    db: AsyncSession, actor: ResearchSearchActor, provider: Provider
+async def reserve_quota(
+    db: AsyncSession,
+    actor: ResearchSearchActor,
+    provider: Provider,
+    tenant: Tenant,
+    policy: ResearchSearchPolicy | None,
 ) -> str | None:
-    tenant, policy = await authorized_policy(db, actor, lock=True)
+    """Consume a slot under the caller’s tenant read lock and organization write lock."""
     if policy is None:
         raise SearchPolicyError("Organization research search providers are not enabled")
     if provider not in policy.providers:
