@@ -9,12 +9,12 @@ from app.chat_recovery.fence import RunFence
 from app.models.execution_contract import Participant
 from app.models.team import Task, Team
 from app.team.access import deny, join, owner
-from app.team.messages import Session
+from app.team.messages import TeamSession
 
 
 async def runtime_session(
     db: AsyncSession, fence: RunFence, *, create: bool = False
-) -> Session | None:
+) -> TeamSession | None:
     from app.models.conversation_run import ConversationRun
     from app.team.lease import current_lease
 
@@ -91,4 +91,4 @@ async def runtime_session(
             and task.participant_id == actor.participant_id
         ):
             current = task.id
-    return Session(team.id, current, fence, pins) if current else None
+    return TeamSession(team.id, current, fence, pins) if current else None

@@ -13,7 +13,7 @@ from app.models.organization import Organization
 from app.models.team import Message, Task, Team
 from app.services.execution_contract.identity import ContractError, Scope
 from app.team.access import join
-from app.team.messages import Session, send, teammates, wait_for_reply
+from app.team.messages import TeamSession, send, teammates, wait_for_reply
 from app.team.settings import Policy, save_policy
 from tests.execution_contract.test_effects import owned
 
@@ -117,7 +117,7 @@ async def members(db, run, actor, fence, count, credentials=(), *, namespace="ns
         )
     await db.commit()
     proofs = {t.id: proof for t in tasks}
-    return [Session(root.team_id, t.id, fence, proofs) for t in tasks]
+    return [TeamSession(root.team_id, t.id, fence, proofs) for t in tasks]
 
 
 async def test_questions_pair_by_id_and_tool_replay(db):

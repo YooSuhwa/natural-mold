@@ -38,6 +38,7 @@ CALLERS = {
     },
     "seal_delivery": {"security/ag_ui_delivery_envelope:admit_private_delivery"},
     "open_delivery": {
+        "team/continuation:_claim_reply",
         "services/room_automations:fire",
         "services/room_peer_child:current_peer_question",
         "approvals/room_questions:read_sealed_room_answer",
@@ -56,6 +57,7 @@ CALLERS = {
         "services/room_metadata:prepare_room_metadata",
     },
     "admit_private_delivery": {
+        "team/continuation:reserve_reply",
         "services/room_automations:create",
         "services/room_peer_delegations:admit_peer_question",
         "services/room_peer_reply:record_child_reply",

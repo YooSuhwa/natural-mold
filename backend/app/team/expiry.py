@@ -8,7 +8,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
-from app.database import platform_session, tenant_session
 from app.models.team import Message, Team
 from app.team.access import clock, owner
 from app.team.lifecycle import settle
@@ -16,8 +15,10 @@ from app.team.lifecycle import settle
 logger = logging.getLogger(__name__)
 
 
-async def expire_due(maker: Callable[[], AsyncSession]) -> int:
-    async with platform_session("scheduler.run_sweep", maker=maker) as db:
+async def expire_due(
+    platform: Callable[[], AsyncSession], tenant: Callable[[OrgContext], AsyncSession]
+) -> int:
+    async with platform() as db:
         now = await clock(db)
         due = (
             select(Message.id)
@@ -54,10 +55,10 @@ async def expire_due(maker: Callable[[], AsyncSession]) -> int:
             )
         ).all()
     count = 0
-    for team_id, tenant, org, user in items:
-        ctx = OrgContext(tenant_id=tenant, org_id=org, user_id=user)
+    for team_id, tid, org, user in items:
+        ctx = OrgContext(tenant_id=tid, org_id=org, user_id=user)
         try:
-            async with tenant_session(ctx, maker=maker) as db:
+            async with tenant(ctx) as db:
                 team = await db.scalar(
                     select(Team)
                     .filter_by(**owner(ctx), id=team_id, closed=False)

@@ -17,7 +17,7 @@ from app.models.execution_contract import Attempt, Effect
 from app.models.team import Message
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.delivery import checked_body
-from app.team.messages import Session, teammates
+from app.team.messages import TeamSession, teammates
 from app.team.runtime import runtime_session
 
 
@@ -49,7 +49,7 @@ def blocked() -> ToolRecoveryBlocked:
 
 
 async def verified(
-    db: AsyncSession, s: Session, call: ToolDispatch, receipt: ConversationRunToolReceipt
+    db: AsyncSession, s: TeamSession, call: ToolDispatch, receipt: ConversationRunToolReceipt
 ) -> ToolMessage:
     fence = s.fence
     data = receipt.result_json
@@ -196,7 +196,7 @@ async def recovery_results(db: AsyncSession, fence: RunFence) -> frozenset[str]:
             if invocation not in actors:
                 continue
             task, _ = actors[invocation]
-            session = Session(task.team_id, task.id, fence, pins)
+            session = TeamSession(task.team_id, task.id, fence, pins)
             call = ToolDispatch(
                 effect.call_id,
                 receipt.tool_name,

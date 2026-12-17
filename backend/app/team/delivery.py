@@ -17,7 +17,7 @@ from app.services.execution_contract.effects import Intent, claim_effect, plan_e
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, clock, deny, owner, pair, screen
 from app.team.contract import action
-from app.team.messages import Session, blockers, display, question
+from app.team.messages import TeamSession, blockers, display, question
 from app.tenancy.limit_capacity import require_run_capacity
 
 
@@ -37,7 +37,7 @@ async def checked_body(db: AsyncSession, row: Message, sender: Bound, target: Bo
 
 
 async def pending(
-    db: AsyncSession, s: Session, mid: UUID, *, batch: frozenset[UUID] = frozenset()
+    db: AsyncSession, s: TeamSession, mid: UUID, *, batch: frozenset[UUID] = frozenset()
 ) -> tuple[Team, Bound, Message, str, str]:
     team, target = await s.begin(db)
     task = target.task
@@ -137,7 +137,7 @@ async def capacity(db: AsyncSession, team: Team, target: Bound) -> None:
     await require_run_capacity(db, team.tenant_id, tenant.limits or {})
 
 
-async def prepare(db: AsyncSession, s: Session, mid: UUID, quote: Quote) -> Delivery:
+async def prepare(db: AsyncSession, s: TeamSession, mid: UUID, quote: Quote) -> Delivery:
     team, target, row, plan, body = await pending(db, s, mid)
     task = target.task
     if not team.budget or team.budget <= 0:
@@ -184,11 +184,11 @@ async def prepare(db: AsyncSession, s: Session, mid: UUID, quote: Quote) -> Deli
     return delivery
 
 
-async def dispatch(db: AsyncSession, s: Session, mid: UUID) -> Input:
+async def dispatch(db: AsyncSession, s: TeamSession, mid: UUID) -> Input:
     return await _dispatch(db, s, mid, sealed=False)
 
 
-async def _dispatch(db: AsyncSession, s: Session, mid: UUID, *, sealed: bool) -> Input:
+async def _dispatch(db: AsyncSession, s: TeamSession, mid: UUID, *, sealed: bool) -> Input:
     team, target, row, plan, body = await pending(db, s, mid)
     task = target.task
     receipt = await db.scalar(
@@ -220,7 +220,7 @@ async def _dispatch(db: AsyncSession, s: Session, mid: UUID, *, sealed: bool) ->
     return Input(claim.attempt_id, mid, body)
 
 
-async def confirm(db: AsyncSession, s: Session, item: Input, checkpoint: str) -> None:
+async def confirm(db: AsyncSession, s: TeamSession, item: Input, checkpoint: str) -> None:
     team, target = await s.begin(db)
     task = target.task
     receipt = await db.scalar(

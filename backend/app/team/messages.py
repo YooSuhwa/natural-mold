@@ -17,7 +17,7 @@ from app.team.contract import action, deadline, validate_text
 
 
 @dataclass(frozen=True, slots=True)
-class Session:
+class TeamSession:
     team_id: UUID
     task_id: UUID
     fence: RunFence
@@ -74,7 +74,7 @@ async def question(db: AsyncSession, team: Team, qid: UUID) -> Message:
     return q
 
 
-async def teammates(db: AsyncSession, s: Session) -> list[dict[str, str]]:
+async def teammates(db: AsyncSession, s: TeamSession) -> list[dict[str, str]]:
     team, sender = await s.begin(db)
     result = []
     for task in await db.scalars(select(Task).filter_by(team_id=team.id).order_by(Task.number)):
@@ -96,7 +96,7 @@ def display(task: Task) -> str:
 
 async def send(
     db: AsyncSession,
-    s: Session,
+    s: TeamSession,
     call_id: str,
     kind: str,
     text: str,
@@ -222,7 +222,7 @@ async def record(
 
 
 async def wait_for_reply(
-    db: AsyncSession, s: Session, qid: UUID, *, checkpoint: str, interrupt: str
+    db: AsyncSession, s: TeamSession, qid: UUID, *, checkpoint: str, interrupt: str
 ) -> str:
     team, sender = await s.begin(db)
     q = await question(db, team, qid)
@@ -266,7 +266,9 @@ async def wait_for_reply(
     return "waiting"
 
 
-async def request_user_decision(db: AsyncSession, s: Session, qid: UUID, reason: str) -> Message:
+async def request_user_decision(
+    db: AsyncSession, s: TeamSession, qid: UUID, reason: str
+) -> Message:
     team, receiver = await s.begin(db)
     q = await question(db, team, qid)
     if q.recipient_id != s.task_id or utc(q.expires_at) <= await clock(db):

@@ -920,7 +920,12 @@ async def sweep_stale_conversation_runs() -> None:
     await conversation_run_service.sweep_stale_conversation_runs(
         session_factory=platform_sessions("scheduler.run_sweep", maker=async_session)
     )
-    await expire_due(async_session)
+    from app.database import tenant_session
+
+    await expire_due(
+        platform_sessions("scheduler.run_sweep", maker=async_session),
+        lambda ctx: tenant_session(ctx, maker=async_session),
+    )
 
 
 async def sweep_recoverable_chat_runs() -> None:

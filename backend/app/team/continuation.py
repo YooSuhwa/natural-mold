@@ -26,7 +26,7 @@ from app.services.execution_contract.budget import Quote
 from app.services.execution_contract.identity import digest
 from app.team.access import _child, deny
 from app.team.delivery import Input, _dispatch, pending, prepare
-from app.team.messages import Session, question, wait_for_reply
+from app.team.messages import TeamSession, question, wait_for_reply
 from app.tenancy.checkpoint_audit import run_configurable
 
 
@@ -66,7 +66,7 @@ def only_interrupt(saved: CheckpointTuple, qid: UUID) -> tuple[str, Interrupt]:
 
 
 async def evidence(
-    db: AsyncSession, s: Session, saver: BaseCheckpointSaver[Any], qid: UUID
+    db: AsyncSession, s: TeamSession, saver: BaseCheckpointSaver[Any], qid: UUID
 ) -> Proof:
     team, source = await s.begin(db)
     fence = s.fence
@@ -115,13 +115,13 @@ async def evidence(
     return Proof(root.checkpoint["id"], cp, inner.id)
 
 
-async def park(db: AsyncSession, s: Session, saver: BaseCheckpointSaver[Any], qid: UUID) -> str:
+async def park(db: AsyncSession, s: TeamSession, saver: BaseCheckpointSaver[Any], qid: UUID) -> str:
     proof = await evidence(db, s, saver, qid)
     return await wait_for_reply(db, s, qid, checkpoint=proof.child, interrupt=proof.interrupt_id)
 
 
 async def binding(
-    db: AsyncSession, s: Session, saver: BaseCheckpointSaver[Any], mid: UUID
+    db: AsyncSession, s: TeamSession, saver: BaseCheckpointSaver[Any], mid: UUID
 ) -> tuple[DeliveryIdentity, dict[str, Any]]:
     team, receiver, m, plan, _ = await pending(db, s, mid)
     if not m.question_id or m.kind not in ("decision", "reply"):
@@ -164,7 +164,7 @@ async def binding(
 
 
 async def reserve_reply(
-    db: AsyncSession, s: Session, saver: BaseCheckpointSaver[Any], mid: UUID, quote: Quote
+    db: AsyncSession, s: TeamSession, saver: BaseCheckpointSaver[Any], mid: UUID, quote: Quote
 ) -> str:
     identity, payload = await binding(db, s, saver, mid)
     delivery = await prepare(db, s, mid, quote)
@@ -188,7 +188,7 @@ class Reply:
 
 
 async def _claim_reply(
-    db: AsyncSession, s: Session, saver: BaseCheckpointSaver[Any], mid: UUID, blob: str
+    db: AsyncSession, s: TeamSession, saver: BaseCheckpointSaver[Any], mid: UUID, blob: str
 ) -> Reply:
     from sqlalchemy import select
 
@@ -218,7 +218,7 @@ _active: ContextVar[Reply | None] = ContextVar("team_reply", default=None)
 
 @asynccontextmanager
 async def resume_scope(
-    s: Session, saver: BaseCheckpointSaver[Any], mid: UUID, blob: str
+    s: TeamSession, saver: BaseCheckpointSaver[Any], mid: UUID, blob: str
 ) -> AsyncIterator[Command]:
     if _active.get() or current_run_fence() != s.fence:
         raise deny()
