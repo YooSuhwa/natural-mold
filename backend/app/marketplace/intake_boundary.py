@@ -1,5 +1,6 @@
 """A consumes only locked server-side D evidence, never inspection fields from install input."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -42,8 +43,8 @@ def verify_locked(row: InstallationDependency, receipt: Intake | None, now: date
     ):
         raise pending(row.plan_id)
     if (
-        not row.report_digest
-        or not row.decision_digest
+        not re.fullmatch("[a-f0-9]{64}", row.report_digest or "")
+        or not re.fullmatch("[a-f0-9]{64}", row.decision_digest or "")
         or (row.report_digest, row.decision_digest)
         != (receipt.report_digest, receipt.decision_digest)
         or row.skill_revision_id != receipt.revision_id

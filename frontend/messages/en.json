@@ -6443,7 +6443,7 @@
         "requirements": {
           "title": "Required tools",
           "hint": "Linked agents · {count}. Requirements are saved to a new version. New tools remain unavailable until inspection and consent.",
-          "missing": "Access to a tool has changed. Check the connection before editing.",
+          "missing": "Some tools are no longer accessible.",
           "required": "Required",
           "scope": "Access requested",
           "read": "Read",
@@ -6455,7 +6455,10 @@
           "empty": "No tools available",
           "save": "Save requirements",
           "saved": "Saved a new version.",
-          "error": "Check connections and edit permissions."
+          "error": "Check connections and edit permissions.",
+          "discard": "Remove unavailable tools from this revision",
+          "changed": "Definition changed. Review before saving.",
+          "inspection": "Inspection required"
         }
       },
       "list": {
@@ -6862,7 +6865,12 @@
         "optional": "Optional",
         "depth": "Beyond delegation depth",
         "review": "Review required",
-        "check": "Review connections"
+        "check": "Review connections",
+        "read": "Read",
+        "write": "Write",
+        "send": "Send",
+        "delete": "Delete",
+        "delegate": "Delegate"
       }
     },
     "publishWizard": {

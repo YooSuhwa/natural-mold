@@ -35,9 +35,10 @@ function Editor({
       .map((x) => ({ id: x.id, name: x.server_name + ' · ' + x.name, kind: 'mcp' as const })),
   ]
   const [rows, setRows] = useState(view.requirements)
+  const [discardUnavailable, setDiscardUnavailable] = useState(false)
   const missing = Object.values(view.unresolved).includes('unavailable')
   const available = choices.filter((x) => !rows.some((r) => r.target_id === x.id))
-  const dirty = JSON.stringify(rows) !== JSON.stringify(view.requirements)
+  const dirty = discardUnavailable || JSON.stringify(rows) !== JSON.stringify(view.requirements)
   function update(row: SkillRequirement, patch: Partial<SkillRequirement>) {
     setRows(rows.map((r) => (r === row ? { ...r, ...patch } : r)))
   }
@@ -47,6 +48,10 @@ function Editor({
       {missing && (
         <p role="alert" className="text-sm">
           {t('missing')}
+          <label className="mt-2 flex items-center gap-2">
+            <Checkbox checked={discardUnavailable} onCheckedChange={setDiscardUnavailable} />
+            {t('discard')}
+          </label>
         </p>
       )}
       <ul className="divide-y divide-border">
@@ -54,6 +59,15 @@ function Editor({
           <li key={row.logical_key} className="flex flex-wrap items-center gap-3 py-2 text-sm">
             <span className="min-w-0 flex-1 break-all">
               {choices.find((x) => x.id === row.target_id)?.name ?? row.logical_key}
+              {view.unresolved[row.logical_key] && (
+                <span className="block text-xs text-muted-foreground">
+                  {t(
+                    view.unresolved[row.logical_key] === 'definition_changed'
+                      ? 'changed'
+                      : 'inspection',
+                  )}
+                </span>
+              )}
             </span>
             <label className="flex items-center gap-2">
               <Checkbox
@@ -93,7 +107,7 @@ function Editor({
       <div className="flex flex-wrap gap-2">
         <Select
           value={null}
-          disabled={!available.length || missing || save.isPending}
+          disabled={!available.length || (missing && !discardUnavailable) || save.isPending}
           onValueChange={(id) => {
             const item = available.find((x) => x.id === id)
             if (item)
@@ -122,7 +136,7 @@ function Editor({
           </SelectContent>
         </Select>
         <Button
-          disabled={!dirty || missing || save.isPending}
+          disabled={!dirty || (missing && !discardUnavailable) || save.isPending}
           onClick={() =>
             save.mutate(
               { etag: view.etag, rows },

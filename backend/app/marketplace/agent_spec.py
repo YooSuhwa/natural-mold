@@ -627,6 +627,10 @@ async def publish_agent(
     if graph:
         payload["manifest_version"] = 2
         payload["dependency_graph"] = graph
+        spec = payload["agent"]
+        for model in [spec.get("model"), *spec.get("model_fallbacks", [])]:
+            if isinstance(model, dict):
+                model.pop("base_url", None)
         for row in payload["capabilities"]["mcp_tools"]:
             server = row["server"]
             row["server"] = {"transport": server.get("transport")}

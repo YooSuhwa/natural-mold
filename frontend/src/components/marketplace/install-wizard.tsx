@@ -639,10 +639,21 @@ function PlanReview({
         <p className="text-sm">{t('plan.pending')}</p>
         {plan.isError && <p role="alert">{t('plan.error')}</p>}
         <ul className="divide-y divide-border">
-          {plan.data?.dependencies.map((dep) => (
-            <li key={dep.path} className="break-all py-3 text-sm">
-              {dep.path} · {t(dep.required ? 'plan.required' : 'plan.optional')} ·{' '}
-              {t(dep.status === 'depth_exceeded' ? 'plan.depth' : 'plan.review')}
+          {plan.data?.dependencies
+            .filter((dep) => dep.status !== 'binding_required')
+            .map((dep) => (
+              <li key={dep.path} className="break-all py-3 text-sm">
+                {dep.path} · {t(dep.required ? 'plan.required' : 'plan.optional')} ·{' '}
+                {t(dep.status === 'depth_exceeded' ? 'plan.depth' : 'plan.review')}
+              </li>
+            ))}
+          {plan.data?.bindings_required?.map((group) => (
+            <li key={group.paths[0]} className="space-y-1 break-all py-3 text-sm">
+              <p>
+                {group.operations.map((op) => t(`plan.${op}`)).join(', ')} ·{' '}
+                {t(group.required ? 'plan.required' : 'plan.optional')}
+              </p>
+              <p className="text-muted-foreground">{group.paths.join(' · ')}</p>
             </li>
           ))}
         </ul>

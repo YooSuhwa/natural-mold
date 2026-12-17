@@ -73,6 +73,11 @@ export const marketplaceApi = {
   plan: (itemId: string, versionId: string, token: string) =>
     apiFetch<{
       plan_id: string
+      bindings_required: {
+        paths: string[]
+        required: boolean
+        operations: ('read' | 'write' | 'send' | 'delete' | 'delegate')[]
+      }[]
       dependencies: { path: string; required: boolean; status: string; operations: string[] }[]
     }>('/api/marketplace/items/' + itemId + '/install-plan', {
       method: 'POST',

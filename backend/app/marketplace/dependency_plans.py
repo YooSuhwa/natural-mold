@@ -21,6 +21,7 @@ from app.marketplace.access import ItemAuthorizer
 from app.marketplace.install.common import _resolve_version
 from app.marketplace.install.source_gate import installable_source
 from app.marketplace.install_locks import lock_marketplace_item_install
+from app.marketplace.schemas import ReviewedPaths
 from app.models.installation_plan import InstallationDependency, InstallationPlan
 from app.models.marketplace import MarketplaceVersion
 from app.models.organization import Organization
@@ -66,12 +67,33 @@ class Path(Node):
     status: Literal["inspection_required", "binding_required", "depth_exceeded", "consent_required"]
 
 
+class BindingGroup(BaseModel):
+    paths: list[str]
+    required: bool
+    operations: tuple[str, ...]
+
+
+def binding_groups(paths: list[Path]) -> list[BindingGroup]:
+    """Group identical unresolved nodes only. This grants no account or consent."""
+    groups: dict[tuple[str, str, str, tuple[str, ...]], BindingGroup] = {}
+    for path in paths:
+        if path.status != "binding_required":
+            continue
+        ops = tuple(sorted(path.operations))
+        key = path.kind, path.logical_key, path.version, ops
+        group = groups.setdefault(key, BindingGroup(paths=[], required=False, operations=ops))
+        group.paths.append(path.path)
+        group.required |= path.required
+    return list(groups.values())
+
+
 class PlanView(BaseModel):
     plan_id: UUID
     client_request_id: UUID
     digest: str
     expires_at: datetime
     dependencies: list[Path]
+    bindings_required: list[BindingGroup]
 
 
 def conflict() -> AppError:
@@ -91,7 +113,8 @@ def inspect_paths(graph: Manifest) -> list[Path]:
     for edge in graph.edges:
         pair = edge.parent, edge.child
         if (
-            pair in pairs
+            len(set(edge.operations)) != len(edge.operations)
+            or pair in pairs
             or edge.parent not in nodes
             or edge.child not in nodes
             or edge.child == "root"
@@ -143,7 +166,9 @@ def inspect_paths(graph: Manifest) -> list[Path]:
 
 
 def graph_for(version: MarketplaceVersion) -> Manifest:
-    payload = version.payload or {}
+    payload = version.payload
+    if not isinstance(payload, dict):
+        raise conflict()
     try:
         if "dependency_graph" in payload:
             graph = Manifest.model_validate(payload["dependency_graph"])
@@ -264,13 +289,17 @@ async def create_plan(
         digest=value,
         expires_at=utc_timestamp(plan.expires_at),
         dependencies=paths,
+        bindings_required=binding_groups(paths),
     )
     await db.commit()
     return result
 
 
 def needs_evidence(payload: dict[str, Any]) -> bool:
-    return "dependency_graph" in payload or payload.get("manifest_version", 1) != 1
+    if not isinstance(payload, dict):
+        return True
+    version = payload.get("manifest_version", 1)
+    return "dependency_graph" in payload or type(version) is not int or version != 1
 
 
 def pending(plan_id: UUID | None = None) -> AppError:
@@ -286,7 +315,7 @@ async def require_evidence(
     db: AsyncSession,
     ctx: OrgContext,
     version: MarketplaceVersion,
-    body: Any,
+    body: ReviewedPaths,
     previous: UUID | None = None,
 ) -> None:
     if not (
@@ -321,8 +350,14 @@ async def require_evidence(
         raise conflict()
     known = {p.path for p in paths}
     omitted = set(body.excluded_paths)
-    if not (omitted | set(body.bindings) | set(body.consents)) <= known or omitted.intersection(
-        body.consents
+    bound = set(body.bindings)
+    consented = set(body.consents)
+    omitted.update(p for p in known if any(p.startswith(k + "/") for k in body.excluded_paths))
+    if (
+        not (omitted | bound | consented) <= known
+        or omitted.intersection(consented | bound)
+        or len(consented) != len(body.consents)
+        or len(set(body.excluded_paths)) != len(body.excluded_paths)
     ):
         raise conflict()
     if any(p.required and (p.path in omitted or p.status == "depth_exceeded") for p in paths):
@@ -336,8 +371,12 @@ async def require_evidence(
             .with_for_update()
         )
     ).all()
-    if {(r.path, r.logical_key, r.required, r.version) for r in locked} != {
-        (p.path, p.logical_key, p.required, p.version) for p in paths
+    if {
+        (r.path, r.logical_key, r.required, r.version, r.kind, tuple(r.operations), r.status)
+        for r in locked
+    } != {
+        (p.path, p.logical_key, p.required, p.version, p.kind, p.operations, p.status)
+        for p in paths
     }:
         raise conflict()
     for row in locked:
@@ -382,6 +421,16 @@ async def portable_graph(
                 )
             )
 
+    if kind == "agent" and not settings.tool_installation_v2:
+        revisions = [link.skill.current_revision_id for link in source.skill_links if link.skill]
+        from app.models.installation_plan import SkillToolRequirement
+
+        if not revisions or not await db.scalar(
+            select(SkillToolRequirement.logical_key)
+            .where(SkillToolRequirement.skill_revision_id.in_(revisions))
+            .limit(1)
+        ):
+            return None
     if kind == "skill":
         await add_skill(source, "root")
     else:

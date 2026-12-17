@@ -133,3 +133,59 @@ def test_cycle_before_aggregation_and_shared_required():
     with pytest.raises(ValidationError) as cycle:
         inspect_paths(Manifest(nodes=nodes, edges=[*edges, edge("shared", "left")]))
     assert cycle.value.status == 422 and cycle.value.code == "delegation_cycle"
+
+
+def test_identical_binding_groups_preserve_every_path_and_strongest_requirement():
+    from app.marketplace.dependency_plans import Path, binding_groups
+
+    paths = [
+        Path(
+            logical_key="issues",
+            kind="mcp",
+            version="a" * 64,
+            path="root/" + parent + "/issues",
+            required=parent == "direct",
+            operations=(op,),
+            status="binding_required",
+        )
+        for parent, op in (("skill", "read"), ("direct", "read"), ("child", "send"))
+    ]
+    groups = binding_groups(paths)
+    assert len(groups) == 2
+    assert groups[0].required and groups[0].paths == [paths[0].path, paths[1].path]
+    assert not groups[1].required and groups[1].operations == ("send",)
+    assert len(binding_groups([paths[0], paths[1].model_copy(update={"version": "b" * 64})])) == 2
+
+
+def test_t03_malformed_locked_proof_is_not_an_approval():
+    from datetime import UTC, datetime, timedelta
+
+    from app.exceptions import AppError
+    from app.marketplace.intake_boundary import Intake, verify_locked
+    from app.models.installation_plan import InstallationDependency
+
+    now = datetime.now(UTC)
+    proof = Intake(
+        plan_id=uuid4(),
+        intake_id=uuid4(),
+        required=True,
+        hold_state="clear",
+        status=201,
+        installation_id=uuid4(),
+        revision_id=uuid4(),
+        expires_at=now + timedelta(minutes=1),
+        report_digest="x",
+        decision_digest="x",
+    )
+    row = InstallationDependency(
+        kind="skill",
+        plan_id=proof.plan_id,
+        intake_id=proof.intake_id,
+        required=True,
+        installation_id=proof.installation_id,
+        skill_revision_id=proof.revision_id,
+        report_digest="x",
+        decision_digest="x",
+    )
+    with pytest.raises(AppError):
+        verify_locked(row, proof, now)

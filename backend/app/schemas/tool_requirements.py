@@ -21,7 +21,8 @@ class Requirements(BaseModel):
     @model_validator(mode="after")
     def unique(self) -> Self:
         if len({r.logical_key for r in self.requirements}) != len(self.requirements) or any(
-            len(set(r.operations)) != len(r.operations) for r in self.requirements
+            r.logical_key == "root" or len(set(r.operations)) != len(r.operations)
+            for r in self.requirements
         ):
             raise ValueError("Duplicate requirement or operation")
         return self

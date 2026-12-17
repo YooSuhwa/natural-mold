@@ -134,6 +134,7 @@ async def save(
         operation="manual_metadata_update",
         parent_revision_id=parent.parent_revision_id,
         metadata_json={"tool_requirements": True},
+        replace_requirements=True,
     )
     for r in body.requirements:
         db.add(

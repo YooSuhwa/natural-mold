@@ -42525,6 +42525,35 @@
       "title": "Bind",
       "type": "object"
     },
+    "BindingGroup": {
+      "properties": {
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Operations",
+          "type": "array"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paths",
+        "required",
+        "operations"
+      ],
+      "title": "BindingGroup",
+      "type": "object"
+    },
     "Body_create_upload_api_uploads_post": {
       "properties": {
         "file": {
@@ -61263,6 +61292,13 @@
     },
     "PlanView": {
       "properties": {
+        "bindings_required": {
+          "items": {
+            "$ref": "#/components/schemas/BindingGroup"
+          },
+          "title": "Bindings Required",
+          "type": "array"
+        },
         "client_request_id": {
           "format": "uuid",
           "title": "Client Request Id",
@@ -61295,7 +61331,8 @@
         "client_request_id",
         "digest",
         "expires_at",
-        "dependencies"
+        "dependencies",
+        "bindings_required"
       ],
       "title": "PlanView",
       "type": "object"
