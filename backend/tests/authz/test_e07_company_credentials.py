@@ -139,8 +139,10 @@ async def test_search_selection_version_and_scope(client: AsyncClient, db: Async
     assert saved.status_code == 200, saved.text
     assert saved.json()["configured"] and saved.json()["designated_org_count"] == 1
     assert SECRET not in saved.text
-    assert (await client.put(SEARCH, json=data, headers=headers)).status_code == 409
-    assert (await client.delete(f"{CREDENTIALS}/{key}")).status_code == 409
+    stale = await client.put(SEARCH, json=data, headers=headers)
+    assert stale.status_code == 409 and "stale_version" in stale.text
+    protected = await client.delete(f"{CREDENTIALS}/{key}")
+    assert protected.status_code == 409 and "credential_in_use" in protected.text
     assert (
         await client.post(SEARCH + "/probe", json={"credential_id": key, "confirm_cost": True})
     ).status_code == 422

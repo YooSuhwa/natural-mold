@@ -8,6 +8,7 @@ from typing import Any, Final
 from app.agent_runtime.memory_event_projection import MEMORY_EVENT_NAMES, MEMORY_TOOL_NAMES
 from app.agent_runtime.projection_memo import repeated_text
 from app.agent_runtime.run_secrets import get_run_secrets
+from app.guardrails.public_sources import OMITTED, has_signed_link
 from app.marketplace.redaction import prepare_secret_values, replace_prepared_secret_values
 from app.schemas.conversation_graph_input import PRIVATE_STEER_CHANNELS
 
@@ -227,6 +228,10 @@ def _redact_sensitive_string(data: str) -> str:
         redacted = _redact_sensitive_keys(parsed, drop_private_channels=False)
         if redacted != parsed:
             return json.dumps(redacted, ensure_ascii=False, separators=(",", ":"))
+    # Also protect historical events that predate result filtering. Redact
+    # the signed leaf, leaving the call id and the other evidence intact.
+    if ("?" in data or "%3f" in data.lower()) and has_signed_link(data):
+        return OMITTED
     masked = SENSITIVE_ASSIGNMENT_RE.sub(_redact_assignment_match, data)
     return _mask_sensitive_values(masked)
 

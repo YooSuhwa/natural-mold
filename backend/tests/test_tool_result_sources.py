@@ -89,3 +89,69 @@ def test_duplicate_ids_are_ambiguous():
     message = assistant()
     message.tool_calls.append({"name": "other", "id": "call", "args": {}})
     assert langchain_messages_to_response([message, tool()], uuid4())[-1].tool_name is None
+
+
+@pytest.mark.parametrize(
+    "method", ["tools", "messages", "values", "protocol_replay", "share_traces"]
+)
+@pytest.mark.parametrize("signature", ["sig=", "X-Amz-Signature%3D", "X-Goog-Signature="])
+def test_signed_links_are_not_exposed_by_old_trace_projection(method, signature):
+    from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
+
+    url = f"https://files.example.org/a?{signature}unpublished"
+    data = {"name": "lookup", "tool_call_id": "call", "type": "tool", "content": url}
+    source = (
+        [{"method": "tools", "data": data}]
+        if "traces" in method or method == "protocol_replay"
+        else data
+    )
+    cleaned = project_and_redact_protocol_data(method, source)
+    assert "unpublished" not in str(cleaned)
+    assert "lookup" in str(cleaned) and "call" in str(cleaned)
+    assert "unpublished" in str(source)
+
+
+@pytest.mark.parametrize("name", ["lookup_record", "mcp_catalog_lookup", "research_search"])
+async def test_public_checkpoint_and_recovery_keep_each_authorized_source(db, name):
+    from langchain_core.messages import messages_from_dict, messages_to_dict
+
+    from app.services.chat_service import list_messages_from_checkpointer
+    from scripts.evaluate_tool_sources import sample
+    from tests.authz.unit_scope_fixture import unit_context
+    from tests.conftest import TEST_USER_ID
+    from tests.test_attachment_message_id_backfill import _seed_conversation, _tree
+
+    history = []
+    expected = []
+    for i in range(70):
+        body, code, _ = await sample(name, i)
+        payload = body["messages"][-1]["content"]
+        identifier = f"call_{i}"
+        history.extend(
+            [
+                HumanMessage("확인 번호", id=str(uuid4())),
+                AIMessage(
+                    "", id=str(uuid4()), tool_calls=[{"name": name, "id": identifier, "args": {}}]
+                ),
+                ToolMessage(payload, id=str(uuid4()), tool_call_id=identifier, name=name),
+            ]
+        )
+        expected.append((identifier, name, code))
+    restored = messages_from_dict(messages_to_dict(history))
+    conv = await _seed_conversation(db)
+    viewer = await list_messages_from_checkpointer(
+        db,
+        conv,
+        user_id=None,
+        tree=_tree(restored),
+        context=unit_context(TEST_USER_ID),
+        audience="viewer",
+    )
+    rows = [r for r in viewer if r.role == "tool"]
+    for row, (identifier, source, code) in zip(rows, expected, strict=True):
+        assert (row.tool_call_id, row.tool_name) == (identifier, source)
+        assert code in row.content
+    recovered = model_copy(restored)
+    assert [
+        (r.tool_call_id, r.name, r.content) for r in recovered if isinstance(r, ToolMessage)
+    ] == [(r.tool_call_id, r.tool_name, r.content) for r in rows]

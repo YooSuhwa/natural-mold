@@ -71,6 +71,7 @@ async def setup(db, monkeypatch):
         "unrelated",
         "lost",
         "revoked",
+        "selected_key_revoked",
         "changed",
         "stop",
         "wrong_org",
@@ -81,6 +82,28 @@ async def test_dispatch_once(db, monkeypatch, outcome):
     actor, fence, key = await setup(db, monkeypatch)
     if outcome == "changed":
         await seal(key, {"api_key": "new"}, db=db)
+    elif outcome == "selected_key_revoked":
+        tenant = await db.get_one(Tenant, actor.tenant_id)
+        spare = Credential(
+            id=uuid4(),
+            tenant_id=tenant.id,
+            scope="tenant",
+            definition_key="tavily",
+            is_system=True,
+            name="spare",
+            status="active",
+            allowed_hosts=["api.tavily.com"],
+        )
+        await seal(spare, {"api_key": "unused"}, db=db)
+        db.add(spare)
+        tenant.settings = {
+            **tenant.settings,
+            "credential_orgs": {
+                **tenant.settings["credential_orgs"],
+                str(spare.id): [str(actor.org_id)],
+            },
+        }
+        key.status = "revoked"
     elif outcome == "revoked":
         tenant = await db.get_one(Tenant, actor.tenant_id)
         tenant.settings = {**tenant.settings, "credential_orgs": {}}
