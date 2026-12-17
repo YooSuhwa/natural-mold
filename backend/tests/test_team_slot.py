@@ -73,7 +73,9 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(
     await exercise_slot(db, monkeypatch, tmp_path, scenario)
 
 
-async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
+async def exercise_slot(
+    db, monkeypatch, tmp_path, scenario, *, sessions=None, saver=None, crash=None
+):
     idle = scenario.startswith("idle")
     paused = scenario in ("paused", "peer_paused")
     peer = scenario in ("peer", "peer_cancel", "peer_paused", "peer_parent_done")
@@ -123,6 +125,8 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
 
         monkeypatch.setattr(activation_module, "reserve_input", no_budget)
     registry = kit.fresh_registry(monkeypatch)
+    if saver is not None:
+        monkeypatch.setattr(kit.checkpointer, "get_checkpointer", lambda: saver)
     adapter.patch_keys(monkeypatch)
     name = model.model_name
     initial = seed(first, first.child_run_id, name)
@@ -585,10 +589,10 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
             async def recover():
                 return await wake_replies(factory, lambda ctx: tenant_session(ctx, maker=sessions))
 
-            assert sorted(await asyncio.wait_for(asyncio.gather(recover(), recover()), 30)) == [
-                0,
-                1,
-            ]
+            if crash:
+                await crash(reply.id)
+            winners = sorted(await asyncio.wait_for(asyncio.gather(recover(), recover()), 30))
+            assert winners == ([0, 0] if crash else [0, 1])
         else:
             assert await wake_replies(factory, lambda ctx: factory()) == 1
         assert await wake_replies(factory, lambda ctx: factory()) == 0

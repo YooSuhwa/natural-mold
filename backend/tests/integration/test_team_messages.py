@@ -282,6 +282,10 @@ def _check_downgrade(db):
 
 
 async def test_independent_slot_uses_one_continuation(engines, monkeypatch, tmp_path):
+    await pg_slot(engines, monkeypatch, tmp_path)
+
+
+async def pg_slot(engines, monkeypatch, tmp_path, **options):
     from tests.test_async_tasks import enable_background_work
     from tests.test_team_slot import exercise_slot
 
@@ -300,4 +304,4 @@ async def test_independent_slot_uses_one_continuation(engines, monkeypatch, tmp_
     ):
         monkeypatch.setattr(name + ".async_session", sessions)
     async with AsyncSession(admin, expire_on_commit=False) as db:
-        await exercise_slot(db, monkeypatch, tmp_path, "peer_paused", sessions=sessions)
+        await exercise_slot(db, monkeypatch, tmp_path, "peer_paused", sessions=sessions, **options)
