@@ -17,3 +17,7 @@
 - 27·28·49·108 basic_tools.py 계산기와 기간 계산, 프롬프트 및 일반·준비 조립, 재개·복구. basic_tools_v2 기본 OFF. a_db34_tool_plans가 i118 다음으로 버전을 보관하며 마감과 접수 시각은 S0 사용. 전용 PG upgrade 성공.
 - 29·99·109 기존 memory_paths, memory_context 정책과 memory_write_boundary/writes/policy 회귀. 10~15 B01 기존 검색 전환 전 정책과 HTTP 대역. tests/execution_contract 포함 합계 161 passed. ruff, 변경 pyright 0.
 - 사용자·브라우저 시간대, 예약 지연 실행, 메모리 후속 작업 철회는 추가 검증 필요. 실모델·실서비스 검증 전.
+
+## B02
+- 04·08·09 credentials/definitions/tavily, company_use, tenant_encryption, rotation, services/tenants/company_credentials, routers/credentials. 회사 전용·고정 목적지, 공용 시험 차단, 지정 조직 및 선택 키 보호. 회사 키 전용 0x02 봉인과 회전, 기존 공유 키 0x01 유지.
+- 정의 총수 회귀 22 예상/23 실제를 확인하고 기존 22개 + 회사 전용 신규 1개로 명시. tests/test_tavily_company_keys.py, test_tenant_data_keys*, test_credential*, test_f10_decrypt_boundary 합계 115 passed.

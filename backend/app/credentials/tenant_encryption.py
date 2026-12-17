@@ -1,7 +1,7 @@
 """Credential payload sealing with format 0x01 (instance key) or 0x02 (company key).
 
 Company-scoped credentials (``tenant_id`` set, not ``is_system``) are written with
-the company data key when ``TENANT_DATA_KEYS_ENABLED`` is on; system/platform rows
+the company data key when enabled, as are tenant Tavily keys. Other system/platform rows
 always stay on the instance key. Reads accept both formats regardless of the flag.
 Format 0x02 rows store ``key_id = "t:<company key id>"`` so the instance rotation
 job can tell them apart without decrypting. Once a company's migration has closed
@@ -28,12 +28,29 @@ _TABLE = "credentials"
 _FIELD = "data_encrypted"
 
 
-def _company_row(credential: Credential) -> bool:
-    return credential.tenant_id is not None and not credential.is_system
+def company_key_row(credential: Credential) -> bool:
+    return credential.tenant_id is not None and (
+        not credential.is_system
+        or (credential.scope == "tenant" and credential.definition_key == "tavily")
+    )
+
+
+def company_key_predicate():
+    from sqlalchemy import and_, or_
+
+    return and_(
+        Credential.tenant_id.is_not(None),
+        or_(
+            Credential.is_system.is_(False),
+            and_(Credential.scope == "tenant", Credential.definition_key == "tavily"),
+        ),
+    )
 
 
 def uses_tenant_key(credential: Credential) -> bool:
-    return bool(getattr(settings, "tenant_data_keys_enabled", False)) and _company_row(credential)
+    return bool(getattr(settings, "tenant_data_keys_enabled", False)) and company_key_row(
+        credential
+    )
 
 
 def _aad(credential: Credential) -> bytes:
@@ -100,7 +117,7 @@ async def seal_needs_company_lock(credential: Credential, db: AsyncSession) -> b
     """
 
     tenant_id = credential.tenant_id
-    if tenant_id is None or not _company_row(credential):
+    if tenant_id is None or not company_key_row(credential):
         return False
     if uses_tenant_key(credential):
         return not await tenant_keys.has_active_key(db, tenant_id)

@@ -48,8 +48,11 @@ async def company_credential_usable(
     org_id: UUID,
     tenant_id: UUID,
     run_source: RunSource = "CHAT",
+    company_search: bool = False,
     authz: AuthzService | None = None,
 ) -> bool:
+    if credential.definition_key == "tavily" and not company_search:
+        return False
     if not is_company_credential(credential, tenant_id) or credential.status != "active":
         return False
     reaches = await designated_to(db, credential, org_id)

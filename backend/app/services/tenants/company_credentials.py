@@ -94,11 +94,44 @@ def _require_definition(key: str) -> None:
         )
 
 
+def _check_key(data: object) -> None:
+    value = data.get("api_key") if isinstance(data, dict) and set(data) == {"api_key"} else None
+    if (
+        not isinstance(value, str)
+        or not value.isascii()
+        or not value.isprintable()
+        or not 1 <= len(value) <= 4096
+        or any(c.isspace() for c in value)
+    ):
+        raise AppError(
+            code="validation_error", message="Tavily API 키를 확인해 주세요.", status=422
+        )
+
+
+def _require_unused(tenant: Tenant, credential: Credential) -> None:
+    if credential.definition_key != "tavily":
+        return
+    config = tenant.settings.get("search_credentials")
+    selected = config.get("tavily") if isinstance(config, dict) else None
+    if isinstance(selected, dict) and selected.get("credential_id") == str(credential.id):
+        raise AppError(
+            code="credential_in_use",
+            message="회사 검색에서 이 키를 먼저 해제해 주세요.",
+            status=409,
+        )
+
+
 async def create_company_credential(
     mutation: TenantCatalogMutation, tenant_id: UUID, payload: TenantCredentialCreate
 ) -> TenantCredentialView:
     tenant = (await lock_for_write(mutation, tenant_id)).tenant
     _require_definition(payload.definition_key)
+    if payload.definition_key == "tavily":
+        _check_key(payload.data)
+        if not payload.allowed_org_ids:
+            raise AppError(
+                code="validation_error", message="키를 사용할 조직을 선택해 주세요.", status=422
+            )
     orgs = await require_company_orgs(mutation.db, tenant.id, payload.allowed_org_ids)
     credential = Credential(
         id=uuid4(),
@@ -141,6 +174,10 @@ async def update_company_credential(
 ) -> TenantCredentialView:
     tenant = (await lock_for_write(mutation, tenant_id)).tenant
     credential = await _company_credential(mutation.db, tenant, credential_id)
+    if payload.status == "disabled":
+        _require_unused(tenant, credential)
+    if credential.definition_key == "tavily" and payload.data is not None:
+        _check_key(payload.data)
     changed = sorted(payload.model_fields_set)
     if payload.name is not None:
         credential.name = payload.name
@@ -175,6 +212,7 @@ async def delete_company_credential(
 ) -> None:
     tenant = (await lock_for_write(mutation, tenant_id)).tenant
     credential = await _company_credential(mutation.db, tenant, credential_id)
+    _require_unused(tenant, credential)
     deleted = await on_resource_deleted(mutation.db, credential, mode=mutation.authz.mode)
     tenant.settings = with_designation(tenant.settings, CREDENTIAL_ORGS_KEY, credential.id, None)
     await _audit(mutation, tenant, credential, audit_actions.TENANT_CREDENTIAL_DELETE, None)

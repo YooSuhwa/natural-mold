@@ -346,6 +346,14 @@ async def create(
         case unreachable:
             assert_never(unreachable)
 
+    from app.credentials.registry import registry
+    from app.exceptions import AppError
+
+    definition = registry.get(creation.definition_key)
+    if definition and scope not in definition.scopes:
+        raise AppError(
+            code="invalid_scope", message="회사 검색 설정에서만 등록할 수 있습니다.", status=422
+        )
     cred = Credential(
         id=uuid.uuid4(),
         user_id=user_id,

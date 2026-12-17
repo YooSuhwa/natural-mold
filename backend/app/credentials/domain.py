@@ -54,6 +54,7 @@ class CredentialDefinition:
     extends: list[str] = field(default_factory=list)
     category: str = "general"
     personal: bool = False
+    scopes: tuple[str, ...] = ("personal", "tenant", "platform")
     hosts: tuple[str, ...] = ()
 
     def serialize(self) -> dict[str, Any]:
@@ -66,6 +67,7 @@ class CredentialDefinition:
             "documentation_url": self.documentation_url,
             "category": self.category,
             "personal": self.personal,
+            **({"scopes": list(self.scopes)} if self.scopes == ("tenant",) else {}),
             "extends": list(self.extends),
             "properties": [p.serialize() for p in self.properties],
             "has_test": self.test is not None,
