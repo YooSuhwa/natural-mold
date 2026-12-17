@@ -336,16 +336,18 @@ export function buildAgUiChatRepository(
     !snapshot.interruptRunId
   const recoveryError = showFailure ? recoveryErrorCode(snapshot.errorCode) : undefined
   const messages = restored.map((message) => {
-    const parentId = visibleAncestor(roots.get(message.id)?.link.parentMessageId ?? null)
+    const link = roots.get(message.id)?.link
+    const parentId = visibleAncestor(link?.parentMessageId ?? null)
     if (!visibleIds.has(message.id) && message.metadata.custom.moldyInterruptParentId === headId) {
       const pendingParent = headId
       headId = message.id
       return { message, parentId: pendingParent }
     }
     if (
-      recoveryError === 'recovery_effect_unconfirmed' &&
       message.role === 'assistant' &&
-      roots.get(message.id)?.link.physicalRunId === failed
+      link?.physicalRunId &&
+      (link.unconfirmedEffect === true ||
+        (recoveryError === 'recovery_effect_unconfirmed' && link.physicalRunId === failed))
     ) {
       const { metadata } = message
       const custom = { ...metadata.custom, unconfirmedEffect: true }

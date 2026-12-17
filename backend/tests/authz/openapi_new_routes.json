@@ -37973,6 +37973,18 @@
             }
           ],
           "title": "Uimessageid"
+        },
+        "unconfirmedEffect": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unconfirmedeffect"
         }
       },
       "required": [

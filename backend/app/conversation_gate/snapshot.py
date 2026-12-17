@@ -579,6 +579,13 @@ class _HistoryProjection:
                 AgUiSnapshotMessageLink.model_validate(
                     {
                         **refs,
+                        "unconfirmed_effect": link.unconfirmed_effect
+                        if self.policy.surface == "web_chat"
+                        and (
+                            link.message_id in assistant_ids
+                            or link.message_id in children.root_calls
+                        )
+                        else None,
                         "quota_stop": link.quota_stop
                         if self.policy.surface == "web_chat" and link.message_id in assistant_ids
                         else None,

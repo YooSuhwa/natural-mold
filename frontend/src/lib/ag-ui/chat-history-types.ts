@@ -33,6 +33,7 @@ export const quotaStop = z
 
 const messageLink = z.object({
   messageId: id,
+  unconfirmedEffect: z.literal(true).optional().catch(undefined),
   quotaStop: quotaStop.nullish().catch(undefined),
   connectionSkipped: connectionRequirementListSchema.optional().catch(undefined),
   uiMessageId: nullableId,

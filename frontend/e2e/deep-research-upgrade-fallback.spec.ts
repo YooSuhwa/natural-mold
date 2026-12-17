@@ -356,13 +356,51 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     expect(blocked.result).toMatch(/not enabled/i)
     await expect(page.getByText(/검색이 허용되지 않았습니다/)).toBeVisible()
     expect((await observations()).calls).toEqual(observed.calls)
+    await setProviders(request, csrf, org.id, ['tavily'])
+    const uncertain = id.parse(
+      await apiPostJson(request, `${API_BASE}/api/agents/${agent.id}/conversations`, csrf, {
+        title: 'Unconfirmed search',
+      }),
+    )
+    await page.goto(`/agents/${agent.id}/conversations/${uncertain.id}`)
+    const stopped = await sendMessageForRun(page, uncertain.id, 'E2E_RESEARCH_FALLBACK')
+    await waitForRunStatus(request, uncertain.id, stopped, 'failed', 90_000)
+    const warning = page.getByText(/중복 비용이 생길 수 있으니/)
+    await expect(warning).toBeVisible()
+    await expect(page.getByRole('button', { name: /다시 시도|재생성/ })).toHaveCount(0)
+    const nextRun = await sendMessageForRun(page, uncertain.id, 'E2E_DEFAULT_TOOLS')
+    await waitForRunStatus(request, uncertain.id, nextRun, 'completed', 90_000)
+    await page.reload()
+    await expect(page.getByText('Default tools complete.', { exact: true })).toBeVisible()
+    await expect(warning).toBeVisible()
+    const failedMessage = page
+      .locator('[data-moldy-message-role="assistant"]')
+      .filter({ has: warning })
+    await expect(failedMessage.getByRole('button', { name: '재생성' })).toHaveCount(0)
+    const nextAnswer = page
+      .locator('[data-moldy-message-role="assistant"]')
+      .filter({ hasText: 'Default tools complete.' })
+    await expect(nextAnswer.getByRole('button', { name: '재생성' })).toBeVisible()
+    const finalCalls = (await observations()).calls
+    expect(finalCalls.slice(observed.calls.length)).toEqual([
+      { provider: 'tavily', status: 503, time_range: 'month' },
+    ])
+    expect(await readiness()).toMatchObject({ remaining: 0 })
     await testInfo.attach('research-search-acceptance', {
       contentType: 'application/json',
       body: JSON.stringify({
         installedVersion: old.version_label,
         upgradedVersion: next.version_label,
-        runs: [override.runId, paid.runId, completed.runId, unsupported.runId, blocked.runId],
-        calls: observed.calls.slice(baseline.calls.length),
+        runs: [
+          override.runId,
+          paid.runId,
+          completed.runId,
+          unsupported.runId,
+          blocked.runId,
+          stopped,
+          nextRun,
+        ],
+        calls: finalCalls.slice(baseline.calls.length),
         citation: result.results[0],
         noDispatchCases: ['connection override', 'unsupported week', 'no approved provider'],
       }),
