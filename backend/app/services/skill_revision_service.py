@@ -84,6 +84,10 @@ async def create_revision_for_skill(
     await db.flush()
     skill.current_revision_id = revision.id
     await db.flush()
+    if operation.startswith("manual_") or operation in ("rollback", "create"):
+        from app.skills.intake.workflow import revision_changed
+
+        await revision_changed(db, skill, initial=operation == "create")
     return revision
 
 

@@ -49,7 +49,7 @@ async def audit(db, row, event, actor=None):
         db,
         actor_type="user" if actor else "system",
         actor_user_id=actor,
-        action=f"skill_intake.{event}",
+        action=f"skill.{event}" if event in {"held", "hold_released"} else f"skill_intake.{event}",
         target_type="skill_intake",
         target_id=row.id,
         owner_user_id=row.user_id,
@@ -109,7 +109,16 @@ async def enqueue(db, ctx, row):
 
 
 async def submit(
-    db, ctx, key: str, source: str, body: bytes | SkillCreate | Skill, *, ref=None, external=None
+    db,
+    ctx,
+    key: str,
+    source: str,
+    body: bytes | SkillCreate | Skill,
+    *,
+    ref=None,
+    external=None,
+    pending=None,
+    commit_now=True,
 ):
     await require_private_actor(db, ctx)
     await bind_org(db, ctx.tenant_id, ctx.org_id)
@@ -133,11 +142,11 @@ async def submit(
     existing = await db.scalar(
         select(SkillIntake).filter_by(**scope(ctx), key=request_key).with_for_update()
     )
-    if existing:
+    if existing and pending is None:
         if existing.body_digest != request_digest:
             raise conflict("request_conflict")
         return existing
-    row = SkillIntake(
+    row = pending or SkillIntake(
         id=uuid4(),
         **scope(ctx),
         key=request_key,
@@ -148,8 +157,12 @@ async def submit(
         state="receiving",
         expires_at=now() + timedelta(days=1),
     )
+    if pending:
+        row.source_ref = {"archive_sha256": archive_hash, **ref}
+        row.expires_at = now() + timedelta(days=1)
     root = stage(row)
-    root.mkdir(parents=True)
+    root.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    root.mkdir(mode=0o755)
     try:
         if isinstance(body, Skill):
             if owner(body) != scope(ctx):
@@ -216,16 +229,26 @@ async def submit(
         }
         db.add(row)
         await enqueue(db, ctx, row)
-        if row.target_id:
+        if row.target_id and rules.mode == "enforce":
             link = await installation(db, row, body)
             link.hold_state = "pending"
             link.intake_id = row.id
             link.inspection_id = None
             link.confirmed_at = None
         await audit(db, row, "received", ctx.user_id)
-        await db.commit()
+        if commit_now:
+            await db.commit()
     except BaseException as exc:
-        shutil.rmtree(root.parent, ignore_errors=True)
+        from sqlalchemy.exc import IntegrityError
+
+        shutil.rmtree(root if pending else root.parent, ignore_errors=True)
+        if isinstance(exc, IntegrityError) and commit_now:
+            await db.rollback()
+            await bind_org(db, ctx.tenant_id, ctx.org_id)
+            replay = await db.scalar(select(SkillIntake).filter_by(**scope(ctx), key=request_key))
+            if replay and replay.body_digest == request_digest:
+                return replay
+            raise conflict("request_conflict") from None
         if isinstance(exc, (OSError, ValueError, PackageHashError)):
             raise AppError(
                 "invalid_package", "스킬 파일과 실행 설정을 확인해 주세요.", 422
@@ -258,8 +281,15 @@ async def view(db, row):
     state = row.state
     if state not in CLOSED and utc(row.expires_at) <= now():
         state = "expired"
-    values = {}
-    actions = []
+    if state == "inspecting" and job and job.state in ("failed", "canceled"):
+        state = "retry_required"
+    values = {
+        "candidates": row.source_ref.get("candidates", []) if state == "selecting" else [],
+        "error_code": "multiple_skills" if state == "selecting" else None,
+        "retryable": state == "retry_required",
+        "progress": job.progress if job else None,
+    }
+    actions = ["select"] if state == "selecting" else []
     if row.inspection_id:
         try:
             item = await inspection(db, row)
@@ -292,7 +322,12 @@ async def view(db, row):
                     "allow": "commit",
                 }.get(values["decision"])
                 if action:
-                    actions.append(action)
+                    actions.append(
+                        "unpack-to-draft"
+                        if action in ("commit", "confirm_and_commit")
+                        and row.source_ref.get("purpose") == "draft"
+                        else action
+                    )
         except AppError:
             if state not in CLOSED:
                 state = "retry_required"
@@ -316,7 +351,9 @@ async def view(db, row):
     }
 
 
-async def confirm(db, ctx, row, proof, authz, user):
+async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
+    if unpack != (row.source_ref.get("purpose") == "draft"):
+        raise conflict()
     if row.state == "committed":
         if (
             row.result
@@ -341,6 +378,20 @@ async def confirm(db, ctx, row, proof, authz, user):
     entries = list(manifest(stage(row), settings.skill_max_package_bytes))
     if digest_package_files(entries) != row.content_hash:
         raise conflict()
+    if row.source == "github":
+        from .github import public
+
+        await public(rules, row.source_ref["repo"])
+    if row.source == "attachment":
+        from . import attachments
+
+        raw = await attachments.read(
+            db, ctx, attachments.Attachment.model_validate(row.source_ref["attachment"])
+        )
+        if hashlib.sha256(raw).hexdigest() != row.source_ref["archive_sha256"]:
+            raise conflict()
+        if unpack:
+            return await attachments.unpack(db, ctx, row, entries, proof)
     created = None
     extra = {}
     if row.source == "marketplace":
@@ -419,3 +470,109 @@ async def confirm(db, ctx, row, proof, authz, user):
     await db.commit()
     shutil.rmtree(stage(row).parent, ignore_errors=True)
     return row.result, created
+
+
+async def legacy_submission(db, ctx, request, source, body):
+    rules = await policy.current(db, ctx.tenant_id)
+    if rules.stopped:
+        raise held()
+    if rules.mode == "enforce":
+        row = await submit(
+            db, ctx, request.headers.get("Idempotency-Key") or str(uuid4()), source, body
+        )
+        raise AppError(
+            "intake_required",
+            "검사 결과를 확인한 뒤 설치해 주세요.",
+            409,
+            details={"intake_id": str(row.id)},
+        )
+
+
+async def revision_changed(db, skill, *, initial=False):
+    if not skill.tenant_id or not skill.org_id or skill.is_system:
+        return
+    rules = await policy.current(db, skill.tenant_id)
+    if rules.stopped or "existing" not in rules.sources or rules.mode == "off":
+        return
+    if initial and rules.mode != "observe":
+        return
+    ctx = OrgContext(skill.org_id, skill.tenant_id, skill.user_id)
+    row = await submit(
+        db, ctx, f"revision/{skill.current_revision_id}", "existing", skill, commit_now=False
+    )
+    if rules.mode == "enforce":
+        await audit(db, row, "held", skill.user_id)
+
+
+async def inspected_existing(db, ctx, row, outcome, item):
+    if not row.target_id:
+        return
+    skill = await db.scalar(
+        select(Skill).filter_by(id=row.target_id, **scope(ctx)).with_for_update()
+    )
+    if not skill or skill.current_revision_id != row.revision_id:
+        row.state = "expired"
+        return
+    link = await installation(db, row, skill)
+    if link.intake_id != row.id:
+        row.state = "expired"
+        return
+    if outcome["decision"] in ("block", "review"):
+        link.hold_state = "held"
+    if outcome["decision"] != "allow":
+        return
+    if (
+        digest_package_files(files(skill)) != row.content_hash
+        or profile_hash(skill) != row.profile_digest
+    ):
+        row.state = "expired"
+        return
+    link.inspection_id = item.id
+    link.hold_state = "active"
+    link.confirmed_at = now()
+    link.decision_digest = outcome["decision_digest"]
+    row.state = "committed"
+    row.result = {
+        "skill_id": str(skill.id),
+        "revision_id": str(skill.current_revision_id),
+        "installation_id": str(link.id),
+        "kind": skill.kind,
+        "decision_digest": link.decision_digest,
+        "report_digest": item.report_digest,
+    }
+    await audit(db, row, "hold_released")
+
+
+async def purge(db):
+    from app.models.approval_request import ApprovalRequest
+
+    cutoff = now()
+    rows = list(
+        await db.scalars(
+            select(SkillIntake)
+            .where(SkillIntake.expires_at <= cutoff, SkillIntake.state != "expired")
+            .order_by(SkillIntake.expires_at)
+            .limit(100)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for row in rows:
+        if row.job_id:
+            job = await db.get(Job, row.job_id, with_for_update=True)
+            if job and not jobs.is_finished(job.state):
+                await jobs.request_cancel(db, job)
+                continue
+        if row.approval_id:
+            approval = await db.get(ApprovalRequest, row.approval_id, with_for_update=True)
+            if approval and approval.status == "pending":
+                approval.status = "expired"
+        root = stage(row).parent
+        from contextlib import suppress
+
+        with suppress(FileNotFoundError):
+            shutil.rmtree(root)
+        if row.state == "committed":
+            row.expires_at = cutoff + timedelta(days=30)
+        else:
+            row.state = "expired"
+    await db.commit()

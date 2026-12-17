@@ -4,14 +4,14 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.config import settings
 from app.models.execution_contract import Attempt, Reservation
 from app.models.model import Model
 from app.models.organization import Tenant
 from app.models.skill import Skill
-from app.models.skill_evaluation import SkillEvaluationSet
+from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.models.system_llm_setting import SystemLlmSetting
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
 from app.skills.intake import paid, scanner
@@ -54,7 +54,9 @@ def test_metrics():
             validate_cases([case])
 
 
-@pytest.mark.parametrize("mode", ["measured", "lost", "tamper"])
+@pytest.mark.parametrize(
+    "mode", ["measured", "lost", "tamper", "stopped", "repriced", "cancel", "restart"]
+)
 async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     await setup(db, client, monkeypatch, tmp_path)
     tenant = await db.get(Tenant, TEST_TENANT_ID)
@@ -100,6 +102,13 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     await db.commit()
     path = f"/api/skills/{skill.id}/evaluations/{cases.id}"
     data = {"version": 2, "trigger_enabled": True}
+    if mode == "repriced":
+        rate = await db.scalar(select(Model).filter_by(model_name="local-fixture"))
+        rate.provider = "anthropic"
+        await db.commit()
+        assert (await client.post(path + "/estimate", json=data)).status_code == 409
+        rate.provider = "openai"
+        await db.commit()
     resp = await client.post(path + "/estimate", json=data)
     assert resp.status_code == 200, resp.text
     quoted = resp.json()
@@ -117,11 +126,23 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         assert (await client.post(path + "/runs", json={**data, **opts})).status_code == 409
     requested = []
 
+    class WorkerCrash(BaseException):
+        pass
+
     class Local:
         async def ainvoke(self, messages):
             system = messages[0][1]
             body = messages[1][1]
             requested.append(system)
+            if mode == "cancel":
+                await db.execute(
+                    update(SkillEvaluationRun)
+                    .where(SkillEvaluationRun.id == UUID(queued.json()["id"]))
+                    .values(cancellation_requested_at=paid.now())
+                )
+                await db.commit()
+            if mode == "restart":
+                raise WorkerCrash()
             if mode == "lost":
                 raise TimeoutError
             if "Return only" in system:
@@ -147,24 +168,40 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     assert queued.status_code == 201, queued.text
     if mode == "tamper":
         (tmp_path / skill.storage_path).write_text("changed")
+    if mode == "stopped":
+        monkeypatch.setattr(settings, "skill_evaluation_enabled", False)
+    if mode == "repriced":
+        rate.cost_per_input_token = Decimal(".000003")
+        await db.commit()
+    if mode == "restart":
+        from tests.conftest import TestSession
+
+        with pytest.raises(WorkerCrash):
+            await worker.run_once(db, UUID(queued.json()["id"]))
+        await db.rollback()
+        assert await worker.reconcile_stale_runs(TestSession) == 1
+        assert await worker.reconcile_stale_runs(TestSession) == 0
+        assert len(requested) == 1
+        assert sum(h.state == "released" for h in await db.scalars(select(Reservation))) == 11
+        return
     run = await worker.run_once(db, UUID(queued.json()["id"]))
     await db.commit()
-    assert run.status == ("completed" if mode == "measured" else "failed"), (
+    assert run.status == {"measured": "completed", "cancel": "cancelled"}.get(mode, "failed"), (
         run.error_message,
         requested,
     )
-    assert len(requested) == {"lost": 1, "measured": 10, "tamper": 0}[mode]
+    assert len(requested) == {"lost": 1, "measured": 10, "cancel": 1}.get(mode, 0)
     assert "private response" not in str(run.case_results)
     holds = list(await db.scalars(select(Reservation)))
-    assert len(holds) == (0 if mode == "tamper" else 12)
+    assert len(holds) == (0 if mode in ("tamper", "stopped", "repriced") else 12)
     assert len(list(await db.scalars(select(Attempt)))) == len(requested)
     if mode == "measured":
         headers = {"If-Match": f'"{cases.id}"'}
-        update = {"name": "new", "evals": [{"input": "query", "expected_skill": None}]}
-        assert (await client.put(path, json=update)).status_code == 428
-        edited = await client.put(path, json=update, headers=headers)
+        patch = {"name": "new", "evals": [{"input": "query", "expected_skill": None}]}
+        assert (await client.put(path, json=patch)).status_code == 428
+        edited = await client.put(path, json=patch, headers=headers)
         assert edited.status_code == 201, edited.text
-        assert (await client.put(path, json=update, headers=headers)).status_code == 412
+        assert (await client.put(path, json=patch, headers=headers)).status_code == 412
         assert (await client.get(path)).json()["evals"] == cases.evals
         new_id = edited.json()["id"]
         assert (
@@ -174,7 +211,7 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         ).status_code == 204
         assert sum(h.state == "released" for h in holds) == 2
         assert run.usage["model_calls"] == 10
-    if mode == "lost":
+    if mode in ("lost", "cancel"):
         assert sum(h.state == "released" for h in holds) == 11
 
 

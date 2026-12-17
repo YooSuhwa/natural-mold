@@ -1,11 +1,9 @@
 """Offline inspection. No implicit image pulls, network, inherited credentials or host fallback."""
 
 import asyncio
-import hashlib
 import json
 import re
 import uuid
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from app.config import settings
@@ -37,12 +35,9 @@ def osv_version() -> str:
     if not settings.skill_osv_root:
         return "missing"
     try:
-        raw = (Path(settings.skill_osv_root) / "manifest.json").read_bytes()
-        snapshot = json.loads(raw)
-        age = datetime.now(UTC) - datetime.fromisoformat(snapshot["collected_at"])
-        if not timedelta() <= age < timedelta(days=7):
-            return "expired"
-        return hashlib.sha256(raw).hexdigest()
+        from .osv import version
+
+        return version(Path(settings.skill_osv_root))
     except (OSError, KeyError, ValueError, TypeError):
         return "missing"
 

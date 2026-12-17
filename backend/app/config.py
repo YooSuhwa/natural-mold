@@ -123,6 +123,7 @@ class Settings(AuthzSettings):
     )
     skill_inspector_image: str = ""
     skill_osv_root: str = ""
+    skill_intake_chat_enabled: bool = False
     skill_sandbox_domain: str = "127.0.0.1:18080"
     skill_sandbox_api_key: str = ""
     skill_sandbox_use_server_proxy: bool = False

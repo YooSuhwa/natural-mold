@@ -158,6 +158,9 @@ async def verify(
     required: bool = False,
     publish: bool = False,
 ) -> Evidence | None:
+    from app.authz.execution_mode import bind_org
+
+    await bind_org(db, ctx.tenant_id, ctx.org_id)
     rules = await policy.current(db, ctx.tenant_id)
     if rules.execution_stopped:
         raise held()
@@ -300,3 +303,11 @@ async def legacy_write(db, ctx):
     rules = await policy.current(db, ctx.tenant_id)
     if rules.stopped or rules.mode == "enforce":
         raise AppError("intake_required", "검사를 마친 뒤 설치해 주세요.", 409)
+
+
+async def usable(db, ctx, skill):
+    try:
+        await verify(db, ctx, skill)
+    except AppError:
+        return False
+    return True

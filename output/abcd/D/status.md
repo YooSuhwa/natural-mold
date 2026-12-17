@@ -18,3 +18,11 @@
 - H5 수정 전 시험 스크립트 생성, 실제 연결 주입과 명령 허용을 잡는 3건 실패 확인. 평가 워커에서 연결 해석·실행형 점검을 제거하고 B의 제한 승인 없는 명령 차단. 큐 시험의 임의 회사·사용자를 실제 소유자로 수정. 직접 명령과 자동 생성 모델 호출은 승인 구현 전까지 중단.
 - app/skills/intake/{evaluation,paid}, skill_evaluation_*와 skill_revision_service. 견적은 유효한 설치·검사, 사례·후보·가격·연결 버전과 만료를 묶음. 서로 다른 과금과 전송 동의, S0 reserve_bundle, 단일 전송과 정산, 누락 시 중단. v1 저장 결과 읽기 보존, 새 유료 요청은 v2만 허용.
 - tests/skill_intake tests/test_skill_evaluation*.py tests/test_skill_builder*.py tests/authz/test_f13_skill_evaluation.py 300 통과. 실제 SQLite 워커, 로컬 검사기 및 모델 대역. 12회 예약/10회 실측/2회 해제, 응답 유실 시 재전송 없음, 변조 0회, PUT·DELETE와 이전 자료 유지. macOS 정규식 실행은 별도 프로세스 CPU·벽시계 제한, Linux에서는 주소 공간도 제한. 운영 모델·약관·청구 검증 미수행.
+
+## 2B–3B 출처와 운영 검증
+
+- app/skills/intake/{attachments,github,maintenance,osv,tools}. 검사기 Docker 이미지는 사전 수집 wheel의 SHA256SUMS 검증과 --network none으로 빌드. OSV 저장소 교체와 손상 시험은 합성 자료만 사용했다. 실제 GitHub 통신·외부 취약점 피드와 LLM 전송은 하지 않았다.
+- tests/skill_intake/test_lifecycle.py 및 test_workflow.py 10 통과. 관찰 모드 201 유지, 강제 모드 레거시 409 재개, 승인 후 별도 설치, 빌더 버전, 주기 작업, 만료 정리. 테스트용 검토 권한 대역 사용. tests/skill_intake/test_sources.py 합성 GitHub·첨부 검증.
+- 전용 PostgreSQL s0_abcd_d 제한 역할에서 tests/integration/test_execution_contract.py 및 test_skill_intake_pg.py 7 통과. tests/authz/test_private_skill*integration* 별도 PostgreSQL 복제 DB 6 통과. 초기 드라이버 psycopg2 누락은 URL을 설치된 psycopg로 지정해 해결.
+- 평가 단가와 중지 회귀 재현 후 제공자와 모델을 함께 조회하고 예약 직전 재검증. 중도 취소 시험의 잘못된 대역도 교정. 재시작 시 조직·사용자가 같은 S0 요청만 정리. test_evaluation 및 test_h07_skill_evaluation_tenants 합계 14 통과. 권한 검사 규칙에 맞춰 부모 조건은 authz/skill_binding_scope.py로 통합.
+- 문서 등록 docs/document-inventory.yaml 갱신. docs consistency 286건, ADR 36건 통과. 프런트엔드, 전체 회귀 재검증과 항목별 인수표 후속 기록 예정.

@@ -577,6 +577,10 @@ async def publish_agent(
     if body.visibility == "restricted" and not body.acl_user_ids:
         raise marketplace_acl_required()
     _reject_non_portable_skill_dependencies(agent, visibility=body.visibility)
+    from app.skills.intake.evidence import verify
+
+    for link in agent.skill_links:
+        await verify(db, context, link.skill, publish=True)
     _reject_non_portable_subagent_dependencies(agent, visibility=body.visibility)
     _reject_public_stdio_mcp_dependencies(agent, visibility=body.visibility)
     _reject_unbound_mcp_credential_templates(agent)

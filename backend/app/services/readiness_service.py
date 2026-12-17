@@ -115,7 +115,14 @@ async def agent_items(
     items = [await assess.model()]
     items += [await assess.tool(link) for link in agent.tool_links]
     items += await assess.mcp_servers()
-    items += [assess.skill(link) for link in agent.skill_links]
+    from app.skills.intake.evidence import usable
+
+    for link in agent.skill_links:
+        check = assess.skill(link)
+        if check.result == "ready" and not await usable(db, context, link.skill):
+            check.result = "unavailable"
+            check = assess.finish(check, None)
+        items.append(check)
     items += assess.middlewares()
     if not root:
         return items

@@ -45,14 +45,14 @@ async def upload_package_skill(
     authz: AuthzService = Depends(get_authz),
 ) -> SkillResponse:
     await require_create_skill(authz, context)
-    from app.skills.intake.evidence import legacy_write
+    from app.skills.intake.workflow import legacy_submission
 
-    await legacy_write(db, context)
     file_data = await file.read(settings.skill_max_package_bytes + 1)
     if len(file_data) > settings.skill_max_package_bytes:
         from app.exceptions import AppError
 
         raise AppError("package_too_large", "패키지 용량을 줄여 주세요.", 413)
+    await legacy_submission(db, context, request, "upload", file_data)
     try:
         skill = await skill_service.create_package_skill(
             db,

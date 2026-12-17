@@ -131,6 +131,10 @@ async def share(
         db, authz, ctx, kind, resource_id, "can_share", for_update=True, access="write"
     )
     require_credential_owner(kind, row, ctx)
+    if kind.name == "skill":
+        from app.skills.intake.evidence import verify
+
+        await verify(db, ctx, row, publish=True)
     check_level(kind, row, body)
     principal = (body.principal.type, body.principal.id)
     request = GrantRequest(body.level, *principal, expires_at=body.expires_at)

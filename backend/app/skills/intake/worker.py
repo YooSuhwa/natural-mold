@@ -57,16 +57,21 @@ async def inspect(job: JobContext) -> dict:
     try:
         if await asyncio.to_thread(compute_package_tree_hash, root) != expected:
             raise ValueError
-        async with asyncio.timeout(270), asyncio.TaskGroup() as group:
-            task = group.create_task(scanner.scan(root, profile))
-            while not task.done():
-                await asyncio.wait([task], timeout=20)
-                if not task.done():
-                    await job.progress(45)
-                    job.check_canceled()
-                    if not job.owns_lease(asyncio.get_running_loop().time()):
-                        raise JobCanceled
-        report = task.result()
+        task = asyncio.create_task(scanner.scan(root, profile))
+        try:
+            async with asyncio.timeout(270):
+                while not task.done():
+                    await asyncio.wait([task], timeout=20)
+                    if not task.done():
+                        await job.progress(45)
+                        job.check_canceled()
+                        if not job.owns_lease(asyncio.get_running_loop().time()):
+                            raise JobCanceled
+                report = task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
         if (
             await asyncio.to_thread(compute_package_tree_hash, root) != expected
             or fingerprint != scanner.fingerprint()
@@ -100,6 +105,9 @@ async def inspect(job: JobContext) -> dict:
         outcome = decision(row, item, rules)
         state = {"block": "blocked", "retry": "retry_required"}.get(outcome["decision"], "ready")
         row.state = state
+        if rules.mode == "enforce" and not rules.stopped:
+            await workflow.inspected_existing(db, ctx, row, outcome, item)
+            state = row.state
         await workflow.audit(db, row, "blocked" if state == "blocked" else "inspected")
         await db.commit()
     return {"status": state}

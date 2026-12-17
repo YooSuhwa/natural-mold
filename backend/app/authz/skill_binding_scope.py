@@ -41,14 +41,17 @@ class PrivateSkillChild(Protocol):
     skill_id: Mapped[UUID]
 
 
+def skill_child_parent(model: type[PrivateSkillChild]) -> ColumnElement[bool]:
+    return (Skill.id == model.skill_id) & (Skill.user_id == model.user_id)
+
+
 def private_skill_child_predicate(
     model: type[PrivateSkillChild], context: OrgContext
 ) -> ColumnElement[bool]:
     return (
         select(Skill.id)
         .where(
-            Skill.id == model.skill_id,
-            Skill.user_id == model.user_id,
+            skill_child_parent(model),
             private_scope_predicate(Skill, context),
         )
         .exists()

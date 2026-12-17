@@ -11,11 +11,12 @@ from uuid import UUID, uuid5
 
 from sqlalchemy import select
 
-from app.authz.execution_mode import bind_org
+from app.authz.execution_mode import available, bind_org
 from app.authz.scoping import private_scoped
 from app.config import settings
 from app.exceptions import AppError
 from app.hooks.base import ModelCharge
+from app.models.model import Model
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationSet
 from app.models.system_llm_setting import SystemLlmSetting
@@ -24,7 +25,7 @@ from app.services.execution_contract.effects import Intent
 from app.services.execution_contract.evaluation import claim_evaluation
 from app.services.execution_contract.identity import digest, fingerprints
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
-from app.services.skill_evaluation_usage import LlmUsageCollector, resolve_model_pricing
+from app.services.skill_evaluation_usage import LlmUsageCollector, ModelPricing
 from app.services.skill_evaluation_worker_types import (
     SkillEvaluationExecutionError,
     SkillEvaluationResult,
@@ -61,6 +62,8 @@ def positive(case):
 
 async def estimate(db, ctx, skill, cases, opts, *, expires=None):
     rules = await policy.current(db, ctx.tenant_id)
+    if not settings.skill_evaluation_enabled or not available(ctx.tenant_id, ctx.org_id):
+        raise held()
     if not rules.evaluation_enabled or rules.stopped or rules.mode != "enforce":
         raise held()
     evidence = await verify(db, ctx, skill, required=True)
@@ -119,7 +122,20 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None):
         or model.model_name.startswith(("o1", "o3", "o4", "gpt-5"))
     ):
         raise held()
-    price = await resolve_model_pricing(db, model.model_name)
+    prices = (
+        await db.execute(
+            select(Model.cost_per_input_token, Model.cost_per_output_token)
+            .where(
+                Model.tenant_id.is_(None),
+                Model.provider == credential.definition_key,
+                Model.model_name == model.model_name,
+            )
+            .limit(2)
+        )
+    ).all()
+    if len(prices) != 1 or any(value is None or value <= 0 for value in prices[0]):
+        raise AppError("pricing_unavailable", "모델 단가를 확인할 수 없습니다.", 409)
+    price = ModelPricing(*prices[0])
     unit = price.cost_for(INPUT_LIMIT, OUTPUT_LIMIT)
     if unit is None or unit <= 0:
         raise AppError("pricing_unavailable", "모델 단가를 확인할 수 없습니다.", 409)
@@ -506,6 +522,24 @@ async def execute(db, context, run):
     bound = False
     try:
         await bind_org(db, ctx.tenant_id, ctx.org_id)
+        current_skill = await db.get(Skill, context.skill_id, populate_existing=True)
+        current_cases = await db.get(
+            SkillEvaluationSet, context.evaluation_set_id, populate_existing=True
+        )
+        valid, _ = await estimate(
+            db,
+            ctx,
+            current_skill,
+            current_cases,
+            plan["options"],
+            expires=datetime.fromisoformat(plan["expires"]),
+        )
+        if (
+            valid != plan
+            or not context.config.get("paid_consent")
+            or not context.config.get("external_consent")
+        ):
+            raise held()
         actor = await bind_evaluation(db, ctx, context.run_id)
         holds = []
         for slot in slots(context.evals, plan["options"]):

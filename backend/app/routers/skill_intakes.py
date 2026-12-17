@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +20,7 @@ from app.models.approval_request import ApprovalRequest
 from app.models.job import Job
 from app.models.skill_intake import SkillInstallation, SkillIntake
 from app.schemas.skill import SkillCreate
-from app.skills.intake import policy, review, sources
+from app.skills.intake import attachments, github, policy, review, sources
 from app.skills.intake import workflow as flow
 from app.skills.intake.evidence import now, scope, stage, utc, verify
 
@@ -39,7 +39,7 @@ User = Annotated[CurrentUser, Depends(get_current_user)]
 class Proof(BaseModel):
     decision_digest: str = Field(pattern="^[0-9a-f]{64}$")
     report_digest: str = Field(pattern="^[0-9a-f]{64}$")
-    confirmed: bool = False
+    confirmed: StrictBool = False
 
 
 @router.post(path, status_code=202, dependencies=csrf)
@@ -70,7 +70,11 @@ async def mine(
     cursor: UUID | None = None,
     limit: int = Query(25, ge=1, le=100),
 ):
-    query = select(SkillIntake).filter_by(**scope(ctx))
+    await flow.require_private_actor(db, ctx)
+    await flow.bind_org(db, ctx.tenant_id, ctx.org_id)
+    query = (
+        select(SkillIntake).filter_by(**scope(ctx)).where(SkillIntake.source != "attachment_file")
+    )
     if cursor:
         previous = await flow.load(db, ctx, cursor)
         query = query.where(SkillIntake.created_at < previous.created_at)
@@ -78,6 +82,18 @@ async def mine(
         query = query.filter_by(state=state)
     rows = (await db.scalars(query.order_by(SkillIntake.created_at.desc()).limit(limit))).all()
     return [await flow.view(db, row) for row in rows]
+
+
+@router.get(path + "/capabilities")
+@authz_policy(SELF)
+async def capabilities(db: DB, ctx: Context):
+    rules = await policy.current(db, ctx.tenant_id)
+    return {
+        "mode": rules.mode,
+        "sources": rules.sources,
+        "stopped": rules.stopped,
+        "evaluation_enabled": rules.evaluation_enabled and not rules.execution_stopped,
+    }
 
 
 @router.get(path + "/{intake_id}")
@@ -164,6 +180,10 @@ async def inspection(skill_id: UUID, db: DB, ctx: Context, authz: Authz):
         state = "active"
     except AppError:
         state = "held" if link else "pending"
+        if link and link.hold_state == "pending":
+            pending = await flow.load(db, ctx, link.intake_id)
+            if pending.state == "inspecting":
+                state = "pending"
     return {
         "revision_id": skill.current_revision_id,
         "hold_state": state,
@@ -198,3 +218,90 @@ async def builder(data: sources.Builder, db: DB, ctx: Context, authz: Authz, key
     return await flow.view(
         db, await flow.submit(db, ctx, key, "builder", raw, ref=ref, external=candidate)
     )
+
+
+@router.post(path + "/github", status_code=202, dependencies=csrf)
+@authz_policy(SELF)
+async def from_github(data: github.GitHub, db: DB, ctx: Context, authz: Authz, key: Key):
+    await require_create_skill(authz, ctx)
+    return await flow.view(db, await github.receive(db, ctx, key, data))
+
+
+@router.post(path + "/{intake_id}/select", status_code=202, dependencies=csrf)
+@authz_policy(SELF)
+async def choose(
+    intake_id: UUID, data: github.SkillFolderSelection, db: DB, ctx: Context, authz: Authz, key: Key
+):
+    await require_create_skill(authz, ctx)
+    row = await flow.load(db, ctx, intake_id, lock=True)
+    return await flow.view(db, await github.choose(db, ctx, row, data, key))
+
+
+@router.post(path + "/attachment-files", status_code=201, dependencies=csrf)
+@authz_policy(SELF)
+async def upload_attachment(
+    file: UploadFile,
+    db: DB,
+    ctx: Context,
+    authz: Authz,
+    key: Key,
+    conversation_id: UUID | None = None,
+):
+    await require_create_skill(authz, ctx)
+    row = await attachments.upload(db, ctx, key, file, conversation_id)
+    return {"upload_id": row.id, "expires_at": row.expires_at}
+
+
+@router.post(path + "/attachment", status_code=202, dependencies=csrf)
+@authz_policy(SELF)
+async def from_attachment(
+    data: attachments.Attachment, db: DB, ctx: Context, authz: Authz, key: Key
+):
+    await require_create_skill(authz, ctx)
+    return await flow.view(db, await attachments.receive(db, ctx, key, data))
+
+
+class DraftProof(Proof):
+    session_id: UUID
+    version: str
+    consent: StrictBool
+
+
+@router.post(path + "/{intake_id}/unpack-to-draft", status_code=201, dependencies=csrf)
+@authz_policy(SELF)
+async def unpack(
+    intake_id: UUID, proof: DraftProof, db: DB, ctx: Context, authz: Authz, key: Key, user: User
+):
+    await require_create_skill(authz, ctx)
+    row = await flow.load(db, ctx, intake_id, lock=True)
+    if not proof.consent:
+        raise flow.conflict()
+    result, _ = await flow.confirm(db, ctx, row, proof, authz, user, unpack=True)
+    return result
+
+
+async def current_intake(skill_id, db, ctx, authz):
+    current = await inspection(skill_id, db, ctx, authz)
+    if not current["intake_id"]:
+        raise flow.conflict()
+    return await flow.load(db, ctx, current["intake_id"], lock=True)
+
+
+@router.post(installed + "/review-request", status_code=202, dependencies=csrf)
+@authz_policy(SELF)
+async def installed_review(
+    skill_id: UUID, proof: Proof, db: DB, ctx: Context, authz: Authz, key: Key
+):
+    row = await current_intake(skill_id, db, ctx, authz)
+    await review.request_review(db, row, proof)
+    return await flow.view(db, row)
+
+
+@router.post(installed + "/confirm", dependencies=csrf)
+@authz_policy(SELF)
+async def installed_confirm(
+    skill_id: UUID, proof: Proof, db: DB, ctx: Context, authz: Authz, key: Key, user: User
+):
+    row = await current_intake(skill_id, db, ctx, authz)
+    result, _ = await flow.confirm(db, ctx, row, proof, authz, user)
+    return result

@@ -219,6 +219,7 @@ def create_app() -> FastAPI:
             "X-Logout-Context",
             "Last-Event-ID",
             "If-Match",
+            "Idempotency-Key",
             "X-Client-Request-Id",
             "X-Room-Filename",
             "X-Room-File-Id",

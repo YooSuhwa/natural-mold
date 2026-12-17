@@ -77,6 +77,47 @@ async def mark_interrupted_runs(
     return len(rows)
 
 
+async def _drain_paid(db, factory, tenant_id):
+    from app.authz.org_context import OrgContext
+    from app.authz.skill_binding_scope import skill_child_parent
+    from app.models.execution_contract import Participant
+    from app.services.execution_contract.evaluation import finish_evaluation
+
+    jobs = (
+        await db.execute(
+            select(SkillEvaluationRun.id, Skill.org_id, SkillEvaluationRun.user_id)
+            .join(Skill, skill_child_parent(SkillEvaluationRun))
+            .where(
+                INTERRUPTED,
+                Skill.tenant_id == tenant_id,
+                Skill.org_id.is_not(None),
+                SkillEvaluationRun.run_config["v"].as_integer() == 2,
+            )
+        )
+    ).all()
+    count = 0
+    for job, org, user in jobs:
+        ctx = OrgContext(org, tenant_id, user)
+        async with tenant_session(ctx, maker=factory or async_session) as scoped:
+            actor = await scoped.scalar(
+                select(Participant.participant_id).filter_by(
+                    job_id=job,
+                    run_source="skill_evaluation",
+                    tenant_id=tenant_id,
+                    org_id=org,
+                    caller_user_id=user,
+                )
+            )
+            if actor is None:
+                continue
+            updated = await mark_interrupted_runs(scoped, company=SkillEvaluationRun.id == job)
+            if updated:
+                await finish_evaluation(scoped, ctx, job)
+                await scoped.commit()
+                count += updated
+    return count
+
+
 async def reconcile_interrupted_by_company(
     session_factory: Callable[[], AsyncSession] | None = None,
 ) -> int:
@@ -88,6 +129,8 @@ async def reconcile_interrupted_by_company(
     for tenant_id in companies:
         try:
             async with company_session(tenant_id, None, maker=session_factory) as db:
+                if tenant_id:
+                    count += await _drain_paid(db, session_factory, tenant_id)
                 count += await mark_interrupted_runs(db, company=company_filter(tenant_id))
                 await db.commit()
         except Exception:

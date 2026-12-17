@@ -329,6 +329,13 @@ def build_skill_builder_tools(
             ),
         )
         tools.append(finalize_tool)
+        from app.config import settings as options
+
+        if options.skill_intake_chat_enabled:
+            from app.skills.intake.tools import build
+
+            inspect, actions = build(context, session_factory, _load_session, builder=session_uuid)
+            tools.extend([inspect, *actions])
     return tools
 
 

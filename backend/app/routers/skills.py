@@ -79,9 +79,9 @@ async def create_text_skill(
     authz: AuthzService = Depends(get_authz),
 ):
     await require_create_skill(authz, context)
-    from app.skills.intake.evidence import legacy_write
+    from app.skills.intake.workflow import legacy_submission
 
-    await legacy_write(db, context)
+    await legacy_submission(db, context, request, "text", data)
     try:
         skill = await skill_service.create_text_skill(
             db,
