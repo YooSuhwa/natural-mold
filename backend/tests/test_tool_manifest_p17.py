@@ -833,3 +833,24 @@ async def test_the_lease_path_leaves_out_a_tool_the_company_blocks(
     block = "\n".join([HEADING, INTRO, "- lookup: Slack"])
     assert prompts and set(prompts) == {"root prompt\n\n" + block}
     assert metadata[KEY] == block
+
+
+async def test_inbox_resumes_preserve_the_first_scheduled_calendar_across_chat(monkeypatch):
+    from app.agent_runtime.basic_tools import basic_tools_scope, basis_now
+    from app.agent_runtime.runtime.prompts import _system_prompt_with_temporal_context
+
+    _, _, first = await _running_run()
+    clock = [str(uuid.uuid4()), "2024-02-29T14:59:00+00:00", "Asia/Seoul", False, "scheduled"]
+    async with TestSession() as db:
+        row = await db.get_one(ConversationRun, first.run_id)
+        row.metadata_json = {**(row.metadata_json or {}), "basic_tools_v2": clock}
+        await db.commit()
+    monkeypatch.setattr(settings, "basic_tools_v2", False)
+    resumed = await _resume_run(first.run_id)
+    second = await _resume_run(resumed.run_id)
+    metadata = await _metadata(second.run_id)
+    assert metadata["basic_tools_v2"] == clock
+    with basic_tools_scope(metadata):
+        basis = basis_now()
+        assert basis and not basis.calculator
+        assert "회차 예정 시각" in _system_prompt_with_temporal_context("test")

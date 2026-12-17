@@ -559,3 +559,81 @@ async def test_run_now_is_taken_back_when_the_workers_left(
     assert executed == [True]
     [job] = await _jobs()
     assert job.state == "canceled"
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_delayed_calendar_is_pinned_by_the_scheduler_not_worker(monkeypatch, enabled):
+    from app.agent_runtime.basic_tools import basis_now, calendar_range
+    from app.models.conversation_run import ConversationRun
+    from app.scheduler import execute_scheduled_trigger
+    from app.scheduler_dispatch import scheduled_instant
+
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    monkeypatch.setattr(settings, "basic_tools_v2", enabled)
+    monkeypatch.setattr(settings, "calculator_disabled", True)
+    trigger_id, _ = await _seed_full_setup()
+    worker = _worker()
+    await _alive(worker)
+    observed = []
+
+    async def invoke(*args, **kwargs):
+        observed.append(basis_now())
+        return "완료"
+
+    instant = datetime(2024, 3, 1, 4, 59, tzinfo=UTC)
+    schedule = build_trigger_schedule_fingerprint("cron", {"timezone": "America/New_York"})
+    with patch(INVOKE, side_effect=invoke), patch(EXECUTOR_SESSION, TestSession):
+        token = scheduled_instant.set(instant)
+        try:
+            with patch("app.scheduler.scheduler_leader_is_healthy", return_value=True):
+                await execute_scheduled_trigger(str(trigger_id), schedule)
+        finally:
+            scheduled_instant.reset(token)
+        monkeypatch.setattr(settings, "basic_tools_v2", not enabled)
+        monkeypatch.setattr(settings, "calculator_disabled", False)
+        await _drain(worker)
+    [run] = await _runs(trigger_id)
+    [basis] = observed
+    assert basis_now() is None
+    async with TestSession() as db:
+        accepted = await db.get(ConversationRun, run.conversation_run_id)
+        assert accepted is not None
+        metadata = accepted.metadata_json or {}
+    if enabled:
+        assert basis and basis.request == run.id and basis.accepted == instant
+        assert calendar_range(basis, "오늘")["start_date"] == "2024-02-29"
+        assert metadata["basic_tools_v2"] == [
+            str(run.id),
+            instant.isoformat(),
+            "America/New_York",
+            False,
+            "scheduled",
+        ]
+    else:
+        assert basis is None and "basic_tools_v2" not in metadata
+
+
+async def test_manual_time_is_captured_at_request_not_an_inherited_schedule(client, monkeypatch):
+    from app.agent_runtime.basic_tools import basis_now
+    from app.scheduler_dispatch import scheduled_instant
+
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
+    monkeypatch.setattr(settings, "basic_tools_v2", True)
+    trigger_id, _ = await _seed_full_setup()
+    observations = []
+
+    async def invoke(*args, **kwargs):
+        observations.append(basis_now())
+        return "ok"
+
+    before = datetime.now(UTC)
+    token = scheduled_instant.set(datetime(2020, 1, 1, tzinfo=UTC))
+    try:
+        with patch(INVOKE, side_effect=invoke), patch(EXECUTOR_SESSION, TestSession):
+            response = await client.post(f"/api/triggers/{trigger_id}/run-now")
+    finally:
+        scheduled_instant.reset(token)
+    assert response.status_code == 200
+    [basis] = observations
+    assert basis and before <= basis.accepted <= datetime.now(UTC)
+    assert not basis.scheduled and basis.zone == "Asia/Seoul"

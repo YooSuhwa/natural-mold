@@ -35,6 +35,7 @@ class Basis:
     accepted: datetime
     zone: str
     calculator: bool = True
+    scheduled: bool = False
 
 
 _current = ContextVar[Basis | None]("calendar_basis", default=None)
@@ -49,6 +50,7 @@ def basic_tools_scope(metadata: Mapping[str, Any] | None) -> Iterator[None]:
             datetime.fromisoformat(raw[1]),
             ZoneInfo(raw[2]).key,
             len(raw) == 3 or raw[3] is True,
+            len(raw) > 4 and raw[4] == "scheduled",
         )
         if raw
         else None
@@ -64,12 +66,13 @@ def basis_now() -> Basis | None:
     return _current.get()
 
 
-def calendar_prompt(zone: str, calculator: bool = True) -> str:
+def calendar_prompt(zone: str, calculator: bool = True, *, scheduled: bool = False) -> str:
+    reference = "회차 예정" if scheduled else "요청 접수"
     return (
         f"적용 시간대는 {zone}입니다. 현재 날짜와 시각은 current_datetime으로 확인하세요. "
         "상대 날짜와 기간은 current_datetime을 먼저 호출하지 말고 "
         "resolve_relative_date로 확인하세요. "
-        "요청 접수 시각이 기준입니다. 월요일부터 일요일까지 한 주 전체는 ‘지난주’처럼 "
+        f"{reference} 시각이 기준입니다. 월요일부터 일요일까지 한 주 전체는 ‘지난주’처럼 "
         "기간 하나로 한 번만 조회하세요. "
         "날짜가 필요 없는 작업에서는 두 도구를 호출하지 마세요. "
         + ("계산 전에는 단위와 통화를 확인하세요." if calculator else "")
@@ -219,12 +222,13 @@ def build_basic(key: str, basis: Basis) -> BaseTool:
     async def calculator(expression: str, scale: int = 12, rounding: str = "half_up") -> str:
         return json.dumps(calculate(expression, scale, rounding))
 
+    reference = "회차 예정" if basis.scheduled else "요청 접수"
     fn, schema, summary = {
         "current_datetime": (clock, Empty, "현재 날짜와 요일, 시각을 확인합니다."),
         "resolve_relative_date": (
             period,
             Period,
-            "요청 접수 기준입니다. 지난주 전체는 expression='지난주' 한 번으로 "
+            f"{reference} 기준입니다. 지난주 전체는 expression='지난주' 한 번으로 "
             "시작일과 종료일을 반환합니다. 내일, 이번 달 등도 지원합니다.",
         ),
         "calculator": (

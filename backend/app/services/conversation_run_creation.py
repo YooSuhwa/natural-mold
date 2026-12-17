@@ -295,6 +295,13 @@ async def create_run_from_locked_proof(
             ):
                 raise _conflict("Resume interrupt id does not match the interrupted run")
             interrupted_parent = latest
+            # A scheduled run may return through the chat inbox more than once.
+            # Keep its original clock even if the resume is attributed to chat.
+            if latest.metadata_json and "basic_tools_v2" in latest.metadata_json:
+                metadata = {
+                    **(metadata or {}),
+                    "basic_tools_v2": latest.metadata_json["basic_tools_v2"],
+                }
             if inherited := inherited_manifest(latest.metadata_json):
                 metadata = {**(metadata or {}), **inherited}
             try:

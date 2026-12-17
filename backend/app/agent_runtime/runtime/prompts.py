@@ -33,7 +33,7 @@ def _system_prompt_with_temporal_context(system_prompt: str) -> str:
 
     basis = basis_now()
     block = (
-        calendar_prompt(basis.zone, basis.calculator)
+        calendar_prompt(basis.zone, basis.calculator, scheduled=basis.scheduled)
         if basis
         else build_temporal_context_prompt(now=reference).strip()
     )
