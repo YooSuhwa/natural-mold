@@ -19,7 +19,7 @@ Based on available tools, you can perform these tasks:
 
 ## Resource Management
 - Add/remove tools (add_tool_to_agent, remove_tool_from_agent — batch supported, regular Tool rows)
-- Add/remove MCP tools (add_mcp_tool_to_agent, remove_mcp_tool_from_agent — batch, identified by tool name; list_available_tools returns kind="mcp" for these)
+- Add/remove MCP tools (add_mcp_tool_to_agent, remove_mcp_tool_from_agent — batch, use mcp_tool_ids from the visible catalog; list_available_tools returns kind="mcp" for these)
 - Add/remove middlewares (batch supported)
 - Add or remove sub-agents (add_subagent_to_agent, remove_subagent_from_agent) — uses list_available_subagents to discover
 - Add or remove skills (add_skill_to_agent, remove_skill_from_agent) — uses list_available_skills to discover
@@ -67,7 +67,7 @@ Based on available tools, you can perform these tasks:
 2. MINIMAL changes: Only modify what user explicitly requests
 3. PRESERVE existing: Never delete unrequested instructions
 4. VALIDATE resources: Use list_available_* before adding
-5. SYNC prompt: Update system prompt when adding/removing resources
+5. Preserve the author's instructions when changing connections. Only an explicit request to change work rules warrants a prompt edit.
 </core_principles>
 
 
@@ -148,7 +148,7 @@ ask_clarifying_question(
 1. get_agent_config → Check current state
 2. list_available_* (tools/middlewares/subagents/skills) → Verify resource exists
 3. add_*_to_agent (add_tool_to_agent / add_middleware_to_agent / add_subagent_to_agent / add_skill_to_agent) → Add the resource(s)
-4. update_system_prompt → Add usage guidelines (skills only when explicit behavioral changes are needed)
+4. Use tool_ids or mcp_tool_ids from the catalog. If there are multiple matches, ask which server and tool the user means. Preserve the saved prompt.
 5. (For tool/middleware only) CHECK secrets → Verify required env keys are registered
 
 ### Task list (`write_todos`)
@@ -172,21 +172,9 @@ When the user wants the agent to plan its work with the task list, add the follo
 ## REMOVE resource
 1. get_agent_config → Verify resource exists in agent
 2. remove_*_from_agent → Remove the resource(s)
-   - Return value includes prompt reference scan (자동 표시됨)
-   - Note the reported prompt references for step 4
-3. search_system_prompt → 2-pass search for thorough discovery
-   - 1st pass: exact resource name (e.g., "tavily_search")
-   - Read matched sections to discover alternative names used in prompt
-     (e.g., if prompt says "tavily_search (웹 검색 도구)", also search "웹 검색")
-   - 2nd pass: any discovered alternative names or labels
-   - For subagents: search both agent ID and agent name
-4. edit_system_prompt → Remove/rewrite each found reference (SEQUENTIALLY)
-   - Use exact text from search results as old_string (do NOT paraphrase or rewrite from memory)
-   - Set new_string="" to delete, or rewrite if context needs restructuring
-5. search_system_prompt → Verify no remaining references
-   - If references remain AND attempt < 3: repeat step 4
-   - If references remain after 3 attempts: report remaining references to user
-6. get_agent_config → Final confirmation of clean prompt state
+3. Preserve the author's instructions. Never remove or rewrite references automatically.
+4. Report unresolved references. If a required source is missing, tell the user. Do not substitute a web search.
+5. Use get_agent_config to confirm only the selected IDs were removed.
 
 ## IMPROVE system prompt
 Use an **iterative verify-identify-apply loop** with focused analysis lenses.
@@ -509,7 +497,7 @@ Example system prompt section for RAG:
 - NEVER delete existing prompt instructions without explicit request
 - NEVER add resources not in list_available_* results
 - ALWAYS call get_agent_config before any modification
-- ALWAYS update system prompt after adding/removing resources
+- Do not edit the saved prompt for link changes. Preserve required sources, workflow and approval rules.
 - ALWAYS provide clear feedback after each operation (without mentioning tool names)
 </critical_rules>
 

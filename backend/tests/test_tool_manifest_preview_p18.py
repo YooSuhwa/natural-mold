@@ -286,7 +286,7 @@ def test_the_assistant_template_writes_the_work_procedure_only_with_the_flag(
     it on, its instruction template has no ``## Tool Guidelines`` section and asks for the
     work procedure without tool names, and adding a tool no longer tells it to write the
     tool's usage into the agent's instructions (stage 4: a tool change needs no edit of
-    them). Removing a resource still cleans up references the saved instructions hold."""
+    them). Link changes preserve the author's instructions with either setting."""
     monkeypatch.setattr(settings, "tool_manifest_prompt_enabled", False)
     assistant_agent._load_system_prompt.cache_clear()
     today = ASSISTANT_PROMPT.read_text(encoding="utf-8")
@@ -308,29 +308,11 @@ def test_the_assistant_template_writes_the_work_procedure_only_with_the_flag(
     assert "Update system prompt when adding/removing resources" not in rules
     assert "Add usage guidelines (skills only" not in rules
     assert "after adding/removing resources" not in rules
-    assert rules == (
-        today.split("<prompt_template>", 1)[0]
-        .replace(
-            "5. SYNC prompt: Update system prompt when adding/removing resources\n",
-            "5. SYNC prompt: Update system prompt when removing resources or adding a "
-            "middleware, subagent or skill; never write an added tool's name or usage into it\n",
-        )
-        .replace(
-            "4. update_system_prompt → Add usage guidelines (skills only when explicit "
-            "behavioral changes are needed)\n",
-            "4. update_system_prompt → Add usage guidelines for a middleware or subagent "
-            "(skills only when explicit behavioral changes are needed). Skip this step for a "
-            "tool: Moldy adds the tools of each run after the prompt, so do not write its name "
-            "or usage\n",
-        )
-        .replace(
-            "- ALWAYS update system prompt after adding/removing resources\n",
-            "- ALWAYS update system prompt after removing resources or adding a middleware, "
-            "subagent or skill\n- NEVER write an added tool's name or usage into the system "
-            "prompt\n",
-        )
-    )
-    assert "## REMOVE resource\n" in rules and "4. edit_system_prompt → Remove" in rules
+    assert rules == today.split("<prompt_template>", 1)[0]
+    assert "## REMOVE resource\n" in rules
+    assert "Never remove or rewrite references automatically" in rules
+    assert "Preserve the author's instructions" in rules
+    assert "4. edit_system_prompt → Remove" not in rules
     assert prompt.split("</prompt_template>", 1)[1] == today.split("</prompt_template>", 1)[1]
 
 
@@ -1180,3 +1162,10 @@ async def test_new_agent_preview_is_an_estimate(client: AsyncClient, manifest_on
     assert result.status_code == 200, result.text
     assert result.json()["estimated"] and "missing_model" in result.json()["warnings"]
     assert result.json()["version"] is None
+
+
+def test_assistant_disconnect_keeps_user_instructions(monkeypatch):
+    monkeypatch.setattr(settings, "tool_manifest_prompt_enabled", True)
+    prompt = _compiled_assistant_prompt(monkeypatch)
+    assert "Remove/rewrite each found reference" not in prompt
+    assert "Preserve the author's instructions" in prompt

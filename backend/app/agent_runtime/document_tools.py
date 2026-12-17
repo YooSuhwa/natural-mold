@@ -557,7 +557,15 @@ class DocumentTools:
                     else ""
                 )
                 scope = (
-                    f" · matching lines {selection} only. Use read_document for other lines"
+                    f" · matching lines {selection} only. "
+                    + (
+                        "Use read_document for other lines"
+                        if any(
+                            getattr(tool, "name", None) == "read_document"
+                            for tool in getattr(request, "tools", ()) or ()
+                        )
+                        else "Other lines were not supplied. State this limitation."
+                    )
                     if selection
                     else ""
                 )

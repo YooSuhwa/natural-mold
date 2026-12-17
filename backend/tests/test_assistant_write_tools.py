@@ -1078,3 +1078,50 @@ async def test_disable_cron_schedule_not_found(db: AsyncSession, patch_write_ses
 
     result = await tool.ainvoke({"schedule_id": str(uuid.uuid4())})
     assert "찾을 수 없습니다" in result
+
+
+@pytest.mark.asyncio
+async def test_assistant_cannot_close_cycle(db: AsyncSession, patch_write_session):
+    from sqlalchemy import select
+
+    from app.models.agent_subagent import AgentSubAgentLink
+
+    parent, _ = await _seed_full(db)
+    child = await _create_sibling_agent(db, "Helper")
+    for a, b, expected in ((parent, child, "추가 완료"), (child, parent, "순환")):
+        tool = _find_tool(_build_write_tools(db, a), "add_subagent_to_agent")
+        assert expected in await tool.ainvoke({"agent_ids": [str(b)]})
+    assert (
+        await db.scalar(select(AgentSubAgentLink).where(AgentSubAgentLink.parent_agent_id == child))
+        is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_assistant_writes_require_id(db, patch_write_session):
+    from sqlalchemy import select
+
+    agent_id, first = await _seed_full(db)
+    agent = await db.get_one(Agent, agent_id)
+    before = agent.system_prompt
+    other = Tool(
+        name="Web Search",
+        definition_key="builtin:web_search",
+        is_system=True,
+        org_id=None,
+        tenant_id=None,
+    )
+    db.add(other)
+    await db.commit()
+    tools = _build_write_tools(db, agent_id)
+    add = _find_tool(tools, "add_tool_to_agent")
+    remove = _find_tool(tools, "remove_tool_from_agent")
+    assert "ID" in await add.ainvoke({"tool_names": ["Web Search"]})
+    assert "완료" in await add.ainvoke({"tool_ids": [str(other.id)]})
+    assert "ID" in await remove.ainvoke({"tool_names": ["Web Search"]})
+    assert "완료" in await remove.ainvoke({"tool_ids": [str(first)]})
+    assert list(
+        await db.scalars(select(AgentToolLink.tool_id).where(AgentToolLink.agent_id == agent_id))
+    ) == [other.id]
+    await db.refresh(agent)
+    assert before == agent.system_prompt

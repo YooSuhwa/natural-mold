@@ -70,6 +70,8 @@ def build_read_tools(
             return "에이전트를 찾을 수 없습니다."
         tools_info = [
             {
+                "id": str(link.tool_id),
+                "kind": "tool",
                 "name": link.tool.name,
                 "description": link.tool.description,
                 "type": link.tool.definition_key,
@@ -101,6 +103,16 @@ def build_read_tools(
                 "model_params": agent.model_params,
                 "opener_questions": agent.opener_questions or [],
                 "tools": tools_info,
+                "mcp_tools": [
+                    {
+                        "id": str(link.mcp_tool_id),
+                        "kind": "mcp",
+                        "name": link.mcp_tool.name,
+                        "server_id": str(link.mcp_tool.server_id),
+                    }
+                    for link in agent.mcp_tool_links
+                    if link.mcp_tool
+                ],
                 "middlewares": mw_info,
                 "skills": [
                     {"name": link.skill.name, "description": link.skill.description}

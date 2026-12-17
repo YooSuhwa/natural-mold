@@ -62,3 +62,7 @@
 ## 검색·설정 통합 재검증
 - 3311/8311 실제 API와 PostgreSQL, 스크립트 모델, 루프백으로 바꾼 HTTP 전송. 같은 Idempotency-Key 동시 2회 + 결과 재조회 1회. 공급자 시험 요청 1회, research_probes success 1건, execution_requests succeeded 1건, execution_company_charges 1건 USD 0.01000000. 실제 유료 호출 없음. 검사 도중 삭제된 키는 결과를 덮어쓰지 않음.
 - deep-research-upgrade-fallback.spec.ts 1 passed (22.4s). 스킬 갱신, 채팅 대체 전송·기간·인용 복원·정책 변경 포함. ruff 4753개 파일 포맷, 변경 파일 pyright 0. 문서 검사에서 status.md 미등록 확인 후 docs/document-inventory.yaml에 등록, 286개 문서/36 ADR 통과.
+
+## C01 재검수
+- Assistant attach_guard 경로에서 반대 연결 저장 성공, 동명 도구 일괄 처리, 본문 자동 삭제 지시, 문서 도구 OFF 때 미지원 read_document 안내를 각각 재현. 조직 잠금 아래 순환 검증, 도구·MCP ID 지정, 기존 이름 요청은 유일한 대상만 처리. 안내를 최종 전달 도구 집합에 맞춤. prompt.md 지침 보존은 양쪽 설정에서 적용.
+- Assistant·Builder·문서·미리보기·권한 회귀 262 passed. 이전 84개 경로 1624 passed, 권한·OpenAPI·자격 경계 114 passed. 실모델 지침 품질은 미확인.
