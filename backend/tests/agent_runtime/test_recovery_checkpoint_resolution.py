@@ -81,7 +81,20 @@ async def test_completed_effect_proof_requires_matching_call_in_committed_curren
     head = await recovery.resolve_recovery_checkpoint(db, run, cfg)
     assert head == saver.aget_tuple.return_value.checkpoint["id"]
     gate.assert_awaited_once_with(cfg.thread_id, cfg.org_context, db=db)
-    receipts.assert_awaited_once_with(db, run.id, completed_call_ids={"current"})
+    receipts.assert_awaited_once_with(
+        db, run.id, completed_call_ids={"current"}, recovery_run=run, pending_call_ids=set()
+    )
+
+
+async def test_only_current_unanswered_call_is_a_candidate_for_transport_handoff(monkeypatch):
+    cfg, run, saver, _, receipts, _ = setup_case(monkeypatch)
+    saved = saver.aget_tuple.return_value
+    saver.aget_tuple.return_value = saved._replace(pending_writes=[])
+    db = AsyncMock()
+    assert await recovery.resolve_recovery_checkpoint(db, run, cfg) == saved.checkpoint["id"]
+    receipts.assert_awaited_once_with(
+        db, run.id, completed_call_ids={"current"}, recovery_run=run, pending_call_ids={"pending"}
+    )
 
 
 async def test_wrong_tenant_stops_before_any_saver_read(monkeypatch):

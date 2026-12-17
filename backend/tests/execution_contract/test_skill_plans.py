@@ -559,7 +559,6 @@ async def test_trusted_internal_requires_known_policy_origin(db, monkeypatch):
     assert plan.state == "waiting"
     assert plan.decision == "ASK" and "legacy_unknown" in plan.reasons
 
-    # An earlier worker could have queued AUTO before checking the origin.
     from app.agent_runtime import skill_dispatch
 
     monkeypatch.setattr(settings, "skill_policy_mode", "enforce")

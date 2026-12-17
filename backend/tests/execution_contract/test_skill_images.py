@@ -69,7 +69,8 @@ async def test_capture_original_script():
 
 
 @pytest.mark.parametrize(
-    "path", ["both", "cancel", "lost", "insufficient", "changed", "excess", "replacement"]
+    "path",
+    ["both", "cancel", "lost", "insufficient", "changed", "excess", "replacement", "duplicate"],
 )
 async def test_two_pictures(db, path):
     run, actor, fence = await owned(db)
@@ -129,6 +130,17 @@ async def test_two_pictures(db, path):
             await images.reserve_and_claim(db, fence, actor, plan, q, Pins(fence.tenant))
         receipt = images.Receipt("invoice" + str(n), Decimal(".034"), datetime.now(UTC).date(), b"")
 
+        if path == "duplicate" and n:
+            from dataclasses import replace
+
+            duplicate = replace(receipt, ref="invoice0")
+            result = await images.settle(db, item_id, claim.attempt_id, duplicate)
+            assert result.accounting_state == "unknown"
+            await db.commit()
+            s.receipts[claim.provider_ref] = duplicate
+            assert await images.recover_receipt(db, item_id, claim.attempt_id, s) is None
+            assert await db.scalar(select(func.sum(ChargeLink.amount))) == Decimal(".034")
+            assert (await db.get_one(images.SkillCost, item_id)).receipt is None
         if path == "excess":
             from dataclasses import replace
 

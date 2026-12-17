@@ -393,7 +393,9 @@ async def _recover(
             return False
         if run.execution_contract_version:
             from app.services.execution_contract.effects import mark_uncertain
+            from app.services.skill_handoff import transfer_images
 
+            await transfer_images(db, run)
             await mark_uncertain(db, run.id, run.owner_generation)
         fence = claim_run_owner(run, registry.worker_instance_id)
         run.recovery_attempts += 1

@@ -280,7 +280,6 @@ def generate(self, messages, *args, **kwargs):
         print("Unavailable", name, self._bound_tool_names, flush=True)
         return answer("스킬 도구 없음")
     if mode == "0" and n == 3 and results and results[-1].name == "prepare_image_batch":
-        # Simulate model latency so the user can opt in before the first paid call.
         time.sleep(8)
     print("Replay step", mode, len(results), name, n, flush=True)
     return answer(

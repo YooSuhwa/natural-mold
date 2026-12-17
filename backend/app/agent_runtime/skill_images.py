@@ -16,6 +16,7 @@ from langchain_core.tools import tool
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.agent_runtime import execution_plans as p
 from app.agent_runtime.protocol_redaction import redact_protocol_data
@@ -629,16 +630,27 @@ def valid_receipt(receipt: object) -> bool:
 async def settle(db, item_id, attempt_id, receipt):
     link = await db.get_one(SkillCost, item_id, with_for_update=True, populate_existing=True)
 
-    attempt = await db.get_one(Attempt, attempt_id)
-    p.require(attempt.effect_id == link.effect_id)
+    attempt = await db.get_one(Attempt, attempt_id, populate_existing=True)
+    p.require(attempt.effect_id == link.effect_id and attempt.outcome != "canceled")
     if receipt is None:
         return await reconcile(db, attempt_id, Evidence("unknown", ""))
     p.require(valid_receipt(receipt), "provider_unknown")
     content = hashlib.sha256(receipt.data).hexdigest() if receipt.data else None
     ref = digest([link.provider, receipt.ref])
     p.require(link.receipt in (None, ref) and link.image_sha256 in (None, content))
-    link.receipt = ref
-    link.image_sha256 = content
+    await db.flush()
+    try:
+        async with db.begin_nested():
+            link.receipt = ref
+            link.image_sha256 = content
+            await db.flush([link])
+    except IntegrityError as exc:
+        if (
+            getattr(exc.orig, "sqlstate", None) != "23505"
+            and getattr(exc.orig, "sqlite_errorname", None) != "SQLITE_CONSTRAINT_UNIQUE"
+        ):
+            raise
+        return await reconcile(db, attempt_id, Evidence("unknown", ""))
     line = Line(uuid5(item_id, ref), receipt.amount, receipt.day, source=ref, account=link.provider)
     return await reconcile(db, attempt_id, Evidence("charged", ref), (line,))
 
@@ -665,7 +677,7 @@ async def recover_receipt(db, item_id, attempt_id, service: Provider):
     await bind_org(db, *scope)
     result = await settle(db, item_id, attempt_id, receipt)
     await db.commit()
-    return result
+    return None if result.accounting_state == "unknown" else result
 
 
 async def payment_for_recovery(db, fence, plan, price):
@@ -689,14 +701,23 @@ async def payment_for_recovery(db, fence, plan, price):
         and item.plan_id == plan.plan_id
         and item.state == "sent"
         and item.fingerprint == digest(price.identity())
-        and link.transport_started
+        and (
+            link.transport_started
+            or (
+                attempt.attempt_no > 1
+                and not attempt.ended_at
+                and effect.state == "dispatching"
+                and not link.receipt
+                and not link.image_sha256
+            )
+        )
         and effect.provider_ref
         and effect.item_key == str(item_id)
         and effect.args_digest == item.fingerprint
         and effect.state in ("dispatching", "completed", "unknown")
         and link.provider == digest([price.service.name, price.service.account])
     )
-    return item_id, Claim(attempt.attempt_id, False, effect.provider_ref)
+    return item_id, Claim(attempt.attempt_id, not link.transport_started, effect.provider_ref)
 
 
 async def begin_transport(db, fence, job):
@@ -708,6 +729,7 @@ async def begin_transport(db, fence, job):
     item = await db.get_one(ImageItem, item_id)
     p.require(
         attempt.run_id == fence.run_id
+        and (link.transport_started or not attempt.ended_at)
         and attempt.owner_generation == fence.generation
         and attempt.effect_id == effect.effect_id
         and effect.provider_ref == claim.provider_ref
@@ -747,9 +769,9 @@ async def relay(fence, job, root):
     if not valid_receipt(receipt):
         receipt = None
     async with open_run_session(fence) as db:
-        await settle(db, item_id, claim.attempt_id, receipt)
+        result = await settle(db, item_id, claim.attempt_id, receipt)
         await db.commit()
-    if not receipt:
+    if not receipt or result.accounting_state == "unknown":
         raise ContractError("provider_unknown")
     p.require(receipt.amount <= price.service.maximum, "provider_suspended")
     await recheck()

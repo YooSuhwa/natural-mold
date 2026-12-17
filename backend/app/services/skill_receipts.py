@@ -36,7 +36,9 @@ async def lookup_unknown(db, tenant_id: UUID, org_id: UUID, item_id: UUID) -> bo
     if link.receipt and effect.state == "completed":
         return True
     require(effect.state == "unknown" and not link.receipt, "not_unknown")
-    attempt = (await db.scalars(select(Attempt).filter_by(effect_id=link.effect_id))).one()
+    attempt = (
+        await db.scalars(select(Attempt).filter_by(effect_id=link.effect_id, outcome="unknown"))
+    ).one()
     service = images.provider_for(Scope(tenant_id, org_id))
     if not service:
         raise ContractError("provider_unavailable")

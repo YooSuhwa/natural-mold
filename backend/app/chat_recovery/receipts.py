@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat_recovery.fence import RunFence, lock_run_fence, open_run_session
-from app.models.conversation_run import ConversationRunToolReceipt
+from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 
 AUTH_REJECTED: Final = "auth_rejected"
 """A write the provider refused for authentication (3-7): it had no effect, and its
@@ -157,7 +157,12 @@ async def confirm_locked(
 
 
 async def blocking_receipt_code(
-    db: AsyncSession, run_id: UUID, *, completed_call_ids: Collection[str] = ()
+    db: AsyncSession,
+    run_id: UUID,
+    *,
+    completed_call_ids: Collection[str] = (),
+    recovery_run: ConversationRun | None = None,
+    pending_call_ids: Collection[str] = (),
 ) -> str | None:
     """Run inside the scoped takeover transaction with the run row locked.
 
@@ -170,10 +175,24 @@ async def blocking_receipt_code(
             receipt.tool_call_id, receipt.effect_kind, receipt.status, receipt.result_json.is_(None)
         ).where(receipt.run_id == run_id)
     )
+    images = None
     confirmed = set(completed_call_ids)
     missing = False
     for call_id, effect, status, missing_result in rows:
         if effect != "read" and status != AUTH_REJECTED:
+            if (
+                status == "started"
+                and recovery_run is not None
+                and recovery_run.id == run_id
+                and call_id in pending_call_ids
+                and call_id not in confirmed
+            ):
+                from app.services.skill_handoff import pending_images
+
+                if images is None:
+                    images = await pending_images(db, recovery_run)
+                if call_id in images:
+                    continue
             if status == "completed" and not missing_result:
                 from app.agent_runtime.skill_dispatch import can_restore
 
