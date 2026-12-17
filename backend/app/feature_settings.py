@@ -241,15 +241,17 @@ REGISTRY: Final[Mapping[str, Setting]] = {
         ),
         Setting(
             TEAM_PARENT,
-            layers=("organization",),
-            defaults={"personal": False, "company": False},
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": True},
             stop_flag="inbox_agent_sources_enabled",
+            prerequisite_flag="team_messaging_enabled",
         ),
         Setting(
             TEAM_PEER,
-            layers=("organization",),
-            defaults={"personal": False, "company": False},
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": True},
             stop_flag="inbox_agent_sources_enabled",
+            prerequisite_flag="team_messaging_enabled",
         ),
         Setting(
             AGENTS_ASYNC_SUBAGENTS,
@@ -501,6 +503,12 @@ def decide(
     key: str, stored: Stored, *, registry: Mapping[str, Setting] = REGISTRY, _depth: int = 0
 ) -> Effective:
     """The value that applies, the layer that decided it and, when off, what blocks it."""
+    if (
+        key == ASYNC_CHILD_INSTRUCTIONS
+        and stored.legacy_company
+        and settings.team_messaging_enabled
+    ):
+        stored = replace(stored, legacy_company=False)
     setting = registry[key]
     if setting.is_limit:
         ceiling = _parent_limit(setting, stored)

@@ -1808,7 +1808,7 @@ services/message_origins.py	message_origins	ConversationRun.run_source == 'TRIGG
 services/office_appearance.py	editable_agents	require_room_revocations_clear(db, actor, (f'room:{room_id}', *objects))	room-actor
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
-services/prepared_conversation_start.py	start_owned_run	cfg.run_path == 'chat' and (cfg.past_conversations or cfg.async_subagents or cfg.conversation_messages or cfg.workflow_tools)	room-proof
+services/prepared_conversation_start.py	start_owned_run	cfg.run_path == 'chat' and (cfg.past_conversations and (not split) or cfg.async_subagents or cfg.conversation_messages or cfg.workflow_tools)	room-proof
 services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	(room or cfg.room_execution) and (cfg.org_context != request.context or cfg.run_path != 'chat')	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	await child_instructions_allowed(db, request.context) or (run.source == 'resume' and run.parent_run_id is not None and await has_open_child_tasks(db, context=request.context, conversation_id=run.conversation_id))	no-child

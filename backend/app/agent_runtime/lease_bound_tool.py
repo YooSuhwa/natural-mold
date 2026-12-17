@@ -162,6 +162,28 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                 session_factory=self._session_factory,
             ) as permit:
                 live = descriptor.access_class == "live_application_resource"
+                if live and descriptor.resource_arg == "__team_reference_scope":
+                    from app.chat_recovery.fence import current_run_fence
+                    from app.conversation_reference import ConversationReferenceTool
+                    from app.conversation_reference.tools import REFERENCE_TOOL_NAMES
+
+                    binding = self._lease.binding
+                    fence = current_run_fence()
+                    if (
+                        permit.archived_bypass
+                        or item
+                        or self._census.participant != "root"
+                        or type(request.tool) is not ConversationReferenceTool
+                        or request.tool.name != name
+                        or name not in REFERENCE_TOOL_NAMES
+                        or not fence
+                        or fence.run_id != binding.run_id
+                        or fence.conversation_id != binding.conversation_id
+                        or self._census.preloaded_resources.get(name)
+                        != frozenset({str(binding.conversation_id)})
+                    ):
+                        return self._deny(request, LIVE_RESOURCE_NOT_PREPARED)
+                    return await handler(request)
                 if live and descriptor.resource_arg == "__team_conversation":
                     from app.team.lease import admitted
                     from app.team.tools import TeamTool

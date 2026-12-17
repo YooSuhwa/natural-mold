@@ -150,7 +150,6 @@ async def split_candidate(run_id: UUID, cfg: AgentConfig) -> bool:
         or cfg.model_fallback_chain
         or cfg.async_subagents
         or cfg.workflow_tools
-        or cfg.past_conversations
         or cfg.conversation_messages
     ):
         return False

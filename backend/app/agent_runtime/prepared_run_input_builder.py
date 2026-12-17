@@ -54,6 +54,7 @@ from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
 from app.approvals.unattended import strip_builtin_defaults
+from app.conversation_reference.queries import ReferenceScope
 from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import interrupts_for
@@ -103,6 +104,7 @@ class PreparedRunSources:
     versions: Mapping[str, str] | None = None
     run_id: str | None = None
     team_agents: frozenset[UUID] = frozenset()
+    references: ReferenceScope | None = None
 
 
 def _guardrails(sources: PreparedRunSources) -> PreparedGuardrails | None:
@@ -289,6 +291,7 @@ def _collaboration_inputs(sources: PreparedRunSources) -> str:
             str(credential_pins(cfg)),
             cfg.system_prompt,
             sources.memory_prompt,
+            str(sources.references),
             [
                 [child.runtime_name, child.base_prompt, model(child.model)]
                 for child in sources.children
@@ -380,6 +383,7 @@ def build_preparation_inputs(
         team=bool(sources.team_agents),
         split=split,
         background_member=cfg.independent_job,
+        references=sources.references if split else None,
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (
@@ -479,7 +483,7 @@ def build_preparation_inputs(
             item.name: [str(cfg.thread_id)]
             for group in [root_tools, *child_sets]
             for item in group.origins
-            if item.resource_arg == "__team_conversation"
+            if item.resource_arg in ("__team_conversation", "__team_reference_scope")
         },
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,

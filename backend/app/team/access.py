@@ -410,7 +410,7 @@ async def resolve(
             if not await child_instructions_allowed(db, ctx):
                 raise deny()
             await _child(db, actor, task.delegation_id, accepted=accepted)
-    current = await read_policy(db, ctx, actor.actor_agent_id)
+    current = await read_policy(db, ctx, actor.actor_agent_id, history=action == "publish")
     if current.revision < int(task.policy):
         raise deny()
     since = (
@@ -421,8 +421,8 @@ async def resolve(
         )
     ).all()
     retained = Grants(
-        current.effective.team_parent and all(v.team_parent is True for v in since),
-        current.effective.team_peer and all(v.team_peer is True for v in since),
+        current.effective.team_parent and all(v.team_parent is not False for v in since),
+        current.effective.team_peer and all(v.team_peer is not False for v in since),
     )
     return Bound(task, actor, run, pins, retained)
 

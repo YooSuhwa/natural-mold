@@ -208,7 +208,7 @@ async def start_owned_run(
         if not split and inputs.checkpoint_recovery and recovery_runtime_digest(cfg) is not None:
             runner = None
         elif cfg.run_path == "chat" and (
-            cfg.past_conversations
+            (cfg.past_conversations and not split)
             or cfg.async_subagents
             or cfg.conversation_messages
             or cfg.workflow_tools

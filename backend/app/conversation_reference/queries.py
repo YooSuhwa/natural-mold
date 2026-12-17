@@ -54,6 +54,8 @@ class ReferenceScope:
     context: OrgContext
     agent_id: uuid.UUID
     conversation_id: uuid.UUID
+    pinned_chats: tuple[uuid.UUID, ...] | None = None
+    pinned_files: tuple[uuid.UUID, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +95,14 @@ def _ordinary(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
 def _in_reach(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
     return (
         *_ordinary(scope),
+        *(
+            (
+                Conversation.id.in_(scope.pinned_chats),
+                Conversation.memory_external_content_at.is_(None),
+            )
+            if scope.pinned_chats is not None
+            else ()
+        ),
         Conversation.id != scope.conversation_id,
         ~select(ConversationRun.id)
         .where(
@@ -116,6 +126,11 @@ def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
     )
     return (
         *_in_reach(scope),
+        *(
+            (ConversationArtifact.id.in_(scope.pinned_files),)
+            if scope.pinned_files is not None
+            else ()
+        ),
         Conversation.id.not_in(protected_conversations(scope.context.tenant_id)),
         ConversationArtifact.conversation_id == Conversation.id,
         ConversationArtifact.status == "ready",
@@ -123,6 +138,21 @@ def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
         private_scope_predicate(ConversationArtifact, scope.context),
         version,
     )
+
+
+async def pin_references(db: AsyncSession, scope: ReferenceScope) -> ReferenceScope:
+    from dataclasses import replace
+
+    chats = await db.scalars(
+        select(Conversation.id)
+        .where(*_in_reach(scope), Conversation.memory_external_content_at.is_(None))
+        .order_by(Conversation.id)
+    )
+    bound = replace(scope, pinned_chats=tuple(chats))
+    files = await db.scalars(
+        select(ConversationArtifact.id).where(*_files(bound)).order_by(ConversationArtifact.id)
+    )
+    return replace(bound, pinned_files=tuple(files))
 
 
 def visible_title(context: OrgContext) -> ColumnElement[str]:

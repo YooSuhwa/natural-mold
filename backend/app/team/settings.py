@@ -1,3 +1,4 @@
+from dataclasses import replace
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -6,8 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
-from app.config import settings
-from app.feature_settings import TEAM_PARENT, TEAM_PEER, decide, load_stored
+from app.feature_settings import REGISTRY, TEAM_PARENT, TEAM_PEER, decide, load_stored
 from app.models.agent import Agent
 from app.models.team import TeamSetting
 from app.team.contract import Grants
@@ -25,14 +25,15 @@ class PolicyView(Policy):
     effective: Grants
 
 
-async def read_policy(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> PolicyView:
+async def read_policy(
+    db: AsyncSession, ctx: OrgContext, agent_id: UUID, *, history: bool = False
+) -> PolicyView:
     stored = await load_stored(db, ctx)
 
     def enabled(key: str) -> bool:
-        if stored.kind == "personal":
-            return (
-                settings.inbox_agent_sources_enabled and stored.organization.get(key) is not False
-            )
+        if history:
+            policy = replace(REGISTRY[key], prerequisite_flag=None)
+            return decide(key, stored, registry={key: policy}).value is True
         return decide(key, stored).value is True
 
     ceiling = Grants(enabled(TEAM_PARENT), enabled(TEAM_PEER))
@@ -52,7 +53,7 @@ async def read_policy(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> Poli
         team_peer=peer,
         ceiling=ceiling,
         effective=Grants(
-            ceiling.team_parent and parent is True, ceiling.team_peer and peer is True
+            ceiling.team_parent and parent is not False, ceiling.team_peer and peer is not False
         ),
     )
 
@@ -86,7 +87,7 @@ async def save_policy(
         )
     )
     await db.flush()
-    if current.team_parent and not patch.team_parent:
+    if current.team_parent is not False and patch.team_parent is False:
         from app.team.lifecycle import revoke_pending
 
         await revoke_pending(db, ctx, agent_id)

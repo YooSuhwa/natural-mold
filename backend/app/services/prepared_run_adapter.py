@@ -298,6 +298,7 @@ class PreparedRunResolver:
         )
         if tiers:
             memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
+        allow_past = cfg.past_conversations
         cfg.past_conversations = False
         cfg.async_subagents = ()
         cfg.conversation_messages = False
@@ -338,8 +339,16 @@ class PreparedRunResolver:
             from app.team.access import deny
 
             raise deny()
+        references = None
+        if team and allow_past and not cfg.independent_job:
+            from app.conversation_reference.queries import ReferenceScope, pin_references
+
+            references = await pin_references(
+                db, ReferenceScope(request.context, agent.id, run.conversation_id)
+            )
         return build_preparation_inputs(
             PreparedRunSources(
+                references=references,
                 cfg=cfg,
                 model=model,
                 messages_history=request.messages_history,

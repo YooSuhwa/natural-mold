@@ -1090,7 +1090,7 @@ async def messaging_parent(db, monkeypatch, enabled=True, pinned=True, *, peer=F
 
     monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
     monkeypatch.setattr(settings, "execution_contract_trials", {OWNER.tenant_id: [OWNER.org_id]})
-    monkeypatch.setattr(settings, "team_messaging_enabled", enabled)
+    monkeypatch.setattr(settings, "team_messaging_enabled", True)
     monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
     root, child, conversation = await _seed_execution_tree(db)
     model = await db.get_one(Model, child.model_id)
@@ -1110,6 +1110,12 @@ async def messaging_parent(db, monkeypatch, enabled=True, pinned=True, *, peer=F
     for agent in (root, child):
         await save_policy(db, OWNER, agent.id, Policy(revision=0, team_parent=True, team_peer=peer))
     await db.commit()
+    monkeypatch.setattr(settings, "team_messaging_enabled", enabled)
+    if not enabled:
+        from app.team.settings import read_policy
+
+        policy = await read_policy(db, OWNER, root.id)
+        assert policy.team_parent and not policy.effective.team_parent
     run = await _parent_run(db, conversation)
     parent = Parent(
         TaskScope(OWNER, conversation.id, run.id),

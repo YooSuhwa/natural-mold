@@ -651,3 +651,27 @@ async def test_origin_conversation_is_reauthorized_after_a_tool_was_bound(
     seeded.conversation.user_id = stranger.id
     await db.commit()
     assert (await tools["search_conversations"].ainvoke({})).startswith("찾을 수 없습니다")
+
+
+async def test_team_reference_scope_does_not_expand_after_preparation(db, seeded, tmp_path):
+    original = await _conversation(db, seeded.agent, "준비 전 기록")
+    await db.commit()
+    file_id = await _artifact(original.id, seeded.agent.id, tmp_path, "early.html")
+    scope = await queries.pin_references(db, _scope(seeded))
+    later = await _conversation(db, seeded.agent, "준비 후 기록")
+    await db.commit()
+    late_id = await _artifact(original.id, seeded.agent.id, tmp_path, "late.html")
+    assert [x.id for x in await queries.search_conversations(db, scope, "기록")] == [original.id]
+    assert file_id in {x.id for x in await queries.list_artifacts(db, scope)}
+    with pytest.raises(ReferenceUnavailable):
+        await queries.read_artifact(db, scope, late_id)
+    with pytest.raises(ReferenceUnavailable):
+        await queries.read_conversation(db, scope, later.id)
+    original.memory_external_content_at = datetime.now(UTC)
+    await db.commit()
+    assert not await queries.search_conversations(db, scope, "기록")
+    with pytest.raises(ReferenceUnavailable):
+        await queries.read_artifact(db, scope, file_id)
+    await _allow(db, org=False)
+    with pytest.raises(ReferenceUnavailable):
+        await queries.search_conversations(db, scope, "")

@@ -74,15 +74,20 @@ def test_recovery_cuts():
     assert replace(sent, confirmed=True, authorized=False).resolve() == "close"
 
 
-async def test_owner_settings_are_default_off_and_versioned(client, db):
-    from app.models.organization import Organization
-    from tests.authz.unit_scope_fixture import TEST_ORG_ID
+@pytest.mark.parametrize("kind", ["personal", "company"])
+async def test_owner_settings_are_default_on_and_versioned(client, db, kind):
+    from app.models.organization import Organization, Tenant
+    from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
     from tests.test_agents import _create_agent, _create_model
 
     agent = await _create_agent(client, await _create_model(client))
+    tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+    tenant.settings = {"kind": kind}
+    await db.commit()
     url = f"/api/agents/{agent}/team-policy"
     view = (await client.get(url)).json()
-    assert view["revision"] == 0 and not any(view["effective"].values())
+    assert view["revision"] == 0 and view["effective"] == {"team_parent": True, "team_peer": True}
+    assert view["team_parent"] is None and view["team_peer"] is None
     first = {"revision": 0, "team_parent": True, "team_peer": None}
     org = await db.get_one(Organization, TEST_ORG_ID)
     org.settings = {
@@ -129,3 +134,36 @@ async def test_owner_can_revoke_one_direction_while_another_is_blocked(client, d
     reset = await client.put(url, json={"revision": 2, "team_parent": None, "team_peer": False})
     assert reset.status_code == 200
     assert (await client.put(url, json={**patch, "revision": 3})).status_code == 422
+
+
+@pytest.mark.parametrize("key", ["agents.team_parent", "agents.team_peer"])
+def test_messaging_ceiling_and_emergency_stops(key, monkeypatch):
+    from app.config import settings
+    from app.feature_settings import (
+        AGENTS_ASYNC_SUBAGENTS,
+        ASYNC_CHILD_INSTRUCTIONS,
+        decide,
+        stored_values,
+    )
+
+    for kind in ({"kind": "personal"}, {}, {"feature_defaults": "legacy"}):
+        assert decide(key, stored_values(kind)).value is True
+        assert decide(ASYNC_CHILD_INSTRUCTIONS, stored_values(kind)).value is True
+        assert (
+            decide(
+                key, stored_values({**kind, "features": {key: False}}, {"features": {key: True}})
+            ).value
+            is False
+        )
+        for layer in [AGENTS_ASYNC_SUBAGENTS, ASYNC_CHILD_INSTRUCTIONS]:
+            assert (
+                decide(
+                    ASYNC_CHILD_INSTRUCTIONS, stored_values({**kind, "features": {layer: False}})
+                ).value
+                is False
+            )
+    for stop in ["team_messaging_enabled", "inbox_agent_sources_enabled"]:
+        with monkeypatch.context() as patch:
+            patch.setattr(settings, stop, False)
+            assert decide(key, stored_values({})).blocked_by == "operator"
+        assert decide(key, stored_values({})).value is True

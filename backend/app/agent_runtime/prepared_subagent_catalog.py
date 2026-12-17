@@ -203,6 +203,7 @@ class _Builder:
         if nested:
             if origin == "trusted_compiled":
                 raise PreparedChildCatalogError("trusted_child_unverifiable")
+            from app.conversation_reference import ConversationReferenceTool
             from app.team.tools import TeamTool
 
             child_inherit = {
@@ -210,7 +211,7 @@ class _Builder:
                 "tools": [
                     tool
                     for tool in spec.get("tools", inherit["tools"])
-                    if not isinstance(tool, TeamTool)
+                    if not isinstance(tool, (TeamTool, ConversationReferenceTool))
                 ],
                 "permissions": spec.get("permissions", inherit["permissions"]),
             }
@@ -271,11 +272,14 @@ def build_prepared_child_catalog(
     """Normalize the effective child closure into one immutable catalog."""
 
     builder = _Builder(stored_policy, trusted_compiled or {})
+    from app.conversation_reference import ConversationReferenceTool
     from app.team.tools import TeamTool
 
     inherit = {
         "model": model,
-        "tools": [tool for tool in tools if not isinstance(tool, TeamTool)],
+        "tools": [
+            tool for tool in tools if not isinstance(tool, (TeamTool, ConversationReferenceTool))
+        ],
         "permissions": permissions,
     }
     builder.level(list(subagents or ()), ROOT_PATH, inherit)

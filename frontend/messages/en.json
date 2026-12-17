@@ -10133,14 +10133,14 @@
   "featureSettings": {
     "team": {
       "title": "Agent messaging",
-      "timing": "Changes are saved immediately. New permissions apply to future delegations. Restrictions apply immediately. Only eligible runs can send messages.",
+      "timing": "Changes are saved immediately. New permissions apply to future delegations. Restrictions apply immediately. Both agents must allow messaging. Automatic resumption requires known model rates and available budget.",
       "blocked": "Disabled by a higher-level setting.",
       "on": "Allowed",
       "off": "Blocked",
       "reset": "Reset",
       "resetField": "Reset {label}",
       "failed": "Could not save. Review the current settings and try again.",
-      "default": "Default · Off"
+      "default": "Default · On"
     },
     "status": {
       "applied": "In effect · {value} · {layer}",

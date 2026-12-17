@@ -187,3 +187,52 @@ async def test_scheduler_expires_open_wait_before_repeated_sweep(db, monkeypatch
         assert task.state == "expired" and task.waiting_for is None
         assert (await db.get_one(Team, root.team_id, populate_existing=True)).held_replies == 0
         await db.commit()
+
+
+@pytest.mark.parametrize(
+    "axis", ["company", "organization", "weekly", "monthly", "agent", "execution", "reserved"]
+)
+@pytest.mark.parametrize("amount", [Decimal("0"), Decimal("0.40")])
+async def test_default_budget_is_only_a_ceiling(db, axis, amount):
+    from app.config import settings
+    from app.models.agent import Agent
+    from app.models.conversation_run import ConversationRun
+    from app.models.organization import Organization, OrganizationMember, Tenant
+
+    root, child, _ = await setup(db)
+    team = await db.get_one(Team, root.team_id)
+    assert settings.team_messaging_budget == Decimal(1)
+    team.budget = settings.team_messaging_budget
+    ctx = root.fence.tenant
+    if axis == "company":
+        (await db.get_one(Tenant, ctx.tenant_id)).limits = {"monthly_spend_limit": str(amount)}
+    elif axis == "organization":
+        (await db.get_one(Organization, ctx.org_id)).monthly_spend_limit = amount
+    elif axis in ("weekly", "monthly"):
+        user = await db.get_one(OrganizationMember, (ctx.org_id, ctx.user_id))
+        if axis == "weekly":
+            user.weekly_spend_limit = amount
+        else:
+            user.monthly_spend_limit = amount
+    elif axis == "agent":
+        run = await db.get_one(ConversationRun, root.fence.run_id)
+        (await db.get_one(Agent, run.agent_id)).monthly_spend_limit = amount
+    elif axis == "execution":
+        team.budget = amount
+    await db.commit()
+    if axis == "reserved":
+        first = await send(db, child, "r1", "report", "첫 번째", to=root.task_id)
+        await db.commit()
+        await prepare(db, root, first.id, Quote(Decimal(1) - amount, "v1", "fixture"))
+        await db.commit()
+        receipt = await dispatch(db, root, first.id)
+        await db.commit()
+        await confirm(db, root, receipt, "checkpoint")
+        await db.commit()
+    second = await send(db, child, "r2", "report", "다음", to=root.task_id)
+    await db.commit()
+    with pytest.raises(ContractError, match="budget_exceeded|budget_required"):
+        await prepare(db, root, second.id, Quote(Decimal("0.50"), "v1", "fixture"))
+    await db.rollback()
+    held = (await db.scalars(select(Reservation))).all()
+    assert [r.max_amount for r in held] == ([Decimal(1) - amount] if axis == "reserved" else [])

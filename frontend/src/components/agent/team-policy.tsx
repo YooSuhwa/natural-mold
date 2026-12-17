@@ -71,7 +71,7 @@ export function TeamPolicy({ agentId }: { agentId: string }) {
             <Switch
               aria-label={label}
               disabled={change.isPending || !view.ceiling[field]}
-              checked={view[field] === true}
+              checked={view.effective[field] === true}
               onCheckedChange={(next) => save(field, next)}
             />
           </div>

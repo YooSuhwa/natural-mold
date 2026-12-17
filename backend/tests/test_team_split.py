@@ -22,13 +22,14 @@ def call(tool, key, **args):
     return AIMessage("", tool_calls=[{"id": key, "name": tool, "args": args}])
 
 
-async def prepare_team(db, tmp_path, monkeypatch, *, mcp=False):
+async def prepare_team(db, tmp_path, monkeypatch, *, mcp=False, defaults=None):
     registry = kit.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
-    enable_child_instructions(monkeypatch, True)
-    monkeypatch.setattr(settings, "team_messaging_enabled", True)
-    monkeypatch.setattr(settings, "team_split_enabled", True)
-    monkeypatch.setattr(settings, "team_messaging_budget", Decimal(100))
+    if not defaults:
+        enable_child_instructions(monkeypatch, True)
+        monkeypatch.setattr(settings, "team_messaging_enabled", True)
+        monkeypatch.setattr(settings, "team_split_enabled", True)
+        monkeypatch.setattr(settings, "team_messaging_budget", Decimal(100))
     seed = await adapter.seed(db, admit_chat=True)
     from sqlalchemy import delete
 
@@ -36,16 +37,28 @@ async def prepare_team(db, tmp_path, monkeypatch, *, mcp=False):
         await db.execute(delete(adapter.AgentMcpToolLink).filter_by(agent_id=seed.graph.agent_id))
     ctx = seed.graph.context
     org = await db.get_one(Organization, ctx.org_id)
-    org.settings = {
-        **(org.settings or {}),
-        "features": {"agents.team_parent": True, "agents.team_peer": True},
-    }
+    if defaults:
+        from app.models.organization import Tenant
+
+        tenant = await db.get_one(Tenant, ctx.tenant_id)
+        tenant.settings = (
+            {"feature_defaults": "legacy"} if defaults == "legacy" else {"kind": defaults}
+        )
+        org.settings = {}
+    else:
+        org.settings = {
+            **(org.settings or {}),
+            "features": {"agents.team_parent": True, "agents.team_peer": True},
+        }
     for i, aid in enumerate((seed.graph.agent_id, seed.child_agent_id), 1):
         agent = await db.get_one(Agent, aid)
         model = await db.get_one(Model, agent.model_id)
         model.context_window, model.max_output_tokens = 1000, 100
         model.cost_per_input_token = model.cost_per_output_token = Decimal(i) / 100
-        await save_policy(db, ctx, aid, Policy(revision=0, team_parent=True, team_peer=True))
+        if defaults:
+            model.cost_per_input_token = model.cost_per_output_token = Decimal("0.00001")
+        else:
+            await save_policy(db, ctx, aid, Policy(revision=0, team_parent=True, team_peer=True))
     await db.commit()
     return registry, seed, adapter.resolver(seed, tmp_path)
 
@@ -188,8 +201,9 @@ async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monk
 @pytest.mark.parametrize(
     ("dynamic", "decision"), [(False, None), (True, None), (True, "stop"), (True, "answer")]
 )
+@pytest.mark.parametrize("defaults", [None, "personal", "company"])
 async def test_required_roundtrip(
-    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic, decision
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic, decision, defaults
 ):
     import asyncio
     import re
@@ -199,7 +213,7 @@ async def test_required_roundtrip(
     from app.models.team import Message, Split, SplitAttempt
     from app.team.split import child_scope
 
-    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch, defaults=defaults)
     role = "temporary-researcher" if dynamic else seed.child_name
     seen = []
 
@@ -684,5 +698,61 @@ async def test_no_split_without_opt_in_or_with_mcp(db, tmp_path, monkeypatch, mc
             i.endswith((":start_team_task", ":wait_team_task")) for i in lease.descriptor_ids
         )
         assert any(seed.child_name in p for p in lease.binding.participant_paths)
+    finally:
+        await registry.terminalize(seed.run_id)
+
+
+async def test_personal_split_keeps_references_only_on_root(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    from datetime import UTC, datetime
+
+    from app.conversation_reference import tools
+    from app.models.conversation import Conversation
+    from tests.conftest import TestSession
+
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch, defaults="personal")
+    ctx = seed.graph.context
+    monkeypatch.setattr(tools, "async_session", TestSession)
+
+    async def add(title):
+        db.add(
+            Conversation(
+                user_id=ctx.user_id,
+                org_id=ctx.org_id,
+                tenant_id=ctx.tenant_id,
+                agent_id=seed.graph.agent_id,
+                agent_name_snapshot="테스트",
+                title=title,
+                last_activity_at=datetime.now(UTC),
+            )
+        )
+        await db.commit()
+
+    await add("회의 기록 A")
+    scripts = {
+        seed.root_model: [
+            call("search_conversations", "lookup", query="회의 기록"),
+            AIMessage("done"),
+        ],
+        seed.child_model: [AIMessage("unused")],
+    }
+    lease, _ = await adapter.materialize(seed, prepare, scripts)
+    try:
+        assert prepare.execution_cfg
+        assert any(d.endswith(":start_team_task") for d in lease.descriptor_ids)
+        for name in tools.REFERENCE_TOOL_NAMES:
+            hits = [d for d in lease.descriptor_ids if d.endswith(":" + name)]
+            assert len(hits) == 1 and hits[0].startswith("tool:root:")
+        await add("회의 기록 B")
+        run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+        fence = fence_for_run(run).with_config(prepare.execution_cfg)
+        await db.commit()
+        with run_fence_scope(fence), post_marker_execution(str(run.id)):
+            result = await lease.runnable.ainvoke(
+                {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+            )
+        [reply] = [str(m.content) for m in result["messages"] if isinstance(m, ToolMessage)]
+        assert "회의 기록 A" in reply and "회의 기록 B" not in reply
     finally:
         await registry.terminalize(seed.run_id)
