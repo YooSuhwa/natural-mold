@@ -407,6 +407,11 @@ class DelegatedTaskDispatch(AgentMiddleware[Any, Any, Any]):
         return await handler(request)
 
 
+def current_child_actor() -> ChildTaskLifecycle | None:
+    child = _invocation.get()
+    return child.lifecycle if isinstance(child, _Invocation) else child
+
+
 def active_child() -> _Invocation | None:
     task = _invocation.get()
     return task if isinstance(task, _Invocation) else None

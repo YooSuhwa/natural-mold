@@ -5,7 +5,12 @@ from pathlib import Path
 import sqlalchemy as sa
 from sqlalchemy.engine import Connection
 
-from app.migrations.org_authz_v1.rls_manifest import CLASSIFIED, RUNTIME_EXEMPT, classified_tables
+from app.migrations.org_authz_v1.rls_manifest import (
+    ACCOUNTING_READ_TABLES,
+    CLASSIFIED,
+    RUNTIME_EXEMPT,
+    classified_tables,
+)
 from app.security.rls_role_check import ROOM_TABLES_WITHOUT_UPDATE
 
 _POLICIES = sa.text("""
@@ -19,6 +24,7 @@ _POLICIES = sa.text("""
     FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     LEFT JOIN pg_policy p ON p.polrelid=c.oid
     WHERE n.nspname=current_schema() AND c.relkind IN ('r','p')
+    ORDER BY c.relname,p.polname
 """)
 _SEQUENCES = sa.text("""
     SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -41,26 +47,36 @@ def audit(connection: Connection, role: str) -> dict[str, str]:
     classified_tables(connection)
     problems = []
     signatures: dict[str, str] = {}
+    seen_reads: set[str] = set()
     for row in connection.execute(_POLICIES, {"role": role}):
         name = row.relname
-        if name in signatures:
-            problems.append(f"{name} multiple policies")
+        read = name in ACCOUNTING_READ_TABLES and row.polname == "tenant_boundary_read"
+        if read:
+            seen_reads.add(name)
+        if (name in signatures) != read:
+            problems.append(f"{name} unexpected policy set")
         if name not in RUNTIME_EXEMPT and not (
             row.relrowsecurity
             and row.relforcerowsecurity
-            and row.polname == "tenant_boundary"
-            and row.polcmd == "*"
+            and row.polname == ("tenant_boundary_read" if read else "tenant_boundary")
+            and row.polcmd == ("r" if read else "*")
             and row.polpermissive
             and row[6] == "{0}"
             and row[7]
-            and row[8]
+            and (row[8] is None if read else row[8])
         ):
             problems.append(f"{name} policy")
         if name != "alembic_version" and (
             not row.writable or (row.updatable != (name not in ROOM_TABLES_WITHOUT_UPDATE))
         ):
             problems.append(f"{name} DML")
-        signatures[name] = hashlib.sha256(json.dumps(tuple(row[1:9])).encode()).hexdigest()
+        previous = signatures.get(name, "")
+        signatures[name] = hashlib.sha256(
+            (previous + json.dumps(tuple(row[1:9]))).encode()
+        ).hexdigest()
+    problems.extend(
+        f"{name} missing accounting read" for name in sorted(ACCOUNTING_READ_TABLES - seen_reads)
+    )
     problems.extend(f"{name} missing table" for name in sorted(CLASSIFIED - signatures.keys()))
     problems.extend(f"{name} sequence" for name in connection.scalars(_SEQUENCES, {"role": role}))
     defaults = set(connection.execute(_DEFAULTS, {"role": role}).tuples())

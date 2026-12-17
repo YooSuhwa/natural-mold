@@ -16,6 +16,7 @@ from typing import Final, assert_never
 
 from app.migrations.org_authz_v1.rls_children import CHILDREN, Parent
 from app.migrations.org_authz_v1.rls_manifest import (
+    ACCOUNTING_READ_TABLES,
     DIRECT_TENANT,
     GLOBAL_IDENTITY,
     GLOBAL_SELF,
@@ -187,6 +188,18 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         return _goal_policy(quote, name)
     if name == "independent_chat_jobs":
         return _independent_job_policy(quote, name)
+    if name.startswith("execution_") and name in DIRECT_TENANT:
+        company = f"tenant_id = {TENANT}"
+        accounting = "current_setting('app.execution_accounting', true) = 'on'"
+        if name in {"execution_budget_periods", "execution_company_charges"}:
+            boundary = f"{company} AND {accounting}"
+            return TablePolicy(name, *_scoped(boundary, boundary))
+        org = "nullif(current_setting('app.org_id', true), '')::uuid"
+        write = f"{company} AND (org_id = {org} OR (scope_kind = 'tenant' AND {accounting}))"
+        read = write
+        if name in ACCOUNTING_READ_TABLES:
+            read = f"({write}) OR ({company} AND {accounting})"
+        return TablePolicy(name, *_scoped(read, write))
     if name in DIRECT_TENANT:
         write = f"tenant_id = {TENANT}"
         read = f"({write} OR tenant_id IS NULL)" if name in PLATFORM_CATALOG else write
@@ -214,6 +227,14 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
 
 def create_policy_sql(quote: Quote, policy: TablePolicy) -> tuple[str, ...]:
     table = quote(policy.table)
+    if policy.table in ACCOUNTING_READ_TABLES:
+        return (
+            f"DROP POLICY IF EXISTS {POLICY}_read ON {table}",
+            f"DROP POLICY IF EXISTS {POLICY} ON {table}",
+            f"CREATE POLICY {POLICY} ON {table} FOR ALL "
+            f"USING ({policy.write}) WITH CHECK ({policy.write})",
+            f"CREATE POLICY {POLICY}_read ON {table} FOR SELECT USING ({policy.read})",
+        )
     return (
         f"DROP POLICY IF EXISTS {POLICY} ON {table}",
         f"CREATE POLICY {POLICY} ON {table} AS PERMISSIVE FOR ALL "
@@ -244,7 +265,11 @@ def disable_sql(quote: Quote, tables: Iterable[str]) -> tuple[str, ...]:
 
 
 def drop_policy_sql(quote: Quote, tables: Iterable[str]) -> tuple[str, ...]:
-    return tuple(f"DROP POLICY IF EXISTS {POLICY} ON {quote(name)}" for name in tables)
+    return tuple(
+        f"DROP POLICY IF EXISTS {policy} ON {quote(name)}"
+        for name in tables
+        for policy in ((POLICY, f"{POLICY}_read") if name.startswith("execution_") else (POLICY,))
+    )
 
 
 def grant_app_role_sql(quote: Quote, role: str) -> tuple[str, ...]:

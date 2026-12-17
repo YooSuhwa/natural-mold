@@ -494,6 +494,9 @@ async def cancel_wait(
                 expected_revision=queued.revision,
             )
     wait.status = "canceled"
+    from app.services.execution_contract.chat import end_retry
+
+    await end_retry(db, wait)
     await db.flush()
     return CanceledWait(kind, ended=True, executable=executable)
 

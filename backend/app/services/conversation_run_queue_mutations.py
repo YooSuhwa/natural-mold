@@ -181,9 +181,12 @@ async def edit_pending_input(
         ),
         public,
     )
+    from app.services.execution_contract.chat import enqueue
+
     queued.input_payload = validate_queue_input_payload(frozen)
     queued.revision += 1
     await db.flush()
+    await enqueue(db, queued, context, edit=True)
     return queued
 
 
@@ -204,6 +207,9 @@ async def delete_pending_input(
     )
     queued.status = "canceled"
     queued.revision += 1
+    from app.services.execution_contract.chat import close_input
+
+    await close_input(db, queued, context, "canceled")
     await cancel_input_waits(db, queued.id)
     await db.flush()
     return queued

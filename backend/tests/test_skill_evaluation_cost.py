@@ -231,7 +231,10 @@ async def test_usage_collector_rollup_with_pricing() -> None:
     assert rollup["model_calls"] == 2
     assert rollup["tokens_in"] == 100
     assert rollup["tokens_out"] == 40
-    assert rollup["cost_usd"] == pytest.approx(0.00018)
+    assert rollup["measurement_state"] == "partial"
+    assert rollup["tokens_measured"] is False
+    assert rollup["cost_usd"] is None
+    assert rollup["known_cost_usd"] == pytest.approx(0.00018)
 
 
 async def test_usage_collector_rollup_without_pricing() -> None:

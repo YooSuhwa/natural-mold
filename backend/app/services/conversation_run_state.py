@@ -33,6 +33,7 @@ async def transition_run(
     error_message: str | None = None,
     last_event_id: str | None = None,
     api_answer: str | None = None,
+    pending_connection: bool = False,
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
 ) -> ConversationRun:
@@ -58,6 +59,22 @@ async def transition_run(
         ):
             raise ValueError("Cancellation acknowledgment requires the owning worker")
 
+    if "execution_contract_version" in inspect(run).unloaded:
+        await db.refresh(run, attribute_names=["execution_contract_version"])
+    pinned = run.execution_contract_version is not None
+    if pinned:
+        missing = {"org_id", "tenant_id", "owner_generation", "interrupt_id"} & inspect(
+            run
+        ).unloaded
+        if missing:
+            await db.refresh(run, attribute_names=list(missing))
+        from app.authz.execution_mode import bind_org, require_enabled
+
+        if not run.org_id or not run.tenant_id:
+            raise ValueError("missing execution scope")
+        await bind_org(db, run.tenant_id, run.org_id)
+        if status == "running":
+            require_enabled(run.tenant_id, run.org_id)
     now = utc_now_naive()
     previous_status = run.status
     run.status = status
@@ -98,6 +115,13 @@ async def transition_run(
     if status in RUN_TERMINAL_STATUSES:
         from app.services.ag_ui_delivery_scope import clear_private_delivery
 
+        if pinned:
+            from app.services.execution_contract.admission import transition
+            from app.services.execution_contract.effects import mark_uncertain
+
+            await mark_uncertain(db, run.id, run.owner_generation)
+            if not (status == "failed" and pending_connection):
+                await transition(db, run)
         await clear_private_delivery(db, run)
     await project_owned_envelopes(db, run, api_answer=api_answer)
     await db.flush()

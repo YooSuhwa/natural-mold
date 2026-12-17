@@ -22,6 +22,7 @@ from app.agent_runtime.runtime_config import (
     WorkflowEditGraphConfig,
 )
 from app.authz.worker_conversation_scope import WorkerConversationTarget
+from app.chat_recovery.fence import ExecutionPermissionChanged
 from app.chat_recovery.identity import (
     RecoveryPolicyChanged,
     recovery_pin_matches,
@@ -116,6 +117,38 @@ async def prepare_owned_start(
             session.expunge(run)
         return prepared_start.PreparedRunStart(run, True), cfg, input_payload
 
+    if not cfg.room_execution and not cfg.independent_job:
+        from sqlalchemy import select
+
+        from app.authz.execution_access import Pins, check_access
+        from app.authz.execution_mode import available
+        from app.models.conversation_run import ConversationRun
+        from app.models.execution_contract import Participant
+
+        async with _tenant_session(cfg.org_context) as session:
+            version = await session.scalar(
+                select(ConversationRun.execution_contract_version).where(
+                    ConversationRun.id == run_id
+                )
+            )
+            if version is not None:
+                actor = await session.scalar(
+                    select(Participant.participant_id).where(
+                        Participant.run_id == run_id, Participant.parent_path_id.is_(None)
+                    )
+                )
+                ctx = cfg.org_context
+                if version != 1 or not actor or not available(ctx.tenant_id, ctx.org_id):
+                    raise ExecutionPermissionChanged("Execution permission changed")
+                decision = await check_access(session, actor, "prepare", Pins(ctx))
+                if decision.code == "held":
+                    from app.chat_recovery.fence import ExecutionAuthorityUnavailable
+
+                    raise ExecutionAuthorityUnavailable(
+                        "Execution authority temporarily unavailable"
+                    )
+                if not decision.allowed:
+                    raise ExecutionPermissionChanged("Execution permission changed")
     conversation = WorkerConversationTarget(conversation_id, cfg.org_context)
     if cfg.room_text_only:
         if attachment_ids or moldy_source not in {"chat", "start", "resume"}:

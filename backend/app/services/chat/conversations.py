@@ -279,6 +279,10 @@ async def delete_conversation(
     if active_run_id is not None:
         raise HTTPException(status_code=409, detail="Conversation has an active run")
 
+    from app.services.execution_contract.operations import detach_conversation
+
+    if not await detach_conversation(db, locked_conversation, owner_delete=True):
+        raise HTTPException(409, "실행이나 정산이 끝난 뒤 대화를 삭제할 수 있습니다.")
     owner_id = locked_conversation.user_id
     await delete_thread(str(locked_conversation.id))
     delete_conversation_offloads(

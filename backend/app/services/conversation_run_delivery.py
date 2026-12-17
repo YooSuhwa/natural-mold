@@ -185,13 +185,15 @@ async def _record_run_audit(
     tenant: TenantScoped,
 ) -> None:
     async with _tenant_session(tenant) as session:
-        company = await session.scalar(
-            select(Tenant.id)
-            .where(Tenant.id == tenant.tenant_id)
-            .with_for_update(read=True, key_share=True)
-        )
-        if company is None:
-            raise RunOwnershipLost("Chat run company is unavailable")
+        fence = current_run_fence()
+        if fence is None or fence.contract_version is None:
+            company = await session.scalar(
+                select(Tenant.id)
+                .where(Tenant.id == tenant.tenant_id)
+                .with_for_update(read=True, key_share=True)
+            )
+            if company is None:
+                raise RunOwnershipLost("Chat run company is unavailable")
         await lock_current_output(
             session,
             conversation_id=run.conversation_id,

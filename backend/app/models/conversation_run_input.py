@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -30,6 +31,15 @@ class ConversationRunInput(Base):
 
     __tablename__ = "conversation_run_inputs"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["execution_request_id", "conversation_id"],
+            ["execution_requests.request_id", "execution_requests.conversation_id"],
+            name="fk_input_execution",
+            use_alter=True,
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("uq_execution_input", "id", "conversation_id", unique=True),
         Index("uq_room_input_run", "id", "conversation_id", "run_id", unique=True),
         Index("uq_room_input_delivery", "id", "conversation_id", "delivery_key", unique=True),
         UniqueConstraint(
@@ -131,6 +141,7 @@ class ConversationRunInput(Base):
     run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversation_runs.id", ondelete="SET NULL"), nullable=True
     )
+    execution_request_id: Mapped[uuid.UUID | None]
     client_request_id: Mapped[str] = mapped_column(String(200), nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")

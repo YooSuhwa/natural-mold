@@ -202,6 +202,7 @@ class SpendCallback(AsyncCallbackHandler):
             usage["estimated_cost"],
             child.model_id if child else self.root_model,
             datetime.now(UTC).date(),
+            actor_agent_id=child.agent_id if child else None,
         )
         self.sink.setdefault("_model_charges", {})[key] = charge
         if self.metrics is not None:

@@ -37,7 +37,7 @@ class ModelPricing:
         assert self.cost_per_output_token is not None  # noqa: S101
         return (
             self.cost_per_input_token * tokens_in + self.cost_per_output_token * tokens_out
-        ).quantize(Decimal("0.000001"))
+        ).quantize(Decimal("0.00000001"))
 
 
 UNPRICED = ModelPricing(cost_per_input_token=None, cost_per_output_token=None)
@@ -77,46 +77,44 @@ class LlmUsageCollector:
     model_calls: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
-    metadata_seen: bool = False
-    _last_call_tokens: tuple[int, int] = field(default=(0, 0))
+    measurements: list[tuple[int, int, ModelPricing | None]] = field(default_factory=list)
+    missing: list[JsonValue] = field(default_factory=list)
 
-    def add_response(self, message: Any) -> tuple[int, int]:
-        """Record one model response; returns ``(tokens_in, tokens_out)`` of it.
-
-        ``usage_metadata`` is optional on ``AIMessage`` (scripted/e2e models
-        may omit it) — missing metadata counts the call with zero tokens but
-        also flips ``metadata_seen`` false so cost stays unknown, never $0.
-        """
-
+    def add_response(self, message: Any, *, pricing: ModelPricing | None = None) -> tuple[int, int]:
+        """Only a complete pair of explicit nonnegative integer counters is measured."""
         self.model_calls += 1
         usage = getattr(message, "usage_metadata", None)
         if isinstance(usage, dict):
-            self.metadata_seen = True
-        tokens_in = _int_or_zero(usage.get("input_tokens")) if isinstance(usage, dict) else 0
-        tokens_out = _int_or_zero(usage.get("output_tokens")) if isinstance(usage, dict) else 0
-        self.tokens_in += tokens_in
-        self.tokens_out += tokens_out
-        self._last_call_tokens = (tokens_in, tokens_out)
-        return tokens_in, tokens_out
+            incoming, outgoing = usage.get("input_tokens"), usage.get("output_tokens")
+            if type(incoming) is int and type(outgoing) is int and min(incoming, outgoing) >= 0:
+                self.measurements.append((incoming, outgoing, pricing))
+                self.tokens_in += incoming
+                self.tokens_out += outgoing
+                return incoming, outgoing
+        self.missing.append(
+            {"call": self.model_calls, "reason": "invalid_counts" if usage else "missing_usage"}
+        )
+        return 0, 0
 
     def rollup(self, pricing: ModelPricing) -> dict[str, JsonValue]:
-        measured_tokens = self.metadata_seen or self.model_calls == 0
-        cost = pricing.cost_for(self.tokens_in, self.tokens_out) if measured_tokens else None
+        measured = len(self.measurements)
+        state = "complete" if self.model_calls else "not_called"
+        if self.missing:
+            state = "partial" if measured else "unknown"
+        costs = [(rate or pricing).cost_for(i, o) for i, o, rate in self.measurements]
+        known = sum((amount for amount in costs if amount is not None), Decimal(0))
+        total = None if self.missing or None in costs else known
         return {
             "measured": True,
-            "tokens_measured": measured_tokens,
+            "tokens_measured": not self.missing,
+            "measurement_state": state,
             "model_calls": self.model_calls,
+            "measured_calls": measured,
+            "missing_calls": len(self.missing),
+            "missing_reasons": list(self.missing),
             "tokens_in": self.tokens_in,
             "tokens_out": self.tokens_out,
-            "cost_usd": float(cost) if cost is not None else None,
+            "known_cost_usd": float(known),
+            "cost_usd": float(total) if total is not None else None,
+            "exact_cost_usd": format(total, ".8f") if total is not None else None,
         }
-
-
-def _int_or_zero(value: Any) -> int:
-    if isinstance(value, bool):
-        return 0
-    if isinstance(value, int):
-        return max(0, value)
-    if isinstance(value, float):
-        return max(0, int(value))
-    return 0

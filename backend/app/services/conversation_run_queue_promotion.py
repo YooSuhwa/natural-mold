@@ -166,6 +166,9 @@ async def apply_pending_input(
     )
     if mask_secret_spans(text) != text:
         queued.input_payload = refused_payload(queued.id, queued.input_payload)
+    from app.services.execution_contract.chat import close_input
+
+    await close_input(db, queued, context, "superseded")
     queued.status = "canceled"
     queued.revision += 1
     await db.flush()

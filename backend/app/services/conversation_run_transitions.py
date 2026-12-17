@@ -178,6 +178,9 @@ async def _transition(
                 session,
                 run,
                 effective_status,
+                pending_connection=bool(
+                    connection and retry_conversation is not None and retry_target is not None
+                ),
                 worker_instance_id=worker_instance_id,
                 interrupt_id=interrupt_id,
                 error_code=error_code,
@@ -203,6 +206,10 @@ async def _transition(
                         run=run,
                         items=connection,
                     )
+                    if not wait_id and run.execution_contract_version:
+                        from app.services.execution_contract.admission import transition
+
+                        await transition(session, run)
             if (
                 effective_status == "failed"
                 and error_code == PARTIAL_STREAM_ERROR
@@ -356,6 +363,8 @@ async def _transition_to_running(
                         recovery_model_attempt_limit
                     )
                 require_owner_fence = True
+        if run.execution_contract_version:
+            require_owner_fence = True
         if require_owner_fence or isinstance(target.conversation.context, RoomExecutionContext):
             claim_run_owner(run, worker_instance_id)
         await session.commit()

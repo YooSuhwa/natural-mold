@@ -1583,8 +1583,6 @@ services/conversation_agent_context.py	resolve_agent_context	not room	room-runti
 services/conversation_agent_context.py	resolve_agent_context	not room	room-runtime
 services/conversation_agent_context.py	resolve_agent_context	not room and (settings.inbox_agent_sources_enabled or (conv.source != INDEPENDENT_JOB_SOURCE and (await effective_setting(db, CHAT_STEER, context)).value is True))	room-steer
 services/conversation_agent_context.py	resolve_agent_context	not room and conv.source not in PRIVATE_CHAT_SOURCES	no-personal
-services/conversation_agent_context.py	resolve_agent_context	record_credential_ids=room	credential
-services/conversation_agent_context.py	resolve_agent_context	resolved_llm_credential_version() if room else None	credential
 services/conversation_agent_context.py	resolve_agent_context	room and user.id != context.user_id	room-actor
 services/conversation_agent_context.py	resolve_agent_context	room_text_policy is not None and (not room or room_text_policy.surface != 'room_text' or room_text_policy.tenant_id != context.tenant_id)	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	specs_for_agent(db, context, agent.id)	switch
@@ -1823,7 +1821,6 @@ services/prepared_run_children.py	resolve_prepared_children	cfg.room_text_only	r
 services/prepared_run_children.py	resolve_prepared_children	room_actor_policy(child_cfg) if cfg.room_execution else None	no-child
 services/prepared_run_children.py	resolve_prepared_children	run_path='subagent'	no-child
 services/prepared_run_state.py	mark_prepared_running.mark	claim_run_owner(run, worker_instance_id)	switch
-services/prepared_run_state.py	mark_prepared_running.mark	room_work	room-recovery
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == AGENT_BUILDER_SOURCE	panel
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == ASSISTANT_EDIT_SOURCE	panel
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == WORKFLOW_EDIT_SOURCE	panel
@@ -2646,3 +2643,15 @@ services/ag_ui_commands.py	_binding	and_(ConversationRun.source == 'edit', Conve
 services/conversation_continuation_gate.py	fork_policy	web_input_path(conversation.source, profile) != 'web_ingress'	web
 services/conversation_gate_diagnostics.py	protected_trace_headers	conversation.agent_lifecycle_state == 'purged' or conversation.source not in {'ui', 'draft'}	web
 services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	credential
+services/agent_execution_acceptance.py	_accept_execution	request.source == 'chat' and room_admission is None	envelope
+services/conversation_run_owned_start.py	prepare_owned_start	not cfg.room_execution and (not cfg.independent_job)	room-worker
+services/conversation_run_queue_persistence.py	persist_direct_input	persisted.execution_request_id and run.source != 'resume'	separate-queue
+services/execution_contract/admission.py	validate_origin	Scope(ctx.tenant_id, ctx.org_id) != origin.scope or origin.caller != ctx.user_id or (not proof.covers_conversation(origin.target)) or ctx.room_execution	private-write
+services/execution_contract/chat.py	bind_chat	not conv or conv.source != 'ui'	private-write
+services/execution_contract/chat.py	bind_chat	run.run_source != 'CHAT'	private-write
+services/execution_contract/chat.py	bind_chat	run.source == 'resume'	private-write
+services/execution_contract/chat.py	enqueue	item.source != 'chat' or (not item.execution_request_id and (settings.execution_contract_mode == 'off' or not trial(ctx.tenant_id, ctx.org_id)))	private-write
+services/execution_contract/chat.py	enqueue	not conv or conv.source != 'ui'	private-write
+services/execution_contract/routes.py	route	source == 'chat'	mapper
+services/execution_contract/routes.py	route	source in {'api', 'trigger', 'workflow'}	mapper
+services/prepared_run_state.py	mark_prepared_running.mark	room_work or run.execution_contract_version	room-worker

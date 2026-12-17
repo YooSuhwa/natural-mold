@@ -47,6 +47,11 @@ async def record_evaluation_usage_nonfatal(
         else None
     )
     try:
+        exact = usage.get("exact_cost_usd")
+        if isinstance(exact, str) and cost is not None:
+            cost = Decimal(exact)
+        if usage.get("measurement_state") in ("partial", "unknown"):
+            cost = None
         async with company_session(
             tenant_id, user_id, maker=skill_usage_service.async_session
         ) as db:

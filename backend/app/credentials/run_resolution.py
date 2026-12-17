@@ -629,6 +629,9 @@ class RunCredentialResolver:
                 if kind == "mcp_server"
                 else None
             ),
+            execution_revision=(
+                credential.connection_revision if _loaded(credential, "updated_at") else None
+            ),
             connection_revision=(
                 credential.connection_revision if refreshable(credential) else None
             ),

@@ -217,7 +217,10 @@ async def resolve_agent_context(
     )
     llm_credential_scope = resolved_llm_credential_scope()
     used_credential_id = resolved_llm_credential_id()
-    used_credential_version = resolved_llm_credential_version() if room else None
+    from app.authz.execution_mode import available
+
+    pin_model = room or available(context.tenant_id, context.org_id)
+    used_credential_version = resolved_llm_credential_version() if pin_model else None
     base_url = agent.model.base_url
 
     collected: list[dict[str, Any]] | None = [] if connection_mode == "collect" else None
@@ -238,7 +241,7 @@ async def resolve_agent_context(
         fallback_chain,
         agent,
         AgentCredentialAccess(context, identity),
-        record_credential_ids=room,
+        record_credential_ids=pin_model,
     )
     provider_api_keys: dict[str, str | None] | None = (
         {agent.model.provider: api_key} if api_key else None

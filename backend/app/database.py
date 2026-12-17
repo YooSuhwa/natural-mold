@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 SCOPE_INFO_KEY = "moldy_db_scope"
 REASON_INFO_KEY = "moldy_db_reason"
 ORG_INFO_KEY = "moldy_db_org"
-_SETTINGS = ("app.tenant_id", "app.user_id", "app.scope")
+_SETTINGS = ("app.org_id", "app.tenant_id", "app.user_id", "app.scope")
 
 
 class TenantScoped(Protocol):
@@ -183,11 +183,20 @@ def _set_config(values: dict[str, str]) -> tuple[str, dict[str, str]]:
 def _apply_scope(
     session: Session, _transaction: SessionTransaction, connection: Connection
 ) -> None:
+    if (
+        settings.execution_contract_mode == "enforce"
+        and settings.execution_contract_worker_version == 1
+        and not settings.execution_contract_stopped
+        and _is_postgres_connection(connection)
+    ):
+        connection.execute(text("SELECT set_config('app.execution_worker','1',true)"))
     if not _supports_transaction_settings(connection):
         return
     values = session.info.get(SCOPE_INFO_KEY)
     if values:
-        sql, params = _set_config(values)
+        sql, params = _set_config(
+            {**values, "app.org_id": str(org)} if (org := session_org(session)) else values
+        )
         connection.execute(text(sql), params)
         return
     global _unbound_transactions
@@ -229,7 +238,9 @@ async def bind_tenant(session: AsyncSession, ctx: TenantScoped) -> None:
     if session.in_transaction():
         connection = (await session.connection()).sync_connection
         if connection is not None and _supports_transaction_settings(connection):
-            sql, params = _set_config(values)
+            sql, params = _set_config(
+                {**values, "app.org_id": str(org)} if (org := session_org(session)) else values
+            )
             await session.execute(text(sql), params)
 
 

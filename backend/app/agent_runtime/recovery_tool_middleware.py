@@ -67,6 +67,12 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
         digest,
         isinstance(request.tool, RecoverySafeReadTool),
         child_id=child.child_id if child else None,
+        logical_digest=(
+            recovery_digest(fence.tenant.tenant_id, "execution-arguments", identity[1:])
+            if fence.contract_version
+            else None
+        ),
+        slot=f"{issuer}:{call_id}" if fence.contract_version else None,
     )
 
 
@@ -153,7 +159,10 @@ async def _reject(fence: RunFence, call: ToolDispatch, result: dict[str, Any]) -
 
 
 async def _require_owner(fence: RunFence) -> None:
+    from app.chat_recovery.fence import authorize_boundary
+
     async with open_run_session(fence) as db:
+        await authorize_boundary(db, fence, "model")
         await lock_run_fence(db, fence)
 
 
@@ -226,6 +235,9 @@ class RecoveryToolMiddleware(AgentMiddleware):
                     ):
                         raise ToolRecoveryBlocked("tool_receipt_conflict")
             if room_run is not None:
+                return await handler(request)
+            if request.tool is ask_user and fence.contract_version == 1:
+                await _require_owner(fence)
                 return await handler(request)
         call = _dispatch(request, fence)
         cached = await reserve_dispatch(fence, call)

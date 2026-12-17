@@ -190,6 +190,9 @@ async def enqueue_input_with_result(
     )
     db.add(queued)
     await db.flush()
+    from app.services.execution_contract.chat import enqueue
+
+    await enqueue(db, queued, context)
     return EnqueuedConversationInput(input=queued, created=True)
 
 
@@ -239,6 +242,16 @@ async def persist_direct_input(
         checkpoint_id=checkpoint_id,
         claimed_at=utc_now_naive(),
     )
+    if run.execution_contract_version:
+        from app.services.execution_contract.admission import request_for_run
+
+        req = await request_for_run(db, run.id)
+        if not req:
+            raise queue_input_not_found()
+        persisted.execution_request_id = req.request_id
     db.add(persisted)
     await db.flush()
+    if persisted.execution_request_id and run.source != "resume":
+        req.input_id = persisted.id
+        await db.flush()
     return persisted

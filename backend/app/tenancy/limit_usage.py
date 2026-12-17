@@ -157,9 +157,7 @@ def int_limit(value: object) -> int | None:
     return number if number >= 0 else None
 
 
-async def spend_used(
-    db: AsyncSession, scope: Scope, scope_id: UUID, period: Period, *, org_id: UUID | None = None
-) -> Decimal:
+def daily_cost(scope: Scope, scope_id: UUID, period: Period, *, org_id: UUID | None = None):
     if scope == "agent":
         query = select(func.coalesce(func.sum(DailySpendAgent.total_cost_usd), 0)).where(
             DailySpendAgent.agent_id == scope_id,
@@ -179,7 +177,24 @@ async def spend_used(
         )
         if scope == "user":
             query = query.where(DailySpendUser.org_id == org_id)
-    return Decimal(str(await db.scalar(query) or 0))
+    return query.scalar_subquery()
+
+
+async def spend_used(
+    db: AsyncSession, scope: Scope, scope_id: UUID, period: Period, *, org_id: UUID | None = None
+) -> Decimal:
+    from app.tenancy.company_charges import accounting, company_sum
+
+    cost = daily_cost(scope, scope_id, period, org_id=org_id)
+    if scope == "tenant":
+        async with accounting(db):
+            return Decimal(
+                str(
+                    await db.scalar(select(cost + company_sum(scope_id, period.start, period.end)))
+                    or 0
+                )
+            )
+    return Decimal(str(await db.scalar(select(cost)) or 0))
 
 
 async def load_tenant(db: AsyncSession, tenant_id: UUID) -> Tenant | None:

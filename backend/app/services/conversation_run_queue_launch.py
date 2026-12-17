@@ -117,6 +117,11 @@ async def _launch_claimed_input(
             return None
         try:
             target = await metadata.authorize_queue_target(db, identity, run)
+            if run.execution_contract_version:
+                from app.authz.execution_mode import available
+
+                if not available(target.context.tenant_id, target.context.org_id):
+                    return None
             if identity.agent_id is None:
                 raise metadata.QueueBindingInvalidError
             await require_agent_run(target.context, identity.agent_id)
@@ -434,6 +439,7 @@ async def _fail_claimed_input(
             "failed",
             error_code=error_code,
             error_message="Queued input could not be reconstructed.",
+            pending_connection=bool(org_context and connection),
         )
         await store_connection(db, run.id, connection)
         wait_id = None
@@ -450,6 +456,10 @@ async def _fail_claimed_input(
                 run_id=run.id,
                 items=connection,
             )
+            if not wait_id and run.execution_contract_version:
+                from app.services.execution_contract.admission import transition
+
+                await transition(db, run)
         context = None
         if (
             identity.conversation_source != ROOM_SOURCE

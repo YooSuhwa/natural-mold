@@ -1,0 +1,317 @@
+"""One committed intent per logical slot. A lost response is never a retry token."""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Literal
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.execution_access import Pins, check_access
+from app.chat_recovery.fence import RunFence, lock_run_fence
+from app.chat_recovery.receipts import ToolDispatch, ToolRecoveryBlocked, reserve_locked
+from app.models.conversation_child_task import ConversationChildTask
+from app.models.conversation_run import ConversationRunToolReceipt
+from app.models.execution_contract import Attempt, Effect, Participant, Reservation
+from app.services.execution_contract.identity import ContractError, Scope, digest
+
+
+@dataclass(frozen=True, slots=True)
+class Intent:
+    call_id: str
+    slot: str
+    kind: str
+    arguments: str
+    plan: str
+    idempotency: Literal["read", "key", "none"]
+    item: str = "single"
+
+
+@dataclass(frozen=True, slots=True)
+class Claim:
+    attempt_id: UUID
+    send: bool
+    provider_ref: str | None
+    result: dict[str, Any] | None = None
+
+
+async def plan_effect(db: AsyncSession, actor: Participant, intent: Intent) -> Effect:
+    Scope(actor.tenant_id, actor.org_id).require_active()
+    if not intent.slot or not intent.item or not intent.kind:
+        raise ContractError("unsupported")
+    identity = {
+        "request_id": actor.request_id,
+        "path_id": actor.path_id,
+        "slot_key": intent.slot,
+        "effect_kind": intent.kind,
+        "item_key": intent.item,
+        **Scope(actor.tenant_id, actor.org_id).columns(),
+    }
+    row = await db.scalar(
+        select(Effect)
+        .filter_by(**identity)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row:
+        if (row.args_digest, row.plan_digest, row.idempotency_class, row.call_id) != (
+            intent.arguments,
+            intent.plan,
+            intent.idempotency,
+            intent.call_id,
+        ):
+            raise ContractError("stale")
+        return row
+    row = Effect(
+        **identity,
+        call_id=intent.call_id,
+        args_digest=intent.arguments,
+        plan_digest=intent.plan,
+        idempotency_class=intent.idempotency,
+    )
+    db.add(row)
+    await db.flush()
+    return row
+
+
+async def _actor(db: AsyncSession, fence: RunFence, child: UUID | None) -> Participant:
+    q = select(Participant).where(
+        Participant.run_id == fence.run_id,
+        Participant.tenant_id == fence.tenant.tenant_id,
+        Participant.org_id == fence.tenant.org_id,
+        Participant.caller_user_id == fence.tenant.user_id,
+    )
+    from app.agent_runtime.delegated_child_control import current_child_actor
+
+    current = current_child_actor()
+    if child:
+        task = await db.get(ConversationChildTask, child)
+        if not task or task.current_run_id != fence.run_id:
+            raise ContractError("scope_mismatch")
+        q = q.where(Participant.actor_agent_id == task.child_agent_id)
+    elif current:
+        q = q.where(Participant.actor_agent_id == current.child_agent_id)
+    else:
+        q = q.where(Participant.parent_path_id.is_(None))
+    actor = (await db.scalars(q)).one_or_none()
+    if not actor:
+        raise ContractError("scope_mismatch")
+    return actor
+
+
+async def _prior(db: AsyncSession, row: Effect, call: ToolDispatch | None) -> Claim:
+    last = await db.scalar(
+        select(Attempt)
+        .where(Attempt.effect_id == row.effect_id)
+        .order_by(Attempt.attempt_no.desc())
+        .limit(1)
+    )
+    if not last:
+        raise ContractError("missing_receipt")
+    result = None
+    if call:
+        receipt = await db.get(ConversationRunToolReceipt, (last.run_id, last.storage_id))
+        if (
+            not receipt
+            or receipt.tool_name != call.tool_name
+            or receipt.effect_kind != call.effect_kind
+            or receipt.owner_generation != last.owner_generation
+            or receipt.status != row.state
+            or (not call.read_only and row.state != "auth_rejected")
+            or not isinstance(receipt.result_json, dict)
+        ):
+            raise ContractError("recovery_effect_unconfirmed")
+        result = receipt.result_json
+    return Claim(last.attempt_id, False, row.provider_ref, result)
+
+
+async def claim_effect(
+    db: AsyncSession,
+    effect_id: UUID,
+    fence: RunFence,
+    plan_digest: str,
+    *,
+    pins: Pins,
+    call: ToolDispatch | None = None,
+    paid: bool = False,
+) -> Claim:
+    actor = await _authorize_claim(db, fence, pins, call)
+    return await _claim_locked(db, actor, effect_id, fence, plan_digest, pins, call, paid)
+
+
+async def _authorize_claim(
+    db: AsyncSession, fence: RunFence, pins: Pins | None, call: ToolDispatch | None
+) -> Participant:
+    from app.authz.execution_mode import available
+
+    if fence.contract_version != 1 or not available(fence.tenant.tenant_id, fence.tenant.org_id):
+        raise ContractError("unsupported")
+    actor = await _actor(db, fence, call.child_id if call else None)
+    bound = fence.pins_for(actor.actor_agent_id if actor.parent_path_id else None)
+    if pins is None:
+        pins = Pins(fence.tenant, bound)
+    if not set(bound).issubset(pins.credentials) or pins.context != fence.tenant:
+        raise ContractError("denied")
+    decision = await check_access(db, actor.participant_id, "send", pins)
+    if decision.code == "held":
+        from app.chat_recovery.fence import ExecutionAuthorityUnavailable
+
+        raise ExecutionAuthorityUnavailable("Execution authority temporarily unavailable")
+    if not decision.allowed:
+        raise ContractError("denied")
+    await lock_run_fence(db, fence)
+    return actor
+
+
+async def _claim_locked(
+    db: AsyncSession,
+    actor: Participant,
+    effect_id: UUID,
+    fence: RunFence,
+    plan_digest: str,
+    pins: Pins,
+    call: ToolDispatch | None,
+    paid: bool,
+) -> Claim:
+    row = await db.scalar(
+        select(Effect)
+        .where(
+            Effect.effect_id == effect_id,
+            Effect.request_id == actor.request_id,
+            Effect.path_id == actor.path_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        not row
+        or row.plan_digest != plan_digest
+        or (pins.plan_digest is not None and pins.plan_digest != row.plan_digest)
+        or (
+            call
+            and (
+                row.args_digest != (call.logical_digest or call.arguments_sha256)
+                or row.call_id != call.call_id
+            )
+        )
+    ):
+        raise ContractError("stale")
+    if row.state != "planned":
+        return await _prior(db, row, call)
+    hold = await db.scalar(
+        select(Reservation)
+        .where(Reservation.effect_id == effect_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        row.idempotency_class == "none"
+        and row.effect_kind == "destructive"
+        and (pins.approved_digest != row.plan_digest or not pins.approval_until)
+    ):
+        raise ContractError("approval_required")
+    if (paid or row.effect_kind == "paid") and not hold:
+        raise ContractError("unreserved")
+    if call and await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id)):
+        raise ContractError("missing_effect")
+    if hold:
+        if hold.state != "reserved":
+            raise ContractError("unreserved")
+        from .budget import before_send
+
+        await before_send(db, row, hold)
+    if call:
+        await reserve_locked(db, fence, call)
+        await db.flush()
+    if row.idempotency_class == "key":
+        row.provider_ref = digest(
+            [str(fence.run_id), row.call_id, row.item_key, str(row.effect_id)]
+        )
+    attempt = Attempt(
+        **Scope(actor.tenant_id, actor.org_id).columns(),
+        effect_id=effect_id,
+        participant_id=actor.participant_id,
+        request_id=actor.request_id,
+        path_id=actor.path_id,
+        attempt_no=1,
+        owner_generation=fence.generation,
+        run_id=fence.run_id,
+        storage_id=call.storage_id if call else None,
+    )
+    db.add(attempt)
+    row.state = "dispatching"
+    await db.flush()
+    return Claim(attempt.attempt_id, True, row.provider_ref)
+
+
+async def dispatch_tool(
+    db: AsyncSession, fence: RunFence, call: ToolDispatch
+) -> dict[str, Any] | None:
+    try:
+        actor = await _authorize_claim(db, fence, None, call)
+        pins = Pins(
+            fence.tenant, fence.pins_for(actor.actor_agent_id if actor.parent_path_id else None)
+        )
+        intent = Intent(
+            call.call_id,
+            call.slot or call.storage_id,
+            "tool",
+            call.logical_digest or call.arguments_sha256,
+            digest([call.tool_name, call.effect_kind, actor.policy_version]),
+            "read" if call.read_only else "none",
+            str(call.child_id or "single"),
+        )
+        row = await plan_effect(db, actor, intent)
+        claim = await _claim_locked(db, actor, row.effect_id, fence, intent.plan, pins, call, False)
+        await db.commit()
+        return claim.result
+    except ContractError as exc:
+        raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from exc
+
+
+async def complete_tool(db: AsyncSession, fence: RunFence, call: ToolDispatch, status: str) -> None:
+    pair = (
+        await db.execute(
+            select(Attempt, Effect)
+            .join(Effect, Effect.effect_id == Attempt.effect_id)
+            .where(
+                Attempt.run_id == fence.run_id,
+                Attempt.storage_id == call.storage_id,
+                Attempt.owner_generation == fence.generation,
+                Attempt.ended_at.is_(None),
+                Effect.state == "dispatching",
+                Effect.args_digest == (call.logical_digest or call.arguments_sha256),
+            )
+            .with_for_update()
+        )
+    ).one_or_none()
+    if not pair:
+        raise ToolRecoveryBlocked("tool_receipt_conflict")
+    attempt, row = pair
+    attempt.outcome = row.state = status
+    attempt.ended_at = datetime.now(UTC)
+    row.result_ref = str(attempt.attempt_id)
+
+
+async def mark_uncertain(db: AsyncSession, run_id: UUID, generation: int) -> None:
+    """Under the retiring owner's locked run, before releasing or rotating the fence."""
+    pairs = await db.execute(
+        select(Attempt, Effect)
+        .join(Effect, Effect.effect_id == Attempt.effect_id)
+        .where(
+            Attempt.run_id == run_id,
+            Attempt.owner_generation == generation,
+            Attempt.ended_at.is_(None),
+            Effect.state == "dispatching",
+        )
+        .with_for_update()
+    )
+    for attempt, row in pairs:
+        row.state = attempt.outcome = "unknown"
+        attempt.ended_at = datetime.now(UTC)
+        hold = await db.scalar(
+            select(Reservation).where(Reservation.effect_id == row.effect_id).with_for_update()
+        )
+        if hold and hold.state == "dispatching":
+            hold.state = "unknown"

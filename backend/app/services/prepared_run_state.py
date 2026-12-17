@@ -31,7 +31,7 @@ def mark_prepared_running(
 ) -> Callable[[AsyncSession, ConversationRun], Awaitable[None]]:
     async def mark(db: AsyncSession, run: ConversationRun) -> None:
         await transition_run(db, run, "running", worker_instance_id=worker_instance_id)
-        if room_work:
+        if room_work or run.execution_contract_version:
             claim_run_owner(run, worker_instance_id)
 
     return mark

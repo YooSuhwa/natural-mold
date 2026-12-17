@@ -29,6 +29,7 @@ RUN_IDENTITY_OPTIONS: Final = (
         ConversationRun.agent_id,
         ConversationRun.user_id,
         ConversationRun.status,
+        ConversationRun.execution_contract_version,
         *run_attribution_attrs(),
         raiseload=True,
     ),
@@ -41,6 +42,7 @@ RUN_TERMINAL_OPTIONS: Final = (
         ConversationRun.agent_id,
         ConversationRun.user_id,
         ConversationRun.status,
+        ConversationRun.execution_contract_version,
         ConversationRun.source,
         ConversationRun.completed_at,
         ConversationRun.cancel_requested_at,
@@ -57,6 +59,7 @@ INPUT_TERMINAL_OPTIONS: Final = load_only(
     ConversationRunInput.run_id,
     ConversationRunInput.status,
     ConversationRunInput.revision,
+    ConversationRunInput.execution_request_id,
     raiseload=True,
 )
 

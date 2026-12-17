@@ -56,6 +56,7 @@ def unsupported(reason: str) -> PreparedRunUnsupportedError:
 
 LEGACY_FALLBACK_REASONS: frozenset[str] = frozenset(
     {
+        "execution_receipt",
         "attachment_input",
         "document_input",
         "child_mcp",

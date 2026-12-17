@@ -140,12 +140,14 @@ async def build_subagents_config(
         parent_cfg.run_path == "chat" and not is_trigger_mode and not parent_cfg.room_execution
     )
     if links and private_chat:
+        from app.authz.execution_mode import available
         from app.child_tasks.persistence import has_open_child_tasks
         from app.guardrails.events import parse_uuid
 
         conversation_id = parse_uuid(parent_cfg.thread_id)
         if conversation_id and (
             (enabled := await child_instructions_allowed(db, parent_cfg.org_context))
+            or available(parent_cfg.org_context.tenant_id, parent_cfg.org_context.org_id)
             or await has_open_child_tasks(
                 db, context=parent_cfg.org_context, conversation_id=conversation_id
             )
@@ -186,15 +188,6 @@ async def build_subagents_config(
             parent_required=child_link_required(plan, link),
         )
         parent_cfg.add_connection_skipped(child_runtime.connection_skipped)
-        parent_cfg.child_spend_models[child_identity.runtime_name] = SpendModel(
-            child.model.id,
-            float(child.model.cost_per_input_token)
-            if child.model.cost_per_input_token is not None
-            else None,
-            float(child.model.cost_per_output_token)
-            if child.model.cost_per_output_token is not None
-            else None,
-        )
         child_cfg = AgentConfig(
             org_context=parent_cfg.org_context,
             provider=child.model.provider,
@@ -232,6 +225,22 @@ async def build_subagents_config(
             resolved_model_credential_id=child_credential_id,
             resolved_model_credential_version=child_credential_version,
             run_path="subagent",
+        )
+        from app.authz.execution_mode import available as contract_available
+        from app.authz.execution_pins import credential_pins
+
+        parent_cfg.child_spend_models[child_identity.runtime_name] = SpendModel(
+            child.model.id,
+            float(child.model.cost_per_input_token)
+            if child.model.cost_per_input_token is not None
+            else None,
+            float(child.model.cost_per_output_token)
+            if child.model.cost_per_output_token is not None
+            else None,
+            agent_id=child.id,
+            credentials=credential_pins(child_cfg)
+            if contract_available(context.tenant_id, context.org_id)
+            else (),
         )
         parent_cfg.secret_values.update(collect_cfg_secret_values(child_cfg))
 

@@ -233,6 +233,14 @@ async def _recover(
             return False
         if not _matches(run, row, stale_before):
             return False
+        if run.execution_contract_version:
+            from app.authz.execution_mode import available, bind_org
+
+            if run.tenant_id and run.org_id:
+                await bind_org(db, run.tenant_id, run.org_id)
+            if not run.tenant_id or not run.org_id or not available(run.tenant_id, run.org_id):
+                await _stop(db, run, "recovery_disabled")
+                return False
         if await _external_effect_needs_review(db, run.id, room=room):
             await _stop(db, run, "recovery_effect_unconfirmed")
             return False
@@ -382,6 +390,10 @@ async def _recover(
         except RecoveryCheckpointBlocked as exc:
             await _stop(db, run, exc.code)
             return False
+        if run.execution_contract_version:
+            from app.services.execution_contract.effects import mark_uncertain
+
+            await mark_uncertain(db, run.id, run.owner_generation)
         fence = claim_run_owner(run, registry.worker_instance_id)
         run.recovery_attempts += 1
         await wake.announce(db, run.id)

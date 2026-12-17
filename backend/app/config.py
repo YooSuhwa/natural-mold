@@ -45,6 +45,10 @@ class Settings(AuthzSettings):
     db_pool_timeout: int = 30
     db_pool_recycle: int = 1800
 
+    execution_contract_mode: Literal["off", "observe", "enforce"] = "off"
+    execution_contract_trials: dict[UUID, list[UUID]] = {}
+    execution_contract_worker_version: int = 1
+    execution_contract_stopped: bool = False
     openai_api_key: str = ""
     openai_prompt_cache_org_ids: frozenset[UUID] = frozenset()
     anthropic_api_key: str = ""
