@@ -1,0 +1,288 @@
+{
+  "date": "2026-12-18",
+  "base": "a71bd7efd9c571cc69d3c8fcfa60469fc43bb503",
+  "model": "LiteLLM gpt-5.4-mini",
+  "model_totals": {
+    "http_200": 16,
+    "kinds": {
+      "chat": 15,
+      "followup": 1
+    },
+    "tokens": 117795,
+    "usd": "0.06367875",
+    "usage_rows": 11,
+    "input_tokens": 117501,
+    "output_tokens": 294
+  },
+  "http_checks": {
+    "unique_request_bodies": 16,
+    "unique_response_ids": 16,
+    "matched_spend_events": 16,
+    "worker_http": 14,
+    "api_http": 2,
+    "model_attempts": 15,
+    "chat_runs": 10,
+    "completed_runs": 6,
+    "unconfirmed_runs": 4,
+    "followup_posts": 3,
+    "followup_model_calls": 1
+  },
+  "by_case": {
+    "timeout_before_ui_fix": {
+      "http_200": 1,
+      "kinds": {
+        "chat": 1
+      },
+      "tokens": 7782,
+      "usd": "0.00592650"
+    },
+    "blocked_provider": {
+      "http_200": 2,
+      "kinds": {
+        "chat": 2
+      },
+      "tokens": 15586,
+      "usd": "0.00661425"
+    },
+    "blocked_legacy_api_url": {
+      "http_200": 2,
+      "kinds": {
+        "chat": 2
+      },
+      "tokens": 15544,
+      "usd": "0.00656775"
+    },
+    "blocked_credential_id": {
+      "http_200": 2,
+      "kinds": {
+        "chat": 2
+      },
+      "tokens": 15595,
+      "usd": "0.00662100"
+    },
+    "blocked_connection_revision": {
+      "http_200": 2,
+      "kinds": {
+        "chat": 2
+      },
+      "tokens": 15537,
+      "usd": "0.00656250"
+    },
+    "guard_preflight_stop": {
+      "http_200": 1,
+      "kinds": {
+        "chat": 1
+      },
+      "tokens": 7796,
+      "usd": "0.00594075"
+    },
+    "real_tavily": {
+      "http_200": 2,
+      "kinds": {
+        "chat": 2
+      },
+      "tokens": 16720,
+      "usd": "0.00756975"
+    },
+    "loopback_http_400": {
+      "http_200": 1,
+      "kinds": {
+        "chat": 1
+      },
+      "tokens": 7790,
+      "usd": "0.00593250"
+    },
+    "timeout_after_ui_fix": {
+      "http_200": 1,
+      "kinds": {
+        "chat": 1
+      },
+      "tokens": 7774,
+      "usd": "0.00592050"
+    },
+    "ordinary": {
+      "http_200": 1,
+      "kinds": {
+        "chat": 1
+      },
+      "tokens": 7496,
+      "usd": "0.00568200"
+    },
+    "suggestion": {
+      "http_200": 1,
+      "kinds": {
+        "followup": 1
+      },
+      "tokens": 175,
+      "usd": "0.00034125"
+    }
+  },
+  "model_calls": [
+    {
+      "case": "timeout_before_ui_fix",
+      "kind": "chat",
+      "after": "user",
+      "input": 7758,
+      "output": 24,
+      "usd": "0.00592650"
+    },
+    {
+      "case": "blocked_provider",
+      "kind": "chat",
+      "after": "user",
+      "input": 7754,
+      "output": 24,
+      "usd": "0.00592350"
+    },
+    {
+      "case": "blocked_provider",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7803,
+      "output": 5,
+      "usd": "0.00069075"
+    },
+    {
+      "case": "blocked_legacy_api_url",
+      "kind": "chat",
+      "after": "user",
+      "input": 7736,
+      "output": 20,
+      "usd": "0.00589200"
+    },
+    {
+      "case": "blocked_legacy_api_url",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7783,
+      "output": 5,
+      "usd": "0.00067575"
+    },
+    {
+      "case": "blocked_credential_id",
+      "kind": "chat",
+      "after": "user",
+      "input": 7758,
+      "output": 24,
+      "usd": "0.00592650"
+    },
+    {
+      "case": "blocked_credential_id",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7808,
+      "output": 5,
+      "usd": "0.00069450"
+    },
+    {
+      "case": "blocked_connection_revision",
+      "kind": "chat",
+      "after": "user",
+      "input": 7732,
+      "output": 20,
+      "usd": "0.00588900"
+    },
+    {
+      "case": "blocked_connection_revision",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7780,
+      "output": 5,
+      "usd": "0.00067350"
+    },
+    {
+      "case": "guard_preflight_stop",
+      "kind": "chat",
+      "after": "user",
+      "input": 7771,
+      "output": 25,
+      "usd": "0.00594075"
+    },
+    {
+      "case": "real_tavily",
+      "kind": "chat",
+      "after": "user",
+      "input": 7759,
+      "output": 25,
+      "usd": "0.00593175"
+    },
+    {
+      "case": "real_tavily",
+      "kind": "chat",
+      "after": "tool",
+      "input": 8904,
+      "output": 32,
+      "usd": "0.00163800"
+    },
+    {
+      "case": "loopback_http_400",
+      "kind": "chat",
+      "after": "user",
+      "input": 7766,
+      "output": 24,
+      "usd": "0.00593250"
+    },
+    {
+      "case": "timeout_after_ui_fix",
+      "kind": "chat",
+      "after": "user",
+      "input": 7750,
+      "output": 24,
+      "usd": "0.00592050"
+    },
+    {
+      "case": "ordinary",
+      "kind": "chat",
+      "after": "user",
+      "input": 7480,
+      "output": 16,
+      "usd": "0.00568200"
+    },
+    {
+      "case": "suggestion",
+      "kind": "followup",
+      "after": "user",
+      "input": 159,
+      "output": 16,
+      "usd": "0.00034125"
+    }
+  ],
+  "search": {
+    "external_tavily_calls": 1,
+    "external_probes": 0,
+    "http_status": 200,
+    "key_matches": true,
+    "results": 3,
+    "response_credits": 1,
+    "configured_company_usd": "0.01000000",
+    "isolated_quota_debits": 5,
+    "unconfirmed_test_reservations": 4,
+    "usage_reads": [
+      {
+        "usage": 104,
+        "search_usage": 103
+      },
+      {
+        "usage": 104,
+        "search_usage": 103
+      },
+      {
+        "usage": 104,
+        "search_usage": 103
+      },
+      {
+        "usage": 104,
+        "search_usage": 103
+      },
+      {
+        "usage": 104,
+        "search_usage": 103
+      }
+    ]
+  },
+  "notes": [
+    "Matched gateway usage and costs by request order and run, including failed turns. Estimated cost on 11 aggregated usage rows rounds to six decimals. Settled events and all daily totals agree at eight decimals.",
+    "The four test holds cover two injected timeouts, one local transport guard stop and one loopback HTTP 400 while the worker restarted. None was an external Tavily request. They are excluded from settled charges.",
+    "The search price is configured test data. The provider invoice cannot be inferred from the response alone."
+  ]
+}
