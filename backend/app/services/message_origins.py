@@ -1,4 +1,4 @@
-from uuid import UUID, uuid5
+from uuid import UUID
 
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -11,7 +11,7 @@ from app.authz.conversation_scope import load_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.authz.trigger_scope import personal_trigger_predicate
-from app.conversation_runs.sources import AGENT_SOURCES
+from app.conversation_runs.sources import AGENT_SOURCES, schedule_input_id
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
@@ -32,10 +32,6 @@ class Origin(BaseModel):
     agent_id: UUID | None = None
     trigger_id: UUID | None = None
     run_id: UUID | None = None
-
-
-def schedule_input_id(run: UUID) -> str:
-    return str(uuid5(run, "moldy.schedule.input.v1"))
 
 
 async def message_origins(

@@ -86,7 +86,7 @@ async def _configure_trigger_subagents(request: _TriggerSubagentBuild) -> None:
 
 async def _invoke_trigger(request: _TriggerInvocation) -> str | TriggerAwaitingApproval:
     from app.agent_runtime.message_utils import RuntimeMessage
-    from app.services.message_origins import schedule_input_id
+    from app.conversation_runs.sources import schedule_input_id
 
     message: RuntimeMessage = {"role": "user", "content": request.input_message}
     if request.trigger_run_id:

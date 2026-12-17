@@ -127,7 +127,7 @@ async def lock_trigger_envelope(
         raise PreparedTriggerStaleError("envelope_not_queued")
     if envelope.input_message != trigger.input_message:
         raise PreparedTriggerStaleError("input_changed")
-    from app.services.message_origins import schedule_input_id
+    from app.conversation_runs.sources import schedule_input_id
 
     return [
         {"role": "user", "content": envelope.input_message, "id": schedule_input_id(envelope.id)}
