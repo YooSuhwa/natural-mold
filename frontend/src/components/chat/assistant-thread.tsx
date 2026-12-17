@@ -19,6 +19,7 @@ import {
 } from '@assistant-ui/react'
 import { ArrowDownIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { useOriginalMessage } from './use-original-message'
 import { ChatSearchOverlay } from '@/components/chat/chat-search-overlay'
 import { Button } from '@/components/ui/button'
 import { MissionControlBar } from '@/components/chat/mission-control-bar'
@@ -187,6 +188,11 @@ export function AssistantThread({
   )
   const [searchQuery, setSearchQuery] = useState<string | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  useOriginalMessage(
+    viewportRef,
+    isRoom || isBuilder || olderHistoryDisabled ? undefined : conversationId,
+    loadOlderHistory,
+  )
   useLayoutEffect(() => {
     const viewport = viewportRef.current
     if (isRoom && roomLatestMessageId && roomFollowsLatest.current && viewport) {

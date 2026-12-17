@@ -2,7 +2,7 @@
 
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 import { useRef, useState } from 'react'
-import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { useFormatter, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import { useChatConversationId } from './conversation-context'
 
 interface Origin {
   source: string
+  message_id: string | null
   title: string | null
   sender: string | null
   recipient: string | null
@@ -116,13 +117,15 @@ function VerifiedOrigin({
 }) {
   const scope = currentOrgScope()
   const t = useTranslations('chat.inboxMessage')
+  const router = useRouter()
   const query = useQuery({
     queryKey: conversationQueryKeys.origins(id, owner, scope.generation),
     gcTime: 0,
     retry: false,
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
-    queryFn: () => apiFetch<Record<string, Origin>>(`/api/conversations/${id}/message-origins`),
+    queryFn: ({ signal }) =>
+      apiFetch<Record<string, Origin>>(`/api/conversations/${id}/message-origins`, { signal }),
   })
   if (
     !query.isFetchedAfterMount ||
@@ -131,10 +134,25 @@ function VerifiedOrigin({
     !isOrgScopeCurrent(scope)
   )
     return null
-  const origin = ids.flatMap((key) =>
-    key && Object.hasOwn(query.data, key) ? [query.data[key]] : [],
-  )[0]
-  if (!origin) return null
+  const key = ids.find((key) => key && Object.hasOwn(query.data, key))
+  if (!key) return null
+  const origin = query.data[key]
+  const visit = async () => {
+    const refreshed = await query.refetch()
+    const latest = refreshed.isSuccess ? refreshed.data[key] : undefined
+    if (
+      !latest?.agent_id ||
+      !latest.conversation_id ||
+      !isOrgScopeCurrent(scope) ||
+      latest.agent_id !== origin.agent_id ||
+      latest.conversation_id !== origin.conversation_id ||
+      latest.message_id !== origin.message_id ||
+      latest.source !== origin.source
+    )
+      return
+    const hash = latest.message_id ? '#message=' + encodeURIComponent(latest.message_id) : ''
+    router.push(`/agents/${latest.agent_id}/conversations/${latest.conversation_id}${hash}`)
+  }
   const schedule = origin.source === 'scheduled' || origin.source === 'run_now'
   const label = schedule
     ? origin.source === 'scheduled'
@@ -153,13 +171,14 @@ function VerifiedOrigin({
         <Firing origin={origin} owner={owner} />
       )}
       {origin.title && origin.agent_id && origin.conversation_id && (
-        <Link
-          prefetch={false}
-          className="min-w-0 text-primary-strong-text hover:underline"
-          href={`/agents/${origin.agent_id}/conversations/${origin.conversation_id}`}
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto min-w-0 max-w-full whitespace-normal break-all p-0 text-xs"
+          onClick={visit}
         >
           {t('origin', { title: redactSensitiveText(origin.title) })}
-        </Link>
+        </Button>
       )}
     </div>
   )
