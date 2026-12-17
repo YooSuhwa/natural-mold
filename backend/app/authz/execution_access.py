@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
 from app.authz.execution_lock_cursor import ExecutionProofError
+from app.authz.execution_pins import CredentialPin, ResourcePin, binding_current
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.run_agent_loader import authorize_shared_tree
@@ -26,7 +27,7 @@ from app.services.agent_lifecycle_locks import read_agent_tree
 @dataclass(frozen=True, slots=True)
 class Pins:
     context: OrgContext
-    credentials: tuple[tuple[UUID, str], ...] = ()
+    credentials: tuple[CredentialPin, ...] = ()
     policy_epoch: int | None = None
     approval_until: datetime | None = None
     plan_digest: str | None = None
@@ -120,7 +121,14 @@ async def check_access(
         or actor.policy_version != (run.runtime_policy_hash or str(run.runtime_policy_version))
     ):
         return Decision("stale")
-    for key, revision in sorted(pins.credentials):
+    credentials = set()
+    resources = [p for p in pins.credentials if isinstance(p, ResourcePin)]
+    for resource in sorted(resources, key=lambda r: (r.kind, r.resource_id.bytes)):
+        if not await binding_current(db, ctx, actor.credential_subject_user_id, resource):
+            return Decision("denied")
+        credentials.add((resource.credential_id, resource.revision))
+    credentials.update(p for p in pins.credentials if isinstance(p, tuple))
+    for key, revision in sorted(credentials):
         row = await db.scalar(
             select(Credential)
             .where(Credential.id == key, Credential.tenant_id == ctx.tenant_id)

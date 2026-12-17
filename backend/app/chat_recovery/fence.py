@@ -6,12 +6,9 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from app.agent_runtime.runtime_config import AgentConfig
 
 from langgraph.errors import GraphBubbleUp
 from sqlalchemy import Select, select
@@ -19,13 +16,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
 from app.authz.conversation_run_scope import owned_run_predicate
+from app.authz.execution_pins import CredentialPin
 from app.authz.org_context import OrgContext
 from app.database import async_session, tenant_session
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun, utc_now_naive
 
+if TYPE_CHECKING:
+    from app.agent_runtime.runtime_config import AgentConfig
+
 
 class RunOwnershipLost(GraphBubbleUp, RuntimeError):
     """A worker can no longer act on behalf of this running generation."""
+
+
+class ExecutionAuthorityUnavailable(RunOwnershipLost):
+    """A fresh authorization decision could not be obtained."""
 
 
 class ExecutionPermissionChanged(RunOwnershipLost):
@@ -42,36 +47,35 @@ class RunFence:
     conversation_id: uuid.UUID
     started_at: datetime | None = None
     contract_version: int | None = None
-    credentials: tuple[tuple[uuid.UUID, str], ...] = ()
-    child_credentials: tuple[tuple[uuid.UUID, tuple[tuple[uuid.UUID, str], ...]], ...] = ()
+    credentials: tuple[CredentialPin, ...] = ()
+    child_credentials: tuple[tuple[uuid.UUID, tuple[CredentialPin, ...]], ...] = ()
 
-    def pins_for(self, child_agent_id: uuid.UUID | None) -> tuple[tuple[uuid.UUID, str], ...]:
+    child_paths: tuple[tuple[str, uuid.UUID], ...] = ()
+
+    def with_config(self, cfg: AgentConfig) -> RunFence:
+        from app.authz.execution_pins import credential_pins
+
+        children = cfg.child_spend_models
+        return replace(
+            self,
+            credentials=credential_pins(cfg),
+            child_credentials=tuple(
+                (child.agent_id, child.credentials) for child in children.values() if child.agent_id
+            ),
+            child_paths=tuple(
+                (f"root/{name}", child.agent_id)
+                for name, child in children.items()
+                if child.agent_id
+            ),
+        )
+
+    def pins_for(self, child_agent_id: uuid.UUID | None) -> tuple[CredentialPin, ...]:
         if child_agent_id is None:
             return self.credentials
         children = dict(self.child_credentials)
         if child_agent_id not in children and (children or self.credentials):
             raise ExecutionPermissionChanged("Unbound execution participant")
         return children.get(child_agent_id, ())
-
-
-def credential_pins(cfg: AgentConfig) -> tuple[tuple[uuid.UUID, str], ...]:
-    from app.chat_recovery.identity import CONNECTION_REVISION
-
-    bindings = [(cfg.resolved_model_credential_id, cfg.resolved_model_credential_version)]
-    bindings.extend(
-        (
-            tool.get("credential_id"),
-            tool.get("execution_credential_revision") or tool.get(CONNECTION_REVISION),
-        )
-        for tool in cfg.tools_config
-    )
-    bindings.extend(
-        (model.get("resolved_credential_id"), model.get("resolved_credential_version"))
-        for model in cfg.model_fallback_chain or ()
-    )
-    return tuple(
-        dict.fromkeys((uuid.UUID(str(key)), str(version or "")) for key, version in bindings if key)
-    )
 
 
 _current: ContextVar[RunFence | None] = ContextVar("conversation_run_fence", default=None)
@@ -192,7 +196,9 @@ async def lock_current_output(
     )
 
 
-async def authorize_boundary(db: AsyncSession, fence: RunFence, action: str) -> None:
+async def authorize_boundary(
+    db: AsyncSession, fence: RunFence, action: str, *, participant_path: str | None = None
+) -> None:
     if fence.contract_version is None:
         return
     from app.authz.execution_access import Pins, check_access
@@ -204,12 +210,20 @@ async def authorize_boundary(db: AsyncSession, fence: RunFence, action: str) -> 
         action != "publish" and not available(ctx.tenant_id, ctx.org_id)
     ):
         raise ExecutionPermissionChanged("Execution contract paused")
-    from app.agent_runtime.delegated_child_control import active_child
+    from app.agent_runtime.delegated_child_control import active_child, current_child_actor
 
     child = active_child()
     if child and child.run_id != fence.run_id:
         raise ExecutionPermissionChanged("Child belongs to a different run")
-    agent_id = child.lifecycle.child_agent_id if child else None
+    current = current_child_actor()
+    agent_id = current.child_agent_id if current else None
+    if participant_path and participant_path != "root":
+        from app.agent_runtime.prepared_subagent_catalog import GENERAL_PURPOSE_NAME
+
+        target = dict(fence.child_paths).get(participant_path)
+        if not target and participant_path != f"root/{GENERAL_PURPOSE_NAME}":
+            raise ExecutionPermissionChanged("Unbound prepared participant")
+        agent_id = target
     pid = await db.scalar(
         select(Participant.participant_id).where(
             Participant.run_id == fence.run_id,
@@ -220,8 +234,10 @@ async def authorize_boundary(db: AsyncSession, fence: RunFence, action: str) -> 
             else Participant.parent_path_id.is_(None),
         )
     )
-    if (
-        not pid
-        or not (await check_access(db, pid, action, Pins(ctx, fence.pins_for(agent_id)))).allowed
-    ):
+    if not pid:
+        raise ExecutionPermissionChanged("Missing execution participant")
+    decision = await check_access(db, pid, action, Pins(ctx, fence.pins_for(agent_id)))
+    if decision.code == "held":
+        raise ExecutionAuthorityUnavailable("Execution authority temporarily unavailable")
+    if not decision.allowed:
         raise ExecutionPermissionChanged("Execution permission changed")

@@ -60,6 +60,7 @@ class ModelCharge:
     cost_usd: float | None
     model_id: uuid.UUID | None = None
     usage_date: date | None = None
+    actor_agent_id: uuid.UUID | None = None
 
 
 @dataclass

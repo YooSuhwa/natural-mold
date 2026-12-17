@@ -117,15 +117,6 @@ async def resolve_prepared_children(
         cfg.add_connection_skipped(child_runtime.connection_skipped)
         tool_configs = child_runtime.tools_config
         require_frozen_connections(tool_configs, excluded=bool(plan.excluded), subject=subject)
-        cfg.child_spend_models[identity.runtime_name] = SpendModel(
-            child.model.id,
-            float(child.model.cost_per_input_token)
-            if child.model.cost_per_input_token is not None
-            else None,
-            float(child.model.cost_per_output_token)
-            if child.model.cost_per_output_token is not None
-            else None,
-        )
         child_cfg = AgentConfig(
             org_context=context,
             provider=child.model.provider,
@@ -154,6 +145,22 @@ async def resolve_prepared_children(
             resolved_model_credential_id=child_credential_id,
             resolved_model_credential_version=child_credential_version,
             run_path="subagent",
+        )
+        from app.authz.execution_mode import available as contract_available
+        from app.authz.execution_pins import credential_pins
+
+        cfg.child_spend_models[identity.runtime_name] = SpendModel(
+            child.model.id,
+            float(child.model.cost_per_input_token)
+            if child.model.cost_per_input_token is not None
+            else None,
+            float(child.model.cost_per_output_token)
+            if child.model.cost_per_output_token is not None
+            else None,
+            agent_id=child.id,
+            credentials=credential_pins(child_cfg)
+            if contract_available(context.tenant_id, context.org_id)
+            else (),
         )
         policy = await write_policy(child_cfg, db, is_trigger_mode=is_trigger_mode)
         if policy != "off":

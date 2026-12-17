@@ -187,7 +187,11 @@ async def _used(
     posted = (
         select(func.coalesce(func.sum(ChargeLink.amount * ChargeLink.direction), 0))
         .join(Allocation, Allocation.reservation_id == ChargeLink.reservation_id)
-        .where(Allocation.period_id == period.period_id, ChargeLink.tenant_id == row.tenant_id)
+        .where(
+            Allocation.period_id == period.period_id,
+            ChargeLink.tenant_id == row.tenant_id,
+            Allocation.allocated > Allocation.released,
+        )
     )
     if not window.period:
         return Decimal(str(await db.scalar(select(outstanding + posted.scalar_subquery()))))

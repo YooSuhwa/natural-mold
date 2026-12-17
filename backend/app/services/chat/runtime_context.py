@@ -206,7 +206,10 @@ async def build_tools_config(
 
         revision = getattr(resolved, "execution_revision", None)
         if revision and available(context.tenant_id, context.org_id):
-            return {"execution_credential_revision": revision}
+            return {
+                "execution_credential_revision": revision,
+                "execution_credential_mode": resolved.mode,
+            }
         return {}
 
     def required(kind: str, target: Any, declared: bool) -> bool:

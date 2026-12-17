@@ -16,6 +16,7 @@ from typing import Final, assert_never
 
 from app.migrations.org_authz_v1.rls_children import CHILDREN, Parent
 from app.migrations.org_authz_v1.rls_manifest import (
+    ACCOUNTING_READ_TABLES,
     DIRECT_TENANT,
     GLOBAL_IDENTITY,
     GLOBAL_SELF,
@@ -196,11 +197,7 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         org = "nullif(current_setting('app.org_id', true), '')::uuid"
         write = f"{company} AND (org_id = {org} OR (scope_kind = 'tenant' AND {accounting}))"
         read = write
-        if name in {
-            "execution_reservations",
-            "execution_reservation_scopes",
-            "execution_charge_links",
-        }:
+        if name in ACCOUNTING_READ_TABLES:
             read = f"({write}) OR ({company} AND {accounting})"
         return TablePolicy(name, *_scoped(read, write))
     if name in DIRECT_TENANT:
@@ -230,7 +227,7 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
 
 def create_policy_sql(quote: Quote, policy: TablePolicy) -> tuple[str, ...]:
     table = quote(policy.table)
-    if policy.table.startswith("execution_") and policy.read != policy.write:
+    if policy.table in ACCOUNTING_READ_TABLES:
         return (
             f"DROP POLICY IF EXISTS {POLICY}_read ON {table}",
             f"DROP POLICY IF EXISTS {POLICY} ON {table}",

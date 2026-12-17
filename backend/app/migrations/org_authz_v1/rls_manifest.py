@@ -24,6 +24,10 @@ from sqlalchemy.engine import Connection
 
 from app.migrations.org_authz_v1.rls_children import CHILDREN
 
+ACCOUNTING_READ_TABLES: Final = frozenset(
+    {"execution_reservations", "execution_reservation_scopes", "execution_charge_links"}
+)
+
 DIRECT_TENANT: Final = frozenset(
     {
         "execution_attempts",

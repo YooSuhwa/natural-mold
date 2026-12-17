@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from app.agent_runtime.chat_steer_protocol import ChatSteerStore
     from app.agent_runtime.room_actor_policy import RoomActorPolicy
     from app.agent_runtime.room_skill_connections import RoomSkillConnection
+    from app.authz.execution_pins import CredentialPin
     from app.authz.runtime_access_planner import RuntimeAccessPlan
     from app.conversation_gate.policy import GatePolicy
     from app.guardrails.rules import RuleSet
@@ -61,6 +62,8 @@ class SpendModel:
     model_id: uuid.UUID
     input_rate: float | None
     output_rate: float | None
+    agent_id: uuid.UUID | None = None
+    credentials: tuple[CredentialPin, ...] = field(default=(), repr=False)
 
 
 @dataclass
@@ -125,6 +128,7 @@ class AgentConfig:
     secret_values: set[str] = field(default_factory=set)
     access_plan: RuntimeAccessPlan | None = None
     usage_root_agent_id: str | None = None
+    execution_credentials: tuple[CredentialPin, ...] = field(default=(), kw_only=True, repr=False)
     child_spend_models: dict[str, SpendModel] = field(default_factory=dict, kw_only=True)
     llm_credential_scope: str | None = None
     resolved_model_credential_id: str | None = field(default=None, kw_only=True)

@@ -82,11 +82,16 @@ async def _actor(db: AsyncSession, fence: RunFence, child: UUID | None) -> Parti
         Participant.org_id == fence.tenant.org_id,
         Participant.caller_user_id == fence.tenant.user_id,
     )
+    from app.agent_runtime.delegated_child_control import current_child_actor
+
+    current = current_child_actor()
     if child:
         task = await db.get(ConversationChildTask, child)
         if not task or task.current_run_id != fence.run_id:
             raise ContractError("scope_mismatch")
         q = q.where(Participant.actor_agent_id == task.child_agent_id)
+    elif current:
+        q = q.where(Participant.actor_agent_id == current.child_agent_id)
     else:
         q = q.where(Participant.parent_path_id.is_(None))
     actor = (await db.scalars(q)).one_or_none()
@@ -136,19 +141,24 @@ async def claim_effect(
 
 
 async def _authorize_claim(
-    db: AsyncSession, fence: RunFence, pins: Pins, call: ToolDispatch | None
+    db: AsyncSession, fence: RunFence, pins: Pins | None, call: ToolDispatch | None
 ) -> Participant:
     from app.authz.execution_mode import available
 
     if fence.contract_version != 1 or not available(fence.tenant.tenant_id, fence.tenant.org_id):
         raise ContractError("unsupported")
     actor = await _actor(db, fence, call.child_id if call else None)
-    bound = fence.pins_for(actor.actor_agent_id if call and call.child_id else None)
-    if (
-        not set(bound).issubset(pins.credentials)
-        or pins.context != fence.tenant
-        or not (await check_access(db, actor.participant_id, "send", pins)).allowed
-    ):
+    bound = fence.pins_for(actor.actor_agent_id if actor.parent_path_id else None)
+    if pins is None:
+        pins = Pins(fence.tenant, bound)
+    if not set(bound).issubset(pins.credentials) or pins.context != fence.tenant:
+        raise ContractError("denied")
+    decision = await check_access(db, actor.participant_id, "send", pins)
+    if decision.code == "held":
+        from app.chat_recovery.fence import ExecutionAuthorityUnavailable
+
+        raise ExecutionAuthorityUnavailable("Execution authority temporarily unavailable")
+    if not decision.allowed:
         raise ContractError("denied")
     await lock_run_fence(db, fence)
     return actor
@@ -239,9 +249,10 @@ async def dispatch_tool(
     db: AsyncSession, fence: RunFence, call: ToolDispatch
 ) -> dict[str, Any] | None:
     try:
-        child = await _actor(db, fence, call.child_id) if call.child_id else None
-        pins = Pins(fence.tenant, fence.pins_for(child.actor_agent_id if child else None))
-        actor = await _authorize_claim(db, fence, pins, call)
+        actor = await _authorize_claim(db, fence, None, call)
+        pins = Pins(
+            fence.tenant, fence.pins_for(actor.actor_agent_id if actor.parent_path_id else None)
+        )
         intent = Intent(
             call.call_id,
             call.slot or call.storage_id,

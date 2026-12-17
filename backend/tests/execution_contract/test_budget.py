@@ -167,3 +167,32 @@ async def test_conflicting_proof_keeps_reservation(db, outcome):
         )
     await db.refresh(hold)
     assert hold.state == "dispatching"
+
+
+async def test_moved_bundle_posts_only_to_the_new_scope(db):
+    _, actor, token = await owned(db)
+    now = datetime.now(UTC)
+    previous = Lifetime("bundle", uuid4(), now, Decimal(70))
+    current = Lifetime("bundle", uuid4(), now, Decimal(70))
+    quote = Quote(Decimal(70), "version", "test", quote_id=uuid4())
+    first = await plan_effect(db, actor, intent())
+    await reserve(db, first, quote, (previous,))
+    renewed = Quote(Decimal(70), "version", "test", quote_id=uuid4())
+    await reserve(db, first, renewed, (current,), renew=True)
+    await db.commit()
+    confirmed = await claim_effect(
+        db, first.effect_id, token, first.plan_digest, pins=Pins(token.tenant)
+    )
+    await db.commit()
+    await reconcile(
+        db,
+        confirmed.attempt_id,
+        Evidence("charged", "ref"),
+        (Line(uuid4(), Decimal(25), now.date()),),
+    )
+    await db.commit()
+    second = await plan_effect(db, actor, intent("second"))
+    assert (await reserve(db, second, quote, (previous,))).state == "reserved"
+    third = await plan_effect(db, actor, intent("third"))
+    with pytest.raises(ContractError, match="budget_exceeded"):
+        await reserve(db, third, quote, (current,))

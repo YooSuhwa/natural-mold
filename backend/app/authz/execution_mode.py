@@ -32,8 +32,14 @@ async def bind_org(db: AsyncSession, tenant: UUID, org: UUID) -> None:
     """A tenant-only queue worker has resolved and locked the conversation's organization."""
     if session_tenant(db) not in {None, tenant} or session_org(db) not in {None, org}:
         raise HTTPException(404, "대화를 찾을 수 없습니다.")
-    if is_postgres(db) and session_org(db) is None:
+    if not is_postgres(db):
+        return
+    if session_org(db) is None:
         current = await db.scalar(text("SELECT current_setting('app.org_id',true)"))
         if current and current != str(org):
             raise HTTPException(404, "대화를 찾을 수 없습니다.")
         await db.execute(text("SELECT set_config('app.org_id',:org,true)"), {"org": str(org)})
+    if settings.execution_contract_worker_version == 1 and (
+        settings.execution_contract_mode != "enforce" or settings.execution_contract_stopped
+    ):
+        await db.execute(text("SELECT set_config('app.execution_worker','1',true)"))

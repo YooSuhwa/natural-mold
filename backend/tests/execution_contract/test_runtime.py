@@ -66,7 +66,10 @@ async def test_g04_prepared_lease_and_g05_child(db, tmp_path, monkeypatch, revok
     )
     seed = active.seeded
     run = await db.get(ConversationRun, seed.run_id, populate_existing=True)
-    token = fence_for_run(run)
+    cfg = active.prepare.execution_cfg
+    assert cfg is not None
+    token = fence_for_run(run).with_config(cfg)
+    assert seed.child_agent_id in dict(token.child_credentials)
     assert token.contract_version == 1
     actors = (await db.scalars(select(Participant).where(Participant.run_id == run.id))).all()
     assert len(actors) == 2

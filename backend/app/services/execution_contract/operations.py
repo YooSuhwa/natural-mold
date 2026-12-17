@@ -36,7 +36,10 @@ async def _pending_model_events(db: AsyncSession, effects: Select[tuple[UUID]]) 
                 (Attempt.spend_event_id == SpendEvent.event_id)
                 & (Attempt.tenant_id == SpendEvent.tenant_id),
             )
-            .where(Attempt.effect_id.in_(effects), SpendEvent.settled_at.is_(None))
+            .where(
+                Attempt.effect_id.in_(effects),
+                SpendEvent.settled_at.is_(None) | Attempt.outcome.in_(("conflict", "unpriced")),
+            )
         )
     )
 

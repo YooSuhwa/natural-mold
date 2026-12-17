@@ -1,5 +1,6 @@
 """Cross-service regression tests for the v1 rollout."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, Mock
@@ -111,6 +112,12 @@ async def test_model_callback_links_original_spend_once(db, prepared):
     )
     assert attempt.run_id == run.id and attempt.owner_generation == run.owner_generation
     assert (await db.scalars(select(Effect.state))).all() == ["completed"]
+    assert attempt.outcome == "completed"
+    conflict = replace(snapshot, model_charges=(replace(charge, cost_usd=77.0),))
+    await persist_run_metrics_and_usage(db, run=run, snapshot=conflict, model_name="test")
+    await db.commit()
+    assert attempt.outcome == "conflict"
+    assert (await db.scalars(select(SpendEvent.event_id))).all() == [charge.event_id]
 
 
 @pytest.mark.parametrize("change", ["expires", "scope"])
@@ -153,7 +160,8 @@ async def test_user_only_receipt_keeps_attribution(db):
 
 @pytest.mark.parametrize("kind", ["tool", "mcp_server"])
 async def test_resolved_tool_revision_survives_runtime_config(db, kind):
-    from app.chat_recovery.fence import credential_pins
+    from app.authz.execution_pins import ResourcePin, binding_current, credential_pins
+    from app.services.credential_binding_service import unbind
     from tests.authz.e01_support import seed
     from tests.authz.f05_support import (
         CALLER,
@@ -179,7 +187,17 @@ async def test_resolved_tool_revision_survives_runtime_config(db, kind):
     cfg = AgentConfig(
         "test", "mock", None, None, "", tools, "test", org_context=unit_context(CALLER)
     )
-    assert credential_pins(cfg) == ((mine.id, mine.connection_revision),)
+    (pin,) = credential_pins(cfg)
+    from app.services.prepared_run_adapter import _execution_metadata
+
+    prepared = _execution_metadata(cfg, {})
+    assert not prepared.tools_config and credential_pins(prepared) == (pin,)
+    assert isinstance(pin, ResourcePin)
+    assert (pin.credential_id, pin.revision) == (mine.id, mine.connection_revision)
+    assert await binding_current(db, cfg.org_context, CALLER, pin)
+    await unbind(db, cfg.org_context, resource_type=kind, resource_id=resource.id)
+    await db.commit()
+    assert not await binding_current(db, cfg.org_context, CALLER, pin)
 
 
 async def test_fresh_permission_decision_before_lock(db, monkeypatch):
@@ -207,3 +225,36 @@ async def test_fresh_permission_decision_before_lock(db, monkeypatch):
     assert all(
         s is not earlier and s.sealed and s.consistency == "HIGHER_CONSISTENCY" for s in scopes
     )
+
+
+async def test_unbind_denies_live_tool_and_records_no_send(db):
+    from app.authz.execution_access import Pins, check_access
+    from app.authz.execution_pins import credential_pins
+    from app.authz.runtime import legacy_service
+    from app.chat_recovery.receipts import ToolDispatch, ToolRecoveryBlocked, reserve_dispatch
+    from app.models.agent import Agent
+    from app.services.credential_binding_service import unbind
+    from tests.authz.f05_support import run_config
+    from tests.test_connection_card_queue_p4 import _required_tool
+    from tests.test_tool_connection_wait_retry_p11 import _connect
+
+    run, actor, token = await owned(db)
+    tool = await _required_tool(db, run.conversation_id)
+    await _connect(db, tool)
+    agent = await db.get_one(Agent, run.agent_id)
+    tools = await run_config(db, agent, legacy_service(), caller=token.tenant.user_id)
+    cfg = AgentConfig(
+        "test", "mock", None, None, "", tools, str(run.conversation_id), org_context=token.tenant
+    )
+    bound = replace(token, credentials=credential_pins(cfg))
+    assert bound.credentials
+    pins = Pins(bound.tenant, bound.credentials)
+    assert (await check_access(db, actor.participant_id, "send", pins)).allowed
+    await db.commit()
+    await unbind(db, token.tenant, resource_type="tool", resource_id=tool.id)
+    await db.commit()
+    assert not (await check_access(db, actor.participant_id, "send", pins)).allowed
+    await db.commit()
+    with pytest.raises(ToolRecoveryBlocked):
+        await reserve_dispatch(bound, ToolDispatch("request", "crm_lookup", "a" * 64, False))
+    assert not (await db.scalars(select(Effect))).all()

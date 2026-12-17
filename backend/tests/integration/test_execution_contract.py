@@ -511,3 +511,54 @@ async def test_g05_g06_g08_fenced_dispatch_and_ledger(engines, monkeypatch, comp
             event,
         )
         await db.rollback()
+
+
+async def test_g11_stopped_worker_can_retire_a_settled_input(engines, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.authz.org_context import OrgContext
+    from app.config import settings
+    from app.database import tenant_session
+    from app.models.conversation import Conversation
+    from app.services import conversation_run_queue_service as queue
+    from app.services.conversation_run_state import transition_run
+    from app.services.execution_contract.operations import detach_conversation
+
+    owner, app = engines
+    ctx = OrgContext(uuid4(), uuid4(), uuid4())
+    monkeypatch.setattr(settings, "db_rls_enabled", True)
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {ctx.tenant_id: [ctx.org_id]})
+    sessions = async_sessionmaker(app, expire_on_commit=False)
+    async with AsyncSession(owner) as db:
+        cid, _ = await seed_chat(db, ctx)
+        await db.commit()
+    async with tenant_session(ctx, maker=sessions) as db:
+        item = await queue.enqueue_input(
+            db,
+            conversation_id=cid,
+            context=ctx,
+            client_request_id="cleanup",
+            source="chat",
+            input_payload={"messages": [{"role": "user", "content": "test"}]},
+            attachment_ids=[],
+            checkpoint_id=None,
+            priority=0,
+        )
+        ref = item.execution_request_id
+        assert ref
+        await db.commit()
+        bound = await queue.claim_next_input(db, conversation_id=cid, context=ctx)
+        assert bound
+        await transition_run(db, bound.run, "running", worker_instance_id="worker")
+        await db.commit()
+        monkeypatch.setattr(settings, "execution_contract_stopped", True)
+        await transition_run(db, bound.run, "canceling")
+        await transition_run(db, bound.run, "canceled")
+        await db.commit()
+        conv = await db.get_one(Conversation, cid, with_for_update=True)
+        assert await detach_conversation(db, conv, owner_delete=True)
+        await db.commit()
+        assert not item.execution_request_id
+        req = await db.get_one(ExecutionRequest, ref, populate_existing=True)
+        assert req.state == "canceled" and req.root_run_id is None and req.conversation_id is None

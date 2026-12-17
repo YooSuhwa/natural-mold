@@ -25,7 +25,7 @@ from app.agent_runtime.streaming import StreamErrorRecord
 from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import persist_completed_outputs, settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
-from app.chat_recovery.fence import ExecutionPermissionChanged
+from app.chat_recovery.fence import ExecutionAuthorityUnavailable, ExecutionPermissionChanged
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.history_ids import historical_input_scope
 from app.conversation_runs.commands import is_legacy
@@ -178,19 +178,7 @@ async def _run_conversation(
         if started and run is not None and run.owner_generation > 0:
             fence = fence_for_run(run)
             if fence.contract_version is not None:
-                from dataclasses import replace
-
-                from app.agent_runtime.delegated_child_control import task_lifecycles
-                from app.chat_recovery.fence import credential_pins
-
-                fence = replace(
-                    fence,
-                    credentials=credential_pins(cfg),
-                    child_credentials=tuple(
-                        (child.child_agent_id, child.execution_credentials)
-                        for child in task_lifecycles(cfg.subagents_config).values()
-                    ),
-                )
+                fence = fence.with_config(cfg)
             owner_context.enter_context(run_fence_scope(fence))
             ctx.broker.owner_generation = fence.generation
             registry.bind_fence(fence)
@@ -309,14 +297,20 @@ async def _run_conversation(
         elif worker_attr("has_interrupt_events")(ctx.trace_sink):
             final_status = "interrupted"
             interrupt_id = worker_attr("interrupt_id_from_events")(ctx.trace_sink)
-    except ExecutionPermissionChanged:
+    except (ExecutionPermissionChanged, ExecutionAuthorityUnavailable) as error:
         registry.mark_finishing(run_id)
         rejected_before_start = start is None and fence is None
         finalize_needed = True
         private_callbacks = False
         final_status = "failed"
-        error_code = "authority_revoked"
-        error_message = "실행 권한이 변경되어 작업을 중단했습니다."
+        if isinstance(error, ExecutionAuthorityUnavailable):
+            error_code = "authority_unavailable"
+            error_message = (
+                "실행 권한을 확인할 수 없어 작업을 중단했습니다. 잠시 후 다시 시도해 주세요."
+            )
+        else:
+            error_code = "authority_revoked"
+            error_message = "실행 권한이 변경되어 작업을 중단했습니다."
     except RunOwnershipLost:
         finalize_needed = False
     except asyncio.CancelledError:

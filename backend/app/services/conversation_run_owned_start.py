@@ -138,12 +138,16 @@ async def prepare_owned_start(
                     )
                 )
                 ctx = cfg.org_context
-                if (
-                    version != 1
-                    or not actor
-                    or not available(ctx.tenant_id, ctx.org_id)
-                    or not (await check_access(session, actor, "prepare", Pins(ctx))).allowed
-                ):
+                if version != 1 or not actor or not available(ctx.tenant_id, ctx.org_id):
+                    raise ExecutionPermissionChanged("Execution permission changed")
+                decision = await check_access(session, actor, "prepare", Pins(ctx))
+                if decision.code == "held":
+                    from app.chat_recovery.fence import ExecutionAuthorityUnavailable
+
+                    raise ExecutionAuthorityUnavailable(
+                        "Execution authority temporarily unavailable"
+                    )
+                if not decision.allowed:
                     raise ExecutionPermissionChanged("Execution permission changed")
     conversation = WorkerConversationTarget(conversation_id, cfg.org_context)
     if cfg.room_text_only:

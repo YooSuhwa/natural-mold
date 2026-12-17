@@ -480,7 +480,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("SET LOCAL app.scope = 'platform'")
     db = op.get_bind()
-    # Block producers until both the evidence check and the transactional DDL finish.
     tables = ("conversation_runs", "conversation_run_inputs", *TABLES)
     db.execute(sa.text("LOCK TABLE " + ", ".join(tables) + " IN ACCESS EXCLUSIVE MODE"))
     for name in TABLES:

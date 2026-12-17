@@ -128,7 +128,13 @@ async def open_dispatch_permit(
 
                 if binding.run_id != fence.run_id:
                     raise DispatchDeniedError("prepared_run_scope")
-                await authorize_boundary(db, fence, "model" if kind == "provider" else "send")
+                parts = descriptor_id.split(":", 2)
+                path = (
+                    parts[1] if len(parts) > 1 and parts[1] in binding.participant_paths else None
+                )
+                await authorize_boundary(
+                    db, fence, "model" if kind == "provider" else "send", participant_path=path
+                )
             proof = await acquire_execution_proof(
                 db,
                 room or context,

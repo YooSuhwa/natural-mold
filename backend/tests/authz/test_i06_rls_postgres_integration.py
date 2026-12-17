@@ -20,7 +20,7 @@ from app import database
 from app.config import settings
 from app.database import SessionTenant, platform_session, tenant_session
 from app.migrations.org_authz_v1.rls_activation import set_rls
-from app.migrations.org_authz_v1.rls_manifest import RUNTIME_EXEMPT
+from app.migrations.org_authz_v1.rls_manifest import ACCOUNTING_READ_TABLES, RUNTIME_EXEMPT
 from app.models.organization_identity import TenantDomain
 from app.security.rls_role_check import read_role_facts, rls_role_issues
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
@@ -117,7 +117,7 @@ async def test_4_derived_work_records_under_the_original_company(
         await _derived_record(ctx, app_maker, lab.tenant_b)
 
 
-def test_every_protected_table_has_one_forced_policy(lab: RlsLab) -> None:
+def test_every_protected_table_has_only_expected_forced_policies(lab: RlsLab) -> None:
     with lab.admin.connect() as connection:
         rows = connection.execute(
             sa.text(
@@ -127,7 +127,11 @@ def test_every_protected_table_has_one_forced_policy(lab: RlsLab) -> None:
                 "WHERE n.nspname = 'public' AND c.relkind = 'r' GROUP BY c.oid, c.relname"
             )
         ).all()
-    unprotected = {name for name, forced, policies in rows if not (forced and policies == 1)}
+    unprotected = {
+        name
+        for name, forced, policies in rows
+        if not (forced and policies == 1 + int(name in ACCOUNTING_READ_TABLES))
+    }
     assert unprotected == {name for name, _forced, _count in rows} & RUNTIME_EXEMPT
 
 
