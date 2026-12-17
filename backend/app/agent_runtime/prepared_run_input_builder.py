@@ -447,6 +447,8 @@ def build_preparation_inputs(
         prompt += (
             "\nStart a collaborative assignment with start_team_task. "
             "You are the parent and can answer your own subagents. "
+            "Copy subagent_type exactly from the registered task catalog, including any "
+            "agent_ prefix. A role label or a teammate ID is not a subagent_type. "
             "Use only the requested roles. Never delegate your own role. "
             "Use temporary-researcher only for a requested role without a registered agent. "
             "Keep each task description to a short statement of the actual assignment. "

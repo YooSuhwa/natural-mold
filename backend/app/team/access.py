@@ -25,7 +25,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.team import Task, Team, TeamSetting
 from app.services.execution_contract.identity import ContractError, Scope, digest
-from app.team.contract import Direction, Grants, allowed
+from app.team.contract import Direction, Grants, allowed, new_reference
 from app.team.settings import read_policy
 
 
@@ -267,6 +267,7 @@ async def join(
             await db.scalar(select(func.max(Task.number)).filter_by(team_id=team.id)) or 0
         ) + 1
     task = Task(
+        id=new_reference(),
         **owner(ctx),
         team_id=team.id,
         participant_id=participant_id,

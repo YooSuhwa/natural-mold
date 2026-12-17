@@ -167,3 +167,15 @@ def test_messaging_ceiling_and_emergency_stops(key, monkeypatch):
             patch.setattr(settings, stop, False)
             assert decide(key, stored_values({})).blocked_by == "operator"
         assert decide(key, stored_values({})).value is True
+
+
+def test_generated_team_references_avoid_phone_shaped_digit_sequences(monkeypatch):
+    from uuid import UUID
+
+    from app.team import contract
+
+    ambiguous = UUID("81234567-8901-43a9-8e85-d53ff7fcc926")
+    normal = UUID("eeb18fdb-cf31-4d12-85d2-cee83a93a8ca")
+    stream = iter([ambiguous, normal])
+    monkeypatch.setattr(contract, "uuid4", lambda: next(stream), raising=False)
+    assert contract.new_reference() == normal

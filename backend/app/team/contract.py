@@ -1,6 +1,16 @@
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from uuid import UUID, uuid4
+
+
+def new_reference() -> UUID:
+    """Use random tool references that cannot be mistaken for a phone number."""
+    while True:
+        value = uuid4()
+        if not re.search(r"[0-9]{7}", value.hex):
+            return value
 
 
 class Direction(StrEnum):

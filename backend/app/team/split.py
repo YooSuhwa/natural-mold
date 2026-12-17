@@ -6,7 +6,7 @@ import asyncio
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
-from uuid import UUID, uuid4, uuid5
+from uuid import UUID, uuid5
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from app.models.execution_contract import Participant
 from app.models.team import Split, SplitAttempt, Task
 from app.services.execution_contract.identity import digest
 from app.team.access import deny, lock_team, owner, pair, resolve, screen, stored_pins
+from app.team.contract import new_reference
 from app.team.lease import current_lease
 from app.team.messages import TeamSession
 from app.team.split_proof import issue, latest, renew, seal, start_digest, token_proof
@@ -125,7 +126,7 @@ async def begin(
     quote = await price(db, team, root.run, delegated_agent=aid)
     if (await screen(db, root, root, description))[0] != description:
         raise deny()
-    ident = uuid4()
+    ident = new_reference()
     delegation = uuid5(uuid5(aid, context.namespace), call_id) if aid else ident
     row = Split(
         **owner(fence.tenant),

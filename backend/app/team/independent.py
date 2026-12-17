@@ -23,6 +23,7 @@ from app.models.team import Task, Team
 from app.services.execution_contract.admission import accept, bind_participant, request_for_run
 from app.services.execution_contract.identity import Origin, Scope, digest, fingerprints
 from app.team.access import Bound, deny, encode_pins, join, lock_team, owner, snapshot
+from app.team.contract import new_reference
 from app.team.settings import read_policy
 
 
@@ -134,6 +135,7 @@ async def add_queued(
     label = (await db.get_one(Agent, job.child_agent_id)).name
     number = (await db.scalar(select(func.max(Task.number)).filter_by(team_id=team_id)) or 0) + 1
     prior = Task(
+        id=new_reference(),
         **owner(ctx),
         team_id=team_id,
         participant_id=actor.participant_id,

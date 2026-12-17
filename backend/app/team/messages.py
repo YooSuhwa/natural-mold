@@ -14,7 +14,7 @@ from app.models.team import Message, Task, Team
 from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve, screen
-from app.team.contract import action, deadline, validate_text
+from app.team.contract import action, deadline, new_reference, validate_text
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,6 +270,7 @@ async def record(
         conversation.memory_external_content_at = conversation.memory_external_content_at or now
     team.sequence += 1
     row = Message(
+        id=new_reference(),
         **owner(sender.pins.context),
         team_id=team.id,
         sequence=team.sequence,

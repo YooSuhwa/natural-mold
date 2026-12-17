@@ -306,7 +306,9 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
                 make(
                     "wait_team_task",
                     "Wait for the task result or a question. "
-                    "Call alone. After answering, wait again with the same task_id.",
+                    "Call alone. After answering, wait again with the same task_id. "
+                    "When the result includes a user decision, it is no longer pending. "
+                    "Report its actual findings instead of asking for that decision again.",
                     WaitTask,
                 ),
             ]
