@@ -7,7 +7,9 @@ from typing import Final
 from uuid import UUID
 
 import anyio
+import asyncpg
 from sqlalchemy import text
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from app.database import engine
@@ -51,8 +53,16 @@ async def try_acquire_skill_evaluation_worker_leader() -> bool:
     return True
 
 
+async def _checkout(engine: AsyncEngine) -> AsyncConnection:
+    return await engine.connect()
+
+
 async def _try_lock(engine: AsyncEngine, key: int) -> AsyncConnection | None:
-    conn = await engine.connect()
+    try:
+        conn = await _checkout(engine)
+    except (asyncpg.TooManyConnectionsError, PoolTimeoutError):
+        logger.warning("Evaluation lock deferred: no database capacity")
+        return None
     try:
         acquired = bool(
             await conn.scalar(
@@ -72,6 +82,18 @@ async def _try_lock(engine: AsyncEngine, key: int) -> AsyncConnection | None:
     if not acquired:
         await conn.close()
         return None
+    # Detaching frees an application pool slot, not a PostgreSQL server slot.
+    # Hand the lock back before claiming work if there is no business connection.
+    try:
+        checkout = await _checkout(engine)
+        await checkout.close()
+    except BaseException as exc:
+        with anyio.CancelScope(shield=True):
+            await conn.close()
+        if isinstance(exc, (asyncpg.TooManyConnectionsError, PoolTimeoutError)):
+            logger.warning("Evaluation lock deferred: no connection left for the transaction")
+            return None
+        raise
     return conn
 
 

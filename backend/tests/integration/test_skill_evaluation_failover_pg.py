@@ -101,11 +101,7 @@ async def test_standby_takes_over_without_restart(lane, workers, end):
 async def test_bounded_pool_leaves_room_for_api(lane, workers):
     leader, pool = workers
     # Enforce the complete server-side budget, including sessions outside the pool.
-    role = pool.url.username
-    assert re.fullmatch(r"moldy_i06_app_[a-f0-9]{12}", role)
-    async with TestSession() as owner:
-        await owner.execute(text(f'ALTER ROLE "{role}" CONNECTION LIMIT {pool.pool.size() + 3}'))
-        await owner.commit()
+    await set_slot_limit(pool, pool.pool.size() + 3)
     left = await lane.queue()
     right = await lane.queue("second")
     lane.release.clear()
@@ -277,3 +273,42 @@ async def test_recovery_revisits_job_that_was_live_at_election(lane, workers, mo
     await wait_for_state(lane, job, "failed")
     assert await leader.reconcile_stale_runs() == 0
     await lane.check(0, 2, 1)
+
+
+async def set_slot_limit(pool, total):
+    role = pool.url.username
+    assert re.fullmatch(r"moldy_i06_app_[a-f0-9]{12}", role)
+    async with TestSession() as owner:
+        await owner.execute(text(f'ALTER ROLE "{role}" CONNECTION LIMIT {int(total)}'))
+        await owner.commit()
+
+
+@pytest.mark.parametrize("workers", [1], indirect=True)
+@pytest.mark.parametrize("available", [1, 2])
+async def test_server_slot_shortage_defers_work_without_losing_the_queue(
+    lane, workers, available, caplog, monkeypatch
+):
+    leader, pool = workers
+    job = await lane.queue()
+    attempted = asyncio.Event()
+    run_once = SkillEvaluationWorker.run_once
+
+    async def observe(*args):
+        result = await run_once(*args)
+        attempted.set()
+        return result
+
+    monkeypatch.setattr(SkillEvaluationWorker, "run_once", observe)
+    await set_slot_limit(pool, available)
+    try:
+        started = await leader.start(lane.sessions, reconcile_stale=True)
+        assert started == (available == 2)
+        if started:
+            await asyncio.wait_for(attempted.wait(), 5)
+        assert not lane.calls
+        assert await lane.poll(job) == "queued"
+        assert "Evaluation worker failed" not in caplog.text
+    finally:
+        await set_slot_limit(pool, 3)
+    await wait_for_state(lane, job, "completed")
+    await lane.check(2, 1)
