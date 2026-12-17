@@ -141,6 +141,9 @@ failed calls. Check the allowance before launching the lane.
 Set `E2E_LLM_MAX_CALLS` to a positive integer to cap upstream attempts in one
 live run. The proxy counts failed calls too. Reserve a separate allowance for
 each run and include prior attempts when applying a cumulative limit.
+The live runner permits two simultaneous upstream requests. Up to six
+additional requests can wait within their original 30-second deadline.
+Cancelled requests leave the queue without forwarding their bodies.
 For a dedicated local Portless pair, `E2E_LOCAL_SLOT=13` selects 3313 and
 8313 while retaining the per-run HTTPS listener. Keep the same two-digit
 slot in the environment when checking its cleanup manifest separately.

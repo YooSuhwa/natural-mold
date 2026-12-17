@@ -19,6 +19,7 @@ const DEFAULT_LIMITS = Object.freeze({
   responseBytes: 33_554_432,
   timeoutMs: 30_000,
   concurrency: 2,
+  pending: 0,
 })
 
 function recordAggregate(records, entry) {
@@ -67,11 +68,12 @@ export async function startE2EEgressGuard(options) {
   const maxCalls = options.maxCalls ?? Number.MAX_SAFE_INTEGER
   if (!Number.isSafeInteger(maxCalls) || maxCalls < 1)
     throw new E2EEgressPolicyError('invalid_max_calls')
+  const pending = new Set()
   let attempts = 0
   let active = 0
   let localAuthority = ''
 
-  const server = http.createServer({ maxHeaderSize: 16_384 }, (request, response) => {
+  const server = http.createServer({ maxHeaderSize: 16_384 }, async (request, response) => {
     const method = request.method ?? 'UNKNOWN'
     const pathClass = classifyPath(request.url ?? '', policy.allowedPath)
     let outcomeRecorded = false
@@ -98,7 +100,7 @@ export async function startE2EEgressGuard(options) {
     if (request.headers.authorization !== `Bearer ${token}`) return finish(401)
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
       return finish(415)
-    if (active >= limits.concurrency) return finish(429)
+    if (active >= limits.concurrency && pending.size >= limits.pending) return finish(429)
     const declaredLength = Number(request.headers['content-length'] ?? 0)
     if (
       !Number.isFinite(declaredLength) ||
@@ -109,16 +111,45 @@ export async function startE2EEgressGuard(options) {
 
     if (attempts >= maxCalls) return finish(403)
     attempts += 1
-    active += 1
+    const deadline = performance.now() + limits.timeoutMs
+    if (active >= limits.concurrency) {
+      const admitted = await new Promise((resolve) => {
+        const leave = () => {
+          pending.delete(admit)
+          clearTimeout(timer)
+          response.off('close', cancel)
+        }
+        const cancel = () => {
+          leave()
+          resolve(false)
+        }
+        const admit = () => {
+          leave()
+          active += 1
+          resolve(true)
+        }
+        const timer = setTimeout(cancel, limits.timeoutMs)
+        response.once('close', cancel)
+        pending.add(admit)
+        onBackpressure('request_queued')
+      })
+      if (!admitted) return finish(504)
+    } else active += 1
     let released = false
     let requestBytes = 0
     let requestDeadline
     let upstream
     let upstreamResponse
     const release = () => {
-      if (!released) active -= 1
+      if (released) return
+      active -= 1
       released = true
       clearTimeout(requestDeadline)
+      if (!closed) pending.values().next().value?.()
+    }
+    if (closed || response.destroyed || request.destroyed || performance.now() >= deadline) {
+      release()
+      return finish(504)
     }
     response.once('close', () => {
       upstreamResponse?.destroy()
@@ -152,7 +183,7 @@ export async function startE2EEgressGuard(options) {
       upstream.destroy(new Error('request_elapsed_timeout'))
       if (response.headersSent) response.destroy()
       else finish(504)
-    }, limits.timeoutMs)
+    }, Math.max(1, deadline - performance.now()))
     requestDeadline.unref()
     upstream.once('response', (receivedResponse) => {
       upstreamResponse = receivedResponse
