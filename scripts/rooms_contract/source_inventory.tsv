@@ -1211,6 +1211,7 @@ conversation_messages/service.py	send	isinstance(scope.context, RoomExecutionCon
 conversation_messages/tools.py	send_tools_for_run	not cfg.conversation_messages or cfg.run_path != 'chat'	private-only
 conversation_reference/queries.py	_ordinary	Conversation.source == 'ui'	private-only
 conversation_runs/automatic.py	_streak	ConversationRun.source != 'resume'	room-worker
+conversation_runs/automatic.py	_streak	ConversationRun.source == 'resume'	no-child
 conversation_runs/commands.py	_respond_input	cfg.run_path != 'chat' or cfg.org_context != context	room-resume
 conversation_runs/commands.py	_respond_input	cfg.run_path = await origin_run_path(db, parent)	mapper
 conversation_runs/commands.py	_respond_input	isinstance(context, RoomExecutionContext)	room-resume

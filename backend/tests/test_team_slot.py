@@ -41,6 +41,7 @@ def call(name, **args):
 @pytest.mark.parametrize(
     "scenario",
     [
+        "streak",
         "quota",
         "connection",
         "approval",
@@ -359,6 +360,17 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         assert not (await db.scalars(select(Continuation))).one().consumed_at
         accepted = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
         assert await wakeup.try_queue(db, OWNER, accepted.id)
+    elif scenario == "streak":
+        from app.team.wakeup import try_queue
+
+        monkeypatch.setattr(settings, "inbox_auto_run_limit", 1)
+        monkeypatch.setattr(settings, "inbox_auto_run_cost_limit", 10)
+        await answer_in_active_graph(owner, q.id)
+        accepted = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
+        assert not await db.scalar(select(ConversationRun.id).filter_by(parent_run_id=worker.id))
+        assert not await db.scalar(select(Delivery.id))
+        monkeypatch.setattr(settings, "inbox_auto_run_cost_limit", 11)
+        assert await try_queue(db, OWNER, accepted.id)
     elif peer:
         await answer_in_sibling(db, second, name, tmp_path, q, registry, seen)
     else:
@@ -448,6 +460,14 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
     await db.refresh(reply)
     await db.commit()
     assert resumed and resumed != worker.id
+    if scenario == "streak":
+        from app.conversation_runs.automatic import automatic_limit_reached
+
+        assert not await automatic_limit_reached(db, conv.id, OWNER)
+        assert await automatic_limit_reached(db, conv.id, OWNER, team_price=Decimal("0"))
+        monkeypatch.setattr(settings, "inbox_auto_run_limit", 5)
+        assert await automatic_limit_reached(db, conv.id, OWNER, team_price=Decimal("0.01"))
+        monkeypatch.setattr(settings, "inbox_auto_run_cost_limit", 10)
     assert await queue_reply(db, OWNER, reply.id) is None
     if not peer:
         assert await _working(db, parent) == {second.child_run_id}
@@ -506,11 +526,12 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         worker2 = await _run(db, resumed)
         fence2 = fence_for_run(worker2).with_config(prepare2.execution_cfg)
         await db.commit()
-        if scenario == "late":
+        if scenario in ("late", "streak"):
             from app.chat_recovery.fence import ExecutionPermissionChanged
 
             await db.refresh(q)
-            q.version += 1
+            if scenario == "late":
+                q.version += 1
             await db.commit()
             with (
                 run_fence_scope(fence2),

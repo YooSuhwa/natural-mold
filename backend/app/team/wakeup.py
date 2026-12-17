@@ -63,7 +63,9 @@ async def queue_reply(db: AsyncSession, ctx: OrgContext, mid: UUID) -> UUID | No
     _, _, _, plan, body = await inspect_pending(db, team, target, mid, {row.sender_id: sender})
     quote = await price(db, team, run)
     # Admission takes the company rate slot. Only the collaboration streak is checked here.
-    if team.automatic >= 10 or await automatic_limit_reached(db, team.conversation_id, ctx):
+    if team.automatic >= 10 or await automatic_limit_reached(
+        db, team.conversation_id, ctx, team_price=quote.maximum
+    ):
         return None
     binding: dict[str, JsonValue] = {
         "message": str(mid),
@@ -201,7 +203,10 @@ async def dispatch_reply(
     quote = await price(db, team, run)
     hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)
     if (
-        hold.effect_id != receipt.effect_id
+        await automatic_limit_reached(
+            db, team.conversation_id, s.fence.tenant, team_price=quote.maximum, exclude=run.id
+        )
+        or hold.effect_id != receipt.effect_id
         or hold.rate_version != quote.rate_version
         or hold.max_amount != quote.maximum
         or interrupt(waiting(q.id)) != {RESUME: digest(binding)}
