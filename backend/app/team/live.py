@@ -357,8 +357,6 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
                 request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
             )
         if len(questions) == 1 and not items:
-            # The original delivery belongs to one physical input. Retain only
-            # the authorized reference when a lookup intervenes before a reply.
             ref = next(iter(questions))
             note = f"Open team question_id: {ref}. Use this exact ID for the pending question."
             prior = request.system_message
