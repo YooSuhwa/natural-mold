@@ -116,6 +116,10 @@ async def settle(
         task.interrupt = task.waiting_for = None
         if task.state not in ("expired", "canceled", "failed", "completed", "stale"):
             task.state = terminal or ("canceled" if stop == tid else "expired")
+        if task.mode == "independent":
+            from app.team.parking import retire_wait
+
+            await retire_wait(db, task)
     await db.flush()
 
 

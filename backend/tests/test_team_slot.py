@@ -13,8 +13,6 @@ from app.feature_settings import ASYNC_MAX_CONCURRENT
 from app.models.execution_contract import Continuation
 from app.models.team import Message, Task
 from app.services.agent_execution_runtime import RuntimeOwnershipRequest
-from app.services.conversation_run_state import transition_run
-from app.services.independent_job_notifications import project_job_terminal
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
 from tests.authz.execution_gateway_testkit import GatewayGraph
@@ -40,8 +38,18 @@ def call(name, **args):
     return AIMessage(content="", tool_calls=[{"id": name, "name": name, "args": args}])
 
 
-@pytest.mark.parametrize("paused", [False, True])
-async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch, tmp_path, paused):
+@pytest.mark.parametrize(
+    "scenario",
+    ["expire", "cancel", "stop", "decision", "cancel_queued", "rollback", "direct", "paused"],
+)
+async def test_one_worker_parks_before_sibling_and_resumes_once(
+    db, monkeypatch, tmp_path, scenario
+):
+    await exercise_slot(db, monkeypatch, tmp_path, scenario)
+
+
+async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
+    paused = scenario == "paused"
     import json
 
     from langchain_core.messages import ToolMessage
@@ -103,20 +111,38 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch,
             )
         assert len(seen) == 3 and len(result["__interrupt__"]) == 1
         saved = result["__interrupt__"][0]
-        q = (await db.scalars(select(Message))).one()
+        q = (await db.scalars(select(Message).filter_by(source_run_id=worker.id))).one()
         assert saved.value == {"type": "team_reply_wait", "question_id": str(q.id)}
-        await transition_run(db, worker, "interrupted", interrupt_id=saved.id)
-        await project_job_terminal(db, worker)
         await db.commit()
+        from app.agent_runtime.run_metrics import RunMetricsAccumulator
+        from app.services.conversation_run_transitions import _transition
+
+        with run_fence_scope(fence):
+            _, outcome = await _transition(
+                worker.id,
+                "interrupted",
+                interrupt_id=saved.id,
+                tenant=OWNER,
+                run_metrics=RunMetricsAccumulator(started_at=None),
+                model_name=name,
+            )
+        assert outcome == "interrupted"
+        await db.refresh(first)
+        await db.refresh(worker)
     finally:
         await registry.terminalize(first.child_run_id)
     await slots.release_after_run(first.child_run_id, OWNER)
     assert await _working(db, parent) == {second.child_run_id}
     assert first.pending_approval_run_id is None
-    assert (await db.scalars(select(Continuation.wait_kind))).all() == ["team_reply"]
+    assert (
+        await db.scalars(select(Continuation.wait_kind).filter_by(target_run_id=worker.id))
+    ).all() == ["team_reply"]
     assert (await service.get_task(db, parent.scope, first.id)).out.status == "waiting_for_reply"
     task = (await db.scalars(select(Task).filter_by(delegation_id=first.id))).one()
     assert task.interrupt == saved.id and task.waiting_for == q.id
+    from app.team.parking import unfinished
+
+    assert await unfinished(db, worker)
     from tests.test_team_runtime import answer_in_active_graph
 
     await db.commit()
@@ -131,13 +157,95 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch,
     assert refused.value.status_code == 409
     await db.commit()
     child = await db.get_one(Conversation, first.child_conversation_id)
-    child.queue_paused = paused
-    await db.commit()
-    await answer_in_active_graph(owner, q.id)
-    reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
-    await db.commit()
+    from app.models.execution_contract import Reservation
+    from app.models.team import Delivery, Team
+    from app.services.execution_contract.admission import request_for_run
+    from app.services.independent_job_runs import open_agent_task_count
+    from app.team.access import clock
+    from app.team.lifecycle import settle
     from app.team.wakeup import queue_reply
 
+    team = await db.get_one(Team, task.team_id)
+    assert await open_agent_task_count(db, conv.id, OWNER) == 2
+    if scenario in ("expire", "cancel"):
+        if scenario == "expire":
+            q.expires_at = await clock(db)
+            await db.flush()
+            await settle(db, team)
+        else:
+            from app.services.independent_job_cancellation import request_job_cancellation
+
+            assert await request_job_cancellation(db, first, OWNER) is None
+        await db.commit()
+        assert (await service.get_task(db, parent.scope, first.id)).out.status == (
+            "failed" if scenario == "expire" else "canceled"
+        )
+        assert (await db.scalars(select(Continuation))).one().consumed_at
+        request = await request_for_run(db, worker.id)
+        assert request and request.state == ("expired" if scenario == "expire" else "canceled")
+        assert await _working(db, parent) == {second.child_run_id}
+        assert not await db.scalar(select(Delivery.id))
+        assert await open_agent_task_count(db, conv.id, OWNER) == 1
+        if scenario == "expire":
+            from app.async_tasks.results import deliver_result
+            from tests.test_async_tasks import _inbox
+
+            await deliver_result(db, first, OWNER)
+            await db.commit()
+            await deliver_result(db, first, OWNER)
+            await db.commit()
+            inputs, steers = await _inbox(db, conv.id)
+            assert len(inputs) + len(steers) == 1
+        return
+    child.queue_paused = paused
+    await db.commit()
+    if scenario in ("decision", "stop"):
+        from app.team.history import Choice, decide
+        from app.team.messages import request_user_decision
+        from app.team.runtime import runtime_session
+        from app.team.wakeup import try_queue
+
+        session = await runtime_session(db, owner)
+        assert session
+        await request_user_decision(db, session, q.id, "조사 범위를 정해 주세요.")
+        await db.commit()
+        assert (
+            await service.get_task(db, parent.scope, first.id)
+        ).out.status == "waiting_for_decision"
+        await db.refresh(q)
+        choice = (
+            Choice(version=q.version, action="stop")
+            if scenario == "stop"
+            else Choice(version=q.version, action="answer", text="국내만")
+        )
+        wake = await decide(db, OWNER, conv.id, team.id, q.id, choice)
+        await db.commit()
+        if scenario == "stop":
+            assert (
+                not wake
+                and (await service.get_task(db, parent.scope, first.id)).out.status == "canceled"
+            )
+            assert await _working(db, parent) == {second.child_run_id}
+            return
+        assert wake and await try_queue(db, OWNER, wake)
+    elif scenario == "rollback":
+        from app.services.execution_contract.identity import ContractError
+        from app.team import wakeup
+
+        async def refused_hold(*args, **kwargs):
+            raise ContractError("budget_exceeded")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(wakeup, "reserve_input", refused_hold)
+            await answer_in_active_graph(owner, q.id)
+        assert not await db.scalar(select(ConversationRun.id).filter_by(parent_run_id=worker.id))
+        assert not (await db.scalars(select(Continuation))).one().consumed_at
+        accepted = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
+        assert await wakeup.try_queue(db, OWNER, accepted.id)
+    else:
+        await answer_in_active_graph(owner, q.id)
+    reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
+    await db.commit()
     if paused:
         from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -148,7 +256,20 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch,
         assert await wake_replies(factory, lambda ctx: factory()) == 0
         child.queue_paused = False
         await db.commit()
-        assert await wake_replies(factory, lambda ctx: factory()) == 1
+        if sessions:
+            import asyncio
+
+            from app.database import tenant_session
+
+            async def recover():
+                return await wake_replies(factory, lambda ctx: tenant_session(ctx, maker=sessions))
+
+            assert sorted(await asyncio.wait_for(asyncio.gather(recover(), recover()), 30)) == [
+                0,
+                1,
+            ]
+        else:
+            assert await wake_replies(factory, lambda ctx: factory()) == 1
         assert await wake_replies(factory, lambda ctx: factory()) == 0
     resumed = (
         await db.scalars(select(ConversationRun.id).filter_by(parent_run_id=worker.id))
@@ -163,11 +284,19 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch,
 
     from app.conversation_runs.commands import load_command, prepare_command
     from app.models.conversation_run_input import ConversationRunInput
-    from app.models.execution_contract import Reservation
-    from app.models.team import Delivery
     from tests.test_async_task_turns import _finish
 
     await db.commit()
+    if scenario == "cancel_queued":
+        from app.services.independent_job_cancellation import request_job_cancellation
+
+        assert await request_job_cancellation(db, first, OWNER) == resumed
+        await db.commit()
+        assert (await db.scalars(select(Reservation.state))).one() == "released"
+        assert not (await db.scalars(select(Delivery))).one().active
+        assert await _working(db, parent) == {second.child_run_id}
+        assert len(seen) == 3
+        return
     await _finish(db, second.child_run_id)
     assert await _working(db, parent) == {resumed}
     queued = (await db.scalars(select(ConversationRunInput).filter_by(run_id=resumed))).one()
@@ -213,8 +342,26 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch,
         await db.refresh(task)
         assert reply.read_at and reply.consuming_run_id == resumed and reply.model_event_id
         assert task.state == "running" and not task.interrupt and not task.waiting_for
-        receipt = (await db.scalars(select(Delivery))).one()
+        assert not await unfinished(db, worker2)
+        receipt = (await db.scalars(select(Delivery).filter_by(run_id=resumed))).one()
         assert not receipt.active and receipt.state == "consumed"
-        assert (await db.scalars(select(Reservation.max_amount))).one() == Decimal("11")
+        assert (
+            await db.scalars(
+                select(Reservation.max_amount).filter_by(reservation_id=receipt.reservation_id)
+            )
+        ).one() == Decimal("11")
+        await db.commit()
+        with run_fence_scope(fence2):
+            _, outcome = await _transition(
+                resumed,
+                "completed",
+                tenant=OWNER,
+                run_metrics=RunMetricsAccumulator(started_at=None),
+                model_name=name,
+            )
+        assert outcome == "completed"
+        await db.refresh(task)
+        assert task.state == "completed"
+        assert await open_agent_task_count(db, conv.id, OWNER) == 0
     finally:
         await registry.terminalize(resumed)

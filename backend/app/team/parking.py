@@ -141,3 +141,82 @@ async def bind_interrupt(db: AsyncSession, run: ConversationRun, request: Execut
         WAIT: {"question": str(q.id), "task": str(task.id), "checkpoint": cp, "version": q.version},
     }
     return True
+
+
+async def retire_wait(db: AsyncSession, task: Task) -> None:
+    """A retired question keeps its original checkpoint, but has no remaining resume right."""
+    from app.models.execution_contract import Continuation
+    from app.services.execution_contract.operations import cancel_plans
+
+    record = (
+        await db.execute(
+            select(ConversationRun, ExecutionRequest, Continuation)
+            .join(Participant, Participant.run_id == ConversationRun.id)
+            .join(ExecutionRequest, ExecutionRequest.request_id == Participant.request_id)
+            .join(Continuation, Continuation.request_id == ExecutionRequest.request_id)
+            .where(
+                Participant.participant_id == task.participant_id,
+                ExecutionRequest.source_kind == "start",
+                ExecutionRequest.source_id == str(task.delegation_id),
+                ExecutionRequest.state == "waiting",
+                ConversationRun.status == "interrupted",
+                ConversationRun.conversation_id == task.conversation_id,
+                Continuation.target_run_id == ConversationRun.id,
+                Continuation.wait_kind == "team_reply",
+                Continuation.consumed_at.is_(None),
+                Continuation.resumed_run_id.is_(None),
+            )
+            .with_for_update(of=(ExecutionRequest, Continuation))
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    if not record:
+        return
+    run, request, continuation = record
+    if continuation.decision_ref != run.interrupt_id or WAIT not in (run.metadata_json or {}):
+        raise deny()
+    continuation.consumed_at = await clock(db)
+    request.state = "canceled" if task.state == "canceled" else "expired"
+    run.error_code = "team_reply_closed"
+    await cancel_plans(db, request.request_id)
+
+
+async def unfinished(db: AsyncSession, run: ConversationRun) -> bool:
+    if run.execution_contract_version != 1 or run.source not in ("start", "resume"):
+        return False
+    task = await db.scalar(
+        select(Task)
+        .join(Participant, Participant.participant_id == Task.participant_id)
+        .where(
+            Task.mode == "independent",
+            Participant.run_id == run.id,
+            Task.conversation_id == run.conversation_id,
+        )
+    )
+    if not task:
+        return False
+    if task.state in ("expired", "canceled", "waiting"):
+        return True
+    from sqlalchemy.orm import aliased
+
+    answered = aliased(Message)
+    return bool(
+        await db.scalar(
+            select(Message.id)
+            .filter_by(team_id=task.team_id, sender_id=task.id, kind="question", required=True)
+            .where(
+                Message.decision != "cycle",
+                ~select(answered.id)
+                .where(
+                    answered.team_id == task.team_id,
+                    answered.question_id == Message.id,
+                    answered.recipient_id == task.id,
+                    answered.state == "consumed",
+                    answered.read_at.is_not(None),
+                    answered.consuming_checkpoint.is_not(None),
+                )
+                .exists(),
+            )
+            .limit(1)
+        )
+    )

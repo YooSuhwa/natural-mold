@@ -152,6 +152,13 @@ async def _transition(
             allow_workerless_cancellation_ack=allow_workerless_cancellation_ack,
         )
         try:
+            if effective_status == "completed" and job is not None:
+                from app.team.parking import unfinished
+
+                if await unfinished(session, run):
+                    effective_status = "failed"
+                    error_code = "team_reply_closed"
+                    error_message = "필수 질문에 대한 답변을 반영하지 못했습니다."
             metrics_snapshot = run_metrics.finalize(effective_status)
             terminal_event = (
                 terminal_event_for_status(effective_status)

@@ -202,7 +202,8 @@ async def agent_task_runs(
             ConversationRun.source,
             ConversationRun.created_at,
             IndependentChatJob.cancel_requested_at.is_not(None)
-            | IndependentChatJob.timed_out_at.is_not(None),
+            | IndependentChatJob.timed_out_at.is_not(None)
+            | ConversationRun.error_code.is_not_distinct_from("team_reply_closed"),
         )
         .join(IndependentChatJob, IndependentChatJob.id == ranked.c.job_id)
         .join(ConversationRun, ConversationRun.id == ranked.c.run_id)
@@ -313,6 +314,8 @@ def _job_view(job: IndependentChatJob, run: ConversationRun, child_name: str) ->
             and run.completed_at <= job.cancel_requested_at.replace(tzinfo=None)
         ):
             status = "canceled"
+        case "interrupted" if run.error_code == "team_reply_closed" and not job.cancel_requested_at:
+            status = "failed"
         case "interrupted" if (
             not job.cancel_requested_at
             and (run.metadata_json or {}).get("team_reply_wait")

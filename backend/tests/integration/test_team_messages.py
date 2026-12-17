@@ -279,3 +279,25 @@ def _check_downgrade(db):
         with pytest.raises(RuntimeError, match="consumption receipts must be retained"):
             revision.module.downgrade()
         assert db.scalar(select(func.count(Message.model_event_id))) == 40
+
+
+async def test_independent_slot_uses_one_continuation(engines, monkeypatch, tmp_path):
+    from tests.test_async_tasks import enable_background_work
+    from tests.test_team_slot import exercise_slot
+
+    enable_background_work(monkeypatch)
+    monkeypatch.setattr(settings, "db_rls_enabled", True)
+
+    admin, app = engines
+    sessions = async_sessionmaker(app, expire_on_commit=False)
+    for name in (
+        "app.async_tasks.service",
+        "app.async_tasks.results",
+        "app.async_tasks.slots",
+        "app.chat_recovery.fence",
+        "app.services.agent_execution_runtime",
+        "app.services.conversation_run_worker",
+    ):
+        monkeypatch.setattr(name + ".async_session", sessions)
+    async with AsyncSession(admin, expire_on_commit=False) as db:
+        await exercise_slot(db, monkeypatch, tmp_path, "paused", sessions=sessions)

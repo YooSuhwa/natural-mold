@@ -81,6 +81,10 @@ class Parent:
 
 @pytest.fixture(autouse=True)
 def background_work_on(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    return enable_background_work(monkeypatch)
+
+
+def enable_background_work(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     for flag in (
         "inbox_agent_sources_enabled",
         "independent_chat_jobs_enabled",
