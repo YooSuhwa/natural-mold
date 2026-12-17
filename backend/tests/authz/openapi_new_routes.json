@@ -61250,6 +61250,10 @@
     "PolicyView": {
       "additionalProperties": false,
       "properties": {
+        "budget_enabled": {
+          "title": "Budget Enabled",
+          "type": "boolean"
+        },
         "ceiling": {
           "$ref": "#/components/schemas/Grants"
         },
@@ -61288,6 +61292,7 @@
         "revision",
         "team_parent",
         "team_peer",
+        "budget_enabled",
         "ceiling",
         "effective"
       ],
