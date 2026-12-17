@@ -154,8 +154,8 @@ async def test_upload_package_succeeds_when_auto_prepare_fails(
     with (
         patch.object(skill_service.settings, "data_root", str(tmp_path)),
         patch(
-            "app.services.skill_evaluation_set_preparation.generate_skill_smoke_eval_payload",
-            side_effect=RuntimeError("provider 429"),
+            "app.services.skill_evaluation_set_preparation.load_embedded_payload",
+            side_effect=RuntimeError("invalid embedded data"),
         ),
     ):
         response = await client.post(

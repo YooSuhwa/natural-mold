@@ -247,7 +247,9 @@ def create_app() -> FastAPI:
 
     from app.observability.request_context import RequestContextMiddleware
     from app.security.stream_session import StreamSessionMiddleware
+    from app.skills.intake.body_limit import SkillBodyLimit
 
+    app.add_middleware(SkillBodyLimit)
     app.add_middleware(StreamSessionMiddleware)
     app.add_middleware(RequestContextMiddleware)
 

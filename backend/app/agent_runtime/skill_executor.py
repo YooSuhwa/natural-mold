@@ -213,6 +213,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             return f"Error: invalid skill directory: {skill_directory}"
 
         sandboxed = settings.skill_sandbox_enabled
+        if settings.app_env == "production" and not sandboxed:
+            return "Error: skill sandbox is required in production."
         if ctx.requires_sandbox and not sandboxed:
             return "Error: a room skill requires an isolated skill sandbox."
         if sandboxed and descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS:

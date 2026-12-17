@@ -45,7 +45,11 @@ async def upload_package_skill(
     authz: AuthzService = Depends(get_authz),
 ) -> SkillResponse:
     await require_create_skill(authz, context)
-    file_data = await file.read()
+    file_data = await file.read(settings.skill_max_package_bytes + 1)
+    if len(file_data) > settings.skill_max_package_bytes:
+        from app.exceptions import AppError
+
+        raise AppError("package_too_large", "패키지 용량을 줄여 주세요.", 413)
     try:
         skill = await skill_service.create_package_skill(
             db,
@@ -81,7 +85,7 @@ async def upload_package_skill(
         skill=skill,
         user_id=user.id,
         source_kind="package_import",
-        allow_llm_generation=settings.skill_evaluation_enabled,
+        allow_llm_generation=False,
     )
     await db.commit()
     await db.refresh(skill)

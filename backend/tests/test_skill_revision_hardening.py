@@ -114,7 +114,7 @@ async def test_package_rollback_rehydrates_moldy_credentials_and_execution_profi
         env_name="NAVER_CLIENT_SECRET",
         timeout_seconds=30,
         requires_network=False,
-    )
+    ).replace("api_key", "client_secret")
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         skill = await create_test_package_skill(
             db,
@@ -146,8 +146,8 @@ async def test_package_rollback_rehydrates_moldy_credentials_and_execution_profi
                 "definition_key": "naver_search",
                 "required": True,
                 "label": "Naver",
-                "fields": ["api_key"],
-                "env_map": {"api_key": "NAVER_CLIENT_SECRET"},
+                "fields": ["client_secret"],
+                "env_map": {"client_secret": "NAVER_CLIENT_SECRET"},
             }
         ]
         skill.execution_profile = {"requires_network": False, "timeout_seconds": 30}

@@ -134,6 +134,10 @@ async def test_rollback_revision_restores_content_and_creates_new_revision(
         await db.commit()
 
         response = await client.post(f"/api/skills/{skill.id}/revisions/{original.id}/rollback")
+        old_path = skill.storage_path
+        assert "Changed guidance." in await skill_service.read_text_content(skill)
+        await db.refresh(skill)
+        assert skill.storage_path != old_path
         content = await skill_service.read_text_content(skill)
 
     assert response.status_code == 200, response.text

@@ -184,7 +184,11 @@ async def upload_skill_file(
     authz: AuthzService = Depends(get_authz),
 ) -> SkillResponse:
     skill = await _load_package_skill(db, authz, context, skill_id)
-    body = await file.read()
+    body = await file.read(5 * 1024**2 + 1)
+    if len(body) > 5 * 1024**2:
+        from app.exceptions import AppError
+
+        raise AppError("file_too_large", "5MB 이하의 파일을 올려 주세요.", 413)
     revision_parent = await skill_revision_mutations.prepare_mutation_parent(
         db,
         skill=skill,

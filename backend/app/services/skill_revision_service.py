@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import shutil
 import uuid
 import zipfile
 import zlib
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import yaml
 from anyio.to_thread import run_sync
@@ -30,8 +28,8 @@ from app.skills.moldy_metadata import (
     parse_moldy_metadata_content,
 )
 from app.skills.package_metadata import refresh_package_metadata, sync_frontmatter
-from app.skills.packager import PackageError, extract_package
-from app.storage.paths import company_storage_value, resolve_data_path
+from app.skills.packager import PackageError
+from app.storage.paths import company_storage_value
 
 MAX_REVISION_FILE_PATH_CHARS = 4096
 
@@ -164,11 +162,14 @@ async def rollback_to_revision(
         if not skill.storage_path:
             raise SkillRevisionRollbackUnsupported("package skill has no storage path")
         await run_sync(_validate_package_snapshot, zip_bytes)
-        await run_sync(
-            _replace_package_files,
-            company_storage_value(skill.storage_path, skill.tenant_id),
-            zip_bytes,
-        )
+        from functools import partial
+
+        from app.skills.staging import replace_files
+
+        try:
+            await run_sync(partial(replace_files, db, skill, archive=zip_bytes))
+        except (PackageError, yaml.YAMLError) as exc:
+            raise SkillRevisionSnapshotMissing("revision snapshot package is invalid") from exc
         refresh_package_metadata(skill)
         sync_frontmatter(skill, skill_service.get_file_bytes(skill, "SKILL.md"))
         _sync_moldy_runtime_columns(skill)
@@ -333,16 +334,3 @@ def _validate_package_snapshot(zip_bytes: bytes) -> None:
         parse_skill_md(skill_md, require_metadata=True)
     except (ValueError, yaml.YAMLError) as exc:
         raise SkillRevisionSnapshotMissing("revision snapshot SKILL.md is invalid") from exc
-
-
-def _replace_package_files(storage_path: str, zip_bytes: bytes) -> None:
-    root = resolve_data_path(storage_path)
-    with TemporaryDirectory() as temp_dir:
-        extracted = Path(temp_dir) / "skill"
-        try:
-            extract_package(zip_bytes, extracted)
-        except (PackageError, yaml.YAMLError) as exc:
-            raise SkillRevisionSnapshotMissing("revision snapshot package is invalid") from exc
-        if root.exists():
-            shutil.rmtree(root)
-        shutil.copytree(extracted, root)

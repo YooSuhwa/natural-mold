@@ -118,7 +118,11 @@ class Settings(AuthzSettings):
     skill_max_package_files: int = 1000
     skill_node_binary: str = "node"
     skill_node_modules_dir: str = "./skill-node/node_modules"
-    skill_sandbox_enabled: bool = False
+    skill_sandbox_enabled: bool = Field(
+        default_factory=lambda data: data.get("app_env") == "production"
+    )
+    skill_inspector_image: str = ""
+    skill_osv_root: str = ""
     skill_sandbox_domain: str = "127.0.0.1:18080"
     skill_sandbox_api_key: str = ""
     skill_sandbox_use_server_proxy: bool = False
