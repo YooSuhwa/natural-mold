@@ -507,6 +507,29 @@ describe('E2E lane contract', () => {
     expect(environment.E2E_CAPTURE_TOUR).toBe('1')
   })
 
+  it('sends a validated attempt cap only to the live launcher', () => {
+    const settings = {
+      E2E_LLM_BASE_URL: 'https://litellm.example.test/v1',
+      E2E_LLM_API_KEY: 'live-connection-key',
+      E2E_LLM_MODEL: 'gpt-test',
+      E2E_LOCAL_SLOT: '13',
+      E2E_DATABASE_SUFFIX: 'abcd_c',
+      E2E_LLM_MAX_CALLS: '12',
+    }
+    expect(buildE2ELauncherEnvironment('live', 'live-manual', settings)).toMatchObject(settings)
+    expect(buildE2ELauncherEnvironment('scripted', 'scripted-full', settings)).not.toHaveProperty(
+      'E2E_LLM_MAX_CALLS',
+    )
+    for (const value of ['', ' ', '0', '-1', '2.5', '1e3', '9007199254740992']) {
+      expect(() =>
+        buildE2ELauncherEnvironment('live', 'live-manual', {
+          ...settings,
+          E2E_LLM_MAX_CALLS: value,
+        }),
+      ).toThrow('Invalid E2E_LLM_MAX_CALLS')
+    }
+  })
+
   it('passes an exact owned-loopback opt-in for a live launcher', () => {
     const inheritedEnvironment = {
       E2E_LLM_BASE_URL: 'https://litellm.example.test/v1',

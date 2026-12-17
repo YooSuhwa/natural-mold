@@ -138,6 +138,15 @@ with synthetic data. Listing them runs no models. A full run needs a separate
 allowance for the original tests and all eighteen messaging rounds, including
 failed calls. Check the allowance before launching the lane.
 
+Set `E2E_LLM_MAX_CALLS` to a positive integer to cap upstream attempts in one
+live run. The proxy counts failed calls too. Reserve a separate allowance for
+each run and include prior attempts when applying a cumulative limit.
+For a dedicated local Portless pair, `E2E_LOCAL_SLOT=13` selects 3313 and
+8313 while retaining the per-run HTTPS listener. Keep the same two-digit
+slot in the environment when checking its cleanup manifest separately.
+`E2E_DATABASE_SUFFIX=abcd_c` appends a label to the random database name.
+Use up to 16 lowercase letters, digits or underscores, starting with a letter.
+
 The isolated live seed uses a 32,768 token context and at most 1,024 output
 tokens for `claude-sonnet-4-6`. The [public reference rates](https://platform.claude.com/docs/en/about-claude/pricing)
 are USD 3 per million input tokens and USD 15 per million output tokens. Verify

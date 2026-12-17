@@ -33,6 +33,7 @@ export async function runE2EEgressGuardCli(
     configuredBaseUrl: env.E2E_EGRESS_UPSTREAM_BASE_URL,
     upstreamApiKey: env.E2E_EGRESS_UPSTREAM_API_KEY,
     proxyToken: env.E2E_EGRESS_PROXY_TOKEN,
+    maxCalls: parsePositiveInteger(env.E2E_LLM_MAX_CALLS, Number.MAX_SAFE_INTEGER, 'max_calls'),
     port: parsePositiveInteger(env.E2E_EGRESS_PORT, 0, 'port'),
     allowOwnedLoopback: env.E2E_EGRESS_ALLOW_OWNED_LOOPBACK === '1',
   })

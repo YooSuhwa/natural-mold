@@ -61,6 +61,19 @@ afterEach(async () => {
 })
 
 describe('live E2E egress guard', () => {
+  it('charges a failed attempt against the live request cap before sending another', async () => {
+    let count = 0
+    const upstream = await listen((request, response) => {
+      count++
+      request.resume()
+      response.writeHead(503).end()
+    })
+    const guard = await startGuard(upstream, { maxCalls: 1 })
+    expect((await guardedFetch(guard, '/v1/chat/completions')).status).toBe(503)
+    expect((await guardedFetch(guard, '/v1/chat/completions')).status).toBe(403)
+    expect(count).toBe(1)
+  })
+
   it('pauses and resumes an upstream response for a slow downstream consumer', async () => {
     const backpressure = []
     const upstream = await listen((_request, response) => {

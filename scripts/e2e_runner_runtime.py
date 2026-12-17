@@ -19,6 +19,7 @@ from e2e_runner_contract import (
     Lane,
     Project,
     build_e2e_dsns,
+    lane_database,
     parse_e2e_dsns,
     portless_ports,
     use_portless,
@@ -222,6 +223,7 @@ def provision_resources(lane: Lane, project: Project) -> E2eResources:
                 if attempt == 9:
                     raise
                 run_id = secrets.token_hex(12)
+    database = lane_database(lane, run_id)
     owner_token = secrets.token_hex(32)
     owner = OwnedContainer(owner_token, run_id, f"moldy-e2e-{run_id}")
     run_root, root_stat = _prepare_run_root()
@@ -247,7 +249,6 @@ def provision_resources(lane: Lane, project: Project) -> E2eResources:
         )
         postgres_url = admin_dsn.sync_url.rsplit("/", 1)[0] + "/postgres"
         server = wait_ready(owner.container_id, postgres_url)
-        database = f"moldy_e2e_{lane}_{run_id}"
         dsns = build_e2e_dsns(password=password, port=owner.port, database=database)
         parse_e2e_dsns(dsns, lane)
         with psycopg.connect(postgres_url, autocommit=True) as connection:

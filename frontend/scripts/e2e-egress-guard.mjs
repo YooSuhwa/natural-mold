@@ -64,6 +64,10 @@ export async function startE2EEgressGuard(options) {
     typeof options.onBackpressure === 'function' ? options.onBackpressure : () => {}
   const records = new Map()
   const upstreamRequests = new Set()
+  const maxCalls = options.maxCalls ?? Number.MAX_SAFE_INTEGER
+  if (!Number.isSafeInteger(maxCalls) || maxCalls < 1)
+    throw new E2EEgressPolicyError('invalid_max_calls')
+  let attempts = 0
   let active = 0
   let localAuthority = ''
 
@@ -103,6 +107,8 @@ export async function startE2EEgressGuard(options) {
     )
       return finish(413)
 
+    if (attempts >= maxCalls) return finish(403)
+    attempts += 1
     active += 1
     let released = false
     let requestBytes = 0

@@ -82,7 +82,22 @@ def use_portless() -> bool:
 def portless_ports(run_id: str) -> tuple[int, int, int]:
     """Bind the three independently checkable listener ports to the random run ID."""
     base = 18000 + int(run_id, 16) % 10000 * 3
+    slot = os.environ.get("E2E_LOCAL_SLOT")
+    if slot is not None:
+        if not re.fullmatch(r"[0-9]{2}", slot):
+            raise E2eContractError("invalid_local_slot")
+        return 3300 + int(slot), 8300 + int(slot), base + 2
     return base, base + 1, base + 2
+
+
+def lane_database(lane: Lane, run_id: str) -> str:
+    name = f"moldy_e2e_{lane}_{run_id}"
+    suffix = os.environ.get("E2E_DATABASE_SUFFIX")
+    if suffix is None:
+        return name
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,15}", suffix):
+        raise E2eContractError("invalid_database_suffix")
+    return f"{name}_{suffix}"
 
 
 def lane_ports(lane: Lane) -> tuple[int, int]:

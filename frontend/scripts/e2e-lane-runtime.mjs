@@ -315,6 +315,9 @@ export function buildE2ELauncherEnvironment(lane, project, inheritedEnvironment)
   validateCaptureTour(lane, e2eProject, inheritedEnvironment)
   validateOrgAuthzOptIn(lane, e2eProject, inheritedEnvironment)
   const environment = {}
+  for (const name of ['E2E_LOCAL_SLOT', 'E2E_DATABASE_SUFFIX']) {
+    if (inheritedEnvironment[name] !== undefined) environment[name] = inheritedEnvironment[name]
+  }
   for (const name of LAUNCHER_ENVIRONMENT_NAMES) {
     if (hasNonEmptyValue(inheritedEnvironment, name)) environment[name] = inheritedEnvironment[name]
   }
@@ -327,6 +330,13 @@ export function buildE2ELauncherEnvironment(lane, project, inheritedEnvironment)
       )
     }
     for (const name of REQUIRED_LIVE_LLM_VARIABLES) environment[name] = inheritedEnvironment[name]
+    const cap = inheritedEnvironment.E2E_LLM_MAX_CALLS
+    if (cap !== undefined) {
+      if (!/^[1-9][0-9]*$/.test(cap) || !Number.isSafeInteger(Number(cap))) {
+        throw new Error('Invalid E2E_LLM_MAX_CALLS')
+      }
+      environment.E2E_LLM_MAX_CALLS = cap
+    }
     if (inheritedEnvironment.E2E_EGRESS_ALLOW_OWNED_LOOPBACK === '1') {
       environment.E2E_EGRESS_ALLOW_OWNED_LOOPBACK = '1'
     }

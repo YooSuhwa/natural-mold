@@ -13,8 +13,10 @@ from e2e_runner_contract import (
     E2eContractError,
     E2eDsns,
     build_e2e_dsns,
+    lane_database,
     parse_e2e_dsns,
     parse_project,
+    portless_ports,
     use_portless,
     validate_forwarded_arguments,
 )
@@ -96,3 +98,36 @@ def test_portless_keeps_fixed_and_protected_lanes_separate(
     monkeypatch.setenv("E2E_PORTLESS", enabled)
     monkeypatch.setenv("E2E_PROTECTED_HTTPS", protected)
     assert use_portless() is expected
+
+
+def test_local_slot_preserves_random_proxy_and_database_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fixed local pair still uses the run-specific database and TLS listener."""
+    run_id = "ac" * 12
+    monkeypatch.delenv("E2E_LOCAL_SLOT", raising=False)
+    monkeypatch.delenv("E2E_DATABASE_SUFFIX", raising=False)
+    web, api, proxy = portless_ports(run_id)
+    assert 18000 <= web < 48000 and api == web + 1 and proxy == web + 2
+    assert lane_database("live", run_id) == f"moldy_e2e_live_{run_id}"
+    monkeypatch.setenv("E2E_LOCAL_SLOT", "13")
+    monkeypatch.setenv("E2E_DATABASE_SUFFIX", "abcd_c")
+    assert portless_ports(run_id) == (3313, 8313, proxy)
+    assert lane_database("live", run_id) == f"moldy_e2e_live_{run_id}_abcd_c"
+    assert lane_database("scripted", run_id) == f"moldy_e2e_scripted_{run_id}_abcd_c"
+
+
+@pytest.mark.parametrize("slot", ["", "0", "100", "-1", "1 ", "１２"])
+def test_bad_local_slot(monkeypatch: pytest.MonkeyPatch, slot: str) -> None:
+    """Reject invalid ports before starting Docker."""
+    monkeypatch.setenv("E2E_LOCAL_SLOT", slot)
+    with pytest.raises(E2eContractError, match="invalid_local_slot"):
+        portless_ports("ac" * 12)
+
+
+@pytest.mark.parametrize("suffix", ["", "a" * 17, "1abc", "a/b", "a;select", "a b", "a\n"])
+def test_bad_database_suffix(monkeypatch: pytest.MonkeyPatch, suffix: str) -> None:
+    """Reject invalid PostgreSQL identifiers including truncation risks."""
+    monkeypatch.setenv("E2E_DATABASE_SUFFIX", suffix)
+    with pytest.raises(E2eContractError, match="invalid_database_suffix"):
+        lane_database("scripted", "ac" * 12)
