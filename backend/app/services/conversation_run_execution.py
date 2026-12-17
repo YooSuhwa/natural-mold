@@ -253,6 +253,7 @@ async def _run_conversation(
                 conversation_id=conversation_id,
                 cfg=cfg,
                 started_at=metrics_started_at,
+                moldy_source=moldy_source,
             )
 
         stream_kwargs = ctx.as_stream_kwargs()

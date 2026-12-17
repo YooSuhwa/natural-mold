@@ -8,10 +8,12 @@ from typing import Any
 
 import anyio
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.langgraph_tool_event_synthesis import synthesize_tool_events_from_values
+from app.agent_runtime.protocol_events import stored_protocol_event
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.conversation_scope import require_conversation_agent_id
@@ -35,8 +37,14 @@ from tests.integration._seed import seed_conversation_with_agent
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source", "new_turn"),
+    [("resume", False), ("chat", True), ("start", True), ("edit", True), ("regenerate", True)],
+)
 async def test_worker_metrics_baseline_excludes_pre_input_checkpoint_usage(
     monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    new_turn: bool,
 ) -> None:
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
@@ -55,6 +63,11 @@ async def test_worker_metrics_baseline_excludes_pre_input_checkpoint_usage(
             org_context=unit_context(TEST_USER_ID),
             checkpoint_id="checkpoint-before-input",
         )
+    pending = AIMessage(
+        content="",
+        id="unconfirmed",
+        tool_calls=[{"id": "call-pending", "name": "research_search", "args": {}}],
+    )
     checkpoint = object()
     captured: dict[str, object] = {}
 
@@ -81,6 +94,7 @@ async def test_worker_metrics_baseline_excludes_pre_input_checkpoint_usage(
                 SimpleNamespace(
                     message=ToolMessage(content="done", tool_call_id="call-old", name="search")
                 ),
+                SimpleNamespace(message=pending),
             ]
         )
 
@@ -94,6 +108,7 @@ async def test_worker_metrics_baseline_excludes_pre_input_checkpoint_usage(
         conversation_id=conversation_id,
         cfg=cfg,
         started_at=0.0,
+        moldy_source=source,
     )
     metrics.observe(
         {
@@ -132,8 +147,33 @@ async def test_worker_metrics_baseline_excludes_pre_input_checkpoint_usage(
     }
     assert snapshot.prompt_tokens == 10
     assert snapshot.completion_tokens == 5
-    assert metrics.baseline_completed_tool_call_source_identities == frozenset(
-        {((), "assistant-old", "call-old")}
+    baseline = metrics.baseline_completed_tool_call_source_identities
+    assert ((), "assistant-old", "call-old") in baseline
+    # An interrupted tool gets a synthetic result when the user starts a new turn.
+    # An approval resume must still show the pending call.
+    messages: list[AIMessage | ToolMessage | HumanMessage] = [
+        pending,
+        ToolMessage(content="result", tool_call_id="call-pending"),
+    ]
+    if new_turn:
+        messages.append(HumanMessage(content="unrelated question"))
+    event = stored_protocol_event(
+        run_id="run",
+        thread_id=str(conversation_id),
+        seq=2,
+        method="values",
+        data={"messages": [message.model_dump(mode="json") for message in messages]},
+    )
+    events = synthesize_tool_events_from_values(
+        event, baseline_completed_tool_call_source_identities=baseline
+    )
+    assert [e["data"]["event"] for e in events] == (
+        [] if new_turn else ["tool-started", "tool-finished"]
+    )
+    assert baseline == (
+        frozenset({((), "assistant-old", "call-old"), ((), "unconfirmed", "call-pending")})
+        if new_turn
+        else frozenset({((), "assistant-old", "call-old")})
     )
 
 
