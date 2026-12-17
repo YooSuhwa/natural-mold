@@ -161,3 +161,48 @@ async def test_same_call_from_two_physical_children_keeps_distinct_references(db
         await blocking_receipt_code(db, fence.run_id, team_fence=fence)
         == "recovery_effect_unconfirmed"
     )
+
+
+async def answer_in_active_graph(fence, question_id):
+    class Parent(FakeMessagesListChatModel):
+        def bind_tools(self, *args, **kwargs):
+            return self
+
+        def _generate(self, messages, *args, **kwargs):
+            if not any(isinstance(m, ToolMessage) for m in messages):
+                assert str(question_id) in messages[-1].content
+                assert "조사 기준은?" in messages[-1].content
+            return super()._generate(messages, *args, **kwargs)
+
+    model = Parent(
+        responses=[
+            AIMessage(
+                content="",
+                id="review-question",
+                tool_calls=[
+                    {
+                        "id": "parent-response",
+                        "name": "reply_team_message",
+                        "args": {"question_id": str(question_id), "text": "가입 후만 포함"},
+                    }
+                ],
+            ),
+            AIMessage(content="완료", id="answer-finished"),
+        ]
+    )
+    graph = create_agent(
+        model,
+        tools=tools(child=False),
+        middleware=[TeamModelMiddleware(), RecoveryToolMiddleware()],
+        checkpointer=InMemorySaver(),
+    )
+    with run_fence_scope(fence):
+        await graph.ainvoke(
+            {"messages": [HumanMessage(content="설문을 정리해 주세요")]},
+            {
+                "configurable": run_configurable(
+                    str(fence.conversation_id), fence.run_id, fence.tenant.tenant_id
+                )
+            },
+            durability="sync",
+        )

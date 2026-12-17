@@ -823,7 +823,7 @@ async def test_delivered_result_links_only_the_matching_child_request(
 
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_background_agent_uses_distinct_registered_execution_per_delegation(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, enabled: bool
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, enabled: bool, tmp_path
 ) -> None:
     from app.models.organization import Organization
     from app.services.execution_contract.admission import request_for_run
@@ -887,6 +887,8 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
         from app.team.messages import TeamSession, send
 
         await db.commit()
+        await _prepared_sibling(db, monkeypatch, tmp_path, second, model.model_name, parent_fence)
+        await db.commit()
         worker = await _run(db, first.child_run_id)
         await transition_run(db, worker, "running", worker_instance_id="job")
         worker.recovery_runtime_digest = "b" * 64
@@ -910,7 +912,12 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
         runtime = await runtime_session(db, parent_fence)
         assert runtime and member in runtime.pins
         exchanges = await history(db, OWNER, conversation)
-        assert [entry["text"] for entry in exchanges["messages"]] == ["어디까지?", "국내"]
+        assert [entry["text"] for entry in exchanges["messages"]] == [
+            "조사 기준은?",
+            "가입 후만 포함",
+            "어디까지?",
+            "국내",
+        ]
         from app.chat_recovery.fence import ExecutionPermissionChanged
         from app.team.access import clock
         from app.team.context import require_current_context
@@ -948,3 +955,122 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
         await db.commit()
         with pytest.raises(ExecutionPermissionChanged):
             await require_current_context(db, fence)
+
+
+async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_fence):
+    import asyncio
+    import json
+
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    from app.agent_runtime.runtime_hydration_guard import post_marker_execution
+    from app.chat_recovery.fence import fence_for_run, run_fence_scope
+    from app.dependencies import CurrentUser
+    from app.models.conversation_run import ConversationRunToolReceipt
+    from app.models.team import Message, Task
+    from app.services.agent_execution_runtime import RuntimeOwnershipRequest
+    from tests.authz import prepared_adapter_testkit as adapter
+    from tests.authz import prepared_materialization_testkit as kit
+    from tests.authz.execution_gateway_testkit import GatewayGraph
+    from tests.test_team_runtime import answer_in_active_graph
+
+    registry = kit.fresh_registry(monkeypatch)
+    adapter.patch_keys(monkeypatch)
+    seeded = adapter.Seeded(
+        GatewayGraph(OWNER, job.child_agent_id, (job.child_conversation_id,)),
+        job.child_run_id,
+        RuntimeOwnershipRequest(
+            job.child_run_id, job.child_conversation_id, job.child_agent_id, OWNER
+        ),
+        CurrentUser(id=OWNER.user_id, email="owner@task6.test", name="owner", is_super_user=False),
+        model_name,
+        "",
+        "",
+        job.child_agent_id,
+    )
+    question_sent = asyncio.Event()
+    answer_sent = asyncio.Event()
+    observed = []
+    generate = kit.GuardedScriptedModel._agenerate
+
+    async def step(self, messages, *args, **kwargs):
+        observed.append(str(messages[-1].content))
+        result = await generate(self, messages, *args, **kwargs)
+        if isinstance(messages[-1], ToolMessage):
+            if messages[-1].name == "list_teammates":
+                recipient = json.loads(messages[-1].content)[0]["id"]
+                result.generations[0].message = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": "ask-2",
+                            "name": "send_team_message",
+                            "args": {"kind": "question", "to": recipient, "text": "조사 기준은?"},
+                        }
+                    ],
+                )
+            elif messages[-1].name == "send_team_message":
+                assert "question_id" in json.loads(messages[-1].content)
+                question_sent.set()
+                await asyncio.wait_for(answer_sent.wait(), 30)
+                result.generations[0].message = AIMessage(
+                    content="",
+                    tool_calls=[{"id": "next-step", "name": "list_teammates", "args": {}}],
+                )
+        return result
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", step)
+    prepare = adapter.resolver(seeded, tmp_path)
+    lease, _ = await adapter.materialize(
+        seeded,
+        prepare,
+        {
+            model_name: [
+                AIMessage(
+                    content="", tool_calls=[{"id": "list-2", "name": "list_teammates", "args": {}}]
+                ),
+                AIMessage("ask"),
+                AIMessage("continue"),
+                AIMessage("ready"),
+            ]
+        },
+    )
+    try:
+        assert lease.binding.independent_job
+        assert any("list_teammates" in i for i in lease.descriptor_ids)
+        assert prepare.execution_cfg
+        worker = await _run(db, job.child_run_id)
+        fence = fence_for_run(worker).with_config(prepare.execution_cfg)
+        await db.commit()
+
+        async def work():
+            with run_fence_scope(fence), post_marker_execution(str(worker.id)):
+                await lease.runnable.ainvoke({"messages": list(lease.messages)}, dict(lease.config))
+
+        async with asyncio.TaskGroup() as group:
+            group.create_task(work())
+            await asyncio.wait_for(question_sent.wait(), 30)
+            q = (await db.scalars(select(Message).filter_by(kind="question"))).one()
+            await db.commit()
+            await answer_in_active_graph(parent_fence, q.id)
+            answer = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
+            await db.commit()
+            answer_sent.set()
+        assert sum("가입 후만 포함" in text for text in observed) == 1
+        await db.refresh(q)
+        await db.refresh(answer)
+        assert q.state == answer.state == "consumed"
+        assert (
+            q.model_event_id and answer.model_event_id and q.model_event_id != answer.model_event_id
+        )
+        receipt = (
+            await db.scalars(
+                select(ConversationRunToolReceipt).filter_by(
+                    run_id=worker.id, tool_name="list_teammates", tool_call_id="list-2"
+                )
+            )
+        ).one()
+        root = (await db.scalars(select(Task).filter_by(mode="root"))).one()
+        assert str(root.id) in receipt.result_json["content"]
+    finally:
+        await registry.terminalize(seeded.run_id)
