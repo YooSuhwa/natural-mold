@@ -1,3 +1,4 @@
+import asyncio
 import json
 from decimal import Decimal
 from types import SimpleNamespace
@@ -8,12 +9,13 @@ from sqlalchemy import select, update
 
 from app.config import settings
 from app.exceptions import AppError
-from app.models.execution_contract import Attempt, Reservation
+from app.models.execution_contract import Attempt, ChargeLink, Reservation
 from app.models.model import Model
 from app.models.organization import Tenant
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.models.system_llm_setting import SystemLlmSetting
+from app.services.execution_contract import evaluation as execution
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
 from app.skills.intake import paid, scanner
 from app.skills.intake.evaluation import (
@@ -55,23 +57,7 @@ def test_metrics():
             validate_cases([case])
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [
-        "trigger",
-        "checks_only",
-        "mixed",
-        "measured",
-        "lost",
-        "tamper",
-        "stopped",
-        "repriced",
-        "cancel",
-        "restart",
-        "generate",
-    ],
-)
-async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
+async def _install_for_evaluation(db, client, tmp_path, monkeypatch):
     await setup(db, client, monkeypatch, tmp_path)
     tenant = await db.get(Tenant, TEST_TENANT_ID)
     tenant.settings = {
@@ -103,6 +89,107 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
             cost_per_output_token=Decimal(".000002"),
         )
     )
+    return skill
+
+
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
+async def test_polling_during_evaluation_preserves_charges(client, db, tmp_path, monkeypatch):
+    skill = await _install_for_evaluation(db, client, tmp_path, monkeypatch)
+    await db.commit()
+    path = f"/api/skills/{skill.id}/evaluations"
+    cases = [{"input": f"memo {i}", "expected": "one"} for i in range(5)]
+    created = await client.post(path, json={"name": "compare", "evals": cases})
+    assert created.status_code == 201, created.text
+    path += "/" + created.json()["id"]
+    options = {"version": 2, "trigger_enabled": False, "baseline_comparison": True}
+    estimate = await client.post(path + "/estimate", json=options)
+    assert estimate.status_code == 200, estimate.text
+    quote = estimate.json()
+    assert (quote["model_call_count"], quote["max_model_calls"]) == (20, 30)
+    worker = SkillEvaluationWorker()
+    monkeypatch.setattr("app.routers.skill_evaluations.skill_evaluation_worker", worker)
+    queued = await client.post(
+        path + "/runs",
+        json={
+            **options,
+            "quote_id": quote["quote_id"],
+            "expires_at": quote["expires_at"],
+            "budget_usd": quote["maximum_usd"],
+            "paid_consent": True,
+            "external_consent": True,
+        },
+    )
+    assert queued.status_code == 201, queued.text
+    run_id = queued.json()["id"]
+    polls = []
+    bind = execution.bind_evaluation
+
+    async def bind_and_poll(*args):
+        actor = await bind(*args)
+        # Finish a real GET while the worker still owns its uncommitted transaction.
+        polls.append(await asyncio.create_task(client.get(path + "/runs")))
+        return actor
+
+    monkeypatch.setattr(execution, "bind_evaluation", bind_and_poll)
+    calls_made = []
+
+    class Local:
+        async def ainvoke(self, messages):
+            system = messages[0][1]
+            calls_made.append(system)
+            content = (
+                "one"
+                if system.startswith("Answer")
+                else json.dumps({"criteria": dict.fromkeys(CRITERIA, True), "goal_met": 1})
+            )
+            return SimpleNamespace(
+                content=content, usage_metadata={"input_tokens": 50, "output_tokens": 10}
+            )
+
+    async def provider(*args):
+        return Local()
+
+    monkeypatch.setattr(paid, "provider", provider)
+    run = await worker.run_once(db, UUID(run_id))
+    await db.commit()
+    assert run is not None
+    assert run.status == "completed", run.error_message
+    assert polls
+    for response in polls:
+        assert response.status_code == 200
+        assert [(item["id"], item["status"]) for item in response.json()] == [(run_id, "grading")]
+    final = await client.get(path + "/runs")
+    assert final.status_code == 200
+    assert [(item["id"], item["status"]) for item in final.json()] == [(run_id, "completed")]
+    assert run.benchmark and run.benchmark["valid"] == 5
+    assert run.usage and run.usage["model_calls"] == len(calls_made) == 20
+    assert sum(call.startswith("Answer") for call in calls_made) == 10
+    assert sum(call.startswith("Evaluate") for call in calls_made) == 10
+    attempts = set(await db.scalars(select(Attempt.attempt_id)))
+    charges = list(await db.scalars(select(ChargeLink.attempt_id)))
+    assert len(attempts) == len(charges) == 20 and set(charges) == attempts
+    states = list(await db.scalars(select(Reservation.state)))
+    assert len(states) == 30 and states.count("released") == 10 and states.count("settled") == 20
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "trigger",
+        "checks_only",
+        "mixed",
+        "measured",
+        "lost",
+        "tamper",
+        "stopped",
+        "repriced",
+        "cancel",
+        "restart",
+        "generate",
+    ],
+)
+async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
+    skill = await _install_for_evaluation(db, client, tmp_path, monkeypatch)
     cases = SkillEvaluationSet(
         user_id=TEST_USER_ID,
         skill_id=skill.id,
