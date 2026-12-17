@@ -26,6 +26,7 @@ CALLERS = {
         "services/room_work_resume:admit_room_resume",
     },
     "admit_inbox_post": {
+        "team/activation:activate",
         "async_tasks/results:deliver_result",
         "async_tasks/service:update_task",
         "conversation_messages/service:send",
@@ -72,6 +73,7 @@ CALLERS = {
         "services/ag_ui_fork:accept_fork",
     },
     "admit_chat_execution": {
+        "team/activation:activate",
         "services/ag_ui_accept_resume:accept_resume",
         "services/ag_ui_fork:accept_fork",
         "services/builder_legacy_history:record_legacy_builder_pause",

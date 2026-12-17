@@ -19,10 +19,11 @@ async def runtime_session(
     from app.team.lease import current_lease
 
     lease = current_lease.get()
-    if lease:
-        run = await db.get_one(ConversationRun, fence.run_id)
-        if not run.runtime_materialized_at or run.runtime_materialization_sha256 != lease.digest:
-            raise deny()
+    run = await db.get_one(ConversationRun, fence.run_id)
+    if lease and (
+        not run.runtime_materialized_at or run.runtime_materialization_sha256 != lease.digest
+    ):
+        raise deny()
     ctx = fence.tenant
     child = active_child()
     delegation = current_delegation_id()
@@ -59,6 +60,12 @@ async def runtime_session(
         )
         if not actor:
             raise deny()
+    if (run.metadata_json or {}).get("team_question_start"):
+        from app.team.activation import open_session
+
+        if child:
+            raise deny()
+        return await open_session(db, fence, run)
     if lease and lease.binding.independent_job:
         from app.team.independent import join_job
 

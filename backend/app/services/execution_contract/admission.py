@@ -294,6 +294,10 @@ async def transition(db: AsyncSession, run: ConversationRun) -> None:
 
         from .operations import cancel_plans
 
+        if "team_question_start" in (run.metadata_json or {}):
+            from app.team.activation import retire
+
+            await retire(db, run)
         await close_request(db, req.request_id, run.status, origin=req.origin_request_id)
         await cancel_plans(db, req.request_id)
         req.state = {"completed": "succeeded", "stale": "failed"}.get(run.status, run.status)

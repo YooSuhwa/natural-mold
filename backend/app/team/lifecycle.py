@@ -141,6 +141,9 @@ async def settle(
         root.state = "completed"
         stopped.add(root.id)
     for row in rows:
+        if root and root.state == "idle" and row.recipient_id == root.id and row.state == "next":
+            row.state = "start" if row.kind == "question" else "history"
+            row.version += 1
         if row.state not in (
             "next",
             "start",

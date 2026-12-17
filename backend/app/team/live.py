@@ -41,6 +41,10 @@ async def claim_next(fence: RunFence) -> dict[UUID, str]:
             return {}
         await db.commit()
         team, receiver = await session.begin(db)
+        if session.activation:
+            from app.team.activation import dispatch
+
+            return await dispatch(db, session, team, receiver)
         if (
             receiver.task.mode == "independent"
             and receiver.task.state == "waiting"
@@ -186,7 +190,9 @@ async def confirm_saved(fence: RunFence) -> None:
         }
         for row in rows:
             if row.model_output_id in outputs:
-                if receiver.task.waiting_for and row.question_id == receiver.task.waiting_for:
+                if session.activation == row.id or (
+                    receiver.task.waiting_for and row.question_id == receiver.task.waiting_for
+                ):
                     receipt = await db.scalar(
                         select(Delivery)
                         .filter_by(
@@ -204,10 +210,11 @@ async def confirm_saved(fence: RunFence) -> None:
                         raise deny()
                     receipt.active = False
                     receipt.state = "consumed"
-                    receiver.task.waiting_for = None
-                    receiver.task.interrupt = None
-                    receiver.task.state = "running"
-                    receiver.task.checkpoint = saved.checkpoint["id"]
+                    if not session.activation:
+                        receiver.task.waiting_for = None
+                        receiver.task.interrupt = None
+                        receiver.task.state = "running"
+                        receiver.task.checkpoint = saved.checkpoint["id"]
                 row.state = "consumed"
                 row.read_at = await clock(db)
                 row.consuming_checkpoint = saved.checkpoint["id"]
@@ -235,7 +242,7 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
 
             async with open_run_session(fence) as db:
                 run = await db.get(ConversationRun, fence.run_id)
-                if run and RESUME in (run.metadata_json or {}):
+                if run and {RESUME, "team_question_start"}.intersection(run.metadata_json or {}):
                     raise ExecutionPermissionChanged("Team reply unavailable") from exc
             return await handler(
                 request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])

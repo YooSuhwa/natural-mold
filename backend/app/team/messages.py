@@ -22,6 +22,7 @@ class TeamSession:
     task_id: UUID
     fence: RunFence
     pins: dict[UUID, Pins]
+    activation: UUID | None = None
 
     async def bind(
         self, db: AsyncSession, team: Team, task_id: UUID, operation: str, *, accepted: bool = False
@@ -33,7 +34,13 @@ class TeamSession:
 
     async def begin(self, db: AsyncSession) -> tuple[Team, Bound]:
         team = await lock_team(db, self.fence.tenant, self.team_id, self.fence)
-        sender = await self.bind(db, team, self.task_id, "send")
+        if self.activation:
+            from app.team.activation import bound_turn
+
+            target = await self.bind(db, team, self.task_id, "read")
+            sender = await bound_turn(db, self, target)
+        else:
+            sender = await self.bind(db, team, self.task_id, "send")
         if sender.run.id != self.fence.run_id or self.fence.contract_version != 1:
             raise deny()
         return team, sender
@@ -137,8 +144,14 @@ async def send(
         raise deny()
     target = await s.bind(db, team, target_id, "read")
     pair(sender, target, answer=q is not None)
+    if s.activation and (not q or q.id != s.activation or kind != "reply" or not q.read_at):
+        raise deny()
     if target.task.mode == "root" and target.run.status == "completed" and kind == "question":
-        raise ContractError("wait_unavailable")
+        from app.team.parking import price
+
+        if sender.task.mode != "independent":
+            raise deny()
+        await price(db, team, target.run)
     key = digest([str(team.id), str(sender.task.id), str(sender.participant.request_id), call_id])
     return await record(db, team, sender, target, key, kind, text, required, q)
 
@@ -174,7 +187,18 @@ async def record(
         if existing.args_digest != fingerprint or existing.body != safe:
             raise ContractError("request_conflict")
         return existing
-    if kind not in ("skip", "decision") and sender.task.state != "running":
+    if (
+        kind not in ("skip", "decision")
+        and sender.task.state != "running"
+        and not (
+            kind == "reply"
+            and sender.task.mode == "root"
+            and sender.task.state == "idle"
+            and q
+            and q.consuming_run_id == sender.run.id
+            and q.read_at
+        )
+    ):
         raise deny()
     if team.sequence + team.held_replies + (0 if q else 2 if kind == "question" else 1) > 100:
         raise ContractError("message_limit")

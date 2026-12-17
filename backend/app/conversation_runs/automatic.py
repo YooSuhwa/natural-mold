@@ -77,6 +77,7 @@ async def _streak(
             )
         )
         if exclude:
+            ordinary = ordinary.where(ConversationRun.id != exclude)
             linked = linked.where(ConversationRun.id != exclude)
         history = ordinary.union(linked).subquery()
     else:

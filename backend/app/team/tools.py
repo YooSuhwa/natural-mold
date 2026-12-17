@@ -115,7 +115,9 @@ async def _execute(name: str, **args: Any) -> str:
                     row = await send(db, s, call.call_id, "reply", **args)
                 else:
                     raise deny()
-                if row.question_id and row.state in ("resume", "hold"):
+                if (row.question_id and row.state in ("resume", "hold")) or (
+                    row.kind == "question" and row.state in ("start", "hold")
+                ):
                     wake = row.id
                 result = {
                     "message_id": str(row.id),

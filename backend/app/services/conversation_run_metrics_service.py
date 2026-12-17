@@ -124,7 +124,10 @@ async def persist_run_metrics_and_usage(
             await link_usage(
                 db, run.tenant_id, [c.event_id for c in snapshot.model_charges], usage.id
             )
-        if run.execution_contract_version == 1 and "team_reply_resume" in (run.metadata_json or {}):
+        if run.execution_contract_version == 1 and {
+            "team_reply_resume",
+            "team_question_start",
+        }.intersection(run.metadata_json or {}):
             from app.team.accounting import settle_reply
 
             await settle_reply(db, run, snapshot.model_charges)

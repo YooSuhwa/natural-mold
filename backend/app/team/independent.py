@@ -327,6 +327,10 @@ async def original(db: AsyncSession, run: ConversationRun) -> ConversationRun:
 async def same_member(db: AsyncSession, member: Bound, run_id: UUID) -> bool:
     if member.run.id == run_id:
         return True
+    if member.task.mode == "root":
+        from app.team.activation import belongs
+
+        return await belongs(db, member.task, run_id)
     if member.task.mode != "independent":
         return False
     prior = await db.get(ConversationRun, run_id)

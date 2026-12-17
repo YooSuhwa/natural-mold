@@ -91,11 +91,22 @@ async def wake_replies(
                 .join(Task, Task.id == Message.recipient_id)
                 .where(
                     Team.closed.is_(False),
-                    Task.mode == "independent",
-                    Task.state == "waiting",
-                    Task.interrupt.is_not(None),
-                    Task.waiting_for == Message.question_id,
-                    Message.state.in_(("resume", "hold")),
+                    or_(
+                        and_(
+                            Task.mode == "independent",
+                            Task.state == "waiting",
+                            Task.interrupt.is_not(None),
+                            Task.waiting_for == Message.question_id,
+                            Message.state.in_(("resume", "hold")),
+                        ),
+                        and_(
+                            Task.mode == "root",
+                            Task.state == "idle",
+                            Message.kind == "question",
+                            Message.decision == "open",
+                            Message.state.in_(("start", "hold")),
+                        ),
+                    ),
                     Message.read_at.is_(None),
                     Message.expires_at > await clock(db),
                 )

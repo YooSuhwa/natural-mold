@@ -24,6 +24,11 @@ from app.team.parking import RESUME, WAIT, checkpoint, permitted_parent, price
 
 async def queue_reply(db: AsyncSession, ctx: OrgContext, mid: UUID) -> UUID | None:
     row = await db.scalar(select(Message).filter_by(**owner(ctx), id=mid))
+    if row and row.kind == "question" and row.state in ("start", "hold"):
+        from app.team.activation import activate
+
+        await prepare_delivery_key(db, ctx)
+        return await activate(db, ctx, row)
     if not row or not row.question_id or row.state not in ("resume", "hold"):
         return None
     await prepare_delivery_key(db, ctx)

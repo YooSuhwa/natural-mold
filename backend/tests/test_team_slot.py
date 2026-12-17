@@ -58,6 +58,9 @@ def call(name, **args):
         "peer_cancel",
         "peer_parent_done",
         "parent_done",
+        "idle",
+        "idle_rollback",
+        "idle_failed",
         "direct",
         "paused",
     ],
@@ -69,6 +72,7 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(
 
 
 async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
+    idle = scenario.startswith("idle")
     paused = scenario in ("paused", "peer_paused")
     peer = scenario in ("peer", "peer_cancel", "peer_paused", "peer_parent_done")
     import json
@@ -86,7 +90,7 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         second = await _start(db, parent, call="second")
     assert await _working(db, parent) == {first.child_run_id}
     await db.commit()
-    if scenario == "peer_parent_done":
+    if idle or scenario == "peer_parent_done":
         from tests.test_async_tasks import _end
 
         await _end(db, parent.run_id)
@@ -99,6 +103,16 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         tenant.limits = {"concurrent_run_limit": ceiling, "request_rate_limit": 1}
         monkeypatch.setattr(settings, "rate_limit_enabled", False)
         await db.commit()
+    if scenario == "idle_rollback":
+        from app.services.execution_contract.identity import ContractError
+        from app.team import activation as activation_module
+
+        original_reserve = activation_module.reserve_input
+
+        async def no_budget(*args, **kwargs):
+            raise ContractError("budget_exceeded")
+
+        monkeypatch.setattr(activation_module, "reserve_input", no_budget)
     registry = kit.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
     name = model.model_name
@@ -197,7 +211,18 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
     finally:
         await registry.terminalize(first.child_run_id)
     await slots.release_after_run(first.child_run_id, OWNER)
-    assert await _working(db, parent) == {second.child_run_id}
+    expected = {second.child_run_id}
+    if idle and scenario != "idle_rollback":
+        from app.models.conversation_run import ConversationRun
+
+        turn = (
+            await db.scalars(
+                select(ConversationRun.id).filter_by(conversation_id=conv.id, status="queued")
+            )
+        ).one()
+        assert turn != second.child_run_id
+        expected.add(turn)
+    assert await _working(db, parent) == expected
     assert first.pending_approval_run_id is None
     assert (
         await db.scalars(select(Continuation.wait_kind).filter_by(target_run_id=worker.id))
@@ -377,6 +402,80 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         assert not await db.scalar(select(Delivery.id))
         monkeypatch.setattr(settings, "inbox_auto_run_cost_limit", 11)
         assert await try_queue(db, OWNER, accepted.id)
+    elif idle:
+        from app.chat_recovery.fence import claim_run_owner
+        from app.models.conversation_run_input import ConversationRunInput
+        from app.services.conversation_run_state import transition_run
+        from app.team.wakeup import try_queue
+        from tests.test_async_tasks import _end
+
+        if scenario == "idle_rollback":
+            from sqlalchemy.ext.asyncio import async_sessionmaker
+
+            from app.team.expiry import wake_replies
+
+            assert not await db.scalar(
+                select(ConversationRun)
+                .filter_by(conversation_id=conv.id)
+                .where(ConversationRun.id != parent.run_id)
+            )
+            assert not await db.scalar(
+                select(ConversationRunInput.id).filter_by(source="team_message")
+            )
+            assert not await db.scalar(select(Delivery.id))
+            monkeypatch.setattr(activation_module, "reserve_input", original_reserve)
+            factory = async_sessionmaker(db.bind, expire_on_commit=False)
+            await db.commit()
+            assert await wake_replies(factory, lambda ctx: factory()) == 1
+            assert await wake_replies(factory, lambda ctx: factory()) == 0
+        assert not await queue_reply(db, OWNER, q.id)
+        activation = (
+            await db.scalars(
+                select(ConversationRun)
+                .filter_by(conversation_id=conv.id)
+                .where(ConversationRun.id != parent.run_id)
+            )
+        ).one()
+        assert activation.status == "queued" and activation.source == "chat"
+        item = (
+            await db.scalars(select(ConversationRunInput).filter_by(run_id=activation.id))
+        ).one()
+        assert item.source == "team_message" and item.sender_run_id == worker.id
+        assert q.body not in str(item.input_payload)
+        assert item.execution_request_id and item.sender_task_id == first.id
+        from app.conversation_gate.decisions import GateRejected
+        from app.conversation_runs.inbox import StartedInput, admit_inbox_post
+        from app.team.activation import valid_input
+
+        assert await valid_input(db, OWNER, item)
+        with pytest.raises(GateRejected):
+            await admit_inbox_post(
+                db,
+                StartedInput(
+                    activation, OWNER, "forged", item.input_payload, [], source="team_message"
+                ),
+            )
+        item.sender_task_id = second.id
+        assert not await valid_input(db, OWNER, item)
+        item.sender_task_id = first.id
+        if scenario == "idle_failed":
+            await _end(db, activation.id, "failed")
+            await db.refresh(q)
+            assert q.decision == "canceled"
+            assert not await db.scalar(select(Delivery.id).filter_by(active=True))
+            assert (await db.scalars(select(Reservation.state))).one() == "released"
+            assert await open_agent_task_count(db, conv.id, OWNER) == 1
+            assert not await try_queue(db, OWNER, q.id)
+            return
+        await transition_run(db, activation, "running", worker_instance_id="answer")
+        activation.recovery_runtime_digest = "a" * 64
+        answerer = claim_run_owner(activation, "answer")
+        await db.commit()
+        await answer_in_active_graph(answerer, q.id)
+        await db.refresh(q)
+        assert q.consuming_run_id == activation.id and q.read_at and q.model_event_id
+        await _end(db, activation.id)
+        assert not await try_queue(db, OWNER, q.id)
     elif peer:
         await answer_in_sibling(db, second, name, tmp_path, q, registry, seen)
     else:
@@ -599,7 +698,7 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         await db.refresh(task)
         assert task.state == "completed"
         assert await open_agent_task_count(db, conv.id, OWNER) == 0
-        if scenario in ("parent_done", "peer_parent_done"):
+        if idle or scenario in ("parent_done", "peer_parent_done"):
             await db.refresh(team)
             assert team.closed
         hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)

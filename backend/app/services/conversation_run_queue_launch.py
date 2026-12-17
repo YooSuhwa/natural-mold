@@ -241,6 +241,12 @@ async def _launch_claimed_input(
                     **resolve_options,
                 )
             cfg = resolved
+            if queued.source == "team_message" or "team_question_start" in (run_metadata or {}):
+                from app.team.activation import valid_input
+                from app.team.offers import background_replies
+
+                if not await valid_input(db, context, queued) or not await background_replies(cfg):
+                    raise GateRejected(GateReason.INVALID_ADMISSION)
             if gate is not None:
                 if resolved.runtime_profile != "standard" or resolved.run_path != "chat":
                     raise GateRejected(GateReason.INVALID_ADMISSION)
@@ -310,15 +316,14 @@ async def _launch_claimed_input(
             and source == ROOM_SOURCE
             and queued.source in (ROOM_PEER_QUESTION, ROOM_HANDOFF)
         )
+        agent_input = queued.source in AGENT_SOURCES or queued.source == "team_message"
         source = (
             "chat"
-            if peer_turn
-            or queued.source in {"steer", "goal_followup"}
-            or queued.source in AGENT_SOURCES
+            if peer_turn or queued.source in {"steer", "goal_followup"} or agent_input
             else queued.source
         )
         executor = "resume_agent_stream" if queued.source == "resume" else "execute_agent_stream"
-        if queued.source in AGENT_SOURCES and error_code is None:
+        if agent_input and error_code is None:
             [message] = input_payload["messages"]
             input_payload = {
                 **input_payload,
