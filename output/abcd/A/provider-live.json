@@ -1,0 +1,275 @@
+{
+  "date": "2026-12-17",
+  "base": "3303b97f48dc9b7c9895a3cb82c13c8c4184eb6f",
+  "model": "LiteLLM gpt-5.4-mini",
+  "matched_model_usage": {
+    "http_200": 23,
+    "kinds": {
+      "chat": 23
+    },
+    "tokens": 181101,
+    "usd": "0.09584220",
+    "usage_rows": 15
+  },
+  "calls": [
+    {
+      "case": "searxng",
+      "kind": "chat",
+      "after": "user",
+      "input": 7767,
+      "output": 25,
+      "usd": "0.00593775"
+    },
+    {
+      "case": "searxng",
+      "kind": "chat",
+      "after": "tool",
+      "input": 8176,
+      "output": 21,
+      "usd": "0.00104250"
+    },
+    {
+      "case": "tavily",
+      "kind": "chat",
+      "after": "user",
+      "input": 7751,
+      "output": 25,
+      "usd": "0.00592575"
+    },
+    {
+      "case": "tavily",
+      "kind": "chat",
+      "after": "tool",
+      "input": 8738,
+      "output": 51,
+      "usd": "0.00159900"
+    },
+    {
+      "case": "disabled",
+      "kind": "chat",
+      "after": "user",
+      "input": 7763,
+      "output": 25,
+      "usd": "0.00593475"
+    },
+    {
+      "case": "disabled",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7813,
+      "output": 5,
+      "usd": "0.00069825"
+    },
+    {
+      "case": "mcp_socket",
+      "kind": "chat",
+      "after": "user",
+      "input": 7587,
+      "output": 17,
+      "usd": "0.00576675"
+    },
+    {
+      "case": "before_doc_off",
+      "kind": "chat",
+      "after": "user",
+      "input": 7529,
+      "output": 6,
+      "usd": "0.00567375"
+    },
+    {
+      "case": "before_doc_on",
+      "kind": "chat",
+      "after": "user",
+      "input": 7656,
+      "output": 26,
+      "usd": "0.00585900"
+    },
+    {
+      "case": "before_doc_on",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7744,
+      "output": 11,
+      "usd": "0.00075990"
+    },
+    {
+      "case": "before_pdf_image",
+      "kind": "chat",
+      "after": "user",
+      "input": 7629,
+      "output": 8,
+      "usd": "0.00575775"
+    },
+    {
+      "case": "doc_off",
+      "kind": "chat",
+      "after": "user",
+      "input": 7529,
+      "output": 23,
+      "usd": "0.00575025"
+    },
+    {
+      "case": "pdf_ocr",
+      "kind": "chat",
+      "after": "user",
+      "input": 7529,
+      "output": 8,
+      "usd": "0.00568275"
+    },
+    {
+      "case": "doc_on",
+      "kind": "chat",
+      "after": "user",
+      "input": 7792,
+      "output": 26,
+      "usd": "0.00596100"
+    },
+    {
+      "case": "doc_on",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7877,
+      "output": 18,
+      "usd": "0.00080475"
+    },
+    {
+      "case": "pdf_vision",
+      "kind": "chat",
+      "after": "user",
+      "input": 7925,
+      "output": 16,
+      "usd": "0.00601575"
+    },
+    {
+      "case": "quota_parallel_before",
+      "kind": "chat",
+      "after": "user",
+      "input": 7888,
+      "output": 25,
+      "usd": "0.00602850"
+    },
+    {
+      "case": "quota_parallel_before",
+      "kind": "chat",
+      "after": "user",
+      "input": 7868,
+      "output": 25,
+      "usd": "0.00601350"
+    },
+    {
+      "case": "quota_parallel_before",
+      "kind": "chat",
+      "after": "tool",
+      "input": 8189,
+      "output": 13,
+      "usd": "0.00092985"
+    },
+    {
+      "case": "quota_parallel_after",
+      "kind": "chat",
+      "after": "user",
+      "input": 7876,
+      "output": 25,
+      "usd": "0.00601950"
+    },
+    {
+      "case": "quota_parallel_after",
+      "kind": "chat",
+      "after": "user",
+      "input": 7900,
+      "output": 25,
+      "usd": "0.00603750"
+    },
+    {
+      "case": "quota_parallel_after",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7925,
+      "output": 5,
+      "usd": "0.00069585"
+    },
+    {
+      "case": "quota_parallel_after",
+      "kind": "chat",
+      "after": "tool",
+      "input": 8207,
+      "output": 14,
+      "usd": "0.00094785"
+    }
+  ],
+  "company_search": {
+    "provider": "Tavily",
+    "probe_submissions": 3,
+    "probe_http": 1,
+    "probe_final": "success",
+    "search_http": 1,
+    "search_response_credits": 1,
+    "configured_usd_per_credit": "0.01000000",
+    "posted_usd_by_kind": {
+      "search_probe": "0.01000000",
+      "research": "0.01000000"
+    },
+    "key_usage_delta": {
+      "usage": 0,
+      "search_usage": 0
+    },
+    "provider_settlement_confirmed": false
+  },
+  "organization": {
+    "searxng_http": 3,
+    "tavily_http": 1,
+    "attempts": 4,
+    "disabled_http": 0,
+    "quota_before": {
+      "chats": 2,
+      "completed": 1,
+      "deadlocked": 1,
+      "provider_http": 1
+    },
+    "quota_after": {
+      "chats": 2,
+      "completed": 2,
+      "budget_block": 1,
+      "provider_http": 1,
+      "reload_http": 0
+    }
+  },
+  "mcp": {
+    "writes": 1,
+    "truncated_responses": 1,
+    "outcome": "unknown",
+    "error": "recovery_effect_unconfirmed",
+    "resends": 0
+  },
+  "oauth": {
+    "provider": "local Keycloak 26.3.5",
+    "pkce": true,
+    "concurrent_resolutions": 2,
+    "refresh_http": 1,
+    "refresh_status": 200,
+    "after_logout_concurrent_http": 1,
+    "after_logout_status": 400,
+    "after_logout_separate_resolutions_http": 2,
+    "revision_changed": false
+  },
+  "attachments": {
+    "before_rows": 4,
+    "before_linked": 0,
+    "after_rows": 6,
+    "after_linked": 6,
+    "after_messages": 4
+  },
+  "notes": [
+    "Includes all model responses, including pre-fix uploads. Company prices are isolated test settings, not provider invoices. The usage endpoint also returned 429 during observation.",
+    "The isolated SearXNG service used external engines. Its separate connectivity checks are outside the app quota. MCP writes and the OAuth account are local.",
+    "Rotation during dispatch used a local HTTP responder and a synthetic credential. Its separate test charge is excluded from company_search.",
+    "Two tool attempts remained unknown in this disposable database: the intentionally interrupted MCP response and the pre-fix deadlock. All model and research attempts settled."
+  ],
+  "synthetic_rotation": {
+    "loopback_http": 1,
+    "test_ledger_usd": "0.01000000",
+    "replay_status": 409,
+    "stale_ui_before_send_409": 4,
+    "replacement_inherited_result": false
+  }
+}
