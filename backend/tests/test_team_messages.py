@@ -21,10 +21,14 @@ from tests.execution_contract.test_effects import owned
 async def setup(db, count=2):
     run, actor, fence = await owned(db)
     run.run_source = "CHAT"
+    return await members(db, run, actor, fence, count)
+
+
+async def members(db, run, actor, fence, count):
     ctx = fence.tenant
     org = await db.get_one(Organization, ctx.org_id)
     org.settings = {
-        **org.settings,
+        **(org.settings or {}),
         "features": {"agents.team_parent": True, "agents.team_peer": True},
     }
     parent = await db.get_one(Agent, run.agent_id)
@@ -54,7 +58,7 @@ async def setup(db, count=2):
         on_behalf_of_user_id=ctx.user_id,
         credential_subject_user_id=ctx.user_id,
         billing_scope="caller",
-        policy_version="1",
+        policy_version=actor.policy_version,
     )
     db.add(delegate)
     for agent in (parent, child):
@@ -124,7 +128,7 @@ async def test_cycle_and_revocation(db):
     assert (await db.get_one(Task, b.task_id)).state == "running"
     org = await db.get_one(Organization, a.fence.tenant.org_id)
     org.settings = {
-        **org.settings,
+        **(org.settings or {}),
         "features": {"agents.team_parent": True, "agents.team_peer": False},
     }
     await db.commit()

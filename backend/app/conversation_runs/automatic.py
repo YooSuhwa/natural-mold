@@ -71,6 +71,12 @@ async def limit_reached(db: AsyncSession, conversation_id: uuid.UUID, context: O
     )
     if waiting is None:
         return False
+    return await automatic_limit_reached(db, conversation_id, context)
+
+
+async def automatic_limit_reached(
+    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
+) -> bool:
     limit = min(
         settings.inbox_auto_run_limit,
         await effective_limit(db, ASYNC_PARENT_AUTO_RUNS, context),
