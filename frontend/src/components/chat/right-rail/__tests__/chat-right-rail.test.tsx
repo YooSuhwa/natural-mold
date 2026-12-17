@@ -575,10 +575,12 @@ describe('ChatRightRail', () => {
     expect(screen.queryByText('승인 요청으로 이동')).toBeNull()
     rerender(view('conversation-1'))
     const request = screen.getByTestId('request')
+    request.scrollIntoView = vi.fn()
     expect(request).not.toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: '승인 요청으로 이동' }))
     expect(store.get(chatRightRailAtom)).toEqual({ mode: 'none' })
     await waitFor(() => expect(request).toHaveFocus())
+    expect(request.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
   })
 
   it('keeps artifact close controls on the left for overlay list and preview headers', () => {

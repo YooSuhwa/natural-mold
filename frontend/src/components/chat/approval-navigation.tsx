@@ -127,7 +127,7 @@ export function PreviewApprovalNotice({
     requestAnimationFrame(() => {
       if (!target.node.isConnected || !store.get(targetsAtom).includes(target)) return
       target.node.focus({ preventScroll: true })
-      target.node.scrollIntoView?.({ block: 'center' })
+      target.node.scrollIntoView?.({ block: 'start' })
     })
   }
   return (

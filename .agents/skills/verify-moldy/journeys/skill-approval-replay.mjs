@@ -19,7 +19,9 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
     await expect(preview).toHaveCount(0)
     const name = messages.chat.message.artifacts.openLabel.replace('{name}', '이용실적.xlsx')
     await page.getByRole('button', { name, exact: true }).click({ timeout: 45000 })
-    await expect(preview).toBeVisible()
+    await expect(preview.getByRole('cell', { name: '30', exact: true })).toBeVisible({
+      timeout: 30000,
+    })
   }
   const returnFromFile = async (prior) => {
     const approval = messages.chat.approval
@@ -27,8 +29,8 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
       name: prior ? approval.goToOffer : approval.goToRequest,
       exact: true,
     })
-    await expect(jump).toBeInViewport({ timeout: 45000 })
-    await step(prior ? 'file-with-offer' : 'file-with-request')
+    await expect(jump).toBeInViewport({ ratio: 1, timeout: 45000 })
+    await step(prior ? 'panel-with-offer' : 'file-with-request')
     if (prior) await jump.click()
     else await jump.press('Enter')
     await expect(preview).toHaveCount(0)
@@ -37,6 +39,11 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
       : page.getByRole('group', { name: approval.approvalRequired, exact: true })
     await expect(target).toBeFocused()
     await expect(target).toBeInViewport()
+    if (!prior) {
+      await expect(target.getByText(approval.approvalRequired, { exact: true })).toBeInViewport({
+        ratio: 1,
+      })
+    }
   }
   const reports = []
   for (const mode of (
@@ -77,7 +84,8 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
     if (mode === '0') {
       const prior = page.getByRole('button', { name: messages.chat.approval.priorAllow })
       if (manualPreview) {
-        await openFile()
+        await expect(preview).toHaveCount(0)
+        await page.getByRole('button', { name: messages.chat.page.artifacts, exact: true }).click()
         await returnFromFile(true)
       }
       await expect(prior).toBeVisible({ timeout: 45000 })
