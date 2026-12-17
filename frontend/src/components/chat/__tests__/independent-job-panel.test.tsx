@@ -343,6 +343,29 @@ describe('IndependentJobPanel', () => {
     }
   })
 
+  it('distinguishes team replies and decisions without loading approval cards', async () => {
+    const list = vi.spyOn(approvalsApi, 'list').mockResolvedValue({ items: [mailRequest()] })
+    render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{
+          ...base,
+          jobs: [numbered(1, 'waiting_for_reply'), numbered(2, 'waiting_for_decision')],
+        }}
+        onJob={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('동료 답변 대기 1 · 내 답변 대기 1')
+    expect(screen.getByText('동료 답변 대기').closest('li')).toHaveTextContent('작업 2')
+    expect(screen.getByText('내 답변 대기').closest('li')).toHaveTextContent('작업 1')
+    expect(screen.getByText('동료 답변 대기')).toBeVisible()
+    expect(screen.getByText('내 답변 대기')).toBeVisible()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(list).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: '승인이 필요한 작업' })).toBeNull()
+  })
+
   it('does not ask for approval requests while no task waits for one', async () => {
     const list = vi.spyOn(approvalsApi, 'list').mockResolvedValue({ items: [mailRequest()] })
     render(

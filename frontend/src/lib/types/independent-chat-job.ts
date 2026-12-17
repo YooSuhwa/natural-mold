@@ -14,6 +14,8 @@ export const independentJobSchema = z.object({
     'queued',
     'running',
     'waiting_for_approval',
+    'waiting_for_reply',
+    'waiting_for_decision',
     'canceling',
     'canceled',
     'completed',
@@ -46,5 +48,12 @@ export type IndependentJobList = z.infer<typeof independentJobListSchema>
 export type IndependentJobProgress = z.infer<typeof independentJobProgressSchema>
 
 export function isOpenIndependentJob(job: IndependentChatJob): boolean {
-  return ['queued', 'running', 'waiting_for_approval', 'canceling'].includes(job.status)
+  return [
+    'queued',
+    'running',
+    'waiting_for_approval',
+    'waiting_for_reply',
+    'waiting_for_decision',
+    'canceling',
+  ].includes(job.status)
 }

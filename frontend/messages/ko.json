@@ -3175,6 +3175,7 @@
       "stopJob": "이 작업 중지",
       "cancelFailed": "작업을 중지하지 못했어요. 다시 시도해 주세요.",
       "openParent": "원래 대화 열기",
+      "jobNumber": "작업 {number}",
       "originAgent": "에이전트가 시작",
       "needsApproval": "승인이 필요한 작업",
       "showProgress": "진행·결과 보기",
@@ -3186,6 +3187,8 @@
       "answer": "최종 결과",
       "summary": {
         "completed": "완료 {count}",
+        "reply": "동료 답변 대기 {count}",
+        "decision": "내 답변 대기 {count}",
         "waiting": "승인 대기 {count}",
         "running": "진행 중 {count}",
         "queued": "차례 대기 {count}",
@@ -3195,6 +3198,8 @@
       "status": {
         "queued": "시작 대기",
         "running": "진행 중",
+        "waiting_for_reply": "동료 답변 대기",
+        "waiting_for_decision": "내 답변 대기",
         "waiting_for_approval": "응답 또는 승인 대기",
         "canceling": "중지 중",
         "canceled": "중지됨",

@@ -60,7 +60,9 @@ export function IndependentJobCancelProvider({
       job.parent_conversation_id === conversationId &&
       (job.status === 'queued' ||
         job.status === 'running' ||
-        job.status === 'waiting_for_approval'),
+        job.status === 'waiting_for_approval' ||
+        job.status === 'waiting_for_reply' ||
+        job.status === 'waiting_for_decision'),
   )
   const choose: ChooseScope = (runId) => {
     const count = eligible.filter((job) => job.parent_run_id === runId).length

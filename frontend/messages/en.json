@@ -3175,6 +3175,7 @@
       "stopJob": "Stop this job",
       "cancelFailed": "The job could not be stopped. Please try again.",
       "openParent": "Open original chat",
+      "jobNumber": "Task {number}",
       "originAgent": "Started by the agent",
       "needsApproval": "Needs your approval",
       "showProgress": "Show progress and result",
@@ -3186,6 +3187,8 @@
       "answer": "Final result",
       "summary": {
         "completed": "{count} done",
+        "reply": "{count} waiting for teammates",
+        "decision": "{count} waiting for you",
         "waiting": "{count} waiting for approval",
         "running": "{count} running",
         "queued": "{count} waiting for a turn",
@@ -3195,6 +3198,8 @@
       "status": {
         "queued": "Queued",
         "running": "Running",
+        "waiting_for_reply": "Waiting for a teammate’s reply",
+        "waiting_for_decision": "Waiting for your answer",
         "waiting_for_approval": "Waiting for input or approval",
         "canceling": "Stopping",
         "canceled": "Stopped",
