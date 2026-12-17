@@ -53476,6 +53476,18 @@
           "title": "Install Mode",
           "type": "string"
         },
+        "installation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Installation Id"
+        },
         "item_id": {
           "format": "uuid",
           "title": "Item Id",
@@ -62623,7 +62635,7 @@
           "type": "array"
         },
         "evaluation_enabled": {
-          "default": false,
+          "default": true,
           "title": "Evaluation Enabled",
           "type": "boolean"
         },
@@ -62641,7 +62653,7 @@
           "type": "boolean"
         },
         "github_scope": {
-          "default": "listed",
+          "default": "any_public",
           "enum": [
             "listed",
             "any_public"
@@ -62650,7 +62662,7 @@
           "type": "string"
         },
         "mode": {
-          "default": "off",
+          "default": "enforce",
           "enum": [
             "off",
             "observe",
@@ -62703,7 +62715,9 @@
             "upload",
             "builder",
             "marketplace",
-            "existing"
+            "existing",
+            "attachment",
+            "github"
           ],
           "items": {
             "type": "string"
@@ -71192,6 +71206,18 @@
     },
     "SkillEvaluationRunEstimate": {
       "properties": {
+        "call_timeout_seconds": {
+          "anyOf": [
+            {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Timeout Seconds"
+        },
         "case_count": {
           "minimum": 0.0,
           "title": "Case Count",

@@ -123,6 +123,17 @@ async def enqueue(db, ctx, row):
     await db.flush()
 
 
+async def serialize_source(db, ctx, source):
+    """Serialize deduplication through submit's commit across API processes."""
+    from sqlalchemy import text
+
+    from app.database import is_postgres
+
+    if is_postgres(db):
+        lock = int(digest(["skill-intake", source, str(ctx.user_id)])[:15], 16)
+        await db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": lock})
+
+
 async def submit(
     db,
     ctx,
@@ -366,6 +377,13 @@ async def _review_matches(db, row, decision_digest):
     return match is not None
 
 
+def overwrites_installation(row):
+    return (
+        row.source == "marketplace"
+        and row.source_ref["market"]["install_mode"] == "overwrite_existing"
+    )
+
+
 async def view(db, row):
     job = await db.get(Job, row.job_id) if row.job_id else None
     state = row.state
@@ -425,6 +443,8 @@ async def view(db, row):
                     "confirm": "confirm_and_commit",
                     "allow": "commit",
                 }.get(values["decision"])
+                if action == "commit" and overwrites_installation(row):
+                    action = "confirm_and_commit"
                 if action:
                     actions.append(
                         "unpack-to-draft"
@@ -454,6 +474,15 @@ async def view(db, row):
         "allowed_actions": actions,
         "source": {
             "kind": row.source,
+            **(
+                {
+                    "install_mode": row.source_ref["market"]["install_mode"],
+                    "market_version": row.source_ref.get("market_version"),
+                    "installed_id": row.source_ref.get("installed_id"),
+                }
+                if row.source == "marketplace"
+                else {}
+            ),
             **{
                 k: row.source_ref.get(k)
                 for k in (
@@ -514,7 +543,7 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
         row.state == "approved" and not await _review_matches(db, row, proof.decision_digest)
     ):
         raise conflict("decision_changed")
-    if outcome["decision"] != "allow":
+    if outcome["decision"] != "allow" or (overwrites_installation(row) and not proof.confirmed):
         raise held()
     try:
         entries = list(manifest(stage(row), settings.skill_max_package_bytes))

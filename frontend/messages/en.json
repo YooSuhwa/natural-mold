@@ -6119,6 +6119,7 @@
         "estimateCaseCount": "Cases",
         "estimateModelCalls": "Model calls",
         "estimateDuration": "Estimated time",
+        "estimateCallTimeout": "Timeout per model call",
         "estimateTimeout": "Timeout",
         "estimateCost": "Estimated cost",
         "estimateBaseline": "Baseline comparison",
@@ -6520,6 +6521,14 @@
       "fallback": "Fallback model",
       "submitted": "Submitted {date}",
       "packageInfo": "Version {version} · {count, plural, one {# file} other {# files}} · {size, plural, one {# byte} other {# bytes}}",
+      "marketVersion": "Published version {version}",
+      "overwriteTarget": "Installation to overwrite {id}",
+      "newCopy": "Keep the existing installation and create a new copy.",
+      "installOrReuse": "Install this version or reuse the matching installation.",
+      "overwriteAck": "I reviewed the inspection and understand that overwriting can discard my edits.",
+      "overwriteAction": "Overwrite with this version",
+      "setChanged": "This set was changed or hidden. Your changes were not saved. Copy any edits you need before reloading the list.",
+      "reloadSets": "Close the editor and reload the list",
       "requiredConnections": "Required connections {list}",
       "environment": "Environment variable names {list}",
       "exceptionCount": "Applied exceptions {count}",
@@ -7041,23 +7050,23 @@
         "updating": "Updating",
         "confirm": "Confirm"
       },
-      "dirtyWarning": "⚠ In a dirty state this option permanently deletes your direct edits.",
+      "dirtyWarning": "Overwriting permanently removes your edits.",
       "strategies": {
         "overwrite": {
           "label": "Overwrite my edits",
-          "description": "Overwrite the installed copy with the latest version and discard your direct edits. In a dirty state this loses data."
+          "description": "Replace the installed copy with the latest version and discard your edits."
         },
         "install_new_copy": {
           "label": "Install as a new copy",
-          "description": "Keep the current install and add the latest version as a separate new skill row. You will need to manage both copies."
+          "description": "Keep your existing copy and install the latest version separately."
         },
         "keep_current": {
           "label": "Keep current install",
-          "description": "Do not apply the update. The install stays unchanged until the next update-available state appears."
+          "description": "Keep using the installed version without updating."
         }
       },
       "errors": {
-        "dirty": "This install is dirty. Explicitly choose overwrite or install_new_copy.",
+        "dirty": "This copy has local edits. Choose whether to overwrite it or install a new copy.",
         "disabled": "The source marketplace item has been disabled.",
         "failed": "Update failed.",
         "network": "A network error occurred. Please try again."

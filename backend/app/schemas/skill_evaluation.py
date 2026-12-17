@@ -84,6 +84,7 @@ class SkillEvaluationRunEstimate(BaseModel):
     model_call_count: int = Field(..., ge=0)
     estimated_seconds: int = Field(..., ge=0)
     timeout_seconds: int = Field(..., ge=1)
+    call_timeout_seconds: int | None = Field(default=None, ge=1)
     estimated_tokens_in: int = Field(default=0, ge=0)
     estimated_tokens_out: int = Field(default=0, ge=0)
     estimated_cost_usd: float = Field(..., ge=0)

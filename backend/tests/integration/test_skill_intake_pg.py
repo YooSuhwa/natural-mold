@@ -208,3 +208,87 @@ async def test_retention_keeps_saved_sets_costs_and_legacy_results(pg_engines):
                 assert run.run_config and run.run_config["payload_expired"] is True
             else:
                 assert run.case_results == original
+
+
+@pytest.fixture
+async def github_stores(pg_engines, monkeypatch):
+    from sqlalchemy import delete
+
+    from app import database
+    from app.config import settings
+    from app.models.skill_intake import GitHubRequestWindow
+
+    owner, _ = pg_engines
+    async with owner.begin() as conn:
+        await conn.execute(delete(GitHubRequestWindow))
+    monkeypatch.setattr(settings, "db_rls_enabled", True)
+    monkeypatch.setattr(database, "_guardrail_metadata_engines", {})
+    try:
+        yield database._guardrail_metadata_engines
+    finally:
+        for reader in database._guardrail_metadata_engines.values():
+            await reader.dispose()
+
+
+async def test_shared_github_budget_survives_reconnect_and_expires(
+    pg_engines, github_stores, monkeypatch
+):
+    import asyncio
+
+    from sqlalchemy import update
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.exceptions import AppError
+    from app.models.skill_intake import GitHubRequestWindow
+    from app.skills.intake import github_budget
+
+    owner, app = pg_engines
+    other = create_async_engine(
+        app.url.update_query_dict({"prepared_statement_cache_size": "10"}),
+        pool_size=2,
+        max_overflow=0,
+    )
+    monkeypatch.setattr(github_budget, "LIMIT", 3)
+    try:
+        attempts = await asyncio.gather(
+            *(github_budget.account(store=store) for store in [app, other] * 4),
+            return_exceptions=True,
+        )
+        assert attempts.count(None) == 3
+        assert sum(isinstance(e, AppError) and e.status == 429 for e in attempts) == 5
+        assert len(github_stores) == 2
+        await github_stores[other.url].dispose()
+        with pytest.raises(AppError) as limit:
+            await github_budget.account(store=other)
+        assert limit.value.details and int(str(limit.value.details["retry_after"])) > 3500
+        async with owner.begin() as conn:
+            await conn.execute(update(GitHubRequestWindow).values(hits=[1, 2, 3]))
+        await github_budget.account(store=other)
+        await github_budget.account(store=other, pause=120)
+        await github_budget.account(store=app, pause=5)
+        with pytest.raises(AppError) as wait:
+            await github_budget.account(store=app)
+        assert wait.value.details and 110 < int(str(wait.value.details["retry_after"])) <= 120
+    finally:
+        await other.dispose()
+
+
+async def test_github_budget_during_single_checkout_request(pg_engines, github_stores, monkeypatch):
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.models.skill_intake import GitHubRequestWindow
+    from app.skills.intake import github_budget
+
+    owner, app = pg_engines
+    pool = create_async_engine(app.url, pool_size=1, max_overflow=0, pool_timeout=0.3)
+    monkeypatch.setattr(github_budget, "engine", pool)
+    try:
+        async with pool.connect() as request:
+            await github_budget.account()
+            assert await request.scalar(select(GitHubRequestWindow.hits)) is None
+        async with owner.connect() as audit:
+            hits = await audit.scalar(select(GitHubRequestWindow.hits))
+            assert hits and len(hits) == 1
+        assert len(github_stores) == 1
+    finally:
+        await pool.dispose()

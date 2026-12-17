@@ -6119,6 +6119,7 @@
         "estimateCaseCount": "케이스",
         "estimateModelCalls": "모델 호출",
         "estimateDuration": "예상 시간",
+        "estimateCallTimeout": "모델 호출당 제한 시간",
         "estimateTimeout": "제한 시간",
         "estimateCost": "예상 비용",
         "estimateBaseline": "기준선 비교",
@@ -6520,6 +6521,14 @@
       "fallback": "보조 모델",
       "submitted": "접수 {date}",
       "packageInfo": "버전 {version} · 파일 {count}개 · {size}바이트",
+      "marketVersion": "게시 버전 {version}",
+      "overwriteTarget": "덮어쓸 설치본 {id}",
+      "newCopy": "기존 설치본을 유지하고 새 사본을 만듭니다.",
+      "installOrReuse": "이 버전을 설치하거나 같은 버전의 설치본을 사용합니다.",
+      "overwriteAck": "검사 결과를 확인했고 덮어쓰기로 직접 편집한 내용이 사라질 수 있음을 이해했습니다.",
+      "overwriteAction": "이 버전으로 덮어쓰기",
+      "setChanged": "평가 셋이 변경되었거나 숨겨졌습니다. 작성한 내용은 저장되지 않았어요. 필요한 내용을 복사한 뒤 최신 목록을 확인해 주세요.",
+      "reloadSets": "편집을 닫고 최신 목록 보기",
       "requiredConnections": "필요한 연결 {list}",
       "environment": "참조하는 환경 변수 {list}",
       "exceptionCount": "적용된 예외 {count}개",
@@ -7041,23 +7050,23 @@
         "updating": "업데이트 중…",
         "confirm": "확인"
       },
-      "dirtyWarning": "⚠ dirty 상태에서 이 옵션은 직접 편집 내용을 영구히 삭제합니다.",
+      "dirtyWarning": "덮어쓰면 직접 편집한 내용을 복구할 수 없어요.",
       "strategies": {
         "overwrite": {
           "label": "내 변경 사항 덮어쓰기",
-          "description": "설치본을 최신 버전으로 덮어쓰고 직접 편집한 내용은 버립니다. dirty 상태에서는 데이터 손실이 발생합니다."
+          "description": "기존 설치본을 최신 버전으로 바꿉니다. 직접 편집한 내용은 사라집니다."
         },
         "install_new_copy": {
           "label": "새 복사본으로 설치",
-          "description": "현재 설치본은 그대로 두고 별도 새 skill row로 최신 버전을 추가 설치합니다. 두 카피를 모두 관리해야 합니다."
+          "description": "기존 설치본을 그대로 두고 최신 버전을 따로 설치합니다."
         },
         "keep_current": {
           "label": "지금 설치된 버전 유지",
-          "description": "업데이트를 적용하지 않습니다. 다음 update available 상태가 다시 표시될 때까지 그대로 유지."
+          "description": "업데이트하지 않고 지금 설치된 버전을 계속 사용합니다."
         }
       },
       "errors": {
-        "dirty": "dirty 상태입니다. overwrite 또는 install_new_copy 중 하나를 명시적으로 선택해야 합니다.",
+        "dirty": "직접 편집한 내용이 있습니다. 덮어쓰거나 새 사본으로 설치할지 선택해 주세요.",
         "disabled": "원본 marketplace 항목이 비활성화되었습니다.",
         "failed": "업데이트에 실패했습니다.",
         "network": "네트워크 오류가 발생했습니다. 다시 시도하세요."

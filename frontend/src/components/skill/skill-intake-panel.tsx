@@ -18,6 +18,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
   const locale = useLocale()
   const t = useTranslations('skill.intake')
   const action = useIntakeAction()
+  const overwrite = row.source.install_mode === 'overwrite_existing'
   const info = row.inspection
   const [confirmed, confirm] = useState('')
   const [note, setNote] = useState('')
@@ -67,6 +68,17 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
             size: row.source.size ?? 0,
             version: row.source.version || '—',
           })}
+        </p>
+      )}
+      {row.source.install_mode && (
+        <p>
+          {t('marketVersion', { version: row.source.market_version || row.source.version || '—' })}
+          {' · '}
+          {overwrite
+            ? t('overwriteTarget', { id: row.source.installed_id || row.source.name || '—' })
+            : row.source.install_mode === 'new_copy'
+              ? t('newCopy')
+              : t('installOrReuse')}
         </p>
       )}
       {row.source.repo && (
@@ -175,7 +187,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
             checked={confirmed === row.decision_digest}
             onCheckedChange={(v) => confirm(v ? (row.decision_digest ?? '') : '')}
           />
-          {t('ack')}
+          {overwrite ? t('overwriteAck') : t('ack')}
         </label>
       )}
       <p className="text-caption text-muted-foreground">
@@ -196,7 +208,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
               }
               onClick={() => send(k)}
             >
-              {t(k)}
+              {overwrite && k === 'confirm_and_commit' ? t('overwriteAction') : t(k)}
             </Button>
           ))}
       </div>

@@ -439,3 +439,81 @@ async def test_checks_have_no_execution_authority():
 def test_conflicting_json_types_in_aliases(case):
     with pytest.raises(ValueError, match="invalid|conflicting"):
         validate_cases([{"input": "question", **case}])
+
+
+async def test_comparison_minimum_sample_is_reachable_with_default_limits(
+    client, db, tmp_path, monkeypatch
+):
+    skill = await _install_for_evaluation(db, client, tmp_path, monkeypatch)
+    await db.commit()
+    path = f"/api/skills/{skill.id}/evaluations"
+    cases = [
+        {"input": f"메모 {i}", "expected": "요약", "expected_skill": skill.slug} for i in range(10)
+    ] + [{"input": "다른 작업", "expected_skill": None}]
+    created = await client.post(path, json={"name": "비교", "evals": cases})
+    assert created.status_code == 201, created.text
+    path += "/" + created.json()["id"]
+    options = {"version": 2, "trigger_enabled": True, "baseline_comparison": True}
+    too_long = await client.post(path + "/estimate", json={**options, "repeats": 5})
+    assert too_long.status_code == 422 and too_long.json()["error"]["code"] == "run_too_long"
+    response = await client.post(path + "/estimate", json=options)
+    assert response.status_code == 200, response.text
+    quote = response.json()
+    assert (quote["model_call_count"], quote["max_model_calls"]) == (73, 93)
+    assert 5 <= quote["call_timeout_seconds"] <= settings.skill_evaluation_case_timeout_seconds
+    assert (
+        93 * quote["call_timeout_seconds"]
+        <= quote["timeout_seconds"]
+        <= settings.skill_evaluation_run_timeout_max_seconds
+    )
+    worker = SkillEvaluationWorker()
+    monkeypatch.setattr("app.routers.skill_evaluations.skill_evaluation_worker", worker)
+    request = {
+        **options,
+        "quote_id": quote["quote_id"],
+        "expires_at": quote["expires_at"],
+        "budget_usd": quote["maximum_usd"],
+        "paid_consent": True,
+        "external_consent": True,
+    }
+    seen = []
+
+    class Local:
+        async def ainvoke(self, messages):
+            system = messages[0][1]
+            payload = json.loads(messages[1][1])
+            seen.append(system)
+            if system.startswith("Return"):
+                content = json.dumps(None if payload["query"] == "다른 작업" else skill.slug)
+            elif system.startswith("Answer"):
+                assert "expected" not in payload
+                content = "요약" if payload["instructions"] else "미완료"
+            else:
+                assert set(payload) == {"task", "answer", "expected"}
+                met = int(payload["answer"] == "요약")
+                content = json.dumps(
+                    {"criteria": dict.fromkeys(CRITERIA, bool(met)), "goal_met": met}
+                )
+            return SimpleNamespace(
+                content=content, usage_metadata={"input_tokens": 16, "output_tokens": 8}
+            )
+
+    async def provider(*args):
+        return Local()
+
+    monkeypatch.setattr(paid, "provider", provider)
+    queued = await client.post(path + "/runs", json=request)
+    assert queued.status_code == 201, queued.text
+    replay = await client.post(path + "/runs", json=request)
+    assert replay.json()["id"] == queued.json()["id"]
+    assert seen == []
+    result = await worker.run_once(db, UUID(queued.json()["id"]))
+    await db.commit()
+    assert result and result.status == "completed", result.error_message if result else ""
+    assert result.benchmark and result.benchmark["status"] == "improved"
+    assert result.benchmark["valid"] == 10 and result.benchmark["interval"] == [1, 1]
+    assert result.summary and result.summary["trigger_accuracy"] == 1
+    assert result.summary["false_positive_rate"] == 0 and len(seen) == 73
+    states = list(await db.scalars(select(Reservation.state)))
+    assert states.count("released") == 20 and states.count("settled") == 73
+    assert len(set(await db.scalars(select(ChargeLink.attempt_id)))) == 73

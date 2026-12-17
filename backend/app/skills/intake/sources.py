@@ -42,6 +42,7 @@ from .evidence import files, verify
 class Market(BaseModel):
     item_id: UUID
     version_id: UUID
+    installation_id: UUID | None = None
     install_mode: Literal["new_copy", "reuse_or_update", "overwrite_existing"] = "reuse_or_update"
 
 
@@ -51,7 +52,7 @@ class Builder(BaseModel):
     workspace: bool = False
 
 
-async def market(db, ctx, user, authz, data: Market, *, apply=None):
+async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
     gate = item_gate(db, authz, ctx, user, "can_install", then=install_caps(authz, ctx))
     item = await install_service.installable_source(db, data.item_id, ctx, user, gate)
     if item.resource_type != "skill":
@@ -59,6 +60,10 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None):
     version = await _resolve_version(db, item=item, version_id=data.version_id)
     await install_service.lock_marketplace_item_install(db, item_id=item.id)
     existing = await _existing_installation(db, item=item, user=user, context=ctx)
+    if (data.install_mode == "overwrite_existing" and not existing) or (
+        data.installation_id and (not existing or data.installation_id != existing.id)
+    ):
+        raise flow.conflict("installation_changed")
     old = None
     if existing and data.install_mode != "new_copy":
         old = await db.scalar(
@@ -69,12 +74,16 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None):
         if not old:
             raise flow.conflict()
     ref = {
-        "market": data.model_dump(mode="json"),
+        "market": data.model_dump(mode="json", exclude_none=True),
         "previous": str(old.current_revision_id) if old else None,
         "prior_hash": old.content_hash if old else None,
         "previous_id": str(old.id) if old else None,
         "commit": version.source_commit,
     }
+    if not apply or "market_version" in apply.source_ref:
+        ref["market_version"] = version.version_label
+        if old and existing:
+            ref["installed_id"] = str(existing.id)
     if old and existing and data.install_mode == "reuse_or_update":
         if existing.version_id != version.id:
             raise flow.conflict("update_required")
@@ -84,6 +93,10 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None):
     else:
         payload = version.payload or {}
         name = old.name if old else payload.get("name") or item.name
+        if data.install_mode == "new_copy":
+            # Reuse the inspected name on resume, including requests from older clients.
+            suffix = digest(["market-copy", str(item.id), key])[:10]
+            name = apply.source_ref["name"] if apply else f"{name[:134]}-copy-{suffix}"
         candidate = Candidate(
             name=name,
             slug=old.slug if old else _slugify(name),
@@ -133,7 +146,9 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None):
             version=version,
             user=user,
             context=ctx,
-            body=InstallMarketplaceItemIn(version_id=version.id, install_mode="new_copy"),
+            body=InstallMarketplaceItemIn(
+                version_id=version.id, install_mode="new_copy", name_override=candidate.name
+            ),
         )
         skill = await db.get(Skill, result.installed_skill_id)
         await skill_revision_mutations.create_initial_revision(

@@ -51,6 +51,7 @@ export type SkillEvaluationRunEstimate = {
   readonly model_call_count: number
   readonly estimated_seconds: number
   readonly timeout_seconds: number
+  readonly call_timeout_seconds?: number | null
   readonly estimated_tokens_in?: number
   readonly estimated_tokens_out?: number
   readonly estimated_cost_usd: number

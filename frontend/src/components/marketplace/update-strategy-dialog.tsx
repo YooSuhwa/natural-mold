@@ -84,6 +84,7 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
           path: '/marketplace',
           body: {
             item_id: item.id,
+            installation_id: installationId,
             version_id: item.latest_version?.id,
             install_mode: strategy === 'overwrite' ? 'overwrite_existing' : 'new_copy',
           },

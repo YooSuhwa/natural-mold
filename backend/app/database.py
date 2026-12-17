@@ -121,19 +121,26 @@ def platform_session(reason: str, *, maker: Callable[[], object] | None = None) 
     return _scoped((maker or async_session)(), {"app.scope": "platform"}, reason)
 
 
+def metadata_sessions(store: AsyncEngine) -> Callable[[], ShieldedAsyncSession]:
+    """Share one app-role metadata checkout while request transactions are open."""
+    return _metadata_sessions(store.url, store)
+
+
+def _metadata_sessions(url: URL, fallback: AsyncEngine) -> Callable[[], ShieldedAsyncSession]:
+    reader = fallback
+    if url.get_backend_name() == "postgresql":
+        reader = _guardrail_metadata_engines.get(url)
+        if reader is None:
+            reader = create_async_engine(url, pool_size=1, max_overflow=0, pool_pre_ping=True)
+            _guardrail_metadata_engines[url] = reader
+    return lambda: ShieldedAsyncSession(reader, expire_on_commit=False)
+
+
 def guardrail_metadata_session(source: AsyncSession | None = None) -> ShieldedAsyncSession:
-    """Reserve one app-role connection for platform metadata while tenant transactions are open."""
     url = engine.url if source is None else source.get_bind().engine.url
     if url.get_backend_name() != "postgresql":
         return platform_session("guardrail.model_settings")
-    reader = _guardrail_metadata_engines.get(url)
-    if reader is None:
-        reader = create_async_engine(url, pool_size=1, max_overflow=0, pool_pre_ping=True)
-        _guardrail_metadata_engines[url] = reader
-    return platform_session(
-        "guardrail.model_settings",
-        maker=lambda: ShieldedAsyncSession(reader, expire_on_commit=False),
-    )
+    return platform_session("guardrail.model_settings", maker=_metadata_sessions(url, engine))
 
 
 @overload

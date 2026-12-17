@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
-import { apiFetch } from '@/lib/api/client'
+import { ApiError, apiFetch } from '@/lib/api/client'
 import type { JsonValue, JsonObject } from '@/lib/types/json'
 import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
 
@@ -68,6 +68,7 @@ function EditCases({
       close()
     },
   })
+  const stale = save.error instanceof ApiError && save.error.status === 412
   function modify(i: number, patch: JsonObject) {
     update(
       cases.map((v, k) => {
@@ -155,7 +156,22 @@ function EditCases({
           </Button>
         )}
       </div>
-      {save.isError && <p role="alert">{t('failure')}</p>}
+      {stale ? (
+        <>
+          <p role="alert">{t('setChanged')}</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void cache.invalidateQueries({ queryKey: skillEvaluationKeys.sets(skillId) })
+              close()
+            }}
+          >
+            {t('reloadSets')}
+          </Button>
+        </>
+      ) : (
+        save.isError && <p role="alert">{t('failure')}</p>
+      )}
     </fieldset>
   )
 }

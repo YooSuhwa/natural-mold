@@ -40,6 +40,8 @@ from .evidence import held, now, utc, verify
 INPUT_LIMIT = 16384
 OUTPUT_LIMIT = 1024
 PROMPT = "independent-3"
+ESTIMATED_SECONDS_PER_CALL = 5
+QUOTE_LIFETIME = timedelta(minutes=15)
 rng = SystemRandom()
 
 
@@ -158,9 +160,20 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, 
         baseline, maximum = calls(
             positives, opts["repeats"], triggers, opts["baseline_comparison"], graded=graded
         )
-    timeout = maximum * settings.skill_evaluation_case_timeout_seconds
-    if timeout > settings.skill_evaluation_run_timeout_max_seconds:
+    cap = settings.skill_evaluation_run_timeout_max_seconds
+    per_call = settings.skill_evaluation_case_timeout_seconds
+    # Preserve previously accepted plans and their hashes. For larger comparisons,
+    # budget the worst case (including retries) inside both existing deadlines.
+    short = maximum * per_call > cap
+    if short:
+        per_call = min(cap, QUOTE_LIFETIME.seconds) // maximum
+    if (
+        per_call < 1
+        or (short and per_call < ESTIMATED_SECONDS_PER_CALL)
+        or settings.skill_evaluation_run_timeout_seconds > cap
+    ):
         raise AppError("run_too_long", "반복 횟수를 줄이거나 평가 셋을 나눠 주세요.", 422)
+    timeout = maximum * per_call
     from app.models.organization import Tenant
     from app.services.system_credential_resolver import allows_system_models, setting_credential
 
@@ -209,8 +222,8 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, 
     unit = price.cost_for(INPUT_LIMIT, OUTPUT_LIMIT)
     if unit is None or unit <= 0:
         raise AppError("pricing_unavailable", "모델 단가를 확인할 수 없습니다.", 409)
-    until = utc(expires) if expires else now() + timedelta(minutes=15)
-    if until <= now() or until > now() + timedelta(minutes=15):
+    until = utc(expires) if expires else now() + QUOTE_LIFETIME
+    if until <= now() or until > now() + QUOTE_LIFETIME:
         raise held()
     candidates = [
         {
@@ -275,6 +288,7 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, 
         "expires": until.isoformat(),
         "unit": str(unit),
         "maximum": maximum,
+        **({"call_timeout": per_call} if short else {}),
         "calls": baseline,
         "cost": str(unit * maximum),
         "timeout": max(settings.skill_evaluation_run_timeout_seconds, timeout),
@@ -374,7 +388,7 @@ async def evaluate(db, context):
         try:
             response = await asyncio.wait_for(
                 model.ainvoke([("system", system), ("human", body)]),
-                settings.skill_evaluation_case_timeout_seconds,
+                plan.get("call_timeout", settings.skill_evaluation_case_timeout_seconds),
             )
         except (Exception, asyncio.CancelledError):
             await bind_org(db, ctx.tenant_id, ctx.org_id)
@@ -606,7 +620,8 @@ def response(plan, count):
     return SkillEvaluationRunEstimate(
         case_count=count,
         model_call_count=plan["calls"],
-        estimated_seconds=plan["calls"] * 5,
+        estimated_seconds=plan["calls"] * ESTIMATED_SECONDS_PER_CALL,
+        call_timeout_seconds=plan.get("call_timeout"),
         timeout_seconds=plan["timeout"],
         estimated_tokens_in=plan["maximum"] * INPUT_LIMIT,
         estimated_tokens_out=plan["maximum"] * OUTPUT_LIMIT,

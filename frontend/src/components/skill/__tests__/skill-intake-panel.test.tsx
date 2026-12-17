@@ -66,6 +66,7 @@ test('과금과 외부 전송 모두 동의해야 하며 새 견적에 동의를
         model_call_count: 4,
         estimated_seconds: 30,
         timeout_seconds: 60,
+        call_timeout_seconds: 9,
         estimated_cost_usd: 0.25,
         uses_baseline_comparison: true,
       }}
@@ -78,6 +79,8 @@ test('과금과 외부 전송 모두 동의해야 하며 새 견적에 동의를
     />
   )
   const { rerender } = render(ui('one'))
+  expect(screen.getByText('모델 호출당 제한 시간')).toBeVisible()
+  expect(screen.getByText('9초')).toBeVisible()
   const submit = () => screen.getByRole('button', { name: '평가 실행' })
   expect(submit()).toBeDisabled()
   await user.click(screen.getByRole('checkbox', { name: /평가 비용/ }))
@@ -154,4 +157,35 @@ test('필수 검사 자료가 없으면 복구 방법을 표시하고 설치를 
   expect(screen.getByText(/의존성 버전을 정확히/)).toBeVisible()
   expect(screen.getByRole('button', { name: '다시 검사' })).toBeEnabled()
   expect(screen.queryByRole('button', { name: /설치/ })).not.toBeInTheDocument()
+})
+
+test('마켓 덮어쓰기 카드는 게시 버전과 설치 대상을 확인하기 전에는 실행할 수 없다', async () => {
+  const user = userEvent.setup()
+  render(
+    <IntakeCard
+      row={{
+        id: 'update',
+        state: 'ready',
+        progress: null,
+        allowed_actions: ['confirm_and_commit'],
+        source: {
+          kind: 'marketplace',
+          name: 'Memo',
+          install_mode: 'overwrite_existing',
+          market_version: '2.3.0',
+          installed_id: 'old-copy',
+        },
+        candidates: [],
+        decision_digest: 'update-proof',
+        report_digest: 'report',
+        expires_at,
+      }}
+    />,
+  )
+  expect(screen.getByText(/2\.3\.0/)).toBeVisible()
+  expect(screen.getByText(/old-copy/)).toBeVisible()
+  const overwrite = screen.getByRole('button', { name: '이 버전으로 덮어쓰기' })
+  expect(overwrite).toBeDisabled()
+  await user.click(screen.getByRole('checkbox', { name: /덮어쓰기/ }))
+  expect(overwrite).toBeEnabled()
 })

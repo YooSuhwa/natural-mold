@@ -145,7 +145,8 @@ async def test_ref_candidates_and_exact_blob(monkeypatch):
     assert ref == {"commit": SHA, "prefix": "mySKILL.md", "repo": "sample/memo"}
 
 
-async def test_pinned_redirects(monkeypatch):
+async def test_pinned_redirects(monkeypatch, db):
+    monkeypatch.setattr(github.github_budget, "engine", db.bind)
     from contextlib import asynccontextmanager
 
     import httpx
@@ -223,7 +224,8 @@ async def test_staged_attachment_outlives_upload_gc_but_not_deletion(
     assert result.status_code == (409 if cancel else 201), result.text
 
 
-async def test_last_permitted_github_response(monkeypatch):
+async def test_last_permitted_github_response(monkeypatch, db):
+    monkeypatch.setattr(github.github_budget, "engine", db.bind)
     from contextlib import asynccontextmanager
 
     import httpx
@@ -242,6 +244,9 @@ async def test_last_permitted_github_response(monkeypatch):
 
     monkeypatch.setattr(github, "outbound_http_client", client)
     assert await github.fetch("https://api.github.com/repos/sample/memo") == b"last"
+    with pytest.raises(AppError) as limited:
+        await github.fetch("https://api.github.com/repos/sample/memo")
+    assert limited.value.status == 429
 
 
 @pytest.mark.parametrize(

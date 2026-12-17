@@ -6,9 +6,7 @@ import io
 import json
 import re
 import stat
-import time
 import zipfile
-from collections import deque
 from datetime import timedelta
 from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
@@ -27,10 +25,9 @@ from app.outbound.client import outbound_http_client
 from app.services.execution_contract.identity import digest
 from app.skills.package_hash import PackageHashError, canonical_path
 
-from . import policy, workflow
+from . import github_budget, policy, workflow
 from .evidence import now, scope, stage, utc
 
-requests = deque()
 LIMIT = 200_000_000
 
 
@@ -91,21 +88,12 @@ def redirect_targets(url):
     }
 
 
-def count_request():
-    current = time.monotonic()
-    while requests and requests[0] < current - 3600:
-        requests.popleft()
-    if len(requests) >= 1000:
-        raise AppError("rate_limit", "잠시 후 다시 시도해 주세요.", 429)
-    requests.append(current)
-
-
 async def fetch(url, limit=1024**2):
     allowed = redirect_targets(url)
     try:
         async with asyncio.timeout(60):
             for hop in range(4):
-                count_request()
+                await github_budget.account()
                 async with (
                     outbound_http_client(
                         https_only=True,
@@ -122,16 +110,17 @@ async def fetch(url, limit=1024**2):
                             raise invalid()
                         url = destination
                         continue
-                    if (
-                        response.status_code == 429
-                        or response.status_code == 403
-                        and response.headers.get("x-ratelimit-remaining") == "0"
+                    exhausted = response.headers.get("x-ratelimit-remaining") == "0"
+                    if response.status_code == 429 or (
+                        response.status_code == 403
+                        and (exhausted or "retry-after" in response.headers)
                     ):
-                        raise AppError(
-                            "rate_limit",
-                            "GitHub 요청 한도를 초과했습니다.",
-                            429,
-                            details={"retry_after": response.headers.get("retry-after", "60")[:12]},
+                        delay = github_budget.retry_delay(response.headers)
+                        await github_budget.account(pause=delay)
+                        raise github_budget.limited(delay)
+                    if exhausted:
+                        await github_budget.account(
+                            pause=github_budget.retry_delay(response.headers)
                         )
                     if response.status_code == 422 and "/commits/" in url:
                         raise AppError("source_missing", "해당 버전을 찾을 수 없습니다.", 422)
@@ -270,6 +259,7 @@ async def receive(db, ctx, key, data):
         raise AppError("consent_required", "GitHub 조회에 먼저 동의해 주세요.", 409)
     await require_private_actor(db, ctx)
     await bind_org(db, ctx.tenant_id, ctx.org_id)
+    await workflow.serialize_source(db, ctx, "github")
     rules = await policy.current(db, ctx.tenant_id)
     request = digest(data.model_dump())
     old = await db.scalar(select(SkillIntake).filter_by(**scope(ctx), key=digest(["submit", key])))
@@ -284,8 +274,6 @@ async def receive(db, ctx, key, data):
             .where(SkillIntake.created_at >= now() - timedelta(hours=1))
         )
     )
-    if len(recent) >= 10:
-        raise AppError("rate_limit", "한 시간에 최대 10건까지 접수할 수 있습니다.", 429)
     await registration.admit(db, ctx, "skill")
     ref = await resolve(rules, data)
     for item in recent:
@@ -296,6 +284,9 @@ async def receive(db, ctx, key, data):
             and (not data.path or item.source_ref.get("path") == data.path)
         ):
             return item
+    if len(recent) >= 10:
+        first = min(utc(item.created_at) for item in recent)
+        raise github_budget.limited((first + timedelta(hours=1) - now()).total_seconds())
     raw = await download(ref)
     choices, package = await asyncio.to_thread(archive, raw, ref["prefix"], data.path)
     ref.update(request=request, checksum=hashlib.sha256(raw).hexdigest())

@@ -518,6 +518,30 @@ def _evaluation_set_response(
     )
 
 
+async def _visible_successor(db, row):
+    """Resolve one actor's chain without loading case bodies or leaking other sets."""
+    if not (row.generation_strategy or {}).get("hidden"):
+        return str(row.id)
+    links = {
+        str(key): strategy or {}
+        for key, strategy in await db.execute(
+            select(SkillEvaluationSet.id, SkillEvaluationSet.generation_strategy).filter_by(
+                user_id=row.user_id, skill_id=row.skill_id
+            )
+        )
+    }
+    key = str(row.id)
+    while key in links:
+        current = links.pop(key)
+        if not current.get("hidden"):
+            return key
+        next_id = current.get("successor")
+        if not isinstance(next_id, str) or links.get(next_id, {}).get("previous") != key:
+            return None
+        key = next_id
+    return None
+
+
 async def _editable_set(db, skill, ctx, key, version):
     row = await db.scalar(
         select(SkillEvaluationSet)
@@ -534,7 +558,7 @@ async def _editable_set(db, skill, ctx, key, version):
             "stale_version",
             "평가 셋이 바뀌었습니다. 최신 버전을 확인하세요.",
             412,
-            details={"latest": (row.generation_strategy or {}).get("successor")},
+            details={"latest": await _visible_successor(db, row)},
         )
     return row
 

@@ -33,6 +33,9 @@ export type Intake = {
     path?: string
     required_connections?: string[]
     kind: string
+    install_mode?: 'new_copy' | 'overwrite_existing' | 'reuse_or_update'
+    market_version?: string
+    installed_id?: string
     name?: string
     commit?: string
   }

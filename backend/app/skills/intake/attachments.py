@@ -117,6 +117,7 @@ async def read(db, ctx, data, *, staged_hash=None):
 
 
 async def receive(db, ctx, key, data):
+    await workflow.serialize_source(db, ctx, "attachment")
     raw = await read(db, ctx, data)
     if raw is None:
         raise workflow.conflict()

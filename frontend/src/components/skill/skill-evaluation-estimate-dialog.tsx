@@ -116,6 +116,14 @@ export function SkillEvaluationEstimateDialog({
                   {t('estimateSeconds', { count: roundedSeconds(estimate.timeout_seconds) })}
                 </dd>
               </div>
+              {estimate.call_timeout_seconds != null && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">{t('estimateCallTimeout')}</dt>
+                  <dd className="font-medium">
+                    {t('estimateSeconds', { count: estimate.call_timeout_seconds })}
+                  </dd>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">{t('estimateCost')}</dt>
                 <dd className="font-medium" data-testid="estimate-cost">

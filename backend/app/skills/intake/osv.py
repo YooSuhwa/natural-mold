@@ -44,6 +44,48 @@ def version(path: Path) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _validate_archive(path: Path, ecosystem: str) -> None:
+    # Match the offline reader's limits before expanding any member.
+    if path.stat().st_size > 512 * 1024**2:
+        raise ValueError("oversized archive")
+    with zipfile.ZipFile(path) as archive:
+        members = archive.infolist()
+        if len(members) > 500_000 or sum(m.file_size for m in members) > 768 * 1024**2:
+            raise ValueError("oversized snapshot")
+        found = False
+        for entry in members:
+            if entry.is_dir():
+                continue
+            if entry.file_size > 2 * 1024**2:
+                raise ValueError("oversized advisory")
+            # Reading each whole member also verifies its CRC.
+            item = json.loads(archive.read(entry))
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"]:
+                raise ValueError("invalid advisory id")
+            if not isinstance(item.get("affected"), list):
+                raise ValueError("invalid affected entries")
+            if "withdrawn" in item:
+                stamp = item["withdrawn"]
+                if not isinstance(stamp, str) or not stamp.endswith("Z"):
+                    raise ValueError("invalid withdrawal")
+                datetime.fromisoformat(stamp)
+            for entry_data in item["affected"]:
+                if not isinstance(entry_data, dict):
+                    raise ValueError("invalid affected entry")
+                package = entry_data.get("package")
+                if package is None:
+                    continue
+                if not isinstance(package, dict) or not isinstance(package.get("ecosystem"), str):
+                    raise ValueError("invalid package")
+                if package["ecosystem"] == ecosystem:
+                    name = package.get("name")
+                    if not isinstance(name, str) or not 1 <= len(name) <= 256:
+                        raise ValueError("invalid package name")
+                    found |= "withdrawn" not in item
+        if not found:
+            raise ValueError("empty snapshot")
+
+
 def activate(source: Path, directory: Path, collected_at: datetime, expected: dict[str, str]):
     directory.mkdir(parents=True, exist_ok=True)
     archives = {}
@@ -57,23 +99,7 @@ def activate(source: Path, directory: Path, collected_at: datetime, expected: di
             actual = checksum(zpath, ())
             if actual != expected[ecosystem]:
                 raise ValueError("snapshot checksum")
-            found = False
-            with zipfile.ZipFile(zpath) as archive:
-                if archive.testzip() is not None:
-                    raise ValueError("invalid archive")
-                for entry in archive.infolist():
-                    if entry.is_dir():
-                        continue
-                    item = json.loads(archive.read(entry))
-                    if not item["id"]:
-                        raise ValueError("missing id")
-                    found |= any(
-                        p.get("package", {}).get("ecosystem") == ecosystem
-                        and bool(p["package"].get("name"))
-                        for p in item.get("affected", [])
-                    )
-            if not found:
-                raise ValueError("empty snapshot")
+            _validate_archive(zpath, ecosystem)
             archives[ecosystem] = {
                 "source": f"https://osv-vulnerabilities.storage.googleapis.com/{relative}",
                 "sha256": actual,

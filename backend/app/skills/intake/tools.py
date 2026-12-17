@@ -64,6 +64,7 @@ def build(ctx, maker, authorize, *, builder=None, conversation=None):
                             "decision",
                         )
                     },
+                    **({"market": view["source"]} if row.source == "marketplace" else {}),
                     "top_rules": [f["rule_id"] for f in report.get("findings", [])[:3]],
                 }
             except AppError as exc:
@@ -74,6 +75,7 @@ def build(ctx, maker, authorize, *, builder=None, conversation=None):
         operation: Literal["review-request", "commit", "confirm_and_commit"],
         report_digest: str,
         decision_digest: str,
+        overwrite_installation_id: UUID | None = None,
     ):
         """Request review or install one inspected version after approval."""
         from app.routers.skill_intakes import Proof
@@ -85,6 +87,11 @@ def build(ctx, maker, authorize, *, builder=None, conversation=None):
                 if (
                     operation not in (await workflow.view(db, row))["allowed_actions"]
                     or row.target_id
+                    or (
+                        operation != "review-request"
+                        and workflow.overwrites_installation(row)
+                        and str(overwrite_installation_id) != row.source_ref.get("installed_id")
+                    )
                 ):
                     raise workflow.conflict()
                 proof = Proof(

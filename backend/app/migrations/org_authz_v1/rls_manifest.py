@@ -187,6 +187,7 @@ PLATFORM_ONLY: Final = frozenset(
         "account_mail_limits",
         "job_workers",
         "platform_skill_inspections",
+        "skill_github_request_window",
         "_m11_dedup_connection_snapshot",
         "_m11_dedup_tool_remap",
         "_m11_tool_backfill_provenance",

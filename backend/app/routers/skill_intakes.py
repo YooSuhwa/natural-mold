@@ -148,7 +148,7 @@ async def marketplace(
     data: sources.Market, user: User, db: DB, ctx: Context, authz: Authz, key: Key
 ):
     await require_create_skill(authz, ctx)
-    raw, candidate, ref = await sources.market(db, ctx, user, authz, data)
+    raw, candidate, ref = await sources.market(db, ctx, user, authz, data, key=key)
     return await flow.view(
         db, await flow.submit(db, ctx, key, "marketplace", raw, ref=ref, external=candidate)
     )

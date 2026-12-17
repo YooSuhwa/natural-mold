@@ -113,3 +113,12 @@ class SkillCatalogVerdict(Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GitHubRequestWindow(Base):
+    """One server-wide budget. No account, repository, URL or tenant metadata."""
+
+    __tablename__ = "skill_github_request_window"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    hits: Mapped[list[float]] = mapped_column(JSON)
+    resume_at: Mapped[float]
