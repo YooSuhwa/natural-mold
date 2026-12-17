@@ -21,7 +21,7 @@ from app.services.execution_contract.identity import digest
 from app.team.access import deny, lock_team, owner, pair, resolve, screen, stored_pins
 from app.team.lease import current_lease
 from app.team.messages import TeamSession
-from app.team.split_proof import issue, latest, renew, seal, token_proof
+from app.team.split_proof import issue, latest, renew, seal, start_digest, token_proof
 
 TEMP = "temporary-researcher"
 START = "start_team_task"
@@ -45,6 +45,7 @@ class Launch:
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     reply: asyncio.Event = field(default_factory=asyncio.Event)
     worker: asyncio.Task[None] | None = None
+    listen: bool = False
 
 
 @dataclass
@@ -70,7 +71,12 @@ def current() -> PreparedRunLease:
 
 
 async def begin(
-    db: AsyncSession, s: TeamSession, call_id: str, subagent_type: str, description: str
+    db: AsyncSession,
+    s: TeamSession,
+    call_id: str,
+    subagent_type: str,
+    description: str,
+    await_question: bool = False,
 ) -> dict:
     from app.authz.execution_access import Pins, check_access
     from app.services.independent_job_runs import reached_open_task_limit
@@ -132,7 +138,7 @@ async def begin(
         child_agent_id=aid,
         delegation_id=delegation,
         runtime_digest=digest([child.token, lease.digest, quote.rate_version]),
-        arguments_digest=digest([subagent_type, description]),
+        arguments_digest=start_digest(subagent_type, description, await_question),
         state="queued",
     )
     db.add(row)
@@ -240,7 +246,7 @@ async def authorize(item: Launch, child: Any, description: str) -> bool:
         if (
             row.state != "queued"
             or attempt.state != "ready"
-            or row.arguments_digest != digest([child.name, description])
+            or row.arguments_digest != start_digest(child.name, description, item.listen)
             or row.runtime_digest != digest([child.token, item.lease.digest, quote.rate_version])
             or row.namespace != item.namespace
             or row.delegation_id != item.delegation
@@ -431,10 +437,14 @@ async def start_child(item: Launch, request: Any, execute: Any, child: Any) -> N
                 raise deny()
             await resume(item)
         else:
+            item.listen = args.get("await_question", False)
             async with asyncio.timeout(300):
                 while not await authorize(item, child, args["description"]):
                     await retry_slot(item)
-        response = await execute(request.override(tool_call={**request.tool_call, "name": "task"}))
+        child_args = {k: v for k, v in args.items() if k != "await_question"}
+        response = await execute(
+            request.override(tool_call={**request.tool_call, "name": "task", "args": child_args})
+        )
         messages = (
             response.update.get("messages", [])
             if isinstance(response, Command) and isinstance(response.update, dict)

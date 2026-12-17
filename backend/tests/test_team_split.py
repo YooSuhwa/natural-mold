@@ -839,3 +839,120 @@ async def test_default_admission_honors_stop_and_recovers(db, tmp_path, monkeypa
         view = await read_policy(db, seed.graph.context, seed.graph.agent_id)
         assert view.revision == 0 and view.effective.team_parent and view.effective.team_peer
         await db.commit()
+
+
+@pytest.mark.parametrize("registered", [True, False])
+async def test_source_waits_without_model_or_slot(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, registered
+):
+    await listening_peer(db, tmp_path, monkeypatch, registered=registered)
+
+
+async def listening_peer(db, tmp_path, monkeypatch, *, registered):
+    import asyncio
+    import re
+
+    from sqlalchemy import select
+
+    from app.feature_settings import ASYNC_MAX_CONCURRENT
+    from app.models.team import Message, Split
+    from app.team.split import TEMP, child_scope
+
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    org = await db.get_one(Organization, seed.graph.context.org_id)
+    org.settings = {
+        **org.settings,
+        "features": {**org.settings["features"], ASYNC_MAX_CONCURRENT: "1"},
+    }
+    await db.commit()
+    starts = []
+    seen = []
+
+    def step(self, messages, *args, **kwargs):
+        item = child_scope.get()
+        content = str(messages[-1].content)
+        tools = [m for m in messages if isinstance(m, ToolMessage)]
+
+        def emit(m):
+            m.usage_metadata = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
+            return ChatResult(generations=[ChatGeneration(message=m)])
+
+        if item:
+            seen.append(item.tool_call_id)
+            if item.tool_call_id == "source":
+                if not tools:
+                    assert "sample count?" in content
+                    match = re.search(r"question_id[^0-9a-f]+([0-9a-f-]{36})", content)
+                    assert match
+                    return emit(
+                        call(
+                            "reply_team_message", "answer", question_id=match.group(1), text="seven"
+                        )
+                    )
+                return emit(AIMessage("answered", id="sent"))
+            if not tools:
+                return emit(call("list_teammates", "people"))
+            if tools[-1].name == "list_teammates":
+                targets = json.loads(content)
+                assert len(targets) == 2
+                return emit(
+                    call(
+                        "send_team_message",
+                        "ask",
+                        kind="question",
+                        text="sample count?",
+                        to=targets[1]["id"],
+                        required=True,
+                    )
+                )
+            assert "seven" in content
+            return emit(AIMessage("received", id="heard"))
+        if tools and tools[-1].name == "start_team_task":
+            starts.append(json.loads(content)["task_id"])
+        if len(starts) < 2:
+            first = not starts
+            return emit(
+                call(
+                    "start_team_task",
+                    "source" if first else "writer",
+                    description="answer" if first else "ask",
+                    subagent_type=seed.child_name if first == registered else TEMP,
+                    **({"await_question": True} if first else {}),
+                )
+            )
+        if len(tools) < 4:
+            return emit(
+                call("wait_team_task", f"collect-{len(tools)}", task_id=starts[3 - len(tools)])
+            )
+        return emit(AIMessage("finished"))
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
+    scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
+    lease, _ = await adapter.materialize(seed, prepare, scripts)
+    try:
+        assert prepare.execution_cfg
+        run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+        fence = fence_for_run(run).with_config(prepare.execution_cfg)
+        await db.commit()
+        with run_fence_scope(fence), post_marker_execution(str(run.id)):
+            async with asyncio.timeout(30):
+                result = await lease.runnable.ainvoke(
+                    {"messages": list(lease.messages)}, lease.config, durability="sync"
+                )
+        assert seen[:3] == ["writer", "writer", "source"]
+        assert seen.count("source") == 2 and seen.count("writer") == 3
+        assert [
+            json.loads(str(m.content))["result"]
+            for m in result["messages"]
+            if isinstance(m, ToolMessage) and m.name == "wait_team_task"
+        ] == ["received", "answered"]
+        assert list(await db.scalars(select(Split.state).filter_by(run_id=run.id))) == [
+            "returned",
+            "returned",
+        ]
+        assert list(await db.scalars(select(Message.state).filter_by(source_run_id=run.id))) == [
+            "consumed",
+            "consumed",
+        ]
+    finally:
+        await registry.terminalize(seed.run_id)

@@ -34,6 +34,7 @@ class Send(Members):
 class StartTask(Members):
     subagent_type: str
     description: str
+    await_question: StrictBool = False
 
 
 class WaitTask(Members):
@@ -294,6 +295,10 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
                 make(
                     "start_team_task",
                     "Start a collaborative task by subagent_type and description. "
+                    "When one colleague needs information from another, start the answering "
+                    "source with await_question=true first, then start the asker immediately. "
+                    "The source waits for a question before doing any work. "
+                    "Never set this on the asker or a standalone assignment. "
                     "Use wait_team_task with the returned task_id. "
                     "Answer questions before waiting again.",
                     StartTask,

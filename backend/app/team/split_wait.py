@@ -165,3 +165,67 @@ async def blocked(db, root) -> bool:
         elif wait.status != "released" or wait.continuation != "awaiting_other_slots":
             raise deny()
     return waiting or (await blockers(db, root))[0]
+
+
+async def listen_for_question(item: Launch, permit) -> UUID:
+    """Join before the first model step and leave the slot available to the asker."""
+    from app.async_tasks.slots import release
+    from app.team.runtime import runtime_session
+
+    ctx = item.fence.tenant
+    async with permit(), open_run_session(item.fence) as db:
+        session = await runtime_session(db, item.fence, create=True)
+        if not session:
+            raise deny()
+        team, source = await session.begin(db)
+        _, _, row, attempt = await locked(db, item.fence, item.team_id, item.key, item.lease)
+        if (
+            row.state != "running"
+            or attempt.state != "executing"
+            or not source.policy.team_peer
+            or not source.task.team_peer
+            or source.task.delegation_id != item.delegation
+        ):
+            raise deny()
+        # This child has launched. Its attempt cannot be replayed as an unstarted task.
+        row.state = "queued"
+        attempt.authority_digest = seal(row, attempt, item.lease.digest)
+        await db.flush()
+        await release(db, ctx, team.conversation_id)
+        await db.commit()
+    async with asyncio.timeout(90):
+        while True:
+            async with open_run_session(item.fence) as db:
+                team, root, row, attempt = await locked(
+                    db, item.fence, item.team_id, item.key, item.lease
+                )
+                if row.state != "queued" or attempt.state != "executing":
+                    raise deny()
+                source = await session.bind(db, team, session.task_id, "read")
+                if not source.policy.team_peer or not source.task.team_peer:
+                    raise deny()
+                question_id = await db.scalar(
+                    select(Message.id)
+                    .filter_by(
+                        team_id=team.id,
+                        recipient_id=session.task_id,
+                        kind="question",
+                        decision="open",
+                        state="next",
+                        required=True,
+                    )
+                    .where(Message.expires_at > await clock(db))
+                    .order_by(Message.sequence)
+                    .limit(1)
+                )
+                if (
+                    question_id
+                    and not await blocked(db, root)
+                    and await split_slot_available(db, ctx, team.conversation_id)
+                ):
+                    row.state = "running"
+                    attempt.authority_digest = seal(row, attempt, item.lease.digest)
+                    await db.commit()
+                    item.listen = False
+                    return question_id
+            await asyncio.sleep(0.5)

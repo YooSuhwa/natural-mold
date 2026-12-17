@@ -447,7 +447,13 @@ def build_preparation_inputs(
         prompt += (
             "\nStart a collaborative assignment with start_team_task. "
             "Use temporary-researcher for a temporary role. "
-            "Wait by task_id. "
+            "For direct collaboration, designate one source and one asker. "
+            "Start the source first with await_question=true and the asker immediately "
+            "with await_question=false. The asker must find the source by public scope "
+            "and ask a required question directly. Do not relay data. "
+            "Wait by task_id, one tool call at a time. "
+            "For an incoming team question use reply_team_message if you know the answer. "
+            "If the user must decide, use request_user_decision, never ask_user for it. "
             "Answer any question and wait again before finishing."
         )
     if trigger or cfg.unattended_approval is not None:

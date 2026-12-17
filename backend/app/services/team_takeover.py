@@ -49,7 +49,7 @@ from app.team.parking import price
 from app.team.runtime import runtime_session
 from app.team.split import Launch, checked_result, verify_child_checkpoint
 from app.team.split_checkpoint import ANCHOR, anchor_proof, read
-from app.team.split_proof import issue, latest, seal
+from app.team.split_proof import issue, latest, seal, start_digest
 from app.team.split_restart import Restart, pending
 from app.team.split_wait import blocked
 
@@ -106,7 +106,12 @@ async def rotate(db, run, old, worker, built, anchor):
             or not args
             or row.team_id != team.id
             or prior.generation != old.generation
-            or row.arguments_digest != digest([args.get("subagent_type"), args.get("description")])
+            or row.arguments_digest
+            != start_digest(
+                args.get("subagent_type"),
+                args.get("description"),
+                args.get("await_question", False),
+            )
             or row.runtime_digest != digest([token, marker, quote.rate_version])
             or dict(old.child_paths).get(row.path) != row.child_agent_id
         ):

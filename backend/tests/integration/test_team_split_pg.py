@@ -5,7 +5,7 @@ from app.config import settings
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.integration.test_execution_contract import engines as engines
 from tests.integration.test_execution_contract import isolated_urls as isolated_urls
-from tests.test_team_split import handoff, mixed_peers
+from tests.test_team_split import handoff, listening_peer, mixed_peers
 
 pytestmark = pytest.mark.integration
 
@@ -271,3 +271,12 @@ async def _kill(url, dsn, seed, dynamic, boundary, tmp_path):
         if proc.is_alive():
             proc.kill()
             await asyncio.to_thread(proc.join, 10)
+
+
+@pytest.mark.parametrize("registered", [True, False])
+async def test_peer_receives_first_question_with_one_slot(
+    engines, monkeypatch, tmp_path, registered
+):
+    admin, _ = configure(engines, monkeypatch)
+    async with AsyncSession(admin, expire_on_commit=False) as db:
+        await listening_peer(db, tmp_path, monkeypatch, registered=registered)

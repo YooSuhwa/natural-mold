@@ -56,7 +56,9 @@ async def open_questions(
     return set(await db.scalars(query))
 
 
-async def claim_next(fence: RunFence, *, questions: set[UUID] | None = None) -> dict[UUID, str]:
+async def claim_next(
+    fence: RunFence, *, questions: set[UUID] | None = None, expected_question: UUID | None = None
+) -> dict[UUID, str]:
     async with open_run_session(fence) as db:
         from app.team.lease import current_lease
 
@@ -135,6 +137,14 @@ async def claim_next(fence: RunFence, *, questions: set[UUID] | None = None) -> 
             items[mid] = body
             rows.append(row)
             plans.append(plan)
+        if expected_question and not any(
+            row.id == expected_question
+            and row.kind == "question"
+            and row.decision == "open"
+            and row.required
+            for row in rows
+        ):
+            raise deny()
         if rows:
             await dispatch_batch(db, session, team, receiver, rows, plans, items)
         for row in rows:
@@ -287,6 +297,7 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
         from app.chat_recovery.fence import ExecutionPermissionChanged
         from app.team.split import child_scope
 
+        expected_question = None
         split = child_scope.get()
         if split and (not fence or fence != split.fence):
             raise ExecutionPermissionChanged("Missing team authority")
@@ -294,6 +305,10 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             from app.team.split_wait import resume
 
             await resume(split)
+            if split.listen:
+                from app.team.split_wait import listen_for_question
+
+                expected_question = await listen_for_question(split, self.permit)
         if split and split.dynamic:
             request = request.override(tools=[t for t in request.tools if isinstance(t, TeamTool)])
         if not fence or fence.contract_version != 1:
@@ -303,7 +318,11 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
         try:
             async with self.permit():
                 questions: set[UUID] = set()
-                items = await claim_next(fence, questions=questions)
+                items = await claim_next(
+                    fence, questions=questions, expected_question=expected_question
+                )
+                if expected_question and expected_question not in items:
+                    raise deny()
                 if not questions:
                     request = request.override(
                         tools=[

@@ -12,6 +12,15 @@ from app.models.team import Split, SplitAttempt, Team
 from app.team.access import Bound, deny, owner
 
 
+def start_digest(name: str | None, description: str | None, await_question: bool = False) -> str:
+    """Preserve the signed arguments of tasks started before peer listening."""
+    from app.services.execution_contract.identity import digest
+
+    if not name or not description or type(await_question) is not bool:
+        raise deny()
+    return digest([name, description, True] if await_question else [name, description])
+
+
 def token_proof(lease: PreparedRunLease) -> str:
     return recovery_digest(lease.binding.tenant_id, "team-attempt", [lease.token, lease.digest])
 
@@ -136,7 +145,12 @@ async def renew(
             not child
             or child.child_id != row.path
             or row.runtime_digest != digest([child.token, lease.digest, quote.rate_version])
-            or row.arguments_digest != digest([child.name, context.args.get("description")])
+            or row.arguments_digest
+            != start_digest(
+                child.name,
+                context.args.get("description"),
+                context.args.get("await_question", False),
+            )
         ):
             raise deny()
         context.launch = item
