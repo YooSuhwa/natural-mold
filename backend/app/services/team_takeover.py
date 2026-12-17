@@ -48,7 +48,7 @@ from app.team.context import check_context
 from app.team.parking import price
 from app.team.runtime import runtime_session
 from app.team.split import Launch, checked_result, verify_child_checkpoint
-from app.team.split_checkpoint import ANCHOR, read
+from app.team.split_checkpoint import ANCHOR, anchor_proof, read
 from app.team.split_proof import issue, latest, seal
 from app.team.split_restart import Restart, pending
 from app.team.split_wait import blocked
@@ -69,7 +69,7 @@ async def rotate(db, run, old, worker, built, anchor):
     lease = built.lease
     head = await read(lease.checkpointer, old, marker, anchor["seed"])
     if (
-        head.proof != anchor["proof"]
+        anchor_proof(head, old.tenant.tenant_id, run.metadata_json) != anchor["proof"]
         or head.checkpoint != lease.checkpoint_seed.checkpoint_id
         or lease.digest == marker
     ):

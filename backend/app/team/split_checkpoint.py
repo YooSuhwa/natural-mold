@@ -80,6 +80,12 @@ async def read(saver, fence: RunFence, marker: str, seed: str | None) -> Head:
     return Head(key, call["id"], UUID(call["args"]["task_id"]), starts, proof)
 
 
+def anchor_proof(head: Head, tenant_id: UUID, metadata: dict | None) -> str:
+    from app.agent_runtime.tool_manifest import stored_manifest
+
+    return recovery_digest(tenant_id, ANCHOR, [head.proof, stored_manifest(metadata)])
+
+
 async def remember(item: Launch, call_id: str) -> None:
     from app.services.execution_contract.identity import ContractError
 
@@ -100,7 +106,10 @@ async def remember(item: Launch, call_id: str) -> None:
             return
         root.run.metadata_json = {
             **(root.run.metadata_json or {}),
-            ANCHOR: {"proof": head.proof, "seed": seed},
+            ANCHOR: {
+                "proof": anchor_proof(head, item.fence.tenant.tenant_id, root.run.metadata_json),
+                "seed": seed,
+            },
         }
         await db.commit()
 

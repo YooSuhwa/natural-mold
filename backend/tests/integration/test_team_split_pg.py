@@ -45,9 +45,54 @@ async def test_mixed_roles_with_rls(engines, monkeypatch, tmp_path):
         await mixed_peers(db, tmp_path, monkeypatch)
 
 
+async def test_registered_and_temporary_compete_for_last_slot(engines, monkeypatch, tmp_path):
+    import asyncio
+
+    from app.team import split, split_checkpoint
+
+    admin, _ = configure(engines, monkeypatch)
+    parked = asyncio.Event()
+    ready, settled = asyncio.Barrier(2), asyncio.Barrier(2)
+    results = {}
+    remember = split_checkpoint.remember_pause
+    authorize = split.authorize
+
+    async def release(item, question_id):
+        await remember(item, question_id)
+        assert item.tool_call_id == "first"
+        parked.set()
+
+    async def compete(item, child, description):
+        name = item.tool_call_id
+        if name == "first" or name in results:
+            return await authorize(item, child, description)
+        await parked.wait()
+        await ready.wait()
+        results[name] = await authorize(item, child, description)
+        await settled.wait()
+        return results[name]
+
+    monkeypatch.setattr(split_checkpoint, "remember_pause", release)
+    monkeypatch.setattr(split, "authorize", compete)
+    async with AsyncSession(admin, expire_on_commit=False) as db:
+        await mixed_peers(db, tmp_path, monkeypatch)
+    assert results.keys() == {"second", "third"}
+    assert sum(results.values()) == 1
+
+
 @pytest.mark.parametrize("dynamic", [False, True])
 @pytest.mark.parametrize(
-    "boundary", ["manual", "before", "ready", "finished", "dispatched", "answer"]
+    "boundary",
+    [
+        "manual",
+        "before",
+        "ready",
+        "finished",
+        "dispatched",
+        "answer",
+        "approval_first",
+        "connection_first",
+    ],
 )
 async def test_collect_from_fresh_checkpoint_reader(
     engines, monkeypatch, tmp_path, dynamic, boundary

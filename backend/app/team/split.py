@@ -350,7 +350,9 @@ async def finish(item: Launch, text: str | None) -> None:
 
 async def collect(db: AsyncSession, s: TeamSession, call_id: str, task_id: UUID) -> dict:
     team, root, row, attempt = await locked(db, s.fence, s.team_id, task_id, current())
-    if s.task_id != root.task.id:
+    from app.team.split_wait import blocked
+
+    if s.task_id != root.task.id or await blocked(db, root):
         raise deny()
     result = {"task_id": str(row.id), "status": row.state}
     if row.state in ("queued", "running"):

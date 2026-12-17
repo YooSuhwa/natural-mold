@@ -31,8 +31,10 @@ from tests.test_team_split import call, prepare_team
         "approval_first",
         "connection_first",
         "rejected",
+        "partial",
         "changed",
         "tampered",
+        "manifest",
         "off",
     ],
 )
@@ -152,7 +154,7 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
         session_factory=scoped, stale_before=utc_now_naive() - timedelta(hours=1)
     )
     assert not tasks.active_run_ids()
-    if state in {"approval_first", "connection_first", "rejected"}:
+    if state in {"approval_first", "connection_first", "rejected", "partial"}:
         from datetime import UTC, datetime
 
         from app.models.approval_request import ApprovalRequest
@@ -193,10 +195,14 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
                 await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
             ).owner_generation == old.generation
             if gate == "approval":
-                approval.status = "rejected" if state == "rejected" else "approved"
-                approval.decided_by = ctx.user_id
-                approval.decision_no = 1
-                approval.decided_at = datetime.now(UTC)
+                from app.approvals.service import Claim, claim
+
+                decisions = {"rejected": ["reject"], "partial": ["approve", "reject"]}.get(
+                    state, ["approve"]
+                )
+                assert await claim(
+                    db, Claim(seed.run_id, {"interrupt": decisions}, "chat", ctx.user_id)
+                )
             else:
                 connection.status = "released"
                 connection.continuation = "awaiting_other_slots"
@@ -211,12 +217,18 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
             "0" * 64
         )
         await db.commit()
+    if state == "manifest":
+        from app.agent_runtime.tool_manifest import with_manifest
+
+        target = await db.get_one(ConversationRun, seed.run_id)
+        target.metadata_json = with_manifest(target.metadata_json, "changed tool instructions")
+        await db.commit()
     if state == "off":
         from app.config import settings
 
         monkeypatch.setattr(settings, "team_split_enabled", False)
     failed = await sweep()
-    if state in {"rejected", "changed", "tampered", "off"}:
+    if state in {"rejected", "partial", "changed", "tampered", "manifest", "off"}:
         assert failed == [seed.run_id]
         assert (
             not tasks.active_run_ids() and not replacement.active_run_ids() and calls == ["parent"]

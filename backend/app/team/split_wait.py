@@ -125,6 +125,8 @@ async def blocked(db, root) -> bool:
             or approval.org_id != run.org_id
             or approval.conversation_id != run.conversation_id
             or approval.subject_user_id != run.user_id
+            or approval.agent_id != run.agent_id
+            or approval.decider_user_id != run.user_id
             or approval.resumed_run_id
             or approval.kind != "tool"
             or approval.source not in ("chat", "subagent")
@@ -135,7 +137,10 @@ async def blocked(db, root) -> bool:
         elif (
             approval.status != "approved"
             or approval.decided_by != approval.decider_user_id
-            or not approval.decision_no
+            or approval.decision_no != 1
+            or not approval.decisions
+            or any(action != "approve" for action in approval.decisions)
+            or approval.channel not in ("chat", "inbox")
             or not approval.decided_at
             or utc(approval.decided_at) >= utc(approval.expires_at)
             or approval.edited_args_digest
@@ -149,6 +154,9 @@ async def blocked(db, root) -> bool:
             or wait.tenant_id != run.tenant_id
             or wait.org_id != run.org_id
             or wait.user_id != run.user_id
+            or wait.agent_id != run.agent_id
+            or wait.target_kind != "checkpoint"
+            or wait.continuation_input_id
             or wait.continuation_run_id
         ):
             raise deny()

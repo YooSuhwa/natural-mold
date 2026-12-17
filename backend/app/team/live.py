@@ -41,6 +41,13 @@ async def claim_next(fence: RunFence) -> dict[UUID, str]:
             return {}
         await db.commit()
         team, receiver = await session.begin(db)
+        from app.team.split_restart import pending as replacement
+
+        if replacement.get() is not None:
+            from app.team.split_wait import blocked
+
+            if await blocked(db, receiver):
+                raise deny()
         if session.activation:
             from app.team.activation import dispatch
 
@@ -265,7 +272,9 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             async with self.permit():
                 items = await claim_next(fence)
         except (ContractError, DispatchDeniedError) as exc:
-            if split:
+            from app.team.split_restart import pending as replacement
+
+            if split or replacement.get() is not None:
                 raise ExecutionPermissionChanged("Missing team authority") from exc
             from app.models.conversation_run import ConversationRun
             from app.team.parking import RESUME

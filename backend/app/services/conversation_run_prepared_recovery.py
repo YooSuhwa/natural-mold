@@ -2,8 +2,9 @@
 
 A run carrying the durable materialization pair (``runtime_materialized_at`` +
 digest) was committed ``running`` by a process that held its lease. The lease
-is process-local and never reconstructible, so once no owner can still hold it
-the run terminalizes without rebuilding its configuration. A running orphan
+is process-local. A remote worker can issue a new lease for an opted-in team
+wait after verifying its signed history and current execution rights. An
+active approval or connection holds that handoff. Any other running orphan
 fails with ``prepared_run_lease_missing``, as do its claimed inputs.
 A Room assignment with a pending stop records the same lost lease so the
 requester can confirm its outcome. Other canceling orphans retain their
@@ -184,7 +185,7 @@ async def _terminalize(
 async def terminalize_orphaned_prepared_runs(
     *, session_factory: SessionFactory, stale_before: datetime, run_id: uuid.UUID | None = None
 ) -> list[uuid.UUID]:
-    """Terminalize every orphaned paired run; return the terminalized run IDs."""
+    """Recover eligible team waits and return only terminalized run IDs."""
 
     from app.services.conversation_run_worker import get_run_task_registry
 

@@ -2600,7 +2600,7 @@ team/offers.py	prepared_agents	not settings.team_messaging_enabled or not settin
 team/offers.py	split_candidate	run_source='CHAT'	no-child
 team/offers.py	split_candidate	source='chat'	no-child
 team/parking.py	unfinished	run.execution_contract_version != 1 or run.source not in ('start', 'resume')	no-child
-team/split_wait.py	blocked	approval.tenant_id != run.tenant_id or approval.org_id != run.org_id or approval.conversation_id != run.conversation_id or (approval.subject_user_id != run.user_id) or approval.resumed_run_id or (approval.kind != 'tool') or (approval.source not in ('chat', 'subagent'))	no-child
+team/split_wait.py	blocked	approval.tenant_id != run.tenant_id or approval.org_id != run.org_id or approval.conversation_id != run.conversation_id or (approval.subject_user_id != run.user_id) or (approval.agent_id != run.agent_id) or (approval.decider_user_id != run.user_id) or approval.resumed_run_id or (approval.kind != 'tool') or (approval.source not in ('chat', 'subagent'))	no-child
 team/wakeup.py	queue_reply	source='chat'	no-child
 tenancy/attribution.py	<module>	ExecutionSource = Literal['chat', 'trigger', 'api', 'workflow']	billing
 tenancy/attribution.py	<module>	_SOURCES: dict[str, tuple[str, InvokerType]] = {'chat': ('CHAT', 'user'), 'trigger': ('TRIGGER', 'schedule'), 'api': ('API', 'api'), 'workflow': ('WORKFLOW', 'user')}	billing
