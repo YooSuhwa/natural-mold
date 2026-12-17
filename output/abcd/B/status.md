@@ -21,3 +21,8 @@
 
 - d04914d57 영수증 조회 재시험 images3.log 6 passed. routers/tool_approval.py, approvals/overrides.py, conversation_runtime_policy.py, tool-approval-settings.tsx 에서 기존 권한과 승인만 변경하는 요청을 분리. 설정 충돌 시 초안 유지. settings-red.log 405 재현, settings2.log 전체 저장의 다른 경로 초기화 결함 재현 후 settings3.log 177 passed. 이전 대화 스냅샷, 전체 정책과 경로별 설정 동기화, 문서·도식·사진 스크립트 회귀 포함.
 - 채팅·승인함 비용 표시, 읽기 전용 금액 합계·위치 검사와 일회성 선택. ui2.log 90 passed. 타입, 다국어, 디자인, 프런트 구조 검사 성공. 관리자 전환과 격리 화면은 추가 검증 중.
+
+## 05·09 전환과 보존
+
+- 585cb2393 후속. 관리자 회사 실행 설정에서 전환 시각 이후 만든 개인 대화에만 enforce 적용. 기존 정책·비용 확인과 서버 스위치는 별도로 유지. admin-red.log에서 미연결 확인.
+- retire-red.log 실패 재현 후 skill_plan_lifecycle.py로 S0 취소와 보존 처리 연결. b119 복합 참조와 원문 제거 처리, down3.log PG 왕복 성공, retire1.log 82 passed. 검증 스택은 전용 스크립트 사본에 3312, 8312, moldy_abcd_b를 적용해 실행.

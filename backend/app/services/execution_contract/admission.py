@@ -269,7 +269,15 @@ async def bind_participant(
             raise ContractError("stale")
         mode = (original.metadata_json or {}).get("skill_policy_mode", "legacy")
     else:
-        mode = settings.skill_policy_mode
+        mode = "legacy"
+        if target.run_source == "CHAT" and settings.skill_policy_mode != "legacy":
+            from app.models.conversation import Conversation
+            from app.models.organization import Tenant
+            from app.services.company_execution_settings import skill_mode
+
+            tenant = await db.get_one(Tenant, target.tenant_id)
+            conversation = await db.get_one(Conversation, target.conversation_id)
+            mode = skill_mode(tenant, conversation)
     if mode != "legacy":
         target.metadata_json = {**(target.metadata_json or {}), "skill_policy_mode": mode}
     target.execution_contract_version = 1

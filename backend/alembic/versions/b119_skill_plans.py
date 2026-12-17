@@ -82,9 +82,10 @@ def upgrade() -> None:
     op.execute("""
         CREATE TABLE skill_execution_plans (
         plan_id UUID NOT NULL,
+        scope_kind VARCHAR NOT NULL,
         request_id UUID NOT NULL,
         path_id UUID NOT NULL,
-        root_run_id UUID NOT NULL,
+        root_run_id UUID,
         slot VARCHAR NOT NULL,
         call_id VARCHAR NOT NULL,
         snapshot_id UUID NOT NULL,
@@ -106,23 +107,25 @@ def upgrade() -> None:
         UNIQUE (request_id, path_id, slot),
         UNIQUE (request_id, path_id, call_id),
         FOREIGN KEY(tenant_id, org_id, user_id, conversation_id, snapshot_id) REFERENCES
-            skill_policy_snapshots (tenant_id, org_id, user_id, conversation_id, snapshot_id),
+        skill_policy_snapshots (tenant_id, org_id, user_id, conversation_id, snapshot_id),
         FOREIGN KEY(root_run_id, tenant_id, org_id) REFERENCES conversation_runs (id, tenant_id,
-            org_id),
+        org_id),
         FOREIGN KEY(root_run_id, conversation_id) REFERENCES conversation_runs (id,
-            conversation_id),
-        FOREIGN KEY(request_id, conversation_id) REFERENCES execution_requests (request_id,
-            conversation_id),
+        conversation_id),
+        CHECK (scope_kind='org'),
+        FOREIGN KEY(tenant_id, scope_kind, org_id, request_id) REFERENCES execution_requests
+        (tenant_id, scope_kind, scope_id, request_id),
         CHECK (plan_digest ~ '^[0-9a-f]{64}$'),
         CHECK (decision IN ('AUTO','BLOCK','ASK','CONNECT')),
         CHECK (state IN
-            ('waiting','approved','rejected','blocked','expired','canceled','dispatching','completed','unknown','failed')),
+        ('waiting','approved','rejected','blocked','expired','canceled','dispatching','completed','unknown','failed')),
         FOREIGN KEY(profile_id) REFERENCES skill_execution_profiles (profile_id)
         )
     """)
     op.execute("""
         CREATE TABLE skill_image_batches (
         batch_id UUID NOT NULL,
+        scope_kind VARCHAR NOT NULL,
         request_id UUID NOT NULL,
         path_id UUID NOT NULL,
         maximum NUMERIC(20, 8) NOT NULL,
@@ -139,15 +142,16 @@ def upgrade() -> None:
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
         PRIMARY KEY (batch_id),
         UNIQUE (tenant_id, org_id, user_id, conversation_id, batch_id),
-        FOREIGN KEY(request_id, conversation_id) REFERENCES execution_requests (request_id,
-            conversation_id),
+        CHECK (scope_kind='org'),
+        FOREIGN KEY(tenant_id, scope_kind, org_id, request_id) REFERENCES execution_requests
+        (tenant_id, scope_kind, scope_id, request_id),
         CHECK (currency='USD' AND maximum>0),
         CHECK (state IN ('prepared','waiting','approved','closed','canceled'))
         )
     """)
     op.execute("""
         CREATE UNIQUE INDEX uq_skill_batch_prepared ON skill_image_batches (request_id, path_id)
-            WHERE state='prepared'
+        WHERE state='prepared'
     """)
     op.execute("""
         CREATE TABLE skill_image_items (
@@ -166,12 +170,13 @@ def upgrade() -> None:
         created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
         PRIMARY KEY (item_id),
+        UNIQUE (tenant_id, org_id, item_id),
         UNIQUE (batch_id, position),
         UNIQUE (plan_id),
         FOREIGN KEY(tenant_id, org_id, user_id, conversation_id, batch_id) REFERENCES
-            skill_image_batches (tenant_id, org_id, user_id, conversation_id, batch_id),
+        skill_image_batches (tenant_id, org_id, user_id, conversation_id, batch_id),
         FOREIGN KEY(tenant_id, org_id, user_id, conversation_id, plan_id) REFERENCES
-            skill_execution_plans (tenant_id, org_id, user_id, conversation_id, plan_id),
+        skill_execution_plans (tenant_id, org_id, user_id, conversation_id, plan_id),
         CHECK (position IN (0,1) AND maximum>0),
         CHECK (state IN ('unused','bound','sent','canceled')),
         CHECK (fingerprint ~ '^[0-9a-f]{64}$')
@@ -190,14 +195,16 @@ def upgrade() -> None:
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
         PRIMARY KEY (run_id, plan_id),
         FOREIGN KEY(tenant_id, org_id, user_id, conversation_id, plan_id) REFERENCES
-            skill_execution_plans (tenant_id, org_id, user_id, conversation_id, plan_id),
-        FOREIGN KEY(run_id, tenant_id, org_id) REFERENCES conversation_runs (id, tenant_id, org_id),
+        skill_execution_plans (tenant_id, org_id, user_id, conversation_id, plan_id),
+        FOREIGN KEY(run_id, tenant_id, org_id) REFERENCES conversation_runs (id, tenant_id,
+        org_id),
         FOREIGN KEY(run_id, conversation_id) REFERENCES conversation_runs (id, conversation_id),
         UNIQUE (run_id, call_id)
         )
     """)
     op.execute("""
         CREATE TABLE skill_cost_reservations (
+        scope_kind VARCHAR NOT NULL,
         item_id UUID NOT NULL,
         effect_id UUID NOT NULL,
         reservation_id UUID NOT NULL,
@@ -209,11 +216,13 @@ def upgrade() -> None:
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
         PRIMARY KEY (item_id),
         UNIQUE (provider, receipt),
-        FOREIGN KEY(item_id) REFERENCES skill_image_items (item_id),
+        CHECK (scope_kind='org'),
+        FOREIGN KEY(tenant_id, org_id, item_id) REFERENCES skill_image_items (tenant_id, org_id,
+        item_id),
+        FOREIGN KEY(tenant_id, scope_kind, org_id, reservation_id, effect_id) REFERENCES
+        execution_reservations (tenant_id, scope_kind, scope_id, reservation_id, effect_id),
         UNIQUE (effect_id),
-        FOREIGN KEY(effect_id) REFERENCES execution_effects (effect_id),
-        UNIQUE (reservation_id),
-        FOREIGN KEY(reservation_id) REFERENCES execution_reservations (reservation_id)
+        UNIQUE (reservation_id)
         )
     """)
     op.execute("""
@@ -230,7 +239,7 @@ def upgrade() -> None:
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
         PRIMARY KEY (approval_id, position),
         FOREIGN KEY(tenant_id, org_id, user_id, conversation_id, plan_id) REFERENCES
-            skill_execution_plans (tenant_id, org_id, user_id, conversation_id, plan_id),
+        skill_execution_plans (tenant_id, org_id, user_id, conversation_id, plan_id),
         UNIQUE (approval_id, plan_id),
         CHECK (position>=0),
         CHECK (plan_digest ~ '^[0-9a-f]{64}$'),

@@ -100,9 +100,10 @@ class SkillPolicySnapshot(Private, Base):
 class SkillPlan(Private, Base):
     __tablename__ = "skill_execution_plans"
     plan_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    scope_kind: Mapped[str] = mapped_column(default="org")
     request_id: Mapped[UUID]
     path_id: Mapped[UUID]
-    root_run_id: Mapped[UUID]
+    root_run_id: Mapped[UUID | None]
     slot: Mapped[str]
     call_id: Mapped[str]
     snapshot_id: Mapped[UUID]
@@ -125,9 +126,15 @@ class SkillPlan(Private, Base):
             ["root_run_id", "conversation_id"],
             ["conversation_runs.id", "conversation_runs.conversation_id"],
         ),
+        Check("scope_kind='org'"),
         Fk(
-            ["request_id", "conversation_id"],
-            ["execution_requests.request_id", "execution_requests.conversation_id"],
+            ["tenant_id", "scope_kind", "org_id", "request_id"],
+            [
+                "execution_requests.tenant_id",
+                "execution_requests.scope_kind",
+                "execution_requests.scope_id",
+                "execution_requests.request_id",
+            ],
         ),
         sha("plan_digest"),
         Check("decision IN ('AUTO','BLOCK','ASK','CONNECT')"),
@@ -171,6 +178,7 @@ class SkillAction(Private, Base):
 class ImageBatch(Private, Base):
     __tablename__ = "skill_image_batches"
     batch_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    scope_kind: Mapped[str] = mapped_column(default="org")
     request_id: Mapped[UUID]
     path_id: Mapped[UUID]
     maximum: Mapped[Decimal] = mapped_column(MONEY)
@@ -181,9 +189,15 @@ class ImageBatch(Private, Base):
     state: Mapped[str]
     __table_args__ = (
         Unique(*SCOPE, "batch_id"),
+        Check("scope_kind='org'"),
         Fk(
-            ["request_id", "conversation_id"],
-            ["execution_requests.request_id", "execution_requests.conversation_id"],
+            ["tenant_id", "scope_kind", "org_id", "request_id"],
+            [
+                "execution_requests.tenant_id",
+                "execution_requests.scope_kind",
+                "execution_requests.scope_id",
+                "execution_requests.request_id",
+            ],
         ),
         Check("currency='USD' AND maximum>0"),
         Check("state IN ('prepared','waiting','approved','closed','canceled')"),
@@ -209,6 +223,7 @@ class ImageItem(Private, Base):
     plan_id: Mapped[UUID | None]
     state: Mapped[str]
     __table_args__ = (
+        Unique("tenant_id", "org_id", "item_id"),
         Unique("batch_id", "position"),
         Unique("plan_id"),
         parent("skill_image_batches", "batch_id"),
@@ -221,11 +236,31 @@ class ImageItem(Private, Base):
 
 class SkillCost(Org, Base):
     __tablename__ = "skill_cost_reservations"
-    item_id: Mapped[UUID] = mapped_column(ForeignKey("skill_image_items.item_id"), primary_key=True)
-    effect_id: Mapped[UUID] = mapped_column(ForeignKey("execution_effects.effect_id"), unique=True)
-    reservation_id: Mapped[UUID] = mapped_column(
-        ForeignKey("execution_reservations.reservation_id"), unique=True
-    )
+    scope_kind: Mapped[str] = mapped_column(default="org")
+    item_id: Mapped[UUID] = mapped_column(primary_key=True)
+    effect_id: Mapped[UUID] = mapped_column(unique=True)
+    reservation_id: Mapped[UUID] = mapped_column(unique=True)
     provider: Mapped[str]
     receipt: Mapped[str | None]
-    __table_args__ = (Unique("provider", "receipt"),)
+    __table_args__ = (
+        Unique("provider", "receipt"),
+        Check("scope_kind='org'"),
+        Fk(
+            ["tenant_id", "org_id", "item_id"],
+            [
+                "skill_image_items.tenant_id",
+                "skill_image_items.org_id",
+                "skill_image_items.item_id",
+            ],
+        ),
+        Fk(
+            ["tenant_id", "scope_kind", "org_id", "reservation_id", "effect_id"],
+            [
+                "execution_reservations.tenant_id",
+                "execution_reservations.scope_kind",
+                "execution_reservations.scope_id",
+                "execution_reservations.reservation_id",
+                "execution_reservations.effect_id",
+            ],
+        ),
+    )

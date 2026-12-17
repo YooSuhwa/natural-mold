@@ -17,6 +17,7 @@ class CompanyRuntimeSettings(BaseModel):
 
     artifact_write: CapabilitySetting = "enabled"
     todo: CapabilitySetting = "enabled"
+    skill_approvals: Literal["legacy", "verified"] = "legacy"
 
 
 class CompanyExecutionSettings(BaseModel):

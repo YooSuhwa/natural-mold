@@ -1,6 +1,7 @@
 """Company policy defaults apply to unconfigured agents, limits also to existing agents."""
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +14,7 @@ from app.agent_runtime.runtime_policy import (
     runtime_policy_to_json,
 )
 from app.exceptions import ValidationError
+from app.models.conversation import Conversation
 from app.models.organization import Tenant
 from app.schemas.company_execution import CompanyExecutionSettings, CompanyRuntimeSettings
 from app.tenancy.limit_usage import company_timezone
@@ -47,8 +49,35 @@ def store_execution_settings(tenant: Tenant, values: CompanyExecutionSettings) -
     }
     settings["timezone"] = values.timezone
     settings["registration_policy"] = values.registration_policy
+    if values.runtime.skill_approvals != company_runtime_settings(tenant).skill_approvals:
+        if values.runtime.skill_approvals == "verified":
+            settings["skill_verified_since"] = datetime.now(UTC).isoformat()
+        else:
+            settings.pop("skill_verified_since", None)
     settings[RUNTIME_KEY] = values.runtime.model_dump(mode="json")
     tenant.settings = settings
+
+
+def skill_mode(tenant: Tenant, conversation: Conversation) -> str:
+    from app.authz.execution_access import utc
+    from app.config import settings
+
+    if (
+        conversation.source != "ui"
+        or conversation.side_chat_parent_id
+        or conversation.tenant_id != tenant.id
+    ):
+        return "legacy"
+    if settings.skill_policy_mode != "enforce":
+        return settings.skill_policy_mode
+    since = (tenant.settings or {}).get("skill_verified_since")
+    if company_runtime_settings(tenant).skill_approvals == "verified" and isinstance(since, str):
+        try:
+            if utc(conversation.created_at) >= utc(datetime.fromisoformat(since)):
+                return "enforce"
+        except ValueError:
+            pass
+    return "legacy"
 
 
 def company_resolved_policy(

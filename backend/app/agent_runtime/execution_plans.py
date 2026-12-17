@@ -75,11 +75,17 @@ async def authorize(
 
 async def policy_key(db: AsyncSession, fence: RunFence) -> str:
     company = await resolve_tool_risk(db, fence.tenant.tenant_id, "standard")
+    from app.models.organization import Tenant
+
+    tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
+    values = tenant.settings or {}
+    marker = [values.get("skill_verified_since"), (values.get("guardrails") or {}).get("tool_risk")]
     if company is None:
-        return digest(None)
+        return digest(marker)
     return digest(
         [
-            company.actions,
+            marker,
+            dict(company.actions),
             sorted(company.always_ask),
             {k: v.to_json() for k, v in company.tools.items()},
         ]
@@ -323,6 +329,12 @@ async def prepare(db, fence, actor, req, epoch, slot, call, target, reasons, *, 
             and previous.plan["policy"] == policy
         )
         return previous
+    from app.models.organization import Tenant
+
+    tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
+    risk = ((tenant.settings or {}).get("guardrails") or {}).get("tool_risk", {})
+    if risk.get("code_execution" if name == "execute_in_skill" else "write_internal") == "approval":
+        reasons.append("company_forced")
     expiry = min(datetime.now(UTC) + timedelta(minutes=15), utc(req.deadline))
     if target.expires:
         expiry = min(expiry, utc(target.expires))

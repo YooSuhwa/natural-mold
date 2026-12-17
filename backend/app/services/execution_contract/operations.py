@@ -103,6 +103,9 @@ async def cancel_plans(db: AsyncSession, request_id: UUID) -> None:
                 continue
             await release(db, hold)
         row.state = "canceled"
+    from app.services.skill_plan_lifecycle import cancel_pending
+
+    await cancel_pending(db, request_id)
     await db.flush()
 
 
@@ -169,6 +172,9 @@ async def retire_references(
         db, select(Effect.effect_id).where(Effect.request_id == request_id)
     ):
         raise ContractError("unconfirmed")
+    from app.services.skill_plan_lifecycle import detach
+
+    await detach(db, request_id)
     for a in attempts:
         a.run_id = a.storage_id = None
     for c in await db.scalars(select(Continuation).where(Continuation.request_id == request_id)):

@@ -65,6 +65,32 @@ export function CompanyExecutionFields({
           ))}
         </select>
       </FormFieldShell>
+      <FormFieldShell
+        id="company-skill-approvals"
+        label={t('skills')}
+        description={t(
+          value.runtime.skill_approvals === 'verified' ? 'verifiedHint' : 'legacyHint',
+        )}
+      >
+        <select
+          id="company-skill-approvals"
+          className={selectClass}
+          disabled={readOnly}
+          value={value.runtime.skill_approvals ?? 'legacy'}
+          onChange={(e) =>
+            onChange({
+              ...value,
+              runtime: {
+                ...value.runtime,
+                skill_approvals: e.target.value === 'verified' ? 'verified' : 'legacy',
+              },
+            })
+          }
+        >
+          <option value="legacy">{t('keep')}</option>
+          <option value="verified">{t('verified')}</option>
+        </select>
+      </FormFieldShell>
       {(['artifact_write', 'todo'] as const).map((key) => (
         <FormFieldShell
           key={key}

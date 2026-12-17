@@ -207,3 +207,41 @@ async def test_v1_cannot_dispatch_a_skill_without_its_approved_plan(db):
     fence = replace(fence, skill_policy_mode="enforce")
     with pytest.raises(ToolRecoveryBlocked):
         await reserve_dispatch(fence, ToolDispatch("call", "execute_in_skill", "a" * 64, False))
+
+
+async def test_retire_plan_keeps_evidence_not_payload(db, tmp_path, monkeypatch):
+    from app.models.skill_execution import SkillPlanRun
+    from app.services.conversation_run_state import transition_run
+    from app.services.execution_contract.identity import Scope
+    from app.services.execution_contract.operations import retire_references
+
+    run, fence, ctx, call, _ = await fixture(db, tmp_path, monkeypatch)
+    model = ScriptedModel(responses=[AIMessage(id="one", content="", tool_calls=[call])])
+    with run_fence_scope(fence):
+        graph = build_agent(
+            model,
+            [_create_skill_execute_tool(ctx)],
+            "clean",
+            checkpointer=MemorySaver(),
+            interrupt_on={"execute_in_skill": True},
+        )
+        await graph.ainvoke(
+            {"messages": [("user", "clean")]}, {"configurable": {"thread_id": ctx.thread_id}}
+        )
+    plan = await db.scalar(select(SkillPlan))
+    evidence = plan.plan_digest
+    await transition_run(db, run, "failed")
+    await db.commit()
+    await db.refresh(plan)
+    assert plan.state == "canceled"
+    await retire_references(
+        db,
+        Scope(run.tenant_id, run.org_id),
+        plan.request_id,
+        retain_until=datetime.now(UTC),
+        owner_delete=True,
+    )
+    await db.commit()
+    await db.refresh(plan)
+    assert plan.plan_digest == evidence and plan.root_run_id is None
+    assert not await db.scalar(select(SkillPlanRun))
