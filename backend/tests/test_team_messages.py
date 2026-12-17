@@ -191,3 +191,33 @@ async def test_unrelated_direction_change_does_not_interrupt_and_regrant_cannot_
         await send(db, a, str(revision), "share", "공유", to=root.task_id)
         with pytest.raises(ContractError):
             await send(db, a, "peer", "share", "공유", to=b.task_id)
+
+
+async def test_team_input_requires_external_memory_policy_even_after_a_new_turn(db):
+    from app.models.conversation import Conversation
+
+    root, a, _ = await setup(db)
+    conversation = await db.get_one(Conversation, root.fence.conversation_id)
+    assert not conversation.memory_external_content_at
+    await send(db, a, "outside", "share", "인용한 내용", to=root.task_id)
+    await db.commit()
+    await db.refresh(conversation)
+    assert conversation.memory_external_content_at
+
+
+@pytest.mark.parametrize("decision", ["reply", "user"])
+async def test_resolved_question_cannot_block_next_authorized_input(db, decision):
+    from app.team.delivery import pending
+    from app.team.messages import request_user_decision
+
+    root, a, b = await setup(db)
+    q = await send(db, a, "first", "question", "몇 건?", to=root.task_id)
+    if decision == "user":
+        await request_user_decision(db, root, q.id, "사용자가 정할 범위")
+    else:
+        await send(db, root, "answer", "reply", "4건", question_id=q.id)
+    report = await send(db, b, "second", "report", "새 집계", to=root.task_id)
+    await db.commit()
+    _, _, saved, _, body = await pending(db, root, report.id)
+    assert saved.id == report.id and saved.state == "next" and "새 집계" in body
+    assert q.read_at is None

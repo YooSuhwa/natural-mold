@@ -130,6 +130,13 @@ async def send(
     return await record(db, team, sender, target, key, kind, text, required, q)
 
 
+async def _retire_pending_question(db: AsyncSession, q: Message) -> None:
+    if q.state in ("next", "hold", "start", "resume", "reserved"):
+        from app.team.lifecycle import close_delivery
+
+        await close_delivery(db, q, "history")
+
+
 async def record(
     db: AsyncSession,
     team: Team,
@@ -174,6 +181,7 @@ async def record(
         ):
             raise deny()
         expires = deadline(utc(q.created_at), now, limit, until)
+        await _retire_pending_question(db, q)
         q.accepted_at = now
         q.consume_before = expires
         q.decision = kind
@@ -190,6 +198,9 @@ async def record(
     )
     if state == "reject":
         raise deny()
+    if state != "history":
+        conversation = await db.get_one(Conversation, target.task.conversation_id)
+        conversation.memory_external_content_at = conversation.memory_external_content_at or now
     team.sequence += 1
     row = Message(
         **owner(sender.pins.context),
@@ -281,6 +292,7 @@ async def request_user_decision(
         return q
     if q.decision != "open":
         raise deny()
+    await _retire_pending_question(db, q)
     q.decision = "user"
     q.reason = safe
     q.version += 1
