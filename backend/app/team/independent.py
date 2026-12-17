@@ -108,7 +108,7 @@ async def register_job(
     )
     if not parent_actor:
         raise deny()
-    await join(
+    parent_task = await join(
         db,
         fence,
         parent_actor.participant_id,
@@ -116,6 +116,45 @@ async def register_job(
         pins=Pins(ctx, fence.pins_for(None)),
         budget=settings.team_messaging_budget,
     )
+
+    if target.effective.team_peer:
+        await add_queued(db, ctx, job, person, parent_task.team_id)
+
+
+def queued_digest(job: IndependentChatJob, actor: Participant) -> str:
+    return digest(
+        [str(job.id), str(job.child_run_id), str(actor.request_id), job.capability_sha256]
+    )
+
+
+async def add_queued(
+    db: AsyncSession, ctx: OrgContext, job: IndependentChatJob, actor: Participant, team_id: UUID
+) -> Task:
+    policy = await read_policy(db, ctx, job.child_agent_id)
+    label = (await db.get_one(Agent, job.child_agent_id)).name
+    number = (await db.scalar(select(func.max(Task.number)).filter_by(team_id=team_id)) or 0) + 1
+    prior = Task(
+        **owner(ctx),
+        team_id=team_id,
+        participant_id=actor.participant_id,
+        delegation_id=job.id,
+        conversation_id=job.child_conversation_id,
+        branch="default",
+        checkpoint=str(job.child_run_id),
+        mode="independent",
+        number=number,
+        label=label,
+        runtime_digest=queued_digest(job, actor),
+        credential_refs=encode_pins(Pins(ctx)),
+        team_parent=policy.effective.team_parent,
+        team_peer=policy.effective.team_peer,
+        policy=str(policy.revision),
+        state="queued",
+        deadline=(await db.get_one(Team, team_id)).closes_at,
+    )
+    db.add(prior)
+    await db.flush()
+    return prior
 
 
 async def registered(
@@ -211,38 +250,23 @@ async def join_job(db: AsyncSession, fence: RunFence, *, create: bool) -> tuple[
     ):
         raise deny()
     prior = await db.scalar(select(Task).filter_by(team_id=team.id, delegation_id=job.id))
-    if not prior and create and run.source == "start":
+    if (not prior or prior.state == "queued") and create and run.source == "start":
         team = await lock_team(db, ctx, team.id, fence, joining=job.child_conversation_id)
         if not (await check_access(db, actor.participant_id, "child", pins)).allowed:
             raise deny()
         await registered(db, ctx, run)
         prior = await db.scalar(select(Task).filter_by(team_id=team.id, delegation_id=job.id))
         if not prior:
-            policy = await read_policy(db, ctx, job.child_agent_id)
-            label = (await db.get_one(Agent, job.child_agent_id)).name
-            number = (
-                await db.scalar(select(func.max(Task.number)).filter_by(team_id=team.id)) or 0
-            ) + 1
-            prior = Task(
-                **owner(ctx),
-                team_id=team.id,
-                participant_id=actor.participant_id,
-                delegation_id=job.id,
-                conversation_id=job.child_conversation_id,
-                branch="default",
-                checkpoint=str(run.id),
-                mode="independent",
-                number=number,
-                label=label,
-                runtime_digest=snapshot(run, pins),
-                credential_refs=encode_pins(pins),
-                team_parent=policy.effective.team_parent,
-                team_peer=policy.effective.team_peer,
-                policy=str(policy.revision),
-                state="running",
-                deadline=team.closes_at,
-            )
-            db.add(prior)
+            prior = await add_queued(db, ctx, job, actor, team.id)
+        if prior.state == "queued":
+            if (
+                prior.runtime_digest != queued_digest(job, actor)
+                or prior.participant_id != actor.participant_id
+            ):
+                raise deny()
+            prior.runtime_digest = snapshot(run, pins)
+            prior.credential_refs = encode_pins(pins)
+            prior.state = "running"
             await db.flush()
     if (
         not prior

@@ -2580,7 +2580,7 @@ services/workflow_editor_conversation.py	resolve_workflow_editor	run_path=WORKFL
 team/access.py	join	not conv or conv.source != 'ui' or req.source_kind not in ('chat', 'start') or (run.run_source != 'CHAT') or (not actor.actor_agent_id) or (run.execution_contract_version != 1) or (actor.run_id != run.id) or run.cancel_requested_at or (actor.resource_owner_user_id != ctx.user_id) or (bool(actor.parent_path_id) != bool(delegation)) or (not set(fence.pins_for(actor.actor_agent_id if delegation else None)).issubset(pins.credentials))	no-child
 team/access.py	resolve	run.conversation_id != conv.id or (task.mode != 'independent' and conv.source != 'ui') or run.execution_contract_version != 1 or ((conv.active_branch_checkpoint_id or 'default') != task.branch) or (task.mode != 'independent' and task.branch != team.branch) or (task.mode != 'independent' and snapshot(run, pins) != task.runtime_digest)	no-child
 team/independent.py	registered	child_conv.source != INDEPENDENT_JOB_SOURCE or child_conv.active_branch_checkpoint_id or parent_conv.source != 'ui' or ((parent_conv.active_branch_checkpoint_id or 'default') != team.branch) or ((await readable_job_conversations(db, ctx, job_ids=[job.id])).get(job.id) != child_conv.id)	no-child
-team/independent.py	join_job	not prior and create and (run.source == 'start')	no-child
+team/independent.py	join_job	(not prior or prior.state == 'queued') and create and (run.source == 'start')	no-child
 team/independent.py	original	ConversationRun.source == 'start'	no-child
 team/independent.py	original	run.source != 'resume' or RESUME not in (run.metadata_json or {})	no-child
 team/independent.py	original	run.source == 'start'	no-child

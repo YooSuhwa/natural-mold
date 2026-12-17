@@ -1082,7 +1082,7 @@ async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_f
         await registry.terminalize(seeded.run_id)
 
 
-async def messaging_parent(db, monkeypatch, enabled=True, pinned=True):
+async def messaging_parent(db, monkeypatch, enabled=True, pinned=True, *, peer=False):
     from app.models.organization import Organization
     from app.services.execution_contract.admission import request_for_run
     from app.team.settings import Policy, save_policy
@@ -1100,13 +1100,11 @@ async def messaging_parent(db, monkeypatch, enabled=True, pinned=True):
     assert isinstance(prior_features, dict)
     org.settings = {
         **(org.settings or {}),
-        "features": {**prior_features, "agents.team_parent": True},
+        "features": {**prior_features, "agents.team_parent": True, "agents.team_peer": peer},
     }
     await db.flush()
     for agent in (root, child):
-        await save_policy(
-            db, OWNER, agent.id, Policy(revision=0, team_parent=True, team_peer=False)
-        )
+        await save_policy(db, OWNER, agent.id, Policy(revision=0, team_parent=True, team_peer=peer))
     await db.commit()
     run = await _parent_run(db, conversation)
     parent = Parent(

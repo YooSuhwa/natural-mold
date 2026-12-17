@@ -53,6 +53,8 @@ def call(name, **args):
         "decision",
         "cancel_queued",
         "rollback",
+        "peer",
+        "peer_cancel",
         "direct",
         "paused",
     ],
@@ -64,14 +66,15 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(
 
 
 async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
-    paused = scenario == "paused"
+    paused = scenario in ("paused", "peer_paused")
+    peer = scenario in ("peer", "peer_cancel", "peer_paused")
     import json
 
     from langchain_core.messages import ToolMessage
 
     _limit(monkeypatch, ASYNC_MAX_CONCURRENT, 1)
     monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
-    _, _, conv, model, _, _, parent, _, owner = await messaging_parent(db, monkeypatch)
+    _, _, conv, model, _, _, parent, _, owner = await messaging_parent(db, monkeypatch, peer=peer)
     model.context_window, model.max_output_tokens = 1000, 100
     model.cost_per_input_token = model.cost_per_output_token = Decimal("0.01")
     await db.commit()
@@ -102,7 +105,10 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         result = await generate(self, messages, *args, **kwargs)
         last = messages[-1]
         if isinstance(last, ToolMessage) and last.name == "list_teammates":
-            to = json.loads(str(last.content))[0]["id"]
+            targets = json.loads(str(last.content))
+            if peer:
+                assert len(targets) == 2
+            to = targets[1 if peer else 0]["id"]
             result.generations[0].message = call(
                 "send_team_message", to=to, kind="question", text="조사 기준은?", required=True
             )
@@ -225,6 +231,25 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
 
     team = await db.get_one(Team, task.team_id)
     assert await open_agent_task_count(db, conv.id, OWNER) == 2
+    if scenario == "peer_cancel":
+        from app.services.independent_job_cancellation import request_job_cancellation
+
+        assert await request_job_cancellation(db, second, OWNER) == second.child_run_id
+        await db.commit()
+        await db.refresh(task)
+        await db.refresh(q)
+        assert task.state == q.decision == "canceled"
+        assert not task.waiting_for and not task.interrupt
+        assert not await db.scalar(select(Delivery.id))
+        assert not await db.scalar(select(ConversationRun.id).filter_by(parent_run_id=worker.id))
+        from tests.test_async_task_turns import _finish
+
+        assert (await _run(db, second.child_run_id)).status == "canceling"
+        assert await open_agent_task_count(db, conv.id, OWNER) == 1
+        await _finish(db, second.child_run_id, "canceled")
+        assert not await _working(db, parent)
+        assert not await open_agent_task_count(db, conv.id, OWNER)
+        return
     if scenario in ("expire", "cancel"):
         if scenario == "expire":
             q.expires_at = await clock(db)
@@ -334,6 +359,8 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         assert not (await db.scalars(select(Continuation))).one().consumed_at
         accepted = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
         assert await wakeup.try_queue(db, OWNER, accepted.id)
+    elif peer:
+        await answer_in_sibling(db, second, name, tmp_path, q, registry, seen)
     else:
         await answer_in_active_graph(owner, q.id)
     reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
@@ -422,7 +449,8 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
     await db.commit()
     assert resumed and resumed != worker.id
     assert await queue_reply(db, OWNER, reply.id) is None
-    assert await _working(db, parent) == {second.child_run_id}
+    if not peer:
+        assert await _working(db, parent) == {second.child_run_id}
     from langgraph.types import Command
 
     from app.conversation_runs.commands import load_command, prepare_command
@@ -440,7 +468,10 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         assert await _working(db, parent) == {second.child_run_id}
         assert len(seen) == 3
         return
-    await _finish(db, second.child_run_id)
+    if peer:
+        await slots.release_after_run(second.child_run_id, OWNER)
+    else:
+        await _finish(db, second.child_run_id)
     assert await _working(db, parent) == {resumed}
     queued = (await db.scalars(select(ConversationRunInput).filter_by(run_id=resumed))).one()
     command = await load_command(db, OWNER, queued, resumed)
@@ -497,7 +528,7 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
                 Command(resume=prepared.input_payload), dict(lease2.config), durability="sync"
             )
         assert not result.get("__interrupt__")
-        assert len(seen) == 4 and reply.body in seen[-1]
+        assert len(seen) == (6 if peer else 4) and reply.body in seen[-1]
         await db.refresh(reply)
         await db.refresh(task)
         assert reply.read_at and reply.consuming_run_id == resumed and reply.model_event_id
@@ -547,3 +578,47 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
             ).all() == [reply.model_event_id]
     finally:
         await registry.terminalize(resumed)
+
+
+async def answer_in_sibling(db, job, name, tmp_path, q, registry, seen):
+    from app.agent_runtime.run_metrics import RunMetricsAccumulator
+    from app.services.conversation_run_transitions import _transition
+
+    kit.SENDS.clear()
+    second = seed(job, job.child_run_id, name)
+    resolver = adapter.resolver(second, tmp_path)
+    await db.commit()
+    lease, _ = await adapter.materialize(
+        second,
+        resolver,
+        {
+            name: [
+                call("reply_team_message", question_id=str(q.id), text="국내와 해외"),
+                AIMessage("두 번째 결과", id="second-done"),
+            ]
+        },
+    )
+    try:
+        assert resolver.execution_cfg
+        run = await _run(db, job.child_run_id)
+        fence = fence_for_run(run).with_config(resolver.execution_cfg)
+        await db.commit()
+        with run_fence_scope(fence), post_marker_execution(str(run.id)):
+            await lease.runnable.ainvoke(
+                {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+            )
+        assert len(seen) == 5 and str(q.id) in seen[3] and "조사 기준은?" in seen[3]
+        await db.refresh(q)
+        assert q.consuming_run_id == job.child_run_id and q.read_at
+        await db.commit()
+        with run_fence_scope(fence):
+            _, outcome = await _transition(
+                run.id,
+                "completed",
+                tenant=OWNER,
+                run_metrics=RunMetricsAccumulator(started_at=None),
+                model_name=name,
+            )
+        assert outcome == "completed"
+    finally:
+        await registry.terminalize(job.child_run_id)

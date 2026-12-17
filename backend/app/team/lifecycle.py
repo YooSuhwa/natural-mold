@@ -69,6 +69,21 @@ async def settle(
     ).all()
     replies = {r.question_id: r for r in rows if r.question_id}
     questions = [q for q in rows if q.kind == "question"]
+    # Normal completion of the answering job does not recall a posted reply.
+    retained = {
+        reply.id
+        for q in questions
+        if (reply := replies.get(q.id))
+        and q.accepted_at
+        and q.decision == reply.kind
+        and reply.sender_id == q.recipient_id
+        and reply.recipient_id == q.sender_id
+        and tasks[reply.sender_id].mode == "independent"
+        and tasks[reply.sender_id].state == "completed"
+        and now < utc(tasks[reply.sender_id].deadline)
+        and stop != reply.sender_id
+        and not team.closed
+    }
     changed = True
     while changed:
         changed = False
@@ -78,7 +93,9 @@ async def settle(
                 continue
             if not reply and q.decision not in ("user", "open"):
                 continue
-            canceled = q.sender_id in stopped or q.recipient_id in stopped
+            canceled = q.sender_id in stopped or (
+                q.recipient_id in stopped and (not reply or reply.id not in retained)
+            )
             limit = q.consume_before if reply else q.expires_at
             if not canceled and limit and now < utc(limit):
                 continue
@@ -108,7 +125,11 @@ async def settle(
             "inflight",
         ):
             continue
-        if row.sender_id in stopped or row.recipient_id in stopped or utc(row.expires_at) <= now:
+        if (
+            (row.sender_id in stopped and row.id not in retained)
+            or row.recipient_id in stopped
+            or utc(row.expires_at) <= now
+        ):
             await close_delivery(
                 db, row, "history" if row.kind in ("share", "report") else "canceled"
             )
@@ -160,7 +181,7 @@ async def close_request(
         if task.state not in ("expired", "canceled", "failed", "completed", "stale"):
             task.state = status
             await db.flush()
-        await settle(db, team, stop=task.id)
+        await settle(db, team, stop=None if status == "completed" else task.id)
 
 
 async def revoke_pending(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> None:

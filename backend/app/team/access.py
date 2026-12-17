@@ -284,7 +284,14 @@ async def join(
 
 
 async def resolve(
-    db: AsyncSession, team: Team, task_id: UUID, pins: Pins, action: str, *, accepted: bool = False
+    db: AsyncSession,
+    team: Team,
+    task_id: UUID,
+    pins: Pins,
+    action: str,
+    *,
+    accepted: bool = False,
+    posted_reply: bool = False,
 ) -> Bound:
     ctx = pins.context
     Scope(ctx.tenant_id, ctx.org_id).require_active()
@@ -300,7 +307,16 @@ async def resolve(
         not actor.run_id
         or not actor.actor_agent_id
         or (task.mode != "independent" and actor.request_id != team.request_id)
-        or not (await check_access(db, actor.participant_id, action, pins)).allowed
+        or not (
+            await check_access(
+                db,
+                actor.participant_id,
+                "publish"
+                if posted_reply and task.mode == "independent" and task.state == "completed"
+                else action,
+                pins,
+            )
+        ).allowed
     ):
         raise deny()
     run = await db.get_one(ConversationRun, actor.run_id, populate_existing=True)
@@ -317,25 +333,51 @@ async def resolve(
     if task.mode == "delegated":
         await authorize_child(db, ctx, run, actor)
     elif task.mode == "independent":
-        from app.team.independent import original, registered
+        from app.team.independent import original, queued_digest, registered
 
         job, group, participant = await registered(db, ctx, run, history=action == "publish")
         if (
-            snapshot(await original(db, run), pins) != task.runtime_digest
-            or group.id != team.id
+            group.id != team.id
             or job.id != task.delegation_id
             or participant.participant_id != task.participant_id
         ):
             raise deny()
+        if task.state == "queued":
+            if (
+                action not in ("publish", "read")
+                or run.status != "queued"
+                or run.cancel_requested_at
+                or task.runtime_digest != queued_digest(job, actor)
+                or pins.credentials
+            ):
+                raise deny()
+            from app.authz.independent_job_authority import require_job_authority
+            from app.exceptions import AppError
+
+            try:
+                await require_job_authority(db, job, ctx)
+            except AppError as exc:
+                raise deny() from exc
+        elif snapshot(await original(db, run), pins) != task.runtime_digest:
+            raise deny()
     elif task.mode != "root":
         raise deny()
     if action != "publish":
+        completed = (
+            posted_reply
+            and task.mode == "independent"
+            and task.state == "completed"
+            and run.status == "completed"
+        )
         if (
             not settings.team_messaging_enabled
             or team.closed
-            or task.state not in {"running", "queued", "children", "idle", "waiting"}
+            or (
+                not completed
+                and task.state not in {"running", "queued", "children", "idle", "waiting"}
+            )
             or run.cancel_requested_at
-            or run.status not in {"running", "interrupted", "queued"}
+            or (not completed and run.status not in {"running", "interrupted", "queued"})
             or min(utc(team.closes_at), utc(task.deadline)) <= await clock(db)
         ):
             raise deny()

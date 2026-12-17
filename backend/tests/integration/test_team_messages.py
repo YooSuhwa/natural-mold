@@ -300,4 +300,4 @@ async def test_independent_slot_uses_one_continuation(engines, monkeypatch, tmp_
     ):
         monkeypatch.setattr(name + ".async_session", sessions)
     async with AsyncSession(admin, expire_on_commit=False) as db:
-        await exercise_slot(db, monkeypatch, tmp_path, "paused", sessions=sessions)
+        await exercise_slot(db, monkeypatch, tmp_path, "peer_paused", sessions=sessions)

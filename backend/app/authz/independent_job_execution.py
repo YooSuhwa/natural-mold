@@ -104,6 +104,11 @@ async def authorize_independent_job_execution(
     job = await db.scalar(_child_job(conversation_id, context))
     if job is None or job.cancel_requested_at is not None:
         raise independent_job_unavailable()
+    # Acquire all linked private conversations in canonical order before locking
+    # the parent/child pair. A later model boundary cannot extend that proof.
+    from app.team.context import authorize_conversations, context_teams
+
+    await authorize_conversations(db, context, await context_teams(db, context, conversation_id))
     await require_job_authority(db, job, context)
     if not await _is_job_attempt(db, job, run_id, context):
         raise independent_job_unavailable()

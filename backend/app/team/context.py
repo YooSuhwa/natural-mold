@@ -111,19 +111,18 @@ async def authorize_conversations(db: AsyncSession, ctx: OrgContext, teams: list
     )
 
 
-async def require_current_context(db: AsyncSession, fence: RunFence) -> None:
-    ctx = fence.tenant
-    teams = list(
+async def context_teams(db: AsyncSession, ctx: OrgContext, conversation_id: UUID) -> list[Team]:
+    return list(
         await db.scalars(
             select(Team)
             .filter_by(**owner(ctx))
             .where(
                 Team.sequence > 0,
                 or_(
-                    Team.conversation_id == fence.conversation_id,
+                    Team.conversation_id == conversation_id,
                     Team.id.in_(
                         select(Task.team_id).filter_by(
-                            **owner(ctx), mode="independent", conversation_id=fence.conversation_id
+                            **owner(ctx), mode="independent", conversation_id=conversation_id
                         )
                     ),
                 ),
@@ -131,6 +130,11 @@ async def require_current_context(db: AsyncSession, fence: RunFence) -> None:
             .order_by(Team.id)
         )
     )
+
+
+async def require_current_context(db: AsyncSession, fence: RunFence) -> None:
+    ctx = fence.tenant
+    teams = await context_teams(db, ctx, fence.conversation_id)
     try:
         await authorize_conversations(db, ctx, teams)
         for team in teams:

@@ -69,6 +69,7 @@ async def inspect_pending(
         row.sender_id,
         proof,
         "send",
+        posted_reply=bool(row.question_id and row.kind in ("reply", "decision", "skip")),
         accepted=row.kind in ("share", "report", "reply", "decision", "skip"),
     )
     from app.team.context import check_context
