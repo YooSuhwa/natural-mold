@@ -13,6 +13,7 @@ from app.models.team import Message, Task
 from app.team.access import clock, deny, resolve, stored_pins
 from app.team.messages import TeamSession, blockers, question, register_wait
 from app.team.split import Launch, locked, retry_slot
+from app.team.split_proof import seal
 
 
 async def park(db: AsyncSession, s: TeamSession, item: Launch, q: Message) -> bool:
@@ -34,6 +35,7 @@ async def park(db: AsyncSession, s: TeamSession, item: Launch, q: Message) -> bo
     # boundary, without scheduling a second root run.
     sender.task.state = "running"
     row.state = attempt.state = "waiting"
+    attempt.authority_digest = seal(row, attempt, item.lease.digest)
     await db.flush()
     return q.recipient_id == root.task.id
 
@@ -71,6 +73,7 @@ async def try_resume(item: Launch, qid: UUID) -> bool:
             return False
         row.state = "running"
         attempt.state = "executing"
+        attempt.authority_digest = seal(row, attempt, item.lease.digest)
         await db.commit()
         return True
 

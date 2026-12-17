@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.runtime_config import PreparedRunLease
 from app.chat_recovery.fence import RunFence, open_run_session
-from app.chat_recovery.identity import recovery_digest
 from app.config import settings
 from app.models.execution_contract import Participant
 from app.models.team import Split, SplitAttempt, Task
@@ -22,6 +21,7 @@ from app.services.execution_contract.identity import digest
 from app.team.access import deny, lock_team, owner, pair, resolve, screen, stored_pins
 from app.team.lease import current_lease
 from app.team.messages import TeamSession
+from app.team.split_proof import issue, latest, renew, seal, token_proof
 
 TEMP = "temporary-researcher"
 START = "start_team_task"
@@ -50,6 +50,8 @@ class Dispatch:
     children: dict[str, Any]
     controls: dict[str, Any]
     namespace: str
+    call_id: str
+    args: dict
     launch: Launch | None = None
 
 
@@ -63,30 +65,6 @@ def current() -> PreparedRunLease:
         raise deny()
     get_prepared_run_registry().acquire(lease.binding, token=lease.token, digest=lease.digest)
     return lease
-
-
-def authority(row: Split, lease: PreparedRunLease, generation: int) -> str:
-    return recovery_digest(
-        row.tenant_id,
-        "team-call",
-        [
-            str(row.org_id),
-            str(row.user_id),
-            str(row.team_id),
-            str(row.id),
-            str(row.run_id),
-            row.call_id,
-            row.namespace,
-            row.path,
-            str(row.delegation_id),
-            str(row.child_agent_id),
-            row.runtime_digest,
-            row.arguments_digest,
-            generation,
-            lease.digest,
-            lease.token,
-        ],
-    )
 
 
 async def begin(
@@ -180,16 +158,7 @@ async def begin(
             )
         )
     await db.flush()
-    db.add(
-        SplitAttempt(
-            **owner(fence.tenant),
-            invocation_id=ident,
-            generation=fence.generation,
-            lease_digest=lease.digest,
-            authority_digest=authority(row, lease, fence.generation),
-            state="ready",
-        )
-    )
+    db.add(issue(row, fence, lease))
     await db.flush()
     context.launch = Launch(
         fence,
@@ -223,26 +192,34 @@ async def locked(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    attempt = await db.scalar(
-        select(SplitAttempt)
-        .filter_by(**owner(ctx), invocation_id=key, generation=fence.generation)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
     if (
-        team.closed
-        or not row
-        or not attempt
-        or attempt.lease_digest != lease.digest
-        or attempt.authority_digest != authority(row, lease, fence.generation)
-        or attempt.state in ("revoked", "review")
+        not row
+        or team.closed
+        or row.path not in lease.binding.participant_paths
+        or (
+            lease.binding.tenant_id,
+            lease.binding.org_id,
+            lease.binding.user_id,
+            lease.binding.conversation_id,
+        )
+        != (ctx.tenant_id, ctx.org_id, ctx.user_id, team.conversation_id)
     ):
         raise deny()
+    attempt = await latest(db, row, lease.digest)
     root_id = await db.scalar(select(Task.id).filter_by(team_id=team.id, mode="root"))
     if not root_id:
         raise deny()
     root = await resolve(db, team, root_id, await stored_pins(db, ctx, team, root_id), "send")
     if root.run.id != fence.run_id or not root.task.team_parent or not root.policy.team_parent:
+        raise deny()
+    if (
+        not root.run.runtime_materialized_at
+        or root.run.runtime_materialization_sha256 != lease.digest
+    ):
+        raise deny()
+    if attempt.generation != fence.generation:
+        attempt = await renew(db, team, root, row, attempt, fence, lease)
+    if attempt.lease_digest != token_proof(lease):
         raise deny()
     return team, root, row, attempt
 
@@ -268,6 +245,7 @@ async def authorize(item: Launch, child: Any, description: str) -> bool:
             return False
         row.state = "running"
         attempt.state = "executing"
+        attempt.authority_digest = seal(row, attempt, item.lease.digest)
         await db.commit()
         return True
 
@@ -352,6 +330,7 @@ async def finish(item: Launch, text: str | None) -> None:
             row.result_digest = digest([str(row.id), cp, text])
             row.state = "done"
             attempt.state = "finished"
+            attempt.authority_digest = seal(row, attempt, item.lease.digest)
         else:
             row.state = attempt.state = "review"
         await db.commit()
@@ -381,6 +360,7 @@ async def collect(db: AsyncSession, s: TeamSession, call_id: str, task_id: UUID)
         await checked_result(db, team, root, row, row.result)
         row.state = "returned"
         row.collected_by = call_id
+        attempt.authority_digest = seal(row, attempt, current().digest)
         result.update(status="completed", result=row.result)
     return result
 
@@ -435,7 +415,13 @@ async def start_child(item: Launch, request: Any, execute: Any, child: Any) -> N
 async def route(request, handler, children, controls, workers, execute):
     name = request.tool_call["name"]
     config = request.runtime.config["configurable"]
-    context = Dispatch(children, controls, config.get("checkpoint_ns", ""))
+    context = Dispatch(
+        children,
+        controls,
+        config.get("checkpoint_ns", ""),
+        request.tool_call["id"],
+        request.tool_call["args"],
+    )
     if name == "reply_team_message":
         import json
 
@@ -530,7 +516,8 @@ async def check_dynamic_boundary(db: AsyncSession, fence: RunFence, path: str) -
         not row
         or not attempt
         or row.delegation_id != item.delegation
-        or attempt.authority_digest != authority(row, item.lease, fence.generation)
+        or attempt.lease_digest != token_proof(item.lease)
+        or attempt.authority_digest != seal(row, attempt, item.lease.digest)
         or not settings.team_split_enabled
         or not settings.team_messaging_enabled
     ):

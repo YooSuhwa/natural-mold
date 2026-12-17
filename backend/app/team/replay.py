@@ -100,7 +100,11 @@ async def verified(
     if not recorded or recorded[1].result_ref != str(recorded[0].attempt_id):
         raise blocked()
     result = json.loads(content)
-    if call.tool_name == "list_teammates":
+    if call.tool_name in ("start_team_task", "wait_team_task"):
+        from app.team.split_proof import verify_tool
+
+        await verify_tool(db, team, source, fence, call.tool_name, call.call_id, result)
+    elif call.tool_name == "list_teammates":
         if result != await teammates(db, s):
             raise blocked()
     elif call.tool_name == "request_user_decision":
@@ -158,7 +162,10 @@ async def restore(fence: RunFence, call: ToolDispatch) -> ToolMessage | None:
             s = await runtime_session(db, fence)
             if not s:
                 raise blocked()
-            return await verified(db, s, call, receipt)
+            message = await verified(db, s, call, receipt)
+            if call.tool_name in ("start_team_task", "wait_team_task"):
+                await db.commit()
+            return message
         except (ContractError, GateRejected, ValueError, TypeError) as exc:
             raise blocked() from exc
 
@@ -191,7 +198,7 @@ async def recovery_results(db: AsyncSession, fence: RunFence) -> frozenset[str]:
     if None not in actors:
         return frozenset()
     pins = {
-        t.id: Pins(ctx, fence.pins_for(p.actor_agent_id if t.number else None))
+        t.id: Pins(ctx, fence.pins_for(p.actor_agent_id if t.mode == "delegated" else None))
         for t, p in actors.values()
     }
     allowed = set()

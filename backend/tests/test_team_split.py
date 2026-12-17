@@ -109,6 +109,9 @@ async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monk
         assert replies[1]["result"] == "조사 결과 123"
         assert replies[2]["status"] == "already_returned" and "result" not in replies[2]
         assert sum("조사 결과 123" in text for text in observed) == 1
+        from app.team.replay import recovery_results
+
+        assert await recovery_results(db, fence) == {"launch", "collect", "again"}
     finally:
         await registry.terminalize(seed.run_id)
 
@@ -198,6 +201,10 @@ async def test_required_roundtrip(concurrent_sqlite_sessions, db, tmp_path, monk
 
 
 async def test_one_slot_mixed_peers(concurrent_sqlite_sessions, db, tmp_path, monkeypatch):
+    await mixed_peers(db, tmp_path, monkeypatch)
+
+
+async def mixed_peers(db, tmp_path, monkeypatch):
     import asyncio
     import re
 
@@ -321,3 +328,118 @@ async def test_one_slot_mixed_peers(concurrent_sqlite_sessions, db, tmp_path, mo
     finally:
         gate.set()
         await registry.terminalize(seed.run_id)
+
+
+@pytest.mark.parametrize("dynamic", [True, False])
+async def test_handoff_after_child_commit(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic
+):
+    from dataclasses import replace
+
+    from sqlalchemy import select
+
+    from app.agent_runtime.prepared_run_registry import PreparedRunLeaseError
+    from app.chat_recovery.fence import RunOwnershipLost, claim_run_owner
+    from app.models.team import Split, SplitAttempt
+    from app.services.execution_contract.identity import ContractError
+    from app.team import split
+    from app.team.lease import current_lease
+    from app.team.runtime import runtime_session
+
+    class LostWorker(Exception):
+        pass
+
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    calls = []
+
+    def step(self, messages, *args, **kwargs):
+        last = messages[-1]
+        if split.child_scope.get():
+            calls.append("child")
+            out = AIMessage("단일 결과", id="single")
+        elif isinstance(last, ToolMessage):
+            out = call(
+                "wait_team_task", "collect", task_id=json.loads(str(last.content))["task_id"]
+            )
+        else:
+            out = call(
+                "start_team_task",
+                "launch",
+                subagent_type=split.TEMP if dynamic else seed.child_name,
+                description="조사",
+            )
+        return ChatResult(generations=[ChatGeneration(message=out)])
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
+    lease, _ = await adapter.materialize(
+        seed, prepare, {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
+    )
+    assert prepare.execution_cfg
+    run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+    old = fence_for_run(run).with_config(prepare.execution_cfg)
+    await db.commit()
+
+    async def stop(*args, **kwargs):
+        raise LostWorker
+
+    with monkeypatch.context() as patch:
+        patch.setattr(split, "collect", stop)
+        with run_fence_scope(old), post_marker_execution(str(run.id)), pytest.raises(LostWorker):
+            await lease.runnable.ainvoke(
+                {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+            )
+    await registry.terminalize(seed.run_id)
+    row = (await db.scalars(select(Split))).one()
+    assert row.state == "done" and row.result == "단일 결과"
+    key = row.id
+    group = row.team_id
+    run = await db.get_one(
+        ConversationRun, seed.run_id, populate_existing=True, with_for_update=True
+    )
+    fence = claim_run_owner(run, "replacement").with_config(prepare.execution_cfg)
+    await db.commit()
+    # The replacement registry supplies a fresh token. No provider or old
+    # executable is used in this post-commit recovery test.
+    replacement = kit.fresh_registry(monkeypatch)
+    renewed = replace(
+        lease,
+        token=replacement.reserve(lease.binding),
+        runnable=None,
+        child_runnables={},
+        secret_values=frozenset(),
+        close=None,
+    )
+    await replacement.stage(renewed)
+    replacement.activate(seed.run_id, token=renewed.token, digest=renewed.digest)
+    token = current_lease.set(renewed)
+    try:
+        with run_fence_scope(fence):
+            with pytest.raises(PreparedRunLeaseError):
+                await split.locked(db, old, group, key, lease)
+            with pytest.raises(RunOwnershipLost):
+                await split.locked(db, old, group, key, renewed)
+            await db.rollback()
+            session = await runtime_session(db, fence)
+            assert session
+            item = await db.get_one(Split, key)
+            item.result = "변조"
+            await db.flush()
+            with pytest.raises(ContractError):
+                await split.collect(db, session, "collect", key)
+            await db.rollback()
+            result = await split.collect(db, session, "collect", key)
+            assert result["result"] == "단일 결과"
+            await db.commit()
+            assert (await split.collect(db, session, "duplicate", key))[
+                "status"
+            ] == "already_returned"
+            attempts = list(
+                await db.scalars(select(SplitAttempt).order_by(SplitAttempt.generation))
+            )
+            assert [a.state for a in attempts] == ["revoked", "finished"]
+            assert attempts[0].checkpoint == attempts[1].checkpoint
+            assert attempts[0].lease_digest != attempts[1].lease_digest
+            assert calls == ["child"]
+    finally:
+        current_lease.reset(token)
+        await replacement.terminalize(seed.run_id)
