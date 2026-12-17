@@ -456,6 +456,8 @@ export type SSEEventType =
   | 'moldy.excluded_capabilities'
 
 export interface ActionRequest {
+  cost_required?: boolean
+  cost_preview?: unknown
   name: string
   args: Record<string, unknown>
   description?: string

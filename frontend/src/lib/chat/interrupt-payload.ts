@@ -55,7 +55,14 @@ function parseActionRequest(value: unknown): ActionRequest | null {
   if (!name) return null
   const args = recordValue(value.args) ?? {}
   const description = textValue(value.description)
-  return description ? { name, args, description } : { name, args }
+  return {
+    name,
+    args,
+    ...(description ? { description } : {}),
+    ...(value.cost_required === true || value.cost_preview != null
+      ? { cost_required: true, cost_preview: value.cost_preview }
+      : {}),
+  }
 }
 
 function parseReviewConfig(value: unknown): ReviewConfig | null {

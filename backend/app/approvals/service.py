@@ -136,7 +136,11 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
             else None,
             "allowed_decisions": _allowed(payload, index, action.get("name")),
             **(
-                {"cost_preview": {**shown["cost_preview"], "action_index": index}}
+                {
+                    "args": {},
+                    "cost_required": True,
+                    "cost_preview": {**shown["cost_preview"], "action_index": index},
+                }
                 if isinstance(shown, Mapping)
                 and shown.get("name") == "execute_in_skill"
                 and isinstance(shown.get("cost_preview"), dict)

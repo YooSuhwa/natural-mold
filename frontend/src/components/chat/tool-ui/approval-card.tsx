@@ -1,5 +1,7 @@
 'use client'
 
+import { ImageConsent, readCost } from '@/components/approvals/image-consent'
+
 import { useApprovalNavigation } from '../approval-navigation'
 import { ConversationRecipient } from '@/components/shared/conversation-recipient'
 import { escapeWithin } from '@/lib/display/escape-within'
@@ -42,6 +44,8 @@ interface ApprovalArgs {
   hitl_interrupt_id?: string | null
   allowed_decisions?: StandardDecision['type'][]
   session_consent_eligible?: boolean
+  cost_required?: boolean
+  cost_preview?: unknown
 }
 
 type Decision = 'approved' | 'modified' | 'rejected'
@@ -252,7 +256,13 @@ function ApprovalFields({
   const approvalId = args?.approval_id ?? `approval-${fallbackId}`
 
   const isPending = status.type !== 'complete' && status.type !== 'running' && result == null
-  const expiresAt = hitl?.deadlineFor?.(args?.hitl_interrupt_id, args?.hitl_action_index)
+  const cost = readCost(args?.cost_preview, args?.hitl_action_index)
+  const deadline = hitl?.deadlineFor?.(args?.hitl_interrupt_id, args?.hitl_action_index)
+  const expiresAt =
+    cost &&
+    (deadline === undefined || (deadline && Date.parse(cost.expires_at) < Date.parse(deadline)))
+      ? cost.expires_at
+      : deadline
   const { expired, invalid, isUrgent, formatted, hasDeadline } = useApprovalDeadline({
     approvalId,
     expiresAt,
@@ -435,6 +445,7 @@ function ApprovalFields({
   )
   const noReviewConfig = Array.isArray(args?.allowed_decisions) && allowedDecisions.size === 0
   const canApprove =
+    (!args?.cost_required || (!!cost && !expired)) &&
     !recipientBlocked &&
     !noReviewConfig &&
     (allowedDecisions.size === 0 || allowedDecisions.has('approve'))
@@ -574,6 +585,7 @@ function ApprovalFields({
       {...escapeWithin(reviewing && !submitting ? cancelReview : undefined)}
     >
       {destination}
+      {args?.cost_required && <ImageConsent cost={cost} />}
       {!grouped && permitted && args?.tool_name === 'send_to_conversation' && (
         <ConversationRecipient id={toolArgs.conversation_id} />
       )}
@@ -628,7 +640,12 @@ function ApprovalFields({
         </div>
       )}
 
-      {showConversationGrant && canRespond && canApprove && !reviewing && !submitting ? (
+      {!args?.cost_required &&
+      showConversationGrant &&
+      canRespond &&
+      canApprove &&
+      !reviewing &&
+      !submitting ? (
         <ConversationGrantButton tool={args?.tool_name} />
       ) : null}
 
@@ -711,7 +728,7 @@ function ApprovalFields({
               className="moldy-action-pill moldy-status-success"
             >
               <CheckIcon className="size-3" />
-              {t('approve')}
+              {cost ? t(cost.items.length === 2 ? 'approvePair' : 'approveOne') : t('approve')}
             </button>
           )}
         </div>

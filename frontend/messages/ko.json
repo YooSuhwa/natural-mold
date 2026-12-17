@@ -3387,6 +3387,12 @@
       "emptyFilterItems": "검출된 필터 항목이 없습니다."
     },
     "approval": {
+      "imageCost": "사진 {count}장을 만들기 위해 아래 내용을 {provider}의 {model}에 보냅니다. 총비용은 최대 {amount}달러입니다.",
+      "priceMissing": "비용을 확인할 수 없어 승인할 수 없습니다.",
+      "imageRefs": "함께 보낼 파일은 {names}입니다.",
+      "imageExpiry": "승인 기한은 {expiry}입니다.",
+      "approveOne": "한 장만 허용",
+      "approvePair": "두 장만 허용",
       "approved": "승인됨",
       "rejected": "거절됨",
       "editApproved": "수정 승인됨",
@@ -9997,7 +10003,17 @@
   "toolApproval": {
     "title": "도구 승인",
     "description": "도구를 실행하기 전에 사람에게 물을지 정합니다. 회사 정책이 정한 승인은 바꿀 수 없습니다.",
-    "becomesCustom": "바꾸면 런타임 정책이 직접 설정으로 저장됩니다.",
+    "separate": "승인 설정은 따로 저장하며 새 대화부터 적용됩니다.",
+    "save": "승인 설정 저장",
+    "reload": "변경을 취소하고 다시 불러오기",
+    "saved": "승인 설정을 저장했습니다.",
+    "conflict": "다른 곳에서 설정이 바뀌었습니다. 변경 내용을 확인한 뒤 다시 불러오세요.",
+    "failed": "승인 설정을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    "loading": "승인 설정을 불러오는 중입니다.",
+    "stored": "실행 권한은 직접 설정한 정책을 따릅니다.",
+    "legacy": "기존 실행 권한을 유지합니다.",
+    "companyUnavailable": "회사 정책에 따라 사용할 수 없습니다.",
+    "runtimeUnavailable": "현재 실행 설정에서는 이 스킬을 실행할 수 없습니다.",
     "modes": "실행 경로별 모드",
     "modesHint": "자동은 회사가 풀어 둔 위험 등급만 묻지 않고 실행합니다. 예약·API는 각 설정대로 대기하거나 차단하고, 워크플로는 승인함에서 기다립니다.",
     "path": {

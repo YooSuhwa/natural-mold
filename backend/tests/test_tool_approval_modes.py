@@ -938,3 +938,74 @@ async def test_someone_elses_tool_and_server_keep_their_defaults(
             sa.select(AuditEvent).where(AuditEvent.action == "tool.approval_default_updated")
         )
     ).all()
+
+
+@pytest.mark.asyncio
+async def test_only_approval_keys_are_changed(client: AsyncClient, db: AsyncSession):
+    agent = await _agent_with_mail(db)
+    key = await _mail_key(client, agent)
+    url = f"/api/agents/{agent.id}/tool-approval"
+
+    async def change(revision, *changes):
+        return await client.patch(
+            url, headers={"If-Match": f'"{revision}"'}, json={"changes": changes}
+        )
+
+    setting = {"key": key, "mode": "always"}
+    first = await change(0, setting, {"key": "path:chat", "mode": "auto"})
+    assert first.status_code == 200, first.text
+    assert first.json()["revision"] == 1
+    assert first.json()["settings"]["tools"][key] == {"mode": "always"}
+    assert (await change(0, setting)).status_code == 412
+    for invalid in [
+        [setting, setting],
+        [{"key": "invalid", "mode": "never"}],
+        [{"key": key, "mode": "when"}],
+        [{"key": key, "mode": "never"}],
+    ]:
+        assert (await change(1, *invalid)).status_code == 422
+    assert (await change(1, {"key": key, "mode": None})).status_code == 200
+    view = (await client.get(url)).json()
+    assert view["revision"] == 2 and key not in view["settings"]["tools"]
+    assert view["settings"]["paths"]["chat"] == "auto"
+    await db.refresh(agent)
+    assert agent.runtime_policy is None
+
+
+@pytest.mark.asyncio
+async def test_new_chat_only_and_full_save_sync(client: AsyncClient, db: AsyncSession):
+    from app.schemas.conversation_scope import ConversationPolicyTarget
+    from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
+    from tests.authz.unit_scope_fixture import unit_context
+
+    agent = await _agent_with_mail(db)
+
+    async def open_chat(chat):
+        _, _, policy = await ensure_conversation_runtime_policy(
+            db, ConversationPolicyTarget(chat.id, unit_context(TEST_USER_ID))
+        )
+        await db.commit()
+        return policy
+
+    old = await _conversation(db, agent)
+    baseline = await open_chat(old)
+    url = f"/api/agents/{agent.id}"
+    changed = await client.patch(
+        url + "/tool-approval",
+        headers={"If-Match": '"0"'},
+        json={"changes": [{"key": "path:chat", "mode": "auto"}]},
+    )
+    assert changed.status_code == 200
+    new = await _conversation(db, agent)
+    current = await open_chat(new)
+    assert current.source == baseline.source == "legacy_compat"
+    assert current.effective.tool_approval.paths.chat == "auto"
+    assert current.effective.model_copy(update={"tool_approval": None}) == baseline.effective
+    assert await open_chat(old) == baseline and await open_chat(new) == current
+    detail = (await client.get(url)).json()
+    policy = {**detail["runtime_policy_effective"], "tool_approval": {"paths": {"trigger": "auto"}}}
+    assert (await client.put(url, json={"runtime_policy": policy})).status_code == 200
+    applied = (await client.get(url + "/tool-approval")).json()
+    assert applied["revision"] == 2
+    assert applied["settings"]["paths"]["trigger"] == "auto"
+    assert applied["settings"]["paths"]["chat"] == "auto"

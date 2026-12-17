@@ -30,6 +30,8 @@ const HITL_METADATA_KEYS = new Set([
   'hitl_action_index',
   'hitl_total_actions',
   'session_consent_eligible',
+  'cost_preview',
+  'cost_required',
 ])
 function reviewForAction(
   action: ActionRequest,
@@ -156,6 +158,9 @@ export function standardInterruptToToolCalls(payload: StandardInterruptPayload):
       args: {
         tool_name: action.name,
         tool_args: safeArgs,
+        ...(action.cost_required || action.cost_preview != null
+          ? { cost_required: true, cost_preview: action.cost_preview }
+          : {}),
         ...(action.description ? { description: action.description } : {}),
         ...metadata,
       },

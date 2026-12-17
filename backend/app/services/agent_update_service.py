@@ -134,6 +134,9 @@ async def update_agent(
         )
         after = _tool_approval_json(agent.runtime_policy)
         if before != after:
+            from app.approvals.overrides import sync
+
+            await sync(db, context, agent.id, before, after)
             await _tool_approval_changed(db, agent, context, before, after)
     if data.opener_questions is not None:
         agent.opener_questions = data.opener_questions

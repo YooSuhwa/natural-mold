@@ -150,6 +150,8 @@ test.describe('Chat token usage hover', () => {
     await page.route(`**/api/agents/${AGENT_ID}/tool-approval`, (route) =>
       route.fulfill({
         json: {
+          revision: 0,
+          source: 'legacy_compat',
           settings: null,
           company_actions: {},
           company_always_ask: [],

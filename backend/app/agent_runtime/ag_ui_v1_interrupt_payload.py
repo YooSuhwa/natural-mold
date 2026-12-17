@@ -322,6 +322,8 @@ def _approvals(value: Mapping[str, Any]) -> JsonObject | None:
         ):
             public_action["description"] = description
         if name == "execute_in_skill" and isinstance(action.get("cost_preview"), dict):
+            public_action["cost_required"] = True
+            public_action["args"] = {}
             public_action["cost_preview"] = {**action["cost_preview"], "action_index": index}
         public_actions.append(public_action)
         choices = [_decision(kind, name, session_consent=session_consent) for kind in kinds]

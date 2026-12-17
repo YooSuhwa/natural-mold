@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.approvals import tool_grants, tool_modes
+from app.approvals import overrides, tool_grants, tool_modes
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, RES, authz_policy
 from app.authz.runtime import get_authz
@@ -29,6 +29,7 @@ from app.error_codes import agent_not_found
 from app.guardrails.policy import resolve_tool_risk
 from app.guardrails.tool_risk import DEFAULT_ACTIONS
 from app.schemas.tool_approval import (
+    ApprovalPatch,
     ToolApprovalCell,
     ToolApprovalPart,
     ToolApprovalTool,
@@ -61,9 +62,22 @@ async def get_tool_approval(
 ):
     """The settings, the company cap and every tool × path as a run decides it."""
     await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_view_config")
+    return await _approval_table(db, context, agent_id)
+
+
+async def _approval_table(db, context, agent_id):
     agent = await _run_agent(db, context, agent_id)
     company = await resolve_tool_risk(db, context.tenant_id, agent.runtime_profile)
-    settings = tool_grants.settings_of(agent)
+    row = await overrides.read(db, context, agent_id)
+    settings = overrides.overlay(tool_grants.settings_of(agent), row)
+
+    def availability(mine, skill):
+        if any(cell.kind == "hidden" for cell in mine):
+            return {"available": False, "restriction": "company"}
+        if skill and agent.runtime_policy is not None:
+            return {"available": False, "restriction": "runtime"}
+        return {"available": True}
+
     legacy = tool_modes.legacy_always_from(agent.middleware_configs)
     tools = await tool_grants.agent_tools(db, agent, context)
     cells = tool_modes.effective(tools, settings=settings, company=company, legacy_always=legacy)
@@ -94,6 +108,7 @@ async def get_tool_approval(
         bound = company.tool_policy(ref) if company is not None else None
         part_rows.append(
             ToolApprovalPart(
+                **availability(mine, kind == "skill"),
                 key=ref.key,
                 name=ref.source or ref.name,
                 kind=kind,  # type: ignore[arg-type]
@@ -109,6 +124,7 @@ async def get_tool_approval(
         bound = company.tool_policy(ref) if company is not None else None
         rows.append(
             ToolApprovalTool(
+                **availability(mine, ref.name == "execute_in_skill"),
                 key=ref.key,
                 name=ref.name,
                 source=ref.source,
@@ -122,6 +138,8 @@ async def get_tool_approval(
             )
         )
     return ToolApprovalView(
+        revision=row.revision if row else 0,
+        source="stored" if agent.runtime_policy is not None else "legacy_compat",
         settings=shown.model_dump(mode="json", exclude_none=True) if shown else None,
         unresolved=unresolved,
         company_actions=dict(company.actions if company else DEFAULT_ACTIONS),
@@ -190,3 +208,106 @@ async def revoke_tool_grant(
     await tool_grants.revoke(db, context, conversation, tool, ref=ref)
     await db.commit()
     return Response(status_code=204)
+
+
+def _changes(body, table):
+    from pydantic import ValidationError
+
+    from app.agent_runtime.runtime_policy import ToolApprovalPathsV1, ToolApprovalToolV1
+
+    rows = {r.key: r for r in [*table.tools, *table.parts]}
+    changes = {}
+    invalid = HTTPException(422, "확인할 도구와 조건을 다시 선택해 주세요.")
+    for change in body.changes:
+        key, mode = change.key, change.mode
+        if key in changes or (mode != "when" and change.rule is not None):
+            raise invalid
+        if key.startswith("path:"):
+            if key[5:] not in ToolApprovalPathsV1.model_fields or mode not in (
+                "auto",
+                "ask_all",
+                None,
+            ):
+                raise invalid
+            changes[key] = mode
+            continue
+        target = rows.get(key)
+        if target is None:
+            if mode is None and key in table.unresolved:
+                changes[key] = None
+                continue
+            raise invalid
+        if mode is not None and (
+            not target.available
+            or target.locked
+            and mode != "always"
+            or target.allowed_modes
+            and mode not in target.allowed_modes
+        ):
+            raise invalid
+        try:
+            changes[key] = (
+                None
+                if mode is None
+                else ToolApprovalToolV1.model_validate(
+                    {"mode": mode, "rule": change.rule}
+                ).model_dump(mode="json", exclude_none=True)
+            )
+        except ValidationError:
+            raise invalid from None
+        if (
+            isinstance(target, ToolApprovalTool)
+            and target.name != key
+            and target.name not in rows
+            and sum(r.name == target.name for r in table.tools) == 1
+        ):
+            changes[target.name] = None
+    return changes
+
+
+@router.patch("/api/agents/{agent_id}/tool-approval", response_model=ToolApprovalView)
+@authz_policy(RES("agent", "can_edit", param="agent_id", min_visible="can_run"))
+async def patch_tool_approval(
+    agent_id: uuid.UUID,
+    body: ApprovalPatch,
+    if_match: str | None = Header(None),
+    _csrf: None = Depends(verify_csrf),
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+):
+    from pydantic import ValidationError
+    from sqlalchemy import select
+
+    from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
+    from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
+    from app.services.agent_update_service import _tool_approval_changed
+
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
+    if agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD:
+        raise agent_not_found()
+    await load_agent_tree_for_execution(db, AgentExecutionTarget(agent_id, context))
+    if not await db.scalar(
+        select(Agent.id)
+        .where(
+            Agent.id == agent_id,
+            Agent.tenant_id == context.tenant_id,
+            Agent.org_id == context.org_id,
+        )
+        .with_for_update()
+    ):
+        raise agent_not_found()
+    before = await _approval_table(db, context, agent_id)
+    if if_match != f'"{before.revision}"':
+        raise HTTPException(412, "다른 곳에서 설정을 변경했습니다. 최신 설정을 확인해 주세요.")
+    await overrides.write(
+        db, context, agent_id, await overrides.read(db, context, agent_id), _changes(body, before)
+    )
+    try:
+        after = await _approval_table(db, context, agent_id)
+    except ValidationError:
+        raise HTTPException(422, "확인 조건을 다시 확인해 주세요.") from None
+    await _tool_approval_changed(db, agent, context, before.settings, after.settings)
+    await db.commit()
+    return after

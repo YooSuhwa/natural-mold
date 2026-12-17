@@ -5,11 +5,16 @@ import { useTranslations } from 'next-intl'
 import { permissionToolName } from '@/lib/display/tool-labels'
 
 import { Badge } from '@/components/ui/badge'
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { ApiError } from '@/lib/api/client'
+import { toolApprovalApi } from '@/lib/api/tool-approval'
+import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
 import { Input } from '@/components/ui/input'
 import { useToolApproval } from '@/lib/hooks/use-tool-approval'
 import { cn } from '@/lib/utils'
 import type {
-  RuntimePolicyV1,
   ToolApprovalClause,
   ToolApprovalPath,
   ToolApprovalPolicyV1,
@@ -38,29 +43,100 @@ const KIND_TONE: Record<ToolApprovalKind, string> = {
   auto: 'moldy-status-success',
   hidden: 'moldy-status-danger',
 }
-const CUSTOM_POLICY: RuntimePolicyV1 = {
-  version: 1,
-  filesystem: { mode: 'artifact_write' },
-  todo: { enabled: true },
-  summarization: { mode: 'auto' },
+type ToolChoice = 'default' | ToolApprovalToolV1['mode']
+type Draft = { revision: number; base: ToolApprovalPolicyV1; next: ToolApprovalPolicyV1 }
+
+function changes({ base, next }: Draft) {
+  const paths = PATHS.filter((path) => base.paths?.[path] !== next.paths?.[path]).map((path) => ({
+    key: 'path:' + path,
+    mode: next.paths?.[path] ?? null,
+  }))
+  const keys = new Set([...Object.keys(base.tools ?? {}), ...Object.keys(next.tools ?? {})])
+  return [
+    ...paths,
+    ...[...keys]
+      .filter((key) => JSON.stringify(base.tools?.[key]) !== JSON.stringify(next.tools?.[key]))
+      .map((key) => ({ key, ...(next.tools?.[key] ?? { mode: null }) })),
+  ]
 }
 
-type ToolChoice = 'default' | ToolApprovalToolV1['mode']
+export function ToolApprovalSettings({ agentId }: { agentId: string }) {
+  const t = useTranslations('toolApproval')
+  const view = useToolApproval(agentId)
+  const qc = useQueryClient()
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const save = useMutation({
+    mutationFn: (pending: Draft) =>
+      toolApprovalApi.patch(agentId, pending.revision, changes(pending)),
+    onSuccess: (updated) => {
+      qc.setQueryData(toolApprovalQueryKeys.view(agentId), updated)
+      setDraft(null)
+    },
+  })
+  if (!view.data) return <p role="status">{t(view.isError ? 'failed' : 'loading')}</p>
+  const { revision, settings, source } = view.data
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2" disabled={save.isPending}>
+      <ToolApprovalFields
+        agentId={agentId}
+        value={draft?.next ?? settings}
+        onValueChange={(next) => {
+          setDraft({
+            revision: draft?.revision ?? revision,
+            base: draft?.base ?? settings ?? {},
+            next,
+          })
+        }}
+      />
+      <p className="text-xs text-muted-foreground">
+        {t(source === 'stored' ? 'stored' : 'legacy')}
+      </p>
+      {save.isError && (
+        <p role="alert">
+          {t(save.error instanceof ApiError && save.error.status === 412 ? 'conflict' : 'failed')}
+        </p>
+      )}
+      {save.isSuccess && !draft && <p role="status">{t('saved')}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!draft || !changes(draft).length}
+          onClick={() => draft && save.mutate(draft)}
+        >
+          {t('save')}
+        </Button>
+        {draft && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={async () => {
+              if ((await view.refetch()).isSuccess) {
+                setDraft(null)
+                save.reset()
+              }
+            }}
+          >
+            {t('reload')}
+          </Button>
+        )}
+      </div>
+    </fieldset>
+  )
+}
 
-export function ToolApprovalSettings({
+export function ToolApprovalFields({
   agentId,
   value,
-  onValueChange,
+  onValueChange: write,
 }: {
   agentId: string
-  value: RuntimePolicyV1 | null
-  onValueChange: (value: RuntimePolicyV1 | null) => void
+  value: ToolApprovalPolicyV1 | null
+  onValueChange: (value: ToolApprovalPolicyV1) => void
 }) {
   const t = useTranslations('toolApproval')
   const view = useToolApproval(agentId)
-  const settings: ToolApprovalPolicyV1 = value?.tool_approval ?? {}
-  const write = (next: ToolApprovalPolicyV1) =>
-    onValueChange({ ...(value ?? CUSTOM_POLICY), tool_approval: next })
+  const settings: ToolApprovalPolicyV1 = value ?? {}
   const setPath = (path: ToolApprovalPath, mode: 'ask_all' | 'auto') =>
     write({ ...settings, paths: { ...(settings.paths ?? {}), [path]: mode } })
   const tools = view.data?.tools ?? []
@@ -104,9 +180,7 @@ export function ToolApprovalSettings({
           {t('title')}
         </h3>
         <p className="text-xs text-muted-foreground">{t('description')}</p>
-        {value === null ? (
-          <p className="text-xs text-muted-foreground">{t('becomesCustom')}</p>
-        ) : null}
+        <p className="text-xs text-muted-foreground">{t('separate')}</p>
       </div>
 
       <fieldset className="flex flex-col gap-2">
@@ -214,6 +288,11 @@ function ApprovalRow({
         {source ? <span className="text-xs text-muted-foreground">{source}</span> : null}
         {kind ? <Badge variant="secondary">{t(`partKind.${kind}`)}</Badge> : null}
         {tool.level ? <Badge variant="outline">{t(`level.${tool.level}`)}</Badge> : null}
+        {tool.restriction && (
+          <span className="text-xs text-muted-foreground">
+            {t(tool.restriction === 'company' ? 'companyUnavailable' : 'runtimeUnavailable')}
+          </span>
+        )}
         {tool.locked ? (
           <span
             className="flex items-center gap-1 text-xs text-muted-foreground"
@@ -228,7 +307,7 @@ function ApprovalRow({
           className={SELECT_CLASS}
           value={choice}
           aria-label={t('toolSetting', { tool: label })}
-          disabled={tool.locked}
+          disabled={tool.locked || tool.available === false}
           onChange={(event) => {
             const next = event.target.value as ToolChoice
             if (next === 'default') onSet(null)

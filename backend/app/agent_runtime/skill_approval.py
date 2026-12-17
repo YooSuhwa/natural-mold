@@ -209,6 +209,7 @@ class PlannedApproval(GuardedApprovalMiddleware):
             review["skill_plan"] = [str(plan.plan_id), plan.plan_digest]
             action["description"] = "이 요청에 한해 작업을 실행합니다."
             if plan.plan["quote"]:
+                action["cost_required"] = True
                 action["cost_preview"] = plan.cost_preview
         return action, review
 
@@ -280,6 +281,12 @@ async def link_actions(db, row, payload):
         ):
             raise ApprovalStale("stale")
         plans.verify(plan, action["args"], action["name"])
+        if plan.plan["quote"]:
+            from app.agent_runtime.skill_images import preview
+
+            expected = await preview(db, plan.plan["quote"], plan.expires_at)
+            if action.get("cost_preview") != expected or not row.actions[index].get("cost_preview"):
+                raise ApprovalStale("stale")
         row.expires_at = min(utc(row.expires_at), utc(plan.expires_at))
         db.add(
             SkillAction(

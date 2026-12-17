@@ -11,6 +11,8 @@ export type ApprovalKind = 'tool' | 'business' | 'registration'
 export type ApprovalDecisionType = 'approve' | 'edit' | 'reject'
 
 export interface ApprovalAction {
+  cost_required?: boolean
+  cost_preview?: unknown
   name: string
   args: unknown
   description: string | null

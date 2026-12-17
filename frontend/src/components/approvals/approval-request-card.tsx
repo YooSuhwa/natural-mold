@@ -1,5 +1,7 @@
 'use client'
 
+import { ImageConsent, readCost } from '@/components/approvals/image-consent'
+
 import { ConversationRecipient } from '@/components/shared/conversation-recipient'
 import { escapeWithin } from '@/lib/display/escape-within'
 
@@ -130,7 +132,19 @@ function RequestFields({
           (d) => d === 'approve' || d === 'reject',
         ),
       }))
-    : request.actions
+    : request.actions.map((action, index) => {
+        if (!action.cost_required && !action.cost_preview) return action
+        const cost = readCost(action.cost_preview, index)
+        return {
+          ...action,
+          cost_required: true,
+          allowed_decisions: action.allowed_decisions.filter(
+            (value) =>
+              value === 'reject' ||
+              (value === 'approve' && cost && Date.parse(cost.expires_at) > now.getTime()),
+          ),
+        }
+      })
   const [choices, setChoices] = useState<Array<ApprovalDecisionType | null>>(() =>
     actions.map(() => null),
   )
@@ -268,6 +282,7 @@ function RequestFields({
             setChoices((current) => current.map((previous, i) => (i === index ? choice : previous)))
             setEdits((current) => current.map((previous, i) => (i === index ? {} : previous)))
           }
+          const cost = readCost(action.cost_preview, index)
           const allowed = DECISION_ORDER.filter(
             (d) =>
               action.allowed_decisions.includes(d) &&
@@ -292,6 +307,7 @@ function RequestFields({
                 {!room && pending && action.name === 'send_to_conversation' && (
                   <ConversationRecipient id={review.args.conversation_id} />
                 )}
+                {action.cost_required && <ImageConsent cost={cost} />}
                 <ApprovalSummary
                   title={review.title}
                   description={review.description}
@@ -367,7 +383,9 @@ function RequestFields({
                                 : choose(value)
                             }
                           >
-                            {t(`decision.${value}`)}
+                            {value === 'approve' && cost
+                              ? approval(cost.items.length === 2 ? 'approvePair' : 'approveOne')
+                              : t(`decision.${value}`)}
                           </Button>
                         ),
                       )

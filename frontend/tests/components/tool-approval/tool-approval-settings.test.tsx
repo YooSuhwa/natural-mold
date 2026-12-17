@@ -1,5 +1,10 @@
+import { ApiError } from '@/lib/api/client'
+import { toolApprovalApi } from '@/lib/api/tool-approval'
 import { ConversationGrantButton } from '@/features/tool-approval/components/conversation-tool-grants'
-import { ToolApprovalSettings } from '@/features/tool-approval/components/tool-approval-settings'
+import {
+  ToolApprovalFields,
+  ToolApprovalSettings,
+} from '@/features/tool-approval/components/tool-approval-settings'
 import type { RuntimePolicyV1 } from '@/lib/types/runtime-policy'
 import { render, screen, userEvent, within } from '../../test-utils'
 
@@ -13,7 +18,9 @@ const state = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({ useParams: () => ({ agentId: 'agent-1' }) }))
 vi.mock('@/components/chat/conversation-context', () => ({ useChatConversationId: () => 'conv-1' }))
 vi.mock('@/lib/hooks/use-tool-approval', () => ({
-  useToolApproval: () => ({ data: { tools: state.tools, parts: state.parts } }),
+  useToolApproval: () => ({
+    data: { revision: 3, settings: null, tools: state.tools, parts: state.parts },
+  }),
   useToolGrants: () => ({ data: state.grants }),
   useToolGrantMutations: () => ({
     grant: { isPending: false, mutate: state.grant },
@@ -60,16 +67,15 @@ describe('ToolApprovalSettings', () => {
     ]
   })
 
-  it('writes the path mode and a per-tool setting into the runtime policy', async () => {
+  it('writes the path mode and a per-tool setting into the approval draft', async () => {
     const onChange = vi.fn()
-    render(<ToolApprovalSettings agentId="agent-1" value={POLICY} onValueChange={onChange} />)
+    render(<ToolApprovalFields agentId="agent-1" value={null} onValueChange={onChange} />)
     await userEvent.selectOptions(screen.getByLabelText('예약'), 'auto')
     expect(onChange.mock.calls[0][0]).toEqual({
-      ...POLICY,
-      tool_approval: { paths: { trigger: 'auto' } },
+      paths: { trigger: 'auto' },
     })
     await userEvent.selectOptions(screen.getByLabelText('send_mail 승인 설정'), 'never')
-    expect(onChange.mock.calls[1][0].tool_approval.tools).toEqual({
+    expect(onChange.mock.calls[1][0].tools).toEqual({
       'tool:t1': { mode: 'never' },
     })
     expect(screen.getByRole('list', { name: 'send_mail 실제 적용' })).toHaveTextContent(
@@ -112,7 +118,9 @@ describe('ToolApprovalSettings', () => {
       ...POLICY,
       tool_approval: { tools: { 'skill:k1': { mode: 'always' as const } } },
     }
-    render(<ToolApprovalSettings agentId="agent-1" value={value} onValueChange={onChange} />)
+    render(
+      <ToolApprovalFields agentId="agent-1" value={value.tool_approval} onValueChange={onChange} />,
+    )
 
     const parts = within(screen.getByRole('list', { name: '스킬과 하위 에이전트' }))
     expect(parts.getByText('하위 에이전트')).toBeInTheDocument()
@@ -120,17 +128,17 @@ describe('ToolApprovalSettings', () => {
     expect(screen.queryByRole('list', { name: '확인이 필요한 설정' })).not.toBeInTheDocument()
 
     await userEvent.selectOptions(parts.getByLabelText('Researcher 승인 설정'), 'always')
-    expect(onChange.mock.calls[0][0].tool_approval.tools).toEqual({
+    expect(onChange.mock.calls[0][0].tools).toEqual({
       'skill:k1': { mode: 'always' },
       'agent:a1': { mode: 'always' },
     })
     await userEvent.selectOptions(parts.getByLabelText('send_mail 승인 설정'), 'default')
-    expect(onChange.mock.calls[1][0].tool_approval.tools ?? {}).toEqual({})
+    expect(onChange.mock.calls[1][0].tools ?? {}).toEqual({})
     expect(parts.getByLabelText('locked_skill 승인 설정')).toBeDisabled()
   })
 
   it('shows no skill section for an agent without skills or child agents', () => {
-    render(<ToolApprovalSettings agentId="agent-1" value={POLICY} onValueChange={vi.fn()} />)
+    render(<ToolApprovalFields agentId="agent-1" value={null} onValueChange={vi.fn()} />)
     expect(screen.queryByText('스킬과 하위 에이전트')).not.toBeInTheDocument()
   })
 
@@ -159,7 +167,9 @@ describe('ToolApprovalSettings', () => {
       ...POLICY,
       tool_approval: { tools: { 'tool:t2': { mode: 'never' as const } } },
     }
-    render(<ToolApprovalSettings agentId="agent-1" value={policy} onValueChange={vi.fn()} />)
+    render(
+      <ToolApprovalFields agentId="agent-1" value={policy.tool_approval} onValueChange={vi.fn()} />,
+    )
 
     const limited = within(screen.getByLabelText('send_mail 승인 설정'))
     expect(limited.getByRole('option', { name: '묻지 않기' })).toBeDisabled()
@@ -171,15 +181,20 @@ describe('ToolApprovalSettings', () => {
     expect(free.getByRole('option', { name: '묻지 않기' })).toBeEnabled()
   })
 
-  it('starts a custom policy when the agent had the recommended one', async () => {
-    const onChange = vi.fn()
-    render(<ToolApprovalSettings agentId="agent-1" value={null} onValueChange={onChange} />)
-    expect(screen.getByText('바꾸면 런타임 정책이 직접 설정으로 저장됩니다.')).toBeInTheDocument()
+  it('patches only the approval key with its original revision', async () => {
+    const patch = vi
+      .spyOn(toolApprovalApi, 'patch')
+      .mockRejectedValueOnce(new ApiError(412, 'STALE', 'conflict'))
+    render(<ToolApprovalSettings agentId="agent-1" />)
+    expect(
+      screen.getByText('승인 설정은 따로 저장하며 새 대화부터 적용됩니다.'),
+    ).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('채팅'), 'auto')
-    expect(onChange.mock.calls[0][0]).toEqual({
-      ...POLICY,
-      tool_approval: { paths: { chat: 'auto' } },
-    })
+    await userEvent.click(screen.getByRole('button', { name: '승인 설정 저장' }))
+    expect(patch).toHaveBeenCalledWith('agent-1', 3, [{ key: 'path:chat', mode: 'auto' }])
+    expect(await screen.findByRole('alert')).toHaveTextContent('다른 곳에서')
+    expect(screen.getByLabelText('채팅')).toHaveValue('auto')
+    patch.mockRestore()
   })
 })
 
@@ -203,11 +218,13 @@ describe('ToolApprovalSettings keys', () => {
       ...POLICY,
       tool_approval: { tools: { send_mail: { mode: 'always' as const } } },
     }
-    render(<ToolApprovalSettings agentId="agent-1" value={value} onValueChange={onChange} />)
+    render(
+      <ToolApprovalFields agentId="agent-1" value={value.tool_approval} onValueChange={onChange} />,
+    )
     expect(screen.getByLabelText('send_mail 승인 설정')).toHaveValue('always')
     expect(screen.queryByRole('list', { name: '확인이 필요한 설정' })).toBeNull()
     await userEvent.selectOptions(screen.getByLabelText('send_mail 승인 설정'), 'never')
-    expect(onChange.mock.calls[0][0].tool_approval.tools).toEqual({ 'tool:t1': { mode: 'never' } })
+    expect(onChange.mock.calls[0][0].tools).toEqual({ 'tool:t1': { mode: 'never' } })
   })
 
   it('sets two same-named tools apart and reports what names no single tool', async () => {
@@ -223,21 +240,23 @@ describe('ToolApprovalSettings keys', () => {
         },
       },
     }
-    render(<ToolApprovalSettings agentId="agent-1" value={value} onValueChange={onChange} />)
+    render(
+      <ToolApprovalFields agentId="agent-1" value={value.tool_approval} onValueChange={onChange} />,
+    )
     expect(screen.getByLabelText('search (Docs) 승인 설정')).toHaveValue('always')
     expect(screen.getByLabelText('search (Wiki) 승인 설정')).toHaveValue('default')
     const list = screen.getByRole('list', { name: '확인이 필요한 설정' })
     expect(list).toHaveTextContent('search')
     expect(list).toHaveTextContent('gone')
     await userEvent.selectOptions(screen.getByLabelText('search (Wiki) 승인 설정'), 'always')
-    expect(onChange.mock.calls[0][0].tool_approval.tools).toEqual({
+    expect(onChange.mock.calls[0][0].tools).toEqual({
       'mcp:a': { mode: 'always' },
       'mcp:b': { mode: 'always' },
       search: { mode: 'never' },
       gone: { mode: 'always' },
     })
     await userEvent.click(screen.getByRole('button', { name: 'gone 설정 지우기' }))
-    expect(onChange.mock.calls[1][0].tool_approval.tools).toEqual({
+    expect(onChange.mock.calls[1][0].tools).toEqual({
       'mcp:a': { mode: 'always' },
       search: { mode: 'never' },
     })

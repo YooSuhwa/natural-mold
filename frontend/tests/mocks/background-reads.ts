@@ -34,6 +34,8 @@ export function backgroundReads(base: string) {
     ),
     http.get(api + 'agents/:id/tool-approval', () =>
       HttpResponse.json({
+        revision: 0,
+        source: 'legacy_compat',
         settings: null,
         company_actions: {},
         company_always_ask: [],
@@ -62,8 +64,12 @@ export function backgroundReads(base: string) {
     http.get(api + 'documents/attachments', () =>
       HttpResponse.json({ items: [], next_cursor: null }),
     ),
-    http.get(api + 'conversations/:id/runs/:runId/documents', () => HttpResponse.json({ items: [] })),
-    http.get(api + 'conversations/:id/messages/:messageId/evidence', () => HttpResponse.json({ items: [] })),
+    http.get(api + 'conversations/:id/runs/:runId/documents', () =>
+      HttpResponse.json({ items: [] }),
+    ),
+    http.get(api + 'conversations/:id/messages/:messageId/evidence', () =>
+      HttpResponse.json({ items: [] }),
+    ),
     http.get(api + 'artifacts', () =>
       HttpResponse.json({ items: [], next_cursor: null, has_more: false }),
     ),

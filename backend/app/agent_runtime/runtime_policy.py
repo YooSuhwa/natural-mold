@@ -323,6 +323,11 @@ def validate_runtime_policy_snapshot(
     if (
         snapshot_source in {"legacy_compat", "server_owned"}
         and computed_hash != LEGACY_RUNTIME_POLICY.policy_hash
+        and (
+            snapshot_source != "legacy_compat"
+            or effective.model_copy(update={"tool_approval": None})
+            != LEGACY_RUNTIME_POLICY.effective
+        )
     ):
         raise RuntimePolicySnapshotError
     return ResolvedRuntimePolicy(

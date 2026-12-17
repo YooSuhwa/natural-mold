@@ -10,6 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ApprovalAction(BaseModel):
+    cost_required: bool = Field(default=False, exclude_if=lambda value: not value)
+    cost_preview: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     name: str
     args: Any = None
     description: str | None = None

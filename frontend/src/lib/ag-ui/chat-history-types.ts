@@ -324,7 +324,13 @@ const ask = z.object({
 })
 const approvals = z.object({
   action_requests: z.array(
-    z.object({ name: id, args: object, description: z.string().optional() }),
+    z.object({
+      name: id,
+      args: object,
+      description: z.string().optional(),
+      cost_required: z.boolean().optional(),
+      cost_preview: z.unknown().optional(),
+    }),
   ),
   review_configs: z.array(
     z.object({

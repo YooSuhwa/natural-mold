@@ -1,0 +1,76 @@
+'use client'
+
+import { useTranslations } from 'next-intl'
+import { z } from 'zod'
+
+const money = z.string().regex(/^\d{1,12}\.\d{8}$/)
+const names = z.array(z.string().min(1)).max(8)
+const schema = z.object({
+  action_index: z.number().int().nonnegative(),
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  items: z
+    .array(
+      z.object({
+        summary: z.string().min(1),
+        max: money,
+        reference_files: names.optional(),
+      }),
+    )
+    .min(1)
+    .max(2),
+  currency: z.literal('USD'),
+  max_total: money,
+  expires_at: z.string().datetime({ offset: true }),
+  reference_files: names,
+  allow_session: z.literal(false),
+})
+
+const units = (value: string) => BigInt(value.replace('.', ''))
+const amount = (value: string) => value.replace(/0+$/, '').replace(/\.$/, '')
+
+export function readCost(raw: unknown, index?: number) {
+  const parsed = schema.safeParse(raw)
+  if (!parsed.success) return null
+  const data = parsed.data
+  if (
+    data.action_index !== index ||
+    !data.items.every((i) => units(i.max) > BigInt(0)) ||
+    data.items.reduce((n, item) => n + units(item.max), BigInt(0)) !== units(data.max_total)
+  )
+    return null
+  return data
+}
+
+export function ImageConsent({ cost }: { cost: ReturnType<typeof readCost> }) {
+  const t = useTranslations('chat.approval')
+  if (!cost) return <p role="alert">{t('priceMissing')}</p>
+  return (
+    <div className="space-y-2 text-sm wrap-anywhere">
+      <p>
+        {t('imageCost', {
+          count: cost.items.length,
+          provider: cost.provider,
+          model: cost.model,
+          amount: amount(cost.max_total),
+        })}
+      </p>
+      <ol className="list-decimal pl-5">
+        {cost.items.map((item, index) => (
+          <li key={index}>
+            {item.summary} · {amount(item.max)} {cost.currency}
+            {item.reference_files?.length ? (
+              <p>{t('imageRefs', { names: item.reference_files.join(', ') })}</p>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+      {cost.reference_files.length && !cost.items.some((item) => item.reference_files?.length) ? (
+        <p>{t('imageRefs', { names: cost.reference_files.join(', ') })}</p>
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        {t('imageExpiry', { expiry: new Date(cost.expires_at).toISOString() })}
+      </p>
+    </div>
+  )
+}

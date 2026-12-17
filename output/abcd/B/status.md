@@ -16,3 +16,8 @@
 ## 04·07 비용과 사진
 
 - f2926cc42 후속. skill_images.py에서 원본 요청 구성 확인, 묶음별 동의 및 항목별 S0 선점, 비용 예약, 미확정 보존, 조회 및 중복 영수증 검증. 실 제공자는 인증된 어댑터가 없어 차단. 가격과 영수증은 대역. images2.log 6 passed, reg1.log 148 passed, pg1.log 실제 PG 6 passed. down2.log 신규 미리보기 열 포함 빈 B 테이블 왕복 확인.
+
+## 05 설정과 승인 카드
+
+- d04914d57 영수증 조회 재시험 images3.log 6 passed. routers/tool_approval.py, approvals/overrides.py, conversation_runtime_policy.py, tool-approval-settings.tsx 에서 기존 권한과 승인만 변경하는 요청을 분리. 설정 충돌 시 초안 유지. settings-red.log 405 재현, settings2.log 전체 저장의 다른 경로 초기화 결함 재현 후 settings3.log 177 passed. 이전 대화 스냅샷, 전체 정책과 경로별 설정 동기화, 문서·도식·사진 스크립트 회귀 포함.
+- 채팅·승인함 비용 표시, 읽기 전용 금액 합계·위치 검사와 일회성 선택. ui2.log 90 passed. 타입, 다국어, 디자인, 프런트 구조 검사 성공. 관리자 전환과 격리 화면은 추가 검증 중.

@@ -189,10 +189,12 @@ async def grant(
     levels = {ref.key: level for ref, level in tools}
     refs = [ref for ref, _ in tools]
     ref = resolve(refs, tool)
+    from app.approvals.overrides import overlay, read
+
     if ref is None or not grantable(
         ref,
         levels[ref.key],
-        settings=settings_of(agent),
+        settings=overlay(settings_of(agent), await read(db, context, agent.id)),
         company=company,
         ambiguous=ref.name in ambiguous_names(refs),
     ):

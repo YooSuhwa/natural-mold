@@ -3387,6 +3387,12 @@
       "emptyFilterItems": "No detected filter items."
     },
     "approval": {
+      "imageCost": "Send the following details to {provider} ({model}) for {count, plural, one {one image} other {# images}}. Total cost up to USD {amount}.",
+      "priceMissing": "Approval is unavailable because the cost could not be verified.",
+      "imageRefs": "Files to send include {names}.",
+      "imageExpiry": "Approve by {expiry}.",
+      "approveOne": "Allow one image only",
+      "approvePair": "Allow two images only",
       "approved": "Approved",
       "rejected": "Rejected",
       "editApproved": "Edit Approved",
@@ -9997,7 +10003,17 @@
   "toolApproval": {
     "title": "Tool approval",
     "description": "Decide whether a person is asked before a tool runs. Approvals the company requires cannot be changed.",
-    "becomesCustom": "Changing this saves the runtime policy as custom.",
+    "separate": "Save approvals separately. Changes apply to new chats.",
+    "save": "Save approvals",
+    "reload": "Discard and reload",
+    "saved": "Approvals saved.",
+    "conflict": "Settings changed elsewhere. Review your changes before reloading.",
+    "failed": "Could not verify approval settings. Try again later.",
+    "loading": "Loading approvals…",
+    "stored": "Your custom policy controls tool access.",
+    "legacy": "Existing tool access is preserved.",
+    "companyUnavailable": "Unavailable under company policy.",
+    "runtimeUnavailable": "This runtime policy prevents skill execution.",
     "modes": "Mode per run path",
     "modesHint": "Auto runs without asking only the risk levels the company opened. Schedules and the API wait or block by their own setting; workflows wait in the inbox.",
     "path": {

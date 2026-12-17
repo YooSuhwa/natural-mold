@@ -25,6 +25,8 @@ class ToolApprovalTool(BaseModel):
     name: str
     source: str | None = None
     level: str
+    available: bool
+    restriction: str | None = None
     locked: bool
     allowed_modes: list[str] | None = None
     grantable: bool
@@ -38,6 +40,8 @@ class ToolApprovalPart(BaseModel):
     name: str
     kind: Literal["skill", "agent"]
     level: str | None = None
+    available: bool
+    restriction: str | None = None
     locked: bool
     allowed_modes: list[str] | None = None
     cells: list[ToolApprovalCell]
@@ -46,6 +50,8 @@ class ToolApprovalPart(BaseModel):
 class ToolApprovalView(BaseModel):
     """The agent's settings, the company cap and the effective table ("실제 적용")."""
 
+    revision: int
+    source: str
     settings: dict[str, Any] | None
     unresolved: list[str] = []
     company_actions: dict[str, str]
@@ -83,3 +89,15 @@ class ToolGrantOut(BaseModel):
     id: uuid.UUID
     tool_name: str
     created_at: datetime
+
+
+class ApprovalChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(min_length=1, max_length=128)
+    mode: Literal["never", "always", "when", "auto", "ask_all"] | None
+    rule: dict[str, Any] | None = None
+
+
+class ApprovalPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    changes: list[ApprovalChange] = Field(min_length=1, max_length=256)
