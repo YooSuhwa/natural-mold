@@ -60380,6 +60380,17 @@
           ],
           "title": "Conversation Id"
         },
+        "message_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Message Id"
+        },
         "recipient": {
           "anyOf": [
             {
