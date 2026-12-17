@@ -7,7 +7,7 @@ import type { AgentUpdateRequest } from '@/lib/types'
 
 export function DraftPreview({ agentId, draft }: { agentId: string; draft: AgentUpdateRequest }) {
   const t = useTranslations('agent.settings.draftPreview')
-  const preview = usePromptEstimate(agentId)
+  const preview = usePromptEstimate(agentId, draft)
   const current = JSON.stringify(preview.variables) === JSON.stringify(draft)
   const result = current ? preview.data : undefined
   return (

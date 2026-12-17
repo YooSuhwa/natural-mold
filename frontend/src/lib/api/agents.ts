@@ -16,9 +16,10 @@ export interface PromptEstimate {
   excluded: { reason: string }[]
 }
 export const agentsApi = {
-  preview: (agentId: string, draft: AgentUpdateRequest, timezone: string) =>
+  preview: (agentId: string, draft: AgentUpdateRequest, timezone: string, signal?: AbortSignal) =>
     apiFetch<PromptEstimate>('/api/agents/prompt-preview', {
       method: 'POST',
+      signal,
       body: JSON.stringify({
         agent_id: agentId || null,
         draft,

@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { agentsApi } from '@/lib/api/agents'
 import { agentQueryKeys } from '@/lib/query-keys/agents'
@@ -54,14 +55,32 @@ export function useCreateAgent() {
   })
 }
 
-export function usePromptEstimate(agentId: string) {
-  return useMutation({
+export function usePromptEstimate(agentId: string, draft: AgentUpdateRequest) {
+  const pending = useRef<AbortController | null>(null)
+  const fingerprint = JSON.stringify(draft)
+  const mutation = useMutation({
     gcTime: 0,
     retry: false,
-    mutationFn: (draft: AgentUpdateRequest) =>
-      agentsApi.preview(agentId, draft, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
+    mutationFn: (input: AgentUpdateRequest) => {
+      pending.current?.abort()
+      const controller = new AbortController()
+      pending.current = controller
+      return agentsApi.preview(
+        agentId,
+        input,
+        Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        controller.signal,
+      )
+    },
   })
+  const { reset } = mutation
+  useEffect(() => {
+    reset()
+    return () => pending.current?.abort()
+  }, [agentId, fingerprint, reset])
+  return mutation
 }
+
 export function useUpdateAgent(id: string, version?: string) {
   const qc = useQueryClient()
   return useMutation({

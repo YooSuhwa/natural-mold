@@ -88,3 +88,7 @@
 - services/search_credentials.py에서 include_usage를 강제하고 search_depth별 최대치를 예약. 정수 사용량만 확정하고 빠지거나 잘못된 값·예약 초과는 unknown. 미상 시도에서 credits는 예약 기준이며 확정액은 execution_company_charges를 조회. 공급자 시험은 별도 basic 1크레딧 기준.
 - 예상 금액과 다른 응답, 미상·잘못된 사용량, 전송 본문 등 8건 실패 후 72 passed. 실제 브라우저·전용 PostgreSQL·스크립트 모델·루프백 HTTP E2E 1 passed (32.0s). Tavily 성공 1크레딧 completed 1건 USD 0.01000000, 503 시도는 unknown·확정 원장 0, SearXNG는 0크레딧. 미지원 기간과 권한 철회 후 추가 전송 0건. 운영 지출 없음.
 - 설정 진단·채팅·준비 실행·날짜·일반 도구 453 passed, 권한·OpenAPI·자격증명 117 passed. 경고 포함 세부 내역은 아래 최종 검증 참고.
+
+## 92 미리보기 재검수
+- 이전 초안 응답을 기다리는 중 편집하면 요청이 유지되는 사례를 재현. usePromptEstimate에서 초안·대상 변경, 화면 이탈 시 요청과 결과를 정리하고 AbortSignal을 apiFetch까지 전달. 취소 실패 1건을 재현한 뒤 훅·설정 25 passed. 실제 3311/8311 브라우저에서 첫 HTTP 요청을 지연시키고 지침을 바꿔 다시 실행. 1440·390px 모두 최신 지침만 표시, 가로 넘침 0.
+- 연결 대기·도구 목록 회귀 342 passed. 전용 PG 연결 대기 경합·마이그레이션 37 passed, 공통·검색·MCP·위임 회귀 27 passed. 메모리 경고 재확인 49 passed.
