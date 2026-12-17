@@ -400,3 +400,58 @@ async def test_publication_stop_preserves_reviewed_version(client, db, tmp_path,
     assert (await db.scalars(select(MarketplaceVersion))).one().id == version_id
     assert (await client.post(path + "/install-plan", json={})).status_code == 200
     assert (await client.post(path + "/install", json={})).status_code == 409
+
+
+def test_locked_inspection_requires_current_matching_proof_and_cannot_activate():
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+
+    from app.exceptions import AppError
+    from app.marketplace.intake_boundary import Intake, verify_locked
+    from app.models.installation_plan import InstallationDependency
+
+    now = datetime.now(UTC)
+    proof = Intake(
+        plan_id=uuid4(),
+        intake_id=uuid4(),
+        required=True,
+        hold_state="clear",
+        status=201,
+        installation_id=uuid4(),
+        revision_id=uuid4(),
+        expires_at=now + timedelta(minutes=1),
+        report_digest="a" * 64,
+        decision_digest="b" * 64,
+    )
+    row = InstallationDependency(
+        kind="skill",
+        plan_id=proof.plan_id,
+        intake_id=proof.intake_id,
+        required=True,
+        installation_id=proof.installation_id,
+        skill_revision_id=proof.revision_id,
+        report_digest=proof.report_digest,
+        decision_digest=proof.decision_digest,
+    )
+    verify_locked(row, proof, now)
+    for mismatch in (
+        replace(proof, plan_id=uuid4()),
+        replace(proof, intake_id=uuid4()),
+        replace(proof, required=False),
+        replace(proof, installation_id=uuid4()),
+        replace(proof, revision_id=uuid4()),
+        replace(proof, report_digest="c" * 64),
+        replace(proof, decision_digest="d" * 64),
+    ):
+        with pytest.raises(AppError) as stale:
+            verify_locked(row, mismatch, now)
+        assert stale.value.code == "installation_plan_changed"
+    for blocked in (
+        replace(proof, status=202),
+        replace(proof, hold_state="held"),
+        replace(proof, expires_at=now),
+    ):
+        with pytest.raises(AppError) as pending:
+            verify_locked(row, blocked, now)
+        assert pending.value.code == "intake_required"
+    assert row.marketplace_installation_id is None
