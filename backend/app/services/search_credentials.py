@@ -119,12 +119,18 @@ async def policy_digest(db: AsyncSession, tenant: Tenant, org: Organization) -> 
     )
 
 
+@dataclass
+class ProviderUsage:
+    credits: int | None = None
+
+
 @dataclass(frozen=True)
 class Prepared:
     version: str
     endpoint: str = field(repr=False)
     key: str = field(default="", repr=False)
     price: Decimal | None = None
+    usage: ProviderUsage = field(default_factory=ProviderUsage, repr=False, compare=False)
 
 
 async def prepare_credential(
@@ -265,16 +271,27 @@ async def reserve_dispatch(
     return Dispatch(claim.attempt_id, prepared, amount, actor.participant_id, pins)
 
 
-async def _finish(fence: RunFence, sent: Dispatch, *, success: bool) -> None:
+async def _finish(fence: RunFence, sent: Dispatch, *, success: bool) -> bool:
     async with open_run_session(fence) as db, db.begin():
         if not success:
             await reconcile(db, sent.attempt, Evidence("unknown", ""))
         elif sent.amount is not None:
+            actual = sent.binding.usage.credits
+            if (
+                sent.binding.price is None
+                or actual is None
+                or actual < 0
+                or actual * sent.binding.price > sent.amount
+            ):
+                await reconcile(db, sent.attempt, Evidence("unknown", ""))
+                return False
+            row = await db.get_one(ResearchAttempt, sent.attempt, with_for_update=True)
+            row.credits = actual
             await reconcile(
                 db,
                 sent.attempt,
                 Evidence("charged", str(sent.attempt)),
-                (Line(sent.attempt, sent.amount, datetime.now(UTC).date()),),
+                (Line(sent.attempt, actual * sent.binding.price, datetime.now(UTC).date()),),
             )
         else:
             await reconcile(
@@ -282,6 +299,7 @@ async def _finish(fence: RunFence, sent: Dispatch, *, success: bool) -> None:
                 sent.attempt,
                 Evidence("completed", str(sent.attempt), fence.tenant.user_id, "http_success"),
             )
+    return success
 
 
 @asynccontextmanager
@@ -308,7 +326,8 @@ async def dispatch(
     except BaseException:
         await _finish(fence, sent, success=False)
         raise
-    await _finish(fence, sent, success=True)
+    if not await _finish(fence, sent, success=True):
+        raise SearchPolicyError("search_outcome_unknown")
     async with open_run_session(fence) as db:
         if not (await check_access(db, sent.participant, "publish", sent.pins)).allowed:
             raise SearchPolicyError("search_access_revoked")
@@ -328,9 +347,13 @@ async def send_search(
             data = await provider_post(
                 client,
                 binding.endpoint,
-                json=payload,
+                json={**payload, "include_usage": True},
                 headers={"Authorization": f"Bearer {binding.key}"},
             )
+            usage = data.get("usage")
+            reported = usage.get("credits") if isinstance(usage, dict) else None
+            if type(reported) is int and 0 <= reported <= 2:
+                binding.usage.credits = reported
         else:
             data = await provider_post(client, binding.endpoint, data=payload)
     return data

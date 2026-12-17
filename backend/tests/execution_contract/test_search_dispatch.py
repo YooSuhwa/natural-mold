@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from decimal import Decimal
 from uuid import uuid4
@@ -60,7 +61,21 @@ async def setup(db, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "outcome", ["ok", "unrelated", "lost", "revoked", "changed", "stop", "wrong_org", "no_dispatch"]
+    "outcome",
+    [
+        "ok",
+        "discount",
+        "missing_usage",
+        "invalid_usage",
+        "overrun",
+        "unrelated",
+        "lost",
+        "revoked",
+        "changed",
+        "stop",
+        "wrong_org",
+        "no_dispatch",
+    ],
 )
 async def test_dispatch_once(db, monkeypatch, outcome):
     actor, fence, key = await setup(db, monkeypatch)
@@ -83,10 +98,14 @@ async def test_dispatch_once(db, monkeypatch, outcome):
 
     async def request(req):
         calls.append(req.url.host)
+        assert json.loads(req.content).get("include_usage") is True
         assert req.headers["authorization"] == "Bearer synthetic"
         if outcome == "lost":
             raise httpx.ReadTimeout("lost")
-        return httpx.Response(200, json={"results": []})
+        if outcome == "missing_usage":
+            return httpx.Response(200, json={"results": []})
+        credits = {"invalid_usage": True, "overrun": 3}.get(outcome, 1)
+        return httpx.Response(200, json={"results": [], "usage": {"credits": credits}})
 
     with (
         run_fence_scope(fence),
@@ -96,20 +115,33 @@ async def test_dispatch_once(db, monkeypatch, outcome):
             for i in range(2):
 
                 async def send():
-                    return await send_search(actor, "tavily", {"query": "fixture"}, client)
+                    return await send_search(
+                        actor,
+                        "tavily",
+                        {
+                            "query": "fixture",
+                            "search_depth": "advanced" if outcome == "discount" else "basic",
+                        },
+                        client,
+                    )
 
-                if i == 0 and outcome in ("ok", "unrelated"):
-                    assert await send() == {"results": []}
+                if i == 0 and outcome in ("ok", "unrelated", "discount"):
+                    assert (await send())["results"] == []
                 else:
                     with pytest.raises(SearchPolicyError):
                         await send()
-    sends = int(outcome in ("ok", "lost", "unrelated"))
+    sends = int(
+        outcome
+        in ("ok", "lost", "unrelated", "discount", "missing_usage", "invalid_usage", "overrun")
+    )
     assert calls == ["api.tavily.com"] * sends
     assert await attempt_count(db) == sends
     assert len((await db.scalars(select(ResearchAttempt))).all()) == sends
     assert (await db.scalars(select(CompanyCharge.amount_usd))).all() == (
-        [Decimal("0.01")] if outcome in ("ok", "unrelated") else []
+        [Decimal("0.01")] if outcome in ("ok", "unrelated", "discount") else []
     )
-    if outcome == "lost":
+    if outcome == "discount":
+        assert await db.scalar(select(ResearchAttempt.credits)) == 1
+    if outcome in ("lost", "missing_usage", "invalid_usage", "overrun"):
         assert await db.scalar(select(Reservation.state)) == "unknown"
         assert await db.scalar(select(Effect.state)) == "unknown"

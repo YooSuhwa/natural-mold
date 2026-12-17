@@ -83,3 +83,8 @@
 - CALCULATOR_DISABLED는 날짜 v2를 유지하고 새 채팅 요청에서만 계산기와 안내를 제외한다. basic_version 1 기존, 2 날짜와 계산기, 3 날짜만. 3을 모르는 워커는 실행 거부. 기존 3요소 basic_tools_v2 메타데이터 유지. 예약은 S0 우선 규격대로 기존 경로. 미리보기에서 예약에 채팅 전용 안내를 붙이지 않음.
 - 누락된 플래그 재현 중 pytest가 Settings를 출력해 상속된 두 공급자 키가 이 세션의 도구 출력에 노출됨. 해당 임시 로그 삭제, 이번 패치와 커밋 이력·전용 임시 파일에서 값 불검출, 이후 검증 환경에서 제외. 키 교체는 소유자 조치 필요. test_config 합성 표식 출력 실패 재현 후 app_env와 deployment_mode만 표시하도록 변경.
 - 최신 3311/8311 스크립트 채팅 E2E 1 passed (26.9s), PG tool_request_plans basic_version=2, search_version=2 확인. 묶음 회귀 중 앞선 실행의 memory_tools 3회가 누적된 공용 테스트 카운터 때문에 준비 실행 6건 실패. 검증 본문은 유지하고 테스트마다 독립 Counter를 사용하여 재실행 중.
+
+## 01·11·12·50·96·111 지출 재검수
+- services/search_credentials.py에서 include_usage를 강제하고 search_depth별 최대치를 예약. 정수 사용량만 확정하고 빠지거나 잘못된 값·예약 초과는 unknown. 미상 시도에서 credits는 예약 기준이며 확정액은 execution_company_charges를 조회. 공급자 시험은 별도 basic 1크레딧 기준.
+- 예상 금액과 다른 응답, 미상·잘못된 사용량, 전송 본문 등 8건 실패 후 72 passed. 실제 브라우저·전용 PostgreSQL·스크립트 모델·루프백 HTTP E2E 1 passed (32.0s). Tavily 성공 1크레딧 completed 1건 USD 0.01000000, 503 시도는 unknown·확정 원장 0, SearXNG는 0크레딧. 미지원 기간과 권한 철회 후 추가 전송 0건. 운영 지출 없음.
+- 설정 진단·채팅·준비 실행·날짜·일반 도구 453 passed, 권한·OpenAPI·자격증명 117 passed. 경고 포함 세부 내역은 아래 최종 검증 참고.

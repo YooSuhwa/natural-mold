@@ -72,6 +72,7 @@ async def test_chat_falls_back_once_preserving_period_and_source(
             assert req.headers["authorization"] == "Bearer only-for-search-test"
             assert json.loads(req.content) == {
                 "query": "sensitive project",
+                "include_usage": True,
                 "time_range": "day",
                 "max_results": 2,
                 "include_published_date": True,

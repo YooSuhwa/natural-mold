@@ -225,9 +225,16 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
         system_prompt: 'Use the attached Deep Research skill to find sources.',
       }),
     )
+    const paid = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_PAID')
+    expect(JSON.parse(paid.result)).toMatchObject({
+      provider: 'tavily',
+      time_range: 'day',
+      results: [{ title: source.title, url: source.url }],
+    })
     const completed = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_FALLBACK')
     const observed = await observations()
     expect(observed.calls.slice(afterProbe.calls.length)).toEqual([
+      { provider: 'tavily', status: 200, time_range: 'day' },
       { provider: 'tavily', status: 503, time_range: 'month' },
       { provider: 'searxng', status: 200, time_range: 'month' },
     ])
@@ -278,7 +285,7 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
       body: JSON.stringify({
         installedVersion: old.version_label,
         upgradedVersion: next.version_label,
-        runs: [completed.runId, unsupported.runId, blocked.runId],
+        runs: [paid.runId, completed.runId, unsupported.runId, blocked.runId],
         calls: observed.calls.slice(baseline.calls.length),
         citation: result.results[0],
         noDispatchCases: ['unsupported week', 'no approved provider'],

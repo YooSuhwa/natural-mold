@@ -35,6 +35,7 @@ SOURCE_TITLE = "Updated research bulletin"
 TAVILY_KEY = "local-fixture-key"
 SEARCH_QUERY = "research bulletin"
 PERIODS = {
+    "E2E_RESEARCH_PAID": "day",
     "E2E_RESEARCH_FALLBACK": "month",
     "E2E_RESEARCH_WEEK": "week",
     "E2E_RESEARCH_BLOCKED": "month",
@@ -151,10 +152,28 @@ def provider_server(port: int) -> Iterator[int]:
                     data.get("query") == SEARCH_QUERY
                     and data.get("max_results") == 3
                     and data.get("filter_by_published_date") is True
+                    and data.get("include_usage") is True
                     and self.headers.get("Authorization") == f"Bearer {TAVILY_KEY}"
                 )
                 provider, period = "tavily", data.get("time_range", "")
                 status, payload = (503 if valid else 400), {"detail": "Fixture unavailable"}
+                if valid and period == "day":
+                    status, payload = (
+                        200,
+                        {
+                            "usage": {"credits": 1},
+                            "results": [
+                                {
+                                    "title": SOURCE_TITLE,
+                                    "url": SOURCE_URL,
+                                    "content": "Published research update from the primary source.",
+                                    "published_date": (
+                                        datetime.now(UTC) - timedelta(hours=1)
+                                    ).isoformat(),
+                                }
+                            ],
+                        },
+                    )
             elif self.path == "/searxng":
                 form = parse_qs(body.decode())
                 valid = (
