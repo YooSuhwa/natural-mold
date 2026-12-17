@@ -5,6 +5,7 @@ import { render, screen } from '../../../../../tests/test-utils'
 import { chatArtifactsAtom } from '@/lib/stores/chat-artifacts'
 import { chatRightRailAtom, chatRightRailWidthAtom } from '@/lib/stores/chat-right-rail'
 import type { ArtifactSummary } from '@/lib/types'
+import { ThreadScope, useApprovalNavigation } from '../../approval-navigation'
 import { ChatRightRail } from '../chat-right-rail'
 import * as childTasksApi from '@/lib/api/child-tasks'
 
@@ -547,6 +548,37 @@ describe('ChatRightRail', () => {
 
     expect(store.get(chatRightRailAtom)).toEqual({ mode: 'none' })
     expect(store.get(chatRightRailWidthAtom)).toBe(420)
+  })
+
+  it('returns from a file overlay only to an active request in this conversation', async () => {
+    const media = window.matchMedia('(width < 80rem)')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true })
+    const store = createStore()
+    store.set(chatRightRailAtom, {
+      mode: 'artifacts',
+      artifacts: { conversationId: 'conversation-1', view: 'list' },
+    })
+    function Request() {
+      return <div data-testid="request" ref={useApprovalNavigation()?.register} tabIndex={-1} />
+    }
+    const view = (id: string, pending = true) => (
+      <Provider store={store}>
+        <ThreadScope conversationId={id}>{pending && <Request />}</ThreadScope>
+        <ChatRightRail conversationId="conversation-1" />
+      </Provider>
+    )
+    const { rerender } = render(view('other'))
+    expect(screen.queryByText('승인 요청으로 이동')).toBeNull()
+    rerender(view('conversation-1'))
+    expect(screen.getByRole('button', { name: '승인 요청으로 이동' })).toBeVisible()
+    rerender(view('conversation-1', false))
+    expect(screen.queryByText('승인 요청으로 이동')).toBeNull()
+    rerender(view('conversation-1'))
+    const request = screen.getByTestId('request')
+    expect(request).not.toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: '승인 요청으로 이동' }))
+    expect(store.get(chatRightRailAtom)).toEqual({ mode: 'none' })
+    await waitFor(() => expect(request).toHaveFocus())
   })
 
   it('keeps artifact close controls on the left for overlay list and preview headers', () => {

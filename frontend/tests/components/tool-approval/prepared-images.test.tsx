@@ -1,4 +1,8 @@
 import { vi } from 'vitest'
+import { NextIntlClientProvider } from 'next-intl'
+import en from '../../../messages/en.json'
+import ko from '../../../messages/ko.json'
+import { PreviewApprovalNotice, ThreadScope } from '@/components/chat/approval-navigation'
 import { PreparedImages } from '@/components/approvals/prepared-images'
 import { apiFetch } from '@/lib/api/client'
 import { blocksInputRetry, recoveryErrorCode } from '@/lib/chat-runs/recovery-error'
@@ -39,6 +43,44 @@ const preview = {
     expires_at: new Date(Date.now() + 60000).toISOString(),
   },
 }
+
+beforeEach(() => {
+  vi.mocked(apiFetch).mockReset()
+})
+
+it.each([
+  ['ko', ko],
+  ['en', en],
+] as const)(
+  'shows the %s preview shortcut only while a quote is actionable',
+  async (locale, messages) => {
+    const request = vi
+      .mocked(apiFetch)
+      .mockResolvedValueOnce(preview)
+      .mockRejectedValueOnce(new Error('stale'))
+    const close = vi.fn()
+    const labels = messages.chat.approval
+    render(
+      <NextIntlClientProvider locale={locale} messages={messages} timeZone="Asia/Seoul">
+        <ThreadScope conversationId="chat">
+          <PreparedImages runId="actual-run" />
+        </ThreadScope>
+        <PreviewApprovalNotice conversationId="chat" onClose={close} />
+      </NextIntlClientProvider>,
+    )
+    expect(screen.queryByText(labels.goToOffer)).toBeNull()
+    const jump = await screen.findByRole('button', { name: labels.goToOffer })
+    expect(screen.getByText(labels.previewOffer)).toBeVisible()
+    expect(screen.queryByText(labels.approvalRequired)).toBeNull()
+    fireEvent.click(jump)
+    expect(close).toHaveBeenCalledOnce()
+    expect(request).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: labels.priorAllow }))
+    expect(screen.queryByText(labels.goToOffer)).toBeNull()
+    expect(await screen.findByRole('alert')).toHaveTextContent(labels.priorFailed)
+    expect(screen.queryByText(labels.goToOffer)).toBeNull()
+  },
+)
 
 it('only submits the displayed batch digest once and handles a concurrent claim', async () => {
   const request = vi

@@ -72,6 +72,10 @@ run directory, credentials, browser traces and raw logs out of Git.
   after preparation at step 03 to allow that click. A two-image card counts once. Compare
   request, path, plan, approval position, resumed run and published version in
   `result.json`. A repeated card after reload has the same key.
+- The mobile cases require the file overlay to stay closed without help from
+  the journey. Repeat with `REPLAY_MODE=0,2 REPLAY_PREVIEW=1` to open the file
+  manually and follow the cost or approval notice back to the focused card.
+  The user must still choose whether to approve.
 - Workflow restarts both workers while a business approval is pending, reloads
   the run and compares the completed agent step and output after approval.
 - Rollout preserves a pending legacy approval, checks comparison logs, enables

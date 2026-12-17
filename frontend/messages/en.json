@@ -3392,6 +3392,8 @@
       "emptyFilterItems": "No detected filter items."
     },
     "approval": {
+      "previewOffer": "You can review image transfer costs in advance.",
+      "goToOffer": "Review costs",
       "priorAllow": "Allow transfer and cost for both images",
       "priorDone": "Transfer and cost allowed for these two images only.",
       "priorFailed": "Could not allow in advance. Review the request when it runs.",

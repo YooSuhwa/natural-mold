@@ -14,16 +14,29 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
     )
   if (state.PG_DB !== 'moldy_abcd_b') throw Error('Start with VERIFY_SKILL_REPLAY=1')
   const preview = page.locator('[data-slot="chat-right-rail"]').getByRole('dialog')
-  const closePreview = async () => {
-    if (!(await preview.isVisible())) return
-    await step('mobile-file-preview')
-    await preview
-      .getByRole('button', {
-        name: messages.chat.rightRail.closePanel,
-        exact: true,
-      })
-      .click()
-    await expect(preview).toBeHidden()
+  const manualPreview = process.env.REPLAY_PREVIEW === '1'
+  const openFile = async () => {
+    await expect(preview).toHaveCount(0)
+    const name = messages.chat.message.artifacts.openLabel.replace('{name}', '이용실적.xlsx')
+    await page.getByRole('button', { name, exact: true }).click({ timeout: 45000 })
+    await expect(preview).toBeVisible()
+  }
+  const returnFromFile = async (prior) => {
+    const approval = messages.chat.approval
+    const jump = preview.getByRole('button', {
+      name: prior ? approval.goToOffer : approval.goToRequest,
+      exact: true,
+    })
+    await expect(jump).toBeInViewport({ timeout: 45000 })
+    await step(prior ? 'file-with-offer' : 'file-with-request')
+    if (prior) await jump.click()
+    else await jump.press('Enter')
+    await expect(preview).toHaveCount(0)
+    const target = prior
+      ? page.getByRole('region', { name: approval.priorAllow })
+      : page.getByRole('group', { name: approval.approvalRequired, exact: true })
+    await expect(target).toBeFocused()
+    await expect(target).toBeInViewport()
   }
   const reports = []
   for (const mode of (
@@ -63,8 +76,12 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
     const button = page.getByTestId('approval-approve-button').last()
     if (mode === '0') {
       const prior = page.getByRole('button', { name: messages.chat.approval.priorAllow })
+      if (manualPreview) {
+        await openFile()
+        await returnFromFile(true)
+      }
       await expect(prior).toBeVisible({ timeout: 45000 })
-      await closePreview()
+      await expect(preview).toHaveCount(0)
       await step('prior')
       await prior.click()
       await expect(page.getByText(messages.chat.approval.priorDone)).toBeVisible()
@@ -72,15 +89,20 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
     } else if (mode !== 'docs')
       for (let n = 1; n <= (Number(mode) || 1); n++) {
         await expect(button).toBeVisible({ timeout: 90000 })
-        await closePreview()
+        await expect(preview).toHaveCount(0)
         if (n === 1) {
           const pending = evidence(state, c.id).at(-1)
           expect(pending?.answer).toBe('pending')
+          if (manualPreview && mode === '2') {
+            await openFile()
+            await returnFromFile(false)
+            expect(evidence(state, c.id).at(-1).answer).toBe('pending')
+          }
           await step(mode + '-before-reload')
           if (mode === 'restart') control('restart')
           await page.reload()
           await expect(button).toBeVisible({ timeout: 30000 })
-          await closePreview()
+          await expect(preview).toHaveCount(0)
           expect(evidence(state, c.id).at(-1).card).toBe(pending.card)
         }
         const current = evidence(state, c.id).at(-1)
@@ -155,7 +177,7 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
       await expect(page.getByText('스킬 재생 완료', { exact: true }).last()).toBeVisible({
         timeout: 30000,
       })
-    await closePreview()
+    await expect(preview).toHaveCount(0)
     await step(mode + '-done')
     const rows = evidence(state, c.id)
     const files = await api.get('/api/conversations/' + c.id + '/artifacts')

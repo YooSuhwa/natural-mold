@@ -4,6 +4,7 @@ import { useAuiState } from '@assistant-ui/react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { apiFetch } from '@/lib/api/client'
+import { useApprovalNavigation } from '@/components/chat/approval-navigation'
 import { Button } from '@/components/ui/button'
 import { ImageConsent, readCost } from './image-consent'
 
@@ -25,6 +26,7 @@ export function PreparedImages({ runId }: { runId: string }) {
 }
 
 function Offer({ runId }: { runId: string }) {
+  const navigation = useApprovalNavigation()
   const t = useTranslations('chat.approval')
   const url = '/api/approvals/runs/' + encodeURIComponent(runId) + '/prepared-images'
   const [choice, setChoice] = useState<Choice | null>(null)
@@ -77,6 +79,8 @@ function Offer({ runId }: { runId: string }) {
   }
   return (
     <section
+      ref={status === 'ready' ? navigation?.registerOffer : undefined}
+      tabIndex={-1}
       aria-label={t('priorAllow')}
       className="max-h-64 space-y-2 overflow-y-auto rounded-lg border bg-card p-3"
     >

@@ -163,6 +163,30 @@ describe('AG-UI conversation activity effects', () => {
     expect(result.current.data).toEqual([cached])
   })
 
+  it('keeps a live file available without covering a narrow chat or opening it on replay', async () => {
+    const media = window.matchMedia('(width < 80rem)')
+    const viewport = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true })
+    const created = file(
+      'd2378687-17c4-4b49-bfe1-cf12914f570e',
+      '98553d89-1416-49e9-a245-ca4ba57dc90f',
+    )
+    const fresh = activity('moldy.file_event', 'file-live', {
+      id: created.id,
+      version_id: created.version_id,
+      op: 'created',
+    })
+    vi.mocked(listConversationArtifacts).mockResolvedValue([created])
+    const options = { runId, liveActivityIds: new Set([fresh.messageId]) }
+    const { store, rerender } = mount({ activities: [fresh], options })
+    await waitFor(() =>
+      expect(store.get(chatArtifactsAtom)[conversationId]?.items).toEqual([created]),
+    )
+    expect(store.get(chatRightRailAtom)).toEqual({ mode: 'none' })
+    viewport.mockRestore()
+    rerender({ activities: [{ ...fresh, content: { ...fresh.content } }], options })
+    expect(store.get(chatRightRailAtom)).toEqual({ mode: 'none' })
+  })
+
   it('opens a fresh authorized file once and preserves a later panel choice on replay', async () => {
     const restoredFile = file(
       '1975bdf0-e0df-4896-aff7-a0448a014830',
