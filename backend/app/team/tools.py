@@ -95,6 +95,8 @@ async def _execute(name: str, **args: Any) -> str:
     async with open_run_session(fence) as db:
         reference_task = None
         wake = None
+        parked = None
+        notify_parent = False
         try:
             s = await runtime_session(db, fence, create=name == "start_team_task")
             if not s:
@@ -124,10 +126,22 @@ async def _execute(name: str, **args: Any) -> str:
                         from app.team.parking import price
 
                         team, source = await s.begin(db)
-                        if source.task.mode != "independent":
+                        from app.team.split import child_scope
+
+                        parked = child_scope.get()
+                        if source.task.mode != "independent" and not parked:
                             raise ContractError("wait_unavailable")
-                        await price(db, team, source.run)
+                        await price(
+                            db,
+                            team,
+                            source.run,
+                            delegated_agent=source.participant.actor_agent_id if parked else None,
+                        )
                     row = await send(db, s, call.call_id, **args)
+                    if parked:
+                        from app.team.split_wait import park
+
+                        notify_parent = await park(db, s, parked, row)
                 elif name == "reply_team_message":
                     row = await send(db, s, call.call_id, "reply", **args)
                 else:
@@ -166,6 +180,10 @@ async def _execute(name: str, **args: Any) -> str:
         await complete_tool(db, fence, call, "completed")
         await db.commit()
         active.stored = True
+        if parked and reference_task:
+            parked.question = row.id
+            if notify_parent:
+                parked.ready.set()
         if wake:
             from app.team.wakeup import try_queue
 
@@ -224,6 +242,11 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
                     Send,
                 ),
             ]
+        )
+    if child and split:
+        common[-1].description = (
+            "Send a report, share or question. In collaborative assignments set "
+            "required=true for a question that pauses this assignment until answered."
         )
     if independent:
         common[-1].description = (

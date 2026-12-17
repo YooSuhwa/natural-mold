@@ -144,7 +144,9 @@ async def observe_output(
 
 
 async def confirm_saved(fence: RunFence) -> None:
-    child = active_child()
+    from app.team.split import child_scope
+
+    child = active_child() or child_scope.get()
     cfg = get_config().get("configurable", {})
     saver = cfg.get(CONFIG_KEY_CHECKPOINTER)
     if not isinstance(saver, BaseCheckpointSaver):
@@ -249,6 +251,10 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
         split = child_scope.get()
         if split and (not fence or fence != split.fence):
             raise ExecutionPermissionChanged("Missing team authority")
+        if split:
+            from app.team.split_wait import resume
+
+            await resume(split)
         if split and split.dynamic:
             request = request.override(tools=[t for t in request.tools if isinstance(t, TeamTool)])
         if not fence or fence.contract_version != 1:

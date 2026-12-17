@@ -141,6 +141,7 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
             if self._parent_path == ROOT_PATH and request.tool_call.get("name") in (
                 "start_team_task",
                 "wait_team_task",
+                "reply_team_message",
             ):
                 from app.team.split import route
                 from app.team.tools import TeamTool

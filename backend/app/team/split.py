@@ -39,6 +39,7 @@ class Launch:
     namespace: str
     dynamic: bool
     tool_call_id: str
+    question: UUID | None = None
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     reply: asyncio.Event = field(default_factory=asyncio.Event)
     worker: asyncio.Task[None] | None = None
@@ -338,6 +339,10 @@ async def finish(item: Launch, text: str | None) -> None:
     cp = await child_checkpoint(item, text) if text else None
     async with open_run_session(item.fence) as db:
         team, root, row, attempt = await locked(db, item.fence, item.team_id, item.key, item.lease)
+        if not text and row.state in ("waiting", "queued", "running"):
+            row.state = attempt.state = "review"
+            await db.commit()
+            return
         if row.state != "running" or attempt.state != "executing":
             raise deny()
         if text:
@@ -357,6 +362,12 @@ async def collect(db: AsyncSession, s: TeamSession, call_id: str, task_id: UUID)
     if s.task_id != root.task.id:
         raise deny()
     result = {"task_id": str(row.id), "status": row.state}
+    if row.state == "waiting":
+        from app.team.split_wait import waiting_id
+
+        result.update(
+            status="waiting_for_reply", question_id=await waiting_id(db, team.id, row.delegation_id)
+        )
     if row.state == "returned":
         result["status"] = "already_returned"
     if row.state == "done":
@@ -425,6 +436,25 @@ async def route(request, handler, children, controls, workers, execute):
     name = request.tool_call["name"]
     config = request.runtime.config["configurable"]
     context = Dispatch(children, controls, config.get("checkpoint_ns", ""))
+    if name == "reply_team_message":
+        import json
+
+        from langchain_core.messages import ToolMessage
+
+        response = await handler(request)
+        if (
+            not isinstance(response, ToolMessage)
+            or not isinstance(response.content, str)
+            or "message_id" not in json.loads(response.content)
+        ):
+            return response
+        for pending in workers.values():
+            if pending.question and str(pending.question) == str(
+                request.tool_call["args"].get("question_id")
+            ):
+                pending.ready.clear()
+                pending.reply.set()
+        return response
     if name == WAIT:
         try:
             key = UUID(str(request.tool_call["args"]["task_id"]))

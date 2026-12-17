@@ -380,6 +380,8 @@ async def resolve(
             not delegation
             or actor.parent_path_id
             or delegation.delegation_id != task.delegation_id
+            or task.id != delegation.id
+            or (action != "publish" and not accepted and delegation.state in ("done", "returned"))
             or delegation.state in ("cancelled", "failed", "review")
         ):
             raise deny()

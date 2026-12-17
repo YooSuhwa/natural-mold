@@ -231,7 +231,7 @@ def _refuse_unattended_approvals(
 
 
 def _child_specs(
-    sources: PreparedRunSources, bindings: RuntimePreparationBindings
+    sources: PreparedRunSources, bindings: RuntimePreparationBindings, *, split: bool = False
 ) -> tuple[list[dict[str, Any]], dict[str, frozenset[str]], list[PreparedToolSet]]:
     cfg = sources.cfg
     specs: list[dict[str, Any]] = []
@@ -246,6 +246,7 @@ def _child_specs(
             stored_policy=_stored(cfg),
             subject=subject,
             team=child.agent_id in sources.team_agents,
+            split=split,
         )
         spec: dict[str, Any] = {
             "name": child.runtime_name,
@@ -333,6 +334,8 @@ def build_preparation_inputs(
         and sources.track_child_tasks
         and not cfg.independent_job
         and not cfg.async_subagents
+        and not any(c.tool_configs or c.middleware_configs for c in sources.children)
+        and not cfg.model_fallback_chain
         and not cfg.agent_skills
         and not cfg.tools_config
     )
@@ -349,7 +352,7 @@ def build_preparation_inputs(
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (
-        _child_specs(sources, bindings) if allow_children else ([], {}, [])
+        _child_specs(sources, bindings, split=split) if allow_children else ([], {}, [])
     )
     if split:
         from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
@@ -364,6 +367,7 @@ def build_preparation_inputs(
             allow_mcp=False,
             stored_policy=True,
             subject="temporary:",
+            split=True,
             team=True,
         )
         children.append(
