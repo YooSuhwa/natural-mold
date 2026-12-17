@@ -1,0 +1,121 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select
+
+from app.config import settings
+from app.hooks.base import ModelCharge
+from app.models.execution_contract import Attempt, ExecutionRequest, Participant
+from app.services.execution_contract.budget import Quote
+from app.services.execution_contract.evaluation import (
+    bind_evaluation,
+    claim_evaluation,
+    finish_evaluation,
+)
+from app.services.execution_contract.identity import ContractError
+from app.services.execution_contract.settlement import Evidence, Line, reconcile
+from app.services.skill_evaluation_worker_state import mark_running
+from tests.authz.test_f13_skill_evaluation import _enforce
+from tests.execution_contract.test_budget import intent
+
+pytest_plugins = ["tests.authz.test_f13_skill_evaluation"]
+
+
+@pytest.fixture
+async def job(db, queued, private_scopes, monkeypatch):
+    monkeypatch.setattr(settings, "execution_contract_trials", None)
+    _enforce(
+        monkeypatch,
+        (f"user:{queued.user_id}", "can_edit", f"skill:{queued.skill_id}"),
+        (f"user:{queued.user_id}", "can_use", f"skill:{queued.skill_id}"),
+    )
+    await mark_running(db, queued)
+    await db.commit()
+    return private_scopes.first, queued
+
+
+async def test_evaluation_single_charge_without_a_chat(db, job, monkeypatch):
+    ctx, run = job
+    quote = Quote(Decimal(5), "v1", "test")
+    first = await claim_evaluation(db, ctx, run.id, intent(), quote)
+    assert first.send
+    await db.commit()
+    repeated = await claim_evaluation(db, ctx, run.id, intent(), quote)
+    assert not repeated.send and repeated.attempt_id == first.attempt_id
+    actor = (await db.scalars(select(Participant))).one()
+    assert actor.job_id == run.id and actor.run_id is None
+    assert (await db.get(Attempt, first.attempt_id)).run_id is None
+    line = Line.measured(ModelCharge(uuid4(), 2, 1, 2, None, datetime.now(UTC).date()))
+    for _ in range(2):
+        result = await reconcile(db, first.attempt_id, Evidence("charged", "provider"), (line,))
+        assert result.actual == 2
+        await db.commit()
+    run.status = "completed"
+    await db.commit()
+    monkeypatch.setattr(settings, "execution_contract_stopped", True)
+    await finish_evaluation(db, ctx, run.id)
+    assert (await db.get(ExecutionRequest, actor.request_id)).state == "succeeded"
+
+
+async def test_evaluation_checks_scope_cancellation_and_revocation(
+    db, job, private_scopes, monkeypatch
+):
+    ctx, run = job
+    with pytest.raises(ContractError):
+        await bind_evaluation(db, private_scopes.second, run.id)
+    await bind_evaluation(db, ctx, run.id)
+    await db.commit()
+    _enforce(monkeypatch)
+    with pytest.raises(ContractError, match="denied"):
+        await bind_evaluation(db, ctx, run.id)
+    _enforce(
+        monkeypatch,
+        (f"user:{run.user_id}", "can_edit", f"skill:{run.skill_id}"),
+        (f"user:{run.user_id}", "can_use", f"skill:{run.skill_id}"),
+    )
+    run.cancellation_requested_at = datetime.now(UTC).replace(tzinfo=None)
+    await db.commit()
+    with pytest.raises(ContractError, match="stale"):
+        await bind_evaluation(db, ctx, run.id)
+    assert not await db.scalar(select(Attempt))
+
+
+async def test_failure_quarantines_unknown_send_and_accepts_late_charge(db, job):
+    from app.models.execution_contract import Effect, Reservation
+
+    ctx, run = job
+    claim = await claim_evaluation(db, ctx, run.id, intent(), Quote(Decimal(5), "v1", "test"))
+    await db.commit()
+    run.status = "failed"
+    await db.commit()
+    await finish_evaluation(db, ctx, run.id)
+    await db.commit()
+    attempt = await db.get_one(Attempt, claim.attempt_id)
+    assert attempt.outcome == "unknown" and attempt.ended_at
+    assert await db.scalar(select(Effect.state)) == "unknown"
+    assert await db.scalar(select(Reservation.state)) == "unknown"
+    line = Line.measured(ModelCharge(uuid4(), 2, 1, 2, None, datetime.now(UTC).date()))
+    posted = await reconcile(db, claim.attempt_id, Evidence("charged", "late"), (line,))
+    assert posted.actual == 2
+
+
+async def test_account_disabled_after_access_planning_cannot_send(db, job, monkeypatch):
+    from app.models.user import User
+    from app.services.skill_evaluation_access import SkillEvaluationAccessPlanner
+
+    ctx, run = job
+    original = SkillEvaluationAccessPlanner.authorize
+
+    async def suspend(self, session, record):
+        target = await original(self, session, record)
+        user = await session.get_one(User, ctx.user_id)
+        user.is_active = False
+        await session.flush()
+        return target
+
+    monkeypatch.setattr(SkillEvaluationAccessPlanner, "authorize", suspend)
+    with pytest.raises(ContractError, match="denied"):
+        await claim_evaluation(db, ctx, run.id, intent(), Quote(Decimal(5), "v1", "test"))
+    assert not await db.scalar(select(Attempt))

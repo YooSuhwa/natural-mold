@@ -125,6 +125,8 @@ async def setup(
     memory_settings: bool = True,
     **seed_options: Any,
 ) -> Harness:
+    # Exercise pre-contract tool leases. v1 routes these through fenced receipts instead.
+    monkeypatch.setattr(settings, "execution_contract_trials", {})
     kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch)
     seeded = await akit.seed(db, **seed_options)

@@ -99,6 +99,7 @@ class SpendCallback(AsyncCallbackHandler):
         self.children = dict(cfg.child_spend_models)
         self.tasks: dict[str, SpendModel] = {}
         self.models: dict[UUID, SpendModel] = {}
+        self.delegations: dict[UUID, UUID] = {}
 
     async def on_chat_model_start(
         self,
@@ -114,7 +115,11 @@ class SpendCallback(AsyncCallbackHandler):
             meta.get("lc_agent_name", "")
         )
         if child is not None:
+            from app.agent_runtime.delegated_child_control import current_delegation_id
+
             self.models[run_id] = child
+            if delegation := current_delegation_id():
+                self.delegations[run_id] = delegation
 
         for index in range(max(1, len(messages))):
             logger.info("spend attempt event_id=%s state=started", _event(run_id, index))
@@ -173,6 +178,7 @@ class SpendCallback(AsyncCallbackHandler):
     def _finish(self, run_id: UUID, state: str, count: int = 1) -> None:
         self.finished.discard(run_id)
         self.models.pop(run_id, None)
+        self.delegations.pop(run_id, None)
         for index in range(max(count, 1)):
             key = _event(run_id, index)
             if key not in self.sink.get("_model_charges", {}):
@@ -203,6 +209,7 @@ class SpendCallback(AsyncCallbackHandler):
             child.model_id if child else self.root_model,
             datetime.now(UTC).date(),
             actor_agent_id=child.agent_id if child else None,
+            delegation_id=self.delegations.get(run_id),
         )
         self.sink.setdefault("_model_charges", {})[key] = charge
         if self.metrics is not None:

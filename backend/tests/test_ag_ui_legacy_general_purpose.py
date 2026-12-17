@@ -27,6 +27,7 @@ from app.services.ag_ui_legacy_child_authority import require_legacy_child_bindi
 from app.services.ag_ui_legacy_child_binding import LegacyChildBinding
 from app.services.ag_ui_pending_checkpoint import read_pending_checkpoint
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
+from app.services.execution_contract.admission import transition
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import seed_graph
@@ -98,6 +99,7 @@ async def builtin_child(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> De
     )
     (interrupt,) = paused["__interrupt__"]
     run.status, run.is_active, run.interrupt_id = "interrupted", False, interrupt.id
+    await transition(db, run)
     await db.commit()
     live = await read_pending_checkpoint(db, conversation=chat, context=actor, parent_run=run)
     assert live is not None

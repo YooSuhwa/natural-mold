@@ -101,6 +101,7 @@ async def resolve_agent_context(
     context: OrgContext,
     checkpoint_id: str | None = None,
     include_subagents: bool = True,
+    contract_chat: bool | None = None,
     room_text_policy: GatePolicy | None = None,
     connection_mode: Literal["raise", "collect"] = "raise",
 ) -> AgentConfig:
@@ -217,9 +218,16 @@ async def resolve_agent_context(
     )
     llm_credential_scope = resolved_llm_credential_scope()
     used_credential_id = resolved_llm_credential_id()
-    from app.authz.execution_mode import available
+    from app.authz.execution_mode import available, enroll_new_chat
 
-    pin_model = room or available(context.tenant_id, context.org_id)
+    if contract_chat is None:
+        contract_chat = (
+            not room
+            and conv.source == "ui"
+            and available(context.tenant_id, context.org_id)
+            and await enroll_new_chat(db, context)
+        )
+    pin_model = room or contract_chat
     used_credential_version = resolved_llm_credential_version() if pin_model else None
     base_url = agent.model.base_url
 
@@ -345,6 +353,7 @@ async def resolve_agent_context(
                 db=db,
                 parent_cfg=cfg,
                 is_trigger_mode=False,
+                contract_chat=contract_chat,
             )
         cfg.async_subagents = await async_subagent_targets(
             db, conv, context, runtime_policy.effective, cfg.subagents_config

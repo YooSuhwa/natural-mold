@@ -26,6 +26,7 @@ from app.services.ag_ui_snapshot_assembly import AssembledSnapshot
 from app.services.ag_ui_snapshot_history import SnapshotHistory, SnapshotMessageRef
 from app.services.ag_ui_snapshot_managed_children import restore_managed_children
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
+from app.services.execution_contract.admission import transition
 from app.tools.keys import DELEGATION_TOOL
 from tests.authz.test_child_task_authorization import ChildCase
 from tests.authz.test_child_task_authorization import child_case as child_case
@@ -86,6 +87,7 @@ async def pending_child(
     )
     assert run is not None and task is not None
     run.status, run.is_active, run.interrupt_id = "interrupted", False, SLOT
+    await transition(db, run)
     task.status, task.brief, task.checkpoint_id = "awaiting_approval", PRIVATE, "child-checkpoint"
     await db.commit()
     visibility = await load_child_visibility(db, bound, context, run.id)

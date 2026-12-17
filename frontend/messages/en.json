@@ -10150,6 +10150,10 @@
         }
       },
       "chat": {
+        "execution_contract": {
+          "label": "Chat execution safeguards",
+          "description": "Prevent duplicate execution and recheck permissions before sending in regular chats. Turning this off uses the previous processing method for new requests. Operator settings may limit coverage to specific organizations."
+        },
         "steer": {
           "label": "Add instructions to running work",
           "description": "Messages sent while the agent is answering are applied to the same run. When off, the running work is stopped and a new one starts."

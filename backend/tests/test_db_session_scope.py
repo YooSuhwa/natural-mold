@@ -56,7 +56,7 @@ def _open_gate(monkeypatch: pytest.MonkeyPatch, *, rls: bool = True) -> None:
     monkeypatch.setattr(settings, "db_rls_enabled", rls)
 
 
-async def test_rls_disabled_issues_no_settings_even_on_postgres(
+async def test_rls_disabled_only_sets_execution_worker_on_postgres(
     recording_engine: tuple[AsyncEngine, list[tuple[str, str, int]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -70,7 +70,7 @@ async def test_rls_disabled_issues_no_settings_even_on_postgres(
     async with tenant_session(None, maker=maker) as db:
         await db.execute(text("SELECT 1"))
         await bind_tenant(db, SessionTenant(TENANT, USER))
-    assert calls == []
+    assert calls == [("app.execution_worker", "1", 1)] * 3
 
 
 async def test_unbound_transaction_is_counted_when_rls_is_enabled(
@@ -86,7 +86,7 @@ async def test_unbound_transaction_is_counted_when_rls_is_enabled(
         await db.commit()
         await db.execute(text("SELECT 1"))
     assert database.unbound_transaction_count() == before + 2
-    assert calls == []
+    assert calls == [("app.execution_worker", "1", 1)] * 2
 
 
 async def test_tenant_session_reapplies_scope_on_every_transaction(
@@ -122,7 +122,7 @@ async def test_platform_session_sets_platform_scope_only(
         await db.execute(text("SELECT 1"))
         assert db.info["moldy_db_reason"] == "seed.startup"
 
-    assert calls == [("app.scope", "platform", 1)]
+    assert calls == [("app.execution_worker", "1", 1), ("app.scope", "platform", 1)]
 
 
 async def test_room_run_projection_narrows_and_restores_platform_in_one_transaction(
@@ -166,7 +166,7 @@ async def test_unbound_session_sets_nothing_until_bound_then_applies_immediately
 
     async with tenant_session(None, maker=maker) as db:
         await db.execute(text("SELECT 1"))
-        assert calls == []
+        assert calls == [("app.execution_worker", "1", 1)]
         await bind_tenant(db, SessionTenant(TENANT, USER))
         assert ("app.tenant_id", str(TENANT), 1) in calls
         await db.commit()

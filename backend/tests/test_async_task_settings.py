@@ -19,6 +19,7 @@ from app.feature_settings import (
     numeric_limit,
 )
 from app.services.feature_settings_admin import _limits, _mine, _rows
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 
 
 @pytest.fixture(autouse=True)
@@ -111,7 +112,7 @@ def test_an_organization_can_lower_a_limit_its_company_set_and_not_raise_it() ->
 
 def test_the_admin_screens_list_switches_and_limits_apart() -> None:
     stored = Stored(kind="company", company={ASYNC_MAX_CONCURRENT: "2"})
-    switches = {row.key for row in _rows("organization", stored)}
+    switches = {row.key for row in _rows("organization", stored, TEST_TENANT_ID, TEST_ORG_ID)}
     limits = {row.key: row for row in _limits("organization", stored)}
 
     assert AGENTS_ASYNC_SUBAGENTS in switches and ASYNC_MAX_CONCURRENT not in switches

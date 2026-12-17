@@ -25,6 +25,7 @@ from app.services.ag_ui_snapshot_decision_ledger import (
     load_consumed_approval_decisions,
 )
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
+from app.services.execution_contract.admission import transition
 from tests.authz.unit_scope_fixture import unit_context
 from tests.test_conversation_run_message_links import _seed_conversation
 
@@ -104,6 +105,7 @@ async def _history(
     for _ in range(2 if duplicates else 1):
         parent = await _accepted(db, conversation, context, parents[-1].id if parents else None)
         parent.status, parent.is_active, parent.interrupt_id = "interrupted", False, SLOT
+        await transition(db, parent)
         parents.append(parent)
         [record] = await approvals.record_pending(
             db,

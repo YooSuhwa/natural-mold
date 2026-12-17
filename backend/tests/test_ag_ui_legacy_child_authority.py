@@ -22,6 +22,7 @@ from app.models.user import User
 from app.services.ag_ui_legacy_child_authority import require_legacy_child_binding
 from app.services.ag_ui_legacy_child_binding import LegacyChildBinding
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
+from app.services.execution_contract.admission import transition
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.feature_setting_helpers import enable_child_instructions
@@ -113,6 +114,7 @@ async def _historical_chat(
     run = await db.get(ConversationRun, accepted.run_id)
     assert run
     run.status, run.is_active, run.interrupt_id = "interrupted", False, "child-review"
+    await transition(db, run)
     await db.commit()
     pins = (
         await db.scalars(select(ConversationRunAgent).where(ConversationRunAgent.run_id == run.id))

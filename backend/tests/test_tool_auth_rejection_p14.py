@@ -942,7 +942,11 @@ async def _pinned_gmail_run(
         user = await db.get_one(User, TEST_USER_ID)
         with credentials_as_stored():
             cfg = await resolve_agent_context(
-                db, uuid.UUID(conversation_id), queue_current_user(user), context=context
+                db,
+                uuid.UUID(conversation_id),
+                queue_current_user(user),
+                context=context,
+                contract_chat=first.contract_version == 1,
             )
         guard = await pin_run_guardrails(
             db,

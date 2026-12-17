@@ -49,6 +49,7 @@ from app.services.chat_notification_outbox import drain_chat_notification_outbox
 from app.services.feature_settings_admin import _limits, _rows
 from app.services.independent_job_notifications import project_job_terminal
 from app.services.independent_jobs import jobs_allowed
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.test_async_task_parent_approvals import _ask, _decide
 from tests.test_async_task_parent_approvals import resumes as resumes
 from tests.test_async_task_turns import _finish, _many, _working
@@ -182,7 +183,9 @@ def test_a_stored_choice_survives_the_layer_above_going_off_and_on() -> None:
     blocked = decide(TASKS, off)
     assert (blocked.value, blocked.blocked_by, blocked.reason) == (False, "company", "company_off")
     assert not allowed_above(REGISTRY[TASKS], "organization", off)
-    [row] = [row for row in _rows("organization", off) if row.key == TASKS]
+    [row] = [
+        row for row in _rows("organization", off, TEST_TENANT_ID, TEST_ORG_ID) if row.key == TASKS
+    ]
     assert (row.stored, row.own, row.allowed_above) == (True, True, False)
     again = replace(off, company={TASKS: True})
     assert decide(TASKS, again).value is True
@@ -193,11 +196,19 @@ def test_a_stored_choice_survives_the_layer_above_going_off_and_on() -> None:
 def test_a_layer_that_has_a_feature_off_can_still_turn_it_on_itself() -> None:
     stored = Stored(kind="company", company={TASKS: True}, organization={TASKS: False})
 
-    [row] = [row for row in _rows("organization", stored) if row.key == TASKS]
+    [row] = [
+        row
+        for row in _rows("organization", stored, TEST_TENANT_ID, TEST_ORG_ID)
+        if row.key == TASKS
+    ]
     assert (row.value, row.blocked_by, row.reason) == (False, "organization", "organization_off")
     assert row.allowed_above is True
     assert check_storable(TASKS, "organization", True, stored) is True
-    [needs] = [row for row in _rows("organization", stored) if row.key == ASYNC_USER_STARTED]
+    [needs] = [
+        row
+        for row in _rows("organization", stored, TEST_TENANT_ID, TEST_ORG_ID)
+        if row.key == ASYNC_USER_STARTED
+    ]
     assert (needs.allowed_above, needs.blocked_by, needs.reason) == (
         False,
         "organization",

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_input_scope import owned_input_predicate
-from app.authz.execution_mode import bind_org, require_enabled, trial
+from app.authz.execution_mode import bind_org, enroll_new_chat, require_enabled
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import live_proof
 from app.config import settings
@@ -54,8 +54,7 @@ async def enqueue(
     db: AsyncSession, item: ConversationRunInput, ctx: OrgContext, *, edit: bool = False
 ) -> None:
     if item.source != "chat" or (
-        not item.execution_request_id
-        and (settings.execution_contract_mode == "off" or not trial(ctx.tenant_id, ctx.org_id))
+        not item.execution_request_id and not await enroll_new_chat(db, ctx)
     ):
         return
     conv = await db.get(Conversation, item.conversation_id)
@@ -167,7 +166,7 @@ async def bind_chat(db: AsyncSession, run: ConversationRun, ctx: OrgContext) -> 
         if actor.run_id != run.id:
             raise ContractError("stale")
         return
-    if settings.execution_contract_mode == "off" or not trial(ctx.tenant_id, ctx.org_id):
+    if not await enroll_new_chat(db, ctx):
         return
     conv = await db.get(Conversation, run.conversation_id)
     if not conv or conv.source != "ui":

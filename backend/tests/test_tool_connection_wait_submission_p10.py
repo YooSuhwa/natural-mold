@@ -96,7 +96,9 @@ async def _failed(db: AsyncSession, conversation_id: UUID) -> tuple[Conversation
         db, conversation_id=conversation_id, context=OWNER
     )
     assert claimed is not None and claimed.input.id == failed.id
-    await conversation_run_service.transition_run(db, claimed.run, "failed")
+    await conversation_run_service.transition_run(
+        db, claimed.run, "failed", pending_connection=True
+    )
     claimed.input.status = "failed"
     await db.commit()
     return failed, claimed.run.id
@@ -119,6 +121,14 @@ async def _retry_wait(
         source_run_id=run_id,
         **{"status": "verifying", **values},
     )
+    # Mirror open_run_retry_wait after creating this synthetic wait.
+    from app.services.execution_contract.admission import request_for_run, wait_for
+
+    req = await request_for_run(db, run_id)
+    assert req and req.state == "running"
+    req.state = "waiting"
+    await wait_for(db, req, "connection", str(wait.id), str(wait.id), run_id)
+    await db.commit()
     return conversation_id, tool, failed, wait
 
 
