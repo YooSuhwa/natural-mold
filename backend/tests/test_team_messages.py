@@ -281,3 +281,41 @@ async def test_idle_root_received_only_authorized_history(
     assert await counts() == before
     assert await db.scalar(select(func.count()).select_from(Message)) == expected
     assert len((await history(db, ctx, conversation))["messages"]) == expected
+
+
+async def test_recovery_batches_progress_past_deferred_replies(db, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.config import settings
+    from app.team import expiry, wakeup
+
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    monkeypatch.setattr(expiry, "WAKE_BATCH", 2)
+    root, a, b = await setup(db)
+    rows = [
+        await send(db, sender, str(i), "question", "확인?", to=root.task_id)
+        for i, sender in enumerate((a, b, a, b, a))
+    ]
+    for row in rows:
+        row.state = "hold"
+        row.expires_at = rows[0].expires_at
+    task = await db.get_one(Task, root.task_id)
+    task.state = "idle"
+    await db.commit()
+    ids = sorted(row.id for row in rows)
+    batches, seen = [], []
+    sessions = async_sessionmaker(db.bind, expire_on_commit=False)
+
+    def platform():
+        batches.append(len(seen))
+        return sessions()
+
+    async def attempt(session, ctx, mid):
+        assert ctx == root.fence.tenant
+        seen.append(mid)
+        return mid == ids[-1]
+
+    monkeypatch.setattr(wakeup, "try_queue", attempt)
+    assert await expiry.wake_replies(platform, lambda ctx: sessions()) == 1
+    assert seen == ids
+    assert batches == [0, 2, 4]

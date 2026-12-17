@@ -13,6 +13,7 @@ from app.team.access import clock, owner
 from app.team.lifecycle import settle
 
 logger = logging.getLogger(__name__)
+WAKE_BATCH = 100
 
 
 async def expire_due(
@@ -83,10 +84,13 @@ async def wake_replies(
     if not settings.team_messaging_enabled or not settings.inbox_agent_sources_enabled:
         return 0
     count = 0
-    async with platform() as db:
-        items = (
-            await db.execute(
-                select(Message.id, Team.tenant_id, Team.org_id, Team.user_id)
+    cursor = None
+    start = None
+    while True:
+        async with platform() as db:
+            start = start or await clock(db)
+            query = (
+                select(Message.id, Message.expires_at, Team.tenant_id, Team.org_id, Team.user_id)
                 .join(Team, Team.id == Message.team_id)
                 .join(Task, Task.id == Message.recipient_id)
                 .where(
@@ -108,14 +112,26 @@ async def wake_replies(
                         ),
                     ),
                     Message.read_at.is_(None),
-                    Message.expires_at > await clock(db),
+                    Message.expires_at > start,
+                    Message.created_at <= start,
                 )
-                .order_by(Message.expires_at, Message.id)
             )
-        ).all()
-    for mid, tid, org, user in items:
-        ctx = OrgContext(tenant_id=tid, org_id=org, user_id=user)
-        async with tenant(ctx) as db:
-            if await try_queue(db, ctx, mid):
-                count += 1
-    return count
+            if cursor:
+                expires, last = cursor
+                query = query.where(
+                    or_(
+                        Message.expires_at > expires,
+                        and_(Message.expires_at == expires, Message.id > last),
+                    )
+                )
+            items = (
+                await db.execute(query.order_by(Message.expires_at, Message.id).limit(WAKE_BATCH))
+            ).all()
+        for mid, _, tid, org, user in items:
+            ctx = OrgContext(tenant_id=tid, org_id=org, user_id=user)
+            async with tenant(ctx) as db:
+                if await try_queue(db, ctx, mid):
+                    count += 1
+        if len(items) < WAKE_BATCH:
+            return count
+        cursor = items[-1].expires_at, items[-1].id
