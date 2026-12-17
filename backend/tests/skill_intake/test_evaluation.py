@@ -59,6 +59,8 @@ def test_metrics():
     "mode",
     [
         "trigger",
+        "checks_only",
+        "mixed",
         "measured",
         "lost",
         "tamper",
@@ -110,6 +112,12 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
             {"input": "other", "metadata": {"expected_skill": None}},
         ],
     )
+    if mode in ("checks_only", "mixed"):
+        if mode == "checks_only":
+            cases.evals = []
+        cases.evals.append(
+            {"input": "check", "checks": [{"type": "output_contains", "text": "response"}]}
+        )
     db.add(cases)
     await db.commit()
     path = f"/api/skills/{skill.id}/evaluations/{cases.id}"
@@ -128,7 +136,11 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     resp = await client.post(path + "/estimate", json=data)
     assert resp.status_code == 200, resp.text
     quoted = resp.json()
-    assert quoted["max_model_calls"] == {"generate": 1, "trigger": 6}.get(mode, 12)
+    if mode in ("checks_only", "mixed"):
+        assert quoted["model_call_count"] == (2 if mode == "checks_only" else 12)
+        assert quoted["max_model_calls"] == (2 if mode == "checks_only" else 14)
+    else:
+        assert quoted["max_model_calls"] == {"generate": 1, "trigger": 6}.get(mode, 12)
     data.update(
         quote_id=quoted["quote_id"],
         expires_at=quoted["expires_at"],
@@ -209,6 +221,14 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         return
     run = await worker.run_once(db, UUID(queued.json()["id"]))
     await db.commit()
+    if mode in ("checks_only", "mixed"):
+        assert run.status == "completed"
+        assert len(requested) == quoted["model_call_count"]
+        assert len(list(await db.scalars(select(Reservation)))) == quoted["max_model_calls"]
+        assert run.case_results[-1]["with_skill_checks"] == [[True]]
+        assert run.case_results[-1]["without_skill_checks"] == [[True]]
+        assert run.summary.get("pass_rate") == (None if mode == "checks_only" else 1)
+        return
     if mode == "trigger":
         assert run.status == "completed" and "pass_rate" not in run.summary
         assert len(requested) == 6 and len(list(await db.scalars(select(Reservation)))) == 6

@@ -353,6 +353,20 @@ async def view(db, row):
             item = await inspection(db, row)
             rules = await policy.current(db, row.tenant_id)
             values.update(decision(row, item, rules))
+            if state in ("awaiting_review", "approved"):
+                from app.models.approval_request import ApprovalRequest
+
+                approval = (
+                    await db.get(ApprovalRequest, row.approval_id) if row.approval_id else None
+                )
+                expected_status = "pending" if state == "awaiting_review" else "approved"
+                if (
+                    not approval
+                    or approval.status != expected_status
+                    or approval.args_digest != values["decision_digest"]
+                    or (state == "approved" and row.approved_digest != approval.args_digest)
+                ):
+                    state = "retry_required"
             values["sandbox_status"] = "enabled" if settings.skill_sandbox_enabled else "disabled"
             values["approval_expires_at"] = row.expires_at if row.approval_id else None
             values["inspection_id"] = item.id

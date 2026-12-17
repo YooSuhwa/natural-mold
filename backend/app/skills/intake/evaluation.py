@@ -178,15 +178,20 @@ def quality(body: str, files: list[str]) -> dict:
     }
 
 
-def calls(positive: int, repeats: int, triggers: int, comparison: bool) -> tuple[int, int]:
+def calls(
+    positive: int, repeats: int, triggers: int, comparison: bool, *, graded: int | None = None
+) -> tuple[int, int]:
+    graded = positive if graded is None else graded
     if (
         not 1 <= repeats <= 5
+        or not 0 <= graded <= positive
         or min(positive, triggers) < 0
         or not 1 <= max(positive, triggers) <= 50
     ):
         raise ValueError("invalid_sample")
-    arms = positive * repeats * (2 if comparison else 1)
-    return 2 * arms + 3 * triggers, 3 * arms + 3 * triggers
+    arms = repeats * (2 if comparison else 1)
+    answers = positive * arms + 3 * triggers
+    return answers + graded * arms, answers + 2 * graded * arms
 
 
 def grade(raw: str) -> dict:

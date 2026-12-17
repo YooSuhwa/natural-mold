@@ -217,3 +217,58 @@ async def test_retry_retires_outdated_pending_review(client, db, monkeypatch, tm
     assert (await client.post(url + "/retry", headers=KEY)).status_code == 202
     assert (await db.get(ApprovalRequest, first, populate_existing=True)).status == "expired"
     assert await review_id() != first
+
+
+@pytest.mark.parametrize("approved", [False, True])
+async def test_policy_change_requires_fresh_review(client, db, monkeypatch, tmp_path, approved):
+    await setup(db, client, monkeypatch, tmp_path)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    rules = {"mode": "enforce", "review_all": True}
+    tenant.settings = {**tenant.settings, "skill_intake": rules}
+    await db.commit()
+    monkeypatch.setattr(scanner, "scan", safe)
+    url = ROOT + "/" + (await client.post(ROOT + "/text", headers=KEY, json=TEXT)).json()["id"]
+    await run_job()
+    view = (await client.get(url)).json()
+    proof = {k: view[k] for k in ("report_digest", "decision_digest")}
+    reply = await client.post(url + "/review-request", headers=KEY, json=proof)
+    first = UUID(reply.json()["approval_request_id"])
+    if approved:
+        from app.dependencies import CurrentUser
+        from app.models.organization import TenantRoleGrant
+        from tests.authz.unit_scope_fixture import ensure_unit_scope
+
+        uid = uuid4()
+        admin = await ensure_unit_scope(
+            db, CurrentUser(id=uid, email="admin@example.test", name="admin")
+        )
+        db.add(TenantRoleGrant(user_id=uid, tenant_id=admin.tenant_id, role="admin"))
+        await db.commit()
+        await review.decide(
+            db,
+            admin,
+            await db.get(ApprovalRequest, first),
+            [{"type": "approve", "decision_digest": proof["decision_digest"]}],
+        )
+    before = (await client.get(url)).json()
+    assert before["state"] == ("approved" if approved else "awaiting_review")
+    tenant.settings = {**tenant.settings, "skill_intake": {**rules, "version": 2}}
+    await db.commit()
+    assert (await client.post(url + "/commit", headers=KEY, json=proof)).status_code == 409
+    stale = (await client.get(url)).json()
+    assert stale["state"] == "retry_required"
+    assert stale["allowed_actions"] == ["retry", "cancel"]
+    assert (await client.post(url + "/retry", headers=KEY)).status_code == 202
+    current = (await client.get(url)).json()
+    assert current["expires_at"] == before["expires_at"]
+    assert current["approval_request_id"] is None
+    assert (await db.get(ApprovalRequest, first, populate_existing=True)).status == (
+        "approved" if approved else "expired"
+    )
+    await run_job()
+    fresh = (await client.get(url)).json()
+    assert fresh["allowed_actions"] == ["review-request", "cancel"]
+    updated = {k: fresh[k] for k in proof}
+    reply = await client.post(url + "/review-request", headers=KEY, json=updated)
+    assert reply.status_code == 202
+    assert UUID(reply.json()["approval_request_id"]) != first

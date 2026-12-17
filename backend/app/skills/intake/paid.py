@@ -156,7 +156,10 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, 
     elif not positives and not triggers:
         raise AppError("empty_run", "평가할 항목을 선택해 주세요.", 422)
     else:
-        baseline, maximum = calls(positives, opts["repeats"], triggers, opts["baseline_comparison"])
+        graded = 0 if only else sum(positive(c) and has_goal(c) for c in cases.evals)
+        baseline, maximum = calls(
+            positives, opts["repeats"], triggers, opts["baseline_comparison"], graded=graded
+        )
     timeout = maximum * settings.skill_evaluation_case_timeout_seconds
     if timeout > settings.skill_evaluation_run_timeout_max_seconds:
         raise AppError("run_too_long", "반복 횟수를 줄이거나 평가 셋을 나눠 주세요.", 422)
@@ -691,8 +694,9 @@ def slots(cases, opts):
                     else ["with_skill"]
                 ):
                     yield f"answer/{i}/{r}/{arm}"
-                    for t in range(2):
-                        yield f"grade/{i}/{r}/{arm}/{t}"
+                    if has_goal(c):
+                        for t in range(2):
+                            yield f"grade/{i}/{r}/{arm}/{t}"
 
 
 def allocation(context, slot):
