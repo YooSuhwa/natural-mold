@@ -351,17 +351,39 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
             )
         ).one() == Decimal("11")
         await db.commit()
+        from datetime import UTC, datetime
+        from uuid import uuid4
+
+        from app.hooks.base import ModelCharge
+        from app.models.execution_contract import ChargeLink
+
+        metrics = RunMetricsAccumulator(started_at=None)
+        measured = ModelCharge(reply.model_event_id, 4, 1, 0.05, model.id, datetime.now(UTC).date())
+        other = ModelCharge(uuid4(), 6, 1, 0.07, model.id, measured.usage_date)
+        if scenario != "rollback":
+            metrics.record_charge(measured)
+        metrics.record_charge(other)
         with run_fence_scope(fence2):
             _, outcome = await _transition(
                 resumed,
                 "completed",
                 tenant=OWNER,
-                run_metrics=RunMetricsAccumulator(started_at=None),
+                run_metrics=metrics,
                 model_name=name,
             )
         assert outcome == "completed"
         await db.refresh(task)
         assert task.state == "completed"
         assert await open_agent_task_count(db, conv.id, OWNER) == 0
+        hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)
+        if scenario == "rollback":
+            assert hold.actual_amount is None and hold.state == "unknown"
+        else:
+            assert hold.actual_amount == Decimal("0.05") and hold.state in ("settled", "confirmed")
+            assert (
+                await db.scalars(
+                    select(ChargeLink.event_id).filter_by(reservation_id=hold.reservation_id)
+                )
+            ).all() == [reply.model_event_id]
     finally:
         await registry.terminalize(resumed)
