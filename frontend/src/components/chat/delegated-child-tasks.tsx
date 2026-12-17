@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import type { AnyStream } from '@langchain/react'
 import { SubagentRuntimeProvider } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 import { useAuiState } from '@assistant-ui/react'
+import { TeamMessages } from './team-messages'
 import { SubagentTeamStrip } from './subagent-team-strip'
 import { useChildTasks } from '@/lib/hooks/use-child-tasks'
 
@@ -24,6 +25,9 @@ export function DelegatedChildTasks({ conversationId }: { readonly conversationI
   return (
     <>
       <SubagentTeamStrip tasks={list.tasks} allowLegacy={list.allowLegacyDetails} />
+      {list.tasks.length > 0 && (
+        <TeamMessages key={conversationId} id={conversationId} running={running} />
+      )}
       {list.hasNextPage && (
         <Button
           type="button"

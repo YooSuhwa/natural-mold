@@ -1,0 +1,83 @@
+import { http, HttpResponse } from 'msw'
+import { it, expect, vi } from 'vitest'
+import { render, screen, userEvent, within, waitFor } from '../../../../tests/test-utils'
+import { server } from '../../../../tests/setup'
+import { TeamMessages } from '../team-messages'
+vi.mock('@/lib/auth/session', () => ({
+  useSession: () => ({ data: { id: 'owner' }, isSuccess: true }),
+}))
+const path = 'http://localhost:8001/api/conversations/example/team-messages'
+const base = {
+  team_id: 'team',
+  from_id: 'a',
+  to_id: 'b',
+  sender: '리서처 1',
+  recipient: '리서처 2',
+  version: 3,
+  expires_at: '2030-12-17T00:10:00Z',
+  status: 'next',
+}
+it.each([true, false])(
+  'retains decisions outside the latest three and enforces required=%s',
+  async (required) => {
+    let posted: unknown
+    let done = false
+    server.use(
+      http.get(path, () =>
+        HttpResponse.json({
+          messages: [
+            {
+              ...base,
+              id: 'q',
+              text: '어디까지 조사할까요?',
+              kind: 'question',
+              pending: !done,
+              reason: '범위를 정해 주세요.',
+              required,
+            },
+            ...[1, 2, 3].map((i) => ({
+              ...base,
+              id: 'm' + i,
+              from_id: 'b',
+              to_id: 'c',
+              sender: '리서처 2',
+              recipient: '제품 기획자',
+              text: '보고 ' + i,
+              kind: 'report',
+            })),
+          ],
+          before: null,
+        }),
+      ),
+      http.post(path + '/team/q/decision', async ({ request }) => {
+        posted = await request.json()
+        done = true
+        return HttpResponse.json({ accepted: true })
+      }),
+    )
+    const user = userEvent.setup()
+    render(<TeamMessages id="example" running={false} />)
+    const trigger = await screen.findByRole('button', { name: /내 답변이 필요한 질문/ })
+    expect(trigger).not.toHaveTextContent('어디까지')
+    await user.click(trigger)
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.click(dialog.getByRole('button', { name: '리서처 1' }))
+    expect(dialog.getAllByRole('article')).toHaveLength(1)
+    const skip = dialog.queryByRole('button', { name: '답변 없이 계속' })
+    if (required) {
+      expect(skip).toBeNull()
+      await user.type(dialog.getByRole('textbox'), '국내')
+      await user.click(dialog.getByRole('button', { name: '답변 보내기' }))
+    } else {
+      await user.click(dialog.getByRole('button', { name: '답변 없이 계속' }))
+    }
+    await waitFor(() =>
+      expect(posted).toEqual({
+        version: 3,
+        action: required ? 'answer' : 'skip',
+        text: required ? '국내' : '',
+      }),
+    )
+    await waitFor(() => expect(dialog.queryByRole('textbox')).toBeNull())
+  },
+)

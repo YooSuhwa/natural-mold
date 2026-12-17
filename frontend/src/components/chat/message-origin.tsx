@@ -89,9 +89,11 @@ function Firing({ origin, owner }: { origin: Origin; owner: string }) {
               <p role="status">
                 {run.data.status === 'success'
                   ? t('status.success')
-                  : run.data.status === 'running' || run.data.status === 'queued'
+                  : run.data.status === 'running'
                     ? t('running')
-                    : t('ended')}
+                    : run.data.status === 'failed'
+                      ? t('status.error')
+                      : t('ended')}
               </p>
             </div>
           ) : (

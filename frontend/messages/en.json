@@ -3732,6 +3732,47 @@
       "restart": "Stop and start over",
       "cancel": "Cancel apply now"
     },
+    "teamMessages": {
+      "title": "Team messages",
+      "all": "All",
+      "pending": "Questions for you ({count})",
+      "pendingName": "Answer the question from {name}",
+      "view": "View {count}",
+      "waiting": "Waiting for you",
+      "answer": "Send answer",
+      "placeholder": "Answer so the task can continue.",
+      "skip": "Continue without answering",
+      "stop": "Stop requesting task",
+      "back": "Back",
+      "confirm": "Stop the task requested by {name}?",
+      "failed": "Could not save. Check the current question status.",
+      "required": "An answer is required to continue.",
+      "optional": "Skipping marks this item as unconfirmed.",
+      "deadline": "Answer by {time}.",
+      "original": "View original question",
+      "older": "Older messages",
+      "kind": {
+        "share": "Shared information",
+        "report": "Progress report",
+        "question": "Question",
+        "reply": "Reply",
+        "decision": "Your answer",
+        "skip": "Skipped"
+      },
+      "status": {
+        "next": "Next step",
+        "start": "Scheduled",
+        "resume": "Resuming",
+        "reserved": "Queued",
+        "dispatched": "Delivering",
+        "consumed": "Applied",
+        "hold": "On hold",
+        "canceled": "Canceled",
+        "history": "History only",
+        "closed": "Closed",
+        "expired": "Expired"
+      }
+    },
     "inboxMessage": {
       "runTitle": "Scheduled task run",
       "running": "In progress",
