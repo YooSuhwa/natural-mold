@@ -7,8 +7,9 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.catalog_scope import load_private_installation
@@ -19,7 +20,7 @@ from app.error_codes import marketplace_item_not_found
 from app.exceptions import AppError
 from app.marketplace.access import ItemAuthorizer
 from app.marketplace.install.common import _resolve_version
-from app.marketplace.install.source_gate import installable_source
+from app.marketplace.install.source_gate import installable_source, recheck_locked_source
 from app.marketplace.install_locks import lock_marketplace_item_install
 from app.marketplace.schemas import ReviewedPaths
 from app.models.installation_plan import InstallationDependency, InstallationPlan
@@ -35,6 +36,7 @@ class PlanRequest(BaseModel):
     version_id: UUID | None = None
     installation_id: UUID | None = None
     client_request_id: UUID = Field(default_factory=uuid4)
+    excluded_paths: list[str] = Field(default_factory=list, max_length=512)
 
 
 class Node(BaseModel):
@@ -62,9 +64,12 @@ class Manifest(BaseModel):
 
 class Path(Node):
     path: str
+    can_exclude: bool = False
     required: bool
     operations: tuple[str, ...]
-    status: Literal["inspection_required", "binding_required", "depth_exceeded", "consent_required"]
+    status: Literal[
+        "inspection_required", "binding_required", "depth_exceeded", "consent_required", "excluded"
+    ]
 
 
 class BindingGroup(BaseModel):
@@ -123,6 +128,9 @@ def inspect_paths(graph: Manifest) -> list[Path]:
         pairs.add(pair)
         edges.setdefault(edge.parent, []).append(edge)
     topological(pairs)
+    if any(nodes[key].kind in ("tool", "mcp") for key in edges):
+        raise conflict()
+    optional_edges = {(e.parent, e.child) for e in graph.edges if not e.required}
     stack: list[tuple[str, str, bool, tuple[str, ...], int]] = [
         ("root", "root", True, ("read",), 0)
     ]
@@ -145,6 +153,7 @@ def inspect_paths(graph: Manifest) -> list[Path]:
             Path(
                 **node.model_dump(),
                 path=path,
+                can_exclude=tuple(path.split("/")[-2:]) in optional_edges,
                 required=required,
                 operations=operations,
                 status=status,
@@ -205,8 +214,29 @@ def graph_for(version: MarketplaceVersion) -> Manifest:
         raise conflict() from None
 
 
+def review_exclusions(paths: list[Path], excluded: list[str]) -> list[Path]:
+    """Excluding one optional branch never removes the same dependency on other paths."""
+    if not excluded:
+        return paths
+    roots = set(excluded)
+    if len(roots) != len(excluded) or not roots <= {
+        p.path for p in paths if p.can_exclude and not p.required
+    }:
+        raise conflict()
+    return [
+        p.model_copy(update={"status": "excluded"})
+        if p.path in roots or any(p.path.startswith(root + "/") for root in roots)
+        else p
+        for p in paths
+    ]
+
+
 async def _fingerprint(
-    db: AsyncSession, ctx: OrgContext, version: MarketplaceVersion, previous: UUID | None
+    db: AsyncSession,
+    ctx: OrgContext,
+    version: MarketplaceVersion,
+    previous: UUID | None,
+    excluded: list[str],
 ) -> tuple[str, list[Path]]:
     existing = None
     if previous:
@@ -218,7 +248,7 @@ async def _fingerprint(
         ):
             raise marketplace_item_not_found()
         existing = [str(previous), str(installed.version_id), installed.updated_at.isoformat()]
-    paths = inspect_paths(graph_for(version))
+    paths = review_exclusions(inspect_paths(graph_for(version)), excluded)
     org = await db.get_one(Organization, ctx.org_id, populate_existing=True)
     if org.tenant_id != ctx.tenant_id or org.status != "active":
         raise conflict()
@@ -234,7 +264,7 @@ async def _fingerprint(
             version.content_hash,
             digest(version.payload),
             existing,
-            [p.model_dump(mode="json") for p in paths],
+            [p.model_dump(mode="json", exclude={"can_exclude"}) for p in paths],
         ]
     ), paths
 
@@ -249,9 +279,9 @@ async def create_plan(
 ) -> PlanView:
     item = await installable_source(db, item_id, ctx, user, authorize)
     await lock_marketplace_item_install(db, item_id=item.id)
-    await db.refresh(item, ["latest_version_id"])
+    item = await recheck_locked_source(db, item, ctx, user, authorize)
     version = await _resolve_version(db, item=item, version_id=body.version_id)
-    value, paths = await _fingerprint(db, ctx, version, body.installation_id)
+    value, paths = await _fingerprint(db, ctx, version, body.installation_id, body.excluded_paths)
     identity = {
         "tenant_id": ctx.tenant_id,
         "org_id": ctx.org_id,
@@ -272,15 +302,22 @@ async def create_plan(
             plan_digest=value,
             expires_at=now + timedelta(minutes=15),
         )
-        db.add(plan)
-        await db.flush()
+        try:
+            async with db.begin_nested():
+                db.add(plan)
+                await db.flush()
+        except IntegrityError:
+            # A different item has a separate row lock but shares this actor's request IDs.
+            if await db.scalar(select(InstallationPlan.plan_id).filter_by(**identity)):
+                raise conflict() from None
+            raise
         for path in paths:
             db.add(
                 InstallationDependency(
                     tenant_id=ctx.tenant_id,
                     org_id=ctx.org_id,
                     plan_id=plan.plan_id,
-                    **path.model_dump(mode="json"),
+                    **path.model_dump(mode="json", exclude={"can_exclude"}),
                 )
             )
     result = PlanView(
@@ -345,14 +382,13 @@ async def require_evidence(
         or plan.client_request_id != body.client_request_id
     ):
         raise conflict()
-    value, paths = await _fingerprint(db, ctx, version, previous)
+    value, paths = await _fingerprint(db, ctx, version, previous, body.excluded_paths)
     if plan.plan_digest != value or value != body.digest:
         raise conflict()
     known = {p.path for p in paths}
-    omitted = set(body.excluded_paths)
+    omitted = {p.path for p in paths if p.status == "excluded"}
     bound = set(body.bindings)
     consented = set(body.consents)
-    omitted.update(p for p in known if any(p.startswith(k + "/") for k in body.excluded_paths))
     if (
         not (omitted | bound | consented) <= known
         or omitted.intersection(consented | bound)
@@ -360,8 +396,12 @@ async def require_evidence(
         or len(set(body.excluded_paths)) != len(body.excluded_paths)
     ):
         raise conflict()
-    if any(p.required and (p.path in omitted or p.status == "depth_exceeded") for p in paths):
-        raise HTTPException(409, "필수 연결을 제외하거나 허용된 위임 깊이를 넘을 수 없습니다.")
+    if not bound <= {p.path for p in paths if p.status == "binding_required"}:
+        raise conflict()
+    if any(p.status == "depth_exceeded" for p in paths):
+        raise HTTPException(
+            409, "허용된 위임 깊이를 넘는 선택 항목을 제외하거나 연결을 수정해 주세요."
+        )
     from app.marketplace.intake_boundary import verify_locked
 
     locked = (
@@ -385,100 +425,3 @@ async def require_evidence(
     # The intake service must re-lock and verify both digests in the commit transaction.
     # Never derive inspection evidence or a successful installation from the client's DTO.
     raise pending(plan.plan_id)
-
-
-async def portable_graph(
-    db: AsyncSession, kind: Literal["skill", "agent"], source: Any, content_hash: str
-) -> dict | None:
-    from app.services.dependency_graph import check_children
-    from app.services.skill_requirements import rows
-
-    nodes = [Node(logical_key="root", kind=kind, version=digest(content_hash))]
-    edges = []
-
-    async def add_skill(skill: Any, parent: str) -> None:
-        for row in await rows(db, skill.current_revision_id):
-            logical = row.logical_key if parent == "root" else parent + "." + row.logical_key
-            if logical == "root" or len(logical) > 80:
-                raise conflict()
-            if row.kind not in ("tool", "mcp"):
-                raise conflict()
-            nodes.append(
-                Node(
-                    logical_key=logical,
-                    kind=row.kind,
-                    version=digest([row.definition_digest, row.operations, row.exposure]),
-                )
-            )
-            edges.append(
-                Edge(
-                    parent=parent,
-                    child=logical,
-                    required=row.required,
-                    operations=TypeAdapter(
-                        tuple[Literal["read", "write", "send", "delete"], ...]
-                    ).validate_python(row.operations),
-                )
-            )
-
-    if kind == "agent" and not settings.tool_installation_v2:
-        revisions = [link.skill.current_revision_id for link in source.skill_links if link.skill]
-        from app.models.installation_plan import SkillToolRequirement
-
-        if not revisions or not await db.scalar(
-            select(SkillToolRequirement.logical_key)
-            .where(SkillToolRequirement.skill_revision_id.in_(revisions))
-            .limit(1)
-        ):
-            return None
-    if kind == "skill":
-        await add_skill(source, "root")
-    else:
-        await check_children(
-            db,
-            OrgContext(user_id=source.user_id, tenant_id=source.tenant_id, org_id=source.org_id),
-            source.id,
-            [link.sub_agent_id for link in source.sub_agent_links],
-        )
-        for category, links in (
-            ("skill", source.skill_links),
-            ("mcp", source.mcp_tool_links),
-            ("tool", source.tool_links),
-            ("agent", source.sub_agent_links),
-        ):
-            for i, link in enumerate(links):
-                logical = f"{category}.{i}"
-                if link.link_status != "active":
-                    raise conflict()
-                target = getattr(
-                    link, {"mcp": "mcp_tool", "agent": "sub_agent"}.get(category, category)
-                )
-                if target is None:
-                    raise conflict()
-                revision = [
-                    category,
-                    getattr(target, "name", None),
-                    getattr(target, "content_hash", None),
-                    str(getattr(target, "updated_at", None)),
-                    getattr(target, "input_schema", None),
-                ]
-                if category not in ("agent", "skill", "mcp", "tool"):
-                    raise conflict()
-                nodes.append(Node(logical_key=logical, kind=category, version=digest(revision)))
-                edges.append(
-                    Edge(
-                        parent="root",
-                        child=logical,
-                        required=link.required,
-                        operations=("delegate",) if category == "agent" else ("read",),
-                    )
-                )
-                if category == "skill":
-                    await add_skill(target, logical)
-    if not settings.tool_installation_v2 and (
-        not edges or (kind == "agent" and all(e.parent == "root" for e in edges))
-    ):
-        return None
-    graph = Manifest(nodes=nodes, edges=edges)
-    inspect_paths(graph)
-    return graph.model_dump(mode="json")

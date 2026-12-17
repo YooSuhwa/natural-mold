@@ -621,9 +621,9 @@ async def publish_agent(
             raise marketplace_manage_forbidden()
 
     payload = build_agent_spec_payload(agent, fallback_models=fallback_models)
-    from app.marketplace.dependency_plans import portable_graph
+    from app.marketplace.publication_graph import portable_graph
 
-    graph = await portable_graph(db, "agent", agent, canonical_json_hash(payload))
+    graph = await portable_graph(db, "agent", agent, canonical_json_hash(payload), item)
     if graph:
         payload["manifest_version"] = 2
         payload["dependency_graph"] = graph

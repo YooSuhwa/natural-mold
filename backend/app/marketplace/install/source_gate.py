@@ -11,6 +11,7 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.database import is_postgres
 from app.dependencies import CurrentUser
 from app.error_codes import marketplace_item_not_found
 from app.marketplace.access import ItemAuthorizer, can_install_item
@@ -32,4 +33,18 @@ async def installable_source(
         return await authorize(item_id, item)
     if not can_install_item(item, user):
         raise marketplace_item_not_found()
+    return item
+
+
+async def recheck_locked_source(
+    db: AsyncSession,
+    item: MarketplaceItem,
+    context: OrgContext,
+    user: CurrentUser,
+    authorize: ItemAuthorizer | None,
+) -> MarketplaceItem:
+    """Publication or access may have changed while waiting for the item lock."""
+    if is_postgres(db):
+        return await installable_source(db, item.id, context, user, authorize)
+    await db.refresh(item, ["latest_version_id"])
     return item

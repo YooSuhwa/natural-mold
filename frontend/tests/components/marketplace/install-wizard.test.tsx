@@ -2,6 +2,7 @@ import { render, screen, userEvent, waitFor } from '../../test-utils'
 import { InstallWizard } from '@/components/marketplace/install-wizard'
 import type { MarketplaceInstallation, MarketplaceItem } from '@/lib/types/marketplace'
 
+const mockReview = vi.hoisted(() => vi.fn())
 const mockInstall = vi.hoisted(() => vi.fn())
 const mockUseMarketplaceVersion = vi.hoisted(() => vi.fn())
 
@@ -30,6 +31,7 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/lib/hooks/use-marketplace', () => ({
   useMarketplaceVersion: mockUseMarketplaceVersion,
+  useReviewInstallation: mockReview,
   useInstallItem: () => ({ mutateAsync: mockInstall, isPending: false }),
 }))
 
@@ -172,7 +174,9 @@ describe('InstallWizard', () => {
     render(<InstallWizard item={agentItem()} open onOpenChange={vi.fn()} />)
 
     expect(
-      screen.getByText('버전 정보를 불러오지 못했습니다. 자격증명 설정 단계를 위해 다시 시도하세요.'),
+      screen.getByText(
+        '버전 정보를 불러오지 못했습니다. 자격증명 설정 단계를 위해 다시 시도하세요.',
+      ),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '다음' })).not.toBeInTheDocument()
     expect(screen.queryByText('버전 정보를 불러오는 중…')).not.toBeInTheDocument()
@@ -180,4 +184,41 @@ describe('InstallWizard', () => {
     await user.click(screen.getByRole('button', { name: '다시 시도' }))
     expect(refetch).toHaveBeenCalledTimes(1)
   })
+})
+
+it('rechecks only explicitly excluded optional paths without installing', async () => {
+  const user = userEvent.setup()
+  const mutate = vi.fn()
+  mockInstall.mockReset()
+  mockUseMarketplaceVersion.mockReturnValue({
+    data: { id: 'version-agent', payload: { manifest_version: 2 } },
+  })
+  mockReview.mockReturnValue({
+    mutate,
+    data: {
+      dependencies: [
+        { path: 'root', status: 'consent_required', required: true, can_exclude: false },
+        { path: 'root/child', status: 'consent_required', required: false, can_exclude: true },
+        {
+          path: 'root/child/tool',
+          status: 'binding_required',
+          required: false,
+          can_exclude: false,
+        },
+      ],
+      bindings_required: [{ paths: ['root/child/tool'], required: false, operations: ['send'] }],
+    },
+  })
+  render(<InstallWizard item={agentItem()} open onOpenChange={vi.fn()} />)
+  const exclude = screen.getByRole('checkbox', { name: 'root/child 제외' })
+  expect(screen.getByRole('button', { name: '선택 반영' })).toBeDisabled()
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  await user.click(exclude)
+  expect(screen.getByRole('status')).toHaveTextContent(
+    '선택을 반영해 필요한 연결을 다시 확인하세요.',
+  )
+  expect(screen.queryByText('root/child/tool')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '선택 반영' }))
+  expect(mutate).toHaveBeenCalledWith({ token: expect.any(String), excludedPaths: ['root/child'] })
+  expect(mockInstall).not.toHaveBeenCalled()
 })

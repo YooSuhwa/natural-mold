@@ -67,7 +67,7 @@ from app.marketplace.install.skill import (
     _refresh_skill_installation_bindings,
 )
 from app.marketplace.install.snapshot import _rmtree_skill_storage
-from app.marketplace.install.source_gate import installable_source
+from app.marketplace.install.source_gate import installable_source, recheck_locked_source
 from app.marketplace.install_locks import lock_marketplace_item_install
 from app.marketplace.schemas import (
     InstallMarketplaceItemIn,
@@ -125,7 +125,7 @@ async def install_item(
             raise marketplace_item_not_found()
 
     await lock_marketplace_item_install(db, item_id=item.id)
-    await db.refresh(item, ["latest_version_id"])
+    item = await recheck_locked_source(db, item, context, user, authorize)
     version = await _resolve_version(db, item=item, version_id=body.version_id)
     await require_evidence(db, context, version, body)
 
@@ -219,7 +219,7 @@ async def update_installation(
         raise marketplace_item_not_found()
 
     await lock_marketplace_item_install(db, item_id=item.id)
-    await db.refresh(item, ["latest_version_id"])
+    item = await recheck_locked_source(db, item, context, user, authorize)
     latest = await _resolve_version(db, item=item, version_id=None)
     if body.strategy != "keep_current":
         await require_evidence(db, context, latest, body, installation.id)

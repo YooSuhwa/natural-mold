@@ -230,3 +230,173 @@ async def test_keep_current_does_not_advance_uninspected_version(client, db, tmp
         assert result.status_code == 409, result.text
     await db.refresh(installed)
     assert installed.version_id == old.id and installed.is_dirty
+
+
+async def test_published_child_paths_and_shared_connections(client, db, monkeypatch):
+    import json
+
+    from app.config import settings
+    from app.models.agent_subagent import AgentSubAgentLink
+    from app.models.marketplace import MarketplaceVersion
+    from app.models.tool import AgentToolLink
+    from tests.test_marketplace_agent_publish import _make_agent_with_dependencies
+
+    monkeypatch.setattr(settings, "tool_installation_v2", True)
+    await _ensure_test_user(db)
+    parent, _ = await _make_agent_with_dependencies(db, include_skill=False)
+    child, _ = await _make_agent_with_dependencies(db)
+    parent_id, child_id = parent.id, child.id
+    tool_id = parent.tool_links[0].tool_id
+    db.add(AgentToolLink(tool_id=tool_id, agent_id=child_id, required=True))
+    child.skill_links[0].required = True
+    db.add(AgentSubAgentLink(parent_agent_id=parent_id, sub_agent_id=child_id, required=True))
+    await db.commit()
+    response = await client.post(
+        f"/api/marketplace/items/from-agent/{parent_id}",
+        json={"visibility": "private", "name": "Nested"},
+    )
+    assert response.status_code == 201, response.text
+    version = (await db.scalars(select(MarketplaceVersion))).one()
+    exported = json.dumps(version.payload)
+    for private in [parent_id, child_id, tool_id, "mcp.example.test", "skills/example"]:
+        assert str(private) not in exported
+    source = f"/api/marketplace/items/{version.item_id}"
+    response = await client.post(source + "/install-plan", json={})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert any(
+        p["kind"] == "skill" and p["path"].count("/") == 2 and p["required"]
+        for p in data["dependencies"]
+    )
+    assert len([p for p in data["dependencies"] if p["kind"] == "mcp"]) == 2
+    assert all(p["operations"] != ["read"] for p in data["dependencies"] if p["kind"] == "mcp")
+    shared = [group for group in data["bindings_required"] if len(group["paths"]) == 2]
+    assert len(shared) == 1 and shared[0]["required"]
+    assert (await client.post(source + "/install", json={})).status_code == 409
+
+
+async def test_optional_exclusion_changes_only_the_reviewed_branch(
+    client, db, tmp_path, monkeypatch
+):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    await _ensure_test_user(db)
+    item, version = await _make_published_skill_item(db, storage_path=tmp_path / "snapshot")
+    version.payload = {
+        "manifest_version": 2,
+        "dependency_graph": {
+            "nodes": [
+                {"logical_key": key, "kind": kind, "version": "a" * 64}
+                for key, kind in (("root", "skill"), ("web", "tool"), ("issues", "mcp"))
+            ],
+            "edges": [
+                {"parent": "root", "child": key, "required": key == "web", "operations": ["read"]}
+                for key in ("web", "issues")
+            ],
+        },
+    }
+    await db.commit()
+    url = f"/api/marketplace/items/{item.id}/install-plan"
+    prior = (await client.post(url, json={})).json()
+    token = str(uuid4())
+    body = {"client_request_id": token, "excluded_paths": ["root/issues"]}
+    resp = await client.post(url, json=body)
+    assert resp.status_code == 200, resp.text
+    review = resp.json()
+    assert review["digest"] != prior["digest"] and review["plan_id"] != prior["plan_id"]
+    assert [g["paths"] for g in review["bindings_required"]] == [["root/web"]]
+    assert [p["path"] for p in review["dependencies"] if p["status"] == "excluded"] == [
+        "root/issues"
+    ]
+    assert (await client.post(url, json=body)).json() == review
+    assert (await client.post(url, json={"client_request_id": token})).status_code == 409
+    for paths in (["root/web"], ["root"], ["unknown"], ["root/issues"] * 2):
+        assert (await client.post(url, json={"excluded_paths": paths})).status_code == 409
+    proof = {**body, "plan_id": review["plan_id"], "digest": review["digest"]}
+    assert (await client.post(url.removesuffix("-plan"), json=proof)).json()["error"][
+        "code"
+    ] == "intake_required"
+    assert (
+        await client.post(url.removesuffix("-plan"), json={**proof, "excluded_paths": []})
+    ).json()["error"]["code"] == "installation_plan_changed"
+    assert await db.scalar(select(MarketplaceInstallation)) is None
+
+
+def test_exclude_optional_parent_not_a_required_child_in_isolation():
+    from app.exceptions import AppError
+    from app.marketplace.dependency_plans import (
+        Edge,
+        Manifest,
+        Node,
+        inspect_paths,
+        review_exclusions,
+    )
+
+    paths = inspect_paths(
+        Manifest(
+            nodes=[
+                Node(logical_key="root", kind="agent", version="a" * 64),
+                Node(logical_key="child", kind="agent", version="a" * 64),
+                Node(logical_key="issues", kind="mcp", version="a" * 64),
+            ],
+            edges=[
+                Edge(parent="root", child="child", required=False, operations=("delegate",)),
+                Edge(parent="child", child="issues", required=True, operations=("read",)),
+                Edge(parent="root", child="issues", required=True, operations=("read",)),
+            ],
+        )
+    )
+    with pytest.raises(AppError):
+        review_exclusions(paths, ["root/child/issues"])
+    assert {p.path for p in review_exclusions(paths, ["root/child"]) if p.status == "excluded"} == {
+        "root/child",
+        "root/child/issues",
+    }
+
+
+async def test_legacy_publication_does_not_expand_unrelated_tools_when_off(db, monkeypatch):
+    from app.authz.org_context import OrgContext
+    from app.config import settings
+    from app.marketplace import publication_graph
+    from app.marketplace.agent_spec import _load_agent
+    from tests.test_marketplace_agent_publish import _make_agent_with_dependencies
+
+    monkeypatch.setattr(settings, "tool_installation_v2", False)
+    await _ensure_test_user(db)
+    parent, _ = await _make_agent_with_dependencies(db)
+    ctx = OrgContext(user_id=TEST_USER_ID, tenant_id=TEST_TENANT_ID, org_id=TEST_ORG_ID)
+    agent = await _load_agent(db, agent_id=parent.id, context=ctx)
+
+    def unexpected(*args):
+        pytest.fail("A v1 publication must not resolve account pins")
+
+    monkeypatch.setattr(publication_graph, "_direct_tool", unexpected)
+    assert await publication_graph.build_graph(db, "agent", agent, "hash") is None
+
+
+async def test_publication_stop_preserves_reviewed_version(client, db, tmp_path, monkeypatch):
+    from app.config import settings
+    from app.models.marketplace import MarketplaceItem, MarketplaceVersion
+    from tests.test_marketplace_publish import _make_user_skill
+
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    await _ensure_test_user(db)
+    skill = await _make_user_skill(db, tmp_path=tmp_path)
+    await db.commit()
+    body = {"visibility": "private", "name": "Reviewed skill"}
+    monkeypatch.setattr(settings, "tool_installation_v2", True)
+    result = await client.post(f"/api/marketplace/items/from-skill/{skill.id}", json=body)
+    assert result.status_code == 201, result.text
+    item_id = UUID(result.json()["id"])
+    version_id = UUID(result.json()["latest_version"]["id"])
+    monkeypatch.setattr(settings, "tool_installation_v2", False)
+    path = f"/api/marketplace/items/{item_id}"
+    stopped = await client.post(path + f"/versions/from-skill/{skill.id}", json=body)
+    assert stopped.status_code == 409, stopped.text
+    assert (
+        await db.get_one(MarketplaceItem, item_id, populate_existing=True)
+    ).latest_version_id == version_id
+    assert (await db.scalars(select(MarketplaceVersion))).one().id == version_id
+    assert (await client.post(path + "/install-plan", json={})).status_code == 200
+    assert (await client.post(path + "/install", json={})).status_code == 409

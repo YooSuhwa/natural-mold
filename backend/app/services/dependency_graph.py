@@ -38,9 +38,10 @@ def topological[K](edges: Iterable[tuple[K, K]]) -> list[K]:
 
 async def check_children(
     db: AsyncSession, ctx: OrgContext, parent: UUID, children: list[UUID]
-) -> None:
+) -> set[UUID]:
+    """Validate before resolving dependencies and return all reachable agent IDs."""
     if not children:
-        return
+        return {parent}
     link = AgentSubAgentLink
     edges = [(parent, i) for i in children]
     seen = {parent}
@@ -61,3 +62,4 @@ async def check_children(
         edges.extend((a, b) for a, b in rows)
         frontier = {b for _, b in rows} - seen
     topological(edges)
+    return seen

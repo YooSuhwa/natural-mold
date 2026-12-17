@@ -61240,6 +61240,11 @@
     "Path": {
       "additionalProperties": false,
       "properties": {
+        "can_exclude": {
+          "default": false,
+          "title": "Can Exclude",
+          "type": "boolean"
+        },
         "kind": {
           "enum": [
             "agent",
@@ -61275,7 +61280,8 @@
             "inspection_required",
             "binding_required",
             "depth_exceeded",
-            "consent_required"
+            "consent_required",
+            "excluded"
           ],
           "title": "Status",
           "type": "string"
@@ -61471,6 +61477,14 @@
           "format": "uuid",
           "title": "Client Request Id",
           "type": "string"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
         },
         "installation_id": {
           "anyOf": [

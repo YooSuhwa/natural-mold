@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -631,23 +632,76 @@ function PlanReview({
 }) {
   const t = useTranslations('marketplace.installWizard')
   const plan = useReviewInstallation(item.id, version)
-  const [token] = useState(() => crypto.randomUUID())
+  const [token, setToken] = useState(() => crypto.randomUUID())
+  const [excludedPaths, setExcludedPaths] = useState<string[]>([])
+  const options = plan.data?.dependencies.filter((dep) => dep.can_exclude) ?? []
+  const reviewed = plan.variables?.excludedPaths ?? []
+  const changed =
+    reviewed.length !== excludedPaths.length ||
+    reviewed.some((path) => !excludedPaths.includes(path))
+  const currentPlan = changed ? undefined : plan.data
+  function review() {
+    plan.mutate({ token, excludedPaths })
+  }
+  function setExcluded(path: string, checked: boolean) {
+    setToken(crypto.randomUUID())
+    setExcludedPaths((current) =>
+      checked ? [...current, path] : current.filter((value) => value !== path),
+    )
+  }
   return (
     <DialogShell open={open} onOpenChange={onOpenChange} size="lg" height="fixed">
       <DialogShell.Header title={t('title', { name: item.name })} />
       <DialogShell.Body>
         <p className="text-sm">{t('plan.pending')}</p>
+        {plan.isPending && <p role="status">{t('plan.checking')}</p>}
         {plan.isError && <p role="alert">{t('plan.error')}</p>}
+        {options.length > 0 && (
+          <fieldset className="mt-4 space-y-2" disabled={plan.isPending}>
+            <legend className="text-sm font-medium">{t('plan.exclude')}</legend>
+            {options.map(({ path }) => {
+              const inherited = excludedPaths.some((parent) => path.startsWith(parent + '/'))
+              return (
+                <label key={path} className="flex items-center gap-2 break-all text-sm">
+                  <Checkbox
+                    checked={inherited || excludedPaths.includes(path)}
+                    disabled={inherited}
+                    onCheckedChange={(checked) => setExcluded(path, checked)}
+                  />
+                  {t('plan.excludePath', { path })}
+                </label>
+              )
+            })}
+          </fieldset>
+        )}
+        {plan.data && changed && (
+          <p role="status" className="mt-4 text-sm">
+            {t('plan.changed')}
+          </p>
+        )}
+        {currentPlan && (
+          <p role="status" className="mt-4 text-sm text-muted-foreground">
+            {t('plan.reviewed', {
+              count: currentPlan.dependencies.filter((dep) => dep.status === 'excluded').length,
+            })}
+          </p>
+        )}
         <ul className="divide-y divide-border">
-          {plan.data?.dependencies
+          {currentPlan?.dependencies
             .filter((dep) => dep.status !== 'binding_required')
             .map((dep) => (
               <li key={dep.path} className="break-all py-3 text-sm">
                 {dep.path} · {t(dep.required ? 'plan.required' : 'plan.optional')} ·{' '}
-                {t(dep.status === 'depth_exceeded' ? 'plan.depth' : 'plan.review')}
+                {t(
+                  dep.status === 'excluded'
+                    ? 'plan.excluded'
+                    : dep.status === 'depth_exceeded'
+                      ? 'plan.depth'
+                      : 'plan.review',
+                )}
               </li>
             ))}
-          {plan.data?.bindings_required?.map((group) => (
+          {currentPlan?.bindings_required?.map((group) => (
             <li key={group.paths[0]} className="space-y-1 break-all py-3 text-sm">
               <p>
                 {group.operations.map((op) => t(`plan.${op}`)).join(', ')} ·{' '}
@@ -662,9 +716,9 @@ function PlanReview({
         <Button variant="outline" onClick={() => onOpenChange(false)}>
           {t('actions.close')}
         </Button>
-        {!plan.data && (
-          <Button disabled={plan.isPending} onClick={() => plan.mutate(token)}>
-            {t('plan.check')}
+        {(!plan.data || options.length > 0) && (
+          <Button disabled={plan.isPending || (!!plan.data && !changed)} onClick={review}>
+            {t(plan.data ? 'plan.apply' : 'plan.check')}
           </Button>
         )}
       </DialogShell.Footer>

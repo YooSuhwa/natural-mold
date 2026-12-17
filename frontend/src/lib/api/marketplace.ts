@@ -70,7 +70,7 @@ export const marketplaceApi = {
   getVersion: (versionId: string) =>
     apiFetch<MarketplaceVersionDetail>(`/api/marketplace/versions/${versionId}`),
 
-  plan: (itemId: string, versionId: string, token: string) =>
+  plan: (itemId: string, versionId: string, token: string, excludedPaths: string[] = []) =>
     apiFetch<{
       plan_id: string
       bindings_required: {
@@ -78,10 +78,20 @@ export const marketplaceApi = {
         required: boolean
         operations: ('read' | 'write' | 'send' | 'delete' | 'delegate')[]
       }[]
-      dependencies: { path: string; required: boolean; status: string; operations: string[] }[]
+      dependencies: {
+        path: string
+        can_exclude: boolean
+        required: boolean
+        status: string
+        operations: string[]
+      }[]
     }>('/api/marketplace/items/' + itemId + '/install-plan', {
       method: 'POST',
-      body: JSON.stringify({ version_id: versionId, client_request_id: token }),
+      body: JSON.stringify({
+        version_id: versionId,
+        client_request_id: token,
+        excluded_paths: excludedPaths,
+      }),
     }),
   install: (itemId: string, body: InstallMarketplaceItemBody) =>
     apiFetch<MarketplaceInstallation>(`/api/marketplace/items/${itemId}/install`, {

@@ -312,10 +312,10 @@ async def publish_skill(
             db.add(item)
             await db.flush()
 
-    from app.marketplace.dependency_plans import portable_graph
+    from app.marketplace.publication_graph import portable_graph
     from app.services.execution_contract.identity import digest
 
-    graph = await portable_graph(db, "skill", skill, skill.content_hash or "")
+    graph = await portable_graph(db, "skill", skill, skill.content_hash or "", item)
     version_id = uuid.uuid4()
     snapshot_target = resolve_data_path(_version_snapshot_dir(item.tenant_id, version_id))
     tmp_target = snapshot_target.with_suffix(".publish.tmp")
