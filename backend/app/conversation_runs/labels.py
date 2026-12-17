@@ -11,6 +11,7 @@ know (task id, agent name, status, result), so the same instructions apply to bo
 from __future__ import annotations
 
 import html
+import json
 from collections.abc import Mapping
 from typing import Final
 
@@ -77,6 +78,22 @@ def _fit(head: str, body: str, tail: str, cut: str = _CUT) -> str:
 
 def render(source: str, text: str, details: Mapping[str, str]) -> str:
     """The stored text of an agent's input, labelled for its source."""
+    if source == "team_message":
+        keys = ("message_id", "question_id", "from", "to", "kind", "expires_at", "from_id", "to_id")
+        frame = {k: details[k] for k in keys if k in details}
+        return (
+            _NOT_THE_USER
+            + "\n"
+            + json.dumps(
+                {
+                    **frame,
+                    "required": details.get("required") == "true",
+                    "source": source,
+                    "text": text,
+                },
+                ensure_ascii=False,
+            )
+        )
     if source == SUBAGENT_RESULT:
         status = details.get("status", "success")
         head = (
