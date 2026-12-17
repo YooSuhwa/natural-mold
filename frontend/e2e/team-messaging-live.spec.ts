@@ -66,7 +66,7 @@ const scenarios: Scenario[] = [
     roles: [
       research,
       delivery,
-      ['디자이너', '서식', '파일이나 도구 사용 없이 간략한 표의 열 이름만 채팅으로 제안하세요.'],
+      ['디자이너', '서식', '동료 목록에서 담당 업무를 확인한 뒤 파일 작성 없이 간략한 표의 열 이름만 제안하세요.'],
     ],
     sender: '리서처',
     recipient: '분석가',
@@ -92,7 +92,7 @@ const scenarios: Scenario[] = [
       [
         '분석가',
         '집계',
-        '동료 목록에서 공개된 업무 범위로 해외 담당자만 찾아 표본을 필수 질문으로 직접 확인하세요.',
+        '동료 목록에서 국내와 해외 두 업무 범위를 모두 확인하세요. 한쪽이 빠져 있으면 목록을 다시 조회하세요. 해외 담당자에게만 표본을 필수 질문으로 직접 확인하세요.',
       ],
     ],
     sender: '분석가',
@@ -194,6 +194,12 @@ for (const scenario of scenarios) {
           code + '-' + round,
           async () => {
             const roles = [...scenario.roles]
+            if (code === 'L02')
+              roles[0] = [
+                research[0],
+                research[1],
+                research[2] + ' 서식 담당도 목록에 있어야 시작하세요. 없으면 목록을 다시 확인하세요.',
+              ]
             if (code === 'L03') roles.splice(0, round - 1).forEach((role) => roles.push(role))
             const children: string[] = []
             for (const role of roles) children.push(await create(role))
@@ -201,10 +207,20 @@ for (const scenario of scenarios) {
               code === 'L06'
                 ? '두 담당자가 협업한 결과를 보고하세요.'
                 : '각 담당자를 먼저 start_team_task로 모두 시작한 뒤 wait_team_task로 한 번에 한 건씩 결과를 받으세요. 질문에 답한 뒤에는 같은 작업을 다시 기다리세요. 파일 작성이나 다른 작업은 하지 마세요.'
+            const order =
+              code === 'L03'
+                ? [
+                    '해외 리서처, 국내 리서처, 분석가',
+                    '국내 리서처, 해외 리서처, 분석가',
+                    '해외 리서처, 분석가, 국내 리서처',
+                  ][round - 1]
+                : ''
             const assignment =
               code === 'L01' || code === 'L04'
                 ? '당신이 제품 기획자입니다. 등록된 리서처 한 명만 await_question=false로 시작하세요. 임시 역할을 만들지 마세요.'
-                : code === 'L02' || code === 'L03' || code === 'L05'
+                : code === 'L03'
+                  ? order + ' 순서대로 바로 시작하세요. 해외 담당만 await_question=true입니다. 분석가는 국내외 두 담당자의 범위를 모두 확인해야 합니다.'
+                  : code === 'L02' || code === 'L05'
                   ? '응답자만 await_question=true로 먼저 시작한 뒤 바로 질문자와 나머지 담당자를 시작하세요. 질문자가 직접 동료 목록에서 찾아 필수 질문을 보내야 합니다.'
                   : ''
             const parent = await create(
