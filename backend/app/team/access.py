@@ -6,6 +6,7 @@ from uuid import UUID, uuid5
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.child_task_authorization import child_history_target, child_history_target_is_current
 from app.authz.conversation_scope import load_private_conversation
 from app.authz.execution_access import Pins, check_access, utc
 from app.authz.execution_transaction_tracker import claimed_locks
@@ -76,6 +77,23 @@ def snapshot(run: ConversationRun, pins: Pins) -> str:
     if not marker or bool(run.runtime_materialization_sha256) != bool(run.runtime_materialized_at):
         raise deny()
     return digest([marker, str(pins.credentials), pins.files, pins.policy_epoch])
+
+
+async def authorize_child(
+    db: AsyncSession, ctx: OrgContext, run: ConversationRun, actor: Participant
+) -> None:
+    from app.models.organization import Organization
+
+    if not actor.actor_agent_id:
+        raise deny()
+    epoch = await db.scalar(select(Organization.authz_epoch).filter_by(id=ctx.org_id))
+    if epoch is None:
+        raise deny()
+    target = await child_history_target(
+        db, ctx, run.id, actor.actor_agent_id, conversation_id=run.conversation_id, epoch=epoch
+    )
+    if not target or not await child_history_target_is_current(db, ctx, target, (run.id,)):
+        raise deny()
 
 
 async def _child(db: AsyncSession, actor: Participant, invocation: UUID) -> ConversationChildTask:
@@ -168,6 +186,7 @@ async def join(
 
         if not await child_instructions_allowed(db, ctx):
             raise deny()
+        await authorize_child(db, ctx, run, actor)
         await _child(db, actor, delegation)
         root = await db.scalar(
             select(Participant)
@@ -231,6 +250,10 @@ async def resolve(db: AsyncSession, team: Team, task_id: UUID, pins: Pins, actio
         or snapshot(run, pins) != task.runtime_digest
     ):
         raise deny()
+    if task.mode == "delegated":
+        await authorize_child(db, ctx, run, actor)
+    elif task.mode != "root":
+        raise deny()
     if action != "publish":
         if (
             team.closed
@@ -246,8 +269,6 @@ async def resolve(db: AsyncSession, team: Team, task_id: UUID, pins: Pins, actio
             if not await child_instructions_allowed(db, ctx):
                 raise deny()
             await _child(db, actor, task.delegation_id)
-        elif task.mode != "root":
-            raise deny()
     current = await read_policy(db, ctx, actor.actor_agent_id)
     if current.revision < int(task.policy):
         raise deny()

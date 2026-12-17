@@ -43,6 +43,29 @@ async def members(db, run, actor, fence, count):
     db.add(child)
     await db.flush()
     db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=child.id, position=0))
+    from app.models.agent_lifecycle import ConversationRunAgent
+
+    run.resource_owner_user_id = run.on_behalf_of_user_id = run.credential_subject_user_id = (
+        ctx.user_id
+    )
+    for item, role in ((parent, "root"), (child, "subagent")):
+        if not await db.scalar(
+            select(ConversationRunAgent.id).filter_by(run_id=run.id, agent_id_snapshot=item.id)
+        ):
+            db.add(
+                ConversationRunAgent(
+                    run_id=run.id,
+                    agent_id=item.id,
+                    agent_id_snapshot=item.id,
+                    role=role,
+                    path=[str(parent.id)] if role == "root" else [str(parent.id), str(child.id)],
+                    invoker_type="user" if role == "root" else "subagent",
+                    resource_owner_user_id=ctx.user_id,
+                    credential_subject_user_id=ctx.user_id,
+                    on_behalf_of_user_id=ctx.user_id,
+                    identity_mode_at_accept=item.identity_mode,
+                )
+            )
     run.recovery_runtime_digest = "a" * 64
     delegate = Participant(
         **Scope(ctx.tenant_id, ctx.org_id).columns(),

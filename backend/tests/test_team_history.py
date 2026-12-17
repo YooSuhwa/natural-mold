@@ -45,3 +45,19 @@ async def test_user_decision_is_exclusive_and_scoped(db, required, choice, outco
     conv.active_branch_checkpoint_id = "new"
     await db.commit()
     assert (await history(db, ctx, conv))["messages"] == []
+
+
+async def test_missing_admission_pin_hides_both_sides(db):
+    from sqlalchemy import delete
+
+    from app.models.agent_lifecycle import ConversationRunAgent
+
+    root, a, b = await setup(db)
+    ctx = root.fence.tenant
+    conv = await db.get_one(Conversation, root.fence.conversation_id)
+    await send(db, a, "scope", "question", "국내만?", to=b.task_id)
+    await db.commit()
+    assert len((await history(db, ctx, conv))["messages"]) == 1
+    await db.execute(delete(ConversationRunAgent).where(ConversationRunAgent.role == "subagent"))
+    await db.commit()
+    assert not (await history(db, ctx, conv))["messages"]
