@@ -347,3 +347,37 @@ async def test_cancelled_child_cannot_publish_late_success_from_values() -> None
             )
         ]
     assert [e["params"]["data"] for e in events if e["method"] == "tools"] == [sibling]
+
+
+def test_async_target_must_match_the_pinned_child_and_delivery_options(monkeypatch):
+    from app.agent_runtime.runtime_config import AsyncSubagentTarget
+    from app.config import settings
+
+    cfg, child = managed()
+    target = AsyncSubagentTarget(str(child.child_agent_id), child.role, "verify")
+    cfg.async_subagents = (target,)
+    monkeypatch.setattr(settings, "team_messaging_enabled", False)
+    assert recovery_runtime_digest(cfg, version=2) is None
+    monkeypatch.setattr(settings, "team_messaging_enabled", True)
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    assert recovery_runtime_digest(cfg, version=1) is None
+    original = recovery_runtime_digest(cfg, version=2)
+    assert original
+    assert original == recovery_runtime_digest(replace(cfg), version=2)
+    for changed in (
+        replace(target, notify_parent=False),
+        replace(target, update_strategy="interrupt"),
+    ):
+        cfg.async_subagents = (changed,)
+        current = recovery_runtime_digest(cfg, version=2)
+        assert current and current != original
+    for rejected in (
+        (target, target),
+        (replace(target, agent_id=str(uuid4())),),
+        (replace(target, name="other"),),
+    ):
+        cfg.async_subagents = rejected
+        assert recovery_runtime_digest(cfg, version=2) is None
+    cfg.async_subagents = (target,)
+    child.recovery_pin = None
+    assert recovery_runtime_digest(cfg, version=2) is None

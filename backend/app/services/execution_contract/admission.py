@@ -294,7 +294,11 @@ async def transition(db: AsyncSession, run: ConversationRun) -> None:
 
         from .operations import cancel_plans
 
-        if "team_question_start" in (run.metadata_json or {}):
+        if req.source_kind == "chat" and await db.scalar(
+            select(ConversationRun.metadata_json["team_question_start"].as_string()).where(
+                ConversationRun.id == run.id
+            )
+        ):
             from app.team.activation import retire
 
             await retire(db, run)

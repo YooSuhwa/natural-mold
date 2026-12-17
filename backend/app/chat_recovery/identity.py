@@ -14,7 +14,7 @@ import hmac
 import json
 import stat
 import uuid
-from dataclasses import fields
+from dataclasses import asdict, fields
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
@@ -277,10 +277,36 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
         for entry in cfg.tools_config:
             if entry.get(CONNECTION_REVISION) is not None:
                 redaction -= collect_secret_values(entry.get("credentials"))
+    if cfg.async_subagents and not cfg.subagents_config:
+        return None
     if cfg.subagents_config:
         children = _managed_children(cfg)
-        if not children or cfg.room_execution or cfg.async_subagents:
+        if not children or cfg.room_execution:
             return None
+        if cfg.async_subagents:
+            # AgentConfig contains dataclasses. Pin only the server-selected
+            # subset of this exact managed tree and every delivery option.
+            if (
+                version != 2
+                or not settings.team_messaging_enabled
+                or not settings.inbox_agent_sources_enabled
+                or cfg.run_path != "chat"
+                or cfg.independent_job
+                or cfg.goal_context
+                or cfg.goal_followup
+            ):
+                return None
+            roles = {(c["id"], c["role"]) for c in children}
+            seen: set[str] = set()
+            for target in cfg.async_subagents:
+                if (
+                    (target.agent_id, target.name) not in roles
+                    or target.agent_id in seen
+                    or target.update_strategy not in ("enqueue", "interrupt")
+                ):
+                    return None
+                seen.add(target.agent_id)
+            values["async_subagents"] = [asdict(t) for t in cfg.async_subagents]
         values["subagents_config"] = children
         values["resolved_model_credential_version"] = cfg.resolved_model_credential_version
     if cfg.room_instructions is not None:

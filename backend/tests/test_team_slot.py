@@ -81,7 +81,14 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
 
     _limit(monkeypatch, ASYNC_MAX_CONCURRENT, 1)
     monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
-    _, _, conv, model, _, _, parent, _, owner = await messaging_parent(db, monkeypatch, peer=peer)
+    _, _, conv, model, _, parent_run, parent, _, owner = await messaging_parent(
+        db, monkeypatch, peer=peer
+    )
+    if idle:
+        from app.chat_recovery.identity import pin_recovery_digest
+
+        cfg = parent_config(parent_run, parent)
+        assert pin_recovery_digest(parent_run, cfg)
     model.context_window, model.max_output_tokens = 1000, 100
     model.cost_per_input_token = model.cost_per_output_token = Decimal("0.01")
     await db.commit()
@@ -467,8 +474,11 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
             assert await open_agent_task_count(db, conv.id, OWNER) == 1
             assert not await try_queue(db, OWNER, q.id)
             return
+        await db.commit()
+        if not sessions:
+            await handoff_to_worker(monkeypatch, item, activation, cfg)
         await transition_run(db, activation, "running", worker_instance_id="answer")
-        activation.recovery_runtime_digest = "a" * 64
+        assert pin_recovery_digest(activation, cfg)
         answerer = claim_run_owner(activation, "answer")
         await db.commit()
         await answer_in_active_graph(answerer, q.id)
@@ -757,3 +767,64 @@ async def answer_in_sibling(db, job, name, tmp_path, q, registry, seen):
         assert outcome == "completed"
     finally:
         await registry.terminalize(job.child_run_id)
+
+
+def parent_config(run, parent):
+    from dataclasses import replace
+    from uuid import UUID
+
+    from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
+    from app.chat_recovery.identity import child_runtime_pin
+    from tests.agent_runtime.test_chat_recovery_identity import _config
+
+    cfg = replace(
+        _config(),
+        org_context=OWNER,
+        agent_id=str(run.agent_id),
+        user_id=str(OWNER.user_id),
+        thread_id=str(run.conversation_id),
+        tools_config=[],
+    )
+    target = parent.target
+    lifecycle = ChildTaskLifecycle(OWNER, run.conversation_id, UUID(target.agent_id), target.name)
+    spec = {
+        "name": target.name,
+        "tools": [],
+        "system_prompt": "verify",
+        "description": target.description,
+    }
+    lifecycle.recovery_pin = child_runtime_pin(
+        replace(cfg, agent_id=target.agent_id, run_path="subagent"), spec
+    )
+    cfg.subagents_config = [{**spec, "middleware": [lifecycle.middleware()]}]
+    cfg.async_subagents = (target,)
+    return cfg
+
+
+async def handoff_to_worker(monkeypatch, item, activation, cfg):
+    from unittest.mock import AsyncMock
+
+    from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
+    from app.services import conversation_run_queue_worker as queue
+    from app.services.conversation_run_queue_launch import launch_claimed_input_here
+    from tests.sqlite_test_engine import TestSession
+
+    start = AsyncMock()
+    with monkeypatch.context() as patch:
+        patch.setattr("app.database.async_session", TestSession)
+        patch.setattr(queue, "resolve_agent_context", AsyncMock(return_value=cfg))
+        patch.setattr(queue, "start_conversation_run", start)
+        from app.team.offers import background_replies
+
+        assert await background_replies(cfg)
+        await launch_claimed_input_here(item.id, expected_run_id=activation.id)
+        if not start.await_count:
+            from app.database import tenant_session
+
+            async with tenant_session(OWNER) as db:
+                row = await _run(db, activation.id)
+                pytest.fail(str((row.status, row.error_code)))
+    start.assert_awaited_once()
+    assert start.await_args and start.await_args.kwargs["moldy_source"] == "chat"
+    [message] = start.await_args.kwargs["input_payload"]["messages"]
+    assert message["response_metadata"] == {INBOX_INPUT_MARKER: True}

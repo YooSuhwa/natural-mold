@@ -229,7 +229,7 @@ async def valid_input(db: AsyncSession, ctx: OrgContext, item: ConversationRunIn
         or item.input_payload != {"messages": [{"role": "user", "content": NOTICE}]}
     ):
         return False
-    run = await db.get_one(ConversationRun, item.run_id)
+    run = await db.get_one(ConversationRun, item.run_id, populate_existing=True)
     meta = run.metadata_json or {}
     if (
         run.execution_contract_version != 1
