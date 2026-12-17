@@ -20,7 +20,7 @@ from app.agent_runtime.delegated_child_control import active_child
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.model_input_receipt import observe_message_delivery, text_digest
 from app.chat_recovery.fence import RunFence, current_run_fence, open_run_session
-from app.models.team import Message
+from app.models.team import Delivery, Message
 from app.services.execution_contract.identity import ContractError
 from app.team.access import clock, deny
 from app.team.delivery import pending
@@ -52,14 +52,21 @@ async def claim_next(fence: RunFence) -> dict[UUID, str]:
             from app.team.messages import blockers, question
 
             q = await question(db, team, receiver.task.waiting_for)
-            if not receiver.task.interrupt:
-                if not q.accepted_at or (await blockers(db, receiver))[0]:
-                    await db.commit()
-                    interrupt(waiting(q.id))
-                    raise deny()
-                receiver.task.state = "running"
-                receiver.task.waiting_for = None
-                await db.flush()
+            if receiver.task.interrupt:
+                from app.team.wakeup import dispatch_reply
+
+                return await dispatch_reply(db, session, team, receiver, q)
+            if not q.accepted_at or (await blockers(db, receiver))[0]:
+                await db.commit()
+                interrupt(waiting(q.id))
+                raise deny()
+            reply = await db.scalar(select(Message).filter_by(question_id=q.id, team_id=team.id))
+            if not reply or reply.read_at or reply.state not in ("hold", "resume", "next"):
+                raise deny()
+            reply.state = "next"
+            receiver.task.state = "running"
+            receiver.task.waiting_for = None
+            await db.flush()
         if receiver.task.state != "running":
             raise deny()
         ids = await db.scalars(
@@ -132,7 +139,7 @@ async def confirm_saved(fence: RunFence) -> None:
         session = await runtime_session(db, fence)
         if not session:
             return
-        await session.begin(db)
+        _, receiver = await session.begin(db)
         rows = (
             await db.scalars(
                 select(Message)
@@ -179,6 +186,28 @@ async def confirm_saved(fence: RunFence) -> None:
         }
         for row in rows:
             if row.model_output_id in outputs:
+                if receiver.task.waiting_for and row.question_id == receiver.task.waiting_for:
+                    receipt = await db.scalar(
+                        select(Delivery)
+                        .filter_by(
+                            team_id=session.team_id,
+                            task_id=session.task_id,
+                            message_id=row.id,
+                            run_id=fence.run_id,
+                            generation=fence.generation,
+                            active=True,
+                            state="dispatched",
+                        )
+                        .with_for_update()
+                    )
+                    if not receipt:
+                        raise deny()
+                    receipt.active = False
+                    receipt.state = "consumed"
+                    receiver.task.waiting_for = None
+                    receiver.task.interrupt = None
+                    receiver.task.state = "running"
+                    receiver.task.checkpoint = saved.checkpoint["id"]
                 row.state = "consumed"
                 row.read_at = await clock(db)
                 row.consuming_checkpoint = saved.checkpoint["id"]
@@ -199,7 +228,15 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
         try:
             async with self.permit():
                 items = await claim_next(fence)
-        except (ContractError, DispatchDeniedError):
+        except (ContractError, DispatchDeniedError) as exc:
+            from app.chat_recovery.fence import ExecutionPermissionChanged
+            from app.models.conversation_run import ConversationRun
+            from app.team.parking import RESUME
+
+            async with open_run_session(fence) as db:
+                run = await db.get(ConversationRun, fence.run_id)
+                if run and RESUME in (run.metadata_json or {}):
+                    raise ExecutionPermissionChanged("Team reply unavailable") from exc
             return await handler(
                 request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
             )

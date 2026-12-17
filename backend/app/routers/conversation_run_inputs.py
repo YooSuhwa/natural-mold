@@ -296,8 +296,12 @@ async def decide_team_message(
 
     await require_private_conversation(db, conversation_id, context)
     try:
-        await decide(db, context, conversation_id, team_id, question_id, choice)
+        wake = await decide(db, context, conversation_id, team_id, question_id, choice)
         await db.commit()
+        if wake:
+            from app.team.wakeup import try_queue
+
+            await try_queue(db, context, wake)
     except (ContractError, ValueError):
         raise HTTPException(
             409, "질문 상태가 바뀌었어요. 새로고침 후 다시 확인해 주세요."

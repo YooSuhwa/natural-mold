@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.execution_access import utc
+from app.authz.execution_access import Pins, utc
 from app.conversation_runs.automatic import automatic_limit_reached
 from app.conversation_runs.labels import render
 from app.models.execution_contract import Attempt
@@ -15,7 +15,7 @@ from app.models.team import Delivery, Message, Team
 from app.services.execution_contract.budget import Lifetime, Quote, reserve
 from app.services.execution_contract.effects import Intent, claim_effect, plan_effect
 from app.services.execution_contract.identity import ContractError, digest
-from app.team.access import Bound, clock, deny, owner, pair, screen
+from app.team.access import Bound, clock, deny, owner, pair, resolve, screen
 from app.team.contract import action
 from app.team.messages import TeamSession, blockers, display, question
 from app.tenancy.limit_capacity import require_run_capacity
@@ -40,6 +40,18 @@ async def pending(
     db: AsyncSession, s: TeamSession, mid: UUID, *, batch: frozenset[UUID] = frozenset()
 ) -> tuple[Team, Bound, Message, str, str]:
     team, target = await s.begin(db)
+    return await inspect_pending(db, team, target, mid, s.pins, batch=batch)
+
+
+async def inspect_pending(
+    db: AsyncSession,
+    team: Team,
+    target: Bound,
+    mid: UUID,
+    pins: dict[UUID, Pins],
+    *,
+    batch: frozenset[UUID] = frozenset(),
+) -> tuple[Team, Bound, Message, str, str]:
     task = target.task
     row = await db.scalar(
         select(Message)
@@ -48,16 +60,20 @@ async def pending(
     )
     if not row or row.state not in ("next", "resume", "start", "hold", "reserved") or row.read_at:
         raise deny()
-    sender = await s.bind(
+    proof = pins.get(row.sender_id)
+    if not proof or proof.context != target.pins.context:
+        raise deny()
+    sender = await resolve(
         db,
         team,
         row.sender_id,
+        proof,
         "send",
         accepted=row.kind in ("share", "report", "reply", "decision", "skip"),
     )
     from app.team.context import check_context
 
-    await check_context(db, s.fence.tenant, team, sender=row.sender_id, before=row)
+    await check_context(db, target.pins.context, team, sender=row.sender_id, before=row)
     safe = await checked_body(db, row, sender, target)
     now = await clock(db)
     blocked, until = await blockers(db, target)
@@ -139,18 +155,34 @@ async def capacity(db: AsyncSession, team: Team, target: Bound) -> None:
 
 async def prepare(db: AsyncSession, s: TeamSession, mid: UUID, quote: Quote) -> Delivery:
     team, target, row, plan, body = await pending(db, s, mid)
+    return await reserve_input(
+        db, team, target, row, plan, body, quote, target.run.id, s.fence.generation
+    )
+
+
+async def reserve_input(
+    db: AsyncSession,
+    team: Team,
+    target: Bound,
+    row: Message,
+    plan: str,
+    body: str,
+    quote: Quote,
+    run_id: UUID,
+    generation: int,
+) -> Delivery:
     task = target.task
+    mid = row.id
     if not team.budget or team.budget <= 0:
         raise ContractError("budget_required")
     old = await db.scalar(select(Delivery).filter_by(team_id=team.id, task_id=task.id, active=True))
-    if old and (
-        old.message_id != mid or old.generation != s.fence.generation or old.run_id != target.run.id
-    ):
+    if old and (old.message_id != mid or old.generation != generation or old.run_id != run_id):
         raise deny()
     if not old and task.state != "running":
         if team.automatic >= 10:
             raise ContractError("automatic_limit")
-        await capacity(db, team, target)
+        if run_id == target.run.id:
+            await capacity(db, team, target)
     intent = Intent(
         str(mid), f"team:{mid}", "paid", digest(body), plan, "none", str(task.delegation_id)
     )
@@ -165,12 +197,12 @@ async def prepare(db: AsyncSession, s: TeamSession, mid: UUID, quote: Quote) -> 
     if task.state != "running":
         team.automatic += 1
     delivery = Delivery(
-        **owner(s.fence.tenant),
+        **owner(target.pins.context),
         team_id=team.id,
         task_id=task.id,
         message_id=mid,
-        run_id=target.run.id,
-        generation=s.fence.generation,
+        run_id=run_id,
+        generation=generation,
         attempt=1,
         effect_id=effect.effect_id,
         reservation_id=hold.reservation_id,

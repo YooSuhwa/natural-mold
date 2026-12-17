@@ -71,3 +71,40 @@ async def expire_due(
         except SQLAlchemyError as exc:
             logger.warning("Team expiry deferred (%s)", type(exc).__name__)
     return count
+
+
+async def wake_replies(
+    platform: Callable[[], AsyncSession], tenant: Callable[[OrgContext], AsyncSession]
+) -> int:
+    from app.config import settings
+    from app.models.team import Task
+    from app.team.wakeup import try_queue
+
+    if not settings.team_messaging_enabled or not settings.inbox_agent_sources_enabled:
+        return 0
+    count = 0
+    async with platform() as db:
+        items = (
+            await db.execute(
+                select(Message.id, Team.tenant_id, Team.org_id, Team.user_id)
+                .join(Team, Team.id == Message.team_id)
+                .join(Task, Task.id == Message.recipient_id)
+                .where(
+                    Team.closed.is_(False),
+                    Task.mode == "independent",
+                    Task.state == "waiting",
+                    Task.interrupt.is_not(None),
+                    Task.waiting_for == Message.question_id,
+                    Message.state.in_(("resume", "hold")),
+                    Message.read_at.is_(None),
+                    Message.expires_at > await clock(db),
+                )
+                .order_by(Message.expires_at, Message.id)
+            )
+        ).all()
+    for mid, tid, org, user in items:
+        ctx = OrgContext(tenant_id=tid, org_id=org, user_id=user)
+        async with tenant(ctx) as db:
+            if await try_queue(db, ctx, mid):
+                count += 1
+    return count

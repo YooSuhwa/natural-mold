@@ -1,5 +1,6 @@
 """A parked task has a committed root interrupt and no active worker slot."""
 
+from contextvars import ContextVar
 from uuid import UUID
 
 from sqlalchemy import select
@@ -22,6 +23,7 @@ from app.team.continuation import only_interrupt
 
 WAIT = "team_reply_wait"
 RESUME = "team_reply_resume"
+permitted_parent: ContextVar[UUID | None] = ContextVar("team_reply_parent", default=None)
 
 
 async def price(db: AsyncSession, team: Team, run: ConversationRun) -> Quote:
@@ -135,6 +137,7 @@ async def bind_interrupt(db: AsyncSession, run: ConversationRun, request: Execut
     task.interrupt = run.interrupt_id = iid
     run.metadata_json = {
         **(run.metadata_json or {}),
+        "team_user_decision": q.decision == "user",
         WAIT: {"question": str(q.id), "task": str(task.id), "checkpoint": cp, "version": q.version},
     }
     return True

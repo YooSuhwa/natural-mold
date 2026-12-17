@@ -262,6 +262,7 @@ async def create_run_from_locked_proof(
     if active is not None:
         raise _conflict("Conversation already has an active run")
 
+    team_resume = False
     interrupted_parent = None
     if source == "resume":
         if parent_run_id is None:
@@ -294,6 +295,13 @@ async def create_run_from_locked_proof(
                 and latest.interrupt_id != interrupt_id
             ):
                 raise _conflict("Resume interrupt id does not match the interrupted run")
+            from app.team.parking import RESUME, WAIT, permitted_parent
+
+            team_resume = WAIT in (latest.metadata_json or {})
+            if team_resume != (permitted_parent.get() == latest.id) or team_resume != (
+                RESUME in (metadata or {})
+            ):
+                raise _conflict("Resume does not match the pending decision")
             interrupted_parent = latest
             if inherited := inherited_manifest(latest.metadata_json):
                 metadata = {**(metadata or {}), **inherited}
@@ -302,7 +310,7 @@ async def create_run_from_locked_proof(
             except RuntimePolicySnapshotError as exc:
                 raise ConflictError(exc.code, exc.code) from None
 
-    await admit_run(db, attribution, enforce=source != "resume")
+    await admit_run(db, attribution, enforce=source != "resume" or team_resume)
     if attribution is None or attribution.run_source == "CHAT":
         metadata = {**(metadata or {}), FEATURE_SNAPSHOT: capture_run_features(proof, context)}
     run = ConversationRun(

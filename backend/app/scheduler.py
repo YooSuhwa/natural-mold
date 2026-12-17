@@ -915,13 +915,17 @@ async def sweep_stale_conversation_runs() -> None:
     본문은 ``app.services.conversation_run_service``로 이관 (BE-S9).
     """
     from app.services import conversation_run_service
-    from app.team.expiry import expire_due
+    from app.team.expiry import expire_due, wake_replies
 
     await conversation_run_service.sweep_stale_conversation_runs(
         session_factory=platform_sessions("scheduler.run_sweep", maker=async_session)
     )
     from app.database import tenant_session
 
+    await wake_replies(
+        platform_sessions("scheduler.run_sweep", maker=async_session),
+        lambda ctx: tenant_session(ctx, maker=async_session),
+    )
     await expire_due(
         platform_sessions("scheduler.run_sweep", maker=async_session),
         lambda ctx: tenant_session(ctx, maker=async_session),

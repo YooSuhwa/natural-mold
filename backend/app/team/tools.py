@@ -85,6 +85,7 @@ async def _execute(name: str, **args: Any) -> str:
     call = active.call
     async with open_run_session(fence) as db:
         reference_task = None
+        wake = None
         try:
             s = await runtime_session(db, fence)
             if not s:
@@ -114,6 +115,8 @@ async def _execute(name: str, **args: Any) -> str:
                     row = await send(db, s, call.call_id, "reply", **args)
                 else:
                     raise deny()
+                if row.question_id and row.state in ("resume", "hold"):
+                    wake = row.id
                 result = {
                     "message_id": str(row.id),
                     "status": row.state,
@@ -144,6 +147,10 @@ async def _execute(name: str, **args: Any) -> str:
         await complete_tool(db, fence, call, "completed")
         await db.commit()
         active.stored = True
+        if wake:
+            from app.team.wakeup import try_queue
+
+            await try_queue(db, fence.tenant, wake)
         return content
 
 

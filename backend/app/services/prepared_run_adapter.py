@@ -326,10 +326,18 @@ class PreparedRunResolver:
             and run.run_source == "CHAT"
             else {}
         )
-        if cfg.independent_job and run.execution_contract_version == 1 and run.source == "start":
+        if (
+            cfg.independent_job
+            and run.execution_contract_version == 1
+            and (run.source == "start" or "team_reply_resume" in (run.metadata_json or {}))
+        ):
             from app.team.independent import prepared_members
 
             team = await prepared_members(db, request.context, run)
+        if "team_reply_resume" in (run.metadata_json or {}) and not team:
+            from app.team.access import deny
+
+            raise deny()
         return build_preparation_inputs(
             PreparedRunSources(
                 cfg=cfg,

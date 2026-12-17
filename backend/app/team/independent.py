@@ -22,7 +22,7 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.models.team import Task, Team
 from app.services.execution_contract.admission import accept, bind_participant, request_for_run
 from app.services.execution_contract.identity import Origin, Scope, digest, fingerprints
-from app.team.access import deny, encode_pins, join, lock_team, owner, snapshot
+from app.team.access import Bound, deny, encode_pins, join, lock_team, owner, snapshot
 from app.team.settings import read_policy
 
 
@@ -121,11 +121,12 @@ async def register_job(
 async def registered(
     db: AsyncSession, ctx: OrgContext, run: ConversationRun, *, history: bool = False
 ) -> tuple[IndependentChatJob, Team, Participant]:
+    root_run = await original(db, run)
     job = await db.scalar(
         select(IndependentChatJob)
         .where(
             private_scope_predicate(IndependentChatJob, ctx),
-            IndependentChatJob.child_run_id == run.id,
+            IndependentChatJob.child_run_id == root_run.id,
             IndependentChatJob.child_agent_id == run.agent_id,
             IndependentChatJob.child_conversation_id == run.conversation_id,
             IndependentChatJob.origin == "agent",
@@ -146,7 +147,7 @@ async def registered(
                 Participant.caller_user_id == ctx.user_id,
                 ExecutionRequest.source_kind == "start",
                 ExecutionRequest.source_id == str(job.id),
-                ExecutionRequest.root_run_id == run.id,
+                ExecutionRequest.root_run_id == root_run.id,
                 ExecutionRequest.conversation_id == job.child_conversation_id,
                 Team.tenant_id == ctx.tenant_id,
                 Team.org_id == ctx.org_id,
@@ -210,7 +211,7 @@ async def join_job(db: AsyncSession, fence: RunFence, *, create: bool) -> tuple[
     ):
         raise deny()
     prior = await db.scalar(select(Task).filter_by(team_id=team.id, delegation_id=job.id))
-    if not prior and create:
+    if not prior and create and run.source == "start":
         team = await lock_team(db, ctx, team.id, fence, joining=job.child_conversation_id)
         if not (await check_access(db, actor.participant_id, "child", pins)).allowed:
             raise deny()
@@ -246,7 +247,8 @@ async def join_job(db: AsyncSession, fence: RunFence, *, create: bool) -> tuple[
     if (
         not prior
         or prior.participant_id != actor.participant_id
-        or prior.runtime_digest != snapshot(run, pins)
+        or prior.runtime_digest != snapshot(await original(db, run), pins)
+        or prior.credential_refs != encode_pins(pins)
     ):
         raise deny()
     return team, prior.id
@@ -267,3 +269,44 @@ async def prepared_members(
         agent: (await read_policy(db, ctx, agent)).revision
         for agent in (job.parent_agent_id, job.child_agent_id)
     }
+
+
+async def original(db: AsyncSession, run: ConversationRun) -> ConversationRun:
+    if run.source == "start":
+        return run
+    from app.models.execution_contract import Continuation
+    from app.team.parking import RESUME
+
+    if run.source != "resume" or RESUME not in (run.metadata_json or {}):
+        raise deny()
+    root = await db.scalar(
+        select(ConversationRun)
+        .join(ExecutionRequest, ExecutionRequest.root_run_id == ConversationRun.id)
+        .join(Continuation, Continuation.request_id == ExecutionRequest.request_id)
+        .where(
+            Continuation.target_run_id == run.parent_run_id,
+            Continuation.wait_kind == "team_reply",
+            Continuation.resumed_run_id == run.id,
+            Continuation.consumed_at.is_not(None),
+            ConversationRun.agent_id == run.agent_id,
+            ConversationRun.conversation_id == run.conversation_id,
+            ConversationRun.tenant_id == run.tenant_id,
+            ConversationRun.org_id == run.org_id,
+            ConversationRun.user_id == run.user_id,
+            ConversationRun.source == "start",
+        )
+    )
+    if not root:
+        raise deny()
+    return root
+
+
+async def same_member(db: AsyncSession, member: Bound, run_id: UUID) -> bool:
+    if member.run.id == run_id:
+        return True
+    if member.task.mode != "independent":
+        return False
+    prior = await db.get(ConversationRun, run_id)
+    if not prior:
+        return False
+    return (await original(db, prior)).id == (await original(db, member.run)).id

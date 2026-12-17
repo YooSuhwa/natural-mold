@@ -164,7 +164,7 @@ async def history(
 
 async def decide(
     db: AsyncSession, ctx: OrgContext, cid: UUID, team_id: UUID, qid: UUID, choice: Choice
-) -> None:
+) -> UUID | None:
     stop = None
     if choice.action == "stop" and not choice.text:
         from app.team.cancellation import lock_question_child
@@ -197,12 +197,15 @@ async def decide(
         if isinstance(child, IndependentChatJob):
             from app.services.independent_job_cancellation import request_job_cancellation
 
-            if await request_job_cancellation(db, child, ctx) != source.run.id:
+            stopped = await request_job_cancellation(db, child, ctx)
+            if stopped != source.run.id and not (
+                source.run.status == "interrupted" and child.cancel_requested_at
+            ):
                 raise deny()
-            return
+            return None
         await settle_child_status_locked(db, child, status="cancelled")
         await settle(db, team, stop=q.sender_id)
-        return
+        return None
     if choice.action == "skip" and not q.required and not choice.text:
         text = "이 질문은 확인하지 못했습니다. 결과에 미확인 항목을 표시하세요."
         kind = "skip"
@@ -212,4 +215,5 @@ async def decide(
     else:
         raise deny()
     key = digest([str(ctx.user_id), str(q.id), choice.version])
-    await record(db, team, target, source, key, kind, text, False, q)
+    row = await record(db, team, target, source, key, kind, text, False, q)
+    return row.id if row.state in ("resume", "hold") else None

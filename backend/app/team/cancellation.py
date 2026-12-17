@@ -51,7 +51,16 @@ async def lock_question_child(
         if (
             not run
             or run.id != actor.run_id
-            or run.status != "running"
+            or (
+                run.status != "running"
+                and not (
+                    run.status == "interrupted"
+                    and task.waiting_for == qid
+                    and task.interrupt
+                    and task.interrupt == run.interrupt_id
+                    and (run.metadata_json or {}).get("team_reply_wait")
+                )
+            )
             or run.conversation_id != task.conversation_id
             or job.cancel_requested_at
         ):

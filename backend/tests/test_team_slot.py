@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy import select
 
@@ -39,7 +40,8 @@ def call(name, **args):
     return AIMessage(content="", tool_calls=[{"id": name, "name": name, "args": args}])
 
 
-async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch, tmp_path):
+@pytest.mark.parametrize("paused", [False, True])
+async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch, tmp_path, paused):
     import json
 
     from langchain_core.messages import ToolMessage
@@ -68,12 +70,12 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch,
         result = await generate(self, messages, *args, **kwargs)
         last = messages[-1]
         if isinstance(last, ToolMessage) and last.name == "list_teammates":
-            to = json.loads(last.content)[0]["id"]
+            to = json.loads(str(last.content))[0]["id"]
             result.generations[0].message = call(
-                "send_team_message", to=to, kind="question", text="어느 지역?", required=True
+                "send_team_message", to=to, kind="question", text="조사 기준은?", required=True
             )
         if isinstance(last, ToolMessage) and last.name == "send_team_message":
-            qid = json.loads(last.content)["question_id"]
+            qid = json.loads(str(last.content))["question_id"]
             result.generations[0].message = call("wait_for_reply", question_id=qid)
         return result
 
@@ -115,3 +117,104 @@ async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch,
     assert (await service.get_task(db, parent.scope, first.id)).out.status == "waiting_for_reply"
     task = (await db.scalars(select(Task).filter_by(delegation_id=first.id))).one()
     assert task.interrupt == saved.id and task.waiting_for == q.id
+    from tests.test_team_runtime import answer_in_active_graph
+
+    await db.commit()
+    from fastapi import HTTPException
+
+    from app.models.conversation import Conversation
+    from app.models.conversation_run import ConversationRun
+    from tests.test_async_task_turns import _resume
+
+    with pytest.raises(HTTPException) as refused:
+        await _resume(db, first, worker.id)
+    assert refused.value.status_code == 409
+    await db.commit()
+    child = await db.get_one(Conversation, first.child_conversation_id)
+    child.queue_paused = paused
+    await db.commit()
+    await answer_in_active_graph(owner, q.id)
+    reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
+    await db.commit()
+    from app.team.wakeup import queue_reply
+
+    if paused:
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+
+        from app.team.expiry import wake_replies
+
+        factory = async_sessionmaker(db.bind, expire_on_commit=False)
+        assert reply.state == "hold"
+        assert await wake_replies(factory, lambda ctx: factory()) == 0
+        child.queue_paused = False
+        await db.commit()
+        assert await wake_replies(factory, lambda ctx: factory()) == 1
+        assert await wake_replies(factory, lambda ctx: factory()) == 0
+    resumed = (
+        await db.scalars(select(ConversationRun.id).filter_by(parent_run_id=worker.id))
+    ).one()
+    await db.refresh(task)
+    await db.refresh(reply)
+    await db.commit()
+    assert resumed and resumed != worker.id
+    assert await queue_reply(db, OWNER, reply.id) is None
+    assert await _working(db, parent) == {second.child_run_id}
+    from langgraph.types import Command
+
+    from app.conversation_runs.commands import load_command, prepare_command
+    from app.models.conversation_run_input import ConversationRunInput
+    from app.models.execution_contract import Reservation
+    from app.models.team import Delivery
+    from tests.test_async_task_turns import _finish
+
+    await db.commit()
+    await _finish(db, second.child_run_id)
+    assert await _working(db, parent) == {resumed}
+    queued = (await db.scalars(select(ConversationRunInput).filter_by(run_id=resumed))).one()
+    command = await load_command(db, OWNER, queued, resumed)
+    assert reply.body not in str(command.payload)
+    child = await db.get_one(Conversation, first.child_conversation_id)
+    from dataclasses import replace
+
+    from app.conversation_runs.commands import CommandUnavailable
+
+    for forgery in (
+        replace(command, payload={"respond": {"response": "yes"}}),
+        replace(command, checkpoint_id="not-the-original"),
+        replace(command, payload={"team_reply_resume": {}}),
+    ):
+        with pytest.raises(CommandUnavailable):
+            await prepare_command(
+                db, forgery, conversation=child, context=OWNER, cfg=prepare.execution_cfg
+            )
+
+    prepared = await prepare_command(
+        db, command, conversation=child, context=OWNER, cfg=prepare.execution_cfg
+    )
+    await db.commit()
+    kit.SENDS.clear()
+    nxt = seed(first, resumed, name)
+    prepare2 = adapter.resolver(nxt, tmp_path)
+    lease2, _ = await adapter.materialize(
+        nxt, prepare2, {name: [AIMessage("반영 완료", id="final-answer")]}
+    )
+    try:
+        assert prepare2.execution_cfg
+        worker2 = await _run(db, resumed)
+        fence2 = fence_for_run(worker2).with_config(prepare2.execution_cfg)
+        await db.commit()
+        with run_fence_scope(fence2), post_marker_execution(str(resumed)):
+            result = await lease2.runnable.ainvoke(
+                Command(resume=prepared.input_payload), dict(lease2.config), durability="sync"
+            )
+        assert not result.get("__interrupt__")
+        assert len(seen) == 4 and reply.body in seen[-1]
+        await db.refresh(reply)
+        await db.refresh(task)
+        assert reply.read_at and reply.consuming_run_id == resumed and reply.model_event_id
+        assert task.state == "running" and not task.interrupt and not task.waiting_for
+        receipt = (await db.scalars(select(Delivery))).one()
+        assert not receipt.active and receipt.state == "consumed"
+        assert (await db.scalars(select(Reservation.max_amount))).one() == Decimal("11")
+    finally:
+        await registry.terminalize(resumed)

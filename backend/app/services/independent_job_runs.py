@@ -313,6 +313,12 @@ def _job_view(job: IndependentChatJob, run: ConversationRun, child_name: str) ->
             and run.completed_at <= job.cancel_requested_at.replace(tzinfo=None)
         ):
             status = "canceled"
+        case "interrupted" if (
+            not job.cancel_requested_at
+            and (run.metadata_json or {}).get("team_reply_wait")
+            and (run.metadata_json or {}).get("team_user_decision")
+        ):
+            status = "waiting_for_decision"
         case "interrupted":
             status = (
                 "canceled"

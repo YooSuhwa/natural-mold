@@ -223,6 +223,7 @@ class StoredCommand:
     attachment_ids: list[uuid.UUID]
     parent: ConversationRun | None
     legacy: bool = False
+    run_id: uuid.UUID | None = None
 
     @property
     def restricted(self) -> bool:
@@ -296,6 +297,7 @@ async def load_command(
         attachment_ids,
         parent,
         legacy=is_legacy(row.metadata_json),
+        run_id=run_id,
     )
 
 
@@ -317,6 +319,27 @@ async def prepare_command(
 ) -> PreparedCommand:
     """Rebuild the command's execution from the checkpoint as it is now."""
     if command.parent is not None:
+        from app.team.parking import RESUME, WAIT
+
+        if WAIT in (command.parent.metadata_json or {}) or RESUME in command.payload:
+            from app.services.execution_contract.identity import ContractError
+            from app.team.wakeup import prepare_reply
+
+            if not command.run_id or command.legacy or isinstance(context, RoomExecutionContext):
+                raise CommandUnavailable("invalid team command")
+            try:
+                return PreparedCommand(
+                    await prepare_reply(
+                        db,
+                        context,
+                        command.run_id,
+                        command.parent,
+                        command.checkpoint_id,
+                        command.payload,
+                    )
+                )
+            except ContractError as exc:
+                raise CommandUnavailable("stale team command") from exc
         answer = await _respond_input(
             db, command, conversation=conversation, context=context, cfg=cfg
         )

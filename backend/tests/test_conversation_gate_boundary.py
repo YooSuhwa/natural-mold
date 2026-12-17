@@ -78,6 +78,7 @@ CALLERS = {
         "services/conversation_resume_execution:resume_conversation",
         "services/conversation_run_queue_claim:claim_next_input",
         "services/independent_jobs:_accept_authorized_job",
+        "team/wakeup:queue_reply",
     },
     "accept_owned_execution": {
         "services/agent_execution_acceptance:admit_chat_execution",

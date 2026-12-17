@@ -24,6 +24,7 @@ JobStatus = Literal[
     "running",
     "waiting_for_approval",
     "waiting_for_reply",
+    "waiting_for_decision",
     "canceling",
     "canceled",
     "completed",

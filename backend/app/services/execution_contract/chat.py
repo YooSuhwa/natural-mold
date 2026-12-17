@@ -161,7 +161,14 @@ async def bind_chat(db: AsyncSession, run: ConversationRun, ctx: OrgContext) -> 
         request = await request_for_run(db, parent.id)
         if not request or not run.interrupt_id:
             raise ContractError("stale")
-        resume = Resume("approval", parent.id, (run.interrupt_id,), request.revision)
+        from app.team.parking import permitted_parent
+
+        resume = Resume(
+            "team_reply" if permitted_parent.get() == parent.id else "approval",
+            parent.id,
+            (run.interrupt_id,),
+            request.revision,
+        )
         actor = await bind_participant(db, request.request_id, run, resume_ref=resume)
         if actor.run_id != run.id:
             raise ContractError("stale")

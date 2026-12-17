@@ -66,8 +66,10 @@ async def check_context(
                 pins = await stored_pins(db, ctx, team, tid)
                 actors[tid] = await resolve(db, team, tid, pins, "publish")
         a, b = actors[row.sender_id], actors[row.recipient_id]
-        if a.run.id != row.source_run_id or (
-            row.consuming_run_id and b.run.id != row.consuming_run_id
+        from app.team.independent import same_member
+
+        if not await same_member(db, a, row.source_run_id) or (
+            row.consuming_run_id and not await same_member(db, b, row.consuming_run_id)
         ):
             raise deny()
         pair(a, b, answer=bool(row.question_id))

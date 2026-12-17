@@ -311,17 +311,18 @@ async def resolve(
         or run.execution_contract_version != 1
         or (conv.active_branch_checkpoint_id or "default") != task.branch
         or (task.mode != "independent" and task.branch != team.branch)
-        or snapshot(run, pins) != task.runtime_digest
+        or (task.mode != "independent" and snapshot(run, pins) != task.runtime_digest)
     ):
         raise deny()
     if task.mode == "delegated":
         await authorize_child(db, ctx, run, actor)
     elif task.mode == "independent":
-        from app.team.independent import registered
+        from app.team.independent import original, registered
 
         job, group, participant = await registered(db, ctx, run, history=action == "publish")
         if (
-            group.id != team.id
+            snapshot(await original(db, run), pins) != task.runtime_digest
+            or group.id != team.id
             or job.id != task.delegation_id
             or participant.participant_id != task.participant_id
         ):

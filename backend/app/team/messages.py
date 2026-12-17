@@ -57,9 +57,20 @@ async def blockers(db: AsyncSession, target: Bound) -> tuple[bool, datetime | No
         .order_by(ToolConnectionWait.expires_at)
         .limit(1)
     )
-    return bool(conv.queue_paused or pending or wait or target.run.status == "interrupted"), utc(
-        wait
-    ) if wait else None
+    parked = (target.run.metadata_json or {}).get("team_reply_wait")
+    matching = (
+        isinstance(parked, dict)
+        and parked.get("task") == str(target.task.id)
+        and parked.get("question") == str(target.task.waiting_for)
+        and target.task.interrupt
+        and target.task.interrupt == target.run.interrupt_id
+    )
+    return bool(
+        conv.queue_paused
+        or pending
+        or wait
+        or (target.run.status == "interrupted" and not matching)
+    ), utc(wait) if wait else None
 
 
 async def question(db: AsyncSession, team: Team, qid: UUID) -> Message:
@@ -185,6 +196,11 @@ async def record(
         q.accepted_at = now
         q.consume_before = expires
         q.decision = kind
+        if target.task.waiting_for == q.id and target.task.interrupt:
+            target.run.metadata_json = {
+                **(target.run.metadata_json or {}),
+                "team_user_decision": False,
+            }
         q.version += 1
         team.held_replies -= 1
     elif kind == "question":
@@ -310,6 +326,8 @@ async def request_user_decision(
         raise deny()
     await _retire_pending_question(db, q)
     q.decision = "user"
+    if sender.task.waiting_for == q.id and sender.task.interrupt:
+        sender.run.metadata_json = {**(sender.run.metadata_json or {}), "team_user_decision": True}
     q.reason = safe
     q.version += 1
     await db.flush()
