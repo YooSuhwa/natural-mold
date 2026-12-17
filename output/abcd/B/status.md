@@ -26,3 +26,8 @@
 
 - 585cb2393 후속. 관리자 회사 실행 설정에서 전환 시각 이후 만든 개인 대화에만 enforce 적용. 기존 정책·비용 확인과 서버 스위치는 별도로 유지. admin-red.log에서 미연결 확인.
 - retire-red.log 실패 재현 후 skill_plan_lifecycle.py로 S0 취소와 보존 처리 연결. b119 복합 참조와 원문 제거 처리, down3.log PG 왕복 성공, retire1.log 82 passed. 검증 스택은 전용 스크립트 사본에 3312, 8312, moldy_abcd_b를 적용해 실행.
+
+## 08 첫 브라우저 검수와 수정
+
+- fd459339e admin1.log 20 passed. 20261217-135808-23341 로그인·스트림 성공. 승인·거부 재개에서 기존 S0 소유 워커가 Command를 신규 입력으로 처리해 RecoveryCheckpointBlocked, 설정에서 동일 React 키와 라벨 선택 오류 확인. 해당 스택 정리. parent·run·conversation·계약 버전을 확인한 재개만 허용. 별도 재개·승인함 회귀 resume1.log.
+- 실제 파일 등록 중 첫 이미지 시도에서 같은 거래에서 S0 권한 잠금을 재획득해 거절됨(seq1.log), 이미 선점한 실행 잠금에서 비용 선점을 이어가도록 수정. seq3.log 두 장 전송 후 도식 원본 검사에서 SVG 접근성 누락으로 차단 확인. 기획서 그대로의 기준선을 보존하고 통합 시험에 제목과 설명을 추가.

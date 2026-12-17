@@ -5,6 +5,7 @@ approval card. The user approves, edits, or rejects; a rejected tool never execu
 
 ## Sub-features
 
+- `skill-approval-settings` changes a path on desktop and mobile, then reloads to check the stored revision and unchanged runtime permissions.
 - `hitl-card` the card shows `승인이 필요합니다` before the tool runs.
 - `hitl-reject` `거부` → `거부 확인` → badge `거부됨`, no retry error, no artifact produced.
 - `hitl-sidebar-clear` after the resumed run settles, the sidebar row's attention icon (`[data-moldy-run-attention="<cid>"]`) disappears without a reload.
@@ -24,6 +25,7 @@ Preconditions:
 - Seeded skill `docx-document` installed (`POST /api/marketplace/items/<id>/install`,
   `install_mode: overwrite_existing`) and attached to a scripted-model agent (`skill_ids`).
 
+- **Approval settings.** Run `node .agents/skills/verify-moldy/scripts/drive.mjs skill-approval-settings`. Open an agent’s Settings tab and save chat approval separately.
 - **Trigger.** Ask the agent to draft the weekly report and get approval before running the document tool.
 - **Card.** Text `승인이 필요합니다` is visible (≤30 s).
 - **Reject.** Click button `거부` (exact, last) then `거부 확인` (last). `거부됨` is visible and

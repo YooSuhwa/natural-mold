@@ -52,6 +52,7 @@ class RunFence:
 
     child_paths: tuple[tuple[str, uuid.UUID], ...] = ()
     skill_policy_mode: str = "legacy"
+    resume_parent: uuid.UUID | None = None
 
     def with_config(self, cfg: AgentConfig) -> RunFence:
         from app.authz.execution_pins import credential_pins
@@ -119,6 +120,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         run.started_at,
         run.execution_contract_version,
         skill_policy_mode=(run.metadata_json or {}).get("skill_policy_mode", "legacy"),
+        resume_parent=run.parent_run_id if run.source == "resume" else None,
     )
 
 

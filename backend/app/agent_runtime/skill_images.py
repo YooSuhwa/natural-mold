@@ -27,7 +27,7 @@ from app.models.skill_execution import ImageBatch, ImageItem, SkillCost
 from app.security import cipher, key_provider
 from app.services.document_studio import sources
 from app.services.execution_contract import budget
-from app.services.execution_contract.effects import Intent, claim_effect, plan_effect
+from app.services.execution_contract.effects import Intent, plan_effect
 from app.services.execution_contract.identity import ContractError, digest
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
 
@@ -371,6 +371,21 @@ async def consent(db, plan):
 
 
 async def reserve_and_claim(db, fence, actor, plan, price, pins):
+    from app.services.execution_contract.effects import _authorize_claim
+
+    authorized = await _authorize_claim(db, fence, pins, None)
+    p.require(actor.participant_id == authorized.participant_id)
+    return await _reserve_authorized(db, fence, authorized, plan, price, pins)
+
+
+async def _reserve_authorized(db, fence, actor, plan, price, pins):
+    # The caller holds S0's run and participant locks. No second authorization prefix.
+    from app.services.execution_contract.effects import _claim_locked
+
+    p.require(
+        actor.run_id == fence.run_id and actor.credential_subject_user_id == fence.tenant.user_id
+    )
+
     s = price.service
     quote = plan.plan["quote"]
     batch = await db.get_one(ImageBatch, UUID(quote["batch_id"]), with_for_update=True)
@@ -428,7 +443,7 @@ async def reserve_and_claim(db, fence, actor, plan, price, pins):
         await db.flush()
     link = await db.get_one(SkillCost, item.item_id)
     paid = replace(pins, approved_digest=batch.consent, plan_digest=batch.consent)
-    result = await claim_effect(db, link.effect_id, fence, batch.consent, pins=paid, paid=True)
+    result = await _claim_locked(db, actor, link.effect_id, fence, batch.consent, paid, None, True)
     p.require(result.send and result.provider_ref)
     item.state = "sent"
     if not any(i.state == "unused" for i in group):

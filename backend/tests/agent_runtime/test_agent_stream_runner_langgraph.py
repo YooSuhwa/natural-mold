@@ -291,3 +291,54 @@ async def test_resume_agent_stream_langgraph_passes_command_resume(monkeypatch) 
     assert chunks == ["protocol-chunk"]
     assert captured["messages_history"] == []
     assert captured["input"].resume == {"decisions": [{"type": "approve"}]}
+
+
+@pytest.mark.asyncio
+async def test_v1_approval_resumes_only_parent_bound_conversation(monkeypatch):
+    from dataclasses import replace
+
+    from app.agent_runtime import langgraph_agent_stream_runner as runner
+    from app.agent_runtime.run_recovery_checkpoint import RecoveryCheckpointBlocked
+    from app.chat_recovery.fence import RunFence, run_fence_scope
+
+    cid = uuid.uuid4()
+    fence = RunFence(
+        uuid.uuid4(),
+        "worker",
+        1,
+        uuid.uuid4(),
+        unit_context(TEST_USER_ID),
+        cid,
+        contract_version=1,
+        resume_parent=uuid.uuid4(),
+    )
+    cfg = _cfg()
+    cfg.thread_id = str(cid)
+
+    async def prepared(*args, **kwargs):
+        return "graph", [], {"configurable": {"thread_id": str(cid)}}
+
+    async def stream(agent, input_, config, **kwargs):
+        assert input_.resume == {"decisions": [{"type": "reject"}]}
+        yield "done"
+
+    monkeypatch.setattr(runner, "_prepare_agent", prepared)
+    monkeypatch.setattr(runner, "stream_agent_response_langgraph", stream)
+
+    async def resume(f):
+        with run_fence_scope(f):
+            return [
+                s
+                async for s in runner.resume_agent_stream_langgraph(
+                    cfg, {"decisions": [{"type": "reject"}]}, run_id=str(fence.run_id)
+                )
+            ]
+
+    assert await resume(fence) == ["done"]
+    for other in [
+        replace(fence, run_id=uuid.uuid4()),
+        replace(fence, resume_parent=None),
+        replace(fence, conversation_id=uuid.uuid4()),
+    ]:
+        with pytest.raises(RecoveryCheckpointBlocked):
+            await resume(other)

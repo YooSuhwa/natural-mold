@@ -113,9 +113,9 @@ async def claim(db, fence, call, args, ctx, lookup):
     p.require(locked and locked.state == "approved" and locked.plan_digest == intent.plan)
     payment = None
     if target.image:
-        from app.agent_runtime.skill_images import reserve_and_claim
+        from app.agent_runtime.skill_images import _reserve_authorized
 
-        payment = await reserve_and_claim(db, fence, actor, locked, target.image, pins)
+        payment = await _reserve_authorized(db, fence, actor, locked, target.image, pins)
     if not await db.get(SkillPlanRun, (fence.run_id, plan.plan_id)):
         db.add(
             SkillPlanRun(
