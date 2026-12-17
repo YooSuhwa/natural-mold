@@ -999,6 +999,7 @@ async def test_new_chat_only_and_full_save_sync(client: AsyncClient, db: AsyncSe
     new = await _conversation(db, agent)
     current = await open_chat(new)
     assert current.source == baseline.source == "legacy_compat"
+    assert current.effective.tool_approval
     assert current.effective.tool_approval.paths.chat == "auto"
     assert current.effective.model_copy(update={"tool_approval": None}) == baseline.effective
     assert await open_chat(old) == baseline and await open_chat(new) == current

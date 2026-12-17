@@ -99,6 +99,7 @@ class Price:
     request: dict
     references: dict[str, bytes]
     summary: str
+    inspection_digest: str | None = None
 
     @property
     def engine(self):
@@ -121,10 +122,10 @@ class Price:
             format(s.maximum, ".8f"),
             "USD",
             utc(s.until).isoformat(),
+            self.inspection_digest,
         ]
 
 
-# Only the bundled script is accepted. Capture its final request without a network or a key.
 _CAPTURE = """
 import sys,json,os,runpy,inspect,email.parser,email.policy
 from pathlib import Path
@@ -220,7 +221,7 @@ async def quote_image(db, fence, proof, cmd, tree):
     )
     summary = redact_protocol_data("input", request["prompt"])
     p.require(summary == request["prompt"] and summary)
-    return Price(service, request, raw, summary)
+    return Price(service, request, raw, summary, digest(proof.evidence()))
 
 
 async def items(db, batch):
@@ -308,7 +309,12 @@ async def opened(db, fence, actor):
 
 async def preauthorize(db, fence, batch_id: UUID, subject: UUID, expected_digest: str):
     """Consume an authenticated user's exact prior choice. Never exposed as a model tool."""
-    p.require(subject == fence.tenant.user_id and settings.skill_policy_mode == "enforce")
+    p.require(
+        subject == fence.tenant.user_id
+        and settings.skill_policy_mode == "enforce"
+        and fence.skill_policy_mode == "enforce"
+        and settings.skill_image_consent
+    )
     actor, _, _ = await p.authorize(db, fence, "prepare")
     batch = await opened(db, fence, actor)
     p.require(
@@ -378,8 +384,15 @@ async def bind_item(db, fence, actor, price, expiry, separate):
 async def preview(db, quote, expiry):
     batch = await db.get_one(ImageBatch, UUID(quote["batch_id"]))
     group = await items(db, batch)
-    p.require(quote["items"] == [i.fingerprint for i in group])
+    p.require(
+        quote["items"] == [i.fingerprint for i in group]
+        and quote["max_total"] == format(batch.maximum, ".8f")
+        and batch.maximum == sum(i.maximum for i in group)
+    )
     details = [json.loads(cipher.decrypt(i.preview, key_provider.get_keys())) for i in group]
+    p.require(
+        all(d["max"] == format(i.maximum, ".8f") for i, d in zip(group, details, strict=True))
+    )
     return {
         "provider": quote["provider"],
         "model": quote["model"],
@@ -416,7 +429,6 @@ async def reserve_and_claim(db, fence, actor, plan, price, pins):
 
 
 async def _reserve_authorized(db, fence, actor, plan, price, pins):
-    # The caller holds S0's run and participant locks. No second authorization prefix.
     from app.services.execution_contract.effects import _claim_locked
 
     p.require(
@@ -499,7 +511,11 @@ async def settle(db, item_id, attempt_id, receipt):
     hold = await db.get_one(Reservation, link.reservation_id)
     ref = digest([link.provider, receipt.ref])
     p.require(
-        receipt.ref and link.receipt in (None, ref) and 0 <= receipt.amount <= hold.max_amount
+        receipt.ref
+        and link.receipt in (None, ref)
+        and receipt.amount.is_finite()
+        and 0 <= receipt.amount <= hold.max_amount
+        and budget.money(receipt.amount) == receipt.amount
     )
     link.receipt = ref
     line = Line(uuid5(item_id, ref), receipt.amount, receipt.day, source=ref, account=link.provider)

@@ -53,6 +53,7 @@ async def fixture(db, tmp_path, monkeypatch):
     await db.flush()
     db.add(AgentSkillLink(agent_id=run.agent_id, skill_id=skill.id))
     await db.commit()
+    assert skill.current_revision_id and run.tenant_id
     verdict = intake.Inspection(
         uuid4(),
         skill.current_revision_id,
@@ -278,6 +279,7 @@ async def test_retire_plan_keeps_evidence_not_payload(db, tmp_path, monkeypatch)
     await db.commit()
     await db.refresh(plan)
     assert plan.state == "canceled"
+    assert run.tenant_id
     await retire_references(
         db,
         Scope(run.tenant_id, run.org_id),
@@ -289,3 +291,70 @@ async def test_retire_plan_keeps_evidence_not_payload(db, tmp_path, monkeypatch)
     await db.refresh(plan)
     assert plan.plan_digest == evidence and plan.root_run_id is None
     assert not await db.scalar(select(SkillPlanRun))
+
+
+async def test_compare_and_parallel_same_arguments(db, tmp_path, monkeypatch, caplog):
+    import logging
+
+    from app.agent_runtime.skill_approval import PrepareSkills
+    from app.approvals.tool_modes import ToolApprovalPlan
+
+    _, fence, ctx, call, current = await fixture(db, tmp_path, monkeypatch)
+    calls = [call, {**call, "id": "sibling"}]
+    state = {"messages": [AIMessage(id="turn", content="", tool_calls=calls)]}
+    policy = ToolApprovalPlan(path="chat")
+    step = PrepareSkills([_create_skill_execute_tool(ctx)], policy, None)
+    caplog.set_level(logging.INFO, logger="app.agent_runtime.skill_approval")
+    with run_fence_scope(replace(fence, skill_policy_mode="compare")):
+        assert not policy.acts
+        assert await step.evaluate(state) is None
+        assert caplog.text.count("candidate=ASK") == 2
+        assert "scripts/clean" not in caplog.text
+        assert not await db.scalar(select(SkillPlan))
+        assert not await db.scalar(select(Effect))
+    with run_fence_scope(fence):
+        assert policy.acts
+        assert not (await step.evaluate(state, preflight=True))["messages"]
+        assert not await db.scalar(select(SkillPlan))
+        prepared = await step.evaluate(state)
+        assert len({v[0] for v in prepared["skill_plans"].values()}) == 2
+        assert sorted((await db.scalars(select(SkillPlan.slot))).all()) == ["turn:0:0", "turn:1:0"]
+        assert not await db.scalar(select(Effect))
+        current[0] = replace(current[0], decision_digest="e" * 64)
+        assert len((await step.evaluate(state, preflight=True))["messages"]) == 2
+
+
+async def test_preflight_refuses_missing_d_and_legacy_recheck_is_read_only(
+    db, tmp_path, monkeypatch
+):
+    from app.agent_runtime.skill_approval import PrepareSkills
+    from app.storage import paths
+
+    run, fence, ctx, call, current = await fixture(db, tmp_path, monkeypatch)
+    skill_id = ctx.descriptors["renamed"].id
+    skill = await db.get_one(Skill, skill_id)
+    skill.storage_path = "skills/renamed"
+    sha = skill.content_hash
+    await db.commit()
+    monkeypatch.setattr(paths, "run_data_path_or_none", lambda *_: ctx.runtime_root / "renamed")
+
+    async def page(after=None):
+        assert run.agent_id
+        return await intake.review_installed(db, fence, run.agent_id, limit=1, after=after)
+
+    assert await page() == await page() == [(skill_id, "unregistered")]
+    assert not await page(skill_id)
+
+    async def missing(*args):
+        return None
+
+    monkeypatch.setattr(intake, "read_inspection", missing)
+    assert await page() == [(skill_id, "inspection_missing")]
+    state = {"messages": [AIMessage(id="turn", content="", tool_calls=[call])]}
+    with run_fence_scope(fence):
+        step = PrepareSkills([_create_skill_execute_tool(ctx)], None, None)
+        result = await step.evaluate(state, preflight=True)
+        assert result["messages"][0].status == "error"
+        assert not await db.scalar(select(SkillPlan))
+        assert not await db.scalar(select(Effect))
+        assert skill.content_hash == sha

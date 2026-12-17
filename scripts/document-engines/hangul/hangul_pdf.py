@@ -171,6 +171,7 @@ def compare_source(pages, pictures, geometry=None):
             raise ValueError("Unexpected diagram")
         figures.match_pictures(archive, root, pictures)
         check_chart(root)
+        title = ""
         headers = root.findall(".//{*}header")
         if headers:
             if len(headers) != 1 or headers[0].get("applyPageType") != "BOTH":
@@ -200,16 +201,11 @@ def compare_source(pages, pictures, geometry=None):
             pages = [page.removesuffix(f"-{i}-") for i, page in enumerate(pages, start)]
         if rich:
             figures.match_pages(root, pages)
-        elif not source or "".join(pages) != source:
-            # A BOTH header can also render on page one when there is no cover.
-            # Remove exactly one leading header and require the entire body to match.
-            if not (
-                headers
-                and source
-                and pages[0].startswith(title)
-                and pages[0][len(title) :] + "".join(pages[1:]) == source
-            ):
-                raise ValueError("Lost text")
+        elif not source or (
+            "".join(pages) != source
+            and not (title and pages[0].startswith(title) and "".join(pages) == title + source)
+        ):
+            raise ValueError("Lost text")
 
 
 def render(index, font, pictures, fallback=None, geometry=None):

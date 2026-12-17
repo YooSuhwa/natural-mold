@@ -15,7 +15,12 @@ from app.config import settings
 from app.models.conversation_run import ConversationRunToolReceipt as Receipt
 from app.models.execution_contract import Attempt, Effect, ExecutionRequest, Participant
 from app.models.skill_execution import SkillPlan, SkillPlanRun
-from app.services.execution_contract.effects import Intent, claim_effect, plan_effect
+from app.services.execution_contract.effects import (
+    Intent,
+    _authorize_claim,
+    _claim_locked,
+    plan_effect,
+)
 from app.services.execution_contract.identity import ContractError
 
 
@@ -88,16 +93,22 @@ async def claim(db, fence, call, args, ctx, lookup):
     p.require(plan and lookup == [str(plan.plan_id), plan.plan_digest] and plan.state == "approved")
     if plan.decision == "ASK":
         p.require(await db.get(SkillPlanRun, (fence.run_id, plan.plan_id)))
-    # No package or document read until authority is established in a fresh transaction.
-    target = await check(db, fence, actor, plan, call.tool_name, args, ctx)
+    p.verify(plan, args, call.tool_name)
+    bound = tuple((UUID(key), revision) for key, revision in plan.plan["target"]["connection"])
     pins = Pins(
         fence.tenant,
-        (*fence.credentials, *target.credentials),
+        (*fence.credentials, *bound),
         policy_epoch=plan.plan["policy"][1],
         plan_digest=plan.plan_digest,
         approved_digest=plan.plan_digest,
         approval_until=utc(plan.expires_at),
     )
+    owner = await _authorize_claim(db, fence, pins, call)
+    p.require(actor.participant_id == owner.participant_id)
+    locked = await p.load(db, fence, owner, call.call_id)
+    p.require(locked and locked.state == "approved" and locked.plan_digest == pins.plan_digest)
+    target = await check(db, fence, owner, locked, call.tool_name, args, ctx)
+    p.require(target.credentials == bound)
     intent = Intent(
         call.call_id,
         plan.slot,
@@ -108,10 +119,10 @@ async def claim(db, fence, call, args, ctx, lookup):
         str(plan.plan_id),
     )
     effect = await plan_effect(db, actor, intent)
-    result = await claim_effect(db, effect.effect_id, fence, plan.plan_digest, pins=pins, call=call)
+    result = await _claim_locked(
+        db, owner, effect.effect_id, fence, plan.plan_digest, pins, call, False
+    )
     p.require(result.send)
-    locked = await p.load(db, fence, actor, call.call_id)
-    p.require(locked and locked.state == "approved" and locked.plan_digest == intent.plan)
     payment = None
     if target.image:
         from app.agent_runtime.skill_images import _reserve_authorized

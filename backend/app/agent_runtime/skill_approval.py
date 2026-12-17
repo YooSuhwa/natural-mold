@@ -152,9 +152,13 @@ class PrepareSkills(AgentMiddleware):
                     HTTPException,
                 ) as exc:
                     code = exc.code if isinstance(exc, ContractError) else "invalid_input"
+                    if code == "connection_required" and preflight:
+                        logger.info("skill decision=CONNECT reason=connection_required")
+                        continue
                     logger.info("skill decision=BLOCK reason=%s", code)
                     if not compare:
                         message = {
+                            "connection_required": "먼저 사진 서비스에 연결해 주세요.",
                             "engine_unavailable": "이 환경에서는 파일을 안전하게 변환할 수 없어요.",
                             "provider_unavailable": "전송 조건과 요금 한도를 확인할 수 없어요.",
                             "version_conflict": "문서가 바뀌었어요. 최신 버전을 확인해 주세요.",
@@ -270,7 +274,6 @@ def install(stack, tools, policy, guard, interrupt_on, permissions):
         _merged(interrupt_on, permissions) or {}, APPROVAL_NAME if connection else HITL_SLOT
     )
     if not connection:
-        # The SDK inserts its HITL slot at the tail. Put planning in that slot instead.
         approval.slot = APPROVAL_NAME
         return [*rest, approval, TailPrepare(prepare.bound_tools.values(), policy, prepare.rules)]
     return [*rest, approval, prepare, connection]

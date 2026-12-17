@@ -235,7 +235,7 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
 
 def create_policy_sql(quote: Quote, policy: TablePolicy) -> tuple[str, ...]:
     table = quote(policy.table)
-    if policy.table in ACCOUNTING_READ_TABLES:
+    if policy.table in ACCOUNTING_READ_TABLES or policy.table == "skill_execution_profiles":
         return (
             f"DROP POLICY IF EXISTS {POLICY}_read ON {table}",
             f"DROP POLICY IF EXISTS {POLICY} ON {table}",

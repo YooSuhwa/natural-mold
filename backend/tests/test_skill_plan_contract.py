@@ -8,9 +8,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
+from pydantic import BaseModel
 
 from app.agent_runtime.skill_execution_policy import _prepare_skill_subprocess_args
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
+from app.authz.org_context import OrgContext
 from app.marketplace.skill_runtime import SkillToolContext
 from app.services.document_studio import chat_draft as drafts
 from app.tools.saved_documents import revision_tools
@@ -187,7 +189,7 @@ async def test_contract(tmp_path):
         for t in [
             drafts.composer({"xlsx", "hwpx", "pptx", "diagram"}),
             _create_skill_execute_tool(ctx),
-            *revision_tools(None, cid, uuid4()),
+            *revision_tools(OrgContext(uuid4(), ctx.tenant_id, uuid4()), cid, uuid4()),
         ]
     }
     messages = []
@@ -208,7 +210,7 @@ async def test_contract(tmp_path):
             elif name == "inspect_saved_document":
                 response = {"filename": args["filename"], "pdf": True, "version_id": str(uuid4())}
             elif name == "export_saved_pdf":
-                assert args["version_id"] == response["version_id"]
+                assert response and args["version_id"] == response["version_id"]
                 response = {"file": args["filename"].rsplit(".", 1)[0] + ".pdf"}
             else:
                 argv, error = _prepare_skill_subprocess_args(
@@ -252,7 +254,9 @@ async def test_contract(tmp_path):
     assert seen == list(range(1, 15))
     assert len(messages) == 46
     for name in ("이용실적.xlsx", "운영보고서.hwpx", "운영발표.pptx"):
-        tools["revise_saved_document"].get_input_schema().model_validate(
+        schema = tools["revise_saved_document"].get_input_schema()
+        assert issubclass(schema, BaseModel)
+        schema.model_validate(
             {
                 "filename": name,
                 "version_id": str(uuid4()),

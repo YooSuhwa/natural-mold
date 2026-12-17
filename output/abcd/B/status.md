@@ -38,3 +38,10 @@
 - profiles-red.log 판정 해시 교체 후 허용 결함 수정, profiles2.log 19 passed. 배포 버전과 실행본을 둘 다 검증. 설치 폴더와 마운트 재확인, 파일 내용을 설정에 넣지 않음. 독립 컨테이너에서 CSV 빈 행만 제거, 입력·출력·형제 작업 격리 검증.
 - seq5.log와 header-red.log에서 첫 쪽 머리말을 중복 본문으로 판정. scripts/document-engines/hangul/hangul_pdf.py에서 첫 위치와 전체 본문 일치를 확인. 원본 04ee347c 기반 로컬 이미지 2ac441da 사용, 배포 없음. seq6.log 4 passed. 실제 14건, DB 파일 8개 등록, 최초 시험에서 승인 상태 직접 주입. matrix1~3에서 재개 run의 기록기·소유권·CHAT 출처를 실제 경로와 맞추고 승인 서비스로 교체 중.
 - replay-red.log에서 완료된 실행 재개 차단 재현. replay2.log 35 passed. 결과는 S0 선점과 일치하는 완료된 계획 및 마스킹 검사 통과 결과만 복구. 명령 변경, 패키지 변경, 보류, 만료, 거절, 중지 시 추가 효과 없음. 문서 명령 안내 갱신 및 시드 버전 2.1.1. PG4(pg4.log) 6 passed, 에이전트 범위 복합 FK 적용. ui3.log 121 passed. fs.log에서 접근성 포함 최종 일곱 항목 통과.
+
+## 08·09 두 번째 검수
+
+- e2d8e7bdb 이후 pgred.log에서 조회 전용 규격의 DELETE 성공 재현. 일반 계정의 SELECT와 플랫폼 DML을 분리. guard.log에 남은 행이 있는 다운그레이드 거절, 미적용 확인 후 해당 시험 행만 정리. pg5.log PG16 i118 → b119 및 통합 7개 통과. pg6.log 조직·규격 격리 단독 통과.
+- register_profile은 배포자용으로 동일 규격은 재사용하고 폐기·교체된 규격은 거부. review_installed는 설치 원본을 변경하지 않고 조직·소유자별 기존 설치를 페이지로 재검사. D 판정과 전송 파일, 접속 세대, 명령, 승인 시점과 단가를 검증. S0 권한 잠금 이후 자료를 읽고 같은 거래에서 비용 예약. compare·동일 인자 병렬·D 누락·사전 허용 변조·OFF·계정과 리비전 변경을 추가.
+- matrix4.log 4개 통과. 14건씩 4회. 사전 허용은 서버 동의 함수에 동일한 요청 지문을 전달. 묶음 1회는 03, 개별 2회는 03·04, 두 도구에 명시한 always는 01~14. 승인 요청 생성·결정, 새 run과 워커, Docker 렌더 및 저장은 실제 처리. 모델·D·제공자와 재개 실행 생성은 시험에서 공급. 브라우저 카드 수와 별도. 각 8개 파일과 사진 2장 합계 0.068 USD 대역.
+- reg2.log 635 통과, 실패 2, 건너뜀 1. DOCX·HWP 업로드에 필요한 리더가 격리 환경에 빠졌고 한글 PDF 시험 플래그도 빠짐. 전용 reader 442138e88ba0 및 TEST_HANGUL_PDF=enabled 적용. reg3.log 640 통과, reg4.log 관련 220 통과(일부 중복). 비동기 Connection._cancel 및 LangGraph v3 베타 경고. alltypes.log 변경된 백엔드 앱·시험 Pyright 0, ruffall2.log Ruff 통과. docs2.log 286개 문서 등록 확인.

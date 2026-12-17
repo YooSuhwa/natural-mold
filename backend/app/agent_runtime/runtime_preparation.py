@@ -143,6 +143,9 @@ async def prepare_runtime_components_impl(
         from app.marketplace.skill_execution_profiles import checked_mounts
 
         async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+            from app.agent_runtime.execution_plans import authorize
+
+            await authorize(runtime_db, fence, "read")
             cfg.agent_skills = await checked_mounts(cfg, fence, runtime_db)
     last_mark = bindings.perf_counter()
 

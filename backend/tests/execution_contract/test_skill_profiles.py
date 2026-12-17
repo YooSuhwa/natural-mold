@@ -9,7 +9,6 @@ from app.agent_runtime.skill_adapters import isolated
 from app.marketplace import skill_execution_profiles as profiles
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 from app.models.skill import Skill
-from app.models.skill_execution import SkillProfile
 from app.services.execution_contract.identity import ContractError, digest
 from app.skills.package_hash import compute_package_tree_hash
 from tests.execution_contract.test_skill_plans import fixture
@@ -80,16 +79,13 @@ async def test_different_source_never_inherits_profile(db, tmp_path, monkeypatch
     proof = replace(
         verdicts[0], source_version="1", execution_tree_hash=sha, profile_digest=digest(SPEC)
     )
-    row = SkillProfile(
-        source_item_id=source.id,
-        source_version_id=version.id,
-        distribution_sha256=version.content_hash,
-        installed_sha256=sha,
-        hash_version=1,
-        spec=SPEC,
-        state="active",
-    )
-    db.add(row)
+    row = await profiles.register_profile(db, version.id, path, version.content_hash, SPEC)
+    assert row.installed_sha256 == sha
+    assert await profiles.register_profile(db, version.id, path, version.content_hash, SPEC) is row
+    with pytest.raises(ContractError):
+        await profiles.register_profile(
+            db, version.id, path, version.content_hash, {**SPEC, "hosts": ["example.org"]}
+        )
     await db.commit()
     assert await profiles.registered(db, skill, proof) == row
     other = replace(proof, profile_digest="f" * 64)
@@ -106,6 +102,8 @@ async def test_different_source_never_inherits_profile(db, tmp_path, monkeypatch
     await db.flush()
     with pytest.raises(ContractError):
         await profiles.registered(db, skill, proof)
+    with pytest.raises(ContractError):
+        await profiles.register_profile(db, version.id, path, version.content_hash, SPEC)
     skill.source_marketplace_version_id = None
     assert await profiles.registered(db, skill, proof) is None
 

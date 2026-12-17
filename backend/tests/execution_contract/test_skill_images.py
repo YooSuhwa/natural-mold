@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -28,8 +28,17 @@ class Fixture:
     base_url = "https://fixture.invalid/v1"
 
     def __init__(self):
-        self.binding = (uuid4(), "1")
+        self.binding: tuple[UUID, str] = (uuid4(), "1")
+        self.receipts: dict[str, images.Receipt] = {}
+        self.lookups: list[str] = []
         self.until = datetime.now(UTC) + timedelta(minutes=15)
+
+    async def send(self, key, request, files) -> images.Receipt:
+        raise AssertionError("unexpected payment")
+
+    async def lookup(self, key) -> images.Receipt | None:
+        self.lookups.append(key)
+        return self.receipts.get(key)
 
     def accepts(self, request):
         return True
@@ -117,14 +126,11 @@ async def test_two_pictures(db, path):
             await images.reserve_and_claim(db, fence, actor, plan, q, Pins(fence.tenant))
         receipt = images.Receipt("invoice" + str(n), Decimal(".034"), datetime.now(UTC).date(), b"")
 
-        async def lookup(key, claim=claim, receipt=receipt):
-            assert key == claim.provider_ref
-            return receipt
-
-        s.lookup = lookup
+        s.receipts[claim.provider_ref] = receipt
         for _ in range(2):
             await images.recover_receipt(db, item_id, claim.attempt_id, s)
             await db.commit()
+        assert s.lookups[-2:] == [claim.provider_ref, claim.provider_ref]
         if path == "cancel":
             await images.cancel_unused(db, batch)
             await db.commit()
@@ -133,3 +139,55 @@ async def test_two_pictures(db, path):
             return
     assert decisions == [True, False]
     assert await db.scalar(select(func.sum(ChargeLink.amount))) == Decimal(".068")
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["new_account", "new_connection", "new_inspection", "new_price", "expired", "forged", "off"],
+)
+async def test_limited_preapproval_and_transfer_binding(db, change, monkeypatch):
+    from dataclasses import replace
+
+    from app.config import settings
+    from app.models.execution_contract import Effect
+
+    run, actor, fence = await owned(db)
+    fence = replace(fence, skill_policy_mode="enforce")
+    monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
+    monkeypatch.setattr(settings, "skill_image_consent", True)
+    service = Fixture()
+    q = images.Price(service, {"model": service.model, "prompt": "same"}, {}, "same", "b" * 64)
+    batch = await images.create_batch(db, fence, actor, [q, q], service.until)
+    await db.flush()
+    group = await images.items(db, batch)
+    bound = images.consent_digest(batch, group)
+    await db.commit()
+    if change in ("forged", "off"):
+        if change == "off":
+            monkeypatch.setattr(settings, "skill_image_consent", False)
+        else:
+            bound = "c" * 64
+        with pytest.raises(ContractError):
+            await images.preauthorize(db, fence, batch.batch_id, run.user_id, bound)
+        assert batch.state == "prepared"
+    else:
+        await images.preauthorize(db, fence, batch.batch_id, run.user_id, bound)
+        await db.commit()
+        if change == "expired":
+            batch.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await db.flush()
+        elif change == "new_account":
+            service.account = "different"
+        elif change == "new_connection":
+            service.binding = (service.binding[0], "next")
+        elif change == "new_inspection":
+            q = replace(q, inspection_digest="d" * 64)
+        else:
+            service.maximum = Decimal("0.05")
+        quote, _, ask = await images.bind_item(db, fence, actor, q, service.until, False)
+        assert ask and quote["batch_id"] != str(batch.batch_id)
+        assert batch.state == "canceled" and all(i.state == "canceled" for i in group)
+        with pytest.raises(ContractError):
+            await images.preview(db, {**quote, "max_total": "0.00000001"}, service.until)
+    assert not await db.scalar(select(Reservation))
+    assert not await db.scalar(select(Effect))

@@ -47,6 +47,7 @@ class Inspection:
             or self.execution_tree_hash != skill.content_hash
             or skill.is_dirty
             or not self.installation_id
+            or not self.skill_revision_id
             or not self.inspection_id
             or any(
                 not re.fullmatch("[0-9a-f]{64}", s)
@@ -180,19 +181,26 @@ async def registered(db: AsyncSession, skill: Skill, inspection: Inspection) -> 
         )
         .execution_options(populate_existing=True)
     )
-    if profile:
-        source = await db.get(MarketplaceVersion, profile.source_version_id, populate_existing=True)
-        if (
-            not source
-            or source.item_id != profile.source_item_id
-            or source.resource_type != "skill"
-            or source.payload_kind != "skill_package"
-            or source.content_hash != profile.distribution_sha256
-            or not profile.spec
-            or digest(profile.spec) != inspection.profile_digest
-            or profile.state != "active"
+    if not profile:
+        if await db.scalar(
+            select(SkillProfile.profile_id).filter_by(
+                source_version_id=skill.source_marketplace_version_id, hash_version=1
+            )
         ):
             raise ContractError("profile_changed")
+        return None
+    source = await db.get(MarketplaceVersion, profile.source_version_id, populate_existing=True)
+    if (
+        not source
+        or source.item_id != profile.source_item_id
+        or source.resource_type != "skill"
+        or source.payload_kind != "skill_package"
+        or source.content_hash != profile.distribution_sha256
+        or not profile.spec
+        or digest(profile.spec) != inspection.profile_digest
+        or profile.state != "active"
+    ):
+        raise ContractError("profile_changed")
     return profile
 
 
@@ -226,3 +234,97 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
         except (ContractError, ValueError, OSError, KeyError):
             continue
     return allowed
+
+
+async def register_profile(
+    db: AsyncSession, version_id: UUID, assembled: Path, distribution_sha256: str, spec: dict
+) -> SkillProfile:
+    """Platform deployment only. The spec comes from the release manifest, never the package."""
+    version = await db.get_one(
+        MarketplaceVersion, version_id, with_for_update=True, populate_existing=True
+    )
+    if (
+        version.resource_type != "skill"
+        or version.payload_kind != "skill_package"
+        or not re.fullmatch("[0-9a-f]{64}", distribution_sha256)
+        or distribution_sha256 != version.content_hash
+        or spec.get("adapter") not in {"isolated_script", "image", "diagram", "studio"}
+        or spec.get("adapter_version") != 1
+        or not re.fullmatch("sha256:[0-9a-f]{64}", spec.get("image_digest", ""))
+        or spec.get("hosts")
+        or spec.get("credential_bindings")
+    ):
+        raise ContractError("invalid_release")
+    files = await asyncio.to_thread(manifest, assembled)
+    if not files:
+        raise ContractError("empty_package")
+    installed = digest_package_files(sorted(files.items()))
+    row = await db.scalar(
+        select(SkillProfile)
+        .filter_by(source_version_id=version_id, hash_version=1)
+        .with_for_update()
+    )
+    if row:
+        if (
+            row.state != "active"
+            or row.spec != spec
+            or row.installed_sha256 != installed
+            or row.distribution_sha256 != distribution_sha256
+            or row.source_item_id != version.item_id
+        ):
+            raise ContractError("profile_changed")
+        return row
+    row = SkillProfile(
+        source_item_id=version.item_id,
+        source_version_id=version_id,
+        installed_sha256=installed,
+        distribution_sha256=distribution_sha256,
+        spec=spec,
+        hash_version=1,
+        state="active",
+    )
+    db.add(row)
+    await db.flush()
+    return row
+
+
+async def review_installed(
+    db: AsyncSession, fence: RunFence, agent_id: UUID, *, after: UUID | None = None, limit: int = 50
+) -> list[tuple[UUID, str]]:
+    """Page through existing links without changing any install, verdict or grant."""
+    from app.storage.paths import run_data_path_or_none
+
+    if not 1 <= limit <= 100:
+        raise ValueError("invalid batch size")
+    query = (
+        select(Skill.id)
+        .join(AgentSkillLink, AgentSkillLink.skill_id == Skill.id)
+        .where(
+            Skill.tenant_id == fence.tenant.tenant_id,
+            Skill.org_id == fence.tenant.org_id,
+            Skill.user_id == fence.tenant.user_id,
+            AgentSkillLink.agent_id == agent_id,
+            Skill.kind == "package",
+        )
+    )
+    if after:
+        query = query.where(Skill.id > after)
+    result = []
+    for skill_id in await db.scalars(query.order_by(Skill.id).limit(limit)):
+        try:
+            skill, proof = await inspect_link(db, fence, agent_id, skill_id)
+            path = (
+                run_data_path_or_none(skill.storage_path, fence.tenant.tenant_id)
+                if skill.storage_path
+                else None
+            )
+            if not path:
+                raise ContractError("path_missing")
+            await asyncio.to_thread(verified_files, path, proof.execution_tree_hash)
+            status = "verified" if await registered(db, skill, proof) else "unregistered"
+        except ContractError as exc:
+            status = exc.code
+        except (ValueError, OSError):
+            status = "unreadable"
+        result.append((skill_id, status))
+    return result
