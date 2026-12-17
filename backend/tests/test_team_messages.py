@@ -221,3 +221,63 @@ async def test_resolved_question_cannot_block_next_authorized_input(db, decision
     _, _, saved, _, body = await pending(db, root, report.id)
     assert saved.id == report.id and saved.state == "next" and "새 집계" in body
     assert q.read_at is None
+
+
+@pytest.mark.parametrize(
+    ("parent", "peer"), [(False, False), (False, True), (True, False), (True, True)]
+)
+@pytest.mark.parametrize("instructions", [False, True])
+async def test_idle_root_received_only_authorized_history(
+    db, monkeypatch, parent, peer, instructions
+):
+    from sqlalchemy import func
+
+    from app.models.conversation import Conversation
+    from app.models.conversation_run import ConversationRun
+    from app.models.conversation_run_input import ConversationRunInput
+    from app.models.team import Delivery
+    from app.team.history import history
+
+    root, child, _ = await setup(db)
+    ctx = root.fence.tenant
+    conversation = await db.get_one(Conversation, root.fence.conversation_id)
+    org = await db.get_one(Organization, ctx.org_id)
+    org.settings = {
+        **(org.settings or {}),
+        "features": {"agents.team_parent": parent, "agents.team_peer": peer},
+    }
+    task = await db.get_one(Task, root.task_id)
+    task.state = "idle"
+    await db.commit()
+
+    async def child_instructions(*args):
+        return instructions
+
+    monkeypatch.setattr("app.feature_settings.child_instructions_allowed", child_instructions)
+
+    async def counts():
+        return [
+            await db.scalar(select(func.count()).select_from(t))
+            for t in (ConversationRun, ConversationRunInput, Delivery)
+        ]
+
+    before = await counts()
+    if instructions:
+        assert (str(task.id) in {t["id"] for t in await teammates(db, child)}) == parent
+    else:
+        with pytest.raises(ContractError):
+            await teammates(db, child)
+    for i in range(20):
+        op = send(
+            db, child, f"idle-{i}", "report" if i < 10 else "share", f"자료 {i}", to=root.task_id
+        )
+        if instructions and parent:
+            assert (await op).state == "history"
+        else:
+            with pytest.raises(ContractError):
+                await op
+    await db.commit()
+    expected = 20 if instructions and parent else 0
+    assert await counts() == before
+    assert await db.scalar(select(func.count()).select_from(Message)) == expected
+    assert len((await history(db, ctx, conversation))["messages"]) == expected

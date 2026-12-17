@@ -101,3 +101,31 @@ async def test_owner_settings_are_default_off_and_versioned(client, db):
     await db.commit()
     view = (await client.get(url)).json()
     assert view["team_parent"] and not view["effective"]["team_parent"]
+
+
+async def test_owner_can_revoke_one_direction_while_another_is_blocked(client, db):
+    from app.models.organization import Organization
+    from tests.authz.unit_scope_fixture import TEST_ORG_ID
+    from tests.test_agents import _create_agent, _create_model
+
+    aid = await _create_agent(client, await _create_model(client))
+    url = f"/api/agents/{aid}/team-policy"
+    org = await db.get_one(Organization, TEST_ORG_ID)
+    org.settings = {
+        **org.settings,
+        "features": {"agents.team_parent": True, "agents.team_peer": True},
+    }
+    await db.commit()
+    patch = {"team_parent": True, "team_peer": True, "revision": 0}
+    assert (await client.put(url, json=patch)).status_code == 200
+    org.settings = {
+        **org.settings,
+        "features": {"agents.team_parent": False, "agents.team_peer": True},
+    }
+    await db.commit()
+    revoked = await client.put(url, json={**patch, "revision": 1, "team_peer": False})
+    assert revoked.status_code == 200
+    assert revoked.json()["team_parent"] and not any(revoked.json()["effective"].values())
+    reset = await client.put(url, json={"revision": 2, "team_parent": None, "team_peer": False})
+    assert reset.status_code == 200
+    assert (await client.put(url, json={**patch, "revision": 3})).status_code == 422

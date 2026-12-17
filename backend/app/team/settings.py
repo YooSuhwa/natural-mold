@@ -70,8 +70,8 @@ async def save_policy(
     current = await read_policy(db, ctx, agent_id)
     if current.revision != patch.revision:
         raise HTTPException(409, "설정이 변경됐어요. 새로고침한 뒤 다시 시도해 주세요.")
-    if (patch.team_parent and not current.ceiling.team_parent) or (
-        patch.team_peer and not current.ceiling.team_peer
+    if (patch.team_parent and not current.team_parent and not current.ceiling.team_parent) or (
+        patch.team_peer and not current.team_peer and not current.ceiling.team_peer
     ):
         raise HTTPException(422, "상위 설정에서 허용한 방향만 켤 수 있어요.")
     db.add(
