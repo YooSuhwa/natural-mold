@@ -116,7 +116,33 @@ async def build_context(
     )
     if authorized_run is None:
         raise SkillEvaluationExecutionError("evaluation set is unavailable for this run")
-    runtime_context = await planner.runtime_context(db, run, target)
+    from app.authz.execution_mode import bind_org
+    from app.exceptions import AppError
+    from app.skills.intake import paid
+    from app.skills.intake.evaluation import strip_commands
+    from app.skills.intake.evidence import verify
+    from app.skills.package_hash import compute_package_tree_hash
+
+    config = authorized_run.run_config or {}
+    skill = target.skill
+    ctx = target.organization
+    await bind_org(db, ctx.tenant_id, ctx.org_id)
+    if (run.skill_content_hash, run.skill_version) != (
+        skill.content_hash,
+        skill.version,
+    ) or config.get("pins") != paid.pins(skill, evaluation_set):
+        raise SkillEvaluationExecutionError("stale_evaluation")
+    if strip_commands(evaluation_set.evals) != evaluation_set.evals:
+        raise SkillEvaluationExecutionError("test_approval_required")
+    try:
+        proof = await verify(db, ctx, skill, required=config.get("v") == 2)
+        runtime_context = await planner.runtime_context(db, run, target)
+        if proof:
+            mount = runtime_context.descriptors[skill.slug].runtime_storage_path
+            if compute_package_tree_hash(mount) != proof.execution_tree_hash:
+                raise SkillEvaluationExecutionError("stale_evaluation")
+    except (AppError, KeyError, OSError, ValueError):
+        raise SkillEvaluationExecutionError("skill_held") from None
     return SkillEvaluationContext(
         run_id=run.id,
         skill_id=run.skill_id,
@@ -124,6 +150,8 @@ async def build_context(
         skill_version=run.skill_version,
         skill_content_hash=run.skill_content_hash,
         evals=evaluation_set.evals or [],
+        organization=ctx,
+        config=config,
         runtime_context=runtime_context,
         cancellation=DbSkillEvaluationCancellationProbe(db=db, run_id=run.id),
         baseline_comparison=_baseline_comparison(authorized_run.run_config),

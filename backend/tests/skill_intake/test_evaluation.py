@@ -1,0 +1,192 @@
+import json
+from decimal import Decimal
+from types import SimpleNamespace
+from uuid import UUID
+
+import pytest
+from sqlalchemy import select
+
+from app.config import settings
+from app.models.execution_contract import Attempt, Reservation
+from app.models.model import Model
+from app.models.organization import Tenant
+from app.models.skill import Skill
+from app.models.skill_evaluation import SkillEvaluationSet
+from app.models.system_llm_setting import SystemLlmSetting
+from app.services.skill_evaluation_worker import SkillEvaluationWorker
+from app.skills.intake import paid, scanner
+from app.skills.intake.evaluation import (
+    CRITERIA,
+    calls,
+    grade,
+    quality,
+    strip_commands,
+    summarize,
+    validate_cases,
+)
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID
+from tests.conftest import TEST_USER_ID
+from tests.skill_intake.test_workflow import KEY, ROOT, TEXT, run_job, safe, setup
+from tests.test_skill_evaluations_api import _configure_system_llm
+
+
+def test_metrics():
+    assert calls(40, 3, 50, True) == (630, 870)
+    assert calls(40, 3, 50, False) == (390, 510)
+    pair = ([1, 1], [0, 0])
+    assert summarize([pair] * 4, 1, 2)["status"] == "insufficient"
+    assert summarize([pair] * 40, 1, 2)["status"] == "improved"
+    assert summarize([pair] * 40 + [([1, None], [1, 1])], 1, 2)["status"] == "insufficient"
+    assert summarize([pair] * 40, 0, 2)["status"] == "insufficient"
+    assert quality(TEXT["content"], [])["version"] == "moldy-1"
+    with pytest.raises(ValueError, match="invalid|conflicting"):
+        grade(json.dumps({"criteria": dict.fromkeys(CRITERIA, True), "goal_met": True}))
+    assert strip_commands([{"metadata": {"deep": {"execute_in_skill": True}}}]) == [
+        {"metadata": {"deep": {}}}
+    ]
+    for case in (
+        {"input": "a", "question": "b"},
+        {"checks": [{"type": "output_matches", "pattern": "t", "other": True}]},
+        {"files": ["../x"]},
+        {"expected_skill": " "},
+    ):
+        with pytest.raises(ValueError, match="invalid|conflicting"):
+            validate_cases([case])
+
+
+@pytest.mark.parametrize("mode", ["measured", "lost", "tamper"])
+async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
+    await setup(db, client, monkeypatch, tmp_path)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    tenant.settings = {
+        **tenant.settings,
+        "skill_intake": {"mode": "enforce", "evaluation_enabled": True},
+    }
+    await db.commit()
+    monkeypatch.setattr(settings, "execution_contract_trials", None)
+    monkeypatch.setattr(scanner, "scan", safe)
+    start = await client.post(ROOT + "/text", headers=KEY, json=TEXT)
+    url = ROOT + "/" + start.json()["id"]
+    await run_job()
+    view = (await client.get(url)).json()
+    result = await client.post(
+        url + "/commit",
+        headers=KEY,
+        json={k: view[k] for k in ("report_digest", "decision_digest")},
+    )
+    skill = await db.get(Skill, UUID(result.json()["skill_id"]))
+    await _configure_system_llm(db)
+    model = await db.scalar(select(SystemLlmSetting).filter_by(role="text_primary"))
+    model.model_name = "local-fixture"
+    db.add(
+        Model(
+            provider="openai",
+            model_name=model.model_name,
+            display_name="Local",
+            cost_per_input_token=Decimal(".000001"),
+            cost_per_output_token=Decimal(".000002"),
+        )
+    )
+    cases = SkillEvaluationSet(
+        user_id=TEST_USER_ID,
+        skill_id=skill.id,
+        name="eval",
+        evals=[
+            {"input": "task", "expected": "goal", "metadata": {"expected_skill": skill.slug}},
+            {"input": "other", "metadata": {"expected_skill": None}},
+        ],
+    )
+    db.add(cases)
+    await db.commit()
+    path = f"/api/skills/{skill.id}/evaluations/{cases.id}"
+    data = {"version": 2, "trigger_enabled": True}
+    resp = await client.post(path + "/estimate", json=data)
+    assert resp.status_code == 200, resp.text
+    quoted = resp.json()
+    assert quoted["max_model_calls"] == 12
+    data.update(
+        quote_id=quoted["quote_id"],
+        expires_at=quoted["expires_at"],
+        budget_usd=quoted["maximum_usd"],
+    )
+    for opts in (
+        {"paid_consent": True},
+        {"external_consent": True},
+        {"paid_consent": True, "external_consent": True, "budget_usd": "1"},
+    ):
+        assert (await client.post(path + "/runs", json={**data, **opts})).status_code == 409
+    requested = []
+
+    class Local:
+        async def ainvoke(self, messages):
+            system = messages[0][1]
+            body = messages[1][1]
+            requested.append(system)
+            if mode == "lost":
+                raise TimeoutError
+            if "Return only" in system:
+                content = "null"
+            elif "Evaluate" in system:
+                assert "with_skill" not in body
+                content = json.dumps({"criteria": dict.fromkeys(CRITERIA, True), "goal_met": 1})
+            else:
+                content = "private response"
+            return SimpleNamespace(
+                content=content, usage_metadata={"input_tokens": 50, "output_tokens": 15}
+            )
+
+    async def provider(*args):
+        return Local()
+
+    monkeypatch.setattr(paid, "provider", provider)
+    worker = SkillEvaluationWorker()
+    monkeypatch.setattr("app.routers.skill_evaluations.skill_evaluation_worker", worker)
+    queued = await client.post(
+        path + "/runs", json={**data, "paid_consent": True, "external_consent": True}
+    )
+    assert queued.status_code == 201, queued.text
+    if mode == "tamper":
+        (tmp_path / skill.storage_path).write_text("changed")
+    run = await worker.run_once(db, UUID(queued.json()["id"]))
+    await db.commit()
+    assert run.status == ("completed" if mode == "measured" else "failed"), (
+        run.error_message,
+        requested,
+    )
+    assert len(requested) == {"lost": 1, "measured": 10, "tamper": 0}[mode]
+    assert "private response" not in str(run.case_results)
+    holds = list(await db.scalars(select(Reservation)))
+    assert len(holds) == (0 if mode == "tamper" else 12)
+    assert len(list(await db.scalars(select(Attempt)))) == len(requested)
+    if mode == "measured":
+        headers = {"If-Match": f'"{cases.id}"'}
+        update = {"name": "new", "evals": [{"input": "query", "expected_skill": None}]}
+        assert (await client.put(path, json=update)).status_code == 428
+        edited = await client.put(path, json=update, headers=headers)
+        assert edited.status_code == 201, edited.text
+        assert (await client.put(path, json=update, headers=headers)).status_code == 412
+        assert (await client.get(path)).json()["evals"] == cases.evals
+        new_id = edited.json()["id"]
+        assert (
+            await client.delete(
+                path.rsplit("/", 1)[0] + "/" + new_id, headers={"If-Match": f'"{new_id}"'}
+            )
+        ).status_code == 204
+        assert sum(h.state == "released" for h in holds) == 2
+        assert run.usage["model_calls"] == 10
+    if mode == "lost":
+        assert sum(h.state == "released" for h in holds) == 11
+
+
+async def test_checks_have_no_execution_authority():
+    from app.skills.intake.evaluation import measure_checks
+
+    assert await measure_checks(
+        [
+            {"type": "output_matches", "pattern": "^hello"},
+            {"type": "output_contains", "text": "missing"},
+            {"type": "command_succeeded", "script": "demo.py"},
+            {"type": "output_matches", "pattern": "("},
+        ],
+        "hello",
+    ) == [True, False, None, None]

@@ -152,6 +152,10 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         await mark_grading(db, run)
         await db.commit()
         await db.refresh(run)
+        if context.config.get("v") == 2:
+            from app.skills.intake.paid import execute
+
+            return await execute(db, context, run)
         run_timeout = effective_run_timeout_seconds(
             len(context.evals), uses_baseline_comparison=context.baseline_comparison
         )

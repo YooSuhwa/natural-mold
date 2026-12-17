@@ -11,6 +11,7 @@ from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.authz.skill_access import SKILL_MIN_VISIBLE, authorize_skill
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
+from app.exceptions import AppError
 from app.routers.skill_evaluation_prepare_support import (
     preparation_response,
     record_preparation_audit,
@@ -20,6 +21,7 @@ from app.schemas.skill_evaluation import (
     SkillEvaluationPrepareResponse,
 )
 from app.services.skill_evaluation_set_preparation import prepare_skill_evaluation_set
+from app.skills.intake.evidence import verify
 
 router = APIRouter(prefix="/api/skills/{skill_id}/evaluations", tags=["skill-evaluations"])
 
@@ -37,6 +39,9 @@ async def prepare_skill_evaluation(
     authz: AuthzService = Depends(get_authz),
 ) -> SkillEvaluationPrepareResponse:
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+    await verify(db, context, skill)
+    if data.allow_llm_generation:
+        raise AppError("consent_required", "자동 생성에는 별도 견적과 동의가 필요합니다.", 409)
     result = await prepare_skill_evaluation_set(
         db=db,
         skill=skill,

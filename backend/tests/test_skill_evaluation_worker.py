@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,7 +14,8 @@ from app.models.credential_audit_log import CredentialAuditLog
 from app.models.skill_evaluation import SkillEvaluationRun
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
 from app.services.skill_evaluation_worker_types import DeterministicSkillEvaluationEvaluator
-from tests.conftest import TestSession
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.skill_evaluation_worker_helpers import (
     BlockingEvaluator,
     FailingEvaluator,
@@ -27,6 +27,10 @@ from tests.skill_evaluation_worker_helpers import (
 )
 
 pytestmark = pytest.mark.asyncio
+
+
+def artifacts(path, name):
+    return list(path.rglob(name))
 
 
 async def test_worker_completes_queued_run_and_records_audit(
@@ -59,16 +63,15 @@ async def test_worker_completes_queued_run_and_records_audit(
     assert completed.benchmark["without_skill_max_score"] == 0
     assert completed.case_results is not None
     assert len(completed.case_results) == 2
-    assert (tmp_path / "skill-evaluation-runs" / str(run.id) / "eval-policy-probe.txt").read_text(
-        encoding="utf-8"
-    ) == "ok"
+    assert not artifacts(tmp_path, "eval-policy-probe.txt")
+    assert not artifacts(tmp_path, "moldy_eval_policy_probe.py")
     assert await audit_actions(db) == [
         "skill_evaluation.run_start",
         "skill_evaluation.run_complete",
     ]
 
 
-async def test_worker_script_eval_uses_execute_in_skill_env_and_redaction(
+async def test_worker_script_eval_blocks_before_env_and_redaction(
     db: AsyncSession,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -98,38 +101,21 @@ async def test_worker_script_eval_uses_execute_in_skill_env_and_redaction(
     await db.commit()
 
     assert completed is not None
-    assert completed.status == "completed"
-    assert completed.summary is not None
-    assert completed.summary["passed_count"] == 1
-    assert completed.summary["pass_rate"] == 1
-    assert completed.case_results is not None
-    case_result = completed.case_results[0]
-    assert isinstance(case_result, dict)
-    execution = case_result["execution"]
-    assert isinstance(execution, dict)
-    assert execution["status"] == "passed"
-    preview = execution["output_preview"]
-    assert isinstance(preview, str)
-    assert "HOME=" in preview
-    assert "PYTHONPATH=" in preview
-    assert "SKILL_OUTPUT_DIR=" in preview
-    assert "OUTPUTS_DIR=" in preview
-    assert "OUTPUT_FILES: marker.txt" in preview
-    assert "sk-eval-runtime-secret" not in preview
-    assert "<redacted:OPENAI_API_KEY>" in preview
-    assert (tmp_path / "skill-evaluation-runs" / str(run.id) / "marker.txt").read_text() == "ok"
-
-    result = await db.execute(
-        select(CredentialAuditLog).where(CredentialAuditLog.action == "invoke")
-    )
-    audit = result.scalar_one()
-    assert audit.log_metadata is not None
-    assert audit.log_metadata["kind"] == "skill_evaluation"
-    assert audit.log_metadata["run_id"] == str(run.id)
-    assert "sk-eval-runtime-secret" not in str(audit.log_metadata)
+    assert completed.status == "failed"
+    assert completed.error_message == "test_approval_required"
+    assert completed.case_results is None
+    assert not artifacts(tmp_path, "marker.txt")
+    assert not (
+        await db.scalars(select(CredentialAuditLog).where(CredentialAuditLog.action == "invoke"))
+    ).all()
+    assert not (
+        await db.scalars(
+            select(AuditEvent).where(AuditEvent.action == "skill_security.sandbox_denied")
+        )
+    ).all()
 
 
-async def test_worker_script_eval_uses_execute_in_skill_sandbox_denial(
+async def test_worker_script_eval_blocks_before_sandbox_denial(
     db: AsyncSession,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -149,28 +135,18 @@ async def test_worker_script_eval_uses_execute_in_skill_sandbox_denial(
     await db.commit()
 
     assert completed is not None
-    assert completed.status == "completed"
-    assert completed.summary is not None
-    assert completed.summary["passed_count"] == 0
-    assert completed.summary["failed_count"] == 1
-    assert completed.case_results is not None
-    case_result = completed.case_results[0]
-    assert isinstance(case_result, dict)
-    execution = case_result["execution"]
-    assert isinstance(execution, dict)
-    assert execution["status"] == "failed"
-    assert execution["output_preview"] == "Error: only python, node, or curl commands are allowed."
-
-    result = await db.execute(
-        select(AuditEvent).where(AuditEvent.action == "skill_security.sandbox_denied")
-    )
-    event = result.scalar_one()
-    assert event.reason_code == "unsupported_executable"
-    assert event.run_id == str(run.id)
-    assert event.event_metadata is not None
-    assert event.event_metadata["kind"] == "skill_evaluation"
-    assert event.event_metadata["command_executable"] == "bash"
-    assert "raw-secret" not in str(event.event_metadata)
+    assert completed.status == "failed"
+    assert completed.error_message == "test_approval_required"
+    assert completed.case_results is None
+    assert not artifacts(tmp_path, "marker.txt")
+    assert not (
+        await db.scalars(select(CredentialAuditLog).where(CredentialAuditLog.action == "invoke"))
+    ).all()
+    assert not (
+        await db.scalars(
+            select(AuditEvent).where(AuditEvent.action == "skill_security.sandbox_denied")
+        )
+    ).all()
 
 
 async def test_worker_loop_consumes_enqueued_run(db: AsyncSession, tmp_path: Path) -> None:
@@ -183,7 +159,7 @@ async def test_worker_loop_consumes_enqueued_run(db: AsyncSession, tmp_path: Pat
         try:
             assert await worker.start(TestSession) is True
             worker.reserve_slot()
-            worker.enqueue(run.id, tenant_id=uuid.uuid4(), user_id=uuid.uuid4(), reserved=True)
+            worker.enqueue(run.id, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID, reserved=True)
             started_run_id = await asyncio.wait_for(evaluator.started.get(), timeout=5)
             assert started_run_id == run.id
             evaluator.releases[run.id].set()
@@ -210,9 +186,9 @@ async def test_worker_loop_respects_max_concurrent(db: AsyncSession, tmp_path: P
     try:
         await worker.start(TestSession)
         worker.reserve_slot()
-        worker.enqueue(first.id, tenant_id=uuid.uuid4(), user_id=uuid.uuid4(), reserved=True)
+        worker.enqueue(first.id, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID, reserved=True)
         worker.reserve_slot()
-        worker.enqueue(second.id, tenant_id=uuid.uuid4(), user_id=uuid.uuid4(), reserved=True)
+        worker.enqueue(second.id, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID, reserved=True)
         first_started = await asyncio.wait_for(evaluator.started.get(), timeout=1)
         await asyncio.sleep(0.1)
         async with TestSession() as session:

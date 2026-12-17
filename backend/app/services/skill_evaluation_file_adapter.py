@@ -17,7 +17,13 @@ class SkillEvaluationFileAdapterError(ValueError):
 
 
 def normalize_evaluation_file_payload(payload: Mapping[str, JsonValue]) -> JsonObject:
-    evals = _eval_cases(payload.get("evals"))
+    from app.skills.intake.evaluation import strip_commands, validate_cases
+
+    evals = _eval_cases(strip_commands(payload.get("evals")))
+    try:
+        validate_cases(evals)
+    except ValueError as exc:
+        raise SkillEvaluationFileAdapterError(str(exc)) from exc
     normalized_evals = [_normalize_case(case, index=index) for index, case in enumerate(evals)]
     try:
         validate_evaluation_case_sizes(normalized_evals)
@@ -48,11 +54,22 @@ def _eval_cases(value: JsonValue | None) -> list[JsonObject]:
 
 
 def _normalize_case(case: JsonObject, *, index: int) -> JsonObject:
+    from app.skills.intake.evaluation import EXTENDED
+
     if "input" in case:
-        return _moldy_case(case)
-    if "prompt" in case:
-        return _claude_case(case)
-    raise SkillEvaluationFileAdapterError(f"eval case {index} must include input or prompt")
+        result = _moldy_case(case)
+    elif "prompt" in case or "question" in case:
+        result = _claude_case({**case, "prompt": case.get("prompt", case.get("question"))})
+    else:
+        raise SkillEvaluationFileAdapterError(f"eval case {index} must include input or prompt")
+    result["expected"] = case.get("expected", case.get("expected_output", case.get("ground_truth")))
+    metadata = _metadata(result.get("metadata"))
+    if EXTENDED.intersection(case):
+        metadata.update({k: case[k] for k in EXTENDED | {"files", "id"} if k in case})
+        metadata["source_schema"] = "skill_evaluator"
+        metadata["original_fields"] = sorted(case)
+    result["metadata"] = metadata
+    return result
 
 
 def _moldy_case(case: JsonObject) -> JsonObject:

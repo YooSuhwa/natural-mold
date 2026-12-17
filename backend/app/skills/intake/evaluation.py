@@ -1,0 +1,272 @@
+"""V2 evaluation metrics. The resampling unit is a complete case, never one repeat."""
+
+import json
+import math
+import random
+import re
+from statistics import fmean
+from typing import Any
+
+from app.skills.package_hash import PackageHashError, canonical_path
+
+CRITERIA = {
+    "ACTION_CORRECT",
+    "FACTUALLY_ACCURATE",
+    "TASK_ADDRESSED",
+    "ACTIONABLE",
+    "FORMAT_FOLLOWED",
+}
+EXTENDED = {
+    "expected_skill",
+    "acceptable_skills",
+    "expected_script",
+    "assertions",
+    "expected_behavior",
+    "checks",
+}
+
+
+def strip_commands(value):
+    if isinstance(value, list):
+        return [strip_commands(x) for x in value]
+    if isinstance(value, dict):
+        return {
+            k: strip_commands(v)
+            for k, v in value.items()
+            if k.casefold() not in {"execute_in_skill", "command", "commands", "shell", "argv"}
+        }
+    return value
+
+
+def safe_path(path):
+    try:
+        if not isinstance(path, str) or canonical_path(path) != path:
+            raise ValueError("invalid_path")
+    except PackageHashError:
+        raise ValueError("invalid_path") from None
+
+
+def validate_cases(cases: list, *, slug: str | None = None):
+    if not 1 <= len(cases) <= 50:
+        raise ValueError("case_count")
+    seen = set()
+    for case in cases:
+        if not isinstance(case, dict):
+            raise ValueError("invalid_case")
+        for key in ("input", "expected"):
+            names = (
+                ("input", "prompt", "question")
+                if key == "input"
+                else ("expected", "expected_output", "ground_truth")
+            )
+            values = [case[n] for n in names if n in case]
+            if values and any(value != values[0] for value in values):
+                raise ValueError("conflicting_aliases")
+        if "id" in case:
+            key = case["id"]
+            if type(key) not in (str, int) or str(key) in seen:
+                raise ValueError("invalid_case_id")
+            seen.add(str(key))
+        meta = case.get("metadata") or {}
+        if not isinstance(meta, dict):
+            raise ValueError("invalid_metadata")
+        fields = {**meta, **case}
+        expected = fields.get("expected_skill")
+        if (
+            expected is not None
+            and expected != ""
+            and (not isinstance(expected, str) or not expected.strip() or slug and slug != expected)
+        ):
+            raise ValueError("invalid_expected_skill")
+        for field in ("files", "acceptable_skills", "assertions"):
+            values = fields.get(field, [])
+            if not isinstance(values, list) or not all(
+                isinstance(value, str) and value.strip() for value in values
+            ):
+                raise ValueError("invalid_list")
+        for path in fields.get("files", []):
+            safe_path(path)
+        for key in ("expected_behavior", "description"):
+            if key in fields and not isinstance(fields[key], str):
+                raise ValueError("invalid_text")
+        if "expected_script" in fields:
+            safe_path(fields["expected_script"])
+        checks = fields.get("checks", [])
+        if not isinstance(checks, list):
+            raise ValueError("invalid_checks")
+        for check in checks:
+            if not isinstance(check, dict):
+                raise ValueError("invalid_check")
+            required = {
+                "output_contains": "text",
+                "output_matches": "pattern",
+                "file_exists": "path",
+                "script_invoked": "script",
+                "command_succeeded": "script",
+            }.get(check.get("type"))
+            if (
+                not required
+                or set(check) != {"type", required}
+                or not isinstance(check[required], str)
+                or not check[required]
+            ):
+                raise ValueError("invalid_check")
+            if required in {"path", "script"}:
+                safe_path(check[required])
+
+
+def quality(body: str, files: list[str]) -> dict:
+    reasons = {}
+
+    def subtract(group, reason, points):
+        reasons.setdefault(group, {})[reason] = points
+
+    if not body.startswith("---"):
+        subtract("structure", "frontmatter", 40)
+    if not re.search(r"(?m)^description:\s*\S", body):
+        subtract("discovery", "description", 40)
+    if not re.search(r"할 때|하면|요청하면|\bwhen\b", body, re.I):
+        subtract("discovery", "trigger", 30)
+    if not re.search(r"예시|예제|example|\x60{3}", body, re.I):
+        subtract("reliability", "example", 30)
+    if not re.search(r"오류|실패|error|fail", body, re.I):
+        subtract("reliability", "failure", 20)
+    if not re.search(r"(?m)^#{1,4} ", body):
+        subtract("structure", "headings", 20)
+    if len(body.splitlines()) > 500:
+        subtract("efficiency", "length", 40)
+    if len(files) > 100:
+        subtract("efficiency", "file_count", 20)
+    weights = {"structure": 35, "discovery": 25, "reliability": 25, "efficiency": 15}
+    parts = {k: max(0, 100 - sum(reasons.get(k, {}).values())) for k in weights}
+    score = round(sum(parts[k] * w for k, w in weights.items()) / 100, 1)
+    return {
+        "version": "moldy-1",
+        "score": score,
+        "grade": "ABCDF"[sum(score < n for n in (90, 80, 70, 60))],
+        "parts": parts,
+        "deductions": reasons,
+    }
+
+
+def calls(positive: int, repeats: int, triggers: int, comparison: bool) -> tuple[int, int]:
+    if (
+        not 1 <= repeats <= 5
+        or min(positive, triggers) < 0
+        or not 1 <= max(positive, triggers) <= 50
+    ):
+        raise ValueError("invalid_sample")
+    arms = positive * repeats * (2 if comparison else 1)
+    return 2 * arms + 3 * triggers, 3 * arms + 3 * triggers
+
+
+def grade(raw: str) -> dict:
+    obj = json.loads(raw)
+    if (
+        not isinstance(obj, dict)
+        or set(obj) != {"criteria", "goal_met"}
+        or type(obj["goal_met"]) is not int
+        or obj["goal_met"] not in (0, 1)
+    ):
+        raise ValueError("invalid_grade")
+    flags = obj["criteria"]
+    if (
+        not isinstance(flags, dict)
+        or set(flags) != CRITERIA
+        or any(type(v) is not bool for v in flags.values())
+    ):
+        raise ValueError("invalid_criteria")
+    return {**obj, "criteria_rate": sum(flags.values()) / 5}
+
+
+def wilson(bits):
+    n = len(bits)
+    z = 1.95996398454
+    p = fmean(bits)
+    mid = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return [max(0, mid - half), min(1, mid + half)]
+
+
+def summarize(pairs: list, negative: int, repeats: int, *, complete=True) -> dict[str, Any]:
+    valid = [
+        (a, b)
+        for a, b in pairs
+        if len(a) == len(b) == repeats and all(v in (0, 1) for v in [*a, *b])
+    ]
+    result = {
+        "requested": len(pairs),
+        "valid": len(valid),
+        "status": "insufficient" if valid else "unavailable",
+    }
+    if not valid:
+        return result
+    diffs = [fmean(a) - fmean(b) for a, b in valid]
+    lift = fmean(diffs)
+    intervals = [wilson([pair[i][0] for pair in valid]) for i in (0, 1)]
+    result.update(
+        lift=lift,
+        wilson=intervals,
+        with_rate=fmean(fmean(a) for a, _ in valid),
+        without_rate=fmean(fmean(b) for _, b in valid),
+    )
+    if len(valid) < 5:
+        return result
+    rng = random.Random(0)  # noqa: S311 - reproducible bootstrap
+    samples = sorted(fmean(rng.choices(diffs, k=len(valid))) for _ in range(2000))
+    low, high = samples[50], samples[1949]
+    result.update(interval=[low, high], uncertain=low <= 0 <= high)
+    if (
+        complete
+        and len(valid) == len(pairs)
+        and len(valid) >= 10
+        and negative >= 1
+        and all(b - a <= 0.4 for a, b in [*intervals, [low, high]])
+    ):
+        result["status"] = "improved" if lift >= 0.05 else "worse" if lift <= -0.10 else "similar"
+    return result
+
+
+async def measure_checks(checks, answer):
+    import asyncio
+    import sys
+
+    if not isinstance(answer, str):
+        return [None] * len(checks)
+    result = []
+    until = asyncio.get_running_loop().time() + 5
+    for check in checks:
+        if check["type"] == "output_contains":
+            result.append(check["text"] in answer)
+            continue
+        remaining = until - asyncio.get_running_loop().time()
+        if check["type"] != "output_matches" or remaining <= 0 or len(check["pattern"]) > 2048:
+            result.append(None)
+            continue
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            "import re,json,sys,resource;resource.setrlimit(resource.RLIMIT_CPU,(1,1));"
+            "sys.platform=='linux' and resource.setrlimit(resource.RLIMIT_AS,(2**28,2**28));"
+            "print(int(bool(re.search(*json.load(sys.stdin)))))",
+            env={},
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            raw, _ = await asyncio.wait_for(
+                proc.communicate(json.dumps([check["pattern"], answer]).encode()), min(1, remaining)
+            )
+            result.append(
+                {b"1": True, b"0": False}.get(raw.strip()) if proc.returncode == 0 else None
+            )
+        except TimeoutError:
+            result.append(None)
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+    return result

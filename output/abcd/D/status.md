@@ -13,3 +13,8 @@
 - skills/intake/{workflow,evidence,scanner,policy,worker,review,sources}. 작업 종류 skill_inspect.v1, 대기·검토·확정·취소와 재검사. A는 내부 installation_id와 marketplace_installation_id를 구별하고, B는 Evidence.plan()을 고정한 뒤 check_skill_access로 S0 검증. 이 결과만으로 명령을 허가하지 않는다.
 - 네트워크 차단 Linux CLI + 실제 로컬 작업 큐/SQLite로 재전송·충돌·중단·취소·확정·변조 3 통과. 1차 넓은 회귀 1113 통과 4 실패. 빌더 경로 불변성, 마켓 준비 시 모델 호출 0회 및 내장 자료 오류 보존으로 수정. 마켓 D API와 해당 회귀 24 통과 (검사기 대역). 재검증 진행 중.
 - 관련 공용 경로는 authz, approvals, models, router_registry, jobs/builtin, scheduler, runtime_preparation, authorized_runtime, marketplace, tenant_guardrails 및 실행 파일 검사. 공통 서비스/테이블 복제 없음. 검사 정책 기본 off, S0-1 설정 유지. 중앙 정책과 신규 설치를 별도로 전환. 운영 배포와 A/B/C 실제 통합 전.
+
+## 0C·4A–4C 평가 백엔드
+- H5 수정 전 시험 스크립트 생성, 실제 연결 주입과 명령 허용을 잡는 3건 실패 확인. 평가 워커에서 연결 해석·실행형 점검을 제거하고 B의 제한 승인 없는 명령 차단. 큐 시험의 임의 회사·사용자를 실제 소유자로 수정. 직접 명령과 자동 생성 모델 호출은 승인 구현 전까지 중단.
+- app/skills/intake/{evaluation,paid}, skill_evaluation_*와 skill_revision_service. 견적은 유효한 설치·검사, 사례·후보·가격·연결 버전과 만료를 묶음. 서로 다른 과금과 전송 동의, S0 reserve_bundle, 단일 전송과 정산, 누락 시 중단. v1 저장 결과 읽기 보존, 새 유료 요청은 v2만 허용.
+- tests/skill_intake tests/test_skill_evaluation*.py tests/test_skill_builder*.py tests/authz/test_f13_skill_evaluation.py 300 통과. 실제 SQLite 워커, 로컬 검사기 및 모델 대역. 12회 예약/10회 실측/2회 해제, 응답 유실 시 재전송 없음, 변조 0회, PUT·DELETE와 이전 자료 유지. macOS 정규식 실행은 별도 프로세스 CPU·벽시계 제한, Linux에서는 주소 공간도 제한. 운영 모델·약관·청구 검증 미수행.

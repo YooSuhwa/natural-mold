@@ -52,6 +52,13 @@ async def create_revision_for_skill(
 ) -> SkillRevision:
     revision_number = await _next_revision_number(db, skill.id)
     snapshot = await write_skill_revision_snapshot(skill, revision_number=revision_number)
+    from app.skills.intake.evaluation import quality
+
+    body = skill_service.get_file_bytes(skill, "SKILL.md").decode("utf-8", errors="replace")
+    metadata_json = {
+        **(metadata_json or {}),
+        "quality": quality(body, (skill.package_metadata or {}).get("files", [])),
+    }
     revision = SkillRevision(
         skill_id=skill.id,
         user_id=user_id,

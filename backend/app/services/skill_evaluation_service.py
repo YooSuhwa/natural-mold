@@ -86,7 +86,7 @@ async def list_evaluation_sets(
         .where(SkillEvaluationSet.skill_id == skill.id, SkillEvaluationSet.user_id == user_id)
         .order_by(desc(SkillEvaluationSet.updated_at), desc(SkillEvaluationSet.created_at))
     )
-    return list(result.scalars().all())
+    return [row for row in result.scalars() if not (row.generation_strategy or {}).get("hidden")]
 
 
 async def get_evaluation_set(
@@ -293,10 +293,17 @@ async def create_run(
     evaluation_set: SkillEvaluationSet,
     run_config: dict[str, Any] | None = None,
 ) -> SkillEvaluationRun:
-    estimate = await estimate_run_priced(
-        db,
-        evaluation_set,
-        uses_baseline_comparison=_run_config_baseline(run_config),
+    from app.skills.intake.paid import pins, response
+
+    run_config = {**(run_config or {}), "pins": pins(skill, evaluation_set)}
+    estimate = (
+        response(run_config["quote"], len(evaluation_set.evals))
+        if run_config.get("v") == 2
+        else await estimate_run_priced(
+            db,
+            evaluation_set,
+            uses_baseline_comparison=_run_config_baseline(run_config),
+        )
     )
     run = SkillEvaluationRun(
         user_id=user_id,
