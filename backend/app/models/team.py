@@ -100,6 +100,7 @@ class Task(Member, Base):
     label: Mapped[str]
     mode: Mapped[str]
     runtime_digest: Mapped[str]
+    credential_refs: Mapped[str | None]
     team_parent: Mapped[bool]
     team_peer: Mapped[bool]
     policy: Mapped[str]
@@ -152,6 +153,9 @@ class Message(Member, Base):
     state: Mapped[str]
     read_at: Mapped[datetime | None] = mapped_column(TIME)
     consuming_run_id: Mapped[UUID | None]
+    consuming_generation: Mapped[int | None]
+    model_output_id: Mapped[str | None]
+    model_event_id: Mapped[UUID | None]
     consuming_checkpoint: Mapped[str | None]
     sender_checkpoint: Mapped[str]
     recipient_checkpoint: Mapped[str]

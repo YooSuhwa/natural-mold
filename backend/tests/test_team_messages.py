@@ -18,13 +18,13 @@ from app.team.settings import Policy, save_policy
 from tests.execution_contract.test_effects import owned
 
 
-async def setup(db, count=2):
+async def setup(db, count=2, credentials=()):
     run, actor, fence = await owned(db)
     run.run_source = "CHAT"
-    return await members(db, run, actor, fence, count)
+    return await members(db, run, actor, fence, count, credentials)
 
 
-async def members(db, run, actor, fence, count):
+async def members(db, run, actor, fence, count, credentials=()):
     ctx = fence.tenant
     org = await db.get_one(Organization, ctx.org_id)
     org.settings = {
@@ -87,7 +87,7 @@ async def members(db, run, actor, fence, count):
     for agent in (parent, child):
         await save_policy(db, ctx, agent.id, Policy(revision=0, team_parent=True, team_peer=True))
     await db.commit()
-    proof = Pins(ctx)
+    proof = Pins(ctx, credentials)
     root = await join(
         db, fence, actor.participant_id, pins=proof, delegation=None, budget=Decimal("100")
     )

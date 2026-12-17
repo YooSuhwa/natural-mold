@@ -61,3 +61,44 @@ async def test_missing_admission_pin_hides_both_sides(db):
     await db.execute(delete(ConversationRunAgent).where(ConversationRunAgent.role == "subagent"))
     await db.commit()
     assert not (await history(db, ctx, conv))["messages"]
+
+
+async def test_credential_revision_is_rechecked_on_history_and_decision(db):
+    from app.models.credential import Credential
+    from tests.authz.unit_scope_fixture import unit_context
+    from tests.conftest import TEST_USER_ID
+    from tests.execution_contract.test_effects import owned
+    from tests.test_team_messages import members
+
+    ctx = unit_context(TEST_USER_ID)
+    run, actor, fence = await owned(db)
+    run.run_source = "CHAT"
+    cred = Credential(
+        tenant_id=ctx.tenant_id,
+        org_id=ctx.org_id,
+        user_id=ctx.user_id,
+        definition_key="test",
+        name="fixture",
+        data_encrypted="stub",
+        key_id="fixture",
+    )
+    db.add(cred)
+    await db.flush()
+    root, a, b = await members(db, run, actor, fence, 2, ((cred.id, cred.connection_revision),))
+    conv = await db.get_one(Conversation, run.conversation_id)
+    q = await send(db, a, "one", "question", "몇 건?", to=root.task_id)
+    await request_user_decision(db, root, q.id, "사용자 확인")
+    await db.commit()
+    assert (await history(db, ctx, conv))["messages"][0]["pending"]
+    cred.data_encrypted = "reconnected"
+    await db.commit()
+    assert not (await history(db, ctx, conv))["messages"]
+    with pytest.raises(ContractError):
+        await decide(
+            db,
+            ctx,
+            conv.id,
+            root.team_id,
+            q.id,
+            Choice(action="answer", version=q.version, text="네"),
+        )

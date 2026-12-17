@@ -5,13 +5,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.execution_access import Pins, utc
+from app.authz.execution_access import utc
 from app.authz.org_context import OrgContext
 from app.conversation_gate.decisions import GateRejected
 from app.models.conversation import Conversation
 from app.models.team import Message, Team
 from app.services.execution_contract.identity import ContractError, digest
-from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve, screen
+from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve, screen, stored_pins
 from app.team.delivery import checked_body
 from app.team.lifecycle import settle
 from app.team.messages import display, question, record
@@ -53,7 +53,9 @@ async def history(
             try:
                 for key in (row.sender_id, row.recipient_id):
                     if key not in bindings:
-                        bindings[key] = await resolve(db, team, key, Pins(ctx), "publish")
+                        bindings[key] = await resolve(
+                            db, team, key, await stored_pins(db, ctx, team, key), "publish"
+                        )
                 source, target = bindings[row.sender_id], bindings[row.recipient_id]
                 body = await checked_body(db, row, source, target)
                 reason = row.reason if row.decision == "user" else None
@@ -116,8 +118,12 @@ async def decide(
     if team.conversation_id != cid:
         raise deny()
     q = await question(db, team, qid)
-    source = await resolve(db, team, q.sender_id, Pins(ctx), "read")
-    target = await resolve(db, team, q.recipient_id, Pins(ctx), "send")
+    source = await resolve(
+        db, team, q.sender_id, await stored_pins(db, ctx, team, q.sender_id), "read"
+    )
+    target = await resolve(
+        db, team, q.recipient_id, await stored_pins(db, ctx, team, q.recipient_id), "send"
+    )
     await checked_body(db, q, source, target)
     pair(target, source, answer=True)
     if not q.reason or (await screen(db, target, source, q.reason))[0] != q.reason:
