@@ -165,15 +165,25 @@ async def test_two_pictures(db, path):
 
 @pytest.mark.parametrize(
     "change",
-    ["new_account", "new_connection", "new_inspection", "new_price", "expired", "forged", "off"],
+    [
+        "new_account",
+        "new_connection",
+        "new_inspection",
+        "new_price",
+        "expired",
+        "forged",
+        "off",
+        "company_off",
+    ],
 )
 async def test_limited_preapproval_and_transfer_binding(db, change, monkeypatch):
     from dataclasses import replace
 
     from app.config import settings
     from app.models.execution_contract import Effect
+    from tests.execution_contract.test_skill_plans import enabled_chat
 
-    run, actor, fence = await owned(db)
+    run, actor, fence = await enabled_chat(db)
     fence = replace(fence, skill_policy_mode="enforce")
     monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
     monkeypatch.setattr(settings, "skill_image_consent", True)
@@ -184,8 +194,12 @@ async def test_limited_preapproval_and_transfer_binding(db, change, monkeypatch)
     group = await images.items(db, batch)
     bound = images.consent_digest(batch, group)
     await db.commit()
-    if change in ("forged", "off"):
-        if change == "off":
+    if change in ("forged", "off", "company_off"):
+        if change == "company_off":
+            tenant = await db.get_one(Tenant, actor.tenant_id)
+            tenant.settings = {}
+            await db.commit()
+        elif change == "off":
             monkeypatch.setattr(settings, "skill_image_consent", False)
         else:
             bound = "c" * 64
@@ -254,3 +268,125 @@ def test_missing_price_stays_required_on_all_approval_surfaces():
         (_approvals(value) or {})["metadata"]["moldy"]["action_requests"][0],
     ):
         assert item["cost_required"] and item["args"] == {} and not item.get("cost_preview")
+
+
+async def test_capture_edit_preserves_korean_fields_and_order():
+    import hashlib
+
+    if not Fixture.engine:
+        pytest.skip("TEST_STUDIO_IMAGE required")
+    script = "scripts/generate_image.py"
+    tree = {
+        script: await asyncio.to_thread(
+            Path("app/seed/system_skill_packages/image-generation/" + script).read_bytes
+        )
+    }
+    prompt = "자전거와 하늘만 수정해 주세요"
+    params = {"prompt": prompt, "model": None, "image_size": "1K", "aspect_ratio": "16:9"}
+    raw = {"b.png": b"\x89PNG\r\n\x1a\nfirst", "a.jpg": b"\xff\xd8\xffsecond"}
+    service = Fixture()
+    req = await images.capture(service, tree, params, raw)
+    assert req["url"] == service.base_url + "/images/edits"
+    assert req["payload"] == [
+        ["model", None, "text/plain", service.model],
+        ["prompt", None, "text/plain", prompt],
+        ["size", None, "text/plain", "1536x864"],
+        ["image[]", "source-0.png", "image/png", hashlib.sha256(raw["b.png"]).hexdigest()],
+        ["image[]", "source-1.jpg", "image/jpeg", hashlib.sha256(raw["a.jpg"]).hexdigest()],
+    ]
+    service.base_url = "https://openrouter.ai/api/v1"
+    service.model = ""
+    with pytest.raises(ContractError):
+        await images.capture(service, tree, params, raw)
+    generated = await images.capture(service, tree, params, {})
+    assert generated["url"] == service.base_url + "/chat/completions"
+    assert generated["model"] == "openai/gpt-5.4-image-2"
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "https://openrouter.ai.example.net/v1",
+        "https://example.net/openrouter.ai",
+        "https://openrouter.ai/api/other",
+    ],
+)
+def test_openrouter_requires_exact_registered_origin_and_path(monkeypatch, base):
+    from app.config import settings
+
+    service = Fixture()
+    service.base_url = base
+    service.engine = "sha256:" + "a" * 64
+    monkeypatch.setattr(settings, "skill_image_consent", True)
+    monkeypatch.setattr(settings, "skill_image_providers", [service.name])
+    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    with pytest.raises(ContractError):
+        images.provider(None)
+
+
+async def test_edit_locks_sources_and_keeps_the_original_order(monkeypatch):
+    import hashlib
+
+    from app.config import settings
+    from app.services.document_studio import sources
+
+    service = Fixture()
+    service.engine = "sha256:" + "f" * 64
+    monkeypatch.setattr(settings, "skill_image_consent", True)
+    monkeypatch.setattr(settings, "skill_image_providers", [service.name])
+    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    prompt = "순서대로 편집"
+    names = ["나.png", "가.png"]
+    data = {n: n.encode() for n in reversed(names)}
+    refs = {
+        n: SimpleNamespace(
+            artifact=uuid4(), version=uuid4(), sha256=hashlib.sha256(data[n]).hexdigest()
+        )
+        for n in names
+    }
+    fence = SimpleNamespace(tenant=object(), conversation_id=uuid4())
+    proof = SimpleNamespace(connection_revisions=(service.binding,), evidence=lambda: {"check": 1})
+    cmd = (
+        "python",
+        "scripts/generate_image.py",
+        "--prompt",
+        prompt,
+        "--reference",
+        names[0],
+        "--reference",
+        names[1],
+    )
+
+    async def read(db, ctx, cid, selected, *, lock):
+        assert (
+            ctx is fence.tenant and cid == fence.conversation_id and selected == set(names) and lock
+        )
+        return refs, data
+
+    async def capture(provider, tree, params, raw):
+        assert list(raw) == names
+        return {
+            "url": service.base_url + "/images/edits",
+            "model": service.model,
+            "prompt": prompt,
+            "payload": [
+                ["model", None, "text/plain", service.model],
+                ["prompt", None, "text/plain", prompt],
+                ["size", None, "text/plain", "auto"],
+                *[
+                    ["image[]", f"source-{i}.png", "image/png", refs[n].sha256]
+                    for i, n in enumerate(names)
+                ],
+            ],
+        }
+
+    monkeypatch.setattr(sources, "read_inputs", read)
+    monkeypatch.setattr(images, "capture", capture)
+    first = await images.quote_image(None, fence, proof, cmd, {})
+    assert list(first.references) == names
+    assert first.request["references"] == [
+        [n, str(refs[n].version), refs[n].sha256, str(refs[n].artifact)] for n in names
+    ]
+    refs[names[0]].version = uuid4()
+    second = await images.quote_image(None, fence, proof, cmd, {})
+    assert first.identity() != second.identity()

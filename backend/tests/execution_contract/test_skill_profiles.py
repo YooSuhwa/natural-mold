@@ -147,3 +147,20 @@ async def test_csv_registered_isolation(tmp_path):
     assert output == RESULT
     isolated.verify(SOURCE, output)
     assert await asyncio.to_thread((job / "inputs" / "source.csv").read_bytes) == SOURCE
+
+
+@pytest.mark.parametrize("kind", ["symlink", "hardlink", "fifo"])
+def test_manifest_only_allows_single_regular_file(tmp_path, kind):
+    root = tmp_path / "mount"
+    root.mkdir()
+    outside = tmp_path / "private.txt"
+    outside.write_text("private")
+    member = root / "task.txt"
+    if kind == "symlink":
+        member.symlink_to(outside)
+    elif kind == "hardlink":
+        member.hardlink_to(outside)
+    else:
+        os.mkfifo(member)
+    with pytest.raises(ContractError, match="unsafe_path"):
+        profiles.manifest(root)

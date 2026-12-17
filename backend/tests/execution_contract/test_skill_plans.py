@@ -17,7 +17,7 @@ from app.chat_recovery.receipts import ToolDispatch, ToolRecoveryBlocked, reserv
 from app.config import settings
 from app.marketplace import skill_execution_profiles as intake
 from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
-from app.models.execution_contract import Effect
+from app.models.execution_contract import Effect, Participant
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_execution import SkillPlan
 from app.services.execution_contract.identity import digest
@@ -26,8 +26,22 @@ from tests.authz.runtime_prototype import ScriptedModel
 from tests.execution_contract.test_effects import owned
 
 
-async def fixture(db, tmp_path, monkeypatch):
+async def enabled_chat(db):
+    from app.models.organization import Tenant
+
     run, actor, fence = await owned(db)
+    tenant = await db.get_one(Tenant, actor.tenant_id)
+    tenant.settings = {
+        **(tenant.settings or {}),
+        "skill_verified_since": "2000-01-01T00:00:00+00:00",
+        "runtime_capabilities": {"skill_approvals": "verified"},
+    }
+    await db.commit()
+    return run, actor, fence
+
+
+async def fixture(db, tmp_path, monkeypatch):
+    run, actor, fence = await enabled_chat(db)
     run.metadata_json = {"skill_policy_mode": "enforce"}
     fence = replace(fence, skill_policy_mode="enforce")
     monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
@@ -109,7 +123,6 @@ async def fixture(db, tmp_path, monkeypatch):
 async def resume_worker(db, run, ctx):
     from app.chat_recovery.fence import claim_run_owner
     from app.models.conversation_run import ConversationRun
-    from app.models.execution_contract import Participant
 
     run.status = "interrupted"
     run.is_active = False
@@ -164,6 +177,8 @@ async def resume_worker(db, run, ctx):
         "wrong_actor",
         "call_swap",
         "held_during",
+        "revoked_decision",
+        "company_before_consent",
     ],
 )
 async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypatch, action):
@@ -237,12 +252,24 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
             claim = replace(claim, decisions={interrupt.id: ["approve", "approve"]})
         if action == "wrong_actor":
             claim = replace(claim, decisions={interrupt.id: ["reject"]}, actor_id=uuid4())
-        if action in {"expired", "extra", "wrong_actor"}:
+        if action == "company_before_consent":
+            from app.models.organization import Tenant
+
+            tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
+            tenant.settings = {
+                **(tenant.settings or {}),
+                "guardrails": {"mode": "off", "tool_risk": {"code_execution": "block"}},
+            }
+            await db.flush()
+        if action in {"expired", "extra", "wrong_actor", "company_before_consent"}:
             with pytest.raises(service.ApprovalStale):
                 await service.claim(db, claim)
             return
         await service.claim(db, claim)
         await db.commit()
+        if action == "revoked_decision":
+            rows[0].decisions = ["reject"]
+            await db.commit()
         if action == "held":
             current[0] = replace(current[0], hold_state="held")
         if action == "tamper":
@@ -269,7 +296,7 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
                     request,
                     lambda req: pytest.fail("modified command ran"),
                 )
-        elif action in {"held", "tamper", "off", "held_during"}:
+        elif action in {"held", "tamper", "off", "held_during", "revoked_decision"}:
             with pytest.raises(ToolRecoveryBlocked):
                 await graph.ainvoke(resume, config)
         else:
@@ -415,3 +442,90 @@ async def test_preflight_refuses_missing_d_and_legacy_recheck_is_read_only(
         assert not await db.scalar(select(SkillPlan))
         assert not await db.scalar(select(Effect))
         assert skill.content_hash == sha
+
+
+async def test_review_files_survive_rolled_back_cancellation(db, tmp_path, monkeypatch):
+    from app.services.skill_plan_lifecycle import cancel_pending, review_directory
+
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    _, actor, _ = await owned(db)
+    key = actor.request_id
+    await db.commit()
+    folder = review_directory(key)
+    folder.mkdir(parents=True)
+    (folder / "signed.preview").write_bytes(b"review")
+    async with db.begin_nested() as nested:
+        await cancel_pending(db, key)
+        await nested.rollback()
+    await db.commit()
+    assert (folder / "signed.preview").read_bytes() == b"review"
+    async with db.begin_nested():
+        await cancel_pending(db, key)
+    await db.rollback()
+    assert folder.is_dir()
+    async with db.begin_nested():
+        await cancel_pending(db, key)
+    await db.commit()
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize("origin", ["legacy_unknown", "default", "explicit"])
+async def test_snapshot_origin_is_independent_of_first_tool_risk(db, tmp_path, monkeypatch, origin):
+    from app.agent_runtime.runtime_policy import resolve_runtime_policy
+    from app.agent_runtime.skill_approval import PrepareSkills
+    from app.models.conversation import Conversation
+    from app.models.skill_execution import SkillPolicySnapshot
+    from app.services.conversation_runtime_policy import _persist_snapshot
+
+    run, fence, ctx, call, _ = await fixture(db, tmp_path, monkeypatch)
+    if origin != "legacy_unknown":
+        policy = resolve_runtime_policy(
+            None
+            if origin == "default"
+            else {"version": 1, "tool_approval": {"tools": {"builtin:other": {"mode": "always"}}}}
+        )
+        conversation = await db.get_one(Conversation, run.conversation_id)
+        _persist_snapshot(conversation, policy)
+        actor = await db.scalar(select(Participant).filter_by(run_id=run.id))
+        assert actor
+        actor.policy_version = run.runtime_policy_hash = policy.policy_hash
+        await db.commit()
+    with run_fence_scope(fence):
+        step = PrepareSkills([_create_skill_execute_tool(ctx)], None, None)
+        assert (
+            await step.evaluate({"messages": [AIMessage(id="turn", content="", tool_calls=[call])]})
+        )["skill_plans"]
+    snapshot = await db.scalar(select(SkillPolicySnapshot))
+    assert snapshot and snapshot.origin == origin
+
+
+@pytest.mark.parametrize("change", ["blocked", "no_write", "rollback", "old_chat"])
+async def test_company_tightening_before_preflight_overrides_older_tool_list(
+    db, tmp_path, monkeypatch, change
+):
+    from app.agent_runtime.skill_approval import PrepareSkills
+    from app.approvals.tool_modes import ToolApprovalPlan
+    from app.models.organization import Tenant
+
+    _, fence, ctx, call, _ = await fixture(db, tmp_path, monkeypatch)
+    step = PrepareSkills([_create_skill_execute_tool(ctx)], ToolApprovalPlan(path="chat"), None)
+    tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
+    original = tenant.settings or {}
+    updates = {
+        "blocked": {"guardrails": {"mode": "off", "tool_risk": {"code_execution": "block"}}},
+        "no_write": {
+            "runtime_capabilities": {"skill_approvals": "verified", "artifact_write": "disabled"}
+        },
+        "rollback": {"runtime_capabilities": {"skill_approvals": "legacy"}},
+        "old_chat": {"skill_verified_since": "2100-01-01T00:00:00+00:00"},
+    }
+    tenant.settings = {**original, **updates[change]}
+    await db.commit()
+    state = {"messages": [AIMessage(id="turn", content="", tool_calls=[call])]}
+    with run_fence_scope(fence):
+        for preflight in (True, False):
+            denied = await step.evaluate(state, preflight=preflight)
+            assert [m.status for m in denied["messages"]] == ["error"]
+            assert not denied.get("skill_plans")
+    assert not await db.scalar(select(SkillPlan))
+    assert not await db.scalar(select(Effect))

@@ -47,9 +47,8 @@ from app.services.execution_contract.identity import digest
 from app.skills.package_hash import compute_package_tree_hash
 from app.tools import saved_documents
 from tests.conftest import TestSession
-from tests.execution_contract.test_effects import owned
 from tests.execution_contract.test_skill_images import Fixture
-from tests.execution_contract.test_skill_plans import resume_worker
+from tests.execution_contract.test_skill_plans import enabled_chat, resume_worker
 from tests.test_skill_plan_contract import PHOTO, sequence
 
 
@@ -233,7 +232,7 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
         monkeypatch.setattr(settings, key, value)
     for mod in (publish, authored, saved_documents):
         monkeypatch.setattr(mod, "async_session", TestSession)
-    run, actor, fence = await owned(db)
+    run, actor, fence = await enabled_chat(db)
     run.run_source = "CHAT"
     run.metadata_json = {"skill_policy_mode": "enforce"}
     fence = replace(fence, skill_policy_mode="enforce")
@@ -429,6 +428,16 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
                         tools.update(
                             {t.name: t for t in saved_documents.revision_tools(org, cid, run.id)}
                         )
+                    if n == 4 and asks == 1:
+                        from app.services.execution_contract.identity import ContractError
+
+                        row.decisions = ["reject"]
+                        await db.flush()
+                        with pytest.raises(ContractError, match="approval_required"):
+                            await skill_dispatch.check(db, fence, actor, plan, name, args, ctx)
+                        row.decisions = ["approve"]
+                        await db.flush()
+                        assert len(service.sent) == 1
                     request = SimpleNamespace(tool_call=call, tool=tools[name], state=state)
 
                     async def handler(req):
@@ -471,6 +480,7 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
     assert not list(ctx.output_dir.iterdir())
     assert review_directory(actor.request_id).exists()
     await cancel_pending(db, actor.request_id)
+    await db.commit()
     assert not review_directory(actor.request_id).exists()
     assert len(set(approvals)) == asks
     assert len(service.sent) == 2

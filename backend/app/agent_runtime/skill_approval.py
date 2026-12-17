@@ -1,6 +1,7 @@
 """Bind SDK interrupts to the immutable server plan, including after a graph resume."""
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
@@ -19,7 +20,7 @@ from app.agent_runtime.runtime.connection_guard_order import (
     ProtectedApprovalMiddleware,
     _merged,
 )
-from app.approvals.tool_modes import Decision
+from app.approvals.tool_modes import Decision, ToolApprovalPlan
 from app.authz.execution_access import utc
 from app.chat_recovery.fence import current_run_fence, open_run_session
 from app.chat_recovery.receipts import ToolRecoveryBlocked
@@ -101,6 +102,8 @@ class PrepareSkills(AgentMiddleware):
         lookup = {}
         async with open_run_session(fence) as db:
             actor, req, epoch = await plans.authorize(db, fence, "prepare")
+            company, company_key = await plans.current_policy(db, fence.tenant.tenant_id)
+            pinned = self.policy or ToolApprovalPlan(path="chat")
             for index, call in calls:
                 try:
                     name = call["name"]
@@ -112,6 +115,9 @@ class PrepareSkills(AgentMiddleware):
                         and sum(c["id"] == call["id"] for c in ai.tool_calls) == 1
                     )
                     reasons = mandatory(self.policy, tool, call, self.rules)
+                    if company and company != pinned.company:
+                        live = replace(pinned, company=company)
+                        reasons = sorted(set(reasons + mandatory(live, tool, call, None)))
                     with chat_draft.chat(str(fence.conversation_id), state["messages"]):
                         target = await plans.resolve(db, fence, actor, name, call["args"], self.ctx)
                     if compare:
@@ -139,6 +145,7 @@ class PrepareSkills(AgentMiddleware):
                             call,
                             target,
                             reasons,
+                            company=company_key,
                             parallel=len(calls) > 1,
                         )
                         lookup[call["id"]] = [str(plan.plan_id), plan.plan_digest]
@@ -402,6 +409,8 @@ async def decide_actions(db, row):
                 or row.decided_by != plan.user_id
                 or utc(plan.expires_at) <= datetime.now(UTC)
                 or settings.skill_policy_mode != "enforce"
+                or plan.plan["policy"][2] != await plans.policy_key(db, plan.tenant_id)
+                or (plan.plan["quote"] and not settings.skill_image_consent)
             ):
                 raise ApprovalStale("stale")
             if plan.plan["quote"]:

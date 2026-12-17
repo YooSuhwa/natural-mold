@@ -84,6 +84,11 @@ def provider(fence) -> Provider:
         or not service
         or service.name not in settings.skill_image_providers
         or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)*", service.base_url)
+        or any(segment in (".", "..") for segment in service.base_url.split("/"))
+        or (
+            ("openrouter.ai" in service.base_url.lower() or service.name.lower() == "openrouter")
+            and service.base_url != "https://openrouter.ai/api/v1"
+        )
         or not re.fullmatch(r"sha256:[0-9a-f]{64}", service.engine)
         or not service.rate
         or not service.account
@@ -137,12 +142,14 @@ mod=runpy.run_path('scripts/generate_image.py')
 adapter=mod['OpenAICompatibleAdapter']()
 def capture(url,*,headers,payload,timeout,max_attempts=3):
     if isinstance(payload,bytes):
+        if max_attempts!=1: sys.exit(1)
         head=('Content-Type: '+headers['Content-Type']+'\\r\\n\\r\\n').encode()
         msg=email.parser.BytesParser(policy=email.policy.default).parsebytes(head+payload)
         import hashlib
         payload=[[part.get_param('name',header='content-disposition'),part.get_filename(),
             part.get_content_type(),hashlib.sha256(part.get_payload(decode=True)).hexdigest()
-            if part.get_filename() else part.get_content()] for part in msg.iter_parts()]
+            if part.get_filename() else part.get_payload(decode=True).decode('utf-8')]
+            for part in msg.iter_parts()]
     print(json.dumps(dict(url=url,payload=payload,model=adapter._model_for_request(s['model']),prompt=prompt)))
     sys.exit()
 if tuple(inspect.signature(mod['_post_json']).parameters)!=\
@@ -201,7 +208,7 @@ async def quote_image(db, fence, proof, cmd, tree):
             params[k[2:].replace("-", "_")] = v
     p.require("--prompt" in seen and 0 < len(params["prompt"].strip()) <= 2000)
     refs, raw = (
-        await sources.read_inputs(db, fence.tenant, fence.conversation_id, set(names), lock=False)
+        await sources.read_inputs(db, fence.tenant, fence.conversation_id, set(names), lock=True)
         if names
         else ({}, {})
     )
@@ -221,6 +228,36 @@ async def quote_image(db, fence, proof, cmd, tree):
         }
         and service.accepts(request)
     )
+    if names:
+        p.require(request["url"] == service.base_url + "/images/edits")
+        parts = request["payload"]
+        p.require(
+            len(parts) == 3 + len(names)
+            and parts[0] == ["model", None, "text/plain", request["model"]]
+            and parts[1] == ["prompt", None, "text/plain", request["prompt"]]
+            and parts[2][:3] == ["size", None, "text/plain"]
+        )
+        for index, n in enumerate(names):
+            ext = Path(n).suffix[1:].lower()
+            mime = {
+                "png": "image/png",
+                "jpg": "image/jpeg",
+                "jpeg": "image/jpeg",
+                "webp": "image/webp",
+            }.get(ext)
+            suffix = "jpg" if ext == "jpeg" else ext
+            p.require(
+                mime
+                and parts[index + 3]
+                == [
+                    "image" if len(names) == 1 else "image[]",
+                    f"source-{index}.{suffix}",
+                    mime,
+                    hashlib.sha256(raw[n]).hexdigest(),
+                ]
+            )
+    else:
+        p.require(request["url"] != service.base_url + "/images/edits")
     summary = redact_protocol_data("input", request["prompt"])
     p.require(summary == request["prompt"] and summary)
     return Price(service, request, {n: raw[n] for n in names}, summary, digest(proof.evidence()))
@@ -332,6 +369,7 @@ async def preauthorize(db, fence, batch_id: UUID, subject: UUID, expected_digest
         and settings.skill_image_consent
     )
     actor, _, _ = await p.authorize(db, fence, "prepare")
+    await p.check_company_access(db, fence)
     batch = await opened(db, fence, actor)
     p.require(
         batch

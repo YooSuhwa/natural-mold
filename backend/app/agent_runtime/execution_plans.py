@@ -19,6 +19,7 @@ from app.config import settings
 from app.guardrails.policy import resolve_tool_risk
 from app.marketplace import skill_execution_profiles as profiles
 from app.models.execution_contract import ExecutionRequest, Participant
+from app.models.organization import Tenant
 from app.models.skill_execution import SkillPlan, SkillPlanRun, SkillPolicySnapshot
 from app.services.artifacts import chat_revisions, conversions, document_engine
 from app.services.document_studio import chat_draft, sources
@@ -74,20 +75,24 @@ async def authorize(
     return actor, req, int(decision.epoch or 0)
 
 
-async def policy_key(db: AsyncSession, fence: RunFence) -> str:
-    company = await resolve_tool_risk(db, fence.tenant.tenant_id, "standard")
-    from app.models.organization import Tenant
+async def policy_key(db: AsyncSession, tenant_id: UUID) -> str:
+    return (await current_policy(db, tenant_id))[1]
 
-    tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
+
+async def current_policy(db: AsyncSession, tenant_id: UUID):
+    tenant = await db.get_one(Tenant, tenant_id, populate_existing=True)
+    company = await resolve_tool_risk(db, tenant_id, "standard")
     values = tenant.settings or {}
     guardrails = values.get("guardrails")
     marker = [
         values.get("skill_verified_since"),
         guardrails if isinstance(guardrails, dict) else None,
     ]
+    if "runtime_capabilities" in values:
+        marker.append(values["runtime_capabilities"])
     if company is None:
-        return digest(marker)
-    return digest(
+        return None, digest(marker)
+    return company, digest(
         [
             marker,
             dict(company.actions),
@@ -101,7 +106,7 @@ async def inputs(db: AsyncSession, fence: RunFence, names: list[str]) -> list:
     if not names:
         return []
     refs, _ = await sources.read_inputs(
-        db, fence.tenant, fence.conversation_id, set(names), lock=False
+        db, fence.tenant, fence.conversation_id, set(names), lock=True
     )
     return [[str(refs[n].artifact), str(refs[n].version), refs[n].sha256, "read"] for n in names]
 
@@ -135,10 +140,25 @@ def parse(command: str) -> tuple[str, ...]:
     return ("python", *parts[1:])
 
 
+async def check_company_access(db: AsyncSession, fence: RunFence) -> None:
+    from app.models.conversation import Conversation
+    from app.services.company_execution_settings import company_runtime_settings, skill_mode
+
+    tenant = await db.get_one(Tenant, fence.tenant.tenant_id, populate_existing=True)
+    require(company_runtime_settings(tenant).artifact_write != "disabled", "policy_blocked")
+    if fence.skill_policy_mode != "compare":
+        conversation = await db.get_one(Conversation, fence.conversation_id)
+        require(
+            fence.skill_policy_mode == "enforce" and skill_mode(tenant, conversation) == "enforce",
+            "policy_blocked",
+        )
+
+
 async def resolve(
     db: AsyncSession, fence: RunFence, actor: Participant, name: str, args: dict, ctx
 ) -> Target:
     require(name in MANAGED)
+    await check_company_access(db, fence)
     if name == "export_saved_pdf":
         require(set(args) == {"filename", "version_id"})
         refs = await chat_revisions.active(db, fence.tenant, fence.conversation_id, fence.run_id)
@@ -268,6 +288,9 @@ async def resolve(
         from app.agent_runtime.skill_images import quote_image
 
         image = await quote_image(db, fence, proof, cmd, tree)
+        files = [
+            [aid, version, sha, "read"] for _, version, sha, aid in image.request["references"]
+        ]
         engine = image.engine
         output = "paid_image"
     else:
@@ -342,11 +365,12 @@ async def load(db, fence, actor, call_id):
     )
 
 
-async def prepare(db, fence, actor, req, epoch, slot, call, target, reasons, *, parallel=False):
+async def prepare(
+    db, fence, actor, req, epoch, slot, call, target, reasons, *, company, parallel=False
+):
     name, args, cid = call["name"], call["args"], call["id"]
     require(cid and len(cid) <= 255)
     previous = await load(db, fence, actor, cid)
-    company = await policy_key(db, fence)
     policy = [actor.policy_version, epoch, company]
     if previous:
         verify(previous, args, name)
@@ -356,8 +380,6 @@ async def prepare(db, fence, actor, req, epoch, slot, call, target, reasons, *, 
             and previous.plan["policy"] == policy
         )
         return previous
-    from app.models.organization import Tenant
-
     tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
     risk = ((tenant.settings or {}).get("guardrails") or {}).get("tool_risk", {})
     if risk.get("code_execution" if name == "execute_in_skill" else "write_internal") == "approval":
@@ -382,13 +404,36 @@ async def prepare(db, fence, actor, req, epoch, slot, call, target, reasons, *, 
         select(SkillPolicySnapshot).filter_by(**scope(fence), policy_version=version)
     )
     if not snapshot:
+        from app.agent_runtime.runtime_policy import (
+            RuntimePolicySnapshotError,
+            runtime_policy_to_json,
+        )
+        from app.models.conversation import Conversation
+        from app.services.conversation_runtime_policy import snapshot_from_conversation
+
+        conversation = await db.get_one(Conversation, fence.conversation_id)
+        try:
+            saved = snapshot_from_conversation(conversation)
+        except RuntimePolicySnapshotError as exc:
+            raise ContractError("policy_changed") from exc
+        if saved:
+            require(saved.policy_hash == actor.policy_version, "policy_changed")
+            permissions = runtime_policy_to_json(saved.effective).copy()
+            approval = permissions.pop("tool_approval", None)
+            origin = "explicit" if approval or risk else "default"
+            rules_digest = digest([company, approval])
+            permissions_digest = digest([saved.source, permissions])
+        else:
+            origin = "legacy_unknown"
+            rules_digest = company
+            permissions_digest = digest(actor.policy_version)
         snapshot = SkillPolicySnapshot(
             **scope(fence),
             agent_id=actor.actor_agent_id,
             policy_version=version,
-            origin="explicit" if reasons else "default",
-            rules_digest=company,
-            permissions_digest=digest(actor.policy_version),
+            origin=origin,
+            rules_digest=rules_digest,
+            permissions_digest=permissions_digest,
         )
         db.add(snapshot)
         await db.flush()

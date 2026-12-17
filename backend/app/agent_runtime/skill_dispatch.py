@@ -68,17 +68,121 @@ def guarded(fence, call) -> bool:
     )
 
 
+async def verify_decision(db, plan, run_id):
+    from app.models.approval_request import ApprovalRequest
+    from app.models.skill_execution import SkillAction
+
+    link = (
+        await db.execute(
+            select(ApprovalRequest, SkillAction.position)
+            .join(SkillAction, SkillAction.approval_id == ApprovalRequest.id)
+            .where(
+                SkillAction.plan_id == plan.plan_id,
+                SkillAction.plan_digest == plan.plan_digest,
+                ApprovalRequest.resumed_run_id.in_(
+                    select(SkillPlanRun.run_id).where(
+                        SkillPlanRun.plan_id == plan.plan_id, SkillPlanRun.call_id == plan.call_id
+                    )
+                ),
+                ApprovalRequest.resumed_run_id == run_id
+                if run_id
+                else ApprovalRequest.resumed_run_id.is_not(None),
+                ApprovalRequest.tenant_id == plan.tenant_id,
+                ApprovalRequest.org_id == plan.org_id,
+                ApprovalRequest.conversation_id == plan.conversation_id,
+                ApprovalRequest.subject_user_id == plan.user_id,
+                ApprovalRequest.decider_user_id == plan.user_id,
+                ApprovalRequest.decided_by == plan.user_id,
+                ApprovalRequest.status.in_(("approved", "edited")),
+                ApprovalRequest.source == "chat",
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    p.require(link, "approval_required")
+    row, index = link
+    p.require(
+        row.decisions
+        and len(row.actions) == len(row.decisions)
+        and 0 <= index < len(row.actions)
+        and row.decisions[index] == "approve"
+        and row.actions[index].get("name") == plan.plan["call"][1]
+        and utc(row.expires_at) > datetime.now(UTC),
+        "approval_required",
+    )
+    if plan.plan["quote"]:
+        from app.agent_runtime.skill_images import preview
+
+        expected = await preview(db, plan.plan["quote"], plan.expires_at)
+        p.require(
+            row.actions[index].get("cost_required") is True
+            and row.actions[index].get("cost_preview") == {**expected, "action_index": index},
+            "approval_required",
+        )
+
+
+async def verify_image_consent(db, plan):
+    from app.agent_runtime.skill_images import consent_digest, items
+    from app.models.skill_execution import ImageBatch
+
+    quote = plan.plan["quote"]
+    batch = await db.get_one(
+        ImageBatch, UUID(quote["batch_id"]), with_for_update=True, populate_existing=True
+    )
+    group = await items(db, batch)
+    p.require(
+        batch.state in ("approved", "closed")
+        and batch.request_id == plan.request_id
+        and batch.path_id == plan.path_id
+        and utc(batch.expires_at) > datetime.now(UTC)
+        and group
+        and group[0].plan_id
+        and [i.fingerprint for i in group] == quote["items"]
+        and any(
+            i.plan_id == plan.plan_id
+            and str(i.item_id) == quote["item_id"]
+            and i.state in ("bound", "sent")
+            for i in group
+        ),
+        "approval_required",
+    )
+    first = await db.get_one(SkillPlan, group[0].plan_id, populate_existing=True)
+    p.require(
+        first.plan_digest == p.digest(first.plan)
+        and first.plan["quote"]["batch_id"] == quote["batch_id"]
+        and first.plan["quote"]["items"] == quote["items"]
+        and first.plan["policy"] == plan.plan["policy"]
+        and first.decision == first.plan["decision"]
+        and utc(first.expires_at) > datetime.now(UTC)
+        and (first.plan_id == plan.plan_id or first.state == "completed"),
+        "approval_required",
+    )
+    if first.decision == "ASK":
+        p.require(batch.consent == first.plan_digest, "approval_required")
+        if first.plan_id != plan.plan_id:
+            await verify_decision(db, first, None)
+    else:
+        p.require(
+            first.decision == "AUTO" and batch.consent == consent_digest(batch, group),
+            "approval_required",
+        )
+
+
 async def check(db, fence, actor, plan, name, args, ctx):
     p.verify(plan, args, name)
     p.require(settings.skill_policy_mode == "enforce" and utc(plan.expires_at) > datetime.now(UTC))
     p.require(
         plan.plan["policy"][0] == actor.policy_version
-        and plan.plan["policy"][2] == await p.policy_key(db, fence)
+        and plan.plan["policy"][2] == await p.policy_key(db, fence.tenant.tenant_id)
     )
     p.require(
         plan.decision == "ASK"
         or (plan.decision == "AUTO" and (settings.skill_internal_auto or plan.plan["quote"]))
     )
+    if plan.decision == "ASK":
+        await verify_decision(db, plan, fence.run_id)
+    if plan.plan["quote"]:
+        await verify_image_consent(db, plan)
     target = await p.resolve(db, fence, actor, name, args, ctx)
     p.require(target.evidence == plan.plan["target"])
     return target

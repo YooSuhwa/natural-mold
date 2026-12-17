@@ -46,7 +46,7 @@
 - matrix4.log 4개 통과. 14건씩 4회. 사전 허용은 서버 동의 함수에 동일한 요청 지문을 전달. 묶음 1회는 03, 개별 2회는 03·04, 두 도구에 명시한 always는 01~14. 승인 요청 생성·결정, 새 run과 워커, Docker 렌더 및 저장은 실제 처리. 모델·D·제공자와 재개 실행 생성은 시험에서 공급. 브라우저 카드 수와 별도. 각 8개 파일과 사진 2장 합계 0.068 USD 대역.
 - reg2.log 635 통과, 실패 2, 건너뜀 1. DOCX·HWP 업로드에 필요한 리더가 격리 환경에 빠졌고 한글 PDF 시험 플래그도 빠짐. 전용 reader 442138e88ba0 및 TEST_HANGUL_PDF=enabled 적용. reg3.log 640 통과, reg4.log 관련 220 통과(일부 중복). 비동기 Connection._cancel 및 LangGraph v3 베타 경고. alltypes.log 변경된 백엔드 앱·시험 Pyright 0, ruffall2.log Ruff 통과. docs2.log 286개 문서 등록 확인.
 
-## 최종 인수 결과
+## 04b1fd416 시점의 인수 결과
 
 기능 커밋 42a6b06ef까지 반영한 뒤 비용 카드 시각 표시와 실행 횟수 시험을 추가했다. 소스는 이 워크트리 안의 backend/app, 시험은 backend/tests 기준이다. 로그는 이 파일과 같은 디렉터리에 두고, 시나리오별 14건의 결정과 사유, 등록된 파일별 버전과 SHA-256, 엔진 해시는 acceptance.json에 기록했다. 각 단계의 테스트 수는 서로 겹친다.
 
@@ -74,7 +74,7 @@
 - 공통 수정 지점은 execution_contract/admission·effects·operations, chat_recovery/fence·receipts, approvals/service, RLS 목록·정책, 설정 및 번역, docs/document-inventory.yaml. B 마이그레이션은 i118의 단독 자식이며 다른 브랜치의 head는 통합하지 않았다.
 - G01·02·05는 요청·재개·효과, G03·04는 격리와 철회, G06~08은 인계와 공동 예산, G10·11은 S0 기존 인터페이스·전환 회귀로 대조했다. G12 원격 CI·병합 뒤 검증은 이번 범위 밖이다. T01·02·04·05·08·09는 로컬 경계와 대역, T06·10·11은 C 회신·A의 실제 MCP 계정·혼합 워커 검증이 남았다.
 
-## 마지막 재검증
+## 04b1fd416 시점의 재검증
 
 - matrix5.log에서 4개 조건 모두 저장된 모든 버전을 다시 읽고 두 PDF의 모든 쪽을 렌더했다. 한글 검증 조건을 같은 의미로 정돈한 최종 로컬 이미지 c69bd8cdf2b8로 hangul-final.log 6개, newimage.log 묶음 14건과 중복 복구 2개 통과. 이전 이미지와 보고서 PDF SHA-256이 같았다.
 - noimage-red.log에서 이미지 미지정 시 단위 시험이 실패했다. finalgraph.log에서 컨테이너 호출과 전달 파일을 직접 검사하는 대역으로 11개, 실제 이미지가 있는 환경에서 요금·규격 포함 35개 통과. 이미지가 없는 시험을 Docker 실행으로 집계하지 않았다.
@@ -84,4 +84,10 @@
 
 - 03·06·09. recheck/red.log에서 완료 메시지 직후 엑셀 버전이 없음을 재현했다. 호출별 임시 폴더, 요청별 검토본, 등록한 버전의 재조회·해시 검증, S0 완료와 같은 트랜잭션을 적용했다. recorder는 이미 등록한 결과만 한 번 알린다. PDF의 별도 커밋과 권한 잠금 순서를 바로잡아 pdf3.log 27개 통과. 기존 PDF 호출 규격은 유지했다.
 - 02·04·11. approval-red.log에서 계획·결정자·개수·호출 위치·세션 허용·가격 표시·묶음 입력 7개 실패를 재현했다. skill_approval, approvals/service, ag_ui_v1_interrupt_payload, skill_images에 검증을 추가해 approval.log 32개 통과. 실행 중 보류도 완료되지 않음을 확인했다.
-- 05·10. charge-red.log의 두 실패를 수정해 charge.log 17개 통과. 상한을 넘긴 실제 금액도 S0 대사에 반영하고 해당 공급자 계정의 신규 전송을 막는다. b120_image_transport는 b119의 단독 자식이다. 운송 시작 여부와 이미지 해시만 추가한다. 이전 예약은 전송 권한으로 쓰지 않는다. 저장 실패 시 같은 소유 세대가 같은 키로 결과만 조회한다. PostgreSQL 16에서 b120 왕복과 pg.log 7개 통과. 제공자·D·모델은 대역이다.
+- 05·10. charge-red.log의 두 실패를 수정해 charge.log 17개 통과. 상한을 넘긴 실제 금액도 S0 대사에 반영하고 해당 공급자 계정의 신규 전송을 막는다. b120_image_transport는 b119의 단독 자식이다. 전송 시작 여부와 이미지 해시만 추가한다. 이전 예약은 전송 권한으로 쓰지 않는다. 저장 실패 시 같은 소유 세대가 같은 키로 결과만 조회한다. PostgreSQL 16에서 b120 왕복과 pg.log 7개 통과. 제공자·D·모델은 대역이다.
+- 04·10·11. 82c2cc5e3에서 에이전트 전환 시 편집 중이던 설정이 다른 에이전트로 넘어가는 문제와 비용 요약·항목 참조 불일치를 수정했다. 결제 요청의 편집·세션 허용을 막았다. recheck/ui-red.log 2건 재현, ui.log 11개 파일 122개 통과. fs.log 마지막 일곱 항목은 타입, 번역, 디자인, 구조, 타입 안전성, 접근성, 채팅 규격이다. 커밋 훅의 ESLint·E2E 검사도 통과했다.
+- 04·09·11. verify-moldy 20261217-145633-27602에서 3312·8312, 전용 moldy_abcd_b와 일치하는 API 주소로 doctor 통과. 로그인, 설정 저장과 새로고침(1440px·390px), 일반 대화, 거절, 승인함 다섯 경로를 확인하고 종료했다. 스크립트 응답을 사용했다. 비용 카드는 실제 컴포넌트를 별도로 번들해 Chromium에서 한국어·영어, 밝은 화면·어두운 화면, 두 너비, 정상·누락·불일치 24개 조합을 확인했다(recheck/extended.log). 관리자 저장이나 유료 제공자 실거래를 확인한 증거로 쓰지 않는다.
+- 02·05·07·10. recheck/edit-red.log의 4개 실패와 refs-red.log를 재현했다. 참조 편집의 한글 설명을 UTF-8로 읽고 원본 요청의 파일 순서·MIME·이름·바이트 해시를 대조한다. OpenRouter 등록 주소와 편집 요청 경로를 제한했다. 실행할 입력 버전을 잠그고 파일 식별자와 해시를 계획에 포함한다. 특수 파일·링크 검증을 더했다. edit.log 56개, refs.log 111개 통과.
+- 04·09·13. revoked-red.log에서 승인 결정 변경 후 실행을 재현했다. 실행 선점, 전송, 등록 전 원래 결정과 재개 실행, 만료 시각을 대조했다. rollback-red.log에서 취소를 롤백했을 때 검토 파일이 지워지는 문제를 확인해 최상위 커밋 후에만 정리하도록 수정했다. decision.log 18개, rollback.log 1개 통과. origin-red.log의 설정 출처 오분류도 수정해 대화 스냅샷으로 출처를 정하고 권한과 승인 규칙 해시를 분리했다.
+- 04·11·13. company-red.log 2개, off-red.log 3개 실패. 도구 조립 이후 회사가 금지한 실행이나 파일 쓰기, 정책 복귀와 전환 시점 변경을 사전 검사·계획 작성·실행·사진 사전 동의에 반영했다. final-target.log 183개 통과. consent-red.log에서 승인 대기 중 회사 차단, 두 번째 사진 전 첫 승인 기록 변경 두 건을 재현했다. 승인 저장 시 정책 해시를 대조하고 두 번째 사진에도 원래 결정·금액·항목·만료·첫 작업 완료 여부를 재확인한다.
+- 추가로 맞춰야 할 공용 파일은 agent_runtime/ag_ui_v1_interrupt_payload.py, services/artifacts/{document_output,conversions,chat_revisions,recorder}.py, tools/saved_documents.py와 approvals/service.py다. 비용 요청 표시와 마스킹, S0의 효과·예약·영수증, PDF 저장 시점, 이미 등록된 파일의 알림 중복을 통합할 때 다시 확인한다. B의 마이그레이션 순서는 i118 → b119_skill_plans → b120_image_transport다.
