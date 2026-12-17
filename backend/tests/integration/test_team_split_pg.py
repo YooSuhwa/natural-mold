@@ -286,3 +286,9 @@ async def test_peer_receives_first_question_with_one_slot(
     admin, _ = configure(engines, monkeypatch)
     async with AsyncSession(admin, expire_on_commit=False) as db:
         await listening_peer(db, tmp_path, monkeypatch, registered=registered)
+
+
+async def test_rejected_parallel_question_keeps_the_accepted_wait(engines, monkeypatch, tmp_path):
+    admin, _ = configure(engines, monkeypatch)
+    async with AsyncSession(admin, expire_on_commit=False) as db:
+        await listening_peer(db, tmp_path, monkeypatch, registered=True, rejected_peer=True)

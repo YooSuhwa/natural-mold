@@ -332,6 +332,8 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
         common[-1].description = (
             "Send a report, share or question. In collaborative assignments set "
             "required=true for a question that pauses this assignment until answered. "
+            "Call a required question alone. Select only the requested recipient, never "
+            "contact another teammate to confirm a scope listed in the directory. "
             "After a reply or decision, return your final answer directly. "
             "Do not send a duplicate report."
         )

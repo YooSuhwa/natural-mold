@@ -115,10 +115,6 @@ async def remember(item: Launch, call_id: str) -> None:
 
 
 async def paused_proof(saver, item: Launch, qid: UUID | None) -> str:
-    import json
-
-    from langchain_core.messages import ToolMessage
-
     from app.agent_runtime.delegated_child_checkpoint import checked_child_id
 
     fence = item.fence
@@ -158,14 +154,7 @@ async def paused_proof(saver, item: Launch, qid: UUID | None) -> str:
             "team-listening",
             [str(item.key), cp, messages[0].model_dump(mode="json")],
         )
-    if (
-        not messages
-        or not isinstance(last := messages[-1], ToolMessage)
-        or last.name != "send_team_message"
-        or not isinstance(last.content, str)
-        or json.loads(last.content).get("question_id") != str(qid)
-    ):
-        raise deny()
+    verify_question_step(messages, qid)
     return recovery_digest(
         fence.tenant.tenant_id,
         "team-paused",
@@ -187,3 +176,44 @@ async def remember_pause(item: Launch, qid: UUID) -> None:
         attempt.checkpoint = proof
         attempt.authority_digest = seal(row, attempt, lease.digest)
         await db.commit()
+
+
+def verify_question_step(messages, qid: UUID) -> None:
+    """Bind a single accepted wait to the final tool batch, including denied siblings."""
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    index = len(messages)
+    while index and isinstance(messages[index - 1], ToolMessage):
+        index -= 1
+    if not index or not isinstance(request := messages[index - 1], AIMessage):
+        raise deny()
+    calls = {call["id"]: call for call in request.tool_calls}
+    if len(calls) != len(request.tool_calls) or len(calls) != len(messages) - index:
+        raise deny()
+    found = False
+    for output in messages[index:]:
+        if not isinstance(output, ToolMessage) or not isinstance(output.content, str):
+            raise deny()
+        call = calls.pop(output.tool_call_id, None)
+        if not call or call["name"] != "send_team_message" or output.name != call["name"]:
+            raise deny()
+        try:
+            result = json.loads(output.content)
+        except ValueError as exc:
+            raise deny() from exc
+        if result == {"error": "team_unavailable"}:
+            continue
+        if (
+            found
+            or not isinstance(result, dict)
+            or result.get("question_id") != str(qid)
+            or result.get("message_id") != str(qid)
+            or call["args"].get("kind") != "question"
+            or call["args"].get("required") is not True
+        ):
+            raise deny()
+        found = True
+    if not found or calls:
+        raise deny()

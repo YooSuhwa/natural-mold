@@ -848,7 +848,13 @@ async def test_source_waits_without_model_or_slot(
     await listening_peer(db, tmp_path, monkeypatch, registered=registered)
 
 
-async def listening_peer(db, tmp_path, monkeypatch, *, registered):
+async def test_rejected_parallel_question_keeps_the_accepted_wait(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    await listening_peer(db, tmp_path, monkeypatch, registered=True, rejected_peer=True)
+
+
+async def listening_peer(db, tmp_path, monkeypatch, *, registered, rejected_peer=False):
     import asyncio
 
     from sqlalchemy import select
@@ -864,7 +870,7 @@ async def listening_peer(db, tmp_path, monkeypatch, *, registered):
     }
     await db.commit()
     seen = []
-    step = peer_model(seed, registered, seen)
+    step = peer_model(seed, registered, seen, rejected_peer=rejected_peer)
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
     scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
@@ -986,7 +992,7 @@ async def test_listener_loses_permission_before_first_model(
         await registry.terminalize(seed.run_id)
 
 
-def peer_model(seed, registered, seen):
+def peer_model(seed, registered, seen, *, rejected_peer=False):
     import re
 
     from app.team.split import TEMP, child_scope
@@ -1018,16 +1024,30 @@ def peer_model(seed, registered, seen):
             if tools[-1].name == "list_teammates":
                 targets = json.loads(content)
                 assert len(targets) == 2
-                return emit(
-                    call(
-                        "send_team_message",
-                        "ask",
-                        kind="question",
-                        text="sample count?",
-                        to=targets[1]["id"],
-                        required=True,
-                    )
+                question = call(
+                    "send_team_message",
+                    "ask",
+                    kind="question",
+                    text="sample count?",
+                    to=targets[1]["id"],
+                    required=True,
                 )
+                if rejected_peer:
+                    from uuid import UUID
+
+                    other = call(
+                        "send_team_message",
+                        "denied",
+                        kind="question",
+                        text="out of scope?",
+                        to=str(UUID(int=0)),
+                        required=False,
+                    )
+                    question.tool_calls.extend(other.tool_calls)
+                return emit(question)
+            if rejected_peer:
+                (denied,) = [m for m in tools if m.tool_call_id == "denied"]
+                assert json.loads(str(denied.content)) == {"error": "team_unavailable"}
             assert "seven" in content
             return emit(AIMessage("received", id="heard"))
         starts = [
@@ -1060,3 +1080,47 @@ def peer_model(seed, registered, seen):
         return emit(AIMessage("finished"))
 
     return step
+
+
+@pytest.mark.parametrize(
+    "problem", ["duplicate", "missing", "other", "unknown", "wrong", "partial", "stale", "invalid"]
+)
+def test_wait_proof_requires_one_accepted_question_and_only_known_denials(problem):
+    from uuid import uuid4
+
+    from app.services.execution_contract.identity import ContractError
+    from app.team.split_checkpoint import verify_question_step
+
+    qid = uuid4()
+    name = "send_team_message"
+    request = call(name, "ask", kind="question", required=True)
+    request.tool_calls.extend(call(name, "another", kind="question").tool_calls)
+    accepted = ToolMessage(
+        name=name,
+        tool_call_id="ask",
+        content=json.dumps({"question_id": str(qid), "message_id": str(qid)}),
+    )
+    rejected = ToolMessage(
+        name=name, tool_call_id="another", content=json.dumps({"error": "team_unavailable"})
+    )
+    verify_question_step([request, accepted, rejected], qid)
+    verify_question_step([request, rejected, accepted], qid)
+    items = [request, accepted, rejected]
+    if problem == "duplicate":
+        rejected.tool_call_id = "ask"
+    if problem == "missing":
+        items.pop()
+    if problem == "other":
+        rejected.content = json.dumps({"message_id": str(uuid4())})
+    if problem == "unknown":
+        rejected.content = json.dumps({"error": "unknown"})
+    if problem == "wrong":
+        request.tool_calls[0]["args"]["required"] = False
+    if problem == "partial":
+        accepted.content = json.dumps({"question_id": str(qid)})
+    if problem == "stale":
+        items.extend([call(name, "another", kind="question"), rejected])
+    if problem == "invalid":
+        rejected.content = "not json"
+    with pytest.raises(ContractError):
+        verify_question_step(items, qid)
