@@ -356,6 +356,7 @@ def verify(plan: SkillPlan, args: dict, name: str) -> None:
         ]
         and plan.plan["slot"] == [str(plan.path_id), plan.slot]
         and plan.plan["decision"] == plan.decision
+        and plan.plan["reasons"] == plan.reasons
         and plan.plan["expiry"] == utc(plan.expires_at).isoformat(),
         "plan_changed",
     )
@@ -370,6 +371,23 @@ async def load(db, fence, actor, call_id):
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+
+
+async def policy_reasons(db, fence, name, target, reasons):
+    reasons = list(reasons)
+    tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
+    risk = ((tenant.settings or {}).get("guardrails") or {}).get("tool_risk", {})
+    if risk.get("code_execution" if name == "execute_in_skill" else "write_internal") == "approval":
+        reasons.append("company_forced")
+    if not target.image and (not settings.skill_internal_auto or not target.trusted):
+        reasons.append("explicit_execution")
+    return reasons, risk
+
+
+def explain(reasons, image):
+    if reasons:
+        return "ASK", reasons
+    return "AUTO", ["matched_batch_item" if image else "verified_internal"]
 
 
 async def prepare(
@@ -387,10 +405,7 @@ async def prepare(
             and previous.plan["policy"] == policy
         )
         return previous
-    tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
-    risk = ((tenant.settings or {}).get("guardrails") or {}).get("tool_risk", {})
-    if risk.get("code_execution" if name == "execute_in_skill" else "write_internal") == "approval":
-        reasons.append("company_forced")
+    reasons, risk = await policy_reasons(db, fence, name, target, reasons)
     expiry = min(datetime.now(UTC) + timedelta(minutes=15), utc(req.deadline))
     if target.expires:
         expiry = min(expiry, utc(target.expires))
@@ -403,9 +418,7 @@ async def prepare(
         )
         if ask:
             reasons.append("transfer_and_cost")
-    elif not settings.skill_internal_auto or not target.trusted:
-        reasons.append("explicit_execution")
-    decision = "ASK" if reasons else "AUTO"
+    decision, reasons = explain(reasons, target.image)
     version = digest(policy)
     snapshot = await db.scalar(
         select(SkillPolicySnapshot).filter_by(**scope(fence), policy_version=version)
@@ -472,7 +485,7 @@ async def prepare(
         decision=decision,
         reasons=reasons,
         expires_at=expiry,
-        state="waiting" if reasons else "approved",
+        state="waiting" if decision == "ASK" else "approved",
     )
     db.add(plan)
     await db.flush()

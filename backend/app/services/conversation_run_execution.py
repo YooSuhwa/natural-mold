@@ -57,6 +57,7 @@ from app.services.conversation_run_fence import (
     RunOwnershipLost,
     fence_for_run,
     run_fence_scope,
+    run_fence_statement,
 )
 from app.services.conversation_run_owned_start import prepare_owned_start
 from app.services.conversation_run_steer_rollover import settle_terminal_steers
@@ -321,6 +322,17 @@ async def _run_conversation(
             error_message = "실행 권한이 변경되어 작업을 중단했습니다."
     except RunOwnershipLost:
         finalize_needed = False
+        if (
+            fence is not None
+            and fence.skill_policy_mode == "enforce"
+            and registry.cancel_reason(run_id) != "ownership_lost"
+        ):
+            registry.mark_finishing(run_id)
+            async with _tenant_session(fence.tenant) as session:
+                owned = await session.scalar(run_fence_statement(fence, allow_canceling=True))
+                if owned is not None and owned.status == "canceling":
+                    final_status = "canceled"
+                    finalize_needed = True
     except asyncio.CancelledError:
         cancel_reason = registry.cancel_reason(run_id)
         if cancel_reason == "ownership_lost":

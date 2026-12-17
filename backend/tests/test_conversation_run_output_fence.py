@@ -140,3 +140,52 @@ async def test_only_committed_terminal_decision_can_finalize_fenced_output() -> 
     async with TestSession() as db:
         record = await trace_storage.get_trace_by_msg_id(db, run_id)
         assert record is not None and record.status == "failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replaced", [False, True])
+async def test_cancel_during_skill_resume_before_heartbeat(monkeypatch, replaced):
+    from dataclasses import replace
+
+    from app.dependencies import CurrentUser
+    from app.services import conversation_run_execution as execution
+    from app.services.conversation_run_fence import lock_run_fence
+    from app.services.conversation_run_worker import RunTaskRegistry, start_conversation_run
+    from tests.authz.run_fixture_config import run_fixture_config
+
+    original = replace(await _owned_run(), skill_policy_mode="enforce")
+    run_id = original.run_id
+    registry = RunTaskRegistry(worker_instance_id=original.worker_instance_id)
+
+    async def cancel_and_check(**kwargs):
+        async with TestSession() as db:
+            run = await lock_run_fence(db, original)
+            if replaced:
+                claim_run_owner(run, "successor")
+            await conversation_run_service.request_cancel_run(db, run)
+            await db.commit()
+            await lock_run_fence(db, original)
+        pytest.fail("canceled run was allowed to start")
+
+    monkeypatch.setattr(execution, "prepare_owned_start", cancel_and_check)
+    await start_conversation_run(
+        run_id=run_id,
+        conversation_id=original.conversation_id,
+        cfg=await run_fixture_config(run_id, TestSession),
+        user=CurrentUser(
+            id=TEST_USER_ID, email="test@test.com", name="Test User", is_super_user=True
+        ),
+        input_payload={"content": "x"},
+        moldy_source="chat",
+        executor_fn=lambda **kw: pytest.fail("ran after cancellation"),
+        registry=registry,
+        recovery_fence=original,
+    )
+    task = registry.get(run_id)
+    assert task is not None
+    await task
+    async with TestSession() as db:
+        saved = await db.get_one(ConversationRun, run_id)
+        assert saved.status == ("canceling" if replaced else "canceled")
+        assert saved.is_active == replaced
+        assert (saved.cancellation_acknowledged_at is None) == replaced

@@ -121,15 +121,15 @@ class PrepareSkills(AgentMiddleware):
                     with chat_draft.chat(str(fence.conversation_id), state["messages"]):
                         target = await plans.resolve(db, fence, actor, name, call["args"], self.ctx)
                     if compare:
+                        causes, _ = await plans.policy_reasons(db, fence, name, target, reasons)
+                        if target.image:
+                            causes.append("transfer_and_cost")
+                        candidate, causes = plans.explain(causes, target.image)
                         logger.info(
-                            "skill comparison tool=%s candidate=%s",
+                            "skill comparison tool=%s candidate=%s reasons=%s",
                             name,
-                            "ASK"
-                            if reasons
-                            or not settings.skill_internal_auto
-                            or not target.trusted
-                            or target.image
-                            else "AUTO",
+                            candidate,
+                            ",".join(causes),
                         )
                         continue
                     if preflight:
