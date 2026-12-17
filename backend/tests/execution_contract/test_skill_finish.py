@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -50,7 +51,7 @@ async def test_owner_choice_and_off_lookup(db, monkeypatch):
     fence = fence_for_run(run)
     s = Fixture()
     s.engine = "sha256:" + "b" * 64
-    monkeypatch.setattr(images, "provider_for", lambda _: s)
+    monkeypatch.setattr(images, "provider_for", AsyncMock(return_value=s))
     monkeypatch.setattr(settings, "skill_image_providers", [s.name])
     monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
     monkeypatch.setattr(settings, "skill_image_consent", True)

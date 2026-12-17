@@ -11,6 +11,7 @@ from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -209,7 +210,7 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
         return verdicts[skill.id]
 
     monkeypatch.setattr(intake, "read_inspection", read)
-    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    monkeypatch.setattr(images, "provider_for", AsyncMock(return_value=service))
     tools = {
         t.name: t
         for t in [

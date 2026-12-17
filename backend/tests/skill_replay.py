@@ -1,6 +1,7 @@
 """verify-moldy only. Substitute inspection, paid endpoint and the model's next call."""
 
 import asyncio
+import base64
 import io
 import json
 import os
@@ -8,23 +9,27 @@ import runpy
 import sys
 import time
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import httpx
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from PIL import Image
 
-from app.agent_runtime import skill_images as images
 from app.agent_runtime.e2e_scripted_model import TOKEN_USAGE_METADATA, E2EScriptedChatModel
+from app.agent_runtime.skill_adapters import apimaster
 from app.config import settings
+from app.credentials.tenant_encryption import seal
 from app.database import async_session
 from app.marketplace import skill_execution_profiles as intake
 from app.models.agent import Agent
 from app.models.credential import Credential
+from app.models.marketplace import SkillCredentialBinding
 from app.models.skill import AgentSkillLink, Skill
+from app.outbound.client import outbound_http_client
+from app.seed.default_marketplace_skills import IMAGE_SKILL_REQUIREMENTS
 from app.services.execution_contract.identity import digest
 from tests.execution_contract.skill_packages import attach
 from tests.test_skill_plan_contract import PHOTO, image_command, sequence
@@ -45,49 +50,54 @@ def root():
     return path
 
 
-class Pictures:
-    name = "fixture"
-    base_url = "https://fixture.invalid/v1"
-    model = "gpt-image-2"
-    account = "demo"
-    maximum = Decimal(".04")
-    rate = "1"
-    engine = settings.document_studio_image
-
-    def __init__(self, record):
-        self.binding = (UUID(record["credential"]), record["revision"])
-        self.until = datetime.fromisoformat(record["until"])
-
-    def accepts(self, request):
-        return request["model"] == self.model and request["prompt"] in PHOTO
-
-    async def send(self, key, request, files):
-        assert not files and self.accepts(request)
+def wire(request):
+    key = request.headers["Idempotency-Key"]
+    assert request.headers["Authorization"] == "Bearer fixture-only"
+    path = root() / ("sent-" + digest(key))
+    ids = {"X-Image-Submission-Id": digest(key), "X-Original-Request-Id": "request-" + key}
+    if request.method == "POST":
+        assert str(request.url) == apimaster.BASE + "/images/generations"
+        body = json.loads(request.content)
+        assert body == {"model": apimaster.MODEL, "prompt": body["prompt"], "size": "1536x864"}
         with (root() / ("attempts-" + digest(key))).open("ab") as attempts:
             attempts.write(b"1")
-        with (root() / ("sent-" + digest(key))).open("x") as f:
-            f.write(str(PHOTO.index(request["prompt"])))
+        with path.open("x") as f:
+            f.write(str(PHOTO.index(body["prompt"])))
         if (root() / "lose-receipt").exists():
-            raise TimeoutError
-        return await self.lookup(key)
-
-    async def lookup(self, key):
-        path = root() / ("sent-" + digest(key))
-        if not path.exists():
-            return None
-        data = io.BytesIO()
-        Image.new("RGB", (960, 540), (100 * int(path.read_text()), 140, 60)).save(data, "PNG")
-        return images.Receipt(
-            digest(key), Decimal(".034"), datetime.now(UTC).date(), data.getvalue()
+            raise httpx.ReadTimeout("lost")
+        return httpx.Response(200, headers=ids)
+    assert request.method == "GET"
+    if not path.exists():
+        return httpx.Response(404)
+    if str(request.url) == apimaster.RECEIPT:
+        return httpx.Response(
+            200,
+            headers=ids,
+            json={
+                "data": {
+                    "status": "accepted",
+                    "customer_billing": {"final": True, "net_amount": "0.034"},
+                }
+            },
         )
+    assert str(request.url) == apimaster.RECEIPT + "/response"
+    data = io.BytesIO()
+    Image.new("RGB", (960, 540), (100 * int(path.read_text()), 140, 60)).save(data, "PNG")
+    return httpx.Response(
+        200, headers=ids, json={"data": [{"b64_json": base64.b64encode(data.getvalue()).decode()}]}
+    )
+
+
+def endpoint(**options):
+    return outbound_http_client(transport=httpx.MockTransport(wire), **options)
+
+
+def binding(data):
+    return UUID(data["credential"]), data["revision"]
 
 
 def record():
     return json.loads((root() / "replay.json").read_text())
-
-
-def service(_):
-    return Pictures(record()) if (root() / "replay.json").exists() else None
 
 
 async def inspect(db, fence, agent_id, skill):
@@ -107,7 +117,7 @@ async def inspect(db, fence, agent_id, skill):
         "d" * 64,
         "allowed",
         datetime.fromisoformat(data["until"]),
-        (Pictures(data).binding,) if row["image"] else (),
+        (binding(data),) if row["image"] else (),
     )
 
 
@@ -123,11 +133,11 @@ async def seed(agent_id):
             tenant_id=agent.tenant_id,
             org_id=agent.org_id,
             user_id=agent.user_id,
-            definition_key="test",
+            id=uuid4(),
+            definition_key="openai_compatible",
             name="fixture",
-            data_encrypted="stub",
-            key_id="fixture",
         )
+        await seal(cred, {"base_url": apimaster.BASE, "api_key": "fixture-only"}, db=db)
         db.add(cred)
         await db.flush()
         data = {
@@ -154,14 +164,44 @@ async def seed(agent_id):
                 db,
                 run,
                 ctx,
-                Pictures(data),
+                SimpleNamespace(binding=binding(data)),
                 verdicts,
                 slug,
                 kind,
-                settings.document_diagram_image if kind == "diagram" else Pictures.engine,
+                settings.document_diagram_image
+                if kind == "diagram"
+                else settings.document_studio_image,
             )
             skill = await db.get_one(Skill, ctx.descriptors[slug].id)
             skill.storage_path = "replay/" + slug
+            if kind == "image":
+                skill.credential_requirements = IMAGE_SKILL_REQUIREMENTS
+                db.add(
+                    SkillCredentialBinding(
+                        skill_id=skill.id,
+                        user_id=agent.user_id,
+                        requirement_key="image_endpoint",
+                        credential_id=cred.id,
+                    )
+                )
+                (root() / "contracts.json").write_text(
+                    json.dumps(
+                        [
+                            {
+                                "credential_id": str(cred.id),
+                                "revision": cred.connection_revision,
+                                "account": "test-account",
+                                "version": "fixture",
+                                "maximum_usd": "0.04",
+                                "expires_at": data["until"],
+                                "sizes": ["1536x864"],
+                                "operations": ["generations"],
+                                "evidence_sha256": "a" * 64,
+                                "inline_result": True,
+                            }
+                        ]
+                    )
+                )
             v = verdicts[skill.id]
             data["skills"][str(skill.id)] = {
                 "installation": str(v.installation_id),
@@ -182,7 +222,7 @@ def script(cid, mode):
             {
                 "items": [
                     {
-                        "model": Pictures.model,
+                        "model": apimaster.MODEL,
                         "prompt": p,
                         "aspect_ratio": "16:9",
                         "image_size": "1K",
@@ -301,7 +341,8 @@ def generate(self, messages, *args, **kwargs):
 if __name__ == "__main__":
     root()
     intake.read_inspection = inspect
-    images.provider_for = service
+    settings.skill_apimaster_contracts_file = str(root() / "contracts.json")
+    apimaster.outbound_http_client = endpoint
     E2EScriptedChatModel._generate = generate
     if sys.argv[1] == "seed":
         asyncio.run(seed(sys.argv[2]))

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -28,7 +29,7 @@ async def verify_takeover(db, monkeypatch, run, actor, *, other_receipt=None):
     fence = fence_for_run(run)
     service = Fixture()
     service.engine = "sha256:" + "b" * 64
-    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    monkeypatch.setattr(images, "provider_for", AsyncMock(return_value=service))
     monkeypatch.setattr(settings, "skill_image_providers", [service.name])
     monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
     monkeypatch.setattr(settings, "skill_image_consent", True)

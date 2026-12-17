@@ -569,7 +569,8 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `SKILL_POLICY_MODE` | `enforce` | 개인 대화의 실행 계획과 승인을 검사합니다. `compare`는 비교 기록용이며 `legacy`는 기존 방식입니다. |
 | `SKILL_INTERNAL_AUTO` | `true` | 검증된 내부 문서 작업만 자동 실행합니다. 사용자·회사 제한과 별도 승인 규칙이 우선합니다. |
 | `SKILL_IMAGE_CONSENT` | `true` | 사진 비용과 전송 내용을 확인하는 절차를 제공합니다. 전송하려면 당사자의 승인이 필요합니다. |
-| `SKILL_IMAGE_PROVIDERS` | 생략 | 요금 상한·중복 방지·영수증 조회가 검증된 서버 공급자만 사용합니다. 목록을 지정하면 해당 이름으로 좁히고 `[]`는 모두 차단합니다. 현재 등록된 실공급자는 없습니다. |
+| `SKILL_IMAGE_PROVIDERS` | 생략 | 요금 상한·중복 방지·영수증 조회가 검증된 서버 공급자만 사용합니다. 목록을 지정하면 해당 이름으로 좁히고 `[]`는 모두 차단합니다. 현재 지원하는 이름은 `apimaster`입니다. |
+| `SKILL_APIMASTER_CONTRACTS_FILE` | 빈 값 | [사진 생성과 편집 연결](#사진-생성과-편집-연결)에 필요한 계정별 검증 기록의 절대 경로입니다. 기록이 없으면 전송하지 않습니다. |
 | `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 OpenSandbox에서 격리 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, 빈 값 | 샌드박스 서버 주소와 키. Docker 스택이 둘 다 설정합니다(`opensandbox:8090`, 생성된 키). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (Docker 스택은 `true`) | 서버를 거쳐 샌드박스에 접속. 백엔드가 컨테이너 안에 있을 때 필요합니다. |
@@ -586,6 +587,39 @@ LLM 키는 화면에서 등록하는 것을 권장합니다. 개발 환경에서
 `ANTHROPIC_API_KEY` 같은 변수를 기동 시 시스템 자격 증명으로 옮기고, 운영 환경은
 이 과정을 건너뜁니다. 도구 키(Tavily, 네이버, Google)는
 [docs/tool-setup-guide.md](docs/tool-setup-guide.md)에 있습니다.
+
+### 사진 생성과 편집 연결
+
+APIMaster에 연결된 본인의 **OpenAI Compatible Endpoint**를 사진 스킬의 `image_endpoint`로 선택하세요. 주소는 `https://apimaster.ai/v1`이고 API 키가 필요합니다. 이미지 모델은 `gpt-image-2`로 지정하거나 비워 두세요. 몰디는 다른 서비스의 키를 옮겨 쓰지 않습니다.
+
+개인 채팅에서 설치 검사 결과와 실행 프로필이 일치하고 격리 엔진을 사용할 수 있어야 합니다. 사진 설명과 참조 파일, 전송 대상, 최대 금액을 확인하고 승인하면 서버가 한 장씩 전송합니다. `legacy`와 `compare`에서는 이 서비스로 사진을 전송할 수 없습니다.
+
+관리자는 [생성과 편집 규격](https://apimaster.ai/docs/en/api/images/gpt-image-2)과 [중복 방지와 영수증 조회 규격](https://apimaster.ai/docs/en/api/images/idempotency)을 확인하세요. 공개 단가만 보고 상한을 추정하지 마세요. 계정에 적용되는 요청당 최대 청구액, 같은 키의 중복 방지와 결과 조회, 최종 달러 금액 대사, 동기 응답의 인라인 이미지 반환을 확인한 뒤에만 등록하세요. URL을 받아 추가로 내려받는 경로는 지원하지 않습니다.
+
+API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_APIMASTER_CONTRACTS_FILE`로 지정합니다. 사용자 업로드와 분리하고 관리자만 수정할 수 있게 하세요. 파일은 1 MiB 이하의 JSON 배열입니다. 다음은 형식 예시입니다. 실제 요금과 계정 정보는 검증 기록으로 채우세요. API 키나 개인 정보는 넣지 마세요.
+
+```json
+[
+  {
+    "credential_id": "<연결 UUID>",
+    "revision": "<연결의 connection_revision>",
+    "account": "<공급자 계정의 고정 식별자>",
+    "version": "<요금표 버전>",
+    "maximum_usd": "<한 장당 달러 상한을 소수점 이하 8자리 이내로 표기>",
+    "expires_at": "<시간대가 포함된 ISO 8601 만료 시각>",
+    "sizes": ["1024x1024", "1536x864"],
+    "operations": ["generations", "edits"],
+    "inline_result": true,
+    "evidence_sha256": "<검증 자료의 SHA-256 소문자 64자리>"
+  }
+]
+```
+
+- 검증한 크기와 작업만 기재하세요. 상한은 등록한 모든 조합과 허용할 참조 이미지 수에 적용되어야 합니다. 서버는 관리자가 확인한 기록을 신뢰하고 승인 시점의 값과 비교합니다. 증빙 해시는 자료를 식별하는 값이며 공급자가 발급한 전자서명을 검증하지는 않습니다.
+- 같은 연결 버전에 신규 전송용 기록은 하나만 두세요. 변경 전 기록은 `"lookup_only": true`를 추가해 미확정 비용 조회용으로 남길 수 있습니다. 만료된 기록으로 새 전송은 불가능합니다. 연결이 해제되거나 키가 바뀌면 원래 계정의 기록을 별도로 확인해야 합니다.
+- 전송 중지는 `SKILL_IMAGE_CONSENT=false` 또는 `SKILL_IMAGE_PROVIDERS=[]`로 설정하고 API와 두 워커에 반영하세요. 승인이나 정산 기록은 유지됩니다.
+- 응답을 잃었다면 같은 요청을 다시 보내지 마세요. 서버에서 DB와 원래 연결에 접근할 수 있는 담당자가 `backend/`에서 `python -m app.services.skill_receipts TENANT_UUID ORG_UUID ITEM_UUID`로 원래 키의 최종 금액만 조회하고 대사할 수 있습니다. 사진을 내려받거나 새로 만들지 않습니다.
+- 공급자가 생성 전 미접수와 최종 무과금을 모두 확인한 경우에만 위 명령에 `--confirm-unsent`를 붙여 예약을 해제하세요. 실행 호스트와 OS 사용자 번호로 만든 감사 식별자와 근거가 기록됩니다. 응답 지연, 조회 실패, 접수 여부가 불확실한 환불은 미처리 증명이 되지 않습니다.
 
 ## 테스트
 

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -41,7 +42,7 @@ class Fixture:
         self.lookups.append(key)
         return self.receipts.get(key)
 
-    def accepts(self, request):
+    def accepts(self, request, files):
         return True
 
 
@@ -202,7 +203,7 @@ async def test_limited_preapproval_and_transfer_binding(db, change, monkeypatch)
     monkeypatch.setattr(settings, "skill_image_consent", True)
     service = Fixture()
     service.engine = "sha256:" + "b" * 64
-    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    monkeypatch.setattr(images, "provider_for", AsyncMock(return_value=service))
     monkeypatch.setattr(settings, "skill_image_providers", [service.name])
     q = images.Price(service, {"model": service.model, "prompt": "same"}, {}, "same", "b" * 64)
     batch = await images.create_batch(db, fence, actor, [q, q], service.until)
@@ -327,7 +328,7 @@ async def test_capture_edit_preserves_korean_fields_and_order():
         "https://openrouter.ai/api/other",
     ],
 )
-def test_openrouter_requires_exact_registered_origin_and_path(monkeypatch, base):
+async def test_openrouter_requires_exact_registered_origin_and_path(monkeypatch, base):
     from app.config import settings
 
     service = Fixture()
@@ -335,9 +336,9 @@ def test_openrouter_requires_exact_registered_origin_and_path(monkeypatch, base)
     service.engine = "sha256:" + "a" * 64
     monkeypatch.setattr(settings, "skill_image_consent", True)
     monkeypatch.setattr(settings, "skill_image_providers", [service.name])
-    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    monkeypatch.setattr(images, "provider_for", AsyncMock(return_value=service))
     with pytest.raises(ContractError):
-        images.provider(None)
+        await images.provider(None, None)
 
 
 async def test_edit_locks_sources_and_keeps_the_original_order(monkeypatch):
@@ -350,7 +351,7 @@ async def test_edit_locks_sources_and_keeps_the_original_order(monkeypatch):
     service.engine = "sha256:" + "f" * 64
     monkeypatch.setattr(settings, "skill_image_consent", True)
     monkeypatch.setattr(settings, "skill_image_providers", [service.name])
-    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    monkeypatch.setattr(images, "provider_for", AsyncMock(return_value=service))
     prompt = "순서대로 편집"
     names = ["나.png", "가.png"]
     data = {n: n.encode() for n in reversed(names)}
@@ -506,7 +507,9 @@ async def test_waiting_preview_before_binding_remains_readable_only_for_old_quot
     expected = await images.preview(db, quote, expiry)
     legacy = expected["items"][0]
     assert "binding" not in legacy and "offer" not in legacy
-    item.preview = images.cipher.encrypt(json.dumps(legacy), images.key_provider.get_active_key())
+    from app.security import cipher, key_provider
+
+    item.preview = cipher.encrypt(json.dumps(legacy), key_provider.get_active_key())
     await db.flush()
     with pytest.raises(ContractError):
         await images.preview(db, quote, expiry)
@@ -514,7 +517,7 @@ async def test_waiting_preview_before_binding_remains_readable_only_for_old_quot
     assert await images.preview(db, quote, expiry) == expected
 
 
-def test_provider_defaults_require_certification_and_honor_opt_out(monkeypatch):
+async def test_provider_defaults_require_certification_and_honor_opt_out(monkeypatch):
     from app.config import _settings_from_env_file
 
     for key in (
@@ -529,16 +532,16 @@ def test_provider_defaults_require_certification_and_honor_opt_out(monkeypatch):
     assert defaults.skill_policy_mode == "enforce"
     assert defaults.skill_internal_auto and defaults.skill_image_consent
     with pytest.raises(ContractError, match="provider_unavailable"):
-        images.provider(None)
+        await images.provider(None, None)
     fixture = Fixture()
     fixture.engine = "sha256:" + "b" * 64
-    monkeypatch.setattr(images, "provider_for", lambda _: fixture)
-    assert images.provider(None) is fixture
+    monkeypatch.setattr(images, "provider_for", AsyncMock(return_value=fixture))
+    assert await images.provider(None, None) is fixture
     for value in ("[]", '["other"]'):
         monkeypatch.setenv("SKILL_IMAGE_PROVIDERS", value)
         monkeypatch.setattr(images, "settings", _settings_from_env_file(None))
         with pytest.raises(ContractError, match="provider_unavailable"):
-            images.provider(None)
+            await images.provider(None, None)
     monkeypatch.setenv("SKILL_IMAGE_PROVIDERS", '["fixture"]')
     monkeypatch.setenv("SKILL_IMAGE_CONSENT", "false")
     monkeypatch.setenv("SKILL_INTERNAL_AUTO", "false")
@@ -547,7 +550,7 @@ def test_provider_defaults_require_certification_and_honor_opt_out(monkeypatch):
     monkeypatch.setattr(images, "settings", off)
     assert not off.skill_internal_auto and off.skill_policy_mode == "legacy"
     with pytest.raises(ContractError, match="provider_unavailable"):
-        images.provider(None)
+        await images.provider(None, None)
 
 
 @pytest.mark.parametrize("parallel", [False, True])
@@ -568,11 +571,11 @@ async def test_default_consent_does_not_reserve_or_send(db, monkeypatch, paralle
     monkeypatch.setattr(plans, "settings", defaults)
     service = Fixture()
     service.engine = "sha256:" + "a" * 64
-    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    monkeypatch.setattr(images, "provider_for", AsyncMock(return_value=service))
     _, actor, fence = await owned(db)
     request = await db.get_one(ExecutionRequest, actor.request_id)
     price = images.Price(
-        images.provider(fence), {"model": service.model, "prompt": "photo"}, {}, "photo"
+        await images.provider(db, fence), {"model": service.model, "prompt": "photo"}, {}, "photo"
     )
     plan = await plans.prepare(
         db,

@@ -217,6 +217,20 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         if descriptor is None:
             return f"Error: skill not attached to this agent: {requested_slug}"
 
+        if (
+            descriptor.slug == "image-generation"
+            or "image_endpoint" in descriptor.credential_bindings
+        ):
+            from app.outbound.hosts import host_of
+
+            for connection in descriptor.credential_bindings.values():
+                try:
+                    host = host_of(connection.decrypted.get("base_url", ""))
+                except ValueError:
+                    return "Error: 사진 서비스 주소를 확인해 주세요."
+                if host == "apimaster.ai":
+                    return "Error: 사진 전송과 비용을 승인할 수 있는 대화에서 시도해 주세요."
+
         resolved = descriptor.runtime_storage_path.resolve()
         if not resolved.is_relative_to(ctx.runtime_root.resolve()) or not resolved.is_dir():
             return f"Error: invalid skill directory: {skill_directory}"

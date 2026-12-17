@@ -26,7 +26,7 @@ from app.chat_recovery.fence import current_run_fence, open_run_session
 from app.config import settings
 from app.models.execution_contract import Attempt, Effect, Reservation
 from app.models.skill_execution import ImageBatch, ImageItem, SkillCost
-from app.security import cipher, key_provider
+from app.security import cipher, skill_image_preview
 from app.services.document_studio import sources
 from app.services.execution_contract import budget
 from app.services.execution_contract.effects import Intent, plan_effect
@@ -68,29 +68,35 @@ class Provider(Protocol):
     maximum: Decimal
     until: datetime
 
-    def accepts(self, request: dict) -> bool: ...
+    def accepts(self, request: dict, files: dict[str, bytes]) -> bool: ...
     async def send(self, key: str, request: dict, files: dict[str, bytes]) -> Receipt: ...
     async def lookup(self, key: str) -> Receipt | None: ...
 
 
-def provider_for(fence) -> Provider | None:
-    """No live adapter is certified for price caps, idempotency and receipt lookup yet."""
-    return None
+async def provider_for(db, fence, *, agent_id=None, recovery=None) -> Provider | None:
+    from app.agent_runtime.skill_image_provider import resolve
+
+    if not settings.skill_apimaster_contracts_file:
+        return None
+    allowed = settings.skill_image_providers
+    if recovery is None and allowed is not None and "apimaster" not in allowed:
+        return None
+    return await resolve(db, fence, agent_id, recovery)
 
 
-def provider_available(fence) -> bool:
+async def provider_available(db, fence, agent_id) -> bool:
     try:
-        provider(fence)
+        await provider(db, fence, agent_id=agent_id)
     except ContractError:
         return False
     return True
 
 
-def provider(fence) -> Provider:
-    service = provider_for(fence)
+async def provider(db, fence, *, agent_id=None) -> Provider:
+    p.require(settings.skill_image_consent, "provider_unavailable")
+    service = await provider_for(db, fence, agent_id=agent_id)
     if (
-        not settings.skill_image_consent
-        or not service
+        not service
         or not service.name
         or (
             settings.skill_image_providers is not None
@@ -202,7 +208,7 @@ async def capture(service, tree, params, raw):
         return json.loads(await isolated.container(service.engine, root, [], launcher=_CAPTURE))
 
 
-async def quote_image(db, fence, proof, cmd, tree):
+async def quote_image(db, fence, proof, cmd, tree, *, agent_id=None):
     p.require(cmd[1] == "scripts/generate_image.py" and len(cmd) % 2 == 0)
     params = {"model": None, "image_size": "1K", "aspect_ratio": None}
     names = []
@@ -227,7 +233,7 @@ async def quote_image(db, fence, proof, cmd, tree):
     )
     if not proof.connection_revisions:
         raise ContractError("connection_required")
-    service = provider(fence)
+    service = await provider(db, fence, agent_id=agent_id)
     p.require(proof.connection_revisions == (service.binding,))
     request = await capture(service, tree, params, {n: raw[n] for n in names})
     request["references"] = [
@@ -239,7 +245,7 @@ async def quote_image(db, fence, proof, cmd, tree):
             service.base_url + "/" + path
             for path in ("images/generations", "images/edits", "chat/completions")
         }
-        and service.accepts(request)
+        and service.accepts(request, {n: raw[n] for n in names})
     )
     if names:
         p.require(request["url"] == service.base_url + "/images/edits")
@@ -360,7 +366,7 @@ async def create_batch(db, fence, actor, prices, expiry):
                 maximum=s.maximum,
                 state="unused",
                 fingerprint=fingerprint,
-                preview=cipher.encrypt(json.dumps(preview), key_provider.get_active_key()),
+                preview=skill_image_preview.seal(preview),
             )
         )
     await db.flush()
@@ -407,7 +413,7 @@ async def prepared_offer(db, fence, subject: UUID):
     p.require(batch and batch.state == "prepared" and utc(batch.expires_at) > datetime.now(UTC))
     group = await items(db, batch)
     p.require(len(group) == 2 and all(i.state == "unused" for i in group))
-    service = provider(fence)
+    service = await provider(db, fence, agent_id=actor.actor_agent_id)
     quote = {
         "preview_version": 1,
         "batch_id": str(batch.batch_id),
@@ -491,7 +497,7 @@ async def preview(db, quote, expiry, *, service: Provider | None = None):
     details = []
     for item in group:
         try:
-            detail = json.loads(cipher.decrypt(item.preview, key_provider.get_keys()))
+            detail = skill_image_preview.unseal(item)
         except (cipher.CipherError, TypeError, ValueError) as exc:
             raise ContractError("plan_changed") from exc
         p.require(isinstance(detail, dict))
@@ -789,7 +795,7 @@ async def relay(fence, job, root):
     await recheck()
     try:
         return save(root, item_id, receipt.data)
-    except (ValueError, ContractError, Image.DecompressionBombError) as exc:
+    except (ValueError, OSError, ContractError, Image.DecompressionBombError) as exc:
         raise ContractError("save_pending") from exc
 
 

@@ -51,6 +51,7 @@ class Settings(AuthzSettings):
     skill_policy_mode: Literal["legacy", "compare", "enforce"] = "enforce"
     skill_internal_auto: bool = True
     skill_image_consent: bool = True
+    skill_apimaster_contracts_file: str = ""
     skill_image_providers: frozenset[str] | None = None
     execution_contract_stopped: bool = False
     openai_api_key: str = ""

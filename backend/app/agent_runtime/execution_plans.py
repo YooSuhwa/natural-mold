@@ -300,7 +300,7 @@ async def resolve(
     elif adapter == "image":
         from app.agent_runtime.skill_images import quote_image
 
-        image = await quote_image(db, fence, proof, cmd, tree)
+        image = await quote_image(db, fence, proof, cmd, tree, agent_id=actor.actor_agent_id)
         files = [
             [aid, version, sha, "read"] for _, version, sha, aid in image.request["references"]
         ]
