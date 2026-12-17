@@ -183,6 +183,7 @@ async def _start(sessions, ctx, cid, count):
         return await members(db, run, actor, token, count)
 
 
+@pytest.mark.usefixtures("quoted_team_budget")
 @pytest.mark.parametrize("same_org", [True, False])
 async def test_team_race_releases_company_budget_only_after_cancellation(
     engines, monkeypatch, same_org
