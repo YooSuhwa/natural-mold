@@ -212,3 +212,63 @@ class Delivery(Member, Base):
             sqlite_where=text("active"),
         ),
     )
+
+
+class Split(Member, Base):
+    """A start call, distinct from the tool call that eventually collects its result."""
+
+    __tablename__ = "team_invocations"
+    run_id: Mapped[UUID]
+    call_id: Mapped[str]
+    namespace: Mapped[str]
+    path: Mapped[str]
+    child_agent_id: Mapped[UUID | None]
+    delegation_id: Mapped[UUID]
+    runtime_digest: Mapped[str]
+    arguments_digest: Mapped[str]
+    state: Mapped[str]
+    result: Mapped[str | None]
+    result_digest: Mapped[str | None]
+    collected_by: Mapped[str | None]
+    __table_args__ = (
+        team_fk(),
+        Unique(*OWNER, "id"),
+        Unique("run_id", "call_id"),
+        Unique("team_id", "delegation_id"),
+        Fk(["run_id"], ["conversation_runs.id"], ondelete="CASCADE"),
+        Check(
+            "state IN ('queued','running','waiting','done','returned',"
+            "'failed','cancelled','review')"
+        ),
+        Check("(state='returned')=(collected_by IS NOT NULL)"),
+        Check("(state IN ('done','returned'))=(result_digest IS NOT NULL AND result IS NOT NULL)"),
+    )
+
+
+class SplitAttempt(Owned, Base):
+    __tablename__ = "team_invocation_attempts"
+    invocation_id: Mapped[UUID]
+    generation: Mapped[int]
+    lease_digest: Mapped[str]
+    authority_digest: Mapped[str]
+    state: Mapped[str]
+    checkpoint: Mapped[str | None]
+    __table_args__ = (
+        Fk(
+            [*OWNER, "invocation_id"],
+            [f"team_invocations.{field}" for field in (*OWNER, "id")],
+            ondelete="CASCADE",
+        ),
+        Unique("invocation_id", "generation"),
+        Check(
+            "generation>0 AND state IN ('ready','executing','waiting',"
+            "'finished','revoked','review')"
+        ),
+        Index(
+            "uq_team_invocation_active",
+            "invocation_id",
+            unique=True,
+            sqlite_where=text("state IN ('ready','executing','waiting')"),
+            postgresql_where=text("state IN ('ready','executing','waiting')"),
+        ),
+    )

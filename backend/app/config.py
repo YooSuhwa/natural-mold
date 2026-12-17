@@ -334,6 +334,7 @@ class Settings(AuthzSettings):
     rooms_evaluated_routing_profiles: dict[UUID, str] = Field(default_factory=dict)
     inbox_agent_sources_enabled: bool = True
     team_messaging_enabled: bool = False
+    team_split_enabled: bool = False
     team_messaging_budget: Decimal | None = Field(
         default=None, gt=0, max_digits=20, decimal_places=8
     )

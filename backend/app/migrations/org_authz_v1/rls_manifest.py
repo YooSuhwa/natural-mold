@@ -35,6 +35,8 @@ DIRECT_TENANT: Final = frozenset(
         "team_tasks",
         "team_messages",
         "team_deliveries",
+        "team_invocations",
+        "team_invocation_attempts",
         "execution_attempts",
         "execution_budget_periods",
         "execution_charge_links",
