@@ -84,6 +84,52 @@ async def _in_conversation(
     return stmt
 
 
+async def readable_child_links(
+    db: AsyncSession,
+    conversation: Conversation,
+    context: OrgContext,
+    run_id: UUID,
+    agent_id: UUID,
+    delegation_id: UUID,
+) -> UUID | None:
+    """Match a currently authorized participant to one readable invocation."""
+    from uuid import uuid5
+
+    scoped = await _in_conversation(db, conversation, context)
+    children = await db.scalars(
+        scoped.where(
+            ConversationChildTask.current_run_id == run_id,
+            ConversationChildTask.child_agent_id == agent_id,
+        )
+    )
+    matches = [
+        child
+        for child in children
+        if uuid5(uuid5(agent_id, child.checkpoint_ns), child.tool_call_id) == delegation_id
+    ]
+    if len(matches) != 1:
+        return None
+    child = matches[0]
+    if child.run_id != run_id:
+        from app.authz.child_task_authorization import (
+            child_history_target,
+            child_history_target_is_current,
+        )
+        from app.models.organization import Organization
+
+        epoch = await db.scalar(select(Organization.authz_epoch).filter_by(id=context.org_id))
+        if epoch is None:
+            return None
+        target = await child_history_target(
+            db, context, run_id, agent_id, conversation_id=conversation.id, epoch=epoch
+        )
+        if not target or not await child_history_target_is_current(
+            db, context, target, (child.run_id, run_id)
+        ):
+            return None
+    return child.id
+
+
 async def allow_legacy_child_details(
     db: AsyncSession, conversation: Conversation, context: OrgContext
 ) -> bool:

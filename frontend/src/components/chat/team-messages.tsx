@@ -1,6 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { useSetAtom } from 'jotai'
+import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
+import type { ChildTask } from '@/lib/api/child-tasks'
 import {
   type InfiniteData,
   useInfiniteQuery,
@@ -22,6 +25,8 @@ interface Entry {
   team_id: string
   from_id: string
   to_id: string
+  from_child_task_id?: string | null
+  to_child_task_id?: string | null
   sender: string
   recipient: string
   text: string
@@ -168,7 +173,17 @@ function Decision({
   )
 }
 
-export function TeamMessages({ id, running }: { id: string; running: boolean }) {
+export function TeamMessages({
+  id,
+  running,
+  tasks = [],
+}: {
+  id: string
+  running: boolean
+  tasks?: readonly Pick<ChildTask, 'id' | 'tool_call_id'>[]
+}) {
+  const setRail = useSetAtom(chatRightRailAtom)
+  const teamStrip = useTranslations('chat.teamStrip')
   const t = useTranslations('chat.teamMessages')
   const session = useSession()
   const owner = session.data?.id
@@ -227,6 +242,36 @@ export function TeamMessages({ id, running }: { id: string; running: boolean }) 
     (row) => !selected || row.from_id === selected || row.to_id === selected,
   )
   const summaries = rows.slice(0, 3)
+  const byTask = new Map(tasks.map((task) => [task.id, task]))
+  const participant = (name: string, taskId?: string | null) => {
+    const label = safe(name)
+    const task = taskId && byTask.get(taskId)
+    if (!task) return label
+    return (
+      <Button
+        size="sm"
+        variant="link"
+        className="h-auto whitespace-normal p-0"
+        aria-label={teamStrip('chipLabel', { name: label })}
+        onClick={() => {
+          if (!isOrgScopeCurrent(scope)) return
+          setOpen(false)
+          setFilter('')
+          setRail({
+            mode: 'subagent',
+            subagent: {
+              conversationId: id,
+              childTaskId: task.id,
+              toolCallId: task.tool_call_id,
+              agentName: label,
+            },
+          })
+        }}
+      >
+        {label}
+      </Button>
+    )
+  }
   const jump = (key: string) => {
     document.getElementById('team-' + key)?.focus()
   }
@@ -304,7 +349,8 @@ export function TeamMessages({ id, running }: { id: string; running: boolean }) 
               className="space-y-1 break-all border-b border-border py-3 focus-visible:ring-2 focus-visible:ring-ring"
             >
               <p className="text-sm font-medium">
-                {safe(row.sender)} → {safe(row.recipient)}
+                {participant(row.sender, row.from_child_task_id)} →{' '}
+                {participant(row.recipient, row.to_child_task_id)}
               </p>
               <p className="text-xs text-muted-foreground">
                 {t('kind.' + row.kind)} · {row.pending ? t('waiting') : t('status.' + row.status)}

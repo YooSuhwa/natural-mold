@@ -26,6 +26,8 @@ class TeamExchange(BaseModel):
     team_id: UUID
     from_id: UUID
     to_id: UUID
+    from_child_task_id: UUID | None = None
+    to_child_task_id: UUID | None = None
     sender: str
     recipient: str
     kind: str
@@ -89,6 +91,9 @@ async def history(
         )
     teams = list(await db.scalars(query.order_by(Team.created_at.desc(), Team.id.desc()).limit(21)))
     await authorize_conversations(db, ctx, teams[:20])
+    from app.services.child_tasks_api import readable_child_links
+
+    links: dict[UUID, UUID | None] = {}
     visible = []
     last = None
     index = 0
@@ -130,6 +135,13 @@ async def history(
             except (ContractError, GateRejected):
                 continue
             now = await clock(db)
+            for member in (source, target):
+                actor = member.participant.actor_agent_id
+                task = member.task
+                if task.mode == "delegated" and actor and task.id not in links:
+                    links[task.id] = await readable_child_links(
+                        db, conv, ctx, member.run.id, actor, task.delegation_id
+                    )
             seen.add(row.id)
             effective = utc(row.consume_before or row.expires_at)
             active = not team.closed and now < effective and not source.run.cancel_requested_at
@@ -147,6 +159,8 @@ async def history(
                     "team_id": team.id,
                     "from_id": row.sender_id,
                     "to_id": row.recipient_id,
+                    "from_child_task_id": links.get(row.sender_id),
+                    "to_child_task_id": links.get(row.recipient_id),
                     "sender": sender,
                     "recipient": recipient,
                     "kind": row.kind,

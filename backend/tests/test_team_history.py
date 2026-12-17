@@ -464,3 +464,30 @@ async def test_file_context_rebuild_keeps_only_authorized_originals(db, tmp_path
     await db.delete(files[0])
     await db.commit()
     assert [x.text for x in await rebuild(db, scope, frozen.resources)] == ["remove"]
+
+
+async def test_peer_links_are_per_invocation_even_for_one_registered_agent(db):
+    from sqlalchemy import select
+
+    from app.models.conversation_child_task import ConversationChildTask
+
+    root, a, b = await setup(db)
+    ctx = root.fence.tenant
+    conv = await db.get_one(Conversation, root.fence.conversation_id)
+    await send(db, a, "source", "question", "해외 표본 수?", to=b.task_id)
+    await db.commit()
+    first, second = list(
+        await db.scalars(
+            select(ConversationChildTask)
+            .filter_by(current_run_id=root.fence.run_id)
+            .order_by(ConversationChildTask.tool_call_id)
+        )
+    )
+    assert first.child_agent_id == second.child_agent_id
+    (row,) = (await history(db, ctx, conv))["messages"]
+    assert row["from_child_task_id"] == first.id
+    assert row["to_child_task_id"] == second.id
+    second.checkpoint_ns += "-different"
+    await db.commit()
+    (row,) = (await history(db, ctx, conv))["messages"]
+    assert row["to_child_task_id"] is None

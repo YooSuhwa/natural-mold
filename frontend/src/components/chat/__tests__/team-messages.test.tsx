@@ -157,3 +157,38 @@ it('recovers a gap once and drops previously visible rows after a cursor reset',
   expect(refreshed.queryByText('공유 39')).toBeNull()
   expect(calls).toEqual([null, 'c38', null, 'c40'])
 })
+
+it('opens the authorized invocation and hides a missing peer link', async () => {
+  const { useAtomValue } = await import('jotai')
+  const { chatRightRailAtom } = await import('@/lib/stores/chat-right-rail')
+  function CurrentRail() {
+    const rail = useAtomValue(chatRightRailAtom)
+    return <output>{rail.mode === 'subagent' && rail.subagent.childTaskId}</output>
+  }
+  const row = {
+    ...base,
+    id: 'peer',
+    text: '해외 표본 수는?',
+    kind: 'question',
+    from_child_task_id: 'removed',
+    to_child_task_id: 'overseas',
+    pending: false,
+  }
+  server.use(http.get(path, () => HttpResponse.json({ messages: [row] })))
+  render(
+    <>
+      <TeamMessages
+        id="example"
+        running={false}
+        tasks={[{ id: 'overseas', tool_call_id: 'second' }]}
+      />
+      <CurrentRail />
+    </>,
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /해외 표본 수는/ }))
+  const article = within(await screen.findByRole('article'))
+  expect(article.queryByRole('button', { name: /리서처 1/ })).toBeNull()
+  await user.click(article.getByRole('button', { name: '리서처 2 상세 보기' }))
+  expect(await screen.findByText('overseas')).toBeVisible()
+})
