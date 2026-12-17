@@ -1,0 +1,304 @@
+{
+  "base": "d7471e6d4de409a0e4ba7143ef67b38e5bd205ea",
+  "run": "b6329-161925",
+  "model": "scripted",
+  "inspection": "fixture",
+  "provider": "fixture",
+  "database": "PostgreSQL 16",
+  "cases": [
+    {
+      "name": "workflow",
+      "status": "completed",
+      "stages": [
+        "start",
+        "classify",
+        "review",
+        "done"
+      ],
+      "preserved": true
+    },
+    {
+      "name": "compare",
+      "cards": 2,
+      "sha": "d2aba52cbc7d3669fe9b671db23a1627387a8760b4bf54a20723d0ef1e9c004d",
+      "rows": []
+    },
+    {
+      "name": "docs",
+      "cards": 0,
+      "sha": "5350cdad0fccb419e475af57b8e098bffd2632001d47d7e08bc23effd8e6db23",
+      "rows": [
+        {
+          "plan_digest": "e2b764200c5a8364554e25bc1a7c51c09459dc1395f4a15626ac6645a48e09ca",
+          "tool": "execute_in_skill",
+          "adapter": "studio",
+          "state": "completed",
+          "decision": "AUTO",
+          "reasons": [
+            "verified_internal"
+          ],
+          "answer": null,
+          "cost": null,
+          "amount": null,
+          "version": null,
+          "sha256": null,
+          "extension": null,
+          "step": 1,
+          "request": "d163479ac4ed867046d77566d9c7a47ebc376792de1de7d3088161cec04bb7a6",
+          "branch": "40236e1fd5b77acdce42c1ed88f7cd16eb1e689de61f80a0fc2b7fd25dab7b44",
+          "call": "dd53c574946f0a57f862b659cba3ca3134309ad8e8a86c9d8dba5e27c61483c0",
+          "card": null,
+          "resume": null,
+          "outbound": 0,
+          "charges": 0,
+          "published": 0
+        },
+        {
+          "plan_digest": "ed68423e74e26e2ddef847dcd9c72cd9387dd1cb4994544b07ea6522a3a34b0c",
+          "tool": "execute_in_skill",
+          "adapter": "studio",
+          "state": "completed",
+          "decision": "AUTO",
+          "reasons": [
+            "verified_internal"
+          ],
+          "answer": null,
+          "cost": null,
+          "amount": null,
+          "version": "7bb98dde-7448-47e3-980e-27a56358bb1b",
+          "sha256": "5350cdad0fccb419e475af57b8e098bffd2632001d47d7e08bc23effd8e6db23",
+          "extension": "xlsx",
+          "step": 2,
+          "request": "d163479ac4ed867046d77566d9c7a47ebc376792de1de7d3088161cec04bb7a6",
+          "branch": "40236e1fd5b77acdce42c1ed88f7cd16eb1e689de61f80a0fc2b7fd25dab7b44",
+          "call": "4a4f93785ecee93778910a54f7c9764e53e283c115c7b8cc3b5785882ee29775",
+          "card": null,
+          "resume": null,
+          "outbound": 0,
+          "charges": 0,
+          "published": 1
+        }
+      ]
+    },
+    {
+      "name": "images-off",
+      "before": [
+        {
+          "plan_digest": "809930be123d3ef44b5bc9588406aac4a29914a3a5315e46141be81fa897d0c4",
+          "tool": "execute_in_skill",
+          "adapter": "studio",
+          "state": "completed",
+          "decision": "AUTO",
+          "reasons": [
+            "verified_internal"
+          ],
+          "answer": null,
+          "cost": null,
+          "amount": null,
+          "version": null,
+          "sha256": null,
+          "extension": null,
+          "step": 1,
+          "request": "2bf53e57cebaab93b1d2f7ab5c6a370387775bbe8730d049da13ac88a1b0f43b",
+          "branch": "a84553b7748415d0dd894d439deec8ea524a0fdb590cd8b9b7eefa6672f53bf8",
+          "call": "0c13834cbdf03e3a60da3ac266f3a41fb64be965b3a0f9a912bae0cd00516842",
+          "card": null,
+          "resume": null,
+          "outbound": 0,
+          "charges": 0,
+          "published": 0
+        },
+        {
+          "plan_digest": "ff955fbe5f5e493edddc27e85ada01333da7c4f9d01c2a1e4c8782a675c3d595",
+          "tool": "execute_in_skill",
+          "adapter": "studio",
+          "state": "completed",
+          "decision": "AUTO",
+          "reasons": [
+            "verified_internal"
+          ],
+          "answer": null,
+          "cost": null,
+          "amount": null,
+          "version": "723a1363-7ca3-4883-ae50-4709c057aa3f",
+          "sha256": "0786f6bddfdabb6ed690f1600d6b946ba3722d1e1592cf06c20272a300736230",
+          "extension": "xlsx",
+          "step": 2,
+          "request": "2bf53e57cebaab93b1d2f7ab5c6a370387775bbe8730d049da13ac88a1b0f43b",
+          "branch": "a84553b7748415d0dd894d439deec8ea524a0fdb590cd8b9b7eefa6672f53bf8",
+          "call": "d89c58381ac261f4e4e05bed039cf490a15d36e7c862707df696207862c4b126",
+          "card": null,
+          "resume": null,
+          "outbound": 0,
+          "charges": 0,
+          "published": 1
+        },
+        {
+          "plan_digest": "0b33edea2a02cf09c931222d147a88f886d5ae60e2ae1e957c00e142148046a2",
+          "tool": "execute_in_skill",
+          "adapter": "image",
+          "state": "unknown",
+          "decision": "ASK",
+          "reasons": [
+            "transfer_and_cost"
+          ],
+          "answer": "approved",
+          "cost": "true",
+          "amount": null,
+          "version": null,
+          "sha256": null,
+          "extension": null,
+          "step": 3,
+          "request": "2bf53e57cebaab93b1d2f7ab5c6a370387775bbe8730d049da13ac88a1b0f43b",
+          "branch": "a84553b7748415d0dd894d439deec8ea524a0fdb590cd8b9b7eefa6672f53bf8",
+          "call": "765f6320ac53b2dae7a4ea8fdf24c866c95fa187e4f62ac329a4736d00738e28",
+          "card": "27cdfca9e8e4c898dff580c93e08486ebca91f4c779f6614381d4ad26c9edba0",
+          "resume": "14a290d7f4dce7f539f3cad8df74b8705d0e36064695f1ee4ffefe59f99657b9",
+          "outbound": 1,
+          "charges": 0,
+          "published": 0
+        }
+      ],
+      "after": [
+        {
+          "plan_digest": "809930be123d3ef44b5bc9588406aac4a29914a3a5315e46141be81fa897d0c4",
+          "tool": "execute_in_skill",
+          "adapter": "studio",
+          "state": "completed",
+          "decision": "AUTO",
+          "reasons": [
+            "verified_internal"
+          ],
+          "answer": null,
+          "cost": null,
+          "amount": null,
+          "version": null,
+          "sha256": null,
+          "extension": null,
+          "step": 1,
+          "request": "2bf53e57cebaab93b1d2f7ab5c6a370387775bbe8730d049da13ac88a1b0f43b",
+          "branch": "a84553b7748415d0dd894d439deec8ea524a0fdb590cd8b9b7eefa6672f53bf8",
+          "call": "0c13834cbdf03e3a60da3ac266f3a41fb64be965b3a0f9a912bae0cd00516842",
+          "card": null,
+          "resume": null,
+          "outbound": 0,
+          "charges": 0,
+          "published": 0
+        },
+        {
+          "plan_digest": "ff955fbe5f5e493edddc27e85ada01333da7c4f9d01c2a1e4c8782a675c3d595",
+          "tool": "execute_in_skill",
+          "adapter": "studio",
+          "state": "completed",
+          "decision": "AUTO",
+          "reasons": [
+            "verified_internal"
+          ],
+          "answer": null,
+          "cost": null,
+          "amount": null,
+          "version": "723a1363-7ca3-4883-ae50-4709c057aa3f",
+          "sha256": "0786f6bddfdabb6ed690f1600d6b946ba3722d1e1592cf06c20272a300736230",
+          "extension": "xlsx",
+          "step": 2,
+          "request": "2bf53e57cebaab93b1d2f7ab5c6a370387775bbe8730d049da13ac88a1b0f43b",
+          "branch": "a84553b7748415d0dd894d439deec8ea524a0fdb590cd8b9b7eefa6672f53bf8",
+          "call": "d89c58381ac261f4e4e05bed039cf490a15d36e7c862707df696207862c4b126",
+          "card": null,
+          "resume": null,
+          "outbound": 0,
+          "charges": 0,
+          "published": 1
+        },
+        {
+          "plan_digest": "0b33edea2a02cf09c931222d147a88f886d5ae60e2ae1e957c00e142148046a2",
+          "tool": "execute_in_skill",
+          "adapter": "image",
+          "state": "unknown",
+          "decision": "ASK",
+          "reasons": [
+            "transfer_and_cost"
+          ],
+          "answer": "approved",
+          "cost": "true",
+          "amount": 0.034,
+          "version": null,
+          "sha256": null,
+          "extension": null,
+          "step": 3,
+          "request": "2bf53e57cebaab93b1d2f7ab5c6a370387775bbe8730d049da13ac88a1b0f43b",
+          "branch": "a84553b7748415d0dd894d439deec8ea524a0fdb590cd8b9b7eefa6672f53bf8",
+          "call": "765f6320ac53b2dae7a4ea8fdf24c866c95fa187e4f62ac329a4736d00738e28",
+          "card": "27cdfca9e8e4c898dff580c93e08486ebca91f4c779f6614381d4ad26c9edba0",
+          "resume": "14a290d7f4dce7f539f3cad8df74b8705d0e36064695f1ee4ffefe59f99657b9",
+          "outbound": 1,
+          "charges": 1,
+          "published": 0
+        }
+      ]
+    },
+    {
+      "name": "legacy",
+      "cards": 2,
+      "sha": "2b4f046392a94655e19e9e64df333807d5797d68526293f0817203a9fe59fdcb",
+      "rows": []
+    },
+    {
+      "name": "manual",
+      "cards": 2,
+      "sha": "aeb9934fd8e1d6c2aebfb9b95276b7b6877dc26719f83b0de62d8a1d18fee039",
+      "rows": [
+        {
+          "plan_digest": "01a0fcf44ac2602adff8942a52a9c1bb7407317599b0d342fd48938c00b4db06",
+          "tool": "execute_in_skill",
+          "adapter": "studio",
+          "state": "completed",
+          "decision": "ASK",
+          "reasons": [
+            "explicit_execution"
+          ],
+          "answer": "approved",
+          "cost": null,
+          "amount": null,
+          "version": null,
+          "sha256": null,
+          "extension": null,
+          "step": 1,
+          "request": "ea89415ca0f072aeaaf7365c001a650ee909f48a848dccc6600c985b95f10648",
+          "branch": "5f4b8af02a915c00bed10ed62afd642146178761dcdcae1ea12dd779750f5229",
+          "call": "21aa843b8c3fcad001a8630566dfdf79b9239fce54261d3b0833dc99ca0614db",
+          "card": "9ebb1e0a6aa39c168ddb4b3b96641ab14ea74725e015979e833ee82fd0bacfd0",
+          "resume": "7fb6403fbdc0ca1d88af0b3a82598b2a618eea55951118813a0374a2fa047d2a",
+          "outbound": 0,
+          "charges": 0,
+          "published": 0
+        },
+        {
+          "plan_digest": "a18b8b0791385771d25d57987db8e24d8e87f42d8379de1c9e3e95a68497d938",
+          "tool": "execute_in_skill",
+          "adapter": "studio",
+          "state": "completed",
+          "decision": "ASK",
+          "reasons": [
+            "explicit_execution"
+          ],
+          "answer": "approved",
+          "cost": null,
+          "amount": null,
+          "version": "68c15e74-92d3-444a-a1bb-9efe156152a9",
+          "sha256": "aeb9934fd8e1d6c2aebfb9b95276b7b6877dc26719f83b0de62d8a1d18fee039",
+          "extension": "xlsx",
+          "step": 2,
+          "request": "ea89415ca0f072aeaaf7365c001a650ee909f48a848dccc6600c985b95f10648",
+          "branch": "5f4b8af02a915c00bed10ed62afd642146178761dcdcae1ea12dd779750f5229",
+          "call": "38f19be67e59a54850b7c93a37b419520d59efaf3f0e2895e7cefd26e2877cd6",
+          "card": "7747b12d76aa7e201b24ede79fecf18a15ad6e99a725b6b9c8c6dd62f2462fe3",
+          "resume": "87e1e61145b98494bfde549e0505bec50d647669823274422826861895971550",
+          "outbound": 0,
+          "charges": 0,
+          "published": 1
+        }
+      ]
+    }
+  ]
+}

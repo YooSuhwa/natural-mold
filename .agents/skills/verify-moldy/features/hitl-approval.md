@@ -47,3 +47,56 @@ Preconditions:
 - For ~150 ms while the resume run executes, the sidebar still shows the attention icon
   (stale `interrupted` list entry). A screenshot taken right after `거부됨` can catch it;
   only an icon that survives run idle is a bug.
+
+## Skill execution and payment consent
+
+Use the Korean fixture, PostgreSQL 16, Docker and the same local packages as
+`backend/tests/execution_contract/test_skill_sequence.py`. Export immutable local
+image IDs in `TEST_DOCUMENT_ENGINE_IMAGE`, `TEST_STUDIO_IMAGE`, `TEST_HANGUL_IMAGE`,
+`TEST_PRINT_IMAGE` and `TEST_DIAGRAM_IMAGE`. Set `TEST_DIAGRAM_PACKAGE` to the
+diagram-design directory containing the three export and verification scripts.
+Check that ports 3312 and 8312 are free. Run each journey separately, in order.
+The rollout journey finishes with the old policy active.
+
+```bash
+w=.agents/skills/verify-moldy/scripts
+VERIFY_SKILL_REPLAY=1 VERIFY_FRONTEND_PORT=3312 VERIFY_BACKEND_PORT=8312 bash "$w/up.sh"
+# Use the RUN_ID printed by up.sh.
+bash "$w/doctor.sh" "$RUN_ID"
+node "$w/drive.mjs" skill-approval-replay --run "$RUN_ID"
+node "$w/drive.mjs" skill-approval-workflow --run "$RUN_ID"
+node "$w/drive.mjs" skill-approval-rollout --run "$RUN_ID"
+bash "$w/down.sh" "$RUN_ID"
+```
+
+The opt-in launcher runs `tests.skill_replay` only in the isolated development
+stack with the `moldy_abcd_b` database. It supplies scripted model replies,
+installation verdicts and an image endpoint with local receipts. The app owns
+the chat, approvals, workers, reservations, ledger, rendering and publication.
+The test uses synthetic images and sends no paid requests. Keep the private
+run directory, credentials, browser traces and raw logs out of Git.
+
+- Replay creates a fresh chat per case. Use e.g. `REPLAY_MODE=2,lost` on the
+  drive command to repeat a subset. The zero-card case includes an explicit
+  prior choice for two specific images. A two-image card counts once. Compare
+  request, path, plan, approval position, resumed run and published version in
+  `result.json`. A repeated card after reload has the same key.
+- Workflow restarts both workers while a business approval is pending, reloads
+  the run and compares the completed agent step and output after approval.
+- Rollout preserves a pending legacy approval, checks comparison logs, enables
+  document automation, simulates a lost image receipt, then disables image and
+  document automation separately. It looks up the original receipt twice.
+  One send and a single charge must survive the final switch to legacy.
+
+### Receipt lookup during rollback
+
+Leave image consent off while reconciling an unknown payment. In the configured
+backend environment, use `python -m app.services.skill_receipts TENANT_UUID ORG_UUID ITEM_UUID`
+for the original item. This operator command only queries a receipt for an
+existing dispatch. Repeating it after settlement returns the saved confirmation.
+It cannot send another request or publish a file. If the provider is unavailable
+or the receipt is still unknown, keep the reservation for reconciliation.
+The production adapter requires a certified provider with a fixed upper bound,
+idempotent submission and receipt lookup. The fixture is confined to verification.
+Keep a compatible worker for existing plans. Restore the legacy policy for new
+requests only after checking pending approvals, outstanding effects and charges.

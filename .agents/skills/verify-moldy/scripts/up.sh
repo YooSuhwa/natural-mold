@@ -39,6 +39,15 @@ for sock in sockets:
     sock.bind(("127.0.0.1", 0))
 print(*(s.getsockname()[1] for s in sockets))
 ')
+PG_DB=moldy
+RUNNER=("$PYTHON")
+if [[ "${VERIFY_SKILL_REPLAY:-0}" == 1 ]]; then
+  BACKEND_PORT="${VERIFY_BACKEND_PORT:-$BACKEND_PORT}"
+  FRONTEND_PORT="${VERIFY_FRONTEND_PORT:-$FRONTEND_PORT}"
+  PG_DB=moldy_abcd_b
+  RUNNER+=(-m tests.skill_replay)
+fi
+state_set "$RUN_DIR" PG_DB "$PG_DB"
 HOSTNAME_VERIFY="verify-$("$PYTHON" -c 'import secrets; print(secrets.token_hex(12))').moldy.localhost"
 APP_URL="https://$HOSTNAME_VERIFY:$PROXY_PORT"
 WORK="$RUN_DIR/.moldy-test-run.verify"
@@ -81,11 +90,11 @@ LC_ALL=en_US.UTF-8 "$PG_BIN/pg_ctl" -D "$PG_DATA" -l "$RUN_DIR/logs/postgres.log
   >"$RUN_DIR/logs/pg_ctl.log" 2>&1
 export PGPASSWORD="$PG_PASSWORD"
 wait_until 60 "postgres TCP" "$PG_BIN/pg_isready" -h 127.0.0.1 -p "$PG_PORT" -U moldy -d postgres
-"$PG_BIN/createdb" -h 127.0.0.1 -p "$PG_PORT" -U moldy moldy
-printf '127.0.0.1:%s:moldy:moldy:%s\n' "$PG_PORT" "$PG_PASSWORD" >"$WORK/pgpass"
+"$PG_BIN/createdb" -h 127.0.0.1 -p "$PG_PORT" -U moldy "$PG_DB"
+printf '127.0.0.1:%s:%s:moldy:%s\n' "$PG_PORT" "$PG_DB" "$PG_PASSWORD" >"$WORK/pgpass"
 unset PGPASSWORD
-DB_ASYNC="postgresql+asyncpg://moldy:$PG_PASSWORD@127.0.0.1:$PG_PORT/moldy"
-DB_SYNC="postgresql://moldy:$PG_PASSWORD@127.0.0.1:$PG_PORT/moldy"
+DB_ASYNC="postgresql+asyncpg://moldy:$PG_PASSWORD@127.0.0.1:$PG_PORT/$PG_DB"
+DB_SYNC="postgresql://moldy:$PG_PASSWORD@127.0.0.1:$PG_PORT/$PG_DB"
 
 BACKEND_ENV=(
   env -i
@@ -104,6 +113,18 @@ BACKEND_ENV=(
   "MOLDY_TEST_RUN_ROOT=$WORK" "PYTHONPATH=$VERIFY_REPO/backend"
 )
 
+if [[ "$PG_DB" == moldy_abcd_b ]]; then
+  BACKEND_ENV+=(
+    SKILL_POLICY_MODE=enforce SKILL_INTERNAL_AUTO=true SKILL_IMAGE_CONSENT=true
+    'SKILL_IMAGE_PROVIDERS=["fixture"]' ARTIFACT_REVISIONS=true
+    DOCUMENT_EDITOR_ENABLED=true DOCUMENT_HANGUL_PDF_ENABLED=true
+    DOCUMENT_SHEET_CHARTS_ENABLED=true DOCUMENT_SLIDE_CHARTS_ENABLED=true
+    "DOCUMENT_ENGINE_IMAGE=${TEST_DOCUMENT_ENGINE_IMAGE:?}" "DOCUMENT_STUDIO_IMAGE=${TEST_STUDIO_IMAGE:?}"
+    "DOCUMENT_HANGUL_IMAGE=${TEST_HANGUL_IMAGE:?}" "DOCUMENT_PRINT_IMAGE=${TEST_PRINT_IMAGE:?}"
+    "DOCUMENT_DIAGRAM_IMAGE=${TEST_DIAGRAM_IMAGE:?}" "TEST_DIAGRAM_PACKAGE=${TEST_DIAGRAM_PACKAGE:?}"
+  )
+fi
+
 echo "[2/4] alembic upgrade head"
 (cd "$VERIFY_REPO/backend" && "${BACKEND_ENV[@]}" ./.venv/bin/alembic upgrade head) \
   >"$RUN_DIR/logs/migrate.log" 2>&1
@@ -120,12 +141,16 @@ start_service() {
   started="$(group_started "$pid")"
   state_set "$RUN_DIR" "${name}_STARTED" "$started"
 }
-start_service BACKEND "$WORK/backend" "${BACKEND_ENV[@]}" "$PYTHON" -m uvicorn \
+start_service BACKEND "$WORK/backend" "${BACKEND_ENV[@]}" "${RUNNER[@]}" -m uvicorn \
   app.main:app --host 127.0.0.1 --port "$BACKEND_PORT"
 wait_until 120 "backend /api/health" curl -fsS "http://127.0.0.1:$BACKEND_PORT/api/health"
 RUN_TYPES="$(cd "$WORK/backend" && "${BACKEND_ENV[@]}" "$PYTHON" -c 'from app.conversation_runs.site import RUN_JOBS; print(",".join(RUN_JOBS))')"
-start_service WORKER "$WORK/backend" "${BACKEND_ENV[@]}" "$PYTHON" -m app.jobs.worker
-start_service RUN_WORKER "$WORK/backend" "${BACKEND_ENV[@]}" "$PYTHON" -m app.jobs.worker --types "$RUN_TYPES"
+if [[ "$PG_DB" == moldy_abcd_b ]]; then
+  declare -p BACKEND_ENV RUNNER RUN_TYPES >"$WORK/replay.env"
+  declare -f start_service >>"$WORK/replay.env"
+fi
+start_service WORKER "$WORK/backend" "${BACKEND_ENV[@]}" "${RUNNER[@]}" -m app.jobs.worker
+start_service RUN_WORKER "$WORK/backend" "${BACKEND_ENV[@]}" "${RUNNER[@]}" -m app.jobs.worker --types "$RUN_TYPES"
 for name in WORKER RUN_WORKER; do
   wait_until 90 "$name" grep -Eq 'job worker .+ started' "$RUN_DIR/logs/$name.log"
 done

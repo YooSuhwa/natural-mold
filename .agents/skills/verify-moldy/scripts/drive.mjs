@@ -105,11 +105,11 @@ await context.addInitScript(() => {
 })
 
 let csrf = ''
-async function apiCall(method, urlPath, data) {
+async function apiCall(method, urlPath, data, revision) {
   const response = await context.request.fetch(`${state.API_URL}${urlPath}`, {
     method,
     data,
-    headers: method === 'GET' ? {} : { 'X-CSRF-Token': csrf },
+    headers: method === 'GET' ? {} : { 'X-CSRF-Token': csrf, ...(revision === undefined ? {} : { 'If-Match': JSON.stringify(String(revision)) }) },
   })
   const text = await response.text()
   if (!response.ok()) throw new Error(`${method} ${urlPath} -> ${response.status()} ${text.slice(0, 300)}`)
@@ -118,7 +118,8 @@ async function apiCall(method, urlPath, data) {
 const api = {
   get: (p) => apiCall('GET', p),
   post: (p, d) => apiCall('POST', p, d ?? {}),
-  patch: (p, d) => apiCall('PATCH', p, d ?? {}),
+  put: (p, d) => apiCall('PUT', p, d),
+  patch: (p, d, revision) => apiCall('PATCH', p, d ?? {}, revision),
   delete: (p) => apiCall('DELETE', p),
 }
 async function apiLogin() {
