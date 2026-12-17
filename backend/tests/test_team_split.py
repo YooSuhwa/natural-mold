@@ -63,8 +63,11 @@ async def prepare_team(db, tmp_path, monkeypatch, *, mcp=False, defaults=None):
     return registry, seed, adapter.resolver(seed, tmp_path)
 
 
+@pytest.mark.parametrize("malformed", [False, True])
 @pytest.mark.parametrize("dynamic", [False, True])
-async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic):
+async def test_split_returns_once(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic, malformed
+):
     registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
     role = "temporary-researcher" if dynamic else seed.child_name
     observed = []
@@ -83,6 +86,17 @@ async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monk
         if isinstance(last, ToolMessage) and last.name == "start_team_task":
             assert "task_id" in json.loads(str(last.content)), observed[-2:]
             mid = json.loads(str(last.content))["task_id"]
+            if malformed:
+                out.generations[0].message = call("wait_team_task", "truncated", task_id=mid[:-4])
+            else:
+                out.generations[0].message = call("wait_team_task", "collect", task_id=mid)
+        elif isinstance(last, ToolMessage) and last.tool_call_id == "truncated":
+            assert last.status == "error"
+            assert json.loads(str(last.content))["error"] == "invalid_team_arguments"
+            start = next(
+                m for m in messages if isinstance(m, ToolMessage) and m.tool_call_id == "launch"
+            )
+            mid = json.loads(str(start.content))["task_id"]
             out.generations[0].message = call("wait_team_task", "collect", task_id=mid)
         elif (
             isinstance(last, ToolMessage)
@@ -100,6 +114,7 @@ async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monk
         seed.root_model: [
             call("start_team_task", "launch", subagent_type=role, description="시장 조사"),
             AIMessage("accepted"),
+            *([AIMessage("retry")] if malformed else []),
             AIMessage("got"),
             AIMessage("done"),
         ],
@@ -120,6 +135,12 @@ async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monk
             json.loads(str(m.content)) for m in result["messages"] if isinstance(m, ToolMessage)
         ]
         assert replies[0]["status"] == "accepted"
+        if malformed:
+            from app.models.conversation_run import ConversationRunToolReceipt
+
+            assert await db.get(ConversationRunToolReceipt, (fence.run_id, "truncated")) is None
+            assert len(replies) == 4
+            assert replies.pop(1)["error"] == "invalid_team_arguments"
         assert replies[1]["result"] == "조사 결과 123"
         assert replies[2]["status"] == "already_returned" and "result" not in replies[2]
         assert sum("조사 결과 123" in text for text in observed) == 1

@@ -7,7 +7,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from langchain_core.tools import StructuredTool
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 
 from app.agent_runtime.delegated_child_control import active_child, current_delegation_id
 from app.chat_recovery.fence import current_run_fence, open_run_session
@@ -56,7 +56,15 @@ class Decision(Members):
 
 
 class TeamTool(StructuredTool):
-    pass
+    def valid_arguments(self, args: object) -> bool:
+        schema = self.get_input_schema()
+        if not issubclass(schema, Members):
+            raise ToolRecoveryBlocked("tool_receipt_conflict")
+        try:
+            schema.model_validate(args)
+        except ValidationError:
+            return False
+        return True
 
 
 @dataclass
@@ -308,7 +316,8 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
                 make(
                     "wait_team_task",
                     "Wait for the task result or a question. "
-                    "Call alone. After answering, wait again with the same task_id. "
+                    "Call alone. Copy the complete task_id from the accepted result exactly. "
+                    "After answering, wait again with the same task_id. "
                     "When the result includes a user decision, it is no longer pending. "
                     "Report its actual findings instead of asking for that decision again.",
                     WaitTask,

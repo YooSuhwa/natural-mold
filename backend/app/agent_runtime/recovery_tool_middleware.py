@@ -252,6 +252,17 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
             if cached_team := await restore(fence, call):
                 return cached_team
+            if not request.tool.valid_arguments(request.tool_call.get("args")):
+                await _require_owner(fence)
+                return ToolMessage(
+                    name=call.tool_name,
+                    tool_call_id=call.call_id,
+                    status="error",
+                    content=(
+                        '{"error":"invalid_team_arguments",'
+                        '"hint":"Check the schema and copy the complete original ID exactly."}'
+                    ),
+                )
             with team_call(call) as invocation:
                 await reserve_dispatch(fence, call)
                 result = await handler(request)
