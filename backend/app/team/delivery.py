@@ -185,6 +185,10 @@ async def prepare(db: AsyncSession, s: Session, mid: UUID, quote: Quote) -> Deli
 
 
 async def dispatch(db: AsyncSession, s: Session, mid: UUID) -> Input:
+    return await _dispatch(db, s, mid, sealed=False)
+
+
+async def _dispatch(db: AsyncSession, s: Session, mid: UUID, *, sealed: bool) -> Input:
     team, target, row, plan, body = await pending(db, s, mid)
     task = target.task
     receipt = await db.scalar(
@@ -193,7 +197,8 @@ async def dispatch(db: AsyncSession, s: Session, mid: UUID) -> Input:
         .execution_options(populate_existing=True)
     )
     if (
-        not receipt
+        (task.state == "waiting") != sealed
+        or not receipt
         or receipt.interrupt != task.interrupt
         or receipt.generation != s.fence.generation
         or receipt.run_id != target.run.id

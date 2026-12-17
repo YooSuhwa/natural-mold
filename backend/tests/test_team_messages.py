@@ -24,7 +24,7 @@ async def setup(db, count=2, credentials=()):
     return await members(db, run, actor, fence, count, credentials)
 
 
-async def members(db, run, actor, fence, count, credentials=()):
+async def members(db, run, actor, fence, count, credentials=(), *, namespace="ns"):
     ctx = fence.tenant
     org = await db.get_one(Organization, ctx.org_id)
     org.settings = {
@@ -101,7 +101,7 @@ async def members(db, run, actor, fence, count, credentials=()):
                 child_agent_id=child.id,
                 tool_call_id=key,
                 role="agent",
-                checkpoint_ns="ns",
+                checkpoint_ns=namespace,
                 status="running",
             )
         )
@@ -112,7 +112,7 @@ async def members(db, run, actor, fence, count, credentials=()):
                 fence,
                 delegate.participant_id,
                 pins=proof,
-                delegation=uuid5(uuid5(child.id, "ns"), key),
+                delegation=uuid5(uuid5(child.id, namespace), key),
             )
         )
     await db.commit()
