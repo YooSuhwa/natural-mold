@@ -265,7 +265,6 @@ async def _reject_ambiguous_receipt(
     for old_id in {call.call_id, replace(call, delegation_id=None).storage_id}:
         if not await db.get(ConversationRunToolReceipt, (fence.run_id, old_id)):
             continue
-        # A parent can legitimately have the same provider call id.
         owners = set(
             await db.scalars(
                 select(Attempt.path_id).filter_by(

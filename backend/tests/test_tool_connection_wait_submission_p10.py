@@ -121,7 +121,6 @@ async def _retry_wait(
         source_run_id=run_id,
         **{"status": "verifying", **values},
     )
-    # Mirror open_run_retry_wait after creating this synthetic wait.
     from app.services.execution_contract.admission import request_for_run, wait_for
 
     req = await request_for_run(db, run_id)

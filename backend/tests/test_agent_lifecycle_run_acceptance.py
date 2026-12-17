@@ -227,7 +227,6 @@ async def test_chat_resume_keeps_participant_identity_pins_from_the_interrupted_
         input_preview="Research",
     )
 
-    # Only pre-contract resumes can admit participants missing from the original tree.
     if legacy:
         monkeypatch.setattr("app.config.settings.execution_contract_trials", {})
     enable_child_instructions(monkeypatch, initially_enabled)

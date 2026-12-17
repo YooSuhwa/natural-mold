@@ -16,6 +16,8 @@ from app.authz.execution_lock_cursor import ExecutionProofError
 from app.authz.execution_mode import bind_org
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import require_execution_prefix
+from app.authz.scoping import private_scope_predicate
+from app.authz.skill_binding_scope import private_skill_child_predicate
 from app.exceptions import AppError
 from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.skill import Skill
@@ -83,13 +85,15 @@ async def _authorize(
             )
             .where(
                 SkillEvaluationRun.id == job_id,
-                SkillEvaluationRun.user_id == ctx.user_id,
+                private_skill_child_predicate(SkillEvaluationRun, ctx).correlate(
+                    SkillEvaluationRun
+                ),
                 Skill.id == target.skill.id,
-                Skill.user_id == ctx.user_id,
-                Skill.tenant_id == ctx.tenant_id,
-                Skill.org_id == ctx.org_id,
+                private_scope_predicate(Skill, ctx),
                 SkillEvaluationSet.skill_id == Skill.id,
-                SkillEvaluationSet.user_id == ctx.user_id,
+                private_skill_child_predicate(SkillEvaluationSet, ctx).correlate(
+                    SkillEvaluationSet
+                ),
             )
             .with_for_update()
             .execution_options(populate_existing=True)
@@ -213,7 +217,9 @@ async def finish_evaluation(db: AsyncSession, ctx: OrgContext, job_id: UUID) -> 
     run = await db.scalar(
         select(SkillEvaluationRun)
         .options(RUN_LIFECYCLE_OPTIONS)
-        .filter_by(id=job_id, user_id=ctx.user_id)
+        .where(
+            SkillEvaluationRun.id == job_id, private_skill_child_predicate(SkillEvaluationRun, ctx)
+        )
         .with_for_update()
         .execution_options(populate_existing=True)
     )

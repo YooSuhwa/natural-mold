@@ -18,6 +18,7 @@ from app.services.execution_contract.identity import ContractError
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.services.skill_evaluation_worker_state import mark_running
 from tests.authz.test_f13_skill_evaluation import _enforce
+from tests.conftest import make_user
 from tests.execution_contract.test_budget import intent
 
 pytest_plugins = ["tests.authz.test_f13_skill_evaluation"]
@@ -118,4 +119,20 @@ async def test_account_disabled_after_access_planning_cannot_send(db, job, monke
     monkeypatch.setattr(SkillEvaluationAccessPlanner, "authorize", suspend)
     with pytest.raises(ContractError, match="denied"):
         await claim_evaluation(db, ctx, run.id, intent(), Quote(Decimal(5), "v1", "test"))
+    assert not await db.scalar(select(Attempt))
+
+
+async def test_evaluation_rejects_foreign_case_owner_before_reserving(db, job):
+    from app.models.execution_contract import Reservation
+    from app.models.skill_evaluation import SkillEvaluationSet
+
+    ctx, run = job
+    cases = await db.get_one(SkillEvaluationSet, run.evaluation_set_id)
+    other = await make_user(db)
+    assert other.id != ctx.user_id
+    cases.user_id = other.id
+    await db.commit()
+    with pytest.raises(ContractError, match="denied"):
+        await claim_evaluation(db, ctx, run.id, intent(), Quote(Decimal(5), "v1", "test"))
+    assert not await db.scalar(select(Reservation))
     assert not await db.scalar(select(Attempt))
