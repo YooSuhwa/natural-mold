@@ -56,6 +56,8 @@ class ReferenceScope:
     conversation_id: uuid.UUID
     pinned_chats: tuple[uuid.UUID, ...] | None = None
     pinned_files: tuple[uuid.UUID, ...] | None = None
+    stamps: tuple[tuple[str, str], ...] = ()
+    run_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,18 +143,9 @@ def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
 
 
 async def pin_references(db: AsyncSession, scope: ReferenceScope) -> ReferenceScope:
-    from dataclasses import replace
+    from app.conversation_reference.lineage import capture
 
-    chats = await db.scalars(
-        select(Conversation.id)
-        .where(*_in_reach(scope), Conversation.memory_external_content_at.is_(None))
-        .order_by(Conversation.id)
-    )
-    bound = replace(scope, pinned_chats=tuple(chats))
-    files = await db.scalars(
-        select(ConversationArtifact.id).where(*_files(bound)).order_by(ConversationArtifact.id)
-    )
-    return replace(bound, pinned_files=tuple(files))
+    return await capture(db, scope)
 
 
 def visible_title(context: OrgContext) -> ColumnElement[str]:
@@ -215,7 +208,10 @@ async def search_conversations(
     db: AsyncSession, scope: ReferenceScope, query: str, *, limit: int = 10
 ) -> list[ConversationHit]:
     """Earlier conversations whose title contains ``query`` (titles only, newest first)."""
+    from app.conversation_reference.lineage import current
+
     await _require_on(db, scope)
+    scope = await current(db, scope)
     filters = list(_in_reach(scope))
     title = visible_title(scope.context)
     term = query.strip()
@@ -239,7 +235,10 @@ async def list_artifacts(
     limit: int = 10,
 ) -> list[ArtifactHit]:
     """Files those conversations produced, by name or path (newest first)."""
+    from app.conversation_reference.lineage import current
+
     await _require_on(db, scope)
+    scope = await current(db, scope)
     filters = list(_files(scope))
     if conversation_id is not None:
         filters.append(Conversation.id == conversation_id)
@@ -291,7 +290,10 @@ async def read_conversation(
     db: AsyncSession, scope: ReferenceScope, conversation_id: uuid.UUID
 ) -> FrozenChatResource:
     """The conversation's transcript on its current branch, without refused turns."""
+    from app.conversation_reference.lineage import current
+
     await _require_on(db, scope)
+    scope = await current(db, scope)
     permitted = select(Conversation.id.in_(protected_conversations(scope.context.tenant_id))).where(
         *_in_reach(scope), Conversation.id == conversation_id
     )
@@ -304,7 +306,10 @@ async def read_conversation(
         ChatResourceReference(kind="conversation", id=conversation_id),
         require_refusal_record=protected,
     )
-    if await db.scalar(permitted) != protected:
+    if await db.scalar(permitted) != protected or (
+        scope.pinned_chats is not None
+        and conversation_id not in ((await current(db, scope)).pinned_chats or ())
+    ):
         raise ReferenceUnavailable
     return frozen
 
@@ -313,13 +318,19 @@ async def read_artifact(
     db: AsyncSession, scope: ReferenceScope, artifact_id: uuid.UUID
 ) -> FrozenChatResource:
     """The current version of a file one of those conversations produced."""
+    from app.conversation_reference.lineage import current
+
     await _require_on(db, scope)
+    scope = await current(db, scope)
     permitted = select(ConversationArtifact.id).where(
         *_files(scope), ConversationArtifact.id == artifact_id
     )
     if await db.scalar(permitted) is None:
         raise ReferenceUnavailable
     frozen = await _resolve(db, scope, ChatResourceReference(kind="artifact", id=artifact_id))
-    if await db.scalar(permitted) is None:
+    if await db.scalar(permitted) is None or (
+        scope.pinned_files is not None
+        and artifact_id not in ((await current(db, scope)).pinned_files or ())
+    ):
         raise ReferenceUnavailable
     return frozen

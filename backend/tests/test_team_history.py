@@ -346,3 +346,110 @@ async def test_private_team_input_never_becomes_a_portable_memory(db, prepared):
         assert reply["memory_event"] == "memory_rejected"
     assert not await db.scalar(select(MemoryProposal.id))
     assert not await db.scalar(select(MemoryRecord.id))
+
+
+async def test_private_reference_read_cannot_authorize_a_child_or_survive_replacement(
+    db, tmp_path, monkeypatch
+):
+    from app.chat_recovery.fence import (
+        ExecutionPermissionChanged,
+        authorize_boundary,
+        run_fence_scope,
+    )
+    from app.config import settings
+    from app.conversation_reference.queries import ReferenceScope, pin_references
+    from app.conversation_reference.tools import build_reference_tools
+    from app.models.agent import Agent
+    from app.models.conversation_artifact import ConversationArtifact
+    from app.team.context import can_read_thread
+    from tests.conftest import TestSession
+    from tests.test_conversation_reference import _allow, _artifact, _conversation
+
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
+    root, child, _ = await setup(db)
+    token = root.fence
+    conv = await db.get_one(Conversation, token.conversation_id)
+    agent = await db.get_one(Agent, conv.agent_id)
+    await _allow(db)
+    earlier = await _conversation(db, agent, "개인 자료")
+    await db.commit()
+    keep = await _artifact(earlier.id, agent.id, tmp_path, "allowed.html")
+    unused = await _artifact(earlier.id, agent.id, tmp_path, "unread.html")
+    scope = await pin_references(
+        db, ReferenceScope(token.tenant, agent.id, conv.id, run_id=token.run_id)
+    )
+    tools = {tool.name: tool for tool in build_reference_tools(scope, session_factory=TestSession)}
+    await db.commit()
+    with run_fence_scope(token):
+        assert "allowed.html" in await tools["read_artifact"].ainvoke({"artifact_id": str(keep)})
+    (await db.get_one(ConversationArtifact, unused)).status = "deleted"
+    await db.commit()
+    await authorize_boundary(db, token, "model")
+    assert not await can_read_thread(db, token.tenant, conv.id, public=True)
+    with pytest.raises(ExecutionPermissionChanged):
+        await authorize_boundary(db, token, "child")
+    q = await send(db, child, "ask", "question", "문의", to=root.task_id)
+    with pytest.raises(ContractError):
+        await send(db, root, "restricted", "reply", "개인 자료 요약", question_id=q.id)
+    (await db.get_one(ConversationArtifact, keep)).status = "deleted"
+    await db.commit()
+    assert not await can_read_thread(db, token.tenant, conv.id)
+    for action in ("model", "send", "resume", "publish", "prepare"):
+        with pytest.raises(ExecutionPermissionChanged):
+            await authorize_boundary(db, token, action)
+
+
+async def test_file_context_rebuild_keeps_only_authorized_originals(db, tmp_path):
+    from app.chat_recovery.fence import ExecutionPermissionChanged, authorize_boundary
+    from app.models.conversation_run_input import ConversationRunInput
+    from app.schemas.chat_resource_context import ChatResourceContextRequest, ChatResourceReference
+    from app.services.chat_resource_context import ChatResourceContextResolver, ResourceContextScope
+    from app.services.chat_resource_context_payload import apply_frozen_resource_context
+    from app.team.sources import rebuild
+    from tests.test_chat_resource_context_support import seed_context_attachment
+
+    root, a, b = await setup(db)
+    fence = root.fence
+    conv = await db.get_one(Conversation, fence.conversation_id)
+    scope = ResourceContextScope(fence.tenant, conv.agent_id, conv.id)
+    files = []
+    for name in ("keep", "remove"):
+        folder = tmp_path / name
+        folder.mkdir()
+        row = await seed_context_attachment(db, conv.id, folder)
+        (folder / "context.txt").write_text(name)
+        files.append(row)
+    frozen = await ChatResourceContextResolver(db, scope).resolve(
+        ChatResourceContextRequest(
+            resources=[ChatResourceReference(kind="file", id=item.id) for item in files]
+        )
+    )
+    db.add(
+        ConversationRunInput(
+            conversation_id=conv.id,
+            agent_id=conv.agent_id,
+            user_id=conv.user_id,
+            run_id=fence.run_id,
+            client_request_id="files",
+            source="chat",
+            status="claimed",
+            position=1,
+            input_payload=apply_frozen_resource_context({}, frozen),
+        )
+    )
+    await db.commit()
+    await send(db, a, "context", "report", "확인", to=root.task_id)
+    await db.commit()
+    await authorize_boundary(db, fence, "model")
+    (tmp_path / "remove" / "context.txt").write_text("different")
+    assert [x.text for x in await rebuild(db, scope, frozen.resources)] == ["keep"]
+    with pytest.raises(ExecutionPermissionChanged):
+        await authorize_boundary(db, fence, "resume")
+    assert not (await history(db, fence.tenant, conv))["messages"]
+    with pytest.raises(ContractError):
+        await send(db, a, "post", "share", "파생", to=b.task_id)
+    (tmp_path / "remove" / "context.txt").write_text("remove")
+    await authorize_boundary(db, fence, "resume")
+    await db.delete(files[0])
+    await db.commit()
+    assert [x.text for x in await rebuild(db, scope, frozen.resources)] == ["remove"]

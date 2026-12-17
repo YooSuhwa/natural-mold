@@ -97,6 +97,8 @@ def _read(tag: str, label: str, found: FrozenChatResource) -> str:
 def build_reference_tools(
     scope: ReferenceScope, *, session_factory: SessionFactory | None = None
 ) -> list[BaseTool]:
+    from app.conversation_reference.lineage import record
+
     async def within(read: Callable[[AsyncSession], Awaitable[str]]) -> str:
         try:
             async with tenant_session(scope.context, maker=session_factory or async_session) as db:
@@ -107,6 +109,7 @@ def build_reference_tools(
     async def search_conversations(query: str = "", limit: int = 10) -> str:
         async def read(db: AsyncSession) -> str:
             hits = await queries.search_conversations(db, scope, query, limit=limit)
+            await record(db, scope, [f"chat/{hit.id}" for hit in hits])
             if not hits:
                 return _NONE
             return _quoted(
@@ -123,6 +126,7 @@ def build_reference_tools(
 
         async def read(db: AsyncSession) -> str:
             found = await queries.read_conversation(db, scope, target)
+            await record(db, scope, [f"chat/{target}"])
             return _read("past_conversation", "제목", found)
 
         return await within(read)
@@ -138,6 +142,7 @@ def build_reference_tools(
             hits = await queries.list_artifacts(
                 db, scope, query=query, conversation_id=target, limit=limit
             )
+            await record(db, scope, [f"file/{hit.id}" for hit in hits])
             if not hits:
                 return _NONE
             return _quoted(
@@ -158,6 +163,7 @@ def build_reference_tools(
 
         async def read(db: AsyncSession) -> str:
             found = await queries.read_artifact(db, scope, target)
+            await record(db, scope, [f"file/{target}"])
             return _read("past_artifact", "이름", found)
 
         return await within(read)

@@ -90,6 +90,10 @@ async def begin(
     if not control and not dynamic:
         raise deny()
     team, root = await s.begin(db)
+    from app.team.sources import authorized
+
+    if not await authorized(db, fence.tenant, team.conversation_id, private=False, inputs=True):
+        raise deny()
     if root.task.mode != "root" or not root.policy.team_parent or not root.task.team_parent:
         raise deny()
     if await reached_open_task_limit(db, team.conversation_id, fence.tenant) is not None:

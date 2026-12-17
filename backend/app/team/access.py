@@ -341,6 +341,10 @@ async def resolve(
         or (task.mode != "independent" and snapshot(run, pins) != task.runtime_digest)
     ):
         raise deny()
+    from app.team.sources import authorized
+
+    if not await authorized(db, ctx, task.conversation_id, private=True, inputs=True):
+        raise deny()
     if task.mode == "delegated":
         await authorize_child(db, ctx, run, actor)
     elif task.mode == "independent":
@@ -437,6 +441,10 @@ async def resolve(
 def pair(source: Bound, target: Bound, *, answer: bool = False) -> None:
     a, b = source.task, target.task
     if a.id == b.id or a.team_id != b.team_id or (a.number == 0 and not answer):
+        raise deny()
+    from app.conversation_reference.lineage import KEY
+
+    if a.mode == "root" and KEY in (source.run.metadata_json or {}):
         raise deny()
     direction = Direction.peer if a.number and b.number else Direction.parent
     if not allowed(

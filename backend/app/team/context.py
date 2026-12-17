@@ -137,8 +137,10 @@ async def context_teams(db: AsyncSession, ctx: OrgContext, conversation_id: UUID
     )
 
 
-async def require_current_context(db: AsyncSession, fence: RunFence) -> None:
-    if not await can_read_thread(db, fence.tenant, fence.conversation_id):
+async def require_current_context(
+    db: AsyncSession, fence: RunFence, *, child: bool = False
+) -> None:
+    if not await can_read_thread(db, fence.tenant, fence.conversation_id, child=child):
         raise ExecutionPermissionChanged("Team input permission changed")
 
 
@@ -198,11 +200,20 @@ async def returned_outputs(db: AsyncSession, ctx: OrgContext, team: Team) -> Non
 
 
 async def can_read_thread(
-    db: AsyncSession, ctx: OrgContext, conversation_id: UUID, *, public: bool = False
+    db: AsyncSession,
+    ctx: OrgContext,
+    conversation_id: UUID,
+    *,
+    public: bool = False,
+    child: bool = False,
 ) -> bool:
     """A public reader cannot establish a private participant's grants."""
     teams = await context_teams(db, ctx, conversation_id)
-    if public and teams:
+    from app.team.sources import authorized
+
+    if (public and teams) or not await authorized(
+        db, ctx, conversation_id, private=not (public or child), inputs=bool(teams) or child
+    ):
         return False
     from app.authz.execution_lock_cursor import ExecutionProofError
 

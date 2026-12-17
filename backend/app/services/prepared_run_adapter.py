@@ -365,7 +365,7 @@ class PreparedRunResolver:
             from app.conversation_reference.queries import ReferenceScope, pin_references
 
             references = await pin_references(
-                db, ReferenceScope(request.context, agent.id, run.conversation_id)
+                db, ReferenceScope(request.context, agent.id, run.conversation_id, run_id=run.id)
             )
         return build_preparation_inputs(
             PreparedRunSources(
