@@ -128,6 +128,22 @@ async def prepare_runtime_components_impl(
     assert_pre_marker("prepare_runtime_components_impl")
     cfg.agent_skills = [] if cfg.goal_followup else skills_on(cfg.tool_risk, cfg.agent_skills)
 
+    from app.chat_recovery.fence import current_run_fence
+
+    fence = current_run_fence()
+    planned = bool(
+        fence
+        and fence.contract_version == 1
+        and fence.skill_policy_mode == "enforce"
+        and cfg.run_path == "chat"
+        and cfg.room_execution is None
+        and not cfg.usage_root_agent_id
+    )
+    if planned and fence and cfg.agent_skills:
+        from app.marketplace.skill_execution_profiles import checked_mounts
+
+        async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+            cfg.agent_skills = await checked_mounts(cfg, fence, runtime_db)
     last_mark = bindings.perf_counter()
 
     def mark_timing(name: str) -> None:
@@ -355,7 +371,7 @@ async def prepare_runtime_components_impl(
             and cfg.usage_root_agent_id is None
         ):
             skill_ctx.goal_sandbox_run_id = run_id
-        if cfg.user_id and execute_skills:
+        if cfg.user_id and execute_skills and not planned:
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await bindings.resolve_runtime_credentials(skill_ctx, db=runtime_db, cfg=cfg)
             bindings.add_skill_secrets_to_run(skill_ctx, cfg)

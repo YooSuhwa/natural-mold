@@ -170,6 +170,7 @@ class RootGoalSkillTool(StructuredTool):
     """The ordinary skill tool with a root-only authorization for retained workspaces."""
 
     _child_coroutine: Callable[[str, str], Awaitable[str]] = PrivateAttr()
+    _plan_context: SkillToolContext = PrivateAttr()
 
     def for_subagent(self) -> StructuredTool:
         return self.model_copy(update={"coroutine": self._child_coroutine})
@@ -203,6 +204,14 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 (예: /runtime/<thread_id>/skills/<slug>/).
             command: 실행할 명령어 (예: python scripts/mark_seat.py search 회의실)
         """
+        from app.agent_runtime import skill_dispatch
+        from app.chat_recovery.fence import current_run_fence
+
+        fence = current_run_fence()
+        if fence and fence.skill_policy_mode == "enforce" and ctx.audit_kind == "execute_in_skill":
+            if not ctx.goal_sandbox_run_id or not skill_dispatch.active():
+                return "Error: 이 작업의 실행 승인을 확인할 수 없어요."
+            return await skill_dispatch.execute(ctx, skill_directory, command)
         requested_slug = Path(skill_directory.strip("/")).name
         descriptor = ctx.descriptors.get(requested_slug)
         if descriptor is None:
@@ -474,6 +483,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         ),
     )
     if isinstance(tool, RootGoalSkillTool):
+        tool._plan_context = ctx  # noqa: SLF001
         child_ctx = replace(ctx, goal_sandbox_run_id=None)
 
         async def execute_as_child(skill_directory: str, command: str) -> str:

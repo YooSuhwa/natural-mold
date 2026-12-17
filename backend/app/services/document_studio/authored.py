@@ -347,6 +347,9 @@ async def create(
     proof = receipt.model_dump_json()
     if not hmac.compare_digest(review_key(cid, receipt), job.review):
         raise SourceError("입력·코드·검토본이 달라졌습니다. review를 빼고 다시 검사하세요.")
+    from app.agent_runtime.skill_dispatch import recheck
+
+    await recheck()
     async with tenant_session(ctx, maker=async_session) as db:
         await sources.recheck(db, ctx, cid, receipt)
         await asyncio.to_thread(verified_skill.persist, data, root / name, run, proof)

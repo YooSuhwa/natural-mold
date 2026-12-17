@@ -236,7 +236,7 @@ async def run_in_sandbox(
     try:
         await _upload(sandbox, skill_files, outputs)
         run = await run_command(sandbox, args, env, timeout_seconds)
-        if run.returncode is not None and output_dir is not None:
+        if run.returncode == 0 and not run.timed_out and output_dir is not None:
             await _download(sandbox, output_dir)
         return SkillRunResult(
             run.stdout, run.stderr, run.returncode, run.timed_out, sandbox_id=sandbox.id

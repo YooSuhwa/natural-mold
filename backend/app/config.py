@@ -48,6 +48,10 @@ class Settings(AuthzSettings):
     execution_contract_mode: Literal["off", "observe", "enforce"] = "enforce"
     execution_contract_trials: dict[UUID, list[UUID]] | None = None
     execution_contract_worker_version: int = 1
+    skill_policy_mode: Literal["legacy", "compare", "enforce"] = "legacy"
+    skill_internal_auto: bool = False
+    skill_image_consent: bool = False
+    skill_image_providers: frozenset[str] = frozenset()
     execution_contract_stopped: bool = False
     openai_api_key: str = ""
     openai_prompt_cache_org_ids: frozenset[UUID] = frozenset()

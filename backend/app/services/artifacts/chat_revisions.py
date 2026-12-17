@@ -356,9 +356,12 @@ async def export_pdf(
     if item.current_version_id != version or item.display_name != filename:
         raise ValueError("Document or version changed")
     base = await proposals.version(db, item, version)
+    from app.agent_runtime.skill_dispatch import active as active_plan
+
+    plan = active_plan()
     body = conversions.Conversion(
         target_conversation_id=cid,
-        request_id=uuid.uuid5(run, f"pdf:{version}"),
+        request_id=uuid.uuid5(plan.plan_id if plan else run, f"pdf:{version}"),
         source="artifact",
         source_id=item.id,
         source_version_id=version,

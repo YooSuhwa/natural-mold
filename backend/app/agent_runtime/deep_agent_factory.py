@@ -529,6 +529,11 @@ def build_agent_impl(
                     ),
                 )
             )
+    from app.agent_runtime.skill_approval import install
+
+    compatible_middleware = install(
+        compatible_middleware, tools, tool_approval, guard, interrupt_on, permissions
+    )
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,

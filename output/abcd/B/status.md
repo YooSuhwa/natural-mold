@@ -5,3 +5,10 @@
 - 01 기획서 내장 입력 tests/test_skill_plan_contract.py. base.log 3 통과. 명령 14건과 재개 형식은 모의 응답, 최종 초안 Docker 실렌더(수식 30, 한글 10쪽 그림 3개, 발표 3장). 제품 승인 횟수와 파일 등록은 별도 검증 대상.
 - red.log 기존 reserve_dispatch에서 계획 없이 선점 성공하는 결함 재현. mutation.log에서 검토 누락과 PDF 버전 교체를 따로 재현.
 - 02~05 진행 예정. S0 예약, 효과, 정산, ToolDispatch, approval_requests 재사용. D의 설치·검사와 A 연결 세대, C 회신은 별도 통합 필요. 범위 G01~08,10~12 및 T01,02,04,05,06,08~11. 원격 CI, 병합, 배포 제외.
+
+## 02~04 실행 경계
+
+- 82deb9be6 기준선 재실행 s0base.log 19 passed. 임시 변이 두 건 실패 확인 후 제거.
+- models/skill_execution.py 및 b119_skill_plans는 S0 i118에서 단독 분기. 실행 규격·설정·승인 위치·묶음만 별도 보관. 비용 효과, 선점, 예약, 정산은 S0 사용. bmig.log 실제 PG16 적용.
+- marketplace/skill_execution_profiles.py 및 runtime_preparation.py에서 D 리비전 검증 후 실행 트리만 복사. D read_inspection 미연결 시 차단. app/agent_runtime/execution_plans.py, skill_approval.py, skill_dispatch.py에서 호출을 체크포인트, 승인 위치, 재개 실행과 S0 effect에 결합. 기존 무표식 요청과 S0 모드는 유지. 신규 B 스위치는 legacy, 내부 자동·사진 모두 꺼짐.
+- graph3.log 7 passed. 실제 LangGraph 승인 중단 → approval_requests 기록·결정 → 다른 run/worker로 재개 및 Docker 실행. 대역은 모델·D, 재개 실행 행은 시험에서 생성. 보류·변조·거절·만료·OFF 효과 0. 전용 시험 이미지 TEST_STUDIO_IMAGE 사용. 미완료 사항은 결제 연결, 설정과 UI, 보존과 통합 회귀.

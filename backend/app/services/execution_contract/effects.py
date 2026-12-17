@@ -281,7 +281,10 @@ async def dispatch_tool(
 ) -> dict[str, Any] | None:
     try:
         from app.agent_runtime.delegated_child_control import current_delegation_id
+        from app.agent_runtime.skill_dispatch import guarded
 
+        if guarded(fence, call):
+            raise ContractError("skill_plan_missing")
         if call.delegation_id != current_delegation_id():
             raise ContractError("scope_mismatch")
         actor = await _authorize_claim(db, fence, None, call)

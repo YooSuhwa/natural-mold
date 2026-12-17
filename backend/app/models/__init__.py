@@ -143,6 +143,7 @@ from app.models.skill_evaluation import (
     SkillEvaluationRun,
     SkillEvaluationSet,
 )
+from app.models.skill_execution import SkillPlan
 from app.models.skill_feedback import SkillFeedback
 from app.models.skill_revision import SkillRevision
 from app.models.skill_usage_event import SkillUsageEvent
@@ -161,6 +162,7 @@ from app.models.workflow_start import WorkflowSchedule, WorkflowWebhook
 
 __all__ = [
     "ExecutionRequest",
+    "SkillPlan",
     "AccountMailLimit",
     "AccountMailOutbox",
     "AccountMailSetting",

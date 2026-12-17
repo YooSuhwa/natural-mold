@@ -261,6 +261,17 @@ async def bind_participant(
             root = person
     if root is None:
         raise ContractError("scope_mismatch")
+    from app.config import settings
+
+    if resume_ref:
+        original = await db.get(ConversationRun, req.root_run_id)
+        if not original:
+            raise ContractError("stale")
+        mode = (original.metadata_json or {}).get("skill_policy_mode", "legacy")
+    else:
+        mode = settings.skill_policy_mode
+    if mode != "legacy":
+        target.metadata_json = {**(target.metadata_json or {}), "skill_policy_mode": mode}
     target.execution_contract_version = 1
     await db.flush()
     return root

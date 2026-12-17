@@ -28,8 +28,21 @@ ACCOUNTING_READ_TABLES: Final = frozenset(
     {"execution_reservations", "execution_reservation_scopes", "execution_charge_links"}
 )
 
+SKILL_PLAN_TABLES: Final = frozenset(
+    {
+        "agent_approval_overrides",
+        "skill_execution_plans",
+        "skill_plan_runs",
+        "skill_policy_snapshots",
+        "skill_image_batches",
+        "skill_image_items",
+        "skill_approval_actions",
+        "skill_cost_reservations",
+    }
+)
 DIRECT_TENANT: Final = frozenset(
     {
+        *SKILL_PLAN_TABLES,
         "execution_attempts",
         "execution_budget_periods",
         "execution_charge_links",
@@ -171,6 +184,7 @@ PLATFORM_CATALOG: Final = frozenset(
 )
 PLATFORM_ONLY: Final = frozenset(
     {
+        "skill_execution_profiles",
         "authz_model_versions",
         "authz_outbox",
         "authz_reconcile_runs",

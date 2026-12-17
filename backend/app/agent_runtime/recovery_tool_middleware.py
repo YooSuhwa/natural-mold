@@ -243,6 +243,10 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 await _require_owner(fence)
                 return await handler(request)
         call = _dispatch(request, fence)
+        from app.agent_runtime import skill_dispatch
+
+        if skill_dispatch.guarded(fence, call):
+            return await skill_dispatch.invoke(fence, call, request, handler)
         cached = await reserve_dispatch(fence, call)
         if cached is not None:
             return _replayed(call, cached)

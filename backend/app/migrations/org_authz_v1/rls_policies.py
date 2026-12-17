@@ -188,6 +188,14 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         return _goal_policy(quote, name)
     if name == "independent_chat_jobs":
         return _independent_job_policy(quote, name)
+    from .rls_manifest import SKILL_PLAN_TABLES
+
+    if name == "skill_execution_profiles":
+        return TablePolicy(name, f"({PLATFORM}) OR ({TENANT} IS NOT NULL)", PLATFORM)
+    if name in SKILL_PLAN_TABLES:
+        org = "nullif(current_setting('app.org_id', true), '')::uuid"
+        own = f"tenant_id = {TENANT} AND org_id = {org}"
+        return TablePolicy(name, *_scoped(own, own))
     if name.startswith("execution_") and name in DIRECT_TENANT:
         company = f"tenant_id = {TENANT}"
         accounting = "current_setting('app.execution_accounting', true) = 'on'"

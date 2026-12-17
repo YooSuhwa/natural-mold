@@ -1,0 +1,212 @@
+"""Read-only boundary to intake. Never infer inspection from a marketplace installation."""
+
+import asyncio
+import os
+import re
+import stat
+import unicodedata
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.execution_access import utc
+from app.chat_recovery.fence import RunFence
+from app.config import settings
+from app.models.skill import AgentSkillLink, Skill
+from app.models.skill_execution import SkillProfile
+from app.services.execution_contract.identity import ContractError, digest
+from app.skills.package_hash import digest_package_files, is_excluded_package_path
+
+
+@dataclass(frozen=True, slots=True)
+class Inspection:
+    installation_id: UUID
+    skill_revision_id: UUID
+    inspection_id: UUID
+    source_version: str
+    execution_tree_hash: str
+    scanner_fingerprint: str
+    profile_digest: str
+    report_digest: str
+    decision_digest: str
+    hold_state: str
+    expires_at: datetime
+    connection_revisions: tuple[tuple[UUID, str], ...] = ()
+
+    def validate(self, skill: Skill) -> None:
+        if (
+            self.hold_state != "allowed"
+            or utc(self.expires_at) <= datetime.now(UTC)
+            or self.skill_revision_id != skill.current_revision_id
+            or not self.source_version
+            or self.execution_tree_hash != skill.content_hash
+            or skill.is_dirty
+            or not self.installation_id
+            or not self.inspection_id
+            or any(
+                not re.fullmatch("[0-9a-f]{64}", s)
+                for s in (
+                    self.execution_tree_hash,
+                    self.scanner_fingerprint,
+                    self.profile_digest,
+                    self.report_digest,
+                    self.decision_digest,
+                )
+            )
+            or any(not revision for _, revision in self.connection_revisions)
+        ):
+            raise ContractError("inspection_held")
+
+    def evidence(self) -> dict:
+        return {
+            "skill_revision_id": str(self.skill_revision_id),
+            "inspection_id": str(self.inspection_id),
+            "scanner_fingerprint": self.scanner_fingerprint,
+            "profile_digest": self.profile_digest,
+            "report_digest": self.report_digest,
+            "decision_digest": self.decision_digest,
+            "expires_at": utc(self.expires_at).isoformat(),
+        }
+
+
+async def read_inspection(
+    db: AsyncSession, fence: RunFence, agent_id: UUID, skill: Skill
+) -> Inspection | None:
+    """D must resolve this scoped installation, check exceptions and lock its current revision."""
+    return None
+
+
+async def inspect_link(
+    db: AsyncSession, fence: RunFence, agent_id: UUID, skill_id: UUID
+) -> tuple[Skill, Inspection]:
+    skill = await db.scalar(
+        select(Skill)
+        .join(AgentSkillLink, AgentSkillLink.skill_id == Skill.id)
+        .where(
+            AgentSkillLink.agent_id == agent_id,
+            AgentSkillLink.link_status == "active",
+            Skill.id == skill_id,
+            Skill.user_id == fence.tenant.user_id,
+            Skill.org_id == fence.tenant.org_id,
+            Skill.tenant_id == fence.tenant.tenant_id,
+            Skill.kind == "package",
+        )
+        .with_for_update(of=Skill)
+        .execution_options(populate_existing=True)
+    )
+    if not skill:
+        raise ContractError("skill_not_attached")
+    verdict = await read_inspection(db, fence, agent_id, skill)
+    if not verdict:
+        raise ContractError("inspection_missing")
+    verdict.validate(skill)
+    return skill, verdict
+
+
+def manifest(root: Path) -> dict[str, bytes]:
+    """Only regular files opened below the same directory handle can reach a mount."""
+    files: dict[str, bytes] = {}
+    keys: set[str] = set()
+    remaining = settings.skill_max_package_bytes
+
+    def visit(fd: int, prefix: str) -> None:
+        nonlocal remaining
+        for raw in os.listdir(fd):
+            name = unicodedata.normalize("NFC", raw)
+            rel = prefix + name
+            if is_excluded_package_path(rel):
+                continue
+            if (
+                rel.casefold() in keys
+                or "\\" in name
+                or not name.isprintable()
+                or len(keys) >= 10000
+                or rel.count("/") > 40
+            ):
+                raise ContractError("unsafe_path")
+            keys.add(rel.casefold())
+            child = os.open(raw, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=fd)
+            try:
+                meta = os.fstat(child)
+                if stat.S_ISDIR(meta.st_mode):
+                    visit(child, rel + "/")
+                elif stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1:
+                    with os.fdopen(child, "rb", closefd=False) as stream:
+                        data = stream.read(remaining + 1)
+                    remaining -= len(data)
+                    if remaining < 0:
+                        raise ContractError("oversize")
+                    files[rel] = data
+                else:
+                    raise ContractError("unsafe_path")
+            finally:
+                os.close(child)
+
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        visit(fd, "")
+    finally:
+        os.close(fd)
+    return files
+
+
+def verified_files(root: Path, expected: str) -> dict[str, bytes]:
+    files = manifest(root)
+    if not files or digest_package_files(sorted(files.items())) != expected:
+        raise ContractError("tree_changed")
+    return files
+
+
+async def registered(db: AsyncSession, skill: Skill, inspection: Inspection) -> SkillProfile | None:
+    if not skill.source_marketplace_item_id or not skill.source_marketplace_version_id:
+        return None
+    profile = await db.scalar(
+        select(SkillProfile)
+        .filter_by(
+            source_item_id=skill.source_marketplace_item_id,
+            source_version_id=skill.source_marketplace_version_id,
+            installed_sha256=inspection.execution_tree_hash,
+            hash_version=1,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if profile and profile.state != "active":
+        raise ContractError("profile_retired")
+    return profile
+
+
+async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
+    from app.skills.runtime_dict import to_runtime_dict
+    from app.storage.paths import run_data_path_or_none
+
+    allowed = []
+    for entry in cfg.agent_skills:
+        try:
+            skill, inspection = await inspect_link(
+                db, fence, UUID(str(cfg.agent_id)), UUID(str(entry["id"]))
+            )
+            if (
+                not skill.storage_path
+                or skill.slug != entry.get("slug")
+                or not re.fullmatch(r"[\w-]+", skill.slug)
+            ):
+                continue
+            path = run_data_path_or_none(skill.storage_path, fence.tenant.tenant_id)
+            if not path:
+                continue
+            files = await asyncio.to_thread(verified_files, path, inspection.execution_tree_hash)
+            allowed.append(
+                {
+                    **entry,
+                    **to_runtime_dict(skill),
+                    "_verified_files": files,
+                    "_inspection": digest(inspection.evidence()),
+                }
+            )
+        except (ContractError, ValueError, OSError, KeyError):
+            continue
+    return allowed
