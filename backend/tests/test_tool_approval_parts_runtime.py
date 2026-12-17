@@ -30,16 +30,18 @@ from app.approvals.tool_modes import ToolApprovalPlan
 from app.authz.runtime_access_planner import RuntimeAccessPlan, RuntimeAccessPlanner
 from app.credentials.run_subject import subject_for_agent
 from app.dependencies import CurrentUser
+from app.exceptions import AppError
 from app.guardrails.tool_risk import ToolRiskPolicy, actions_from_json, tool_policy_from_json
 from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.model import Model
+from app.models.skill import Skill
 from app.tools.keys import agent_ref, part_named, parts_of
 from app.tools.risk import ToolRiskLevel, attach_tool_risk, risk_metadata_dict
 from tests.agent_runtime.test_subagents_runtime import _agent
 from tests.authz.unit_scope_fixture import ensure_unit_scope, unit_context
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_guardrail_tool_risk import ToolRecordingModel
 
 
@@ -91,6 +93,7 @@ class _Stop(Exception):
 
 @pytest.mark.asyncio
 async def test_a_run_is_prepared_without_the_skills_the_company_switched_off(
+    db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[list[dict[str, Any]]] = []
@@ -101,7 +104,17 @@ async def test_a_run_is_prepared_without_the_skills_the_company_switched_off(
 
     monkeypatch.setattr(builder, "_build_model_candidates", lambda _cfg: [MagicMock()])
     monkeypatch.setattr(builder, "build_skill_dependency_tool_configs", dependencies)
-    on, off = {"id": "s-on", "slug": "on"}, {"id": "s-off", "slug": "off"}
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    ctx = await ensure_unit_scope(
+        db, CurrentUser(id=TEST_USER_ID, email="parts-owner@example.com", name="Owner")
+    )
+    skills = [
+        Skill(tenant_id=ctx.tenant_id, org_id=ctx.org_id, user_id=ctx.user_id, name=slug, slug=slug)
+        for slug in ("on", "off")
+    ]
+    db.add_all(skills)
+    await db.commit()
+    on, off = ({"id": str(skill.id), "slug": skill.slug} for skill in skills)
 
     def config(company: ToolRiskPolicy | None) -> AgentConfig:
         return AgentConfig(
@@ -117,7 +130,7 @@ async def test_a_run_is_prepared_without_the_skills_the_company_switched_off(
             tool_risk=company,
         )
 
-    for company in (_company(**{"skill:s-off": {"enabled": False}}), None):
+    for company in (_company(**{f"skill:{off['id']}": {"enabled": False}}), None):
         with pytest.raises(_Stop):
             await builder._prepare_runtime_components(
                 config(company),
@@ -126,6 +139,17 @@ async def test_a_run_is_prepared_without_the_skills_the_company_switched_off(
                 include_agent_memory_file=True,
             )
 
+    for invalid_id in ("s-on", str(uuid.uuid4())):
+        invalid = config(None)
+        invalid.agent_skills = [{"id": invalid_id, "slug": "on"}]
+        with pytest.raises(AppError) as error:
+            await builder._prepare_runtime_components(
+                invalid,
+                is_trigger_mode=False,
+                include_ask_user=True,
+                include_agent_memory_file=True,
+            )
+        assert error.value.code == "skill_held"
     assert seen == [[on], [on, off]]
 
 
