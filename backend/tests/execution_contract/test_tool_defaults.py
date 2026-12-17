@@ -15,6 +15,17 @@ from tests.execution_contract.test_chat import CTX, submit
 from tests.integration._seed import seed_conversation_with_agent
 
 
+@pytest.fixture(
+    params=[
+        pytest.param({"kind": "personal"}, id="personal"),
+        pytest.param({"kind": "company"}, id="company"),
+        pytest.param({"kind": "company", "feature_defaults": "legacy"}, id="legacy-company"),
+    ]
+)
+def workspace(request):
+    return request.param
+
+
 def test_tool_defaults_and_explicit_stops(monkeypatch):
     switches = (
         "basic_tools_v2",
@@ -41,12 +52,11 @@ def test_tool_defaults_and_explicit_stops(monkeypatch):
         assert getattr(stopped, flag) is False, flag
 
 
-@pytest.mark.parametrize("kind", ["personal", "company"])
 @pytest.mark.parametrize("legacy", [False, True])
-async def test_default_and_previous_inputs_keep_their_accepted_tools(db, monkeypatch, kind, legacy):
+async def test_inputs_keep_accepted_tool_versions(db, monkeypatch, workspace, legacy):
     cid = await seed_conversation_with_agent()
     tenant = await db.get_one(Tenant, CTX.tenant_id)
-    tenant.settings = {**tenant.settings, "kind": kind}
+    tenant.settings = {**tenant.settings, **workspace}
     await db.commit()
     if legacy:
         monkeypatch.setattr(settings, "basic_tools_v2", False)
@@ -71,11 +81,10 @@ async def test_default_and_previous_inputs_keep_their_accepted_tools(db, monkeyp
             assert json.loads(response) == {"result": "0.3"}
 
 
-@pytest.mark.parametrize("kind", ["personal", "company"])
-async def test_missing_policy_key_and_explicit_restrictions_are_distinct(db, monkeypatch, kind):
+async def test_missing_policy_key_and_restrictions_are_distinct(db, monkeypatch, workspace):
     await seed_conversation_with_agent()
     tenant = await db.get_one(Tenant, CTX.tenant_id)
-    tenant.settings = {**tenant.settings, "kind": kind}
+    tenant.settings = {**tenant.settings, **workspace}
     org = await db.get_one(Organization, CTX.org_id)
     await db.flush()
     initial = await readiness(db, org)
