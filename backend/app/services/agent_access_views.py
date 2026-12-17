@@ -143,6 +143,8 @@ async def present_agent(
     if presentation is None:
         presentation = await _shared_presentation(db, ctx, row)
     base = _base(to_response, presentation)
+    if is_owner(row, ctx) and row.llm_credential_id:
+        base = base.model_copy(update={"llm_credential_id": row.llm_credential_id})
     if authz.mode == "legacy":
         return base
     favorite = (await _favorites(db, ctx, [row]))[row.id]

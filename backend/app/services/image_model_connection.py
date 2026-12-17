@@ -10,17 +10,13 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import select
 
 from app.agent_runtime import execution_plans as p
 from app.agent_runtime.skill_images import Receipt
-from app.authz.model_access import require_company_model
-from app.authz.resource_gate import LLM_MODEL, gate_row
-from app.authz.runtime import runtime_authz
 from app.config import settings
-from app.models.model import Model
 from app.services import image_model_wire as wire
 from app.services.execution_contract.identity import digest
+from app.services.model_connections import connection_model
 
 
 class ImageRate(BaseModel):
@@ -49,23 +45,14 @@ DEFAULT_BASES = {
 async def connect(db, scope, binding, engine, base_url, model_name, secret):
     rates = await asyncio.to_thread(wire.contracts, settings.image_model_contracts_file, ImageRate)
     matches = [r for r in rates if (r.base_url, r.model) == (base_url, model_name)]
-    if len(matches) != 1:
+    if not matches:
         return None
-    rate = matches[0]
+    row = await connection_model(db, scope, [r.model_id for r in matches], "image")
+    selected = [r for r in matches if r.model_id == row.id]
+    if len(selected) != 1:
+        return None
+    rate = selected[0]
     if not 0 < Decimal(rate.fixed_usd) <= Decimal(rate.maximum_usd):
-        return None
-    row = await db.scalar(
-        select(Model)
-        .filter_by(id=rate.model_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if (
-        not row
-        or not row.is_visible
-        or row.kind != "chat"
-        or "image" not in (row.output_modalities or [])
-    ):
         return None
     endpoint = DEFAULT_BASES.get(rate.provider)
     if (
@@ -78,10 +65,6 @@ async def connect(db, scope, binding, engine, base_url, model_name, secret):
     ):
         return None
 
-    async def visible():
-        return require_company_model(row, scope.tenant_id)
-
-    await gate_row(runtime_authz(), db, scope, LLM_MODEL, row.id, "can_use", visible)
     return RegisteredImage(rate, binding, engine, secret)
 
 

@@ -217,10 +217,13 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         if descriptor is None:
             return f"Error: skill not attached to this agent: {requested_slug}"
 
-        if (
+        if "image_endpoint" in descriptor.credential_bindings or (
             descriptor.slug == "image-generation"
-            or "image_endpoint" in descriptor.credential_bindings
-        ) and descriptor.credential_bindings:
+            and any(
+                c.decrypted.get("base_url") or "IMAGE_API_KEY" in c.env_map.values()
+                for c in descriptor.credential_bindings.values()
+            )
+        ):
             return "Error: 사진 전송과 비용을 승인할 수 있는 대화에서 시도해 주세요."
 
         resolved = descriptor.runtime_storage_path.resolve()

@@ -634,6 +634,9 @@ async def test_registered_image_model(db, endpoint, wire, monkeypatch, provider)
         base_url=base,
         tenant_id=ctx.run.tenant_id,
     )
+    from app.models.organization import Tenant
+
+    tenant = await db.get_one(Tenant, ctx.run.tenant_id)
     db.add(model)
     await seal(ctx.cred, {"base_url": base, "image_model": name, "api_key": "fixture-only"}, db=db)
     await db.flush()
@@ -655,6 +658,12 @@ async def test_registered_image_model(db, endpoint, wire, monkeypatch, provider)
     )
     config.write_text(json.dumps([rate]))
     monkeypatch.setattr(settings, "image_model_contracts_file", str(config), raising=False)
+    assert not await images.provider_available(db, ctx.fence, ctx.actor.actor_agent_id)
+    tenant.settings = {
+        **(tenant.settings or {}),
+        "model_orgs": {str(model.id): [str(ctx.run.org_id)]},
+    }
+    await db.flush()
     service = await bound(db, ctx)
     assert service.model == name and service.name == provider and service.maximum == Decimal("0.04")
     req = generation()

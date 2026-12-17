@@ -100,6 +100,7 @@ class AgentUpdate(BaseModel):
     description: str | None = None
     system_prompt: str | None = None
     model_id: uuid.UUID | None = None
+    llm_credential_id: uuid.UUID | None = None
     tool_ids: list[uuid.UUID] | None = None
     mcp_tool_ids: list[uuid.UUID] | None = None
     skill_ids: list[uuid.UUID] | None = None
@@ -195,6 +196,7 @@ class AgentResponse(BaseModel):
     description: str | None
     system_prompt: str
     model: ModelBrief | None = None
+    llm_credential_id: uuid.UUID | None = None
     tools: list[ToolBrief]
     mcp_tools: list[McpToolBrief] = Field(default_factory=list)
     skills: list[SkillBrief] = []

@@ -160,7 +160,6 @@ function ChatConnection({ agentId, close }: { agentId: string; close: () => void
               value={credential}
               onChange={setKey}
               disabled={update.isPending}
-              includeCompany
             />
           )}
         </>
