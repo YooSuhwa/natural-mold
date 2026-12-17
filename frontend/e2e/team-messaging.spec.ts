@@ -1,0 +1,59 @@
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+
+import { API_BASE, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
+import { scriptedModelId } from './helpers/scripted-model'
+
+const id = z.object({ id: z.uuid() })
+
+test('new agents inherit both messaging switches off and keep the peer choice separate', async ({
+  page,
+}) => {
+  const request = page.request
+  const csrf = await loginApi(request)
+  const agent = id.parse(
+    await apiPostJson(request, API_BASE + '/api/agents', csrf, {
+      name: '기획자 ' + randomUUID().slice(0, 8),
+      identity_mode: 'fixed',
+      model_id: await scriptedModelId(request),
+      system_prompt: '고객 의견을 요약합니다.',
+    }),
+  )
+  const url = API_BASE + '/api/agents/' + agent.id + '/team-policy'
+  const initial = z
+    .object({
+      revision: z.literal(0),
+      team_parent: z.null(),
+      team_peer: z.null(),
+      ceiling: z.object({ team_parent: z.boolean() }),
+      effective: z.object({ team_parent: z.literal(false), team_peer: z.literal(false) }),
+    })
+    .parse(await apiGetJson(request, url))
+  await page.goto('/agents/' + agent.id + '/settings')
+  const parent = page.getByRole('switch', { name: '메인에게 메시지 보내기' })
+  const peer = page.getByRole('switch', { name: '하위 에이전트끼리 메시지 보내기' })
+  await expect(parent).not.toBeChecked()
+  await expect(peer).not.toBeChecked()
+  if (!initial.ceiling.team_parent) {
+    await expect(parent).toBeDisabled()
+    const denied = await request.put(url, {
+      headers: csrf,
+      data: { revision: 0, team_parent: true, team_peer: null },
+    })
+    expect(denied.status()).toBe(422)
+    return
+  }
+  await parent.focus()
+  await page.keyboard.press('Space')
+  await expect
+    .poll(() => apiGetJson(request, url))
+    .toMatchObject({ revision: 1, team_parent: true, team_peer: null })
+  await page.reload()
+  await expect(parent).toBeChecked()
+  await expect(peer).not.toBeChecked()
+  await page.getByRole('button', { name: '메인에게 메시지 보내기 초기화' }).click()
+  await expect
+    .poll(() => apiGetJson(request, url))
+    .toMatchObject({ revision: 2, team_parent: null, team_peer: null })
+  await expect(parent).not.toBeChecked()
+})
