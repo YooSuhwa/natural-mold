@@ -336,7 +336,9 @@ async def pg_slot(engines, monkeypatch, tmp_path, **options):
 
 
 @pytest.mark.parametrize("preposted", [True, False])
-async def test_retry_settlement_and_refund_across_fresh_sessions(engines, monkeypatch, preposted):
+async def test_retry_settlement_and_refund_across_fresh_sessions(
+    engines, monkeypatch, preposted, tmp_path
+):
     from datetime import UTC, datetime
     from decimal import Decimal
 
@@ -355,6 +357,11 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(engines, monkey
     ctx = root.fence.tenant
     day = datetime.now(UTC).date()
     event = uuid4()
+    from app.services import spend_journal
+    from app.services.execution_contract.model_receipts import link_model_receipts
+
+    journals = [tmp_path / path for path in ("original", "replica")]
+    call = ModelCharge(event, 10, 20, 52, None, day)
     async with tenant_session(ctx, maker=sessions) as db:
         run = await db.get_one(ConversationRun, root.fence.run_id)
         period = period_of((await db.get_one(Tenant, ctx.tenant_id)).settings)
@@ -377,15 +384,54 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(engines, monkey
             tenant_id=ctx.tenant_id,
             event_id=event,
         )
+        for path in journals:
+            spend_journal.save(path, entry).file.close()
+        report.model_output_id = "output"
+        report.model_event_id = event
+        report.consuming_generation = root.fence.generation
         if preposted:
             await write_daily_spend(db, [entry])
+            await link_model_receipts(db, run, (call,))
         unknown = await reconcile(db, item.attempt_id, Evidence("unknown", ""))
         assert unknown.accounting_state == "unknown"
         await db.commit()
         hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)
         assert hold.max_amount == 70 and hold.actual_amount is None
         assert set(await db.scalars(select(Allocation.released))) == {0}
-    charge = Line.measured(ModelCharge(event, 10, 20, 52, None, day))
+
+    async def replay(saved):
+        assert saved.event_id == event and saved.tenant_id == ctx.tenant_id
+        async with tenant_session(ctx, maker=sessions) as db:
+            await write_daily_spend(db, [saved])
+            await db.commit()
+
+    async def lost_ack(saved):
+        await replay(saved)
+        raise ConnectionError
+
+    await spend_journal.replay(journals[0], lost_ack, 1)
+    assert list(journals[0].glob("*.spend"))
+    async with tenant_session(ctx, maker=sessions) as db:
+        await link_model_receipts(db, await db.get_one(ConversationRun, root.fence.run_id), (call,))
+        await db.commit()
+        assert await spend_used(db, "tenant", ctx.tenant_id, period) == 52
+        next_row = await send(db, children[1], "probe", "report", "정산 대기", to=root.task_id)
+        await db.commit()
+        mid = next_row.id
+        with pytest.raises(ContractError, match="budget_exceeded"):
+            await prepare(db, root, mid, Quote(Decimal("30.01"), "v1", "fixture"))
+        await db.rollback()
+    async with tenant_session(ctx, maker=sessions) as db:
+        current = await db.get_one(Message, item.message_id)
+        current.model_event_id = uuid4()
+        await db.flush()
+        with pytest.raises(ContractError, match="budget_exceeded"):
+            await prepare(db, root, mid, Quote(Decimal(30), "v1", "fixture"))
+        await db.rollback()
+    async with tenant_session(ctx, maker=sessions) as db:
+        await prepare(db, root, mid, Quote(Decimal(30), "v1", "fixture"))
+        await db.rollback()
+    charge = Line.measured(call)
     for _ in range(2):
         async with tenant_session(ctx, maker=sessions) as db:
             settled = await reconcile(
@@ -399,6 +445,9 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(engines, monkey
             assert await db.scalar(select(func.count()).select_from(ChargeLink)) == 1
     async with tenant_session(ctx, maker=sessions) as db:
         original = (await db.scalars(select(ChargeLink))).one()
+    for path in reversed(journals):
+        await spend_journal.replay(path, replay, 1)
+        assert not list(path.iterdir())
     refund = Line(uuid4(), Decimal(2), day, correction_of=original.charge_id)
     correction = Evidence("charged", "adjustment", uuid4(), "refund")
     for _ in range(2):
@@ -409,9 +458,7 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(engines, monkey
             assert set(await db.scalars(select(Allocation.released))) == {20}
             assert await db.scalar(select(func.count()).select_from(ChargeLink)) == 2
     async with tenant_session(ctx, maker=sessions) as db:
-        next_row = await send(db, children[1], "new", "report", "추가 조사", to=root.task_id)
-        await db.commit()
-        mid = next_row.id
+        assert (await db.get_one(Message, mid)).state == "next"
         with pytest.raises(ContractError, match="budget_exceeded"):
             await prepare(db, root, mid, Quote(Decimal("50.01"), "v1", "fixture"))
         await db.rollback()

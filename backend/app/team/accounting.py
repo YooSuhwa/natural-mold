@@ -14,11 +14,9 @@ from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.team.parking import rate_version
 
 
-async def settle_reply(
-    db: AsyncSession, run: ConversationRun, calls: tuple[ModelCharge, ...]
-) -> None:
+def _consumed(run):
     measured = aliased(Attempt)
-    rows = await db.execute(
+    return (
         select(
             Attempt.attempt_id,
             Message.model_event_id,
@@ -41,22 +39,23 @@ async def settle_reply(
             Delivery.org_id == run.org_id,
             Delivery.user_id == run.user_id,
             Delivery.run_id == run.id,
-            Delivery.generation == run.owner_generation,
             Delivery.state == "consumed",
             Delivery.active.is_(False),
             Message.team_id == Delivery.team_id,
             Message.recipient_id == Delivery.task_id,
             Message.consuming_run_id == run.id,
-            Message.consuming_generation == run.owner_generation,
+            Message.consuming_generation == Delivery.generation,
             Message.state == "consumed",
             Message.read_at.is_not(None),
             Message.consuming_checkpoint.is_not(None),
             Message.model_output_id.is_not(None),
             Attempt.run_id == run.id,
-            Attempt.owner_generation == run.owner_generation,
+            Attempt.owner_generation == Delivery.generation,
             measured.run_id == run.id,
-            measured.owner_generation == run.owner_generation,
+            measured.owner_generation == Delivery.generation,
             measured.participant_id == Attempt.participant_id,
+            measured.tenant_id == Delivery.tenant_id,
+            measured.org_id == Delivery.org_id,
             measured.outcome == "completed",
             Effect.effect_kind == "model",
             Task.team_id == Delivery.team_id,
@@ -66,6 +65,65 @@ async def settle_reply(
             Participant.org_id == run.org_id,
         )
     )
+
+
+def preposted(tenant, period, start, end, exclude):
+    """Overlap of settled daily receipts and still-open holds in this period only."""
+    from sqlalchemy import String, case, cast, func
+
+    from app.models.execution_contract import Allocation, ChargeLink
+    from app.models.spend_event import SpendEvent
+
+    run = ConversationRun
+    due = Allocation.allocated - Allocation.released
+    overlap = case((SpendEvent.cost_usd < due, SpendEvent.cost_usd), else_=due)
+    expected = case(
+        (
+            Task.mode.in_(("delegated", "dynamic")),
+            func.replace(cast(Task.delegation_id, String), "-", ""),
+        ),
+        else_="single",
+    )
+    grouped = (
+        _consumed(run)
+        .join(run, run.id == Delivery.run_id)
+        .join(Allocation, Allocation.reservation_id == Reservation.reservation_id)
+        .join(
+            SpendEvent,
+            (SpendEvent.event_id == Message.model_event_id) & (SpendEvent.tenant_id == tenant),
+        )
+        .where(
+            Delivery.tenant_id == tenant,
+            Reservation.tenant_id == tenant,
+            Reservation.billing_kind == "member",
+            Reservation.state.in_(("dispatching", "unknown")),
+            Reservation.reservation_id != exclude,
+            Allocation.period_id == period,
+            due > 0,
+            SpendEvent.settled_at.is_not(None),
+            SpendEvent.cost_usd > 0,
+            SpendEvent.spent_on >= start,
+            SpendEvent.spent_on < end,
+            SpendEvent.user_id == run.user_id,
+            SpendEvent.org_id == run.org_id,
+            SpendEvent.agent_id == run.agent_id,
+            func.replace(Effect.item_key, "-", "") == expected,
+            ~select(ChargeLink.charge_id)
+            .where(ChargeLink.tenant_id == tenant, ChargeLink.event_id == SpendEvent.event_id)
+            .exists(),
+        )
+        .with_only_columns(func.min(overlap).label("amount"))
+        .group_by(SpendEvent.event_id)
+        .having(func.count() == 1)
+        .subquery()
+    )
+    return select(func.coalesce(func.sum(grouped.c.amount), 0)).scalar_subquery()
+
+
+async def settle_reply(
+    db: AsyncSession, run: ConversationRun, calls: tuple[ModelCharge, ...]
+) -> None:
+    rows = await db.execute(_consumed(run).where(Delivery.generation == run.owner_generation))
     for attempt, event, mode, delegation, actor, item, version in rows:
         matches = [call for call in calls if call.event_id == event]
         if len(matches) != 1:
