@@ -264,7 +264,7 @@ async def admin_retry(db, ctx, key, uid):
 
 async def retry(db, ctx, row, key, *, actor=None):
     rules = await flow.policy.current(db, ctx.tenant_id)
-    if rules.stopped or rules.mode == "off" or row.source not in rules.sources:
+    if not rules.accepts(row.source):
         raise flow.conflict()
     view = await flow.view(db, row)
     if view["state"] in flow.CLOSED or not key.strip():

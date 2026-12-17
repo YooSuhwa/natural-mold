@@ -44,6 +44,9 @@ class Policy(BaseModel):
     exceptions: list[ExceptionRule] = Field(default_factory=list, max_length=200)
     rescan_auto_hold: bool = True
 
+    def accepts(self, source: str) -> bool:
+        return not self.stopped and self.mode != "off" and source in self.sources
+
     def can_evaluate(self, tenant_id: UUID, org_id: UUID) -> bool:
         from app.authz.execution_mode import available
 

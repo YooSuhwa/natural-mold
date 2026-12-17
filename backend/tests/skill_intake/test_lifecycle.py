@@ -258,6 +258,17 @@ async def test_policy_change_requires_fresh_review(client, db, monkeypatch, tmp_
     stale = (await client.get(url)).json()
     assert stale["state"] == "retry_required"
     assert stale["allowed_actions"] == ["retry", "cancel"]
+    if approved:
+        tenant.settings = {**tenant.settings, "skill_intake": {"mode": "enforce", "version": 3}}
+        await db.commit()
+        changed = (await client.get(url)).json()
+        assert changed["state"] == "retry_required"
+        current = {key: changed[key] for key in proof}
+        assert (await client.post(url + "/commit", headers=KEY, json=current)).status_code == 409
+        assert not await db.scalar(select(Skill))
+        tenant.settings = {**tenant.settings, "skill_intake": {**rules, "version": 4}}
+        await db.commit()
+        stale = (await client.get(url)).json()
     assert (await client.get(ROOT, params={"state": before["state"]})).json() == []
     assert (await client.get(ROOT, params={"state": "retry_required"})).json() == [stale]
     assert (await client.post(url + "/retry", headers=KEY)).status_code == 202

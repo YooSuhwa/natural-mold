@@ -82,6 +82,7 @@ async def test_replay_tamper_and_rescan(client, db, tmp_path, monkeypatch):
     skill = await db.get(Skill, UUID(result.json()["skill_id"]))
     ctx = unit_context(TEST_USER_ID)
     evidence = await verify(db, ctx, skill, required=True)
+    assert evidence is not None
     assert evidence.plan()["inspection"]["decision_digest"] == proof["decision_digest"]
     assert files(skill) == [("SKILL.md", TEXT["content"].encode())]
     content = f"/api/skills/{skill.id}/content"
@@ -306,3 +307,24 @@ async def test_retry_key_does_not_start_another_generation(client, db, tmp_path,
     assert (await client.post(url, headers={"Idempotency-Key": "second-retry"})).status_code == 202
     await db.refresh(before)
     assert before.generation == 3 and before.expires_at == expires
+
+
+async def test_retry_action_follows_stop_and_restart(client, db, monkeypatch, tmp_path):
+    await setup(db, client, monkeypatch, tmp_path)
+    response = await client.post(ROOT + "/text", headers=KEY, json=TEXT)
+    url = ROOT + "/" + response.json()["id"]
+    await run_job()
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    for stopped in (True, False):
+        tenant.settings = {
+            **tenant.settings,
+            "skill_intake": {"mode": "enforce", "stopped": stopped},
+        }
+        await db.commit()
+        view = (await client.get(url)).json()
+        assert view["state"] == "retry_required"
+        assert view["retryable"] is not stopped
+        assert view["allowed_actions"] == (["cancel"] if stopped else ["retry", "cancel"])
+        assert (await client.post(url + "/retry", headers=KEY)).status_code == (
+            409 if stopped else 202
+        )

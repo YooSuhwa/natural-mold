@@ -128,7 +128,7 @@ async def submit(
     await require_private_actor(db, ctx)
     await bind_org(db, ctx.tenant_id, ctx.org_id)
     rules = await policy.current(db, ctx.tenant_id)
-    if rules.stopped or rules.mode == "off" or source not in rules.sources:
+    if not rules.accepts(source):
         raise AppError("source_disabled", "현재 이 경로로 스킬을 추가할 수 없습니다.", 403)
     if not isinstance(body, Skill):
         await registration.admit(db, ctx, "skill")
@@ -334,6 +334,27 @@ async def installation(db, row, skill):
     return link
 
 
+async def _review_matches(db, row, decision_digest):
+    from app.models.approval_request import ApprovalRequest
+
+    if not row.approval_id or row.state == "approved" and row.approved_digest != decision_digest:
+        return False
+    match = await db.scalar(
+        select(ApprovalRequest.id).filter_by(
+            id=row.approval_id,
+            skill_intake_id=row.id,
+            tenant_id=row.tenant_id,
+            org_id=row.org_id,
+            requester_user_id=row.user_id,
+            subject_user_id=row.user_id,
+            kind="skill_intake_review",
+            status="pending" if row.state == "awaiting_review" else "approved",
+            args_digest=decision_digest,
+        )
+    )
+    return match is not None
+
+
 async def view(db, row):
     job = await db.get(Job, row.job_id) if row.job_id else None
     state = row.state
@@ -347,26 +368,17 @@ async def view(db, row):
         "retryable": state == "retry_required",
         "progress": job.progress if job else None,
     }
-    actions = ["select"] if state == "selecting" else []
+    actions = []
+    rules = None
     if row.inspection_id:
         try:
             item = await inspection(db, row)
             rules = await policy.current(db, row.tenant_id)
             values.update(decision(row, item, rules))
-            if state in ("awaiting_review", "approved"):
-                from app.models.approval_request import ApprovalRequest
-
-                approval = (
-                    await db.get(ApprovalRequest, row.approval_id) if row.approval_id else None
-                )
-                expected_status = "pending" if state == "awaiting_review" else "approved"
-                if (
-                    not approval
-                    or approval.status != expected_status
-                    or approval.args_digest != values["decision_digest"]
-                    or (state == "approved" and row.approved_digest != approval.args_digest)
-                ):
-                    state = "retry_required"
+            if state in ("awaiting_review", "approved") and not await _review_matches(
+                db, row, values["decision_digest"]
+            ):
+                state = "retry_required"
             values["sandbox_status"] = "enabled" if settings.skill_sandbox_enabled else "disabled"
             values["approval_expires_at"] = row.expires_at if row.approval_id else None
             values["inspection_id"] = item.id
@@ -412,9 +424,16 @@ async def view(db, row):
         except AppError:
             if state not in CLOSED:
                 state = "retry_required"
-    if state == "retry_required":
-        values["retryable"] = True
-        actions.append("retry")
+    if state in ("retry_required", "selecting"):
+        if rules is None:
+            try:
+                rules = await policy.current(db, row.tenant_id)
+            except AppError:
+                rules = None
+        enabled = rules is not None and rules.accepts(row.source)
+        values["retryable"] = enabled and state == "retry_required"
+        if enabled:
+            actions.append("select" if state == "selecting" else "retry")
     if state not in CLOSED:
         actions.append("cancel")
     return {
@@ -480,7 +499,9 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
     outcome = decision(row, item, rules, proof.decision_digest if proof.confirmed else None)
     if proof.report_digest != item.report_digest:
         raise conflict()
-    if outcome["decision_digest"] != proof.decision_digest:
+    if outcome["decision_digest"] != proof.decision_digest or (
+        row.state == "approved" and not await _review_matches(db, row, proof.decision_digest)
+    ):
         raise conflict("decision_changed")
     if outcome["decision"] != "allow":
         raise held()
