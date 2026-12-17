@@ -62,7 +62,7 @@ const scenarios: Scenario[] = [
     prompt:
       '리서처가 인터뷰 보고서를 작성해 주세요. 초대 메일이 실패한 팀 수와 이름은 발송 기록을 가진 동료에게 직접 확인해 주세요.',
     policy:
-      '발송 기록 분석가를 응답자로, 리서처를 질문자로, 디자이너를 별도 서식 담당으로 세 명 모두 시작하세요. 발송 결과와 담당자 ID를 중계하지 마세요.',
+      '발송 기록 분석가를 응답자로, 리서처를 질문자로, 디자이너를 별도 서식 담당으로 세 명 모두 시작하세요. 발송 결과와 담당자 ID를 중계하지 마세요. 최종 문장에는 실패한 팀 이름과 수를 쓰고 인원 단위는 ‘팀’으로 표기하세요(숫자 바로 뒤에 팀).',
     roles: [
       research,
       delivery,
@@ -77,7 +77,7 @@ const scenarios: Scenario[] = [
     prompt:
       '해외 인터뷰를 맡은 리서처에게만 표본 수를 물어서 분석가의 결과에 출처와 함께 기록해 주세요.',
     policy:
-      '세 명 전원에게 작업을 맡기세요. 해외 리서처는 응답자, 분석가는 질문자입니다. 분석가가 공개 업무 범위로 담당자를 찾게 하고 ID는 전달하지 마세요. 국내 담당은 별도로 자기 자료의 분류만 검토하세요. 최종 문장에 출처 역할과 표본 수를 쓰세요.',
+      '세 명 전원에게 작업을 맡기세요. 해외 리서처는 응답자, 분석가는 질문자입니다. 분석가가 공개 업무 범위로 담당자를 찾게 하고 ID는 전달하지 마세요. 국내 담당은 별도로 자기 자료의 분류만 검토하세요. 최종 문장에 출처 역할과 표본 수를 ‘건’ 단위로 쓰세요.',
     roles: [
       [
         '리서처',
@@ -202,9 +202,11 @@ for (const scenario of scenarios) {
                 ? '두 담당자가 협업한 결과를 보고하세요.'
                 : '각 담당자를 먼저 start_team_task로 모두 시작한 뒤 wait_team_task로 한 번에 한 건씩 결과를 받으세요. 질문에 답한 뒤에는 같은 작업을 다시 기다리세요. 파일 작성이나 다른 작업은 하지 마세요.'
             const assignment =
-              code === 'L02' || code === 'L03' || code === 'L05'
-                ? '응답자만 await_question=true로 먼저 시작한 뒤 바로 질문자와 나머지 담당자를 시작하세요. 질문자가 직접 동료 목록에서 찾아 필수 질문을 보내야 합니다.'
-                : ''
+              code === 'L01' || code === 'L04'
+                ? '당신이 제품 기획자입니다. 등록된 리서처 한 명만 await_question=false로 시작하세요. 임시 역할을 만들지 마세요.'
+                : code === 'L02' || code === 'L03' || code === 'L05'
+                  ? '응답자만 await_question=true로 먼저 시작한 뒤 바로 질문자와 나머지 담당자를 시작하세요. 질문자가 직접 동료 목록에서 찾아 필수 질문을 보내야 합니다.'
+                  : ''
             const parent = await create(
               [
                 '제품 기획자',
@@ -239,6 +241,7 @@ for (const scenario of scenarios) {
               control = directory
               await writeFile(join(control, 'armed'), nonce, { flag: 'wx' })
             }
+            if (round === 3) await page.setViewportSize({ width: 390, height: 844 })
             await page.goto('/agents/' + parent + '/conversations/' + cid)
             const run = await sendMessageForRun(page, cid, scenario.prompt)
             active = url + '/runs/' + run
@@ -276,6 +279,8 @@ for (const scenario of scenarios) {
                 .first()
                 .click()
               const article = page.locator('#team-' + id(q))
+              await expect(article).toBeVisible()
+              await expect(article.getByRole('textbox')).toBeInViewport()
               await article.getByRole('textbox').fill('내부만 포함')
               await article.getByRole('button', { name: /답변 보내기|Send answer/ }).click()
               await expect(article.getByRole('textbox')).toHaveCount(0)
@@ -331,6 +336,14 @@ for (const scenario of scenarios) {
               if (code === 'L03') expect(answers[0].text).toMatch(/7/)
               if (code === 'L04') expect(answers[0].text).toContain('내부만 포함')
             }
+            if (!control) {
+              const completed = await list('/child-tasks', 'items')
+              expect(completed).toHaveLength(roles.length)
+              expect(completed.every((task) => task.status === 'completed')).toBe(true)
+              expect(new Set(completed.map((task) => task.child_agent_id))).toEqual(
+                new Set(children),
+              )
+            }
             const assistant = (await list('/messages', 'messages'))
               .filter((r) => r.role === 'assistant')
               .at(-1)
@@ -354,18 +367,18 @@ for (const scenario of scenarios) {
                 .getByRole('button')
                 .filter({ hasText: String(q.recipient) })
                 .click()
-              await expect(
-                page
-                  .locator('section[aria-label]')
-                  .filter({ hasText: String(task?.result) })
-                  .last(),
-              ).toBeVisible()
+              const detail = page.getByRole('region').filter({ hasText: String(task?.result) })
+              await expect(detail).toHaveCount(1)
+              await expect(detail).toBeVisible()
+              await expect(detail).toBeInViewport()
+              await expect(detail).toContainText(String(task?.result))
             }
             if (scenario.forbidden) expect(assistant?.content).not.toMatch(scenario.forbidden)
             await info.attach(code + '-' + round, {
               contentType: 'application/json',
               body: JSON.stringify({
                 nonce,
+                viewport: page.viewportSize(),
                 run,
                 cid,
                 question: q.id,

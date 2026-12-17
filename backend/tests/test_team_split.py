@@ -956,3 +956,91 @@ async def listening_peer(db, tmp_path, monkeypatch, *, registered):
         ]
     finally:
         await registry.terminalize(seed.run_id)
+
+
+async def test_listener_loses_permission_before_first_model(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    import asyncio
+
+    from sqlalchemy import select
+
+    from app.models.team import Split, SplitAttempt
+    from app.services.independent_job_runs import split_count
+    from app.team.split import child_scope
+
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    ctx = seed.graph.context
+    observed = []
+    original = kit.GuardedScriptedModel._agenerate
+
+    async def observe(self, messages, *args, **kwargs):
+        if child_scope.get():
+            observed.append("unexpected model")
+        if isinstance(messages[-1], ToolMessage) and messages[-1].name == "start_team_task":
+            while True:
+                item = await db.scalar(
+                    select(Split)
+                    .filter_by(run_id=seed.run_id)
+                    .execution_options(populate_existing=True)
+                )
+                if (
+                    item
+                    and item.state == "queued"
+                    and await db.scalar(
+                        select(SplitAttempt.id).filter_by(invocation_id=item.id, state="executing")
+                    )
+                ):
+                    break
+                await db.commit()
+                await asyncio.sleep(0.05)
+            assert await split_count(db, fence.conversation_id, ctx, working=True) == 0
+            assert await split_count(db, fence.conversation_id, ctx, working=False) == 1
+            await save_policy(
+                db, ctx, seed.child_agent_id, Policy(revision=1, team_parent=True, team_peer=False)
+            )
+            await db.commit()
+            task_id = json.loads(str(messages[-1].content))["task_id"]
+            return ChatResult(
+                generations=[
+                    ChatGeneration(message=call("wait_team_task", "wait", task_id=task_id))
+                ]
+            )
+        return await original(self, messages, *args, **kwargs)
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", observe)
+    scripts = {
+        seed.root_model: [
+            call(
+                "start_team_task",
+                "source",
+                subagent_type=seed.child_name,
+                description="answer",
+                await_question=True,
+            ),
+            AIMessage("stopped"),
+        ],
+        seed.child_model: [AIMessage("unavailable")],
+    }
+    lease, _ = await adapter.materialize(seed, prepare, scripts)
+    try:
+        assert prepare.execution_cfg
+        run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+        fence = fence_for_run(run).with_config(prepare.execution_cfg)
+        await db.commit()
+        with run_fence_scope(fence), post_marker_execution(str(run.id)):
+            async with asyncio.timeout(15):
+                result = await lease.runnable.ainvoke(
+                    {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+                )
+        assert not observed
+        (wait,) = [
+            m
+            for m in result["messages"]
+            if isinstance(m, ToolMessage) and m.name == "wait_team_task"
+        ]
+        assert json.loads(str(wait.content)) == {"error": "team_unavailable"}
+        assert await split_count(db, run.conversation_id, ctx, working=False) == 0
+        assert await db.scalar(select(Split.state).filter_by(run_id=run.id)) == "review"
+    finally:
+        await registry.terminalize(seed.run_id)
