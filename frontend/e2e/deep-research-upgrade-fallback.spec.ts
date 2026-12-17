@@ -261,6 +261,7 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     }).format(new Date(observed.published_date))
     async function expectCitation() {
       await expect(page.getByText('SearXNG · 1건', { exact: true })).toBeVisible()
+      await expect(page.getByText(/이 검색에서는 원문을 따로 확인하지 않았습니다/)).toBeVisible()
       await expect(page.getByRole('link', { name: source.title })).toHaveAttribute(
         'href',
         source.url,
@@ -275,10 +276,12 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     await setProviders(request, csrf, org.id, ['searxng'])
     const unsupported = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_WEEK')
     expect(unsupported.result).toMatch(/requested period/i)
+    await expect(page.getByText(/요청한 기간을 지원하는 검색 제공자가 없습니다/)).toBeVisible()
     expect((await observations()).calls).toEqual(observed.calls)
     await setProviders(request, csrf, org.id, [])
     const blocked = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_BLOCKED')
     expect(blocked.result).toMatch(/not enabled/i)
+    await expect(page.getByText(/검색이 허용되지 않았습니다/)).toBeVisible()
     expect((await observations()).calls).toEqual(observed.calls)
     await testInfo.attach('research-search-acceptance', {
       contentType: 'application/json',

@@ -204,3 +204,57 @@ async def test_summary_follows_a_model_provider_change(
         model.provider = "anthropic"
         await other.commit()
     assert await overall() == "blocked"
+
+
+async def test_readiness_explains_search_without_publishing_private_settings(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    from app.config import settings
+    from app.models.organization import Organization
+    from tests.authz.unit_scope_fixture import TEST_ORG_ID
+
+    agent = await add_agent(db, owner=CALLER)
+    tool = await add_tool(db, owner=CALLER, name="Research")
+    tool.definition_key = "research_search"
+    org = await db.get_one(Organization, TEST_ORG_ID)
+    org.settings = {
+        **org.settings,
+        "research_search": {
+            "providers": ["searxng", "tavily"],
+            "searxng_endpoint": "https://engine.example.org/private-search",
+            "monthly_attempt_limit": 3,
+        },
+    }
+    await link_tool(db, agent, tool)
+    monkeypatch.setattr(settings, "research_company_keys", True)
+    monkeypatch.setattr(settings, "research_tavily_enabled", False)
+    path = f"/api/agents/{agent.id}/readiness"
+    response = await client.get(path)
+    assert response.status_code == 200
+    assert "engine.example.org" not in response.text and "credential_id" not in response.text
+    item = next(i for i in response.json()["items"] if i.get("id") == str(tool.id))
+    assert item["search_accounts"] == {"searxng": True, "tavily": False}
+    monkeypatch.setattr(settings, "research_company_keys", False)
+    items = (await client.get(path)).json()["items"]
+    assert next(i for i in items if i.get("id") == str(tool.id))["search_accounts"] == {
+        "searxng": False,
+        "tavily": False,
+    }
+
+
+@pytest.mark.parametrize(("mode", "account"), [("fixed", "owner"), ("per_user", "caller")])
+async def test_search_readiness_separates_connection_subjects(
+    client, db, monkeypatch, as_service, mode, account
+):
+    agent = await shared_agent(db, mode=mode)
+    tool = await per_user_tool(db, agent)
+    tool.definition_key = "google_search_web"
+    await db.commit()
+    use = (f"user:{agent.user_id}" if mode == "fixed" else AS_CALLER, "can_use", f"tool:{tool.id}")
+    view = (AS_CALLER, "can_view_config", f"agent:{agent.id}")
+    path = f"/api/agents/{agent.id}/readiness"
+    as_service(enforce(monkeypatch, *runnable(agent), use))
+    assert "search_accounts" not in (await client.get(path)).text
+    as_service(enforce(monkeypatch, *runnable(agent), use, view))
+    item = next(i for i in (await client.get(path)).json()["items"] if i.get("id") == str(tool.id))
+    assert item["search_accounts"] == {account: False}

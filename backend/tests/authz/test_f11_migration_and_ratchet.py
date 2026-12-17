@@ -52,7 +52,7 @@ def test_backfill_adds_definition_hosts_and_keeps_existing_ones(
             "INSERT INTO credentials VALUES ('c1', 'naver_search', NULL), "
             "('c2', 'google_search', '[\"proxy.example.com\"]'), "
             "('c3', 'http_bearer', NULL), ('c4', 'mcp_secret', '[\"mcp.example.com\"]'), "
-            "('c5', 'http_api_key', NULL)"
+            "('c5', 'http_api_key', NULL), ('c6', 'tavily', NULL)"
         )
         connection.exec_driver_sql(
             "CREATE TABLE tools (id CHAR(32) PRIMARY KEY, credential_id CHAR(32), "
@@ -76,12 +76,17 @@ def test_backfill_adds_definition_hosts_and_keeps_existing_ones(
         "c3": None,
         "c4": ["mcp.example.com"],
         "c5": ["api.example.com"],
+        "c6": None,
     }
 
 
 def test_backfill_snapshot_matches_the_definitions() -> None:
     declared = {d.key: d.hosts for d in registry.all() if d.hosts}
-    assert declared == _load().DEFINITION_HOSTS
+    # F-11 predates company-only search. It must not authorize pre-existing keys.
+    historical = _load().DEFINITION_HOSTS
+    assert "tavily" not in historical
+    assert declared == {**historical, "tavily": ("api.tavily.com",)}
+    assert next(d.scopes for d in registry.all() if d.key == "tavily") == ("tenant",)
 
 
 def _constructions(tree: ast.AST) -> tuple[int, bool]:

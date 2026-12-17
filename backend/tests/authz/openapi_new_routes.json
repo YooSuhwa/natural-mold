@@ -63218,6 +63218,30 @@
           ],
           "title": "Result",
           "type": "string"
+        },
+        "search_accounts": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "propertyNames": {
+                "enum": [
+                  "tavily",
+                  "searxng",
+                  "owner",
+                  "caller",
+                  "company",
+                  "operator"
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Search Accounts"
         }
       },
       "required": [

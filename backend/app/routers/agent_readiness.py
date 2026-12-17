@@ -84,7 +84,12 @@ async def get_agent_readiness(
     authz: AuthzService = Depends(get_authz),
 ):
     readiness = await readiness_service.assess_agent(db, authz, context, agent_id)
-    return readiness_service.present(readiness)
+    from app.services.search_readiness import describe_search_accounts
+
+    body = readiness_service.present(readiness)
+    if readiness.can_view_config:
+        await describe_search_accounts(db, context, readiness.agent, body["items"])
+    return body
 
 
 @router.post(

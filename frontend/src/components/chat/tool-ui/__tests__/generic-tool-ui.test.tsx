@@ -68,3 +68,52 @@ it.each([
   expect(screen.queryByText('완료')).not.toBeInTheDocument()
   expect(screen.queryByText('실행 실패')).not.toBeInTheDocument()
 })
+
+it('preserves provider and excerpt labels for restored search results', () => {
+  render(
+    <GenericToolFallback
+      toolName="research_search"
+      args={{ query: 'report' }}
+      result={{ provider: 'searxng', results: [{ title: 'Report', url: 'https://example.org' }] }}
+      status={{ type: 'complete' }}
+    />,
+  )
+  expect(screen.getByText('SearXNG · 1건')).toBeVisible()
+  expect(screen.getByText(/이 검색에서는 원문을 따로 확인하지 않았습니다/)).toBeVisible()
+})
+it('explains a blocked search instead of presenting a completed or empty result', () => {
+  render(
+    <GenericToolFallback
+      toolName="research_search"
+      args={{ query: 'report' }}
+      result="Error: Organization research search providers are not enabled"
+      status={{ type: 'complete' }}
+    />,
+  )
+  expect(screen.getByText(/검색이 허용되지 않았습니다/)).toBeVisible()
+  expect(screen.queryByText('완료')).not.toBeInTheDocument()
+})
+
+it('does not turn an unfinished provider error into a search excerpt', () => {
+  render(
+    <GenericToolFallback
+      toolName="tavily_search"
+      args={{}}
+      status={{ type: 'incomplete' }}
+      result="Error: https://example.org/private"
+    />,
+  )
+  expect(screen.getByText('취소됨')).toBeInTheDocument()
+  expect(screen.queryByText(/example.org/)).not.toBeInTheDocument()
+})
+it('shows a localized retry message on a temporary provider error', () => {
+  render(
+    <GenericToolFallback
+      toolName="research_search"
+      args={{}}
+      status={{ type: 'complete' }}
+      result="Research search is temporarily unavailable. Retry later."
+    />,
+  )
+  expect(screen.getByText('지금은 검색할 수 없습니다. 잠시 후 다시 시도해 주세요.')).toBeVisible()
+})

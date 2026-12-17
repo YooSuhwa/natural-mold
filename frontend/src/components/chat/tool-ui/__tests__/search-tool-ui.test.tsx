@@ -1,11 +1,16 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import enMessages from '../../../../../messages/en.json'
 import { SearchRender } from '../search-tool-ui'
 
 vi.mock('next-intl', () => ({
   useLocale: () => 'ko-KR',
   useTranslations: () => (key: string, params?: Record<string, unknown>) =>
-    params ? `${key}(${Object.values(params).join('/')})` : key,
+    key === 'failure.temporary'
+      ? enMessages.chat.toolCall.search.failure.temporary
+      : params
+        ? `${key}(${Object.values(params).join('/')})`
+        : key,
 }))
 
 const DONE = { type: 'complete' } as const
@@ -101,4 +106,31 @@ describe('SearchRender', () => {
     expect(screen.queryByText('미리 온 answer')).not.toBeInTheDocument()
     expect(screen.getByText('running')).toBeInTheDocument()
   })
+})
+
+it('distinguishes direct provider excerpts from a fetched document', () => {
+  render(
+    <SearchRender
+      toolName="tavily_search"
+      args={{ query: 'q' }}
+      result={JSON.stringify({ results: [{ title: 'Source', url: 'https://example.org' }] })}
+      status={DONE}
+    />,
+  )
+  expect(screen.getByText('countByProvider(Tavily/1)')).toBeInTheDocument()
+  expect(screen.getByText('excerpts')).toBeInTheDocument()
+})
+
+it.each([
+  ['search_connection_changed', 'failure.changed'],
+  ['price_required', 'failure.company'],
+  ['provider_disabled', 'failure.policy'],
+  ['Error: https://example.org/private', 'failure.unknown'],
+])('shows a safe action when search stops (%s)', (message, key) => {
+  render(
+    <SearchRender toolName="tavily_search" args={{ query: 'q' }} result={message} status={DONE} />,
+  )
+  expect(screen.getByText(key)).toBeInTheDocument()
+  expect(screen.queryByText(message)).not.toBeInTheDocument()
+  expect(screen.queryByText('excerpts')).not.toBeInTheDocument()
 })

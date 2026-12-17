@@ -535,7 +535,7 @@
     "researchSearch": {
       "title": "Research search providers",
       "description": "Choose which providers receive research queries and in what order.",
-      "unconfigured": "No policy has been saved. Existing Tavily tools use the operator configuration. Saving “Allow none” also stops those tools.",
+      "unconfigured": "Search is unavailable until you save a policy. For Tavily, a company administrator must also share a search key with this organization.",
       "providers": "Providers and order",
       "orders": {
         "off": "Allow none",
@@ -1583,12 +1583,23 @@
     },
     "webPolicy": {
       "title": "Web access and usage",
-      "description": "Only features enabled on the server are available. Save providers and web access separately.",
+      "description": "Save these permissions in advance for web tools that the server will enable later. Existing search tools follow the provider settings.",
       "balance": "{count} searches left this month · Resets {date}",
       "tavily": "Tavily",
       "searxng": "SearXNG",
       "ready": "Ready",
       "blocked": "Unavailable",
+      "companyCost": "The company pays for searches.",
+      "organizationCost": "Queries go to the approved endpoint. Hosting costs and search engine fees are separate.",
+      "reasons": {
+        "stopped": "Search is paused on the server.",
+        "disabled": "Not allowed by the organization.",
+        "exhausted": "The monthly attempt limit is zero or exhausted.",
+        "not_configured": "Select a company search key.",
+        "not_designated": "A company administrator must share the key with this organization.",
+        "price_required": "A company administrator must set the search price.",
+        "unavailable": "Check the company search key."
+      },
       "general_search_enabled": "Allow search in regular chats",
       "fetch_enabled": "Allow fetching source pages",
       "mode": "Maximum research scope",
@@ -4200,6 +4211,17 @@
         "defaultTitle": "Web search",
         "running": "Running",
         "count": "{count} results",
+        "cancelled": "Cancelled",
+        "excerpts": "This search returned summaries or excerpts. It did not open the source pages.",
+        "failure": {
+          "temporary": "Research search is temporarily unavailable. Retry later.",
+          "changed": "The search connection changed. Check it before starting a new request.",
+          "company": "Ask the company administrator to check the search key and price.",
+          "limit": "The usage limit has been reached. Ask the organization administrator to check the limit.",
+          "period": "No approved search provider supports this period. Choose another period.",
+          "policy": "Search is not allowed. Ask the organization administrator to check the provider settings.",
+          "unknown": "Search could not be completed. Contact the organization administrator if the problem persists."
+        },
         "countByProvider": "{provider} · {count, plural, one {# result} other {# results}}",
         "published": "Published {date}",
         "answer": "Answer",
@@ -9194,6 +9216,18 @@
         "skill": "Skill",
         "sub_agent": "Sub-agent",
         "middleware": "Middleware"
+      },
+      "search": {
+        "title": "Search connections and costs",
+        "hint": "Check which account pays for each search. Permissions and remaining limits are checked again before sending.",
+        "tavily": "Tavily · Paid by company",
+        "searxng": "SearXNG · Organization-approved endpoint",
+        "owner": "Owner account",
+        "caller": "My account",
+        "operator": "Operator account",
+        "company": "Company account",
+        "available": "Available",
+        "unavailable": "Unavailable"
       },
       "counted": "{count} {kind}",
       "result": {

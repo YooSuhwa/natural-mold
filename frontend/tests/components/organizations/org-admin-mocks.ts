@@ -49,6 +49,9 @@ export function makeOrgView(overrides: Partial<OrganizationView> = {}): Organiza
 export const governanceApiMock = {
   orgGovernanceApi: {
     getRetention: vi.fn(),
+    getWeb: vi.fn(),
+    putWeb: vi.fn(),
+    getReadiness: vi.fn(),
     getResearchSearch: vi.fn(),
     putResearchSearch: vi.fn(),
     putRetention: vi.fn(),
@@ -88,6 +91,24 @@ export function makeLimitView(overrides: Partial<UsageLimitView> = {}): Versione
 
 export function resetGovernanceMocks(): void {
   const api = governanceApiMock.orgGovernanceApi
+  api.getWeb.mockResolvedValue({
+    policy: {
+      general_search_enabled: false,
+      fetch_enabled: false,
+      monthly_fetch_limit: 0,
+      max_mode: 'standard',
+      allowed_domains: [],
+    },
+    updated_at: '2026-10-16T00:00:00Z',
+  })
+  api.getReadiness.mockResolvedValue({
+    providers: {
+      tavily: { ready: false, reason: 'disabled' },
+      searxng: { ready: false, reason: 'disabled' },
+    },
+    remaining: 0,
+    resets_at: '2026-11-01T00:00:00Z',
+  })
   api.getResearchSearch.mockResolvedValue({ policy: null, updated_at: '2026-10-16T00:00:00Z' })
   api.getRetention.mockResolvedValue({
     conversation_days: null,

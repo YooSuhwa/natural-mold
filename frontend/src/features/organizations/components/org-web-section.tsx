@@ -34,7 +34,15 @@ export function OrgWebSection({ orgId }: { orgId: string }) {
           </p>
           {(['tavily', 'searxng'] as const).map((id) => (
             <p key={id}>
-              {t(id)} · {current.providers[id].ready ? t('ready') : t('blocked')}
+              {t(id)} · {current.providers[id].ready ? t('ready') : t('blocked')} ·{' '}
+              {t(id === 'tavily' ? 'companyCost' : 'organizationCost')}
+              {!current.providers[id].ready && current.providers[id].reason && (
+                <span className="block text-xs text-muted-foreground">
+                  {t.has(`reasons.${current.providers[id].reason}`)
+                    ? t(`reasons.${current.providers[id].reason}`)
+                    : t('blocked')}
+                </span>
+              )}
             </p>
           ))}
         </div>

@@ -19,7 +19,10 @@ vi.mock(
 )
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const featureApi = vi.hoisted(() => ({ organization: vi.fn(), putOrganization: vi.fn() }))
-vi.mock('@/lib/api/feature-settings', () => ({ featureSettingsApi: featureApi }))
+vi.mock('@/lib/api/feature-settings', () => ({
+  featureSettingsApi: featureApi,
+  timezoneApi: { get: async () => ({ timezone: null, updated_at: VERSION }) },
+}))
 
 const { meOrganizationsApi, orgAdminApi } = orgApiMock
 const api = governanceApiMock.orgGovernanceApi
@@ -53,6 +56,26 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
     meOrganizationsApi.list.mockResolvedValue([makeOrganization({ roles: ['admin'] })])
     orgAdminApi.get.mockResolvedValue(makeOrgView())
     featureApi.organization.mockResolvedValue(workspaceFeatures(null))
+  })
+
+  it('keeps provider readiness separate from the defaults of future web tools', async () => {
+    api.getReadiness.mockResolvedValue({
+      providers: {
+        tavily: { ready: false, reason: 'price_required' },
+        searxng: { ready: true, reason: null },
+      },
+      remaining: 6,
+      resets_at: '2026-11-01T00:00:00Z',
+    })
+    render(<OrganizationSettingsContent />)
+    expect(await screen.findByText('회사 관리자가 검색 단가를 설정해야 합니다.')).toBeVisible()
+    expect(screen.getByText(/Tavily · 사용 불가 · 검색 비용은 회사가 부담합니다/)).toBeVisible()
+    expect(screen.getByText(/SearXNG · 사용 가능 · 조직이 승인한 주소/)).toBeVisible()
+    expect(screen.getByRole('switch', { name: '일반 채팅에서 검색 허용' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
+    expect(api.putWeb).not.toHaveBeenCalled()
   })
 
   it('saves the configured search order, endpoint and monthly budget against its version', async () => {

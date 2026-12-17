@@ -38,6 +38,7 @@ export function AgentReadinessGate({
     [agentId, conversationId, qc],
   )
 
+  const hasSearch = data?.items.some((item) => item.search_accounts)
   const notReady = data && data.overall !== 'ready'
   return (
     <>
@@ -50,6 +51,13 @@ export function AgentReadinessGate({
           <StatusChip variant={data.overall} />
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
             {t('open')}
+          </Button>
+        </div>
+      ) : hasSearch ? (
+        <div className="flex justify-end px-4 py-1">
+          <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+            <PlugZapIcon aria-hidden />
+            {t('search.title')}
           </Button>
         </div>
       ) : null}

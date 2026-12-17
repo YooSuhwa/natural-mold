@@ -97,6 +97,17 @@ function SearchResultCard({ item }: { item: SearchResultItem }) {
   )
 }
 
+function searchFailure(message: string) {
+  if (/temporarily unavailable|Retry later/i.test(message)) return 'temporary'
+  if (/search_connection_changed/.test(message)) return 'changed'
+  if (/price_required|search_not_configured|search_key_unavailable/.test(message)) return 'company'
+  if (/budget is exhausted|limit is exhausted/.test(message)) return 'limit'
+  if (/requested period|unsupported_period/.test(message)) return 'period'
+  if (/provider_disabled|providers are not enabled|not permitted|not authorized/.test(message))
+    return 'policy'
+  return 'unknown'
+}
+
 export function SearchRender({
   args,
   result,
@@ -112,30 +123,36 @@ export function SearchRender({
 }) {
   const t = useTranslations('chat.toolCall.search')
   const isGroupChild = useIsToolGroupChild()
-  const isRunning = status.type === 'running'
-  const provider = isRunning || isError ? undefined : searchProviderFromResult(result)
-  const failed =
-    isError ||
-    (toolName === 'research_search' &&
-      status.type === 'complete' &&
-      typeof result === 'string' &&
-      !provider)
-  const items = failed ? [] : parseSearchResults(result)
-  const answer = isRunning || failed ? null : searchAnswerFromResult(result)
+  const isRunning = status.type === 'running' || status.type === 'requires-action'
+  const cancelled = status.type === 'incomplete'
+  const managed = toolName === 'research_search' || toolName === 'tavily_search'
+  const complete = status.type === 'complete' && !isError
+  const provider = complete ? searchProviderFromResult(result, toolName) : undefined
+  const failed = !cancelled && (isError || (managed && !isRunning && !provider))
+  const items = complete && !failed ? parseSearchResults(result) : []
+  const answer = complete && !failed ? searchAnswerFromResult(result) : null
   const title = args?.query ? `"${args.query}"` : t('defaultTitle')
-  const meta = isRunning
-    ? t('running')
-    : provider
-      ? t('countByProvider', { provider, count: items.length })
-      : items.length > 0
-        ? t('count', { count: items.length })
-        : undefined
+  const meta = cancelled
+    ? t('cancelled')
+    : isRunning
+      ? t('running')
+      : provider
+        ? t('countByProvider', { provider, count: items.length })
+        : items.length > 0
+          ? t('count', { count: items.length })
+          : undefined
 
-  const errorMessage = failed && typeof result === 'string' ? result : undefined
+  const detail = typeof result === 'string' ? result : ''
+  const errorMessage = !failed
+    ? undefined
+    : managed
+      ? t(`failure.${searchFailure(detail)}`)
+      : detail
   const hasBody = !isRunning && (items.length > 0 || Boolean(answer) || Boolean(errorMessage))
   const body = hasBody ? (
     <div className="space-y-1.5">
       {errorMessage && <p className="text-xs text-foreground">{errorMessage}</p>}
+      {managed && provider && <p className="text-xs text-muted-foreground">{t('excerpts')}</p>}
       {answer ? (
         <div
           className="rounded-lg border border-primary-strong/25 bg-primary/5 p-2.5"
