@@ -48,10 +48,10 @@ class Settings(AuthzSettings):
     execution_contract_mode: Literal["off", "observe", "enforce"] = "enforce"
     execution_contract_trials: dict[UUID, list[UUID]] | None = None
     execution_contract_worker_version: int = 1
-    skill_policy_mode: Literal["legacy", "compare", "enforce"] = "legacy"
-    skill_internal_auto: bool = False
-    skill_image_consent: bool = False
-    skill_image_providers: frozenset[str] = frozenset()
+    skill_policy_mode: Literal["legacy", "compare", "enforce"] = "enforce"
+    skill_internal_auto: bool = True
+    skill_image_consent: bool = True
+    skill_image_providers: frozenset[str] | None = None
     execution_contract_stopped: bool = False
     openai_api_key: str = ""
     openai_prompt_cache_org_ids: frozenset[UUID] = frozenset()
@@ -386,33 +386,59 @@ class Settings(AuthzSettings):
             and self._local_profile()
         )
 
+    @property
+    def planned_sandbox_enabled(self) -> bool:
+        return (
+            (self.skill_sandbox_enabled or "skill_sandbox_enabled" not in self.model_fields_set)
+            and self.app_env == "dev"
+            and not self.personal_docker
+            and bool(re.fullmatch(r"sha256:[a-f0-9]{64}", self.skill_sandbox_image))
+        )
+
     @model_validator(mode="after")
     def _document_defaults(self) -> "Settings":
         if self.document_editor_build == "off":
             self.document_editor_enabled = False
             return self
-        bundled = self.document_editor_build == "on" and all(
-            re.fullmatch(r"sha256:[a-f0-9]{64}", image)
-            for image in (
-                self.document_engine_image,
-                self.document_hangul_image,
-                self.document_print_image,
-            )
+        local = self.app_env == "dev" and not self.document_engine_socket_dir
+
+        def pinned(image: str) -> bool:
+            return bool(re.fullmatch(r"sha256:[a-f0-9]{64}", image))
+
+        office = pinned(self.document_engine_image)
+        hangul = pinned(self.document_hangul_image)
+        bundled = (
+            self.document_editor_build == "on"
+            and office
+            and hangul
+            and pinned(self.document_print_image)
         )
         if "document_editor_enabled" not in self.model_fields_set:
-            self.document_editor_enabled = bundled or (
-                self.app_env == "dev"
-                and _local_text_editor(Path(__file__).resolve().parents[2] / "frontend")
+            self.document_editor_enabled = (
+                bundled
+                or (
+                    local
+                    and (
+                        office
+                        or hangul
+                        or pinned(self.document_studio_image)
+                        or pinned(self.document_diagram_image)
+                    )
+                )
+                or (
+                    self.app_env == "dev"
+                    and _local_text_editor(Path(__file__).resolve().parents[2] / "frontend")
+                )
             )
-        if bundled:
-            for field in (
-                "document_slide_charts_enabled",
-                "document_sheet_charts_enabled",
-                "document_word_import_enabled",
-                "document_hangul_import_enabled",
-                "document_hangul_pdf_enabled",
+        if self.document_editor_enabled:
+            for field, ready in (
+                ("document_slide_charts_enabled", local and office),
+                ("document_sheet_charts_enabled", local and office),
+                ("document_hangul_pdf_enabled", local and hangul),
+                ("document_word_import_enabled", False),
+                ("document_hangul_import_enabled", False),
             ):
-                if field not in self.model_fields_set:
+                if (bundled or ready) and field not in self.model_fields_set:
                     setattr(self, field, True)
         return self
 

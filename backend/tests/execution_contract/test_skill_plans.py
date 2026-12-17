@@ -498,6 +498,10 @@ async def test_snapshot_origin_is_independent_of_first_tool_risk(db, tmp_path, m
         )["skill_plans"]
     snapshot = await db.scalar(select(SkillPolicySnapshot))
     assert snapshot and snapshot.origin == origin
+    plan = await db.scalar(select(SkillPlan))
+    assert settings.skill_internal_auto
+    assert plan and plan.decision == "ASK" and "explicit_execution" in plan.reasons
+    assert not await db.scalar(select(Effect))
 
 
 @pytest.mark.parametrize("change", ["blocked", "no_write", "rollback", "old_chat"])

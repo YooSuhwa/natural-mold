@@ -66,6 +66,10 @@ the chat, approvals, workers, reservations, ledger, rendering and publication.
 The test uses synthetic images and sends no paid requests. Keep the private
 run directory, credentials, browser traces and raw logs out of Git.
 
+- The replay uses the API and worker defaults with no company override. Supply
+  only immutable engine IDs. Run `REPLAY_MODE=parallel` to verify two separate
+  prices on mobile. The bulk button must stay disabled and nothing can be sent
+  before final submission. Run rollout last as it switches back to legacy.
 - Replay creates a fresh chat per case. Use e.g. `REPLAY_MODE=2,lost` on the
   drive command to repeat a subset. The zero-card case includes an explicit
   prior choice for two specific images. The scripted model waits eight seconds

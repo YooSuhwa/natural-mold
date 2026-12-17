@@ -432,6 +432,15 @@ Docker 기본값(`MCP_GATEWAY_ENABLED=true`)에서는 외부 MCP 서버의 도�
 
 ## 로컬 개발
 
+개인과 회사의 일반 개인 대화는 새 실행부터 스킬의 설치·검사 결과, 명령과 현재 권한을 확인합니다.
+기존 요청은 시작할 때의 승인 방식을 유지합니다. 회사가 기존 방식에서 새 방식으로 전환하면 이후 만든 대화부터 적용됩니다.
+검사 결과가 없거나 보류 중이면 스킬을 사용할 수 없습니다. 설치 허용만으로 명령 실행이나 외부 전송에 동의한 것으로 처리하지 않습니다.
+
+문서 작성과 도식에는 설치된 Docker 이미지의 `sha256:` ID를 각각 `DOCUMENT_STUDIO_IMAGE`, `DOCUMENT_DIAGRAM_IMAGE`로 지정합니다.
+오피스 차트와 한글 PDF에는 각각 `DOCUMENT_ENGINE_IMAGE`, `DOCUMENT_HANGUL_IMAGE`가 필요합니다.
+API와 워커에 같은 값을 사용하세요. 로컬 격리 스크립트는 `SKILL_SANDBOX_IMAGE`에 고정한 이미지가 있어야 하며 호스트에서 대신 실행하지 않습니다.
+`SKILL_SANDBOX_ENABLED=false`를 명시하면 이 경로도 중지합니다.
+
 필요한 것: [uv](https://docs.astral.sh/uv/)(Python 3.12 자동 설치), Node.js 26.15.0
 (`.node-version`)와 [Bun 1.4.5](https://bun.com/), PostgreSQL용 Docker.
 
@@ -557,6 +566,10 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | 사용자가 입력하지 않았는데 한 대화가 연달아 시작할 수 있는 런 수와 그 비용 합계 상한입니다(`0`은 상한 없음). 조직은 횟수를 더 낮출 수 있습니다. |
 | `TOOL_CONNECTION_CARD_ENABLED`, `TOOL_CONNECTION_WAIT_ENABLED`, `TOOL_CONNECTION_RUNTIME_ENABLED`, `TOOL_MANIFEST_PROMPT_ENABLED` | `true` | 새로 설치하면 연결 카드, 연결 후 자동 재개, 실행 중 재연결, 도구 정보 블록을 기본으로 사용합니다. 끌 항목은 `backend/.env`에서 `false`로 지정하고 API와 두 워커를 다시 시작합니다. 새 대기와 실행 중 재연결에는 카드가 필요합니다. 이전 클라이언트가 남은 설치는 [운영 안내](docs/operator-setup.md) 14절을 따릅니다. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | 공식 OpenAI API 캐시 키를 사용할 조직의 초기 목록. 회사 설정 → 모델에서 이 회사에 해당하는 조직을 확인하고 저장하면 다음 런부터 회사 목록을 쓴다. 빈 목록도 회사 설정으로 적용한다. 같은 선택을 다시 저장해도 변경 이력이 늘지 않는다. ‘설치 설정 따르기’로 되돌릴 수 있다. |
+| `SKILL_POLICY_MODE` | `enforce` | 개인 대화의 실행 계획과 승인을 검사합니다. `compare`는 비교 기록용이며 `legacy`는 기존 방식입니다. |
+| `SKILL_INTERNAL_AUTO` | `true` | 검증된 내부 문서 작업만 자동 실행합니다. 사용자·회사 제한과 별도 승인 규칙이 우선합니다. |
+| `SKILL_IMAGE_CONSENT` | `true` | 사진 비용과 전송 내용을 확인하는 절차를 제공합니다. 전송하려면 당사자의 승인이 필요합니다. |
+| `SKILL_IMAGE_PROVIDERS` | 생략 | 요금 상한·중복 방지·영수증 조회가 검증된 서버 공급자만 사용합니다. 목록을 지정하면 해당 이름으로 좁히고 `[]`는 모두 차단합니다. 현재 등록된 실공급자는 없습니다. |
 | `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 OpenSandbox에서 격리 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, 빈 값 | 샌드박스 서버 주소와 키. Docker 스택이 둘 다 설정합니다(`opensandbox:8090`, 생성된 키). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (Docker 스택은 `true`) | 서버를 거쳐 샌드박스에 접속. 백엔드가 컨테이너 안에 있을 때 필요합니다. |

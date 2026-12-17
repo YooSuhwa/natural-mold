@@ -78,12 +78,24 @@ def provider_for(fence) -> Provider | None:
     return None
 
 
+def provider_available(fence) -> bool:
+    try:
+        provider(fence)
+    except ContractError:
+        return False
+    return True
+
+
 def provider(fence) -> Provider:
     service = provider_for(fence)
     if (
         not settings.skill_image_consent
         or not service
-        or service.name not in settings.skill_image_providers
+        or not service.name
+        or (
+            settings.skill_image_providers is not None
+            and service.name not in settings.skill_image_providers
+        )
         or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)*", service.base_url)
         or any(segment in (".", "..") for segment in service.base_url.split("/"))
         or (

@@ -24,11 +24,10 @@ from app.database import async_session
 from app.marketplace import skill_execution_profiles as intake
 from app.models.agent import Agent
 from app.models.credential import Credential
-from app.models.organization import Tenant
 from app.models.skill import AgentSkillLink, Skill
 from app.services.execution_contract.identity import digest
 from tests.execution_contract.skill_packages import attach
-from tests.test_skill_plan_contract import PHOTO, sequence
+from tests.test_skill_plan_contract import PHOTO, image_command, sequence
 
 
 def root():
@@ -120,12 +119,6 @@ async def seed(agent_id):
                 db.add(AgentSkillLink(agent_id=agent.id, skill_id=UUID(skill_id)))
             await db.commit()
             return
-        tenant = await db.get_one(Tenant, agent.tenant_id)
-        tenant.settings = {
-            **(tenant.settings or {}),
-            "skill_verified_since": datetime.now(UTC).isoformat(),
-            "runtime_capabilities": {"skill_approvals": "verified"},
-        }
         cred = Credential(
             tenant_id=agent.tenant_id,
             org_id=agent.org_id,
@@ -256,6 +249,24 @@ def generate(self, messages, *args, **kwargs):
                         usage_metadata=TOKEN_USAGE_METADATA.copy(),
                     )
                 )
+            ]
+        )
+
+    if mode == "parallel":
+        if results:
+            return answer("스킬 재생 완료")
+        return answer(
+            calls=[
+                {
+                    "name": "execute_in_skill",
+                    "id": "call_" + uuid4().hex,
+                    "args": {
+                        "skill_directory": f"/runtime/{UUID(cid)}/skills/image-generation/",
+                        "command": image_command(prompt),
+                    },
+                    "type": "tool_call",
+                }
+                for prompt in PHOTO
             ]
         )
 

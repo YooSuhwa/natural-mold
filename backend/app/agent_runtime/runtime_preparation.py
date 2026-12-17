@@ -139,6 +139,7 @@ async def prepare_runtime_components_impl(
         and cfg.room_execution is None
         and not cfg.usage_root_agent_id
     )
+    withheld_skills = False
     if planned and fence and cfg.agent_skills:
         from app.marketplace.skill_execution_profiles import checked_mounts
 
@@ -146,7 +147,9 @@ async def prepare_runtime_components_impl(
             from app.agent_runtime.execution_plans import authorize
 
             await authorize(runtime_db, fence, "read")
-            cfg.agent_skills = await checked_mounts(cfg, fence, runtime_db)
+            checked = await checked_mounts(cfg, fence, runtime_db)
+            withheld_skills = len(checked) < len(cfg.agent_skills)
+            cfg.agent_skills = checked
     last_mark = bindings.perf_counter()
 
     def mark_timing(name: str) -> None:
@@ -158,6 +161,11 @@ async def prepare_runtime_components_impl(
         last_mark = now
 
     system_prompt = bindings.system_prompt_with_temporal_context(cfg.system_prompt)
+    if withheld_skills:
+        system_prompt += (
+            "\n일부 스킬의 설치 상태나 검사 결과를 확인할 수 없습니다. "
+            "해당 스킬이 필요한 경우 사용자에게 설치와 검사 상태를 확인하도록 안내하세요."
+        )
     stored_policy = cfg.runtime_policy.source == "stored"
     filesystem_mode = cfg.runtime_policy.effective.filesystem.mode
     if not cfg.room_text_only and (not stored_policy or filesystem_mode == "artifact_write"):
@@ -404,9 +412,9 @@ async def prepare_runtime_components_impl(
                     for s in cfg.agent_skills or []
                 )
             ):
-                from app.agent_runtime.skill_images import batch_tool, provider_for
+                from app.agent_runtime.skill_images import batch_tool, provider_available
 
-                if provider_for(fence):
+                if provider_available(fence):
                     langchain_tools.append(batch_tool(skill_ctx))
             system_prompt += (
                 "\n\n## 스킬 사용 규칙\n"

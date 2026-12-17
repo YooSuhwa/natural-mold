@@ -71,7 +71,11 @@ def skill_mode(tenant: Tenant, conversation: Conversation) -> str:
     if settings.skill_policy_mode != "enforce":
         return settings.skill_policy_mode
     since = (tenant.settings or {}).get("skill_verified_since")
-    if company_runtime_settings(tenant).skill_approvals == "verified" and isinstance(since, str):
+    if company_runtime_settings(tenant).skill_approvals != "verified":
+        return "legacy"
+    if "skill_verified_since" not in (tenant.settings or {}):
+        return "enforce"
+    if isinstance(since, str):
         try:
             if utc(conversation.created_at) >= utc(datetime.fromisoformat(since)):
                 return "enforce"

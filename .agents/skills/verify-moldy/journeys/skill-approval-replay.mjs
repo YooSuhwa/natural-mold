@@ -36,7 +36,10 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
     await expect(preview).toHaveCount(0)
     const target = prior
       ? page.getByRole('region', { name: approval.priorAllow })
-      : page.getByRole('group', { name: approval.approvalRequired, exact: true })
+      : page.getByRole('group', {
+          name: approval.approvalRequired,
+          exact: true,
+        })
     await expect(target).toBeFocused()
     await expect(target).toBeInViewport()
     if (!prior) {
@@ -52,7 +55,9 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
     const full = ['0', '1', '2', '14'].includes(mode)
     const approval = messages.chat.approval
     await page.setViewportSize(
-      mode === '2' || mode === '0' ? { width: 390, height: 844 } : { width: 1440, height: 960 },
+      ['2', '0', 'parallel'].includes(mode)
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 960 },
     )
     let clicks = 0
     const agent = await api.post('/api/agents', {
@@ -75,17 +80,80 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
       title: '실행 확인 ' + mode,
     })
     console.log('chat', mode, c.id)
-    await page.goto('/agents/' + agent.id + '/conversations/' + c.id, { timeout: 150000 })
+    await page.goto('/agents/' + agent.id + '/conversations/' + c.id, {
+      timeout: 150000,
+    })
     const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
     await expect(composer).toBeEnabled({ timeout: 60000 })
     await composer.fill('스킬 재생 ' + mode + ' ' + c.id)
     await composer.press('Enter')
     const button = page.getByTestId('approval-approve-button').last()
+    if (mode === 'parallel') {
+      const group = page.getByTestId('approval-group')
+      await expect(group).toBeVisible({ timeout: 90000 })
+      const send = group.getByTestId('approval-send-batch')
+      for (const index of [0, 1]) {
+        const card = group.getByTestId('approval-action-' + index)
+        await expect(group.getByTestId('approval-approve-all-button')).toBeDisabled()
+        await expect(send).toHaveCount(0)
+        await expect(card.getByText(/0\.04/).first()).toBeVisible()
+        await step('parallel-' + index)
+        await card.getByRole('button', { name: approval.approveOne, exact: true }).click()
+      }
+      await expect(send).toBeEnabled()
+      const pending = evidence(state, c.id)
+      expect(pending).toHaveLength(2)
+      for (const row of pending) {
+        expect(row).toMatchObject({
+          answer: 'pending',
+          decision: 'ASK',
+          cost: 'true',
+          outbound: 0,
+          charges: 0,
+          published: 0,
+        })
+      }
+      for (const index of [0, 1]) {
+        await expect(
+          group
+            .getByTestId('approval-action-' + index)
+            .getByText(/0\.04/)
+            .first(),
+        ).toBeVisible()
+      }
+      await step('parallel-review')
+      await send.click()
+      await expect
+        .poll(() => evidence(state, c.id).filter((row) => row.state === 'completed').length, {
+          timeout: 90000,
+        })
+        .toBe(2)
+      const rows = evidence(state, c.id)
+      expect(rows).toHaveLength(2)
+      for (const row of rows) {
+        expect(row).toMatchObject({
+          answer: 'approved',
+          amount: 0.034,
+          outbound: 1,
+          charges: 1,
+          published: 1,
+        })
+      }
+      reports.push({ mode, pending, rows })
+      continue
+    }
     if (mode === '0') {
-      const prior = page.getByRole('button', { name: messages.chat.approval.priorAllow })
+      const prior = page.getByRole('button', {
+        name: messages.chat.approval.priorAllow,
+      })
       if (manualPreview) {
         await expect(preview).toHaveCount(0)
-        await page.getByRole('button', { name: messages.chat.page.artifacts, exact: true }).click()
+        await page
+          .getByRole('button', {
+            name: messages.chat.page.artifacts,
+            exact: true,
+          })
+          .click()
         await returnFromFile(true)
       }
       await expect(prior).toBeVisible({ timeout: 45000 })

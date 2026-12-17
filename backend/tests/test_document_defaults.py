@@ -74,3 +74,31 @@ async def test_missing_reader_image_does_not_advertise_ocr_or_uploads(client, mo
     assert result["read_v2"] and result["range_tools"] and result["revisions"]
     assert not result["formats"] and not result["ocr"]
     assert "editors" not in result and "generation" not in result
+
+
+def test_local_skill_engines_without_bundle(monkeypatch):
+    for key in list(os.environ):
+        if key.startswith(("DOCUMENT_", "SKILL_SANDBOX_")):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("APP_ENV", "dev")
+    pin = "sha256:" + "a" * 64
+    monkeypatch.setenv("DOCUMENT_ENGINE_IMAGE", "unverified:latest")
+    bare = _settings_from_env_file(None)
+    assert not bare.document_sheet_charts_enabled
+    assert not bare.planned_sandbox_enabled
+    monkeypatch.setenv("DOCUMENT_ENGINE_IMAGE", pin)
+    monkeypatch.setenv("SKILL_SANDBOX_IMAGE", pin)
+    local = _settings_from_env_file(None)
+    assert local.document_editor_enabled
+    assert local.document_slide_charts_enabled and local.document_sheet_charts_enabled
+    assert not local.document_hangul_pdf_enabled
+    assert local.planned_sandbox_enabled and not local.skill_sandbox_enabled
+    monkeypatch.setenv("DOCUMENT_HANGUL_IMAGE", pin)
+    monkeypatch.setenv("DOCUMENT_SHEET_CHARTS_ENABLED", "false")
+    monkeypatch.setenv("SKILL_SANDBOX_ENABLED", "false")
+    limited = _settings_from_env_file(None)
+    assert limited.document_hangul_pdf_enabled and limited.document_slide_charts_enabled
+    assert not limited.document_sheet_charts_enabled
+    assert not limited.planned_sandbox_enabled
+    monkeypatch.setenv("DOCUMENT_EDITOR_BUILD", "off")
+    assert not _settings_from_env_file(None).document_editor_enabled

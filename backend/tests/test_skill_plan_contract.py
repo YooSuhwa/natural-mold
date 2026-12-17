@@ -88,6 +88,23 @@ for i,title in enumerate(sections,1):
 b.save(os.environ['OUTPUT'])""".replace("PICTURES", repr(names))
 
 
+def image_command(prompt):
+    return shlex.join(
+        [
+            "python",
+            "scripts/generate_image.py",
+            "--prompt",
+            prompt,
+            "--model",
+            "gpt-image-2",
+            "--aspect-ratio",
+            "16:9",
+            "--image-size",
+            "1K",
+        ]
+    )
+
+
 def sequence(cid):
     """Feed real tool results back as dicts. The third field is the counted step or 0."""
 
@@ -136,20 +153,7 @@ def sequence(cid):
     for n, prompt in enumerate(PHOTO, 3):
         r = yield call(
             "image-generation",
-            shlex.join(
-                [
-                    "python",
-                    "scripts/generate_image.py",
-                    "--prompt",
-                    prompt,
-                    "--model",
-                    "gpt-image-2",
-                    "--aspect-ratio",
-                    "16:9",
-                    "--image-size",
-                    "1K",
-                ]
-            ),
+            image_command(prompt),
             n,
         )
         pictures.append(r["file"])

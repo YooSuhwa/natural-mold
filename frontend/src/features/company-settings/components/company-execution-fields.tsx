@@ -18,6 +18,7 @@ export function CompanyExecutionFields({
   readOnly: boolean
 }) {
   const t = useTranslations('orgAdmin.companySettings.policies.execution')
+  const skillApprovals = value.runtime.skill_approvals ?? 'verified'
   return (
     <>
       <FormFieldShell id="company-timezone" label={t('timezone')} description={t('zoneHint')}>
@@ -68,15 +69,13 @@ export function CompanyExecutionFields({
       <FormFieldShell
         id="company-skill-approvals"
         label={t('skills')}
-        description={t(
-          value.runtime.skill_approvals === 'verified' ? 'verifiedHint' : 'legacyHint',
-        )}
+        description={t(skillApprovals === 'verified' ? 'verifiedHint' : 'legacyHint')}
       >
         <select
           id="company-skill-approvals"
           className={selectClass}
           disabled={readOnly}
-          value={value.runtime.skill_approvals ?? 'legacy'}
+          value={skillApprovals}
           onChange={(e) =>
             onChange({
               ...value,

@@ -213,7 +213,7 @@ async def test_limited_preapproval_and_transfer_binding(db, change, monkeypatch)
     if change in ("forged", "off", "company_off"):
         if change == "company_off":
             tenant = await db.get_one(Tenant, actor.tenant_id)
-            tenant.settings = {}
+            tenant.settings = {"runtime_capabilities": {"skill_approvals": "legacy"}}
             await db.commit()
         elif change == "off":
             monkeypatch.setattr(settings, "skill_image_consent", False)
@@ -512,3 +512,84 @@ async def test_waiting_preview_before_binding_remains_readable_only_for_old_quot
         await images.preview(db, quote, expiry)
     del quote["preview_version"]
     assert await images.preview(db, quote, expiry) == expected
+
+
+def test_provider_defaults_require_certification_and_honor_opt_out(monkeypatch):
+    from app.config import _settings_from_env_file
+
+    for key in (
+        "SKILL_POLICY_MODE",
+        "SKILL_INTERNAL_AUTO",
+        "SKILL_IMAGE_CONSENT",
+        "SKILL_IMAGE_PROVIDERS",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    defaults = _settings_from_env_file(None)
+    monkeypatch.setattr(images, "settings", defaults)
+    assert defaults.skill_policy_mode == "enforce"
+    assert defaults.skill_internal_auto and defaults.skill_image_consent
+    with pytest.raises(ContractError, match="provider_unavailable"):
+        images.provider(None)
+    fixture = Fixture()
+    fixture.engine = "sha256:" + "b" * 64
+    monkeypatch.setattr(images, "provider_for", lambda _: fixture)
+    assert images.provider(None) is fixture
+    for value in ("[]", '["other"]'):
+        monkeypatch.setenv("SKILL_IMAGE_PROVIDERS", value)
+        monkeypatch.setattr(images, "settings", _settings_from_env_file(None))
+        with pytest.raises(ContractError, match="provider_unavailable"):
+            images.provider(None)
+    monkeypatch.setenv("SKILL_IMAGE_PROVIDERS", '["fixture"]')
+    monkeypatch.setenv("SKILL_IMAGE_CONSENT", "false")
+    monkeypatch.setenv("SKILL_INTERNAL_AUTO", "false")
+    monkeypatch.setenv("SKILL_POLICY_MODE", "legacy")
+    off = _settings_from_env_file(None)
+    monkeypatch.setattr(images, "settings", off)
+    assert not off.skill_internal_auto and off.skill_policy_mode == "legacy"
+    with pytest.raises(ContractError, match="provider_unavailable"):
+        images.provider(None)
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+async def test_default_consent_does_not_reserve_or_send(db, monkeypatch, parallel):
+    from app.agent_runtime import execution_plans as plans
+    from app.config import _settings_from_env_file
+    from app.models.execution_contract import Effect, ExecutionRequest
+
+    for key in (
+        "SKILL_POLICY_MODE",
+        "SKILL_INTERNAL_AUTO",
+        "SKILL_IMAGE_CONSENT",
+        "SKILL_IMAGE_PROVIDERS",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    defaults = _settings_from_env_file(None)
+    monkeypatch.setattr(images, "settings", defaults)
+    monkeypatch.setattr(plans, "settings", defaults)
+    service = Fixture()
+    service.engine = "sha256:" + "a" * 64
+    monkeypatch.setattr(images, "provider_for", lambda _: service)
+    _, actor, fence = await owned(db)
+    request = await db.get_one(ExecutionRequest, actor.request_id)
+    price = images.Price(
+        images.provider(fence), {"model": service.model, "prompt": "photo"}, {}, "photo"
+    )
+    plan = await plans.prepare(
+        db,
+        fence,
+        actor,
+        request,
+        1,
+        "turn:0:0",
+        {"name": "execute_in_skill", "id": "photo", "args": {}},
+        plans.Target({"profile": None}, True, image=price),
+        [],
+        company=await plans.policy_key(db, actor.tenant_id),
+        parallel=parallel,
+    )
+    assert plan.state == "waiting" and plan.decision == "ASK"
+    assert "transfer_and_cost" in plan.reasons
+    with pytest.raises(ContractError):
+        await images.reserve_and_claim(db, fence, actor, plan, price, Pins(fence.tenant))
+    for model in (Effect, Reservation, ChargeLink):
+        assert not await db.scalar(select(model))

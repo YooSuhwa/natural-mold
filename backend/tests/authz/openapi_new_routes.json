@@ -43523,7 +43523,7 @@
           "$ref": "#/components/schemas/CompanyRuntimeSettings",
           "default": {
             "artifact_write": "enabled",
-            "skill_approvals": "legacy",
+            "skill_approvals": "verified",
             "todo": "enabled"
           }
         },
@@ -43564,7 +43564,7 @@
           "type": "string"
         },
         "skill_approvals": {
-          "default": "legacy",
+          "default": "verified",
           "enum": [
             "legacy",
             "verified"
@@ -74831,7 +74831,7 @@
           "default": {
             "runtime": {
               "artifact_write": "enabled",
-              "skill_approvals": "legacy",
+              "skill_approvals": "verified",
               "todo": "enabled"
             },
             "timezone": "Asia/Seoul"

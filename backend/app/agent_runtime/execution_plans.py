@@ -312,16 +312,10 @@ async def resolve(
         require(adapter == "isolated_script" and not connection)
         policy = sandbox_controls.override()
         require(
-            settings.skill_sandbox_enabled and (policy is None or policy.enabled),
+            settings.planned_sandbox_enabled and (policy is None or policy.enabled),
             "isolation_failed",
         )
         engine = settings.skill_sandbox_image
-        require(
-            re.fullmatch(r"sha256:[a-f0-9]{64}", engine)
-            and settings.app_env == "dev"
-            and not settings.personal_docker,
-            "isolation_failed",
-        )
         names = isolated.validate(cmd, spec)
         files = await inputs(db, fence, names)
     if profile:

@@ -83,7 +83,7 @@ async def test_admin_sets_operational_values_and_preserves_other_schedule_option
         assert tenant.settings["schedules"] == {"other": True, "max_per_user": 3}
 
 
-async def test_skill_rollout_only_after_admin_switch(db, monkeypatch):
+async def test_skill_defaults_and_explicit_legacy_switch(db, monkeypatch):
     from datetime import UTC, datetime, timedelta
 
     from app.config import settings
@@ -99,6 +99,13 @@ async def test_skill_rollout_only_after_admin_switch(db, monkeypatch):
     old = await db.get_one(Conversation, graph.conversation_ids[0])
     fresh = await db.get_one(Conversation, graph.conversation_ids[1])
     monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
+    assert execution_settings(tenant).runtime.skill_approvals == "verified"
+    assert skill_mode(tenant, old) == "enforce"
+    for mode in ("compare", "legacy"):
+        monkeypatch.setattr(settings, "skill_policy_mode", mode)
+        assert skill_mode(tenant, old) == mode
+    monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
+    tenant.settings = {"runtime_capabilities": {"skill_approvals": "legacy"}}
     assert skill_mode(tenant, old) == "legacy"
     values = execution_settings(tenant)
     edited = values.model_copy(
