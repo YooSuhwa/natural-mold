@@ -1,0 +1,176 @@
+{
+  "date": "2026-12-17",
+  "gateway": "LiteLLM",
+  "model": "gpt-5.4-mini",
+  "historical": {
+    "base": "1355f268e2584e71f519a8536c5c161730243954",
+    "counts": {
+      "chats": 34,
+      "started": 61,
+      "gateway_http_200": 69,
+      "measured": 61,
+      "extra": 8,
+      "completed_followup_post": 3
+    },
+    "distinct_agent_events": 61,
+    "distinct_followup_conversations": 8,
+    "extra": [
+      {
+        "log": "server.83360",
+        "chat_ordinal": 5,
+        "scenario": "translate",
+        "preflight_line": 2579,
+        "gateway_response_line": 2646,
+        "kst": "15:12:20.801",
+        "followup_post_200_line": null
+      },
+      {
+        "log": "server.92234",
+        "chat_ordinal": 4,
+        "scenario": "translate",
+        "preflight_line": 1064,
+        "gateway_response_line": 1151,
+        "kst": "15:15:12.836",
+        "followup_post_200_line": null
+      },
+      {
+        "log": "server.98358",
+        "chat_ordinal": 1,
+        "scenario": "bounded",
+        "preflight_line": 446,
+        "gateway_response_line": 499,
+        "kst": "15:20:07.345",
+        "followup_post_200_line": 500
+      },
+      {
+        "log": "server.98358",
+        "chat_ordinal": 5,
+        "scenario": "translate",
+        "preflight_line": 1515,
+        "gateway_response_line": 1543,
+        "kst": "15:20:52.093",
+        "followup_post_200_line": 1544
+      },
+      {
+        "log": "server.13280",
+        "chat_ordinal": 1,
+        "scenario": "units",
+        "preflight_line": 5929,
+        "gateway_response_line": 5968,
+        "kst": "15:39:16.916",
+        "followup_post_200_line": null
+      },
+      {
+        "log": "server",
+        "chat_ordinal": 1,
+        "scenario": "bounded",
+        "preflight_line": 274,
+        "gateway_response_line": 362,
+        "kst": "15:40:37.363",
+        "followup_post_200_line": null
+      },
+      {
+        "log": "server",
+        "chat_ordinal": 5,
+        "scenario": "translate",
+        "preflight_line": 1223,
+        "gateway_response_line": 1256,
+        "kst": "15:41:08.308",
+        "followup_post_200_line": 1257
+      },
+      {
+        "log": "server",
+        "chat_ordinal": 6,
+        "scenario": "units",
+        "preflight_line": 1440,
+        "gateway_response_line": 1521,
+        "kst": "15:41:16.357",
+        "followup_post_200_line": null
+      }
+    ],
+    "method": "Each started-to-measured interval held exactly one HTTP 200. Each other response followed one distinct followup preflight outside those intervals. Scenarios by suite order. No per-response provider ID in old logs.",
+    "self_usage_status": 401,
+    "extra_tokens": null,
+    "extra_usd": null
+  },
+  "before_reload": {
+    "chat_tokens": 7500,
+    "followup_tokens": [
+      159,
+      17
+    ],
+    "followup_usd": "0.00019575",
+    "app_events": 1,
+    "followup_post_access_line": false
+  },
+  "after": {
+    "scenarios": [
+      "on with concurrent and subsequent duplicate POST",
+      "reload",
+      "off",
+      "calculator with suggestions off"
+    ],
+    "gateway": [
+      {
+        "scenario": "on",
+        "call": "chat",
+        "input": 7488,
+        "output": 13,
+        "usd": "0.00567450"
+      },
+      {
+        "scenario": "on",
+        "call": "followup",
+        "input": 157,
+        "output": 14,
+        "usd": "0.00018075"
+      },
+      {
+        "scenario": "reload",
+        "call": "chat",
+        "input": 7480,
+        "output": 13,
+        "usd": "0.00566850"
+      },
+      {
+        "scenario": "reload",
+        "call": "followup",
+        "input": 157,
+        "output": 14,
+        "usd": "0.00018075"
+      },
+      {
+        "scenario": "off",
+        "call": "chat",
+        "input": 7492,
+        "output": 13,
+        "usd": "0.00567750"
+      },
+      {
+        "scenario": "calculator",
+        "call": "chat",
+        "input": 7507,
+        "output": 34,
+        "usd": "0.00578325"
+      },
+      {
+        "scenario": "calculator",
+        "call": "chat",
+        "input": 7565,
+        "output": 6,
+        "usd": "0.00068955"
+      }
+    ],
+    "app_settled_distinct": 7,
+    "linked_token_usages": 6,
+    "daily_user_request_delta": 7,
+    "tokens": 37953,
+    "usd": "0.02385480",
+    "checks": [
+      "gateway versus settled events by kind, input, output, USD (8 decimal places)",
+      "usage scoped by user, agent, organization and tenant",
+      "token usages equal grouped spend within 0.0000005 USD",
+      "daily user totals match request, token and cost deltas"
+    ]
+  }
+}

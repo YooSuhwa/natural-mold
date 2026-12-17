@@ -304,10 +304,26 @@ class RunMetricsAccumulator:
             usage = tuple(accepted)
         if not usage:
             return (None, None, None, None, None), within_capacity
-        if any(item["estimated_cost"] is None for item in usage):
+        # Protocol projections can omit the gateway price. Use one complete set
+        # of physical receipts only when it covers exactly the same token pairs.
+        prices = usage
+        if (
+            within_capacity
+            and self._complete_event_capture
+            and len(usage) == len(self._receipts)
+            and any(item["estimated_cost"] is None for item in usage)
+            and all(item["estimated_cost"] is not None for item in self._receipts.values())
+            and sorted((item["prompt_tokens"], item["completion_tokens"]) for item in usage)
+            == sorted(
+                (item["prompt_tokens"], item["completion_tokens"])
+                for item in self._receipts.values()
+            )
+        ):
+            prices = tuple(self._receipts.values())
+        if any(item["estimated_cost"] is None for item in prices):
             estimated_cost: float | None = None
         else:
-            estimated_cost = round(sum(item["estimated_cost"] or 0.0 for item in usage), 8)
+            estimated_cost = round(sum(item["estimated_cost"] or 0.0 for item in prices), 8)
         return (
             sum(item["prompt_tokens"] for item in usage),
             sum(item["completion_tokens"] for item in usage),

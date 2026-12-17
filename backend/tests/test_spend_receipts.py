@@ -451,3 +451,63 @@ async def test_checkpoint_usage_is_not_a_second_charge(
         assert projected == ["old"]
     else:
         assert projected == (["new"] if followup in {"live", "fresh_values"} else [])
+
+
+@pytest.mark.parametrize(("rate", "expected"), [(None, 0.0056715), (0.0, 0.0056715), (0.01, 74.97)])
+async def test_litellm_stream_cost_is_not_dropped_or_added_twice(rate, expected):
+    from langchain_openai import ChatOpenAI
+
+    from app.agent_runtime.model_factory import create_chat_model
+
+    model = create_chat_model(
+        "openai_compatible",
+        "gateway-test",
+        "fixture",
+        "https://gateway.test/v1",
+        allow_env_fallback=False,
+    )
+    assert isinstance(model, ChatOpenAI)
+    chunk = model._convert_chunk_to_generation_chunk(  # noqa: SLF001
+        {
+            "choices": [],
+            "usage": {
+                "prompt_tokens": 7484,
+                "completion_tokens": 13,
+                "total_tokens": 7497,
+                "cost": 0.0056715,
+            },
+        },
+        AIMessageChunk,
+        None,
+    )
+    assert chunk is not None
+    cfg = AgentConfig(
+        "openai_compatible",
+        "gateway-test",
+        None,
+        None,
+        "",
+        [],
+        "test",
+        org_context=unit_context(uuid4()),
+        cost_per_input_token=rate,
+        cost_per_output_token=rate,
+    )
+    metrics = RunMetricsAccumulator(started_at=None)
+    cb = SpendCallback(cfg, {}, metrics)
+    run = uuid4()
+    await cb.on_llm_new_token(
+        "",
+        run_id=run,
+        chunk=ChatGenerationChunk(
+            message=AIMessageChunk(content=""), generation_info={"finish_reason": "stop"}
+        ),
+    )
+    await cb.on_llm_new_token("", run_id=run, chunk=chunk)
+    await cb.on_llm_end(LLMResult(generations=[[chunk]]), run_id=run)
+    [charge] = cb.sink["_model_charges"].values()
+    assert charge.cost_usd == expected
+    metrics.record_private_model_usage(
+        "answer", {"usage_metadata": {"input_tokens": 7484, "output_tokens": 13}}
+    )
+    assert metrics.finalize("completed").estimated_cost == expected

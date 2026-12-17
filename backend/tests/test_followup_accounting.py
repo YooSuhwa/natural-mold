@@ -1,0 +1,248 @@
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime import model_factory
+from app.config import settings
+from app.models.conversation_run import ConversationRun
+from app.models.daily_spend_user import DailySpendUser
+from app.models.model import Model
+from app.models.spend_event import SpendEvent
+from app.models.token_usage import TokenUsage
+from app.services import followup_service as service
+from app.services.system_credential_resolver import ResolvedSystemModel
+from tests.authz.unit_scope_fixture import ensure_unit_scope
+from tests.conftest import TEST_USER_ID, override_get_current_user
+from tests.test_followup_suggestion import _Msg, _seed_conversation
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+async def followup(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", False)
+    await ensure_unit_scope(db, await override_get_current_user())
+    conversation = await _seed_conversation(db)
+    run = ConversationRun(
+        conversation_id=conversation.id,
+        org_id=conversation.org_id,
+        tenant_id=conversation.tenant_id,
+        user_id=TEST_USER_ID,
+        agent_id=conversation.agent_id,
+        resource_owner_user_id=TEST_USER_ID,
+        credential_subject_user_id=TEST_USER_ID,
+        run_source="CHAT",
+        invoker_type="user",
+        source="chat",
+        status="completed",
+        metadata_json={"basic_tools_v2": True},
+    )
+    model = Model(
+        provider="openai_compatible",
+        model_name="suggest",
+        display_name="suggest",
+        base_url="https://gateway.test/v1",
+        cost_per_input_token=Decimal("0.00001"),
+        cost_per_output_token=Decimal("0.00002"),
+    )
+    db.add_all([run, model])
+    await db.commit()
+    resolved = ResolvedSystemModel(model.provider, model.model_name, "fixture", model.base_url)
+    resolver = AsyncMock(return_value=resolved)
+    monkeypatch.setattr(service, "resolve_system_model", resolver)
+    monkeypatch.setattr(
+        service.chat_service,
+        "list_messages_from_checkpointer",
+        AsyncMock(return_value=[_Msg("user", "요청"), _Msg("assistant", "답변")]),
+    )
+    invoke = AsyncMock(
+        return_value=SimpleNamespace(
+            content="정리해줘",
+            usage_metadata={"input_tokens": 12, "output_tokens": 4},
+            response_metadata={"token_usage": {"prompt_tokens": 12, "completion_tokens": 4}},
+        )
+    )
+    factory = Mock(return_value=SimpleNamespace(ainvoke=invoke))
+    monkeypatch.setattr(model_factory, "create_chat_model", factory)
+
+    async def send():
+        return await service.generate_followup_suggestion(db, conversation, TEST_USER_ID)
+
+    return SimpleNamespace(
+        send=send, invoke=invoke, run=run, model=model, factory=factory, resolver=resolver
+    )
+
+
+async def test_suggestion_is_billed_once_to_the_system_model(
+    db: AsyncSession, followup, caplog: pytest.LogCaptureFixture
+):
+    from scripts.summarize_spend_attempts import summarize
+
+    caplog.set_level("INFO", logger="app.services.followup_usage")
+    case = followup
+    assert await case.send() == "정리해줘"
+    assert await case.send() is None
+    case.invoke.assert_awaited_once()
+    assert summarize(caplog.messages) == {"events": 1, "counts": {"started": 1, "measured": 1}}
+    assert case.factory.call_args.kwargs["_moldy_single_send"]
+    assert case.resolver.call_args.kwargs["tenant_id"] == case.run.tenant_id
+    usage = (await db.scalars(select(TokenUsage))).one()
+    assert usage.auxiliary_run_id == case.run.id and usage.run_id is None
+    assert usage.caller_user_id == TEST_USER_ID and usage.credential_subject_user_id is None
+    assert usage.llm_credential_scope is None and usage.model_name == "suggest"
+    assert usage.total_tokens == 16 and usage.estimated_cost == Decimal("0.0002")
+    event = (await db.scalars(select(SpendEvent))).one()
+    assert event.usage_id == usage.id and event.settled_at
+    assert (event.model_id, event.agent_id, event.user_id) == (
+        case.model.id,
+        case.run.agent_id,
+        TEST_USER_ID,
+    )
+    assert (event.tenant_id, event.org_id) == (case.run.tenant_id, case.run.org_id)
+    daily = (await db.scalars(select(DailySpendUser))).one()
+    assert (
+        daily.total_tokens_in,
+        daily.total_tokens_out,
+        daily.request_count,
+        daily.total_cost_usd,
+    ) == (12, 4, 1, Decimal("0.0002"))
+    await db.refresh(case.run)
+    assert case.run.metadata_json["basic_tools_v2"] is True
+
+
+async def test_empty_suggestion_still_costs_tokens(db: AsyncSession, followup):
+    followup.invoke.return_value = SimpleNamespace(
+        content="", response_metadata={"token_usage": {"prompt_tokens": 7, "completion_tokens": 3}}
+    )
+    followup.model.cost_per_output_token = None
+    await db.commit()
+    assert await followup.send() is None
+    usage = (await db.scalars(select(TokenUsage))).one()
+    assert usage.total_tokens == 10 and usage.estimated_cost is None
+
+
+async def test_timeout_is_not_retried(db: AsyncSession, followup):
+    followup.invoke.side_effect = TimeoutError()
+    assert await followup.send() is None
+    assert await followup.send() is None
+    followup.invoke.assert_awaited_once()
+    assert await db.scalar(select(TokenUsage)) is None
+
+
+async def test_incomplete_turn_is_not_sent(db: AsyncSession, followup):
+    followup.run.status = "interrupted"
+    await db.commit()
+    assert await followup.send() is None
+    followup.invoke.assert_not_awaited()
+
+
+async def test_suggestion_respects_budget_before_dispatch(
+    db: AsyncSession, followup, monkeypatch: pytest.MonkeyPatch
+):
+    from app.tenancy.limits import UsageLimits
+
+    check = AsyncMock(side_effect=PermissionError())
+    monkeypatch.setattr(UsageLimits, "check", check)
+    assert await followup.send() is None
+    check.assert_awaited_once()
+    followup.invoke.assert_not_awaited()
+    assert await db.scalar(select(SpendEvent)) is None
+
+
+async def test_membership_revoked_during_call_withholds_suggestion_but_books_it(
+    db: AsyncSession, followup
+):
+    from app.models.organization import OrganizationMember
+
+    async def revoked(*args):
+        member = await db.get(OrganizationMember, (followup.run.org_id, TEST_USER_ID))
+        assert member is not None
+        await db.delete(member)
+        await db.commit()
+        return followup.invoke.return_value
+
+    followup.invoke.side_effect = revoked
+    assert await followup.send() is None
+    assert (await db.scalars(select(SpendEvent))).one().tokens_in == 12
+
+
+async def test_missing_usage_is_visible_and_not_retried(db: AsyncSession, followup):
+    followup.invoke.return_value = SimpleNamespace(content="제안")
+    await followup.send()
+    await db.refresh(followup.run)
+    assert followup.run.metadata_json["followup_suggestion"] == "unmeasured"
+    assert await followup.send() is None
+    followup.invoke.assert_awaited_once()
+    assert await db.scalar(select(SpendEvent)) is None
+
+
+@pytest.mark.parametrize(
+    "header", ["NaN", "Infinity", "-1", "99999999999", "invalid", "1e333333333"]
+)
+async def test_gateway_rejects_invalid_costs(header: str):
+    import httpx
+
+    from app.agent_runtime.gateway_cost import capture_gateway_cost, observe_gateway_cost
+
+    with capture_gateway_cost() as receipt:
+        await observe_gateway_cost(httpx.Response(200, headers={"x-litellm-response-cost": header}))
+        assert receipt.cost is None
+
+
+async def test_header_fallback_is_isolated_and_never_billed_twice(db: AsyncSession, followup):
+    import httpx
+
+    from app.agent_runtime.gateway_cost import capture_gateway_cost, observe_gateway_cost
+
+    async def report(*args):
+        await observe_gateway_cost(
+            httpx.Response(200, headers={"x-litellm-response-cost": "0.00018075"})
+        )
+        return followup.invoke.return_value
+
+    followup.model.cost_per_input_token = followup.model.cost_per_output_token = Decimal(0)
+    await db.commit()
+    followup.invoke.side_effect = report
+    with capture_gateway_cost() as outer:
+        await followup.send()
+        assert outer.cost is None
+    assert (await db.scalars(select(SpendEvent))).one().cost_usd == Decimal("0.00018075")
+    assert (await db.scalars(select(DailySpendUser))).one().total_cost_usd == Decimal("0.00018075")
+
+
+async def test_cancellation_does_not_reopen_the_turn(db: AsyncSession, followup):
+    import asyncio
+
+    followup.invoke.side_effect = asyncio.CancelledError()
+    with pytest.raises(asyncio.CancelledError):
+        await followup.send()
+    assert await followup.send() is None
+    followup.invoke.assert_awaited_once()
+    await db.refresh(followup.run)
+    assert followup.run.metadata_json["followup_suggestion"] == "unmeasured"
+
+
+async def test_identical_text_on_next_turn_is_a_new_call(db: AsyncSession, followup):
+    assert await followup.send()
+    run = followup.run
+    db.add(
+        ConversationRun(
+            conversation_id=run.conversation_id,
+            agent_id=run.agent_id,
+            org_id=run.org_id,
+            tenant_id=run.tenant_id,
+            user_id=run.user_id,
+            source="regenerate",
+            run_source="CHAT",
+            invoker_type="user",
+            status="completed",
+        )
+    )
+    await db.commit()
+    assert await followup.send()
+    assert len((await db.scalars(select(SpendEvent))).all()) == 2
+    assert (await db.scalars(select(DailySpendUser))).one().request_count == 2

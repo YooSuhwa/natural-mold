@@ -270,15 +270,21 @@ def estimated_usage_cost(
     bounded_usage: bool = False,
 ) -> float | None:
     """Use catalog rates only when they cover all tokens, or use a reported total."""
-    if (
+    has_rates = (
         (cost_per_input_token is not None or cost_per_output_token is not None)
         and (not prompt_tokens or cost_per_input_token is not None)
         and (not completion_tokens or cost_per_output_token is not None)
-    ):
+    )
+    if has_rates and (cost_per_input_token or cost_per_output_token):
         cost = (prompt_tokens * (cost_per_input_token or 0)) + (
             completion_tokens * (cost_per_output_token or 0)
         )
         return round(cost, 8) if cost > 0 else 0.0
+    reported = usage.get("moldy_cost_usd_e8")
+    if type(reported) is int and 0 <= reported < 999_999_999_950:
+        return reported / 100_000_000
+    if has_rates:
+        return 0.0
     return _nonnegative_float(usage, "estimated_cost", "cost_usd", bounded=bounded_usage)
 
 
