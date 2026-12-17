@@ -46,6 +46,19 @@ def safe_path(path):
         raise ValueError("invalid_path") from None
 
 
+def same_json(left, right):
+    # Python equality treats False and 0 as equal even inside a nested answer.
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(same_json(left[k], right[k]) for k in left)
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            same_json(a, b) for a, b in zip(left, right, strict=True)
+        )
+    return left == right
+
+
 def validate_cases(cases: list, *, slug: str | None = None):
     if not 1 <= len(cases) <= 50:
         raise ValueError("case_count")
@@ -62,9 +75,7 @@ def validate_cases(cases: list, *, slug: str | None = None):
                 else ("expected", "expected_output", "ground_truth")
             )
             values = [case[n] for n in names if n in case]
-            if values and any(
-                type(value) is not type(values[0]) or value != values[0] for value in values
-            ):
+            if values and any(not same_json(value, values[0]) for value in values):
                 raise ValueError("conflicting_aliases")
             if key == "input" and values:
                 value = values[0]
@@ -78,7 +89,7 @@ def validate_cases(cases: list, *, slug: str | None = None):
             meta = {}
         if not isinstance(meta, dict):
             raise ValueError("invalid_metadata")
-        if any(meta[key] != case[key] for key in meta.keys() & case.keys()):
+        if any(not same_json(meta[key], case[key]) for key in meta.keys() & case.keys()):
             raise ValueError("conflicting_metadata")
         fields = {**meta, **case}
         if "id" in fields or "external_id" in meta:
@@ -88,7 +99,7 @@ def validate_cases(cases: list, *, slug: str | None = None):
                 or not str(key).strip()
                 or str(key) in seen
                 or "external_id" in meta
-                and meta["external_id"] != key
+                and not same_json(meta["external_id"], key)
             ):
                 raise ValueError("invalid_case_id")
             seen.add(str(key))

@@ -144,3 +144,67 @@ async def test_platform_evidence_private_catalog_summary_read_only(pg_engines):
             .returning(SkillCatalogVerdict.version_id)
         )
         assert not denied
+
+
+async def test_retention_keeps_saved_sets_costs_and_legacy_results(pg_engines):
+    from sqlalchemy import text
+
+    from app.models.skill import Skill
+    from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
+    from app.skills.intake.workflow import purge
+
+    owner, app = pg_engines
+    tenant, org, uid, skill_id, set_id = (uuid4() for _ in range(5))
+    old = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=31)
+    original = [{"case_index": 0, "selections": [{"chosen": "memo"}], "pass_rate": 1}]
+    async with AsyncSession(owner) as db:
+        await seed_company(db, tenant, org)
+        db.add(User(id=uid, email=f"{uid}@example.test", name="tester"))
+        await db.flush()
+        db.add(
+            Skill(id=skill_id, user_id=uid, tenant_id=tenant, org_id=org, name="Memo", slug="memo")
+        )
+        await db.flush()
+        db.add(
+            SkillEvaluationSet(
+                id=set_id,
+                user_id=uid,
+                skill_id=skill_id,
+                name="retained",
+                evals=[{"input": "saved"}],
+            )
+        )
+        await db.flush()
+        for version, status in ((1, "completed"), (2, "completed"), (2, "running")):
+            db.add(
+                SkillEvaluationRun(
+                    evaluation_set_id=set_id,
+                    user_id=uid,
+                    skill_id=skill_id,
+                    status=status,
+                    eval_schema_version=version,
+                    run_config={"v": version, "quote": {"candidates": [{"slug": "memo"}]}},
+                    case_results=original,
+                    usage={"model_calls": 3},
+                    created_at=old,
+                    completed_at=old if status == "completed" else None,
+                )
+            )
+        await db.commit()
+    async with AsyncSession(app) as db:
+        for _ in range(2):
+            await db.execute(text("SELECT set_config('app.scope','platform',true)"))
+            await purge(db)
+    async with AsyncSession(owner) as db:
+        assert (await db.get_one(SkillEvaluationSet, set_id)).evals == [{"input": "saved"}]
+        runs = (
+            await db.scalars(select(SkillEvaluationRun).filter_by(evaluation_set_id=set_id))
+        ).all()
+        assert len(runs) == 3
+        for run in runs:
+            assert run.usage == {"model_calls": 3}
+            if run.eval_schema_version == 2 and run.status == "completed":
+                assert run.case_results == [{"case_index": 0, "pass_rate": 1}]
+                assert run.run_config and run.run_config["payload_expired"] is True
+            else:
+                assert run.case_results == original

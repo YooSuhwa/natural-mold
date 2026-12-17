@@ -407,7 +407,8 @@ def _version_group_stats(
     pass_rates = [rate for rate in (_run_pass_rate(run) for run in runs) if rate is not None]
     latest = runs[-1]
     latest_benchmark = latest.benchmark if isinstance(latest.benchmark, dict) else {}
-    delta = latest_benchmark.get("pass_rate_delta")
+    paired = latest.eval_schema_version == 2 and "lift" in latest_benchmark
+    delta = latest_benchmark.get("lift" if paired else "pass_rate_delta")
     return SkillVersionStats(
         comparison_digest=None if comparison == "legacy" else comparison,
         skill_version=version,
@@ -418,7 +419,11 @@ def _version_group_stats(
         latest_pass_rate_delta=(
             float(delta) if isinstance(delta, int | float) and not isinstance(delta, bool) else None
         ),
-        latest_measured=latest_benchmark.get("measured") is True,
+        latest_measured=(
+            isinstance(delta, int | float) and not isinstance(delta, bool)
+            if paired
+            else latest_benchmark.get("measured") is True
+        ),
         first_run_at=runs[0].created_at,
         last_run_at=latest.created_at,
     )

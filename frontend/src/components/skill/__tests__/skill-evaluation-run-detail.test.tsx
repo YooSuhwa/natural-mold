@@ -82,3 +82,54 @@ describe('SkillEvaluationRunDetail', () => {
     expect(line).not.toHaveTextContent('0 토큰')
   })
 })
+
+it('separates paired lift, first-attempt intervals and per-answer checks', () => {
+  render(
+    <SkillEvaluationRunDetail
+      run={{
+        ...completedRun(null),
+        benchmark: {
+          status: 'insufficient',
+          requested: 6,
+          valid: 5,
+          lift: 0.2,
+          interval: [-0.1, 0.4],
+          uncertain: true,
+          wilson: [
+            [0.35, 0.95],
+            [0.2, 0.8],
+          ],
+        },
+        case_results: [
+          {
+            case_index: 0,
+            with_skill_checks: [
+              [true, null],
+              [false, null],
+            ],
+            without_skill_checks: [
+              [false, null],
+              [true, null],
+            ],
+          },
+        ],
+      }}
+    />,
+  )
+  expect(screen.getByText('통과율 차이의 95% 구간 −10.0~40.0%p')).toBeInTheDocument()
+  expect(
+    screen.getByText('첫 시도 통과율의 95% 구간 · 스킬 사용 35.0~95.0% · 미사용 20.0~80.0%'),
+  ).toBeInTheDocument()
+  expect(screen.getByText('스킬 사용 1회차 · 검사 1 통과 · 검사 2 미측정')).toBeInTheDocument()
+  expect(screen.getByText('스킬 미사용 1회차 · 검사 1 실패 · 검사 2 미측정')).toBeInTheDocument()
+  expect(screen.getByText('스킬 사용 2회차 · 검사 1 실패 · 검사 2 미측정')).toBeInTheDocument()
+})
+
+it('shows missing pairs even if no lift can be calculated', () => {
+  render(
+    <SkillEvaluationRunDetail
+      run={{ ...completedRun(null), benchmark: { status: 'unavailable', valid: 0, requested: 3 } }}
+    />,
+  )
+  expect(screen.getByText('유효 0쌍 / 요청 3쌍')).toBeInTheDocument()
+})

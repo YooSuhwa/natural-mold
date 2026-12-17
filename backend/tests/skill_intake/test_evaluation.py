@@ -255,6 +255,24 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         assert detail.status_code == 200 and "low_confidence" not in detail.text
         assert (await client.get(path.rsplit("/", 1)[0] + "/version-stats")).json() == []
         assert len(list(await db.scalars(select(Reservation)))) == 1
+        from datetime import timedelta
+
+        from app.skills.intake import workflow
+
+        assert run.completed_at
+        await workflow.purge(db)
+        assert run.case_results
+        run.completed_at -= timedelta(days=31)
+        await db.commit()
+        await workflow.purge(db)
+        await db.refresh(run, attribute_names=list(run.__table__.columns.keys()))
+        assert run.case_results is None
+        assert run.run_config
+        quote = run.run_config["quote"]
+        assert isinstance(quote, dict) and "candidates" not in quote
+        assert run.summary and run.summary["status"] == "proposal"
+        assert run.usage and run.usage["model_calls"] == 1
+        assert len(cases.evals) == 2
         with pytest.raises(AppError):
             paid.proposal_cases(
                 '[{"input":"x","expected":"ok","negative":false,"execute_in_skill":{}}]', skill.slug
@@ -270,6 +288,10 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     assert len(holds) == (0 if mode in ("tamper", "stopped", "repriced") else 12)
     assert len(list(await db.scalars(select(Attempt)))) == len(requested)
     if mode == "measured":
+        stats = (await client.get(path.rsplit("/", 1)[0] + "/version-stats")).json()
+        assert len(stats) == 1
+        assert stats[0]["latest_measured"] is True
+        assert stats[0]["latest_pass_rate_delta"] == 0
         headers = {"If-Match": f'"{cases.id}"'}
         patch = {"name": "new", "evals": [{"input": "query", "expected_skill": None}]}
         assert (await client.put(path, json=patch)).status_code == 428
@@ -308,3 +330,16 @@ async def test_checks_have_no_execution_authority():
         ],
         "hello",
     ) == [True, False, None, None]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {"expected": {"answer": [0]}, "ground_truth": {"answer": [False]}},
+        {"expected": 0, "metadata": {"expected": False}},
+        {"id": 1, "metadata": {"external_id": True}},
+    ],
+)
+def test_conflicting_json_types_in_aliases(case):
+    with pytest.raises(ValueError, match="invalid|conflicting"):
+        validate_cases([{"input": "question", **case}])

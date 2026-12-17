@@ -756,4 +756,7 @@ async def purge(db):
     )
     for item in await db.scalars(stale):
         await db.delete(item)
+    from .maintenance import expire_evaluation_payloads
+
+    await expire_evaluation_payloads(db, cutoff)
     await db.commit()

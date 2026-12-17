@@ -244,3 +244,40 @@ async def inventory_revisions(platform, *, refresh=False):
             count += 1
         await platform.commit()
     return count
+
+
+async def expire_evaluation_payloads(db, cutoff):
+    """Forget transient v2 model inputs and proposals, preserving saved sets and costs."""
+    from app.models.skill_evaluation import SkillEvaluationRun as Run
+
+    query = (
+        select(Run)
+        .where(
+            Run.status.in_(("completed", "failed", "cancelled")),
+            Run.completed_at <= (cutoff - timedelta(days=30)).replace(tzinfo=None),
+            Run.run_config["v"].as_integer() == 2,
+            Run.run_config["payload_expired"].as_boolean().is_(None),
+        )
+        .order_by(Run.completed_at, Run.id)
+        .limit(100)
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+    for run in await db.scalars(query):
+        config = run.run_config or {}
+        quote = config.get("quote")
+        if not isinstance(quote, dict):
+            continue
+        run.run_config = {
+            **config,
+            "quote": {k: v for k, v in quote.items() if k != "candidates"},
+            "payload_expired": True,
+        }
+        if (run.summary or {}).get("status") == "proposal":
+            run.case_results = None
+        elif run.case_results:
+            run.case_results = [
+                {k: v for k, v in result.items() if k != "selections"}
+                for result in run.case_results
+                if isinstance(result, dict)
+            ]

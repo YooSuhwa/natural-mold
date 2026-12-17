@@ -9,6 +9,7 @@ import { formatDisplayNumber, formatDisplayUsd } from '@/lib/utils/display-forma
 import type { JsonObject, JsonValue } from '@/lib/types/json'
 import type { SkillCaseFeedback, SkillEvaluationRun } from '@/lib/types/skill-evaluation'
 
+import { ComparisonIntervals, AnswerChecks } from './skill-evaluation-measurements'
 import { SkillBenchmarkPanel } from './skill-benchmark-panel'
 import { SkillCaseFeedbackControls } from './skill-case-feedback-controls'
 
@@ -176,6 +177,7 @@ export function SkillEvaluationRunDetail({
                 })}
               </p>
             )}
+            <ComparisonIntervals benchmark={run.benchmark} />
             {run.benchmark.uncertain === true && <p>{intro('uncertain')}</p>}
           </div>
         )}
@@ -255,6 +257,7 @@ export function SkillEvaluationRunDetail({
                       {t('metric.passRate', { rate: normalizedRate(record.pass_rate) })}
                     </p>
                   )}
+                  {record && <AnswerChecks result={record} />}
                   {feedback ? <p className="mt-2 text-xs">{feedback}</p> : null}
                   {evidence ? (
                     <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{evidence}</p>
