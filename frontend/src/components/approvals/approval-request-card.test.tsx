@@ -37,6 +37,36 @@ const projected: ApprovalView = {
   decided_at: null,
 }
 
+it('refuses a paid inbox approval if the review also permits edits', () => {
+  const request: ApprovalView = {
+    ...projected,
+    source: 'chat',
+    room_id: null,
+    actions: [
+      {
+        ...projected.actions[0],
+        name: 'execute_in_skill',
+        allowed_decisions: ['approve', 'edit', 'reject'],
+        cost_required: true,
+        cost_preview: {
+          action_index: 0,
+          provider: 'fixture',
+          model: 'gpt-image-2',
+          items: [{ summary: 'photo', max: '0.04000000' }],
+          max_total: '0.04000000',
+          currency: 'USD',
+          reference_files: [],
+          allow_session: false,
+          expires_at: projected.expires_at,
+        },
+      },
+    ],
+  }
+  render(<ApprovalRequestCard request={request} />)
+  expect(screen.getByText(/photo · 0.04 USD/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: '한 장만 허용' })).toBeNull()
+})
+
 it('retains an answer only while the same request is being rechecked', async () => {
   const request: ApprovalView = {
     ...projected,

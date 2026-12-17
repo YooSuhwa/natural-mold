@@ -10,6 +10,7 @@ import { GroupedApprovalCard } from '../grouped-approval-card'
 import { useApprovalForm } from '../use-approval-form'
 
 vi.mock('next-intl', () => ({
+  useFormatter: () => ({ dateTime: () => 'deadline' }),
   useTranslations: () => (key: string, values?: { title?: string }) => values?.title ?? key,
 }))
 
@@ -26,6 +27,8 @@ type ToolUiRender = {
       hitl_interrupt_id?: string | null
       allowed_decisions?: string[]
       session_consent_eligible?: boolean
+      cost_required?: boolean
+      cost_preview?: unknown
       timeout_seconds?: number
     }
     result?: unknown
@@ -58,6 +61,94 @@ vi.mock('@/lib/hooks/use-verified-conversation-title', () => ({
 }))
 
 describe('ApprovalCard', () => {
+  function imageGroup(
+    registerDecision: HiTLContextValue['registerDecision'],
+    summary = 'photo',
+    expires = '2100-01-01T00:00:00Z',
+  ) {
+    return (
+      <HiTLContext.Provider value={{ registerDecision, onResumeDecisions: vi.fn() }}>
+        <GroupedApprovalCard count={2}>
+          <PendingApproval count={2} />
+          {renderApproval({
+            args: {
+              approval_id: 'interrupt:1',
+              tool_name: 'execute_in_skill',
+              tool_args: {},
+              hitl_interrupt_id: 'interrupt',
+              hitl_action_index: 1,
+              hitl_total_actions: 2,
+              allowed_decisions: ['approve', 'reject'],
+              cost_required: true,
+              cost_preview: {
+                action_index: 1,
+                provider: 'fixture',
+                model: 'gpt-image-2',
+                items: [{ summary, max: '0.04000000' }],
+                currency: 'USD',
+                max_total: '0.04000000',
+                reference_files: [],
+                allow_session: false,
+                expires_at: expires,
+              },
+            },
+            status: { type: 'requires-action' },
+          })}
+        </GroupedApprovalCard>
+      </HiTLContext.Provider>
+    )
+  }
+
+  it('requires a separate choice for a paid action hidden behind an ordinary one', async () => {
+    const register = vi.fn()
+    render(imageGroup(register))
+    const all = screen.getByTestId('approval-approve-all-button')
+    expect(all).toBeDisabled()
+    fireEvent.click(all)
+    expect(screen.queryByTestId('approval-send-batch')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'approve' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'approveOne' }))
+    const send = await screen.findByTestId('approval-send-batch')
+    expect(screen.getByText(/photo · 0.04 USD/)).toBeVisible()
+    expect(register).not.toHaveBeenCalled()
+    fireEvent.click(send)
+    await waitFor(() => expect(register).toHaveBeenCalledTimes(2))
+    expect(register.mock.calls[1][1]).toEqual({ type: 'approve' })
+  })
+
+  it('does not submit a staged image approval after its quote changes', async () => {
+    const register = vi.fn()
+    const view = render(imageGroup(register))
+    fireEvent.click(screen.getByRole('button', { name: 'approve' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'approveOne' }))
+    const send = await screen.findByTestId('approval-send-batch')
+    view.rerender(imageGroup(register, 'another image'))
+    expect(send).toBeDisabled()
+    fireEvent.click(send)
+    expect(register).not.toHaveBeenCalled()
+    fireEvent.click(
+      within(screen.getByTestId('approval-action-1')).getByRole('button', { name: 'changeChoice' }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'approveOne' }))
+    expect(await screen.findByTestId('approval-send-batch')).toBeEnabled()
+  })
+
+  it('checks the cost deadline at final submission even before the next timer tick', async () => {
+    const register = vi.fn()
+    const expiry = Date.now() + 60000
+    render(imageGroup(register, 'photo', new Date(expiry).toISOString()))
+    fireEvent.click(screen.getByRole('button', { name: 'approve' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'approveOne' }))
+    const send = await screen.findByTestId('approval-send-batch')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(expiry)
+    try {
+      fireEvent.click(send)
+      expect(register).not.toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('keeps recipients visible through final review and blocks stale or unverified destinations', async () => {
     const registerDecision = vi.fn()
     const id = (i: number) => '12345678-1234-4321-8234-12345678900' + i

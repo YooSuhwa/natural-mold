@@ -30,6 +30,10 @@ const schema = z.object({
 const units = (value: string) => BigInt(value.replace('.', ''))
 const amount = (value: string) => value.replace(/0+$/, '').replace(/\.$/, '')
 
+export function validCostChoices(allowed?: readonly string[]) {
+  return allowed?.length === 2 && allowed.includes('approve') && allowed.includes('reject')
+}
+
 export function readCost(raw: unknown, index?: number) {
   const parsed = schema.safeParse(raw)
   if (!parsed.success) return null

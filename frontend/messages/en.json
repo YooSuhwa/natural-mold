@@ -3398,6 +3398,7 @@
       "priorDone": "Transfer and cost allowed for these two images only.",
       "priorFailed": "Could not allow in advance. Review the request when it runs.",
       "imageCost": "Send the following details to {provider} ({model}) for {count, plural, one {one image} other {# images}}. Total cost up to USD {amount}.",
+      "quoteChanged": "The cost or transfer details changed. Review them and choose again.",
       "priceMissing": "Approval is unavailable because the cost could not be verified.",
       "imageRefs": "Files to send include {names}.",
       "imageExpiry": "Approve by {expiry}.",

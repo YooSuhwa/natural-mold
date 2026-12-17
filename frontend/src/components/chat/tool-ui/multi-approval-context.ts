@@ -19,6 +19,7 @@ export interface MultiApprovalContextValue {
     decision: Decision,
     displayText?: string,
     interruptId?: string | null,
+    costExpiresAt?: string,
   ) => Promise<void>
   isActive: (actionIndex: number) => boolean
 }

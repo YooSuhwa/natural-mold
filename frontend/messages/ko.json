@@ -3398,6 +3398,7 @@
       "priorDone": "두 장에 한해 전송과 비용을 허용했어요.",
       "priorFailed": "미리 허용하지 못했어요. 실행할 때 내용을 다시 확인해 주세요.",
       "imageCost": "사진 {count}장을 만들기 위해 아래 내용을 {provider}의 {model}에 보냅니다. 총비용은 최대 {amount}달러입니다.",
+      "quoteChanged": "비용이나 전송 내용이 바뀌었어요. 확인 후 다시 선택해 주세요.",
       "priceMissing": "비용을 확인할 수 없어 승인할 수 없습니다.",
       "imageRefs": "함께 보낼 파일은 {names}입니다.",
       "imageExpiry": "승인 기한은 {expiry}입니다.",

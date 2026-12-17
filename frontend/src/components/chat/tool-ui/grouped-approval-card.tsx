@@ -63,6 +63,7 @@ function ApprovalGroup({
       {
         readonly decision: Decision
         readonly displayText?: string
+        readonly costExpiresAt?: string
         readonly interruptId?: string | null
       }
     >(),
@@ -107,7 +108,7 @@ function ApprovalGroup({
     active: allActionsCompleted && !completed,
   })
   const submitDecision = useCallback<MultiApprovalContextValue['submitDecision']>(
-    async (actionIndex, decision, displayText, interruptId) => {
+    async (actionIndex, decision, displayText, interruptId, costExpiresAt) => {
       if (
         !canRespondToAction(hitl, {
           hitl_interrupt_id: interruptId,
@@ -118,7 +119,7 @@ function ApprovalGroup({
       }
       setBatchError(false)
       setStagedIds((current) => ({ ...current, [actionIndex]: interruptId }))
-      stagedRef.current.set(actionIndex, { decision, displayText, interruptId })
+      stagedRef.current.set(actionIndex, { decision, displayText, interruptId, costExpiresAt })
     },
     [hitl],
   )
@@ -134,6 +135,7 @@ function ApprovalGroup({
           hitl_interrupt_id: item.interruptId,
           hitl_action_index: index,
         }) ||
+        (item.costExpiresAt !== undefined && !(parseDeadline(item.costExpiresAt) > Date.now())) ||
         (expiry !== undefined && !(parseDeadline(expiry) > Date.now()))
       ) {
         hitl?.refreshPending?.()

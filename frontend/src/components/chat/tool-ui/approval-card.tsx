@@ -1,6 +1,6 @@
 'use client'
 
-import { ImageConsent, readCost } from '@/components/approvals/image-consent'
+import { ImageConsent, readCost, validCostChoices } from '@/components/approvals/image-consent'
 
 import { useApprovalNavigation } from '../approval-navigation'
 import { ConversationRecipient } from '@/components/shared/conversation-recipient'
@@ -258,11 +258,9 @@ function ApprovalFields({
   const isPending = status.type !== 'complete' && status.type !== 'running' && result == null
   const paid = args?.cost_required === true || args?.cost_preview != null
   const cost = readCost(args?.cost_preview, args?.hitl_action_index)
-  const validPayment =
-    !!cost &&
-    args?.allowed_decisions?.length === 2 &&
-    args.allowed_decisions.includes('approve') &&
-    args.allowed_decisions.includes('reject')
+  const validPayment = !!cost && validCostChoices(args?.allowed_decisions)
+  const [reviewedCost, setReviewedCost] = useState<string | null>(null)
+  const quote = paid ? JSON.stringify(cost) : null
   const deadline = hitl?.deadlineFor?.(args?.hitl_interrupt_id, args?.hitl_action_index)
   const expiresAt =
     cost &&
@@ -288,12 +286,21 @@ function ApprovalFields({
     localResult?.decision !== 'rejected' &&
     (!recipient ||
       (reviewed && (reviewed.id !== recipient.id || reviewed.title !== recipient.title)))
+  const changedQuote =
+    localResult?.decision === 'approved' && (reviewedCost !== quote || (paid && !validPayment))
+  const blockBatch =
+    recipientBlocked ||
+    (grouped &&
+      isPending &&
+      !multi?.completed &&
+      !multi?.confirmed(actionIndex ?? -1) &&
+      ((paid && !localResult) || changedQuote || (paid && expired)))
   const setBlocked = multi?.setBlocked
   useLayoutEffect(() => {
-    if (!recipientBlocked || !setBlocked || typeof actionIndex !== 'number') return
+    if (!blockBatch || !setBlocked || typeof actionIndex !== 'number') return
     setBlocked(actionIndex, true)
     return () => setBlocked(actionIndex, false)
-  }, [actionIndex, recipientBlocked, setBlocked])
+  }, [actionIndex, blockBatch, setBlocked])
   const destination =
     grouped && args.tool_name === 'send_to_conversation' && permitted ? (
       <div className="wrap-anywhere text-sm font-medium">
@@ -321,6 +328,7 @@ function ApprovalFields({
           standardDecision,
           displayText,
           args?.hitl_interrupt_id,
+          cost?.expires_at,
         )
         return
       }
@@ -335,7 +343,7 @@ function ApprovalFields({
       }
       await hitl?.onResumeDecisions([standardDecision], displayText)
     },
-    [actionIndex, args, grouped, hitl, multi],
+    [actionIndex, args, cost?.expires_at, grouped, hitl, multi],
   )
 
   const canEdit =
@@ -405,6 +413,7 @@ function ApprovalFields({
       if (!grouped && addResult) addApprovalResultIfSupported(addResult, response)
       if (recipient && d !== 'rejected') setReviewed(recipient)
       setEdits({})
+      if (grouped && d === 'approved') setReviewedCost(quote)
       setLocalResult(response)
       setSubmitting(false)
       return true
@@ -430,6 +439,8 @@ function ApprovalFields({
       consentSession,
       paid,
       validPayment,
+      quote,
+      setReviewedCost,
     ],
   )
 
@@ -468,6 +479,7 @@ function ApprovalFields({
       !multi ||
       typeof idx !== 'number' ||
       !canRespond ||
+      paid ||
       !canApprove ||
       localResult !== null ||
       decision !== null ||
@@ -482,6 +494,7 @@ function ApprovalFields({
     multi,
     canRespond,
     canApprove,
+    paid,
     localResult,
     decision,
     showEdit,
@@ -508,6 +521,8 @@ function ApprovalFields({
     return (
       <div className="space-y-2 border-b py-3" data-testid={cardTestId} hidden={!groupedActive}>
         {destination}
+        {paid && <ImageConsent cost={cost} />}
+        {changedQuote && <p role="alert">{t('quoteChanged')}</p>}
         <ApprovalSummary
           title={label.display_name}
           description={label.description}

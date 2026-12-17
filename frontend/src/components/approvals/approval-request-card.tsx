@@ -1,6 +1,6 @@
 'use client'
 
-import { ImageConsent, readCost } from '@/components/approvals/image-consent'
+import { ImageConsent, readCost, validCostChoices } from '@/components/approvals/image-consent'
 
 import { ConversationRecipient } from '@/components/shared/conversation-recipient'
 import { escapeWithin } from '@/lib/display/escape-within'
@@ -133,7 +133,7 @@ function RequestFields({
         ),
       }))
     : request.actions.map((action, index) => {
-        if (!action.cost_required && !action.cost_preview) return action
+        if (!action.cost_required && action.cost_preview == null) return action
         const cost = readCost(action.cost_preview, index)
         return {
           ...action,
@@ -141,7 +141,10 @@ function RequestFields({
           allowed_decisions: action.allowed_decisions.filter(
             (value) =>
               value === 'reject' ||
-              (value === 'approve' && cost && Date.parse(cost.expires_at) > now.getTime()),
+              (value === 'approve' &&
+                validCostChoices(action.allowed_decisions) &&
+                cost &&
+                Date.parse(cost.expires_at) > Date.now()),
           ),
         }
       })
@@ -204,7 +207,16 @@ function RequestFields({
   }
 
   function submit(decisions: InboxDecision[]) {
-    if (decisions.some((d, i) => !actions[i]?.allowed_decisions.includes(d.type))) return
+    if (
+      decisions.some((d, i) => {
+        const action = actions[i]
+        if (!action?.allowed_decisions.includes(d.type)) return true
+        if (d.type !== 'approve' || !action.cost_required) return false
+        const cost = readCost(action.cost_preview, i)
+        return !cost || Date.parse(cost.expires_at) <= Date.now()
+      })
+    )
+      return
     decide.submit(decisions, {
       onSuccess: () => {
         toast.success(confirmation(decisions))
