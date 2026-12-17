@@ -81,3 +81,32 @@ it.each([true, false])(
     await waitFor(() => expect(dialog.queryByRole('textbox')).toBeNull())
   },
 )
+
+it('shows delayed messages outside the summary and deduplicates replayed events', async () => {
+  const entries = Array.from({ length: 40 }, (_, i) => ({
+    ...base,
+    id: String(i + 1),
+    kind: 'share',
+    text: '자료 ' + (i + 1),
+    status: i === 0 ? 'review' : i === 1 ? 'hold' : 'consumed',
+  }))
+  server.use(
+    http.get(path, () =>
+      HttpResponse.json({
+        messages: [...entries, entries[39]],
+        before: null,
+      }),
+    ),
+  )
+  const user = userEvent.setup()
+  render(<TeamMessages id="example" running={false} />)
+  const trigger = await screen.findByRole('button', { name: /40건 보기/ })
+  expect(trigger).toHaveTextContent('확인할 항목 2건')
+  expect(trigger).toHaveTextContent('자료 38')
+  expect(trigger).not.toHaveTextContent('자료 37')
+  await user.click(trigger)
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getAllByRole('article')).toHaveLength(40)
+  await user.click(dialog.getByRole('button', { name: /리서처 1.*반영 여부 확인 필요/ }))
+  expect(dialog.getByText('자료 1').closest('article')).toHaveFocus()
+})

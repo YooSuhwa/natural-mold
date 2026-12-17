@@ -3736,6 +3736,7 @@
       "title": "Team messages",
       "all": "All",
       "pending": "Questions for you ({count})",
+      "reviewCount": "{count, plural, one {# item to review} other {# items to review}}",
       "pendingName": "Answer the question from {name}",
       "view": "View {count}",
       "waiting": "Waiting for you",

@@ -3736,6 +3736,7 @@
       "title": "협업 내역",
       "all": "전체",
       "pending": "내 답변이 필요한 질문 {count}건",
+      "reviewCount": "확인할 항목 {count}건",
       "pendingName": "{name}의 질문에 답하기",
       "view": "{count}건 보기",
       "waiting": "내 답변 대기",

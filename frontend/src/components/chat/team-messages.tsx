@@ -168,7 +168,13 @@ export function TeamMessages({ id, running }: { id: string; running: boolean }) 
     !isOrgScopeCurrent(scope)
   )
     return null
-  const rows = query.data.pages.flatMap((p) => p.messages.toReversed())
+  const byId = new Map<string, Entry>()
+  for (const page of query.data.pages) {
+    for (const row of page.messages.toReversed()) {
+      if ((byId.get(row.id)?.version ?? -1) < row.version) byId.set(row.id, row)
+    }
+  }
+  const rows = [...byId.values()]
   if (!rows.length) return null
   const names = new Map<string, string>()
   for (const row of rows) {
@@ -176,6 +182,9 @@ export function TeamMessages({ id, running }: { id: string; running: boolean }) 
     names.set(row.to_id, safe(row.recipient))
   }
   const pending = rows.filter((row) => row.pending)
+  const needsReview = (row: Entry) =>
+    !row.pending && ['hold', 'review', 'expired', 'canceled'].includes(row.status)
+  const reviewCount = rows.filter(needsReview).length
   const selected = names.has(filter) ? filter : ''
   const visible = rows.filter(
     (row) => !selected || row.from_id === selected || row.to_id === selected,
@@ -203,6 +212,7 @@ export function TeamMessages({ id, running }: { id: string; running: boolean }) 
       >
         <span className="text-xs font-medium text-primary-strong-text">
           {pending.length ? t('pending', { count: pending.length }) : t('title')} ·{' '}
+          {reviewCount > 0 && <>{t('reviewCount', { count: reviewCount })} · </>}
           {t('view', { count: rows.length })}
         </span>
         {summaries.map((row) => (
@@ -231,7 +241,7 @@ export function TeamMessages({ id, running }: { id: string; running: boolean }) 
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
           {visible
-            .filter((row) => row.pending)
+            .filter((row) => row.pending || needsReview(row))
             .map((row) => (
               <Button
                 key={row.id}
@@ -240,7 +250,13 @@ export function TeamMessages({ id, running }: { id: string; running: boolean }) 
                 className="block max-w-full truncate"
                 onClick={() => jump(row.id)}
               >
-                {t('pendingName', { name: safe(row.sender) })}
+                {row.pending ? (
+                  t('pendingName', { name: safe(row.sender) })
+                ) : (
+                  <>
+                    {safe(row.sender)} · {t('status.' + row.status)}
+                  </>
+                )}
               </Button>
             ))}
           {visible.map((row) => (
