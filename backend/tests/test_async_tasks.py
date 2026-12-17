@@ -819,3 +819,56 @@ async def test_delivered_result_links_only_the_matching_child_request(
     steer.sender_run_id = parent.run_id
     await db.commit()
     assert key not in await message_origins(db, conv, OWNER)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_background_agent_uses_distinct_registered_execution_per_delegation(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    from app.models.organization import Organization
+    from app.services.execution_contract.admission import request_for_run
+    from app.team.settings import Policy, save_policy
+
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {OWNER.tenant_id: [OWNER.org_id]})
+    monkeypatch.setattr(settings, "team_messaging_enabled", enabled)
+    root, child, conversation = await _seed_execution_tree(db)
+    model = await db.get_one(Model, child.model_id)
+    model.provider = "openai_compatible"
+    child.runtime_policy = {"version": 1}
+    db.add(AgentMemorySettings(agent_id=child.id, memory_policy_override="off"))
+    org = await db.get_one(Organization, OWNER.org_id)
+    org.settings = {
+        **(org.settings or {}),
+        "features": {**(org.settings or {}).get("features", {}), "agents.team_parent": True},
+    }
+    await db.flush()
+    for agent in (root, child):
+        await save_policy(
+            db, OWNER, agent.id, Policy(revision=0, team_parent=True, team_peer=False)
+        )
+    await db.commit()
+    run = await _parent_run(db, conversation)
+    parent = Parent(
+        TaskScope(OWNER, conversation.id, run.id),
+        AsyncSubagentTarget(str(child.id), "child", "Compare"),
+        run.id,
+    )
+    original = await request_for_run(db, run.id)
+    assert original
+    await db.commit()
+    first = await _start(db, parent)
+    duplicate = await _start(db, parent)
+    second = await _start(db, parent, call="call-2")
+    assert first.id == duplicate.id != second.id
+    seen = set()
+    for job in [first, second]:
+        req = await request_for_run(db, job.child_run_id)
+        if enabled:
+            assert req and req.origin_request_id == original.request_id
+            assert req.conversation_id == job.child_conversation_id
+            assert req.source_id == str(job.id)
+            assert req.request_id not in seen
+            seen.add(req.request_id)
+        else:
+            assert req is None
