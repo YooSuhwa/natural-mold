@@ -26,7 +26,7 @@ from tests.test_research_search_policy import attempt_count, set_policy
 async def setup(db, monkeypatch):
     monkeypatch.setattr(settings, "research_company_keys", True)
     monkeypatch.setattr(settings, "research_tavily_enabled", True)
-    monkeypatch.setattr(settings, "tavily_api_key", "never-this-key")
+    monkeypatch.setenv("TAVILY_API_KEY", "never-this-key")
     await seed_conversation_with_agent()
     subject = Subject(CTX.tenant_id, CTX.org_id, CTX.user_id)
     tenant = await db.get_one(Tenant, subject.tenant_id)

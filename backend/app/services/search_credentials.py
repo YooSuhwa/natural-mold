@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -41,21 +41,33 @@ from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.services.research_search_policy import Provider, SearchPolicyError
 from app.tenancy.limit_usage import Subject, period_of
 
-_call = ContextVar[ToolDispatch | None]("search_dispatch", default=None)
+
+@dataclass
+class SearchDispatch:
+    call: ToolDispatch
+    started: bool = False
+    rejected: bool = False
+
+
+def local_search_rejection(error: Exception) -> None:
+    from app.tools.definitions.search_transport import ResearchSearchError
+
+    scope = _call.get()
+    if scope and not scope.started and isinstance(error, (SearchPolicyError, ResearchSearchError)):
+        scope.rejected = True
+
+
+_call = ContextVar[SearchDispatch | None]("search_dispatch", default=None)
 
 
 @contextmanager
-def search_dispatch_scope(call: ToolDispatch) -> Iterator[None]:
-    token = _call.set(call)
+def search_dispatch_scope(call: ToolDispatch) -> Iterator[SearchDispatch]:
+    scope = SearchDispatch(call)
+    token = _call.set(scope)
     try:
-        yield
+        yield scope
     finally:
         _call.reset(token)
-
-
-def company_route() -> bool:
-    fence = current_run_fence()
-    return settings.research_company_keys or bool(fence and fence.company_search)
 
 
 def selection(tenant: Tenant) -> CompanySearch | None:
@@ -165,7 +177,10 @@ class Dispatch:
 async def reserve_dispatch(
     db: AsyncSession, fence: RunFence, subject: Subject, provider: Provider, payload: dict[str, Any]
 ) -> Dispatch:
-    call = _call.get()
+    scope = _call.get()
+    if not scope:
+        raise SearchPolicyError("execution_path_unsupported")
+    call = scope.call
     ctx = fence.tenant
     if (
         not call
@@ -245,6 +260,7 @@ async def reserve_dispatch(
     )
     if not settings.research_company_keys or (credits and not settings.research_tavily_enabled):
         raise SearchPolicyError("provider_disabled")
+    scope.started = True
     await db.commit()
     return Dispatch(claim.attempt_id, prepared, amount, actor.participant_id, pins)
 
@@ -268,10 +284,11 @@ async def _finish(fence: RunFence, sent: Dispatch, *, success: bool) -> None:
             )
 
 
-async def send_search(
-    subject: Subject | None, provider: Provider, payload: dict[str, Any], client: httpx.AsyncClient
-) -> dict[str, Any]:
-    from app.tools.definitions.search_transport import SearchUnavailable, provider_post
+@asynccontextmanager
+async def dispatch(
+    subject: Subject | None, provider: Provider, payload: dict[str, Any]
+) -> AsyncIterator[Prepared]:
+    from app.tools.definitions.search_transport import SearchUnavailable
 
     fence = current_run_fence()
     if not subject or not fence:
@@ -282,15 +299,7 @@ async def send_search(
     except ContractError as error:
         raise SearchPolicyError("search_dispatch_blocked") from error
     try:
-        if provider == "tavily":
-            data = await provider_post(
-                client,
-                sent.binding.endpoint,
-                json=payload,
-                headers={"Authorization": f"Bearer {sent.binding.key}"},
-            )
-        else:
-            data = await provider_post(client, sent.binding.endpoint, data=payload)
+        yield sent.binding
     except SearchUnavailable as error:
         await _finish(fence, sent, success=False)
         if error.http_status is None:
@@ -307,4 +316,21 @@ async def send_search(
         current = await prepare_credential(db, subject, provider, lock=False)
         if current.version != sent.binding.version:
             raise SearchPolicyError("search_connection_changed")
+
+
+async def send_search(
+    subject: Subject | None, provider: Provider, payload: dict[str, Any], client: httpx.AsyncClient
+) -> dict[str, Any]:
+    from app.tools.definitions.search_transport import provider_post
+
+    async with dispatch(subject, provider, payload) as binding:
+        if provider == "tavily":
+            data = await provider_post(
+                client,
+                binding.endpoint,
+                json=payload,
+                headers={"Authorization": f"Bearer {binding.key}"},
+            )
+        else:
+            data = await provider_post(client, binding.endpoint, data=payload)
     return data

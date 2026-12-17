@@ -121,6 +121,17 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
   ).organization
   await apiPostJson(request, `${API_BASE}/api/me/active-org`, csrf, { org_id: org.id })
   try {
+    const company = `${API_BASE}/api/tenants/${home.tenant_id}`
+    const key = id.parse(await apiPostJson(request, `${company}/credentials`, csrf, {
+      name: 'Loopback search', definition_key: 'tavily', data: {api_key:'local-fixture-key'}, allowed_org_ids: [org.id],
+    }))
+    const selection = `${company}/search-settings/tavily`
+    const previous = await request.get(selection)
+    expect(previous.status()).toBe(200)
+    await apiJson(await request.put(selection, {
+      headers: {...csrf, 'If-Match':previous.headers()['etag']},
+      data: {mode:'bound', credential_id:key.id, unit_price:{amount:'0.01',currency:'USD'}},
+    }), 'Select the isolated company key')
     await setProviders(request, csrf, org.id, ['tavily', 'searxng'])
     const items = z
       .array(id.extend({ slug: z.string() }))

@@ -601,8 +601,14 @@ async def test_run_naver_search_uses_credential_headers(db: AsyncSession) -> Non
 
 
 @pytest.mark.asyncio
-async def test_run_tavily_search_uses_hosted_env_key(monkeypatch) -> None:
-    monkeypatch.setattr("app.config.settings.tavily_api_key", "tvly-test")
+async def test_run_tavily_search_uses_scoped_key(monkeypatch, db) -> None:
+    from tests.fixtures.search_dispatch import transport_scope
+    from tests.test_research_search_policy import set_policy
+
+    await set_policy(
+        db, research_search_policy.ResearchSearchActor(TEST_TENANT_ID, TEST_ORG_ID, TEST_USER_ID)
+    )
+    monkeypatch.setattr("app.services.search_credentials.dispatch", transport_scope("tvly-test"))
 
     monkeypatch.setattr(research_search_policy, "tenant_session", lambda _: TestSession())
     definition = tool_registry.get("tavily_search")
@@ -665,9 +671,8 @@ async def test_run_tavily_search_uses_hosted_env_key(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_run_tavily_search_requires_hosted_key(monkeypatch) -> None:
-    monkeypatch.setattr("app.config.settings.tavily_api_key", "")
-    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+async def test_run_tavily_search_ignores_hosted_key(monkeypatch) -> None:
+    monkeypatch.setenv("TAVILY_API_KEY", "forbidden")
 
     definition = tool_registry.get("tavily_search")
     assert definition is not None
@@ -677,7 +682,7 @@ async def test_run_tavily_search_requires_hosted_key(monkeypatch) -> None:
     async with httpx.AsyncClient(transport=transport) as client:
         with pytest.raises(
             ValueError,
-            match="TAVILY_API_KEY is not configured on the backend server",
+            match="execution_path_unsupported",
         ):
             await definition.runner(
                 ToolRunContext(

@@ -72,33 +72,24 @@ async def load_plan(actor: ResearchSearchActor | None) -> tuple[Provider, ...]:
         return policy.providers
 
 
-async def reserve_attempt(
-    actor: ResearchSearchActor | None, provider: Provider, *, legacy_tavily: bool = False
-) -> str | None:
-    """Commit one authorized attempt before HTTP, retaining the charge on unknown outcomes.
-
-    The previously published Tavily tool keeps its operator-hosted default only for
-    organizations that have never set a research search policy.
-    """
+async def reserve_attempt(actor: ResearchSearchActor | None, provider: Provider) -> str | None:
+    """Commit one authorized attempt before HTTP, retaining the charge on unknown outcomes."""
     if actor is None:
         raise SearchPolicyError("Research search requires an authorized organization")
     async with tenant_session(actor) as db, db.begin():
-        return await reserve_locked(db, actor, provider, legacy_tavily=legacy_tavily)
+        return await reserve_locked(db, actor, provider)
 
 
 async def reserve_locked(
-    db: AsyncSession, actor: ResearchSearchActor, provider: Provider, *, legacy_tavily: bool = False
+    db: AsyncSession, actor: ResearchSearchActor, provider: Provider
 ) -> str | None:
     tenant, policy = await authorized_policy(db, actor, lock=True)
     if policy is None:
-        if not legacy_tavily or provider != "tavily":
-            raise SearchPolicyError("Organization research search providers are not enabled")
-    elif provider not in policy.providers:
+        raise SearchPolicyError("Organization research search providers are not enabled")
+    if provider not in policy.providers:
         raise SearchPolicyError("Research search provider is not permitted")
     if any(state.exceeded for state in await limit_states(db, actor)):
         raise SearchPolicyError("Organization spend limit is exhausted")
-    if policy is None:
-        return None
     if policy.monthly_attempt_limit == 0:
         raise SearchPolicyError("Organization research search budget is exhausted")
     month_start = period_of(tenant.settings).start

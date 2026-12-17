@@ -261,7 +261,6 @@ def create_app() -> FastAPI:
             ) as client:
                 with (
                     patch.object(tool_factory, "_TOOL_HTTP_CLIENT", client),
-                    patch.object(settings, "tavily_api_key", TAVILY_KEY),
                     patch.dict(PROVIDER_MAP, {"e2e_scripted": ResearchScriptedModel}),
                 ):
                     async with original_lifespan(application):

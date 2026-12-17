@@ -937,6 +937,9 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 raise
             if isinstance(exc, GraphBubbleUp):
                 raise
+            from app.services.search_credentials import local_search_rejection
+
+            local_search_rejection(exc)
             failure = public_search_failure(exc)
             if hook_ctx is not None:
                 await hooks.run_failure(hook_ctx, failure)

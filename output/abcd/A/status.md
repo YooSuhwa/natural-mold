@@ -34,3 +34,7 @@
 - frontend company-search-tab, company-credential-dialog, org-web-section. 공용 자격증명 외 Tavily 숨김, 시험 동의·탭 재시도 키 유지, 조직별 월 잔여 횟수와 초기화 시각, 웹 정책 분리 저장.
 - 신규 API·S0 91 passed. 화면 회귀 7개 파일 143 passed. tsc, ESLint 오류 0, 번역·디자인·a11y 검사. 새 쿼리 키 위반 1건 수정 후 architecture strict 신규 0.
 - 3311/8311, 전용 moldy_e2e_scripted_research_abcd_a. Playwright 실제 회사 설정 데스크톱 중지·단가 저장, 390px 가상 화면 합성 키 등록·조직 지정·선택 저장, 조직 웹 정책 수정·저장, 문서 가로 넘침 0. 실제 Tavily 전송 OFF. PR/CI 제외.
+
+## B03b 로컬 전환
+- 두 도구에서 hosted_api_key, 설정 예시, 조직 미설정 예외 제거. OFF·미지원 경로는 전송 차단. 배포·기존 운영 워커 정리·회사별 운영 키 등록은 하지 않음. tests/fixtures/search_dispatch는 전송 형식 단위 시험에서만 인증 범위를 공급. test_search_dispatch는 실제 S0 경로와 HTTP 대역 사용.
+- 68 passed. 3311/8311, 전용 moldy_e2e_scripted_research_cut_abcd_a. deep-research-upgrade-fallback.spec.ts가 회사 키를 실제 API로 등록하고 이전 설치본을 갱신. 첫 실행에서 전송 전 기간 거절이 recovery_effect_unconfirmed로 처리되는 결함 재현. 검색 거절과 전송 개시를 구분한 뒤 1 passed (19.9s). 실제 채팅·PG·회복 경로, 스크립트 모델과 루프백 Tavily 503, SearXNG 200, 원본 인용 복원, 미지원 기간·권한 해제 시 추가 전송 0. 실제 외부 호출 없음.

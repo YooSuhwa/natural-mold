@@ -66,7 +66,6 @@ class Settings(AuthzSettings):
     basic_tools_v2: bool = False
     research_company_keys: bool = False
     research_tavily_enabled: bool = False
-    tavily_api_key: str = ""
 
     google_chat_webhook_url: str = ""
 

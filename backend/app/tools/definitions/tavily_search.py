@@ -1,21 +1,11 @@
-"""Tavily hosted web search tool.
-
-The API key is owned by the backend operator, not by individual users. This
-lets system skills depend on live web search without asking users to bind a
-credential for every installed skill.
-"""
+"""Tavily search with the organization-approved company credential."""
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
-import httpx
-
-from app.config import settings
 from app.guardrails.public_sources import has_signed_link
-from app.services import research_search_policy
-from app.tools.definitions.search_transport import ResearchSearchError, provider_post
+from app.tools.definitions.search_transport import ResearchSearchError
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.parameters import FieldDef, FieldKind
 from app.tools.risk import ToolRiskLevel
@@ -45,27 +35,16 @@ def _int_param(value: Any, default: int, minimum: int, maximum: int) -> int:
     return max(minimum, min(maximum, parsed))
 
 
-def hosted_api_key() -> str:
-    api_key = settings.tavily_api_key.strip() or os.environ.get("TAVILY_API_KEY", "").strip()
-    if not api_key:
-        raise ResearchSearchError("TAVILY_API_KEY is not configured on the backend server")
-
-    return api_key
-
-
-async def fetch_tavily(
-    client: httpx.AsyncClient, api_key: str, payload: dict[str, Any]
-) -> dict[str, Any]:
-    return await provider_post(
-        client,
-        "https://api.tavily.com/search",
-        headers={"Authorization": f"Bearer {api_key}"},
-        json=payload,
-    )
-
-
 async def _run_tavily_search(ctx: ToolRunContext) -> dict[str, Any]:
-    from app.services.search_credentials import company_route, send_search
+    from app.services.search_credentials import send_search
+
+    if ctx.credentials is not None or {
+        "api_key",
+        "credential_id",
+        "endpoint",
+        "authorization",
+    }.intersection(ctx.parameters):
+        raise ResearchSearchError("Use the approved organization search connection.")
 
     query = _string_param(ctx.parameters.get("query"))
     if not query:
@@ -88,13 +67,7 @@ async def _run_tavily_search(ctx: ToolRunContext) -> dict[str, Any]:
     if time_range:
         payload["time_range"] = time_range
 
-    if company_route():
-        data = await send_search(ctx.search_actor, "tavily", payload, ctx.http_client)
-    else:
-        api_key = hosted_api_key()
-        await research_search_policy.reserve_attempt(ctx.search_actor, "tavily", legacy_tavily=True)
-        data = await fetch_tavily(ctx.http_client, api_key, payload)
-
+    data = await send_search(ctx.search_actor, "tavily", payload, ctx.http_client)
     results = []
     for item in data.get("results") or []:
         if not isinstance(item, dict):

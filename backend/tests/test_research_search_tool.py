@@ -34,7 +34,11 @@ ENDPOINT = "https://internal-search.example/dept/search"
 @pytest.fixture
 def actor(monkeypatch: pytest.MonkeyPatch, org_fixture: OrgFixture) -> policy.ResearchSearchActor:
     monkeypatch.setattr(policy, "tenant_session", lambda _: TestSession())
-    monkeypatch.setattr("app.config.settings.tavily_api_key", "only-for-search-test")
+    from tests.fixtures.search_dispatch import transport_scope
+
+    monkeypatch.setattr(
+        "app.services.search_credentials.dispatch", transport_scope("only-for-search-test")
+    )
     return policy.ResearchSearchActor(org_fixture.tenant, org_fixture.first, org_fixture.user.id)
 
 
@@ -386,7 +390,9 @@ async def test_shared_transport_never_sends_or_accepts_provider_cookies_across_o
 
 async def test_malformed_legacy_row_is_a_public_terminal_error(
     actor: policy.ResearchSearchActor,
+    db: AsyncSession,
 ) -> None:
+    await permit(db, actor, ["tavily"])
     definition = registry.require("tavily_search")
     assert definition.runner
     async with httpx.AsyncClient(

@@ -49,18 +49,17 @@ async def attempt_count(db: AsyncSession) -> int:
     return int(await db.scalar(select(func.sum(ResearchSearchUsage.attempts))) or 0)
 
 
-async def test_unconfigured_org_keeps_only_existing_tavily_contract(
+async def test_unconfigured_org_stops_all_providers(
     db: AsyncSession, actor: search.ResearchSearchActor
 ) -> None:
-    assert await search.reserve_attempt(actor, "tavily", legacy_tavily=True) is None
     with pytest.raises(search.SearchPolicyError, match="not enabled"):
         await search.load_plan(actor)
     with pytest.raises(search.SearchPolicyError, match="not enabled"):
         await search.reserve_attempt(actor, "tavily")
     with pytest.raises(search.SearchPolicyError, match="not enabled"):
-        await search.reserve_attempt(actor, "searxng", legacy_tavily=True)
+        await search.reserve_attempt(actor, "searxng")
     with pytest.raises(search.SearchPolicyError, match="authorized organization"):
-        await search.reserve_attempt(None, "tavily", legacy_tavily=True)
+        await search.reserve_attempt(None, "tavily")
     assert await attempt_count(db) == 0
 
 
@@ -72,7 +71,7 @@ async def test_primary_and_fallback_share_one_monthly_budget(
     assert await search.reserve_attempt(actor, "tavily") is None
     assert await search.reserve_attempt(actor, "searxng") == ENDPOINT
     with pytest.raises(search.SearchPolicyError, match="budget is exhausted"):
-        await search.reserve_attempt(actor, "tavily", legacy_tavily=True)
+        await search.reserve_attempt(actor, "tavily")
     assert await attempt_count(db) == 2
 
 
@@ -81,7 +80,7 @@ async def test_explicit_policy_also_controls_legacy_tavily_and_membership_is_liv
 ) -> None:
     await set_policy(db, actor, providers=["searxng"])
     with pytest.raises(search.SearchPolicyError, match="not permitted"):
-        await search.reserve_attempt(actor, "tavily", legacy_tavily=True)
+        await search.reserve_attempt(actor, "tavily")
     assert await search.load_plan(actor) == ("searxng",)
     await db.execute(
         update(OrganizationMember)
@@ -146,7 +145,7 @@ async def test_malformed_stored_policy_rejects_default_without_exposing_configur
     with pytest.raises(
         search.SearchPolicyError, match="^Organization research search policy is invalid$"
     ):
-        await search.reserve_attempt(actor, "tavily", legacy_tavily=True)
+        await search.reserve_attempt(actor, "tavily")
     assert await attempt_count(db) == 0
 
 

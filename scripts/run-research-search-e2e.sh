@@ -62,7 +62,7 @@ export CORS_ALLOWED_ORIGINS="$E2E_BASE_URL,http://127.0.0.1:$E2E_FRONTEND_PORT"
 export NEXT_PUBLIC_API_BASE_URL="$E2E_API_BASE_URL" NEXT_TELEMETRY_DISABLED=1
 export NO_PROXY=localhost,127.0.0.1,::1 E2E_USER_EMAIL=playwright-e2e@moldy.dev E2E_USER_NAME="김서윤"
 export E2E_USER_PASSWORD; E2E_USER_PASSWORD=$("$py" -c 'import secrets; print(secrets.token_hex(18))')
-export E2E_AUTH_STATE_PATH="$run/auth.json" TAVILY_API_KEY=loopback-fixture
+export E2E_AUTH_STATE_PATH="$run/auth.json" RESEARCH_COMPANY_KEYS=true RESEARCH_TAVILY_ENABLED=true EXECUTION_CONTRACT_MODE=enforce
 export JWT_SECRET ENCRYPTION_KEYS; JWT_SECRET=$("$py" -c 'import secrets; print(secrets.token_hex(48))')
 ENCRYPTION_KEYS=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
 

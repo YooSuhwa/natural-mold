@@ -263,7 +263,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
             with (
                 before_read_return(record_read if call.read_only else None),
-                search_dispatch_scope(call),
+                search_dispatch_scope(call) as search,
             ):
                 response = await handler(request)
         except GraphBubbleUp:
@@ -273,6 +273,9 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 raise
             raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from exc
         if not call.read_only and isinstance(response, ToolMessage) and response.status == "error":
+            if search.rejected and not search.started and response.tool_call_id == call.call_id:
+                await _confirm(fence, call, response)
+                return response
             rejected = _rejected_result(call, response) if runtime_enabled() else None
             if rejected is None:
                 raise ToolRecoveryBlocked("recovery_effect_unconfirmed")

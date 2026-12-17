@@ -16,9 +16,7 @@ from app.services import research_search_policy
 from app.tools.definitions.search_transport import (
     ResearchSearchError,
     SearchUnavailable,
-    provider_post,
 )
-from app.tools.definitions.tavily_search import fetch_tavily, hosted_api_key
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.parameters import FieldDef, FieldKind
 from app.tools.risk import ToolRiskLevel
@@ -123,7 +121,15 @@ def _normalized_results(
 async def _search(
     ctx: ToolRunContext, request: SearchRequest, provider: SearchProvider
 ) -> list[dict[str, Any]]:
-    from app.services.search_credentials import company_route, send_search
+    from app.services.search_credentials import send_search
+
+    if ctx.credentials is not None or {
+        "api_key",
+        "credential_id",
+        "endpoint",
+        "authorization",
+    }.intersection(ctx.parameters):
+        raise ResearchSearchError("Use the approved organization search connection.")
 
     period = {"time_range": request.time_range} if request.time_range else {}
     payload: dict[str, Any] = (
@@ -137,17 +143,7 @@ async def _search(
         if provider == "tavily"
         else {"q": request.query, "format": "json", **period}
     )
-    if company_route():
-        data = await send_search(ctx.search_actor, provider, payload, ctx.http_client)
-    else:
-        key = hosted_api_key() if provider == "tavily" else ""
-        endpoint = await research_search_policy.reserve_attempt(ctx.search_actor, provider)
-        if provider == "tavily":
-            data = await fetch_tavily(ctx.http_client, key, payload)
-        elif endpoint:
-            data = await provider_post(ctx.http_client, endpoint, data=payload)
-        else:
-            raise ResearchSearchError("The approved search provider is not configured.")
+    data = await send_search(ctx.search_actor, provider, payload, ctx.http_client)
     if provider == "searxng" and not data["results"] and data.get("unresponsive_engines"):
         errors = data["unresponsive_engines"]
         if isinstance(errors, list) and all(

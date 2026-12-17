@@ -283,7 +283,8 @@ API 키를 모두 발급받으셨다면:
 1. /secrets 페이지로 이동
 2. 다음 키들을 등록:
    - OPENAI_API_KEY: OpenAI에서 발급받은 키
-   - TAVILY_API_KEY: Tavily에서 발급받은 키
+
+Tavily 검색 키는 회사 관리자가 회사 설정의 웹 검색에서 지정합니다.
 3. 저장
 ```
 
