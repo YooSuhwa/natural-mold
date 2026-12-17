@@ -187,7 +187,6 @@ async def listen_for_question(item: Launch, permit) -> UUID:
             or source.task.delegation_id != item.delegation
         ):
             raise deny()
-        # This child has launched. Its attempt cannot be replayed as an unstarted task.
         row.state = "queued"
         attempt.authority_digest = seal(row, attempt, item.lease.digest)
         await db.flush()

@@ -295,10 +295,10 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
                 make(
                     "start_team_task",
                     "Start a collaborative task by subagent_type and description. "
-                    "When one colleague needs information from another, start the answering "
+                    "Only for questions between two distinct subagents, start the answering "
                     "source with await_question=true first, then start the asker immediately. "
                     "The source waits for a question before doing any work. "
-                    "Never set this on the asker or a standalone assignment. "
+                    "Omit for askers and standalone work. Never delegate your own role. "
                     "Use wait_team_task with the returned task_id. "
                     "Answer questions before waiting again.",
                     StartTask,
