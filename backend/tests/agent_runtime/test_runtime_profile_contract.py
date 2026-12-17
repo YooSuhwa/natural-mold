@@ -25,7 +25,7 @@ from tests.agent_runtime.runtime_contract_helpers import (
     load_contract_fixture,
 )
 from tests.authz.unit_scope_fixture import unit_context
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
 
 _FIXTURE = "runtime_profiles_v1.json"
 _BUILDER_SESSION_ID = "00000000-0000-4000-8000-000000000008"
@@ -129,6 +129,8 @@ def _configure_component_fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     from app.agent_runtime import runtime_component_builder as rcb
 
     model = FakeListChatModel(responses=["profile-response"])
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
     monkeypatch.setattr(rcb, "_DATA_DIR", tmp_path)
     monkeypatch.setattr(rcb, "_build_model_candidates", lambda _cfg: [model])
     monkeypatch.setattr(
