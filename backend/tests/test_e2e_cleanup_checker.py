@@ -1309,3 +1309,107 @@ def test_portless_receipt_binds_each_listener_to_run_id(tmp_path: Path, field: s
     payload[field] = 9999
     with pytest.raises(ManifestValidationError, match="ports"):
         validate_payload(payload, repository_root=tmp_path)
+
+
+@pytest.mark.parametrize("synthetic", [False, True])
+def test_team_live_selection_through_final_receipt(tmp_path, monkeypatch, synthetic):
+    import e2e_cleanup_outcome as cleanup
+    import e2e_runner_playwright as runner
+    import final_attempt_review_contract as review
+    from e2e_runner_scenario import prepare_live_contract
+    from final_attempt_io import _canonical
+
+    project = "live-manual"
+    frontend = Path(__file__).resolve().parents[2] / "frontend"
+    node_binary = shutil.which("node")
+    assert node_binary
+    actual = json.loads(
+        subprocess.check_output(
+            [
+                node_binary,
+                "--input-type=module",
+                "-e",
+                "import {LIVE_E2E_CASES as cases} from './scripts/e2e-lane-runtime.mjs';"
+                "console.log(JSON.stringify(cases))",
+            ],
+            cwd=frontend,
+        )
+    )
+    assert {(r["spec"], r["title"]) for r in actual} == set(runner.CANONICAL_LIVE_CASES)
+    assert len(actual) == len(_LIVE_NODES)
+    assert tuple(_LIVE_NODES) == cleanup.LIVE_NODES == review.LIVE_NODES
+    if synthetic:
+        cases = tuple((r["spec"], r["title"]) for r in actual[:5]) + tuple(
+            ("e2e/team-messaging-live.spec.ts", f"L0{i} · 협업 시험") for i in range(1, 7)
+        )
+        monkeypatch.setattr(runner, "CANONICAL_LIVE_CASES", cases)
+        nodes = tuple(sorted(f"{project}::{spec}::{title}" for spec, title in cases))
+        for module in (cleanup, review):
+            monkeypatch.setattr(module, "LIVE_NODES", nodes)
+    env = {"E2E_LIVE_CASES_JSON": "[]"}
+    expected = prepare_live_contract("live", project, env)
+    raw = env["E2E_LIVE_CASES_JSON"]
+    assert runner.parse_live_cases(raw, project) == expected
+    ids = [n.node_id for n in expected]
+    assert ids == list(cleanup.LIVE_NODES)
+    payload, receipt = _final_f2_manifest(tmp_path, "live", project, ())
+    export = payload["export"]
+    old = Path(export["export_directory_absolute"])
+    new = old.with_name(old.name.split("-f2-")[0] + "-live")
+    old.rename(new)
+    export.update(
+        export_directory=str(new.relative_to(tmp_path)), export_directory_absolute=str(new)
+    )
+    payload.update(
+        lane="live",
+        owned_proxy=True,
+        frontend_port=3200,
+        backend_port=8201,
+        selected_ids=ids,
+        executed_ids=ids,
+        export_directory_absolute=str(new),
+        egress={
+            "enabled": True,
+            "clean_stop": True,
+            "records": [
+                {
+                    "method": "POST",
+                    "origin": "https://api.example.com",
+                    "path_class": "chat_completions",
+                    "status": 200,
+                    "count": 1,
+                }
+            ],
+        },
+    )
+    final = receipt.with_name("f3-live.json")
+
+    def validate(data):
+        final.write_bytes(_canonical(data))
+        final.chmod(0o600)
+        review._validate_final_e2e(tmp_path, final, payload["attempt_id"], payload["head_sha"])
+
+    validate(payload)
+    cases = json.loads(raw)
+    for i, node in enumerate(ids):
+        for bad in [cases[:i] + cases[i + 1 :], cases + [cases[i]]]:
+            with pytest.raises(runner.PlaywrightReceiptError):
+                runner.parse_live_cases(json.dumps(bad), project)
+        changed = [*cases]
+        changed[i] = {**cases[i], "title": f"변조 {i}"}
+        with pytest.raises(runner.PlaywrightReceiptError):
+            runner.assert_exact_selection(
+                runner.parse_live_cases(json.dumps(changed), project), expected
+            )
+        for altered in [
+            ids[:i] + ids[i + 1 :],
+            ids + [node],
+            ids[:i] + [node + "!"] + ids[i + 1 :],
+        ]:
+            data = {**payload, "selected_ids": altered, "executed_ids": altered}
+            with pytest.raises(ManifestValidationError):
+                validate_payload(data, repository_root=tmp_path, receipt_path=final)
+            with pytest.raises(review.LifecycleError):
+                validate(data)
+        with pytest.raises(review.LifecycleError):
+            validate({**payload, "skipped_ids": [node]})
