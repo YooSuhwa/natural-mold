@@ -109,3 +109,127 @@ async def test_restart_from_durable_interrupt(engines, monkeypatch, tmp_path):
                 await pg_slot(engines, monkeypatch, tmp_path, saver=saver, crash=crash)
         finally:
             await control.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(name))
+
+
+async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_settings(
+    monkeypatch,
+):
+    from datetime import UTC, datetime, timedelta
+
+    from alembic.config import Config
+    from pydantic import JsonValue
+    from sqlalchemy import text
+    from sqlalchemy.exc import ProgrammingError
+
+    from alembic import command
+    from app.authz.org_context import OrgContext
+    from app.config import settings
+    from app.feature_settings import TEAM_PARENT, TEAM_PEER
+    from app.models.approval_request import ApprovalRequest
+    from app.models.conversation_run import ConversationRun
+    from app.models.organization import Organization
+    from app.models.tool_connection_wait import ToolConnectionWait
+    from app.team.settings import Policy, read_policy, save_policy
+    from tests.authz.i06_rls_lab import BACKEND, async_url, rls_lab
+    from tests.integration.test_execution_contract import seed_chat
+
+    monkeypatch.setattr(settings, "team_messaging_enabled", False)
+    monkeypatch.setattr(settings, "team_split_enabled", False)
+    base = "i118_execution_contract"
+    with rls_lab(revision=base) as lab:
+        config = Config(str(BACKEND / "alembic.ini"))
+        config.set_main_option("script_location", str(BACKEND / "alembic"))
+        url = async_url(lab.admin_url)
+        config.attributes["database_url"] = url
+        engine = create_async_engine(url)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            ctx = OrgContext(uuid4(), uuid4(), uuid4())
+            features: dict[str, JsonValue] = {TEAM_PARENT: False, TEAM_PEER: True}
+            async with sessions() as db:
+                cid, aid = await seed_chat(db, ctx)
+                org = await db.get_one(Organization, ctx.org_id)
+                org.settings = {"features": features}
+                common = {
+                    "tenant_id": ctx.tenant_id,
+                    "org_id": ctx.org_id,
+                    "agent_id": aid,
+                    "conversation_id": cid,
+                }
+                run = ConversationRun(
+                    **common,
+                    user_id=ctx.user_id,
+                    source="chat",
+                    status="interrupted",
+                    interrupt_id="legacy",
+                )
+                db.add(run)
+                await db.flush()
+                approval = ApprovalRequest(
+                    **common,
+                    subject_user_id=ctx.user_id,
+                    decider_user_id=ctx.user_id,
+                    run_id=run.id,
+                    interrupt_id="legacy",
+                    args_digest="b" * 64,
+                    source="chat",
+                    expires_at=datetime.now(UTC) + timedelta(minutes=10),
+                )
+                wait = ToolConnectionWait(
+                    **common,
+                    user_id=ctx.user_id,
+                    source_run_id=run.id,
+                    target_kind="checkpoint",
+                    slots=[{"id": "legacy"}],
+                    status="waiting",
+                )
+                db.add_all([approval, wait])
+                await db.execute(text("CREATE TABLE team_tasks (sentinel integer)"))
+                await db.commit()
+
+            async def check_legacy():
+                async with sessions() as db:
+                    old = await db.get_one(ConversationRun, run.id)
+                    decision = await db.get_one(ApprovalRequest, approval.id)
+                    connection = await db.get_one(ToolConnectionWait, wait.id)
+                    assert old.status == "interrupted" and old.interrupt_id == "legacy"
+                    assert decision.run_id == old.id and decision.status == "pending"
+                    assert connection.source_run_id == old.id and connection.status == "waiting"
+                    assert (
+                        connection.slots == [{"id": "legacy"}]
+                        and not connection.continuation_run_id
+                    )
+                    assert connection.user_id == decision.decider_user_id == ctx.user_id
+                    assert (await db.get_one(Organization, ctx.org_id)).settings == {
+                        "features": features
+                    }
+
+            with pytest.raises(ProgrammingError, match="team_tasks.*already exists"):
+                await asyncio.to_thread(command.upgrade, config, "c7118_team_calls")
+            async with sessions() as db:
+                assert await db.scalar(text("SELECT version_num FROM alembic_version")) == base
+                assert not await db.scalar(text("SELECT to_regclass('team_settings')"))
+                await db.execute(text("DROP TABLE team_tasks"))
+                await db.commit()
+            await check_legacy()
+            for _ in range(2):
+                await asyncio.to_thread(command.upgrade, config, "c7118_team_calls")
+                await check_legacy()
+            async with sessions() as db:
+                assert (await read_policy(db, ctx, aid)).revision == 0
+                await save_policy(
+                    db, ctx, aid, Policy(revision=0, team_parent=False, team_peer=False)
+                )
+                await db.commit()
+            with pytest.raises(RuntimeError, match="team evidence must be retained"):
+                await asyncio.to_thread(command.downgrade, config, base)
+            await check_legacy()
+            async with sessions() as db:
+                assert (
+                    await db.scalar(text("SELECT version_num FROM alembic_version"))
+                    == "c7118_team_calls"
+                )
+                assert (await read_policy(db, ctx, aid)).revision == 1
+                assert await db.scalar(text("SELECT to_regclass('team_messages')"))
+        finally:
+            await engine.dispose()

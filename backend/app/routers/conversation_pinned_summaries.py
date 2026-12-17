@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.checkpointer import get_checkpointer
 from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
 from app.agent_runtime.message_utils import content_to_text, parse_msg_id
-from app.authz.conversation_scope import lock_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.dependencies import get_db, get_org_context, owned_conversation, verify_csrf
@@ -27,6 +26,7 @@ from app.services.conversation_pinned_summary_service import (
     PinSummaryTarget,
     SummarySource,
     get_summary,
+    lock_summary_source,
     pin_summary,
     serialize_summary,
     unpin_summary,
@@ -177,7 +177,7 @@ async def write_pinned_summary(
     _conv: PinnedConversationRef = Depends(owned_conversation),
     context: OrgContext = Depends(get_org_context),
 ) -> PinnedConversationSummaryResponse:
-    conv = await lock_private_conversation(db, conversation_id, context)
+    conv = await lock_summary_source(db, conversation_id, context)
     active, historical = await _load_sources(
         conversation_id, conv.active_branch_checkpoint_id, db=db, context=context
     )

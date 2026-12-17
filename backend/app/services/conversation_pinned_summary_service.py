@@ -79,18 +79,25 @@ def resolve_source_status(
     return "other_branch" if historical is not None else "deleted"
 
 
+async def lock_summary_source(
+    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
+) -> Conversation:
+    conversation = await require_private_conversation(db, conversation_id, context)
+    checked = conversation.memory_external_content_at
+    await require_derived_read(db, conversation)
+    locked = await lock_private_conversation(db, conversation_id, context)
+    if locked.memory_external_content_at != checked:
+        await require_derived_read(db, locked)
+    return locked
+
+
 async def pin_summary(
     db: AsyncSession,
     target: PinSummaryTarget,
 ) -> ConversationPinnedSummary:
     """Persist a bounded snapshot of an assistant message on the active branch."""
 
-    conversation = await require_private_conversation(db, target.conversation_id, target.context)
-    checked = conversation.memory_external_content_at
-    await require_derived_read(db, conversation)
-    locked = await lock_private_conversation(db, target.conversation_id, target.context)
-    if locked.memory_external_content_at != checked:
-        await require_derived_read(db, locked)
+    await lock_summary_source(db, target.conversation_id, target.context)
     lookup = _find_public_source if target.id_kind == "public" else _find_source
     source = lookup(target.active_sources, target.message_id)
     if source is None:

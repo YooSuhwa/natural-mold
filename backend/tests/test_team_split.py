@@ -139,8 +139,28 @@ async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monk
         await db.commit()
         assert await get_summary(db, row.id, ctx)
         await db.commit()
+        from httpx import ASGITransport, AsyncClient
+
+        from app.routers import conversation_pinned_summaries
+        from tests.test_conversation_pinned_summaries_router import _CheckpointSource, _isolated_app
+
+        selected = f"lc-run-{fence.run_id}"
+        record = _CheckpointSource("team-checkpoint", [AIMessage(id=selected, content=source.text)])
+        monkeypatch.setattr(conversation_pinned_summaries, "get_checkpointer", lambda: record)
+        app = _isolated_app(db, [seed.user])
+        path = f"/api/conversations/{fence.conversation_id}/pinned-summary"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            saved = await client.put(path, json={"message_id": selected})
+            assert saved.status_code == 200
+            assert (await client.get(path)).status_code == 200
+        await db.commit()
         agent = seed.graph.agent_id if dynamic else seed.child_agent_id
         await save_policy(db, ctx, agent, Policy(revision=1, team_parent=False, team_peer=True))
+        await db.commit()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.get(path)).status_code == 404
+            denied = await client.put(path, json={"message_id": selected})
+            assert denied.status_code == 404 and source.text not in denied.text
         await db.commit()
         with pytest.raises(ExecutionPermissionChanged):
             await require_current_context(db, fence)
