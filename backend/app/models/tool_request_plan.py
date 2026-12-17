@@ -28,3 +28,4 @@ class ToolRequestPlan(Base):
     scope_kind: Mapped[str] = mapped_column(default="org")
     basic_version: Mapped[int]
     search_version: Mapped[int]
+    search_digest: Mapped[str | None]

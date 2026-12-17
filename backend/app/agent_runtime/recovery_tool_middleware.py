@@ -259,7 +259,12 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
         await _require_owner(fence)
         try:
-            with before_read_return(record_read if call.read_only else None):
+            from app.services.search_credentials import search_dispatch_scope
+
+            with (
+                before_read_return(record_read if call.read_only else None),
+                search_dispatch_scope(call),
+            ):
                 response = await handler(request)
         except GraphBubbleUp:
             raise

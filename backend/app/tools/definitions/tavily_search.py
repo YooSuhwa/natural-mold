@@ -65,7 +65,8 @@ async def fetch_tavily(
 
 
 async def _run_tavily_search(ctx: ToolRunContext) -> dict[str, Any]:
-    api_key = hosted_api_key()
+    from app.services.search_credentials import company_route, send_search
+
     query = _string_param(ctx.parameters.get("query"))
     if not query:
         raise ResearchSearchError("query is required")
@@ -87,8 +88,12 @@ async def _run_tavily_search(ctx: ToolRunContext) -> dict[str, Any]:
     if time_range:
         payload["time_range"] = time_range
 
-    await research_search_policy.reserve_attempt(ctx.search_actor, "tavily", legacy_tavily=True)
-    data = await fetch_tavily(ctx.http_client, api_key, payload)
+    if company_route():
+        data = await send_search(ctx.search_actor, "tavily", payload, ctx.http_client)
+    else:
+        api_key = hosted_api_key()
+        await research_search_policy.reserve_attempt(ctx.search_actor, "tavily", legacy_tavily=True)
+        data = await fetch_tavily(ctx.http_client, api_key, payload)
 
     results = []
     for item in data.get("results") or []:

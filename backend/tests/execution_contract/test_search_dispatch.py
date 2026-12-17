@@ -1,0 +1,112 @@
+from dataclasses import replace
+from decimal import Decimal
+from uuid import uuid4
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from app.chat_recovery.fence import run_fence_scope
+from app.chat_recovery.receipts import ToolDispatch
+from app.config import settings
+from app.credentials.tenant_encryption import seal
+from app.models.credential import Credential
+from app.models.execution_contract import CompanyCharge, Effect, Reservation
+from app.models.organization import Tenant
+from app.models.research_dispatch import ResearchAttempt
+from app.services.research_search_policy import SearchPolicyError
+from app.services.search_credentials import search_dispatch_scope, send_search
+from app.tenancy.limit_usage import Subject
+from tests.execution_contract.test_chat import CTX
+from tests.execution_contract.test_tool_plans import start
+from tests.integration._seed import seed_conversation_with_agent
+from tests.test_research_search_policy import attempt_count, set_policy
+
+
+async def setup(db, monkeypatch):
+    monkeypatch.setattr(settings, "research_company_keys", True)
+    monkeypatch.setattr(settings, "research_tavily_enabled", True)
+    monkeypatch.setattr(settings, "tavily_api_key", "never-this-key")
+    await seed_conversation_with_agent()
+    subject = Subject(CTX.tenant_id, CTX.org_id, CTX.user_id)
+    tenant = await db.get_one(Tenant, subject.tenant_id)
+    key = Credential(
+        id=uuid4(),
+        tenant_id=tenant.id,
+        scope="tenant",
+        definition_key="tavily",
+        is_system=True,
+        name="test",
+        status="active",
+        allowed_hosts=["api.tavily.com"],
+    )
+    await seal(key, {"api_key": "synthetic"}, db=db)
+    db.add(key)
+    tenant.settings = {
+        **tenant.settings,
+        "credential_orgs": {str(key.id): [str(subject.org_id)]},
+        "search_credentials": {
+            "tavily": {
+                "credential_id": str(key.id),
+                "mode": "bound",
+                "unit_price": {"amount": "0.01", "currency": "USD"},
+            }
+        },
+    }
+    await set_policy(db, subject)
+    _, run, fence = await start(db)
+    assert fence.company_search
+    return replace(subject, agent_id=run.agent_id), fence, key
+
+
+@pytest.mark.parametrize(
+    "outcome", ["ok", "lost", "revoked", "changed", "stop", "wrong_org", "no_dispatch"]
+)
+async def test_dispatch_once(db, monkeypatch, outcome):
+    actor, fence, key = await setup(db, monkeypatch)
+    if outcome == "changed":
+        await seal(key, {"api_key": "new"}, db=db)
+    elif outcome == "revoked":
+        tenant = await db.get_one(Tenant, actor.tenant_id)
+        tenant.settings = {**tenant.settings, "credential_orgs": {}}
+    elif outcome == "stop":
+        monkeypatch.setattr(settings, "research_tavily_enabled", False)
+    elif outcome == "wrong_org":
+        actor = replace(actor, org_id=uuid4())
+    elif outcome == "no_dispatch":
+        fence = replace(fence, company_search=False)
+    await db.commit()
+    calls = []
+
+    async def request(req):
+        calls.append(req.url.host)
+        assert req.headers["authorization"] == "Bearer synthetic"
+        if outcome == "lost":
+            raise httpx.ReadTimeout("lost")
+        return httpx.Response(200, json={"results": []})
+
+    with (
+        run_fence_scope(fence),
+        search_dispatch_scope(ToolDispatch("call", "lookup", "a" * 64, False)),
+    ):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(request)) as client:
+            for i in range(2):
+
+                async def send():
+                    return await send_search(actor, "tavily", {"query": "fixture"}, client)
+
+                if i == 0 and outcome == "ok":
+                    assert await send() == {"results": []}
+                else:
+                    with pytest.raises(SearchPolicyError):
+                        await send()
+    sends = int(outcome in ("ok", "lost"))
+    assert calls == ["api.tavily.com"] * sends
+    assert await attempt_count(db) == sends
+    assert len((await db.scalars(select(ResearchAttempt))).all()) == sends
+    assert (await db.scalars(select(CompanyCharge.amount_usd))).all() == (
+        [Decimal("0.01")] if outcome == "ok" else []
+    )
+    if outcome == "lost":
+        assert await db.scalar(select(Reservation.state)) == "unknown"
+        assert await db.scalar(select(Effect.state)) == "unknown"

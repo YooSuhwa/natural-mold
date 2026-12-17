@@ -18,12 +18,21 @@ async def pin_tools(db: AsyncSession, req: ExecutionRequest) -> None:
         org = await db.get_one(Organization, req.org_id)
         if name := org.settings.get("default_timezone"):
             req.timezone = ZoneInfo(str(name)).key
+    version = None
+    if settings.research_company_keys:
+        from app.models.organization import Tenant
+        from app.services.search_credentials import policy_digest
+
+        version = await policy_digest(
+            db, await db.get_one(Tenant, req.tenant_id), await db.get_one(Organization, req.org_id)
+        )
     db.add(
         ToolRequestPlan(
             tenant_id=req.tenant_id,
             org_id=req.org_id,
             request_id=req.request_id,
             basic_version=2 if settings.basic_tools_v2 else 1,
+            search_digest=version,
             search_version=2 if settings.research_company_keys else 1,
         )
     )

@@ -43,6 +43,7 @@ PURPOSES: dict[str, frozenset[str]] = {
             "credentials/run_resolution.py",
             "agent_runtime/credential_resolution.py",
             "services/chat/image_description_provider.py",
+            "services/search_credentials.py",
         }
     ),
     "redaction": frozenset(

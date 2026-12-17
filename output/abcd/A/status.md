@@ -21,3 +21,7 @@
 ## B02
 - 04·08·09 credentials/definitions/tavily, company_use, tenant_encryption, rotation, services/tenants/company_credentials, routers/credentials. 회사 전용·고정 목적지, 공용 시험 차단, 지정 조직 및 선택 키 보호. 회사 키 전용 0x02 봉인과 회전, 기존 공유 키 0x01 유지.
 - 정의 총수 회귀 22 예상/23 실제를 확인하고 기존 22개 + 회사 전용 신규 1개로 명시. tests/test_tavily_company_keys.py, test_tenant_data_keys*, test_credential*, test_f10_decrypt_boundary 합계 115 passed.
+
+## B03a
+- services/search_credentials, tool_request_plan, research_search_policy, recovery_tool_middleware 및 research_dispatch, 독립 a_db34_search. 신규 경로 research_company_keys 기본 OFF. 승인·소속·연결 버전·긴급 중지 확인 후 S0 전송권/금액 예약과 월 집계를 원자적으로 저장. 응답 유실 시 unknown 보류. 테스트 중 잠금 순서 위반 수정 후 재검증.
+- tests/execution_contract/test_search_dispatch.py 7건 포함 151 passed (HTTP 대역). PostgreSQL 공통·검색·연결 회귀 18 passed. 기존 단위 목록 1255 passed (작업 중 기준). ruff, 변경 pyright 통과. 실키 전환·과금 대사 별도.

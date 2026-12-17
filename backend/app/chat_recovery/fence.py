@@ -50,6 +50,7 @@ class RunFence:
     credentials: tuple[CredentialPin, ...] = ()
     child_credentials: tuple[tuple[uuid.UUID, tuple[CredentialPin, ...]], ...] = ()
 
+    company_search: bool = False
     child_paths: tuple[tuple[str, uuid.UUID], ...] = ()
 
     def with_config(self, cfg: AgentConfig) -> RunFence:
@@ -117,6 +118,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         run.conversation_id,
         run.started_at,
         run.execution_contract_version,
+        company_search=(run.metadata_json or {}).get("search_version") == 2,
     )
 
 

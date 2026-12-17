@@ -123,46 +123,44 @@ def _normalized_results(
 async def _search(
     ctx: ToolRunContext, request: SearchRequest, provider: SearchProvider
 ) -> list[dict[str, Any]]:
-    key = hosted_api_key() if provider == "tavily" else ""
-    endpoint = await research_search_policy.reserve_attempt(ctx.search_actor, provider)
+    from app.services.search_credentials import company_route, send_search
+
     period = {"time_range": request.time_range} if request.time_range else {}
-    if provider == "tavily":
-        data = await fetch_tavily(
-            ctx.http_client,
-            key,
-            {
-                "query": request.query,
-                "max_results": request.max_results,
-                "include_published_date": True,
-                "filter_by_published_date": bool(period),
-                **period,
-            },
-        )
+    payload: dict[str, Any] = (
+        {
+            "query": request.query,
+            "max_results": request.max_results,
+            "include_published_date": True,
+            "filter_by_published_date": bool(period),
+            **period,
+        }
+        if provider == "tavily"
+        else {"q": request.query, "format": "json", **period}
+    )
+    if company_route():
+        data = await send_search(ctx.search_actor, provider, payload, ctx.http_client)
     else:
-        if not endpoint:
+        key = hosted_api_key() if provider == "tavily" else ""
+        endpoint = await research_search_policy.reserve_attempt(ctx.search_actor, provider)
+        if provider == "tavily":
+            data = await fetch_tavily(ctx.http_client, key, payload)
+        elif endpoint:
+            data = await provider_post(ctx.http_client, endpoint, data=payload)
+        else:
             raise ResearchSearchError("The approved search provider is not configured.")
-        data = await provider_post(
-            ctx.http_client,
-            endpoint,
-            data={
-                "q": request.query,
-                "format": "json",
-                **period,
-            },
+    if provider == "searxng" and not data["results"] and data.get("unresponsive_engines"):
+        errors = data["unresponsive_engines"]
+        if isinstance(errors, list) and all(
+            isinstance(row, list)
+            and len(row) >= 2
+            and isinstance(row[1], str)
+            and row[1].casefold() in {"timeout", "http timeout", "connection error"}
+            for row in errors
+        ):
+            raise SearchUnavailable("Research search is temporarily unavailable. Retry later.")
+        raise ResearchSearchError(
+            "Search engines did not complete the request. Check provider settings."
         )
-        if not data["results"] and data.get("unresponsive_engines"):
-            errors = data["unresponsive_engines"]
-            if isinstance(errors, list) and all(
-                isinstance(row, list)
-                and len(row) >= 2
-                and isinstance(row[1], str)
-                and row[1].casefold() in {"timeout", "http timeout", "connection error"}
-                for row in errors
-            ):
-                raise SearchUnavailable("Research search is temporarily unavailable. Retry later.")
-            raise ResearchSearchError(
-                "Search engines did not complete the request. Check provider settings."
-            )
     return _normalized_results(data["results"], request, provider)
 
 
