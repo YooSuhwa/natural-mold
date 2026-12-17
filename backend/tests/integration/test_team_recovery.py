@@ -233,3 +233,97 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
                 assert await db.scalar(text("SELECT to_regclass('team_messages')"))
         finally:
             await engine.dispose()
+
+
+def _cut_batch(pipe, url, root, child, boundary):
+    async def run():
+        from app.chat_recovery import fence
+        from app.config import settings
+        from app.database import tenant_session
+        from app.team.live import claim_next, observe_output
+        from app.team.messages import send
+
+        ctx = root.fence.tenant
+        settings.db_rls_enabled = True
+        settings.team_messaging_budget = Decimal("100")
+        settings.execution_contract_mode = "enforce"
+        settings.execution_contract_trials = {ctx.tenant_id: [ctx.org_id]}
+        fence.async_session = async_sessionmaker(create_async_engine(url), expire_on_commit=False)
+        async with tenant_session(ctx, maker=fence.async_session) as db:
+            row = await send(db, child, "39", "share", "본문 39", to=root.task_id)
+            await db.flush()
+            if boundary != "before":
+                await db.commit()
+            if boundary == "output":
+                with fence.run_fence_scope(root.fence):
+                    items = await claim_next(root.fence)
+                    assert len(items) == 5
+                    await observe_output(root.fence, set(items), "unconfirmed", uuid4())
+            pipe.send(row.id)
+            pipe.recv()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("boundary", ["before", "committed", "output"])
+async def test_takeover_preserves_35_consumed_and_5_unread(engines, monkeypatch, boundary):
+    from dataclasses import replace
+
+    from app.chat_recovery import fence
+    from app.database import tenant_session
+    from app.models.execution_contract import Attempt, Reservation
+    from app.models.team import Message
+    from app.team.live import claim_next
+    from app.team.messages import send
+    from tests.integration.test_team_messages import _batch_team, _consume_batch
+
+    sessions, root, children = await _batch_team(engines, monkeypatch)
+    ctx = root.fence.tenant
+    ids = []
+    async with tenant_session(ctx, maker=sessions) as db:
+        for i in range(39):
+            row = await send(db, children[i % 7], str(i), "share", f"본문 {i}", to=root.task_id)
+            ids.append(row.id)
+            await db.commit()
+            if i == 34:
+                await _consume_batch(sessions, root, ids, monkeypatch, count=35)
+    spawn = multiprocessing.get_context("spawn")
+    reader, worker = spawn.Pipe()
+    child = children[39 % 7]
+    proc = spawn.Process(target=_cut_batch, args=(worker, engines[1].url, root, child, boundary))
+    proc.start()
+    worker.close()
+    try:
+        assert await asyncio.to_thread(reader.poll, 60)
+        last = reader.recv()
+    finally:
+        proc.kill()
+        await asyncio.to_thread(proc.join, 10)
+        reader.close()
+    assert proc.exitcode == -signal.SIGKILL
+    proc.close()
+    async with tenant_session(ctx, maker=sessions) as db:
+        run = await fence.lock_run_fence(db, root.fence)
+        token = fence.claim_run_owner(run, "replacement")
+        await db.commit()
+        with pytest.raises(fence.RunOwnershipLost):
+            await send(db, child, "old", "share", "이전 워커", to=root.task_id)
+        await db.rollback()
+        for _ in range(2):
+            saved = await send(
+                db, replace(child, fence=token), "39", "share", "본문 39", to=root.task_id
+            )
+            await db.commit()
+            assert (saved.id == last) == (boundary != "before")
+        if boundary == "output":
+            with fence.run_fence_scope(token):
+                assert await claim_next(token) == {}
+        rows = list(await db.scalars(select(Message).order_by(Message.sequence)))
+        assert [m.id for m in rows] == [*ids, saved.id]
+        assert all(m.read_at and m.state == "consumed" for m in rows[:35])
+        assert len({m.model_event_id for m in rows[:35]}) == 1
+        assert all(not m.read_at and not m.consuming_checkpoint for m in rows[35:])
+        assert {m.state for m in rows[35:]} == ({"inflight"} if boundary == "output" else {"next"})
+        expected = 2 if boundary == "output" else 1
+        assert len((await db.scalars(select(Reservation))).all()) == expected
+        assert len((await db.scalars(select(Attempt))).all()) == expected

@@ -29,7 +29,7 @@ from tests.test_team_messages import members
 pytestmark = pytest.mark.integration
 
 
-async def test_concurrent_questions_and_rls(engines, monkeypatch):
+async def _batch_team(engines, monkeypatch):
     from decimal import Decimal
 
     from app.models.agent import Agent
@@ -51,6 +51,13 @@ async def test_concurrent_questions_and_rls(engines, monkeypatch):
         model.cost_per_input_token = model.cost_per_output_token = Decimal("0.0001")
         await db.commit()
     root, *children = await _start(sessions, ctx, cid, 7)
+    return sessions, root, children
+
+
+async def test_concurrent_questions_and_rls(engines, monkeypatch):
+    admin, _ = engines
+    sessions, root, children = await _batch_team(engines, monkeypatch)
+    ctx = root.fence.tenant
     limit = asyncio.Semaphore(2)
 
     async def submit(i):
@@ -100,7 +107,7 @@ async def test_concurrent_questions_and_rls(engines, monkeypatch):
                 assert await db.scalar(select(func.count()).select_from(table)) == 0
 
 
-async def _consume_batch(sessions, root, messages, monkeypatch):
+async def _consume_batch(sessions, root, messages, monkeypatch, *, count=40):
     from langchain.agents import create_agent
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
     from langchain_core.messages import AIMessage, HumanMessage
@@ -134,7 +141,7 @@ async def _consume_batch(sessions, root, messages, monkeypatch):
     async with tenant_session(token.tenant, maker=sessions) as db:
         rows = list(await db.scalars(select(Message).order_by(Message.sequence)))
         assert {m.id for m in rows} == set(messages)
-        assert len(seen) == 2 and len(seen[0]) == 41
+        assert len(rows) == count and len(seen) == 2 and len(seen[0]) == count + 1
         assert all(str(m.id) in text for m, text in zip(rows, seen[0][1:], strict=True))
         assert seen[1] == ["수집", "확인"]
         assert all(m.state == "consumed" and m.read_at and m.consuming_checkpoint for m in rows)
