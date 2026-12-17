@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 
-import { tenantCatalogApi } from '@/lib/api/tenant-catalog'
+import { tenantCatalogApi, type SearchProbeInput } from '@/lib/api/tenant-catalog'
 import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
 import type {
   CompanySearchChoice,
@@ -26,8 +26,8 @@ export function useCompanySearch(tenantId: string) {
     ({ data, version }: { data: CompanySearchChoice; version: string }) =>
       tenantCatalogApi.saveSearch(tenantId, data, version),
   )
-  const probe = useTenantMutation(tenantId, ({ id, token }: { id: string; token: string }) =>
-    tenantCatalogApi.probe(tenantId, id, token),
+  const probe = useTenantMutation(tenantId, (input: SearchProbeInput) =>
+    tenantCatalogApi.probe(tenantId, input),
   )
   return { query, save, probe }
 }

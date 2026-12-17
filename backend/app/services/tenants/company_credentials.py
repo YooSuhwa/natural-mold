@@ -185,6 +185,9 @@ async def update_company_credential(
         credential.status = payload.status
     if payload.data is not None:
         await tenant_encryption.seal(credential, dict(payload.data), db=mutation.db)
+        if credential.definition_key == "tavily":
+            credential.last_tested_at = None
+            credential.last_test_result = None
     orgs = None
     if "allowed_org_ids" in payload.model_fields_set:
         orgs = await require_company_orgs(mutation.db, tenant.id, payload.allowed_org_ids or [])

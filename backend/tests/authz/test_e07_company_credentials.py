@@ -192,8 +192,21 @@ async def test_paid_probe_one_send(
     assert (await client.post(SEARCH + "/probe", headers=headers, json=body)).is_error
     assert not calls
     monkeypatch.setattr(settings, "research_tavily_enabled", True)
-    for _ in range(2):
-        response = await client.post(SEARCH + "/probe", headers=headers, json=body)
+    revision = created.json()["updated_at"]
+    consent = {
+        **body,
+        "expected_revision": revision,
+        "expected_price": {"currency": "USD", "amount": "0.01"},
+    }
+    for invalid in (
+        {"expected_revision": "2020-01-01T00:00:00"},
+        {"expected_price": {"currency": "USD", "amount": "0.02"}},
+    ):
+        stale = await client.post(SEARCH + "/probe", headers=headers, json={**consent, **invalid})
+        assert stale.status_code == 409
+        assert not calls
+    for request in (consent, body):
+        response = await client.post(SEARCH + "/probe", headers=headers, json=request)
         assert response.status_code == 200, response.text
         assert response.json()["outcome"] == outcome and SECRET not in response.text
     assert calls == ["tavily"]
@@ -209,3 +222,14 @@ async def test_paid_probe_one_send(
     assert updated.status_code == 200
     assert (await client.post(SEARCH + "/probe", headers=headers, json=body)).status_code == 409
     assert calls == ["tavily"]
+
+    tested = await db.get_one(Credential, UUID(key), populate_existing=True)
+    assert tested.last_tested_at and tested.last_test_result
+    assert tested.last_test_result["outcome"] == outcome
+    rotated = await client.patch(f"{CREDENTIALS}/{key}", json={"data": {"api_key": SECRET + "2"}})
+    assert rotated.status_code == 200
+    current_key = await db.get_one(Credential, UUID(key), populate_existing=True)
+    assert current_key.last_tested_at is None and current_key.last_test_result is None
+    assert (await client.post(SEARCH + "/probe", headers=headers, json=body)).status_code == 409
+    assert calls == ["tavily"]
+    assert len((await db.scalars(select(CompanyCharge))).all()) == int(status == 200)

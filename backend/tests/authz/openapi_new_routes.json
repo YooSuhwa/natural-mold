@@ -62123,6 +62123,28 @@
           "format": "uuid",
           "title": "Credential Id",
           "type": "string"
+        },
+        "expected_price": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UnitPrice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Revision"
         }
       },
       "required": [

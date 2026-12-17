@@ -100,6 +100,14 @@ async def run_probe(
     revision = key.connection_revision
     config = selection(tenant)
     unit = config.unit_price if config else None
+    if payload.expected_revision is not None and (
+        payload.expected_revision != key.updated_at or payload.expected_price != unit
+    ):
+        raise AppError(
+            code="request_conflict",
+            status=409,
+            message="시험할 키나 단가가 변경되었습니다. 다시 확인해 주세요.",
+        )
     plan = digest(["tavily.basic", str(key.id), revision, unit.model_dump() if unit else None])
     identity = {"tenant_id": tenant.id, "actor_id": change.actor.id, "key_digest": digest(token)}
     previous = await db.scalar(select(ResearchProbe).filter_by(**identity))

@@ -28,6 +28,8 @@ export const tenantCatalogApiMock = {
     updateModel: vi.fn(),
     deleteModel: vi.fn(),
     listCredentials: vi.fn(),
+    getSearch: vi.fn(),
+    probe: vi.fn(),
     createCredential: vi.fn(),
     updateCredential: vi.fn(),
     deleteCredential: vi.fn(),

@@ -39,9 +39,13 @@ class Probe(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=False)
     credential_id: UUID
     confirm_cost: bool = Field(strict=True)
+    expected_revision: datetime | None = None
+    expected_price: UnitPrice | None = None
 
     @model_validator(mode="after")
     def consent(self) -> Self:
+        if (self.expected_revision is None) != (self.expected_price is None):
+            raise ValueError("Confirm both the credential revision and the price")
         if not self.confirm_cost:
             raise ValueError("Confirm cost")
         return self

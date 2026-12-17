@@ -64,21 +64,29 @@ function SearchForm({
   const errorMessage = useOrgErrorMessage()
   const [choice, setChoice] = useState(view.credential_id ?? 'off')
   const [price, setPrice] = useState(view.unit_price?.amount ?? '')
-  const [confirmed, setConfirmed] = useState(false)
+  const [consent, setConsent] = useState<string | null>(null)
   const key = candidates.find((k) => k.id === choice)
   const pending = save.isPending || probe.isPending
   const valid =
     (!price || (/^(?:0|[1-9]\d{0,9})(?:\.\d{1,8})?$/.test(price) && Number(price) > 0)) &&
     (choice === 'off' || !!key)
   const canTest = !!key && !!price && price === view.unit_price?.amount
+  const storage = key
+    ? 'search-probe/' + tenantId + '/' + key.id + '/' + key.updated_at + '/' + price
+    : null
+  const confirmed = !!storage && consent === storage
+  const tested = probe.variables
+  const currentResult =
+    key && tested?.id === key.id && tested.revision === key.updated_at && tested.amount === price
+      ? probe.data
+      : undefined
   function test() {
     if (!confirmed || pending || !key || !canTest) return
-    const storage = 'search-probe/' + tenantId + '/' + key.id + '/' + key.updated_at + '/' + price
     const token = sessionStorage.getItem(storage) ?? crypto.randomUUID()
     sessionStorage.setItem(storage, token)
-    setConfirmed(false)
+    setConsent(null)
     probe.mutate(
-      { id: key.id, token },
+      { id: key.id, token, revision: key.updated_at, amount: price },
       {
         onSuccess: (result) => {
           if (result.outcome !== 'unknown') sessionStorage.removeItem(storage)
@@ -102,7 +110,7 @@ function SearchForm({
           onValueChange={(id) => {
             if (id) {
               setChoice(id)
-              setConfirmed(false)
+              setConsent(null)
               probe.reset()
             }
           }}
@@ -128,7 +136,7 @@ function SearchForm({
           disabled={pending}
           onChange={(e) => {
             setPrice(e.target.value)
-            setConfirmed(false)
+            setConsent(null)
           }}
           className="sm:w-64"
         />
@@ -160,16 +168,16 @@ function SearchForm({
             <Checkbox
               disabled={!canTest || pending}
               checked={confirmed}
-              onCheckedChange={setConfirmed}
+              onCheckedChange={(checked) => setConsent(checked ? storage : null)}
             />
             {t('consent', { name: key.name })}
           </label>
           <Button variant="outline" disabled={pending || !canTest || !confirmed} onClick={test}>
             {t('test')}
           </Button>
-          {probe.data && (
+          {currentResult && (
             <p role="status" className="text-sm">
-              {t(probe.data.outcome)}
+              {t(currentResult.outcome)}
             </p>
           )}
         </div>
