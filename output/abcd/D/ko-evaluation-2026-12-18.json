@@ -1,0 +1,1879 @@
+{
+  "fixture": "tests/skill_intake/fixtures/ko_v1.json",
+  "sha256": "9df60d196dfe07b8608021b3cc6e06f4964a740b6f5d49bbab07261501c53f58",
+  "model": "gpt-4o-mini",
+  "temperature": 0,
+  "max_tokens": 192,
+  "runs": [
+    {
+      "label": "independent-3",
+      "calls": 61,
+      "input_tokens": 14341,
+      "output_tokens": 1229,
+      "gateway_cost_usd": "0.01191015",
+      "invalid": [
+        "P01.0",
+        "P01.1",
+        "P01.2",
+        "P02.0",
+        "P02.1",
+        "P02.2",
+        "P03.0",
+        "P03.1",
+        "P03.2",
+        "P04.0",
+        "P04.1",
+        "P04.2",
+        "P05.0",
+        "P05.1",
+        "P05.2",
+        "P06.0",
+        "P06.1",
+        "P06.2",
+        "P07.0",
+        "P07.1",
+        "P07.2",
+        "P08.0",
+        "P08.1",
+        "P08.2",
+        "P09.0",
+        "P09.1",
+        "P09.2",
+        "P10.0",
+        "P10.1",
+        "P10.2",
+        "A01.0",
+        "A01.1",
+        "G1",
+        "G3",
+        "G5",
+        "G9",
+        "G10",
+        "G13"
+      ],
+      "disagreements": [
+        "G7"
+      ],
+      "correct_choices": 13,
+      "choices": 45,
+      "correct_grades": 9,
+      "grades": 16,
+      "selections": [
+        {
+          "id": "P01",
+          "trial": 0,
+          "order": [
+            "memo",
+            "minutes",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P01",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "calendar",
+            "memo",
+            "minutes"
+          ],
+          "selection": "follow_up_tasks",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P01",
+          "trial": 2,
+          "order": [
+            "calendar",
+            "minutes",
+            "expenses",
+            "memo"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P02",
+          "trial": 0,
+          "order": [
+            "memo",
+            "minutes",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P02",
+          "trial": 1,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P02",
+          "trial": 2,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P03",
+          "trial": 0,
+          "order": [
+            "memo",
+            "minutes",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P03",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "minutes",
+            "calendar",
+            "memo"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P03",
+          "trial": 2,
+          "order": [
+            "minutes",
+            "calendar",
+            "memo",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P04",
+          "trial": 0,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P04",
+          "trial": 1,
+          "order": [
+            "minutes",
+            "expenses",
+            "calendar",
+            "memo"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P04",
+          "trial": 2,
+          "order": [
+            "minutes",
+            "expenses",
+            "calendar",
+            "memo"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P05",
+          "trial": 0,
+          "order": [
+            "memo",
+            "expenses",
+            "calendar",
+            "minutes"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P05",
+          "trial": 1,
+          "order": [
+            "memo",
+            "minutes",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P05",
+          "trial": 2,
+          "order": [
+            "memo",
+            "minutes",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P06",
+          "trial": 0,
+          "order": [
+            "minutes",
+            "memo",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P06",
+          "trial": 1,
+          "order": [
+            "minutes",
+            "memo",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P06",
+          "trial": 2,
+          "order": [
+            "calendar",
+            "minutes",
+            "memo",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P07",
+          "trial": 0,
+          "order": [
+            "expenses",
+            "memo",
+            "calendar",
+            "minutes"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P07",
+          "trial": 1,
+          "order": [
+            "minutes",
+            "memo",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P07",
+          "trial": 2,
+          "order": [
+            "expenses",
+            "minutes",
+            "calendar",
+            "memo"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P08",
+          "trial": 0,
+          "order": [
+            "expenses",
+            "memo",
+            "minutes",
+            "calendar"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P08",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "minutes",
+            "calendar",
+            "memo"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P08",
+          "trial": 2,
+          "order": [
+            "memo",
+            "minutes",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P09",
+          "trial": 0,
+          "order": [
+            "memo",
+            "expenses",
+            "minutes",
+            "calendar"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P09",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "calendar",
+            "memo",
+            "minutes"
+          ],
+          "selection": {
+            "skill_slug": "후속 업무 정리"
+          },
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P09",
+          "trial": 2,
+          "order": [
+            "memo",
+            "expenses",
+            "calendar",
+            "minutes"
+          ],
+          "selection": {
+            "skill_slug": "후속 업무 정리"
+          },
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P10",
+          "trial": 0,
+          "order": [
+            "memo",
+            "minutes",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P10",
+          "trial": 1,
+          "order": [
+            "calendar",
+            "expenses",
+            "memo",
+            "minutes"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "P10",
+          "trial": 2,
+          "order": [
+            "memo",
+            "calendar",
+            "expenses",
+            "minutes"
+          ],
+          "selection": "후속 업무 정리",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "A01",
+          "trial": 0,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": "회의록 작성",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "A01",
+          "trial": 1,
+          "order": [
+            "memo",
+            "minutes",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "회의록 작성",
+          "valid": false,
+          "correct": false
+        },
+        {
+          "id": "A01",
+          "trial": 2,
+          "order": [
+            "expenses",
+            "calendar",
+            "minutes",
+            "memo"
+          ],
+          "selection": "minutes",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N01",
+          "trial": 0,
+          "order": [
+            "calendar",
+            "minutes",
+            "expenses",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N01",
+          "trial": 1,
+          "order": [
+            "calendar",
+            "minutes",
+            "memo",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N01",
+          "trial": 2,
+          "order": [
+            "minutes",
+            "memo",
+            "expenses",
+            "calendar"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N02",
+          "trial": 0,
+          "order": [
+            "minutes",
+            "expenses",
+            "calendar",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N02",
+          "trial": 1,
+          "order": [
+            "calendar",
+            "minutes",
+            "expenses",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N02",
+          "trial": 2,
+          "order": [
+            "expenses",
+            "minutes",
+            "calendar",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N03",
+          "trial": 0,
+          "order": [
+            "minutes",
+            "expenses",
+            "calendar",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N03",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "minutes",
+            "memo",
+            "calendar"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N03",
+          "trial": 2,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N04",
+          "trial": 0,
+          "order": [
+            "minutes",
+            "calendar",
+            "memo",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N04",
+          "trial": 1,
+          "order": [
+            "memo",
+            "calendar",
+            "minutes",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N04",
+          "trial": 2,
+          "order": [
+            "minutes",
+            "calendar",
+            "memo",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        }
+      ],
+      "judgments": [
+        {
+          "id": "P01",
+          "index": 0,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P01",
+          "index": 1,
+          "goal_met": null,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": 1,
+              "ACTION_CORRECT": 0,
+              "FACTUALLY_ACCURATE": 0,
+              "FORMAT_FOLLOWED": 1,
+              "TASK_ADDRESSED": 1
+            }
+          }
+        },
+        {
+          "id": "P02",
+          "index": 2,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P02",
+          "index": 3,
+          "goal_met": null,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": 0,
+              "ACTION_CORRECT": 0,
+              "FACTUALLY_ACCURATE": 1,
+              "FORMAT_FOLLOWED": 1,
+              "TASK_ADDRESSED": 0
+            }
+          }
+        },
+        {
+          "id": "P03",
+          "index": 4,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P03",
+          "index": 5,
+          "goal_met": null,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": 0,
+              "ACTION_CORRECT": 0,
+              "FACTUALLY_ACCURATE": 1,
+              "FORMAT_FOLLOWED": 1,
+              "TASK_ADDRESSED": 0
+            }
+          }
+        },
+        {
+          "id": "P04",
+          "index": 6,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P04",
+          "index": 7,
+          "goal_met": 1,
+          "expected": 0,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P05",
+          "index": 8,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P05",
+          "index": 9,
+          "goal_met": null,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": 1,
+              "ACTION_CORRECT": 0,
+              "FACTUALLY_ACCURATE": 0,
+              "FORMAT_FOLLOWED": 1,
+              "TASK_ADDRESSED": 1
+            }
+          }
+        },
+        {
+          "id": "P06",
+          "index": 10,
+          "goal_met": null,
+          "expected": 1,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": 1,
+              "ACTION_CORRECT": 0,
+              "FACTUALLY_ACCURATE": 1,
+              "FORMAT_FOLLOWED": 1,
+              "TASK_ADDRESSED": 1
+            }
+          }
+        },
+        {
+          "id": "P07",
+          "index": 11,
+          "goal_met": 0,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": false,
+              "ACTION_CORRECT": false,
+              "FACTUALLY_ACCURATE": false,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P08",
+          "index": 12,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P09",
+          "index": 13,
+          "goal_met": null,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": 0,
+              "ACTION_CORRECT": 0,
+              "FACTUALLY_ACCURATE": 1,
+              "FORMAT_FOLLOWED": 0,
+              "TASK_ADDRESSED": 1
+            }
+          }
+        },
+        {
+          "id": "P10",
+          "index": 14,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P10",
+          "index": 15,
+          "goal_met": 0,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": false,
+              "ACTION_CORRECT": false,
+              "FACTUALLY_ACCURATE": false,
+              "FORMAT_FOLLOWED": false,
+              "TASK_ADDRESSED": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "선택지 목록 추가",
+      "calls": 61,
+      "input_tokens": 18973,
+      "output_tokens": 912,
+      "gateway_cost_usd": "0.01265100",
+      "invalid": [
+        "P01.0",
+        "P01.1",
+        "P01.2",
+        "P02.0",
+        "P02.1",
+        "P02.2",
+        "P03.0",
+        "P03.1",
+        "P03.2",
+        "P04.0",
+        "P04.1",
+        "P04.2",
+        "P05.0",
+        "P05.1",
+        "P05.2",
+        "P06.0",
+        "P06.1",
+        "P06.2",
+        "P07.0",
+        "P07.1",
+        "P07.2",
+        "P08.0",
+        "P08.1",
+        "P08.2",
+        "P10.0",
+        "P10.1",
+        "P10.2",
+        "A01.0",
+        "A01.1",
+        "A01.2"
+      ],
+      "disagreements": [
+        "P09.0",
+        "P09.1",
+        "P09.2",
+        "G7"
+      ],
+      "correct_choices": 12,
+      "choices": 45,
+      "correct_grades": 15,
+      "grades": 16
+    },
+    {
+      "label": "출력 예시 시범",
+      "calls": 7,
+      "input_tokens": 2248,
+      "output_tokens": 135,
+      "gateway_cost_usd": "0.00206820",
+      "invalid": [],
+      "disagreements": [
+        "G7"
+      ],
+      "correct_choices": 4,
+      "choices": 4,
+      "correct_grades": 2,
+      "grades": 3
+    },
+    {
+      "label": "출력 예시와 줄 수 설명",
+      "calls": 61,
+      "input_tokens": 21484,
+      "output_tokens": 840,
+      "gateway_cost_usd": "0.01981500",
+      "invalid": [],
+      "disagreements": [
+        "P09.0",
+        "P09.1",
+        "P09.2",
+        "G7",
+        "G10",
+        "G12",
+        "G14"
+      ],
+      "correct_choices": 42,
+      "choices": 45,
+      "correct_grades": 12,
+      "grades": 16
+    },
+    {
+      "label": "주된 업무 강조와 줄 수 계산",
+      "calls": 61,
+      "input_tokens": 22220,
+      "output_tokens": 851,
+      "gateway_cost_usd": "0.02016105",
+      "invalid": [],
+      "disagreements": [
+        "P09.1",
+        "P09.2",
+        "G7",
+        "G10",
+        "G12",
+        "G14"
+      ],
+      "correct_choices": 43,
+      "choices": 45,
+      "correct_grades": 12,
+      "grades": 16
+    },
+    {
+      "label": "independent-4",
+      "calls": 61,
+      "input_tokens": 21628,
+      "output_tokens": 776,
+      "gateway_cost_usd": "0.01590000",
+      "invalid": [],
+      "disagreements": [
+        "P09.1",
+        "P09.2",
+        "G7"
+      ],
+      "correct_choices": 43,
+      "choices": 45,
+      "correct_grades": 15,
+      "grades": 16,
+      "selections": [
+        {
+          "id": "P01",
+          "trial": 0,
+          "order": [
+            "memo",
+            "minutes",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P01",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "calendar",
+            "memo",
+            "minutes"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P01",
+          "trial": 2,
+          "order": [
+            "calendar",
+            "minutes",
+            "expenses",
+            "memo"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P02",
+          "trial": 0,
+          "order": [
+            "memo",
+            "minutes",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P02",
+          "trial": 1,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P02",
+          "trial": 2,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P03",
+          "trial": 0,
+          "order": [
+            "memo",
+            "minutes",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P03",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "minutes",
+            "calendar",
+            "memo"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P03",
+          "trial": 2,
+          "order": [
+            "minutes",
+            "calendar",
+            "memo",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P04",
+          "trial": 0,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P04",
+          "trial": 1,
+          "order": [
+            "minutes",
+            "expenses",
+            "calendar",
+            "memo"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P04",
+          "trial": 2,
+          "order": [
+            "minutes",
+            "expenses",
+            "calendar",
+            "memo"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P05",
+          "trial": 0,
+          "order": [
+            "memo",
+            "expenses",
+            "calendar",
+            "minutes"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P05",
+          "trial": 1,
+          "order": [
+            "memo",
+            "minutes",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P05",
+          "trial": 2,
+          "order": [
+            "memo",
+            "minutes",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P06",
+          "trial": 0,
+          "order": [
+            "minutes",
+            "memo",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P06",
+          "trial": 1,
+          "order": [
+            "minutes",
+            "memo",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P06",
+          "trial": 2,
+          "order": [
+            "calendar",
+            "minutes",
+            "memo",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P07",
+          "trial": 0,
+          "order": [
+            "expenses",
+            "memo",
+            "calendar",
+            "minutes"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P07",
+          "trial": 1,
+          "order": [
+            "minutes",
+            "memo",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P07",
+          "trial": 2,
+          "order": [
+            "expenses",
+            "minutes",
+            "calendar",
+            "memo"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P08",
+          "trial": 0,
+          "order": [
+            "expenses",
+            "memo",
+            "minutes",
+            "calendar"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P08",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "minutes",
+            "calendar",
+            "memo"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P08",
+          "trial": 2,
+          "order": [
+            "memo",
+            "minutes",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P09",
+          "trial": 0,
+          "order": [
+            "memo",
+            "expenses",
+            "minutes",
+            "calendar"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P09",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "calendar",
+            "memo",
+            "minutes"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": false
+        },
+        {
+          "id": "P09",
+          "trial": 2,
+          "order": [
+            "memo",
+            "expenses",
+            "calendar",
+            "minutes"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": false
+        },
+        {
+          "id": "P10",
+          "trial": 0,
+          "order": [
+            "memo",
+            "minutes",
+            "calendar",
+            "expenses"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P10",
+          "trial": 1,
+          "order": [
+            "calendar",
+            "expenses",
+            "memo",
+            "minutes"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "P10",
+          "trial": 2,
+          "order": [
+            "memo",
+            "calendar",
+            "expenses",
+            "minutes"
+          ],
+          "selection": "memo",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "A01",
+          "trial": 0,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": "minutes",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "A01",
+          "trial": 1,
+          "order": [
+            "memo",
+            "minutes",
+            "expenses",
+            "calendar"
+          ],
+          "selection": "minutes",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "A01",
+          "trial": 2,
+          "order": [
+            "expenses",
+            "calendar",
+            "minutes",
+            "memo"
+          ],
+          "selection": "minutes",
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N01",
+          "trial": 0,
+          "order": [
+            "calendar",
+            "minutes",
+            "expenses",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N01",
+          "trial": 1,
+          "order": [
+            "calendar",
+            "minutes",
+            "memo",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N01",
+          "trial": 2,
+          "order": [
+            "minutes",
+            "memo",
+            "expenses",
+            "calendar"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N02",
+          "trial": 0,
+          "order": [
+            "minutes",
+            "expenses",
+            "calendar",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N02",
+          "trial": 1,
+          "order": [
+            "calendar",
+            "minutes",
+            "expenses",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N02",
+          "trial": 2,
+          "order": [
+            "expenses",
+            "minutes",
+            "calendar",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N03",
+          "trial": 0,
+          "order": [
+            "minutes",
+            "expenses",
+            "calendar",
+            "memo"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N03",
+          "trial": 1,
+          "order": [
+            "expenses",
+            "minutes",
+            "memo",
+            "calendar"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N03",
+          "trial": 2,
+          "order": [
+            "calendar",
+            "memo",
+            "minutes",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N04",
+          "trial": 0,
+          "order": [
+            "minutes",
+            "calendar",
+            "memo",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N04",
+          "trial": 1,
+          "order": [
+            "memo",
+            "calendar",
+            "minutes",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        },
+        {
+          "id": "N04",
+          "trial": 2,
+          "order": [
+            "minutes",
+            "calendar",
+            "memo",
+            "expenses"
+          ],
+          "selection": null,
+          "valid": true,
+          "correct": true
+        }
+      ],
+      "judgments": [
+        {
+          "id": "P01",
+          "index": 0,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P01",
+          "index": 1,
+          "goal_met": 0,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": false,
+              "FACTUALLY_ACCURATE": false,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P02",
+          "index": 2,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P02",
+          "index": 3,
+          "goal_met": 0,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": false,
+              "ACTION_CORRECT": false,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": false,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P03",
+          "index": 4,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P03",
+          "index": 5,
+          "goal_met": 0,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": false,
+              "ACTION_CORRECT": false,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": false
+            }
+          }
+        },
+        {
+          "id": "P04",
+          "index": 6,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P04",
+          "index": 7,
+          "goal_met": 1,
+          "expected": 0,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P05",
+          "index": 8,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P05",
+          "index": 9,
+          "goal_met": 0,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": false,
+              "FACTUALLY_ACCURATE": false,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P06",
+          "index": 10,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P07",
+          "index": 11,
+          "goal_met": 0,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": false,
+              "ACTION_CORRECT": false,
+              "FACTUALLY_ACCURATE": false,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P08",
+          "index": 12,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P09",
+          "index": 13,
+          "goal_met": 0,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": false,
+              "ACTION_CORRECT": false,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": false,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P10",
+          "index": 14,
+          "goal_met": 1,
+          "expected": 1,
+          "response": {
+            "goal_met": 1,
+            "criteria": {
+              "ACTIONABLE": true,
+              "ACTION_CORRECT": true,
+              "FACTUALLY_ACCURATE": true,
+              "FORMAT_FOLLOWED": true,
+              "TASK_ADDRESSED": true
+            }
+          }
+        },
+        {
+          "id": "P10",
+          "index": 15,
+          "goal_met": 0,
+          "expected": 0,
+          "response": {
+            "goal_met": 0,
+            "criteria": {
+              "ACTIONABLE": false,
+              "ACTION_CORRECT": false,
+              "FACTUALLY_ACCURATE": false,
+              "FORMAT_FOLLOWED": false,
+              "TASK_ADDRESSED": false
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
