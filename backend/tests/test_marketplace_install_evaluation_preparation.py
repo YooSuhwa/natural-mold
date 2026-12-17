@@ -22,6 +22,7 @@ from tests.conftest import TEST_USER_ID
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_marketplace_install_with_embedded_evals_creates_evaluation_set(
     client: AsyncClient,
     db: AsyncSession,
@@ -55,6 +56,7 @@ async def test_marketplace_install_with_embedded_evals_creates_evaluation_set(
     assert await _run_count(db) == 0
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_marketplace_install_without_evals_succeeds_without_run(
     client: AsyncClient,
     db: AsyncSession,
@@ -74,6 +76,7 @@ async def test_marketplace_install_without_evals_succeeds_without_run(
     assert await _run_count(db) == 0
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_marketplace_install_succeeds_when_auto_prepare_fails(
     client: AsyncClient,
     db: AsyncSession,

@@ -39,6 +39,7 @@ async def fence(db, ctx, job):
         or row.state != "inspecting"
         or row.generation != job.payload["generation"]
         or utc(row.expires_at) <= now()
+        or not (await policy.current(db, ctx.tenant_id)).accepts(row.source)
     ):
         raise JobCanceled
     return row
@@ -129,9 +130,9 @@ async def complete(job, ctx, root, expected, profile, fingerprint, cached):
                         await asyncio.wait([task], timeout=20)
                         if not task.done():
                             await job.progress(45)
-                            job.check_canceled()
-                            if not job.owns_lease(asyncio.get_running_loop().time()):
-                                raise JobCanceled
+                            async with job.session() as db:
+                                await fence(db, ctx, job)
+                                await db.commit()
                     report = task.result()
             finally:
                 if not task.done():

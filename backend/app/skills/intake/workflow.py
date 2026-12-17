@@ -34,7 +34,18 @@ from app.skills.packager import extract_package
 from app.skills.staging import check_text, validate
 
 from . import policy, scanner
-from .evidence import decision, files, held, inspection, now, owner, profile_hash, scope, stage
+from .evidence import (
+    Candidate,
+    decision,
+    files,
+    held,
+    inspection,
+    now,
+    owner,
+    profile_hash,
+    scope,
+    stage,
+)
 
 JOB = "skill_inspect.v1"
 CLOSED = {"committed", "expired", "canceled", "rejected", "failed", "blocked"}
@@ -193,7 +204,7 @@ async def submit(
         elif isinstance(body, SkillCreate):
             parse_skill_md(body.content, require_metadata=True)
             (root / "SKILL.md").write_bytes(check_text(body.content))
-            candidate = Skill(
+            candidate = Candidate(
                 name=body.name,
                 slug=service.slugify(body.slug or body.name),
                 description=body.description,
@@ -202,7 +213,7 @@ async def submit(
         else:
             info = extract_package(body, root)
             md = validate(root)
-            candidate = Skill(
+            candidate = Candidate(
                 name=info.name,
                 slug=service.slugify(info.name),
                 description=info.description,

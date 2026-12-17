@@ -203,6 +203,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 (예: /runtime/<thread_id>/skills/<slug>/).
             command: 실행할 명령어 (예: python scripts/mark_seat.py search 회의실)
         """
+        if ctx.audit_kind == "skill_evaluation":
+            return "Error: test_approval_required"
         requested_slug = Path(skill_directory.strip("/")).name
         descriptor = ctx.descriptors.get(requested_slug)
         if descriptor is None:
@@ -217,9 +219,11 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         sandboxed = settings.skill_sandbox_enabled
         if settings.app_env == "production" and not sandboxed:
             return "Error: skill sandbox is required in production."
-        if (
-            not sandboxed
-            and (descriptor.execution_profile or {}).get("requires_sandbox", False) is not False
+        if not sandboxed and (
+            descriptor.inspection is not None
+            or ctx.recheck is not None
+            or ctx.audit_kind == "skill_builder.draft_test"
+            or (descriptor.execution_profile or {}).get("requires_sandbox", False) is not False
         ):
             return "Error: this skill requires an isolated skill sandbox."
         if ctx.requires_sandbox and not sandboxed:

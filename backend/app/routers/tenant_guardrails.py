@@ -345,9 +345,9 @@ def _intake_view(context):
         content = rules.model_dump(mode="json", exclude={"exceptions"})
     except ValueError:
         content = {
-            **IntakePolicy(stopped=True, execution_stopped=True).model_dump(
-                mode="json", exclude={"exceptions"}
-            ),
+            **IntakePolicy(
+                mode="off", evaluation_enabled=False, stopped=True, execution_stopped=True
+            ).model_dump(mode="json", exclude={"exceptions"}),
             "invalid": True,
         }
     return JSONResponse(
@@ -378,11 +378,13 @@ async def _intake_admin(db, context, match=None, *, read=False, repair: IntakePo
     except ValueError:
         if repair is None:
             raise AppError("invalid_policy", "반입 정책을 먼저 복구해 주세요.", 409) from None
+        if "mode" not in repair.model_fields_set:
+            repair.mode = "off"
         if not (repair.stopped and repair.execution_stopped and repair.mode == "off"):
             raise AppError(
                 "invalid_policy", "검사와 실행을 중지한 상태로 먼저 복구해 주세요.", 409
             ) from None
-        return fresh, IntakePolicy()
+        return fresh, IntakePolicy(mode="off", evaluation_enabled=False)
 
 
 async def _save_intake(db, fresh, rules):
@@ -415,9 +417,10 @@ async def update_intake_policy(
     _csrf: None = Depends(verify_csrf),
 ):
     fresh, rules = await _intake_admin(db, context, if_match, repair=payload)
-    payload.version = rules.version
-    payload.exceptions = rules.exceptions
-    await _save_intake(db, fresh, payload)
+    # Older clients may omit new fields. Never reset an explicit restriction on save.
+    changes = payload.model_fields_set - {"version", "exceptions"}
+    merged = rules.model_copy(update={key: getattr(payload, key) for key in changes})
+    await _save_intake(db, fresh, merged)
     return _intake_view(fresh)
 
 

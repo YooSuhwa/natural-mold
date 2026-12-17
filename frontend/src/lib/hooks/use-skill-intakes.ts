@@ -62,6 +62,7 @@ type Options = {
   stopped: boolean
   sources: string[]
   evaluation_enabled: boolean
+  inspector_configured: boolean
 }
 export function useIntakeOptions() {
   const session = useSession()

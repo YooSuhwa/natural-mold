@@ -125,3 +125,33 @@ test('검토 요청에 설명과 현재 검사 근거를 함께 보낸다', asyn
     expect.anything(),
   )
 })
+
+test('필수 검사 자료가 없으면 복구 방법을 표시하고 설치를 허용하지 않는다', () => {
+  render(
+    <IntakeCard
+      row={{
+        id: 'missing',
+        state: 'retry_required',
+        progress: null,
+        allowed_actions: ['retry', 'cancel'],
+        source: { kind: 'upload' },
+        candidates: [],
+        expires_at,
+        inspection: {
+          score: null,
+          complete: false,
+          missing_checks: ['scanner_failed', 'osv_expired', 'unresolved_dependency'],
+          scripts: 0,
+          domains: [],
+          total_findings: 0,
+          findings: [],
+        },
+      }}
+    />,
+  )
+  expect(screen.getByText(/SkillSpector 검사 이미지/)).toBeVisible()
+  expect(screen.getByText(/PyPI와 npm/)).toBeVisible()
+  expect(screen.getByText(/의존성 버전을 정확히/)).toBeVisible()
+  expect(screen.getByRole('button', { name: '다시 검사' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: /설치/ })).not.toBeInTheDocument()
+})

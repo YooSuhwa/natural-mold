@@ -82,7 +82,30 @@ async def test_builder_inspects_before_finalization(client, db, monkeypatch, tmp
     async def authorize(db):
         assert await db.get(Tenant, ctx.tenant_id)
 
+    from app.agent_runtime.skill_builder.tools import build_skill_builder_tools
+
+    def registered():
+        return {
+            tool.name
+            for tool in build_skill_builder_tools(
+                session_id=str(session.id),
+                workspace_path=str(tmp_path),
+                context=ctx,
+                session_factory=TestSession,
+                include_runtime_tools=True,
+            )
+        }
+
+    names = {"inspect_skill_source", "install_inspected_skill", "unpack_attachment_to_draft"}
+    assert names <= registered()
     inspect, writes = tools.build(ctx, TestSession, authorize, builder=session.id)
+    assert (await inspect.ainvoke({"github_url": "https://github.com/test/memo"}))[
+        "state"
+    ] == "external_consent_required"
+    with monkeypatch.context() as off:
+        off.setattr(settings, "skill_intake_chat_enabled", False)
+        assert not registered().intersection(names)
+        assert (await inspect.ainvoke({"intake_id": result["intake_id"]})) == {"error": "stale"}
     from app.agent_runtime.assistant.assistant_agent import _assistant_write_interrupt_on
 
     assert _assistant_write_interrupt_on(writes)["install_inspected_skill"][

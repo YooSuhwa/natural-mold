@@ -33,6 +33,7 @@ def artifacts(path, name):
     return list(path.rglob(name))
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_completes_queued_run_and_records_audit(
     db: AsyncSession,
     tmp_path: Path,
@@ -149,6 +150,7 @@ async def test_worker_script_eval_blocks_before_sandbox_denial(
     ).all()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_loop_consumes_enqueued_run(db: AsyncSession, tmp_path: Path) -> None:
     run = await create_run(db, tmp_path, evals=[{"input": "queued"}])
     await db.commit()
@@ -176,6 +178,7 @@ async def test_worker_loop_consumes_enqueued_run(db: AsyncSession, tmp_path: Pat
     assert completed.summary["case_count"] == 1
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_loop_respects_max_concurrent(db: AsyncSession, tmp_path: Path) -> None:
     first = await create_run(db, tmp_path, evals=[{"input": "first"}])
     second = await create_run(db, tmp_path, evals=[{"input": "second"}])
@@ -209,6 +212,7 @@ async def test_worker_loop_respects_max_concurrent(db: AsyncSession, tmp_path: P
     assert completed.status == "completed"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_marks_failed_run_and_records_audit(db: AsyncSession, tmp_path: Path) -> None:
     run = await create_run(db, tmp_path)
     worker = SkillEvaluationWorker(evaluator=FailingEvaluator())
@@ -224,6 +228,7 @@ async def test_worker_marks_failed_run_and_records_audit(db: AsyncSession, tmp_p
     assert await audit_actions(db) == ["skill_evaluation.run_start", "skill_evaluation.run_fail"]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_marks_timed_out_run_failed_and_records_sanitized_audit(
     db: AsyncSession,
     tmp_path: Path,

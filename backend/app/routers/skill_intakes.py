@@ -15,7 +15,7 @@ from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.exceptions import AppError
 from app.schemas.skill import SkillCreate
-from app.skills.intake import attachments, github, policy, requests, review, sources
+from app.skills.intake import attachments, github, policy, requests, review, scanner, sources
 from app.skills.intake import workflow as flow
 
 router = APIRouter(tags=["skill-intakes"])
@@ -74,6 +74,7 @@ async def capabilities(db: DB, ctx: Context):
     rules = await policy.current(db, ctx.tenant_id)
     return {
         "mode": rules.mode,
+        "inspector_configured": scanner.configured(),
         "sources": rules.sources,
         "stopped": rules.stopped,
         "evaluation_enabled": rules.can_evaluate(ctx.tenant_id, ctx.org_id),

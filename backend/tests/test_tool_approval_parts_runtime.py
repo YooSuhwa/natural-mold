@@ -92,6 +92,7 @@ class _Stop(Exception):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_a_run_is_prepared_without_the_skills_the_company_switched_off(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,

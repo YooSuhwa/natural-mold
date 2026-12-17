@@ -31,6 +31,7 @@ from app.services.skill_builder_confirmation import (
     _load_source_skill,
     _parse_draft,
 )
+from app.skills.intake.evidence import Candidate
 from app.skills.package_hash import manifest
 from app.skills.staging import staging
 
@@ -83,7 +84,7 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None):
     else:
         payload = version.payload or {}
         name = old.name if old else payload.get("name") or item.name
-        candidate = Skill(
+        candidate = Candidate(
             name=name,
             slug=old.slug if old else _slugify(name),
             description=item.description,
@@ -178,7 +179,7 @@ async def draft(db, ctx, authz, data: Builder, *, apply=None):
         raw = _draft_zip_bytes(session, draft, slug=slug, zip_from_workspace=data.workspace)
         return (
             raw,
-            Skill(
+            Candidate(
                 name=draft.name,
                 slug=slug,
                 execution_profile=draft.execution_profile,

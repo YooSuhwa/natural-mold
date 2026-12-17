@@ -46,6 +46,7 @@ def _korean_draft() -> dict[str, JsonValue]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_create_uses_unique_slug_when_korean_draft_falls_back_to_skill(
     db: AsyncSession,
     tmp_path: Path,

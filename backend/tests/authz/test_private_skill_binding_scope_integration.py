@@ -38,6 +38,9 @@ async def test_native_skill_binding_requires_matching_company(
             actor = CurrentUser(id=user.id, email=user.email, name=user.name)
             assert user.last_active_org_id is not None
             first = await resolve_org_context(db, actor, cookie=str(user.last_active_org_id))
+            # The fixture below creates a pre-inspection installation directly.
+            owner = await db.get_one(Tenant, first.tenant_id)
+            owner.settings = {**(owner.settings or {}), "skill_intake": {"mode": "off"}}
             tenant = Tenant(
                 name="Other binding company", slug="other-binding", secrets_namespace="binding"
             )

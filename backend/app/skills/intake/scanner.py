@@ -16,6 +16,10 @@ SEVERITY = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 LIMIT = 16 * 1024**2
 
 
+def configured() -> bool:
+    return bool(re.fullmatch("sha256:[0-9a-f]{64}", settings.skill_inspector_image))
+
+
 def fingerprint() -> str:
     return digest(
         [
@@ -282,7 +286,7 @@ async def scan(root: Path, declared: dict) -> dict:
     local = await asyncio.to_thread(local_rules, root, declared)
     name = f"skill-inspection-{uuid.uuid4()}"
     try:
-        if not re.fullmatch("sha256:[0-9a-f]{64}", image):
+        if not configured():
             raise ValueError("image_unavailable")
         args = [
             "docker",

@@ -88,6 +88,8 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         reconcile_stale: bool = False,
     ) -> bool:
         """Return current leadership. A standby keeps watching until stop()."""
+        if not settings.skill_evaluation_enabled:
+            return False
         if self._task is not None and not self._task.done():
             return not self.standby
         if session_factory is not None:

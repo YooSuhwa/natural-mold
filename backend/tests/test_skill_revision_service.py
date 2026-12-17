@@ -292,6 +292,7 @@ async def test_rollback_to_revision_restores_package_skill_and_hash(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_rollback_package_missing_skill_md_fails_before_mutation(
     db: AsyncSession,
     tmp_path,
@@ -335,6 +336,7 @@ async def test_rollback_package_missing_skill_md_fails_before_mutation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_rollback_package_zip_slip_snapshot_fails_before_mutation(
     db: AsyncSession,
     tmp_path,
@@ -378,6 +380,7 @@ async def test_rollback_package_zip_slip_snapshot_fails_before_mutation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_rollback_package_malformed_yaml_fails_before_mutation(
     db: AsyncSession,
     tmp_path,

@@ -385,6 +385,14 @@ bun run --cwd office dev
 
 Open `/office/studio` on the local address printed by Vite. See the [Office guide](office/README.md) to connect the dev server to your Moldy web app and API.
 
+### Skill inspection and evaluation
+
+Personal and company installations require inspection by default. For local development, run Docker and use `bash docker/skill-inspector/install.sh /path/to/wheels` with a cached `python:3.12-slim` image and the [pinned Linux ARM64 wheels](docker/skill-inspector/SHA256SUMS). Restart the API and job worker, then retry inspection in Skills. Both processes must see the same files and image ID. This setup uses a host worker with Docker CLI access. The standard Compose worker has no Docker access. Missing dependencies block inspection.
+
+For packages with dependency manifests, prepare offline OSV archives in `PyPI/all.zip` and `npm/all.zip` under the source directory. From `backend/`, run `uv run --no-sync python -m app.skills.intake.osv "$SOURCE" "$DEST" "$COLLECTED_AT" "$PYPI_SHA256" "$NPM_SHA256"` with a timezone-aware ISO 8601 timestamp less than seven days old and verified hashes. Set `SKILL_OSV_ROOT` to the absolute path of `$DEST/current` and restart the API and worker.
+
+Private chat imports and the evaluation worker default to enabled. Use `SKILL_INTAKE_CHAT_ENABLED=false` or `SKILL_EVALUATION_ENABLED=false` to disable them. Paid evaluations require a priced model, cost approval and separate consent for external transfer. Installation grants no command execution privileges.
+
 ### Skill sandbox
 
 On personal local Docker installations, eligible offline skills reuse their own

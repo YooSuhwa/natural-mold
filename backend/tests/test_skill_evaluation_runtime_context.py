@@ -52,6 +52,7 @@ def _zip_with(files: Mapping[str, str]) -> bytes:
     return buffer.getvalue()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_evaluation_context_mounts_only_the_target_skill(
     db: AsyncSession,
     tmp_path: Path,
@@ -130,6 +131,7 @@ async def test_evaluation_context_mounts_only_the_target_skill(
     assert "should-not-run" not in unselected
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_eval_command_reuses_skill_execution_policy_and_audit_kind(
     db: AsyncSession,
     tmp_path: Path,

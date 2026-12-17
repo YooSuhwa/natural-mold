@@ -125,9 +125,17 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
           )}
           {info.domains.length > 0 && <p>{t('domains', { list: info.domains.join(', ') })}</p>}
           {!info.complete && (
-            <p>
-              {t('incomplete')} {info.missing_checks.join(', ')}
-            </p>
+            <div role="status" className="space-y-1 break-words">
+              <p>{t('incomplete')}</p>
+              {info.missing_checks.includes('scanner_failed') && <p>{t('setupInspector')}</p>}
+              {info.missing_checks.some((code) => code.startsWith('osv_')) && (
+                <p>{t('setupOsv')}</p>
+              )}
+              {info.missing_checks.includes('unresolved_dependency') && (
+                <p>{t('pinDependencies')}</p>
+              )}
+              <p className="text-caption">{info.missing_checks.join(', ')}</p>
+            </div>
           )}
           {info.findings.length > 0 && (
             <details>
@@ -210,17 +218,19 @@ export function SkillIntakes() {
   const [url, setUrl] = useState('')
   const [consent, setConsent] = useState('')
   if (!options.enforced) return null
+  const setupRequired = options.data?.inspector_configured === false && !options.data.stopped
   const rows =
     data?.filter((row) => !['canceled', 'committed', 'expired'].includes(row.state)) ?? []
   return (
     <details
       className="moldy-muted-panel mb-3 max-h-96 shrink-0 overflow-auto p-3"
-      open={rows.length > 0 || !!requestId || undefined}
+      open={setupRequired || rows.length > 0 || !!requestId || undefined}
     >
       <summary className="cursor-pointer text-body font-medium">
         {t('title', { count: rows.length })}
       </summary>
       <div className="mt-3 grid min-w-0 gap-3">
+        {setupRequired && <p role="status">{t('setupInspector')}</p>}
         {pinned.isError && <p role="alert">{t('requestUnavailable')}</p>}
         {isError ? (
           <Button variant="outline" onClick={() => void refetch()}>

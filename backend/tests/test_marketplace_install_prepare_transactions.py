@@ -19,6 +19,7 @@ from tests.test_marketplace_install_evaluation_preparation import (
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_marketplace_install_commits_before_auto_prepare(
     client: AsyncClient,
     db: AsyncSession,
@@ -50,6 +51,7 @@ async def test_marketplace_install_commits_before_auto_prepare(
     prepare.assert_awaited_once()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_marketplace_install_never_prepares_a_model_or_generates_evals(
     client: AsyncClient,
     db: AsyncSession,
@@ -80,6 +82,7 @@ async def test_marketplace_install_never_prepares_a_model_or_generates_evals(
     assert await _latest_evaluation_set(db, installed_skill_id) is None
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_marketplace_install_succeeds_when_embedded_preparation_fails(
     client: AsyncClient,
     db: AsyncSession,

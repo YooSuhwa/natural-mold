@@ -239,6 +239,15 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         {"paid_consent": True, "external_consent": True, "budget_usd": "1"},
     ):
         assert (await client.post(path + "/runs", json={**data, **opts})).status_code == 409
+    with monkeypatch.context() as off:
+        off.setattr(settings, "skill_evaluation_enabled", False)
+        for body in ({}, {**data, "paid_consent": True, "external_consent": True}):
+            disabled = await client.post(path + "/runs", json=body)
+            assert (
+                disabled.status_code == 409
+                and disabled.json()["error"]["code"] == "evaluation_disabled"
+            )
+        assert not await db.scalar(select(SkillEvaluationRun))
     requested = []
 
     class WorkerCrash(BaseException):

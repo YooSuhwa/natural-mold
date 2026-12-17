@@ -169,7 +169,6 @@ async def metadata(url):
 async def public(rules, repo):
     if not rules.accepts("github") or (
         rules.github_scope == "listed"
-        and not settings.personal_docker
         and not {repo, repo.split("/")[0] + "/*"}.intersection(
             v.lower() for v in rules.repositories
         )

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -27,22 +27,38 @@ class ExceptionRule(BaseModel):
 class Policy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     version: int = Field(default=1, ge=1)
-    mode: Literal["off", "observe", "enforce"] = "off"
-    sources: list[str] = ["text", "upload", "builder", "marketplace", "existing"]
+    mode: Literal["off", "observe", "enforce"] = "enforce"
+    sources: list[str] = [
+        "text",
+        "upload",
+        "builder",
+        "marketplace",
+        "existing",
+        "attachment",
+        "github",
+    ]
     stopped: bool = False
     execution_stopped: bool = False
-    evaluation_enabled: bool = False
+    evaluation_enabled: bool = True
     review_all: bool = False
     caution: Literal["confirm", "review", "block"] = "confirm"
     do_not_install: Literal["review", "block"] = "review"
     scripts: Literal["allow", "review", "block"] = "allow"
     network: Literal["allow", "listed", "block"] = "allow"
     domains: list[str] = []
-    github_scope: Literal["listed", "any_public"] = "listed"
     repositories: list[str] = []
+    github_scope: Literal["listed", "any_public"] = "any_public"
     always_block_rules: list[str] = []
     exceptions: list[ExceptionRule] = Field(default_factory=list, max_length=200)
     rescan_auto_hold: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def preserve_repository_list(cls, values):
+        # Older policies and partial PUT requests can include an empty allowlist.
+        if isinstance(values, dict) and "repositories" in values and "github_scope" not in values:
+            return {**values, "github_scope": "listed"}
+        return values
 
     def accepts(self, source: str) -> bool:
         return not self.stopped and self.mode != "off" and source in self.sources
@@ -96,7 +112,7 @@ def decide(
     origin = scope.get("source_ref", {}).get("origin", scope["source"])
     if scope["source"] not in policy.sources or origin not in policy.sources:
         reasons["block"].append("source_disabled")
-    if origin == "github" and not personal and policy.github_scope == "listed":
+    if origin == "github" and policy.github_scope == "listed":
         repo = scope.get("source_ref", {}).get("repo", "").lower()
         if not repo or not {repo, repo.split("/")[0] + "/*"}.intersection(
             v.lower() for v in policy.repositories

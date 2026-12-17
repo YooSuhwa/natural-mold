@@ -23,6 +23,7 @@ MIN_EXPECTED_PACKAGE_UPLOAD_BYTES: Final = 15 * 1024 * 1024
 LARGE_BINARY_ASSET_BYTES: Final = 2 * 1024 * 1024
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_upload_package_with_claude_evals_creates_evaluation_set(
     client: AsyncClient,
     db: AsyncSession,
@@ -73,6 +74,7 @@ async def test_upload_package_with_claude_evals_creates_evaluation_set(
     assert await _run_count(db) == 0
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_upload_package_without_evals_succeeds_without_run(
     client: AsyncClient,
     db: AsyncSession,
@@ -90,6 +92,7 @@ async def test_upload_package_without_evals_succeeds_without_run(
     assert await _run_count(db) == 0
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_upload_package_without_evals_skips_llm_when_evaluation_disabled(
     client: AsyncClient,
     db: AsyncSession,
@@ -117,6 +120,7 @@ async def test_upload_package_without_evals_skips_llm_when_evaluation_disabled(
     assert await _run_count(db) == 0
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_upload_package_accepts_large_binary_assets_beyond_evals_json_limit(
     client: AsyncClient,
     db: AsyncSession,
@@ -144,6 +148,7 @@ async def test_upload_package_accepts_large_binary_assets_beyond_evals_json_limi
     assert await _run_count(db) == 0
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_upload_package_succeeds_when_auto_prepare_fails(
     client: AsyncClient,
     db: AsyncSession,

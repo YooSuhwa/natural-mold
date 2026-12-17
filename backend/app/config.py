@@ -16,6 +16,17 @@ _COMPOSE_IMAGE = Path("/run/moldy-sandbox/image-id")
 _BUNDLED_EVIDENCE = Path("/etc/moldy/workspace/approved.json")
 
 
+def _local_inspector_image(data: dict) -> str:
+    if data.get("app_env") != "dev":
+        return ""
+    pin = Path(__file__).resolve().parents[2] / "docker/skill-inspector/local-image.id"
+    try:
+        image = pin.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return ""
+    return image if re.fullmatch(r"sha256:[a-f0-9]{64}", image) else ""
+
+
 def _local_text_editor(frontend: Path) -> bool:
     try:
         pin = json.loads((frontend / "src/lib/api/text-engine.json").read_bytes())
@@ -121,9 +132,9 @@ class Settings(AuthzSettings):
     skill_sandbox_enabled: bool = Field(
         default_factory=lambda data: data.get("app_env") == "production"
     )
-    skill_inspector_image: str = ""
+    skill_inspector_image: str = Field(default_factory=_local_inspector_image)
     skill_osv_root: str = ""
-    skill_intake_chat_enabled: bool = False
+    skill_intake_chat_enabled: bool = True
     skill_sandbox_domain: str = "127.0.0.1:18080"
     skill_sandbox_api_key: str = ""
     skill_sandbox_use_server_proxy: bool = False

@@ -11,6 +11,7 @@ from app.authz.policies import RES, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.authz.skill_access import SKILL_MIN_VISIBLE, authorize_skill
+from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.error_codes import (
     marketplace_credential_required,
@@ -239,6 +240,8 @@ async def create_skill_evaluation_run(
         user=user,
         evaluation_set_id=evaluation_set_id,
     )
+    if not settings.skill_evaluation_enabled:
+        raise AppError("evaluation_disabled", "현재 스킬 평가 실행이 꺼져 있습니다.", 409)
     config = None
     if data and data.version == 2:
         await db.refresh(evaluation_set, with_for_update=True)

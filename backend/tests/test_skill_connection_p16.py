@@ -369,6 +369,7 @@ async def _inputs(db: AsyncSession, conversation_id: uuid.UUID) -> list[Conversa
     )
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_a_run_failing_for_a_skill_key_keeps_its_card_and_waits(
     db: AsyncSession,
     tmp_path: Path,
@@ -553,6 +554,7 @@ def _transient(item: dict[str, Any], skill: Skill) -> None:
 
 @pytest.mark.parametrize("drop", sorted(DROPS))
 @pytest.mark.parametrize("cards", [True, False])
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_database_trouble_reading_a_bound_key_is_not_a_missing_key(
     client: AsyncClient,
     db: AsyncSession,
@@ -587,6 +589,7 @@ async def test_database_trouble_reading_a_bound_key_is_not_a_missing_key(
         assert requirements.requirements_of(refused.value) == []
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_a_waiting_send_does_not_wait_for_database_trouble_reading_a_key(
     client: AsyncClient, db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -612,6 +615,7 @@ async def test_a_waiting_send_does_not_wait_for_database_trouble_reading_a_key(
     assert await _waits(db, conversation_id) == []
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_a_run_that_cannot_read_a_bound_key_fails_as_temporary_trouble(
     client: AsyncClient,
     db: AsyncSession,
@@ -636,6 +640,7 @@ async def test_a_run_that_cannot_read_a_bound_key_fails_as_temporary_trouble(
     assert await _waits(db, conversation_id) == []
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_saving_the_skill_binding_releases_the_wait_and_retries_the_question_once(
     client: AsyncClient,
     db: AsyncSession,
@@ -702,6 +707,7 @@ async def _unopenable(db: AsyncSession) -> Credential:
 
 
 @pytest.mark.parametrize("unusable", ["values_do_not_open", "link_names_another_key"])
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_a_binding_the_run_cannot_use_keeps_the_wait_waiting(
     client: AsyncClient,
     db: AsyncSession,
@@ -747,6 +753,7 @@ async def test_a_binding_the_run_cannot_use_keeps_the_wait_waiting(
     assert [row.id for row in await _inputs(db, conversation_id)] == [failed.id]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_a_key_the_run_never_reads_does_not_hold_the_wait(
     client: AsyncClient,
     db: AsyncSession,
@@ -790,6 +797,7 @@ async def test_a_key_the_run_never_reads_does_not_hold_the_wait(
 
 
 @pytest.mark.parametrize("drop", sorted(DROPS))
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_an_outage_while_opening_the_key_checks_again_later(
     client: AsyncClient,
     db: AsyncSession,
@@ -829,6 +837,7 @@ async def test_an_outage_while_opening_the_key_checks_again_later(
     assert flags == [conversation_id]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_the_run_keys_name_the_key_this_agents_run_uses(
     client: AsyncClient, db: AsyncSession
 ) -> None:

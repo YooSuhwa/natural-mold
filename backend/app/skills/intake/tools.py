@@ -8,6 +8,7 @@ from langchain_core.tools import StructuredTool
 from app.authz.resource_lifecycle import apply_lifecycle
 from app.authz.runtime import runtime_authz
 from app.authz.skill_access import require_create_skill
+from app.config import settings
 from app.exceptions import AppError
 from app.services.skill_builder_finalize import _actor_for
 from app.tools.risk import ToolRiskLevel, attach_tool_risk, risk_metadata_dict
@@ -20,7 +21,7 @@ def build(ctx, maker, authorize, *, builder=None, conversation=None):
         await authorize(db)
         await require_create_skill(runtime_authz(), ctx)
         rules = await policy.current(db, ctx.tenant_id)
-        if rules.mode != "enforce" or rules.stopped:
+        if not settings.skill_intake_chat_enabled or rules.mode != "enforce" or rules.stopped:
             raise workflow.conflict()
 
     async def inspect_skill_source(

@@ -57,7 +57,20 @@ def files(skill: Skill) -> list[tuple[str, bytes]]:
     return list(manifest(path, settings.skill_max_package_bytes))
 
 
-def profile_hash(skill: Skill) -> str:
+@dataclass(slots=True, kw_only=True)
+class Candidate:
+    """Transient scan metadata. Only the authorized install service creates a Skill."""
+
+    name: str
+    slug: str
+    description: str | None = None
+    version: str | None = None
+    credential_requirements: list | None = None
+    execution_profile: dict | None = None
+    package_metadata: dict | None = None
+
+
+def profile_hash(skill: Skill | Candidate) -> str:
     return digest(
         [
             1,

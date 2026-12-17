@@ -36,17 +36,28 @@ def test_script_and_removal(tmp_path):
     assert info.has_scripts and not (tmp_path / "file~").exists()
 
 
-async def test_no_generation_when_enabled(client, tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy_skill_policy", [False, True], indirect=True)
+async def test_no_generation_when_enabled(client, tmp_path, monkeypatch, legacy_skill_policy):
     from unittest.mock import AsyncMock
 
     from app.config import settings
     from app.services import skill_evaluation_set_preparation as prepare
+    from app.skills.intake import scanner
+    from tests.skill_intake.test_workflow import KEY, ROOT, run_job, safe
 
     generate = AsyncMock()
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
     monkeypatch.setattr(settings, "skill_evaluation_enabled", True)
     monkeypatch.setattr(prepare, "generate_skill_smoke_eval_payload", generate)
     result = await client.post("/api/skills/upload", files={"file": ("notes.zip", package())})
+    if not legacy_skill_policy:
+        assert result.status_code == 409 and result.json()["error"]["code"] == "intake_required"
+        url = ROOT + "/" + result.json()["error"]["details"]["intake_id"]
+        monkeypatch.setattr(scanner, "scan", safe)
+        await run_job()
+        view = (await client.get(url)).json()
+        proof = {k: view[k] for k in ("report_digest", "decision_digest")}
+        result = await client.post(url + "/commit", headers=KEY, json=proof)
     assert result.status_code == 201, result.text
     generate.assert_not_called()
 

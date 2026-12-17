@@ -115,6 +115,7 @@ async def _wait_for_status(run_id: uuid.UUID, status: str) -> SkillEvaluationRun
     raise AssertionError(f"run did not reach status {status}")
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_preserves_running_cancellation_after_evaluator_returns(
     db: AsyncSession,
     tmp_path: Path,
@@ -148,6 +149,7 @@ async def test_worker_preserves_running_cancellation_after_evaluator_returns(
     assert cancelled.completed_at is not None
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_commits_grading_state_before_evaluator_starts(
     db: AsyncSession,
     tmp_path: Path,
@@ -190,6 +192,7 @@ async def test_worker_commits_grading_state_before_evaluator_starts(
     assert evaluator_started_after_commit.is_set()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_stops_when_evaluator_checkpoint_sees_cancelled_run(
     db: AsyncSession,
     tmp_path: Path,
