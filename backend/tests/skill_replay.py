@@ -81,6 +81,11 @@ def wire(request):
             },
         )
     assert str(request.url) == apimaster.RECEIPT + "/response"
+    if (root() / "delay-image").exists():
+        with (root() / ("reads-" + digest(key))).open("ab") as reads:
+            reads.write(b"1")
+            if reads.tell() == 1:
+                return httpx.Response(202, headers=ids)
     data = io.BytesIO()
     Image.new("RGB", (960, 540), (100 * int(path.read_text()), 140, 60)).save(data, "PNG")
     return httpx.Response(

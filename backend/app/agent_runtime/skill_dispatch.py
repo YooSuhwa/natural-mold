@@ -442,7 +442,9 @@ async def invoke(fence, call, request, handler):
                             ),
                             db,
                         )
-            except (OSError, ArtifactStorageBackendUnavailableError):
+            except (OSError, ArtifactStorageBackendUnavailableError, ContractError) as exc:
+                if isinstance(exc, ContractError) and exc.code != "save_pending":
+                    raise
                 if job.payment and (retry or not job.payment[1].send):
                     async with open_run_session(fence) as recovery_db:
                         from app.models.skill_execution import SkillCost

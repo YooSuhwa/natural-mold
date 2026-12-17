@@ -108,7 +108,7 @@ async def verified_chat(db, *, always=False):
     return run, actor, fence
 
 
-@pytest.mark.parametrize("asks", [1, 0, 2, 14])
+@pytest.mark.parametrize("asks", [1, 0, 2, 14, "paid_save"])
 async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
     if not all(
         os.getenv("TEST_" + k)
@@ -124,6 +124,24 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
         pytest.skip("local isolated document engines and diagram package required")
     service = Pictures()
     lost = []
+    recover_both = asks == "paid_save"
+    if recover_both:
+        asks = 2
+        save = images.save
+        send = service.send
+
+        def stage(root, item_id, data):
+            if not lost:
+                lost.append(item_id)
+                raise OSError("local image write failed")
+            return save(root, item_id, data)
+
+        async def missing_result(key, request, files):
+            receipt = await send(key, request, files)
+            return replace(receipt, data=b"") if len(service.sent) == 2 else receipt
+
+        monkeypatch.setattr(images, "save", stage)
+        monkeypatch.setattr(service, "send", missing_result)
     if asks == 1:
         put = LocalArtifactStorageBackend.put_file
 
@@ -420,8 +438,12 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
     assert not review_directory(actor.request_id).exists()
     assert len(set(approvals)) == asks
     assert len(service.sent) == 2
-    assert len(lost) == int(asks == 1)
-    assert service.lookups == ([next(iter(service.sent))] if asks == 1 else [])
+    if recover_both:
+        assert len(lost) == 1
+        assert service.lookups == list(service.sent)
+    else:
+        assert len(lost) == int(asks == 1)
+        assert service.lookups == ([next(iter(service.sent))] if asks == 1 else [])
     assert len((await db.scalars(select(ChargeLink))).all()) == 2
     assert len((await db.scalars(select(SkillPlan).filter_by(state="completed"))).all()) == 14
     outputs = (await db.scalars(select(ConversationArtifact).filter_by(conversation_id=cid))).all()
