@@ -31,8 +31,6 @@ async def park(db: AsyncSession, s: TeamSession, item: Launch, q: Message) -> bo
         raise deny()
     if await register_wait(db, s, q.id, checkpoint=item.namespace) != "waiting":
         raise deny()
-    # This is an active child graph. It consumes the reply at the next model
-    # boundary, without scheduling a second root run.
     sender.task.state = "running"
     row.state = attempt.state = "waiting"
     attempt.authority_digest = seal(row, attempt, item.lease.digest)
@@ -85,6 +83,7 @@ async def resume(item: Launch) -> None:
                 await retry_slot(item)
         item.question = None
         item.ready.clear()
+        item.notify.clear()
 
 
 async def waiting_id(db: AsyncSession, team: UUID, delegation: UUID) -> str:
@@ -94,3 +93,14 @@ async def waiting_id(db: AsyncSession, team: UUID, delegation: UUID) -> str:
     if not qid:
         raise deny()
     return str(qid)
+
+
+async def wait_for_progress(target: Launch, workers: dict[UUID, Launch]) -> None:
+    events = [target.ready, *(item.notify for item in workers.values() if item is not target)]
+    tasks = [asyncio.create_task(event.wait()) for event in events]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

@@ -178,11 +178,16 @@ async def _execute(name: str, **args: Any) -> str:
             )
         await confirm_locked(db, fence, call, reference, "completed")
         await complete_tool(db, fence, call, "completed")
+        if parked and reference_task:
+            from app.async_tasks.slots import release
+
+            await release(db, fence.tenant, fence.conversation_id)
         await db.commit()
         active.stored = True
         if parked and reference_task:
             parked.question = row.id
             if notify_parent:
+                parked.notify.set()
                 parked.ready.set()
         if wake:
             from app.team.wakeup import try_queue

@@ -40,6 +40,7 @@ class Launch:
     dynamic: bool
     tool_call_id: str
     question: UUID | None = None
+    notify: asyncio.Event = field(default_factory=asyncio.Event)
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     reply: asyncio.Event = field(default_factory=asyncio.Event)
     worker: asyncio.Task[None] | None = None
@@ -317,13 +318,9 @@ async def finish(item: Launch, text: str | None) -> None:
     cp = await child_checkpoint(item, text) if text else None
     async with open_run_session(item.fence) as db:
         team, root, row, attempt = await locked(db, item.fence, item.team_id, item.key, item.lease)
-        if not text and row.state in ("waiting", "queued", "running"):
-            row.state = attempt.state = "review"
-            await db.commit()
-            return
-        if row.state != "running" or attempt.state != "executing":
-            raise deny()
         if text:
+            if row.state != "running" or attempt.state != "executing":
+                raise deny()
             await checked_result(db, team, root, row, text)
             attempt.checkpoint = cp
             row.result = text
@@ -331,8 +328,14 @@ async def finish(item: Launch, text: str | None) -> None:
             row.state = "done"
             attempt.state = "finished"
             attempt.authority_digest = seal(row, attempt, item.lease.digest)
-        else:
+        elif row.state in ("waiting", "queued", "running"):
             row.state = attempt.state = "review"
+        else:
+            raise deny()
+        from app.async_tasks.slots import release
+
+        await db.flush()
+        await release(db, item.fence.tenant, team.conversation_id)
         await db.commit()
 
 
@@ -341,6 +344,27 @@ async def collect(db: AsyncSession, s: TeamSession, call_id: str, task_id: UUID)
     if s.task_id != root.task.id:
         raise deny()
     result = {"task_id": str(row.id), "status": row.state}
+    if row.state in ("queued", "running"):
+        from app.models.team import Message
+
+        pending = await db.scalar(
+            select(Message)
+            .filter_by(
+                team_id=team.id,
+                recipient_id=s.task_id,
+                kind="question",
+                decision="open",
+                required=True,
+            )
+            .order_by(Message.sequence)
+            .limit(1)
+        )
+        if not pending:
+            raise deny()
+        from app.team.delivery import checked_body
+
+        await checked_body(db, pending, await s.bind(db, team, pending.sender_id, "read"), root)
+        result.update(status="question_pending", question_id=str(pending.id))
     if row.state == "waiting":
         from app.team.split_wait import waiting_id
 
@@ -371,7 +395,6 @@ async def collect(db: AsyncSession, s: TeamSession, call_id: str, task_id: UUID)
 
 
 async def retry_slot(item: Launch) -> None:
-    # A slot can also be freed by another process.
     try:
         await asyncio.wait_for(item.reply.wait(), 0.2)
         item.reply.clear()
@@ -413,6 +436,7 @@ async def start_child(item: Launch, request: Any, execute: Any, child: Any) -> N
         except Exception:
             logging.getLogger(__name__).warning("Team child could not confirm its result")
     finally:
+        item.notify.clear()
         child_scope.reset(token)
         item.ready.set()
 
@@ -427,7 +451,7 @@ async def route(request, handler, children, controls, workers, execute):
         request.tool_call["id"],
         request.tool_call["args"],
     )
-    if name == "reply_team_message":
+    if name in ("reply_team_message", "request_user_decision"):
         import json
 
         from langchain_core.messages import ToolMessage
@@ -436,13 +460,14 @@ async def route(request, handler, children, controls, workers, execute):
         if (
             not isinstance(response, ToolMessage)
             or not isinstance(response.content, str)
-            or "message_id" not in json.loads(response.content)
+            or "error" in json.loads(response.content)
         ):
             return response
         for pending in workers.values():
             if pending.question and str(pending.question) == str(
                 request.tool_call["args"].get("question_id")
             ):
+                pending.notify.clear()
                 pending.ready.clear()
                 pending.reply.set()
         return response
@@ -453,7 +478,9 @@ async def route(request, handler, children, controls, workers, execute):
             return await handler(request)
         entry = workers.get(key)
         if entry:
-            await entry.ready.wait()
+            from app.team.split_wait import wait_for_progress
+
+            await wait_for_progress(entry, workers)
     token = dispatch.set(context)
     try:
         response = await handler(request)

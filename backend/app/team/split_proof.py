@@ -123,6 +123,10 @@ async def renew(
         if await child_checkpoint(item, row.result) != previous.checkpoint:
             raise deny()
     elif row.state == "queued" and previous.state == "ready" and not previous.checkpoint:
+        if await db.scalar(
+            select(SplitAttempt.id).filter_by(invocation_id=row.id, state="revoked").limit(1)
+        ):
+            raise deny()
         context = dispatch.get()
         if not context or context.namespace != row.namespace or context.call_id != row.call_id:
             raise deny()
@@ -137,7 +141,6 @@ async def renew(
             raise deny()
         context.launch = item
     else:
-        # No evidence of non-dispatch. Never re-run this model automatically.
         raise deny()
     previous.state = "revoked"
     await db.flush()
@@ -215,7 +218,7 @@ async def verify_tool(
     elif status == "already_returned":
         if row.state != "returned" or row.collected_by == call_id or "result" in result:
             raise deny()
-    elif status == "waiting_for_reply":
+    elif status in ("waiting_for_reply", "question_pending"):
         from app.models.team import Message, Task
 
         q = await db.scalar(
@@ -225,7 +228,9 @@ async def verify_tool(
                 Message.team_id == team.id,
                 Message.id == UUID(str(result.get("question_id"))),
                 Message.recipient_id == root.task.id,
-                Task.delegation_id == row.delegation_id,
+                Task.delegation_id == row.delegation_id
+                if status == "waiting_for_reply"
+                else Task.team_id == team.id,
             )
         )
         if not q or q.decision not in ("open", "reply", "decision", "user", "skip"):

@@ -389,11 +389,19 @@ async def mixed_peers(db, tmp_path, monkeypatch):
         )
         assert steps.index("second") < len(steps) - 1 - steps[::-1].index("first")
         assert len(set(keys)) == 3
-        tasks = list(await db.scalars(select(Task).order_by(Task.number)))
+        tasks = list(
+            await db.scalars(
+                select(Task).filter_by(conversation_id=run.conversation_id).order_by(Task.number)
+            )
+        )
         assert [t.mode for t in tasks] == ["root", "dynamic", "dynamic", "delegated"]
         assert await split_count(db, run.conversation_id, ctx, working=False) == 0
-        assert set(await db.scalars(select(Split.state))) == {"returned"}
-        rows = list(await db.scalars(select(Message).order_by(Message.sequence)))
+        assert set(await db.scalars(select(Split.state).filter_by(run_id=run.id))) == {"returned"}
+        rows = list(
+            await db.scalars(
+                select(Message).filter_by(team_id=tasks[0].team_id).order_by(Message.sequence)
+            )
+        )
         assert [str(m.recipient_id) for m in rows] == [keys[1], keys[0]]
         assert all(m.read_at for m in rows)
         records = list(charges["_model_charges"].values())
@@ -415,9 +423,14 @@ async def mixed_peers(db, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("dynamic", [True, False])
-async def test_handoff_after_child_commit(
-    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic
+@pytest.mark.parametrize("boundary", ["ready", "dispatched", "finished"])
+async def test_handoff_at_dispatch_boundaries(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic, boundary
 ):
+    await handoff(db, tmp_path, monkeypatch, dynamic, boundary)
+
+
+async def handoff(db, tmp_path, monkeypatch, dynamic, boundary, *, reader=None, sessions=None):
     from dataclasses import replace
 
     from sqlalchemy import select
@@ -466,15 +479,29 @@ async def test_handoff_after_child_commit(
     async def stop(*args, **kwargs):
         raise LostWorker
 
+    from asyncio import CancelledError
+
+    original = split.authorize
+    captured = []
+
+    async def interrupt_send(item, child, description):
+        captured.append((item, child, description))
+        if boundary == "dispatched":
+            assert await original(item, child, description)
+        raise CancelledError
+
     with monkeypatch.context() as patch:
+        if boundary != "finished":
+            patch.setattr(split, "authorize", interrupt_send)
         patch.setattr(split, "collect", stop)
         with run_fence_scope(old), post_marker_execution(str(run.id)), pytest.raises(LostWorker):
             await lease.runnable.ainvoke(
                 {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
             )
     await registry.terminalize(seed.run_id)
-    row = (await db.scalars(select(Split))).one()
-    assert row.state == "done" and row.result == "단일 결과"
+    row = (await db.scalars(select(Split).filter_by(run_id=seed.run_id))).one()
+    assert row.state == {"ready": "queued", "dispatched": "running", "finished": "done"}[boundary]
+    assert row.result == ("단일 결과" if boundary == "finished" else None)
     key = row.id
     group = row.team_id
     run = await db.get_one(
@@ -482,19 +509,22 @@ async def test_handoff_after_child_commit(
     )
     fence = claim_run_owner(run, "replacement").with_config(prepare.execution_cfg)
     await db.commit()
-    # The replacement registry supplies a fresh token. No provider or old
-    # executable is used in this post-commit recovery test.
     replacement = kit.fresh_registry(monkeypatch)
     renewed = replace(
         lease,
         token=replacement.reserve(lease.binding),
         runnable=None,
+        checkpointer=reader or lease.checkpointer,
         child_runnables={},
         secret_values=frozenset(),
         close=None,
     )
     await replacement.stage(renewed)
     replacement.activate(seed.run_id, token=renewed.token, digest=renewed.digest)
+    if sessions:
+        from app.database import tenant_session
+
+        db = tenant_session(fence.tenant, maker=sessions)
     token = current_lease.set(renewed)
     try:
         with run_fence_scope(fence):
@@ -505,6 +535,62 @@ async def test_handoff_after_child_commit(
             await db.rollback()
             session = await runtime_session(db, fence)
             assert session
+            with monkeypatch.context() as patch:
+                patch.setattr(settings, "team_split_enabled", False)
+                with pytest.raises(ContractError):
+                    await split.locked(db, fence, group, key, renewed)
+            if boundary != "finished":
+                previous, child, description = captured[0]
+                args = {"subagent_type": child.name, "description": description + "!"}
+                dispatch = split.Dispatch(
+                    {child.name: child}, {}, previous.namespace, previous.tool_call_id, args
+                )
+                scope = split.dispatch.set(dispatch)
+                try:
+                    with pytest.raises(ContractError):
+                        await split.locked(db, fence, group, key, renewed)
+                    assert not dispatch.launch
+                    args["description"] = description
+                    if boundary == "dispatched":
+                        with pytest.raises(ContractError):
+                            await split.locked(db, fence, group, key, renewed)
+                        assert not dispatch.launch and not calls
+                        await db.rollback()
+                        actor = seed.graph.agent_id if dynamic else seed.child_agent_id
+                        await save_policy(
+                            db,
+                            fence.tenant,
+                            actor,
+                            Policy(revision=1, team_parent=False, team_peer=True),
+                        )
+                        await db.commit()
+                        assert (
+                            await db.get_one(Split, key, populate_existing=True)
+                        ).state == "cancelled"
+                        assert (
+                            await db.scalars(
+                                select(SplitAttempt.state).filter_by(invocation_id=key)
+                            )
+                        ).one() == "revoked"
+                        return
+                    await split.locked(db, fence, group, key, renewed)
+                    await db.commit()
+                    assert dispatch.launch and dispatch.launch.delegation == previous.delegation
+                    assert await original(dispatch.launch, child, description)
+                    with pytest.raises(ContractError):
+                        await original(dispatch.launch, child, description)
+                    attempts = list(
+                        await db.scalars(
+                            select(SplitAttempt)
+                            .filter_by(invocation_id=key)
+                            .order_by(SplitAttempt.generation)
+                        )
+                    )
+                    assert [a.state for a in attempts] == ["revoked", "executing"]
+                    assert not calls
+                    return
+                finally:
+                    split.dispatch.reset(scope)
             item = await db.get_one(Split, key)
             item.result = "변조"
             await db.flush()
@@ -518,13 +604,19 @@ async def test_handoff_after_child_commit(
                 "status"
             ] == "already_returned"
             attempts = list(
-                await db.scalars(select(SplitAttempt).order_by(SplitAttempt.generation))
+                await db.scalars(
+                    select(SplitAttempt)
+                    .filter_by(invocation_id=key)
+                    .order_by(SplitAttempt.generation)
+                )
             )
             assert [a.state for a in attempts] == ["revoked", "finished"]
             assert attempts[0].checkpoint == attempts[1].checkpoint
             assert attempts[0].lease_digest != attempts[1].lease_digest
             assert calls == ["child"]
     finally:
+        if sessions:
+            await db.close()
         current_lease.reset(token)
         await replacement.terminalize(seed.run_id)
 

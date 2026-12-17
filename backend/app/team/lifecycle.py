@@ -238,6 +238,7 @@ async def revoke_pending(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> N
     """An independent delegation depends on both parent grants, even for peer traffic."""
     from app.models.independent_chat_job import IndependentChatJob
 
+    await revoke_assignments(db, ctx, agent_id)
     job = IndependentChatJob
     rows = await db.execute(
         select(Team, Task)
@@ -261,3 +262,44 @@ async def revoke_pending(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> N
     for team, task in rows:
         if task.state == "waiting":
             await settle(db, team, stop=task.id)
+
+
+async def revoke_assignments(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> None:
+    """A revoked parent or registered participant cannot retain a split slot."""
+    from app.models.conversation_run import ConversationRun
+    from app.models.team import Split, SplitAttempt
+    from app.team.access import owner
+
+    active = await db.execute(
+        select(Team, Split)
+        .join(Split, Split.team_id == Team.id)
+        .join(ConversationRun, ConversationRun.id == Split.run_id)
+        .where(
+            Team.tenant_id == ctx.tenant_id,
+            Team.org_id == ctx.org_id,
+            Team.user_id == ctx.user_id,
+            Team.closed.is_(False),
+            Split.state.in_(("queued", "running", "waiting", "done")),
+            (ConversationRun.agent_id == agent_id) | (Split.child_agent_id == agent_id),
+        )
+        .order_by(Team.id, Split.id)
+        .with_for_update(of=Team)
+    )
+    for team, item in active:
+        tid = await db.scalar(
+            select(Task.id).filter_by(
+                **owner(ctx), team_id=team.id, delegation_id=item.delegation_id
+            )
+        )
+        if tid:
+            await settle(db, team, stop=tid)
+        else:
+            item.state = "cancelled"
+            item.result = item.result_digest = None
+            for attempt in await db.scalars(
+                select(SplitAttempt)
+                .filter_by(**owner(ctx), invocation_id=item.id)
+                .with_for_update()
+            ):
+                attempt.state = "revoked"
+    await db.flush()

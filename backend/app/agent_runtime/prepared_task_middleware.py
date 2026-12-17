@@ -142,6 +142,7 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
                 "start_team_task",
                 "wait_team_task",
                 "reply_team_message",
+                "request_user_decision",
             ):
                 from app.team.split import route
                 from app.team.tools import TeamTool

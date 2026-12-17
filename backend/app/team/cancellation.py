@@ -69,8 +69,6 @@ async def lock_question_child(
     if task.conversation_id != cid:
         raise deny()
     if task.mode == "dynamic":
-        # No stored child agent. The caller rechecks the task and decision
-        # under the team lock before retiring the attempt.
         if task.waiting_for != qid or task.id != task.delegation_id:
             raise deny()
         return task.id, None
