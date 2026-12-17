@@ -13,12 +13,16 @@ import {
 import type { SkillEvaluationRun, SkillEvaluationSet } from '@/lib/types/skill-evaluation'
 
 import { SkillEvaluationRunDetail } from './skill-evaluation-run-detail'
+import { CaseEditor } from './skill-case-editor'
 import { SkillEvaluationSetCard } from './skill-evaluation-set-card'
 import { SkillFeedbackCard } from './skill-feedback-card'
 import { SkillUsageSummaryCard } from './skill-usage-summary-card'
 import { SkillVersionPassRatePanel } from './skill-version-pass-rate-panel'
 
 type SkillEvaluationTabProps = {
+  readonly evaluationMode?: 'quoted' | 'disabled'
+  readonly canEdit?: boolean
+  readonly slug?: string
   readonly currentSkillContentHash?: string | null
   readonly needsCredentialSetup?: boolean
   readonly onOpenCredentials?: () => void
@@ -37,6 +41,9 @@ function firstRunForSet(set: SkillEvaluationSet | null): SkillEvaluationRun | nu
 function noop(): void {}
 
 export function SkillEvaluationTab({
+  evaluationMode,
+  canEdit,
+  slug,
   currentSkillContentHash,
   needsCredentialSetup = false,
   onOpenCredentials = noop,
@@ -72,6 +79,7 @@ export function SkillEvaluationTab({
   if (evaluationSets.length === 0) {
     return (
       <div className="space-y-4">
+        {canEdit && <CaseEditor skillId={skillId} slug={slug} />}
         <div className="grid gap-4 lg:grid-cols-2">
           <SkillUsageSummaryCard skillId={skillId} />
           <SkillFeedbackCard skillId={skillId} />
@@ -86,6 +94,7 @@ export function SkillEvaluationTab({
 
   return (
     <div className="space-y-4">
+      {canEdit && <CaseEditor skillId={skillId} slug={slug} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <SkillUsageSummaryCard skillId={skillId} />
         <SkillFeedbackCard skillId={skillId} />
@@ -96,6 +105,9 @@ export function SkillEvaluationTab({
           <div className="space-y-3">
             {evaluationSets.map((set) => (
               <SkillEvaluationSetCard
+                evaluationMode={evaluationMode}
+                slug={slug}
+                canEdit={canEdit}
                 key={set.id}
                 currentSkillContentHash={resolvedContentHash}
                 needsCredentialSetup={needsCredentialSetup}

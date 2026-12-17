@@ -231,10 +231,12 @@ export async function apiUpload<T>(
   path: string,
   formData: FormData,
   signal?: AbortSignal,
+  requestKey?: string,
 ): Promise<T> {
   const scopedSignal = withOrgScopeSignal(path, signal)
   const send = (): Promise<Response> => {
     const headers: Record<string, string> = {}
+    if (requestKey) headers['Idempotency-Key'] = requestKey
     const csrf = csrfStore.get()
     if (csrf) headers['X-CSRF-Token'] = csrf
     return fetch(`${API_BASE}${path}`, {

@@ -1,5 +1,6 @@
 'use client'
 
+import type { EvaluationOptions } from '@/lib/types/skill-evaluation'
 import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
@@ -92,7 +93,7 @@ export function useCreateSkillEvaluationSet(skillId: string) {
 
 export function useEstimateSkillEvaluationRun(skillId: string, evaluationSetId: string) {
   return useMutation({
-    mutationFn: (baselineComparison: boolean) =>
+    mutationFn: (baselineComparison: boolean | EvaluationOptions) =>
       skillEvaluationsApi.estimateRun(skillId, evaluationSetId, baselineComparison),
   })
 }
@@ -100,7 +101,7 @@ export function useEstimateSkillEvaluationRun(skillId: string, evaluationSetId: 
 export function useCreateSkillEvaluationRun(skillId: string, evaluationSetId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (baselineComparison: boolean) =>
+    mutationFn: (baselineComparison: boolean | EvaluationOptions) =>
       skillEvaluationsApi.createRun(skillId, evaluationSetId, baselineComparison),
     onSuccess: () => {
       invalidateSkillEvaluationCaches(qc, skillId, evaluationSetId)

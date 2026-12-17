@@ -1,4 +1,5 @@
 'use client'
+import { SkillIntakes } from '@/components/skill/skill-intake-panel'
 
 import { PermissionsLoadError } from '@/components/shared/permissions-load-error'
 import { useMemo, useState } from 'react'
@@ -158,6 +159,7 @@ function SkillList({
       }
     >
       <PermissionsLoadError error={access.error} onRetry={() => void access.refetch()} />
+      <SkillIntakes />
       <ResourcePanel>
         {isInitialEmpty ? (
           <ResourcePanel.Body>

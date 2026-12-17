@@ -1,0 +1,136 @@
+'use client'
+import { skillEvaluationKeys } from '@/lib/hooks/use-skill-evaluations'
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useTranslations } from 'next-intl'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Textarea } from '@/components/ui/textarea'
+import { apiFetch } from '@/lib/api/client'
+import type { JsonValue, JsonObject } from '@/lib/types/json'
+import type { SkillEvaluationSet } from '@/lib/types/skill-evaluation'
+
+function record(item: JsonValue | undefined): item is JsonObject {
+  return !!item && typeof item === 'object' && !Array.isArray(item)
+}
+export function CaseEditor(props: { skillId: string; slug?: string; set?: SkillEvaluationSet }) {
+  const t = useTranslations('skill.intake')
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mt-2">
+      <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {t(props.set ? 'edit' : 'add')}
+      </Button>
+      {open && <EditCases {...props} close={() => setOpen(false)} />}
+    </div>
+  )
+}
+
+function EditCases({
+  skillId,
+  set,
+  slug,
+  close,
+}: {
+  skillId: string
+  set?: SkillEvaluationSet
+  slug?: string
+  close: () => void
+}) {
+  const t = useTranslations('skill.intake')
+  const cache = useQueryClient()
+  const [name, setName] = useState(set?.name ?? '')
+  const [cases, update] = useState<JsonObject[]>(
+    () =>
+      set?.evals.map((item) => (record(item) ? item : { input: String(item) })) ?? [
+        { input: '', expected_skill: slug ?? '' },
+      ],
+  )
+  const save = useMutation({
+    mutationFn: (hide: boolean) =>
+      apiFetch('/api/skills/' + skillId + '/evaluations' + (set ? '/' + set.id : ''), {
+        method: hide ? 'DELETE' : set ? 'PUT' : 'POST',
+        headers: set ? { 'If-Match': '"' + set.id + '"' } : undefined,
+        body: hide
+          ? undefined
+          : JSON.stringify({ name, evals: cases, description: set?.description }),
+      }),
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: skillEvaluationKeys.sets(skillId) })
+      close()
+    },
+  })
+  function modify(i: number, patch: JsonObject) {
+    update(cases.map((v, k) => (k === i ? { ...v, ...patch } : v)))
+  }
+  return (
+    <fieldset
+      disabled={save.isPending}
+      className="mt-2 grid min-w-0 gap-3 rounded-lg border p-3 text-body"
+    >
+      <label>
+        {t('name')}
+        <Input value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      {cases.map((item, i) => {
+        const meta = record(item.metadata) ? item.metadata : {}
+        const target = 'expected_skill' in item ? item.expected_skill : meta.expected_skill
+        return (
+          <div key={i} className="grid gap-2 border-t pt-2">
+            <label>
+              {t('input')} {i + 1}
+              <Textarea
+                value={String(item.input ?? '')}
+                onChange={(e) => modify(i, { input: e.target.value })}
+              />
+            </label>
+            <label>
+              {t('expected')}
+              <Textarea
+                value={String(item.expected ?? '')}
+                onChange={(e) => modify(i, { expected: e.target.value })}
+              />
+            </label>
+            <label className="flex min-h-11 items-center gap-2">
+              <Checkbox
+                checked={target === null || target === ''}
+                onCheckedChange={(v) => modify(i, { expected_skill: v ? null : (slug ?? '') })}
+              />
+              {t('negative')}
+            </label>
+            <Button
+              variant="outline"
+              disabled={cases.length === 1}
+              onClick={() => update(cases.filter((_, k) => k !== i))}
+            >
+              {t('remove')}
+            </Button>
+          </div>
+        )
+      })}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          disabled={cases.length >= 50}
+          onClick={() => update([...cases, { input: '', expected_skill: slug ?? '' }])}
+        >
+          {t('addCase')}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={!name.trim() || cases.some((row) => !String(row.input ?? '').trim())}
+          onClick={() => save.mutate(false)}
+        >
+          {t('save')}
+        </Button>
+        {set && (
+          <Button variant="outline" onClick={() => save.mutate(true)}>
+            {t('hide')}
+          </Button>
+        )}
+      </div>
+      {save.isError && <p role="alert">{t('failure')}</p>}
+    </fieldset>
+  )
+}

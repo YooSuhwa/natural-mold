@@ -26,3 +26,9 @@
 - 전용 PostgreSQL s0_abcd_d 제한 역할에서 tests/integration/test_execution_contract.py 및 test_skill_intake_pg.py 7 통과. tests/authz/test_private_skill*integration* 별도 PostgreSQL 복제 DB 6 통과. 초기 드라이버 psycopg2 누락은 URL을 설치된 psycopg로 지정해 해결.
 - 평가 단가와 중지 회귀 재현 후 제공자와 모델을 함께 조회하고 예약 직전 재검증. 중도 취소 시험의 잘못된 대역도 교정. 재시작 시 조직·사용자가 같은 S0 요청만 정리. test_evaluation 및 test_h07_skill_evaluation_tenants 합계 14 통과. 권한 검사 규칙에 맞춰 부모 조건은 authz/skill_binding_scope.py로 통합.
 - 문서 등록 docs/document-inventory.yaml 갱신. docs consistency 286건, ADR 36건 통과. 프런트엔드, 전체 회귀 재검증과 항목별 인수표 후속 기록 예정.
+
+## 1C·2C·3B·4C 화면 검증
+
+- 전용 3314/8314 및 일치하는 CORS, 별도 DATA_ROOT. Next 실제 화면과 FastAPI 라우터, SQLite, 테스트용 사용자와 CSRF 대역. 영문과 한국어, 1280·390·320px. upload 탭 → 검사 → 새로고침 → 설치, 첨부 전용 업로드 201 → 접수 202 → Linux 격리 검사 → 설치 → 재검사 대기 → 완료 확인. 관리자로 검토 정책 저장·원복 각각 200. 평가 항목 생성 → 합성 단가 견적 → 한쪽만 동의 시 버튼 비활성, 실행 요청 0건. 로그인, 실모델과 외부 사이트는 사용하지 않았다.
+- 로컬 화면은 output/playwright/d의 intake.png, mobile.png, attachment.png, admin.png, consent.png, eval-en.png. 제품에 포함하지 않는다. 명령 기록은 /tmp/d0749 한시 보관. 전체 제품 E2E를 통과했다는 의미는 아니다.
+- 변경 경로 Vitest 18개 파일 113 통과. tsc, 변경 파일 ESLint, lint:design-system, lint:i18n, lint:a11y, lint:type-safety, lint:frontend-architecture:strict 통과. 기존 구조 경고는 남아 있다. 신규 두 시험에서 주의 31점 판정 교체 시 확인 초기화, 견적 교체 시 동의 초기화 확인.

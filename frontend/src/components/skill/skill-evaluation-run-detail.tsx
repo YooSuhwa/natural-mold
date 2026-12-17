@@ -101,6 +101,7 @@ export function SkillEvaluationRunDetail({
   skillId = null,
 }: SkillEvaluationRunDetailProps) {
   const t = useTranslations('skill.detailDialog.evaluation')
+  const intro = useTranslations('skill.intake')
   const feedbackEnabled = Boolean(skillId && run && run.status === 'completed')
   const { data: caseFeedback } = useSkillEvaluationCaseFeedback(
     feedbackEnabled ? skillId : null,
@@ -143,6 +144,24 @@ export function SkillEvaluationRunDetail({
         </span>
       </div>
 
+      {typeof run.benchmark?.status === 'string' &&
+        ['improved', 'worse', 'similar', 'insufficient', 'unavailable'].includes(
+          run.benchmark.status,
+        ) && (
+          <div className="mt-3 rounded-lg border p-3 text-body">
+            <strong>{intro(run.benchmark.status)}</strong>
+            {typeof run.benchmark.lift === 'number' && (
+              <p>
+                {intro('lift', {
+                  delta: (100 * run.benchmark.lift).toFixed(1),
+                  valid: Number(run.benchmark.valid),
+                  total: Number(run.benchmark.requested),
+                })}
+              </p>
+            )}
+            {run.benchmark.uncertain === true && <p>{intro('uncertain')}</p>}
+          </div>
+        )}
       {metrics.length > 0 ? (
         <dl className="mt-4 grid gap-2 sm:grid-cols-2">
           {metrics.map((metric) => (

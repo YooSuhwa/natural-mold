@@ -1,5 +1,7 @@
 'use client'
+import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
+import { useState, useEffect } from 'react'
 import { Clock3 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
@@ -20,6 +22,8 @@ import { formatDisplayUsd } from '@/lib/utils/display-format'
 import type { SkillEvaluationRunEstimate } from '@/lib/types/skill-evaluation'
 
 type SkillEvaluationEstimateDialogProps = {
+  readonly quoted?: boolean
+  readonly failed?: boolean
   readonly open: boolean
   readonly setName: string
   readonly estimate: SkillEvaluationRunEstimate | null
@@ -40,6 +44,8 @@ function roundedSeconds(value: number): number {
 }
 
 export function SkillEvaluationEstimateDialog({
+  quoted,
+  failed,
   open,
   setName,
   estimate,
@@ -52,9 +58,21 @@ export function SkillEvaluationEstimateDialog({
 }: SkillEvaluationEstimateDialogProps) {
   const t = useTranslations('skill.detailDialog.evaluation')
 
+  const intro = useTranslations('skill.intake')
+  const [paid, setPaid] = useState(false)
+  const [external, setExternal] = useState(false)
+  const [expired, setExpired] = useState(false)
+  useEffect(() => {
+    if (!estimate?.expires_at) return
+    const timer = setTimeout(
+      () => setExpired(true),
+      Math.max(0, Date.parse(estimate.expires_at) - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [estimate?.expires_at])
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-dvh overflow-auto">
         <AlertDialogHeader>
           <AlertDialogMedia>
             <Clock3 aria-hidden="true" />
@@ -132,11 +150,38 @@ export function SkillEvaluationEstimateDialog({
                 data-testid="estimate-baseline-toggle"
               />
             </label>
+            {quoted && (
+              <div className="grid gap-2 text-body [overflow-wrap:anywhere]">
+                <p>{intro('revision', { id: estimate.revision_id ?? '—' })}</p>
+                <p>
+                  {intro('maximum', { count: estimate.max_model_calls ?? 0 })} ·{' '}
+                  {intro('expires', {
+                    date: estimate.expires_at ? formatDisplayDateTime(estimate.expires_at) : '—',
+                  })}
+                </p>
+                <label className="flex min-h-11 items-center gap-2">
+                  <Checkbox checked={paid} onCheckedChange={(v) => setPaid(Boolean(v))} />
+                  {intro('paid', { cost: estimate.maximum_usd ?? '—' })}
+                </label>
+                <label className="flex min-h-11 items-center gap-2">
+                  <Checkbox checked={external} onCheckedChange={(v) => setExternal(Boolean(v))} />
+                  {intro('external', { provider: estimate.provider ?? '—' })}
+                </label>
+                {(expired || failed) && <p role="alert">{intro('quoteError')}</p>}
+              </div>
+            )}
           </div>
         ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isPending}>{t('estimateCancel')}</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm} disabled={isPending || isEstimating}>
+          <AlertDialogAction
+            onClick={onConfirm}
+            disabled={
+              isPending ||
+              isEstimating ||
+              Boolean(quoted && (!external || !paid || expired || failed || !estimate?.quote_id))
+            }
+          >
             {isPending ? t('runAgainPending') : t('estimateConfirm')}
           </AlertDialogAction>
         </AlertDialogFooter>

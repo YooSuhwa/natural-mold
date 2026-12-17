@@ -19,6 +19,7 @@ import type {
   SkillLatestEvaluationSummary,
 } from '@/lib/types/skill-evaluation'
 
+import { CaseEditor } from './skill-case-editor'
 import { SkillEvaluationEstimateDialog } from './skill-evaluation-estimate-dialog'
 import { SkillEvaluationSummaryBadge } from './skill-evaluation-summary-badge'
 
@@ -32,6 +33,9 @@ const CANCELLABLE_RUN_STATUS: Record<SkillEvaluationRunStatus, boolean> = {
 }
 
 type SkillEvaluationSetCardProps = {
+  readonly evaluationMode?: 'quoted' | 'disabled'
+  readonly slug?: string
+  readonly canEdit?: boolean
   readonly currentSkillContentHash?: string | null
   readonly needsCredentialSetup: boolean
   readonly onOpenCredentials: () => void
@@ -69,6 +73,9 @@ function latestSummary(
 }
 
 export function SkillEvaluationSetCard({
+  evaluationMode,
+  slug,
+  canEdit,
   currentSkillContentHash,
   needsCredentialSetup,
   onOpenCredentials,
@@ -78,6 +85,13 @@ export function SkillEvaluationSetCard({
   skillId,
 }: SkillEvaluationSetCardProps) {
   const t = useTranslations('skill.detailDialog.evaluation')
+  const intro = useTranslations('skill.intake')
+  const [settings, change] = useState({
+    repeats: 1,
+    trigger_enabled: false,
+    grader_model_id: 'text_primary',
+  })
+  const quoted = evaluationMode === 'quoted'
   const runAgain = useCreateSkillEvaluationRun(skillId, set.id)
   const estimateRun = useEstimateSkillEvaluationRun(skillId, set.id)
   const cancelRun = useCancelSkillEvaluationRun(skillId, set.id)
@@ -91,7 +105,7 @@ export function SkillEvaluationSetCard({
 
   function requestEstimate(next: boolean, openOnSuccess: boolean): void {
     const requestId = (estimateRequestId.current += 1)
-    estimateRun.mutate(next, {
+    estimateRun.mutate(quoted ? { version: 2, ...settings, baseline_comparison: next } : next, {
       onSuccess: (nextEstimate) => {
         if (requestId !== estimateRequestId.current) return
         setEstimate(nextEstimate)
@@ -111,9 +125,24 @@ export function SkillEvaluationSetCard({
   }
 
   function confirmRunAgain(): void {
-    runAgain.mutate(baselineComparison, {
-      onSuccess: () => setEstimateOpen(false),
-    })
+    if (quoted && (!estimate?.quote_id || estimateRun.isError)) return
+    runAgain.mutate(
+      quoted
+        ? {
+            version: 2,
+            ...settings,
+            baseline_comparison: baselineComparison,
+            quote_id: estimate?.quote_id,
+            budget_usd: estimate?.maximum_usd,
+            expires_at: estimate?.expires_at,
+            paid_consent: true,
+            external_consent: true,
+          }
+        : baselineComparison,
+      {
+        onSuccess: () => setEstimateOpen(false),
+      },
+    )
   }
 
   return (
@@ -160,7 +189,7 @@ export function SkillEvaluationSetCard({
             <CircleStop aria-hidden="true" />
             {cancelRun.isPending ? t('cancelPending') : t('cancelRun')}
           </Button>
-        ) : needsCredentialSetup ? (
+        ) : needsCredentialSetup && !evaluationMode ? (
           <Button
             type="button"
             variant="outline"
@@ -176,7 +205,7 @@ export function SkillEvaluationSetCard({
             type="button"
             variant="outline"
             size="sm"
-            disabled={isMutating}
+            disabled={isMutating || evaluationMode === 'disabled'}
             aria-label={t('runAgainFor', { name: set.name })}
             onClick={requestRunAgain}
           >
@@ -185,7 +214,51 @@ export function SkillEvaluationSetCard({
           </Button>
         )}
       </div>
+      {canEdit && <CaseEditor set={set} slug={slug} skillId={skillId} />}
+      {quoted && (
+        <div className="mt-3 grid gap-2 text-body">
+          <label className="flex flex-wrap items-center gap-2">
+            {intro('repeats')}
+            <select
+              className="min-h-11 rounded-md border bg-background px-2"
+              value={settings.repeats}
+              onChange={(e) => change({ ...settings, repeats: Number(e.target.value) })}
+              disabled={isMutating}
+            >
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-wrap items-center gap-2">
+            {intro('model')}
+            <select
+              className="min-h-11 rounded-md border bg-background px-2"
+              value={settings.grader_model_id}
+              onChange={(e) => change({ ...settings, grader_model_id: e.target.value })}
+              disabled={isMutating}
+            >
+              <option value="text_primary">{intro('primary')}</option>
+              <option value="text_fallback">{intro('fallback')}</option>
+            </select>
+          </label>
+          <label className="flex min-h-11 items-center gap-2">
+            <input
+              aria-label={intro('trigger')}
+              type="checkbox"
+              checked={settings.trigger_enabled}
+              disabled={isMutating}
+              onChange={(e) => change({ ...settings, trigger_enabled: e.target.checked })}
+            />
+            {intro('trigger')}
+          </label>
+          {(estimateRun.isError || runAgain.isError) && <p role="alert">{intro('quoteError')}</p>}
+        </div>
+      )}
       <SkillEvaluationEstimateDialog
+        key={estimate?.quote_id}
+        quoted={quoted}
+        failed={estimateRun.isError}
         open={estimateOpen}
         setName={set.name}
         estimate={estimate}

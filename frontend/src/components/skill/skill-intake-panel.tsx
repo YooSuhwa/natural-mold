@@ -1,0 +1,255 @@
+'use client'
+import { formatDisplayDateTime } from '@/lib/utils/display-format'
+import { useState } from 'react'
+import Link from 'next/link'
+import { useTranslations, useNow } from 'next-intl'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  type Intake,
+  useInspection,
+  useIntakeAction,
+  useIntakes,
+} from '@/lib/hooks/use-skill-intakes'
+
+export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string) => void }) {
+  const t = useTranslations('skill.intake')
+  const action = useIntakeAction()
+  const info = row.inspection
+  const [confirmed, confirm] = useState('')
+  const [selection, select] = useState('')
+  const expired = Date.parse(row.expires_at) <= useNow({ updateInterval: 1000 }).getTime()
+  function send(kind: string) {
+    const isCommit = ['commit', 'confirm_and_commit'].includes(kind)
+    const body =
+      kind === 'select'
+        ? { path: selection, commit: row.source.commit }
+        : {
+            decision_digest: row.decision_digest,
+            report_digest: row.report_digest,
+            confirmed: confirmed === row.decision_digest,
+          }
+    action.mutate(
+      {
+        path: '/' + row.id + (kind === 'cancel' ? '' : '/' + (isCommit ? 'commit' : kind)),
+        body,
+        cancel: kind === 'cancel',
+      },
+      {
+        onSuccess: (result) => {
+          if (result && 'skill_id' in result && typeof result.skill_id === 'string')
+            done?.(result.skill_id)
+        },
+      },
+    )
+  }
+  return (
+    <section className="grid min-w-0 gap-3 rounded-lg border bg-card p-4 text-body [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap justify-between gap-2">
+        <strong>{row.source.name || row.source.kind}</strong>
+        <span role="status">
+          {t(row.state)}{' '}
+          {row.state === 'inspecting' && t('progress', { percent: row.progress ?? 0 })}
+        </span>
+      </div>
+      {row.source.commit && <code className="text-caption">{row.source.commit}</code>}
+      {info && (
+        <>
+          <p>
+            {t('report', {
+              score: info.score ?? '—',
+              scripts: info.scripts,
+              issues: info.total_findings,
+            })}
+          </p>
+          {info.domains.length > 0 && <p>{t('domains', { list: info.domains.join(', ') })}</p>}
+          {!info.complete && (
+            <p>
+              {t('incomplete')} {info.missing_checks.join(', ')}
+            </p>
+          )}
+          {info.findings.length > 0 && (
+            <details>
+              <summary className="cursor-pointer">{t('findings')}</summary>
+              <ul className="space-y-1">
+                {info.findings.map((item, i) => (
+                  <li key={i}>
+                    {item.severity} · {item.rule_id} · {item.file}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {row.decision && <p className="font-medium">{t(row.decision)}</p>}
+        </>
+      )}
+      {row.allowed_actions.includes('select') && (
+        <fieldset>
+          <legend>{t('selectHint')}</legend>
+          {row.candidates.map((path) => (
+            <label key={path} className="flex min-h-11 items-center gap-2">
+              <input
+                aria-label={path}
+                type="radio"
+                name={row.id}
+                checked={selection === path}
+                onChange={() => select(path)}
+              />
+              {path}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {row.allowed_actions.includes('confirm_and_commit') && (
+        <label className="flex min-h-11 items-center gap-2">
+          <Checkbox
+            checked={confirmed === row.decision_digest}
+            onCheckedChange={(v) => confirm(v ? (row.decision_digest ?? '') : '')}
+          />
+          {t('ack')}
+        </label>
+      )}
+      <p className="text-caption text-muted-foreground">
+        {t('expires', { date: formatDisplayDateTime(row.expires_at) })}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {row.allowed_actions
+          .filter((k) => k !== 'unpack-to-draft')
+          .map((k) => (
+            <Button
+              key={k}
+              variant="outline"
+              disabled={
+                expired ||
+                action.isPending ||
+                (k === 'select' && !selection) ||
+                (k === 'confirm_and_commit' && confirmed !== row.decision_digest)
+              }
+              onClick={() => send(k)}
+            >
+              {t(k)}
+            </Button>
+          ))}
+      </div>
+      {action.isError && <p role="alert">{t('failure')}</p>}
+    </section>
+  )
+}
+
+export function SkillIntakes() {
+  const t = useTranslations('skill.intake')
+  const { data, options, isError, refetch } = useIntakes()
+  const action = useIntakeAction()
+  const [url, setUrl] = useState('')
+  const [consent, setConsent] = useState('')
+  if (!options.enforced) return null
+  const rows =
+    data?.filter((row) => !['canceled', 'committed', 'expired'].includes(row.state)) ?? []
+  return (
+    <details
+      className="moldy-muted-panel mb-3 max-h-80 shrink-0 overflow-auto p-3"
+      open={rows.length > 0 || undefined}
+    >
+      <summary className="cursor-pointer text-body font-medium">
+        {t('title', { count: rows.length })}
+      </summary>
+      <div className="mt-3 grid min-w-0 gap-3">
+        {isError ? (
+          <Button variant="outline" onClick={() => void refetch()}>
+            {t('retry')}
+          </Button>
+        ) : rows.length === 0 ? (
+          <p className="text-caption">{t('empty')}</p>
+        ) : (
+          rows.map((row) => <IntakeCard key={row.id} row={row} />)
+        )}
+        {!options.data?.stopped && options.data?.sources.includes('attachment') && (
+          <label className="grid gap-2">
+            {t('attachmentFile')}
+            <Input
+              type="file"
+              accept=".skill,.zip"
+              disabled={action.isPending}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) action.mutate({ path: '/attachment', body: file })
+                e.target.value = ''
+              }}
+            />
+          </label>
+        )}
+        {action.isError && <p role="alert">{t('failure')}</p>}
+        {options.data?.stopped ? (
+          <p>{t('stopped')}</p>
+        ) : (
+          options.data?.sources.includes('github') && (
+            <details>
+              <summary className="cursor-pointer text-body">{t('github')}</summary>
+              <div className="grid gap-2">
+                <label className="grid gap-2 text-body">
+                  {t('github')}
+                  <Input
+                    type="url"
+                    value={url}
+                    onChange={(e) => {
+                      setUrl(e.target.value)
+                      setConsent('')
+                    }}
+                    placeholder={t('url')}
+                  />
+                </label>
+                <label className="flex min-h-11 items-center gap-2 text-body">
+                  <Checkbox
+                    checked={!!url && consent === url}
+                    onCheckedChange={(v) => setConsent(v ? url : '')}
+                    disabled={!url}
+                  />
+                  {t('githubConsent')}
+                </label>
+                <Button
+                  className="justify-self-start"
+                  variant="outline"
+                  disabled={!url || url !== consent || action.isPending}
+                  onClick={() =>
+                    action.mutate(
+                      { path: '/github', body: { url, external_consent: true } },
+                      { onSuccess: () => setUrl('') },
+                    )
+                  }
+                >
+                  {t('inspect')}
+                </Button>
+              </div>
+            </details>
+          )
+        )}
+      </div>
+    </details>
+  )
+}
+
+export function InstalledInspection({ skillId }: { skillId: string }) {
+  const t = useTranslations('skill.intake')
+  const { data } = useInspection(skillId)
+  const action = useIntakeAction()
+  if (!data) return null
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-body" role="status">
+      <strong>{t(data.hold_state)}</strong>
+      {data.hold_state !== 'active' && (
+        <Link href="/skills" className="underline">
+          {t('resume')}
+        </Link>
+      )}
+      <Button
+        variant="outline"
+        disabled={action.isPending}
+        onClick={() => action.mutate({ path: `/api/skills/${skillId}/inspection/rescan` })}
+      >
+        {t('rescan')}
+      </Button>
+      {action.isError && <span role="alert">{t('failure')}</span>}
+    </div>
+  )
+}

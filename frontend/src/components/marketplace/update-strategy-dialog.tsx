@@ -1,5 +1,7 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
+import { useIntakeAction, useIntakeOptions } from '@/lib/hooks/use-skill-intakes'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
@@ -61,6 +63,11 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const installationId = item?.installation.installation_id ?? ''
   const update = useUpdateInstallation(installationId)
+  const options = useIntakeOptions()
+  const inspect = item?.resource_type === 'skill' && options.enforced
+  const intake = useIntakeAction()
+  const ti = useTranslations('skill.intake')
+  const router = useRouter()
 
   if (!item) return null
 
@@ -72,6 +79,20 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
     }
     setErrorMessage(null)
     try {
+      if (inspect) {
+        await intake.mutateAsync({
+          path: '/marketplace',
+          body: {
+            item_id: item.id,
+            version_id: item.latest_version?.id,
+            install_mode: strategy === 'overwrite' ? 'overwrite_existing' : 'new_copy',
+          },
+        })
+        onOpenChange(false)
+        toast.success(ti('received'))
+        router.push('/skills')
+        return
+      }
       await update.mutateAsync({ strategy })
       toast.success(
         strategy === 'overwrite'
@@ -157,8 +178,21 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
         <Button variant="outline" onClick={() => onOpenChange(false)}>
           {t('actions.cancel')}
         </Button>
-        <Button onClick={handleConfirm} disabled={update.isPending}>
-          {update.isPending ? t('actions.updating') : t('actions.confirm')}
+        <Button
+          onClick={handleConfirm}
+          disabled={
+            update.isPending ||
+            intake.isPending ||
+            (item.resource_type === 'skill' &&
+              strategy !== 'keep_current' &&
+              (!options.data || options.data.stopped))
+          }
+        >
+          {update.isPending
+            ? t('actions.updating')
+            : inspect && strategy !== 'keep_current'
+              ? ti('inspect')
+              : t('actions.confirm')}
         </Button>
       </DialogShell.Footer>
     </DialogShell>

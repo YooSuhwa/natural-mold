@@ -26,7 +26,25 @@ export type SkillHealthSummary = {
   readonly severity: SkillHealthSeverity
 }
 
+export type EvaluationOptions = {
+  version: 2
+  baseline_comparison: boolean
+  repeats: number
+  trigger_enabled: boolean
+  grader_model_id: string
+  paid_consent?: boolean
+  external_consent?: boolean
+  quote_id?: string
+  expires_at?: string
+  budget_usd?: string
+}
 export type SkillEvaluationRunEstimate = {
+  readonly quote_id?: string
+  readonly expires_at?: string
+  readonly maximum_usd?: string
+  readonly max_model_calls?: number
+  readonly provider?: string
+  readonly revision_id?: string
   readonly case_count: number
   readonly model_call_count: number
   readonly estimated_seconds: number
