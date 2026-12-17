@@ -188,6 +188,16 @@ if (process.env.MOLDY_LIVE_BASIC_TOOLS === '1') {
         if (id === 'change' || id === 'translate')
           await page.setViewportSize({ width: 390, height: 844 })
         await page.goto('/agents/' + agentId + '/conversations/' + cid)
+        // Isolate agent calls from the separate system model used for composer suggestions.
+        const followups: string[] = []
+        page.on('request', (req) => {
+          if (req.method() === 'POST' && req.url().endsWith('/followup-suggestion'))
+            followups.push(req.method())
+        })
+        const toggle = page.locator('[data-moldy-followup-toggle]').last()
+        await expect(toggle).toHaveAttribute('data-moldy-followup-toggle', 'on')
+        await toggle.click()
+        await expect(toggle).toHaveAttribute('data-moldy-followup-toggle', 'off')
         const run = await sendMessageForRun(page, cid, prompt)
         await waitForRunStatus(request, cid, run, 'completed', 90000)
         const response = await apiGetJson(
@@ -241,6 +251,7 @@ if (process.env.MOLDY_LIVE_BASIC_TOOLS === '1') {
           required.splice(0, 1, start, end)
         }
         await page.reload()
+        expect(followups).toEqual([])
         for (const word of required) {
           expect(reply.toLowerCase()).toContain(word.toLowerCase())
           await expect(page.locator('[data-moldy-message-role="assistant"]').last()).toContainText(

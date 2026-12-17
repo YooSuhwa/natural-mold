@@ -241,5 +241,35 @@
         "answer_mismatch": {}
       }
     }
+  },
+  "live_chat": {
+    "provider": "LiteLLM",
+    "model": "gpt-5.4-mini",
+    "base_revision": "f9a1a6bc19f1da4924f0c3ad6291facfac9d045f",
+    "default_suggestions": {
+      "final_passed": 8,
+      "all_attempts": {
+        "runs": 27,
+        "chat_completions_http_200": 57,
+        "agent_spend_events": 49,
+        "agent_usage_tokens": 371332,
+        "http_responses_without_individual_reconciliation": 8
+      }
+    },
+    "suggestions_off": {
+      "passed": 7,
+      "followup_requests": 0,
+      "chat_completions_http_200": 12,
+      "agent_spend_events": 12,
+      "agent_usage_input": 90594,
+      "agent_usage_output": 318,
+      "agent_usage_tokens": 90912,
+      "unsettled_events": 0
+    },
+    "all_runs": 34,
+    "agent_spend_events": 61,
+    "agent_usage_tokens": 462244,
+    "company_search_attempts": 0,
+    "billed_usd": null
   }
 }
