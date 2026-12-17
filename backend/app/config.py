@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+from decimal import Decimal
 from pathlib import Path
 from typing import Final, Literal
 from uuid import UUID
@@ -174,6 +175,10 @@ class Settings(AuthzSettings):
     jobs_poll_seconds: float = 2.0
 
     skill_evaluation_enabled: bool = True
+    skill_evaluation_litellm_origin: HttpOrigin | None = None
+    skill_evaluation_litellm_call_max_usd: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=8
+    )
     skill_evaluation_max_concurrent: int = 1
     skill_evaluation_queue_max_size: int = 20
     skill_evaluation_run_timeout_seconds: int = 180

@@ -395,6 +395,8 @@ To fetch the public PyPI and npm archives directly, run `uv run --no-sync python
 
 Private chat imports and the evaluation worker default to enabled. Use `SKILL_INTAKE_CHAT_ENABLED=false` or `SKILL_EVALUATION_ENABLED=false` to disable them. Paid evaluations require a priced model, cost approval and separate consent for external transfer. Installation grants no command execution privileges.
 
+For paid evaluations through LiteLLM, set `SKILL_EVALUATION_LITELLM_ORIGIN` to a trusted HTTPS origin and use its `/v1` endpoint for the OpenAI-compatible system model. Set `SKILL_EVALUATION_LITELLM_CALL_MAX_USD` to the gateway’s guaranteed per-call ceiling including fees. It must cover the maximum token cost. The gateway must return a unique `x-litellm-call-id` per request, `x-litellm-response-cost` in USD and input/output token counts. Missing evidence leaves the charge pending without automatic retry. A reported overage is recorded and stops subsequent calls.
+
 ### Skill sandbox
 
 On personal local Docker installations, eligible offline skills reuse their own

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from random import SystemRandom
@@ -33,7 +34,7 @@ from app.services.skill_evaluation_worker_types import (
 from app.skills.package_hash import PackageHashError, compute_package_tree_hash
 from app.skills.prompt import build_skills_prompt
 
-from . import policy
+from . import evaluation_gateway, policy
 from .evaluation import CRITERIA, calls, grade, summarize, validate_cases
 from .evidence import held, now, utc, verify
 
@@ -245,10 +246,30 @@ async def estimate(
     if (
         not credential
         or credential.status != "active"
-        or credential.definition_key not in {"openai", "anthropic"}
+        or credential.definition_key not in {"openai", "anthropic", "openai_compatible"}
         or model.model_name.startswith(("o1", "o3", "o4", "gpt-5"))
     ):
         raise held()
+    gateway = None
+    if credential.definition_key == "openai_compatible":
+        from app.services.system_credential_resolver import resolve_system_model
+
+        try:
+            resolved = await resolve_system_model(
+                db, opts["grader_model_id"], tenant_id=ctx.tenant_id
+            )
+        except Exception:
+            # Resolution can fail in the external credential store. Do not echo its details.
+            raise AppError(
+                "pricing_unavailable", "평가 모델의 연결 설정과 인증 정보를 확인해 주세요.", 409
+            ) from None
+        if (
+            not resolved.api_key
+            or resolved.provider != credential.definition_key
+            or resolved.model_name != model.model_name
+        ):
+            raise held()
+        gateway = evaluation_gateway.endpoint(resolved.base_url)
     prices = (
         await db.execute(
             select(Model.cost_per_input_token, Model.cost_per_output_token)
@@ -266,6 +287,13 @@ async def estimate(
     unit = price.cost_for(INPUT_LIMIT, OUTPUT_LIMIT)
     if unit is None or unit <= 0:
         raise AppError("pricing_unavailable", "모델 단가를 확인할 수 없습니다.", 409)
+    if gateway:
+        ceiling = settings.skill_evaluation_litellm_call_max_usd
+        if ceiling is None or ceiling < unit:
+            raise AppError(
+                "pricing_unavailable", "게이트웨이의 수수료 포함 호출 한도를 확인해 주세요.", 409
+            )
+        unit = ceiling
     until = utc(expires) if expires else now() + QUOTE_LIFETIME
     if until <= now() or until > now() + QUOTE_LIFETIME:
         raise held()
@@ -315,6 +343,7 @@ async def estimate(
             str(credential.id),
             credential.connection_revision,
             model.updated_at.isoformat(),
+            *([gateway, str(unit), "litellm-receipt-v1"] if gateway else []),
         ]
     )
     plan = {
@@ -327,6 +356,7 @@ async def estimate(
         "options": opts,
         "candidates": candidates,
         "provider": credential.definition_key,
+        **({"gateway": gateway} if gateway else {}),
         "model": model.model_name,
         "rates": rates,
         "expires": until.isoformat(),
@@ -350,28 +380,26 @@ async def provider(db, plan):
     model = await resolve_system_model(
         db, plan["options"]["grader_model_id"], tenant_id=UUID(plan["tenant"])
     )
-    if (
-        model.provider != plan["provider"]
-        or model.model_name != plan["model"]
-        or (
-            model.base_url
-            and model.base_url.rstrip("/")
-            not in {
-                "openai": {"https://api.openai.com/v1"},
-                "anthropic": {"https://api.anthropic.com", "https://api.anthropic.com/v1"},
-            }.get(model.provider, set())
-        )
-        or not model.api_key
-        or model.provider not in {"openai", "anthropic"}
-    ):
+    if model.provider != plan["provider"] or model.model_name != plan["model"] or not model.api_key:
+        raise held()
+    if model.provider == "openai_compatible":
+        url = evaluation_gateway.endpoint(model.base_url)
+        if plan.get("gateway") != url:
+            raise held()
+        return evaluation_gateway.Gateway(url, model.api_key, model.model_name, OUTPUT_LIMIT)
+    endpoints = {
+        "openai": ("https://api.openai.com/v1",),
+        "anthropic": ("https://api.anthropic.com", "https://api.anthropic.com/v1"),
+    }.get(model.provider)
+    if not endpoints or (model.base_url and model.base_url.rstrip("/") not in endpoints):
         raise held()
     return create_chat_model(
         model.provider,
         model.model_name,
         api_key=model.api_key,
-        base_url=model.base_url,
+        base_url=model.base_url or endpoints[0],
         allow_env_fallback=False,
-        max_retries=0,
+        _moldy_single_send=True,
         max_tokens=OUTPUT_LIMIT,
         temperature=0,
     )
@@ -440,14 +468,20 @@ async def evaluate(db, context):
                 model.ainvoke([("system", system), ("human", body)]),
                 plan.get("call_timeout", settings.skill_evaluation_case_timeout_seconds),
             )
+            if plan.get("gateway") and not isinstance(response, evaluation_gateway.Receipt):
+                raise held()
         except (Exception, asyncio.CancelledError):
             await bind_org(db, ctx.tenant_id, ctx.org_id)
             await reconcile(db, grant.attempt_id, Evidence("unknown", slot))
             await db.commit()
             raise
+        receipt = response if isinstance(response, evaluation_gateway.Receipt) else None
+        billed = receipt.charged if receipt else None
         before = len(usage.measurements)
-        incoming, outgoing = usage.add_response(response, pricing=price)
-        amount = price.cost_for(incoming, outgoing) if len(usage.measurements) > before else None
+        incoming, outgoing = usage.add_response(response, pricing=price, billed_usd=billed)
+        amount = None
+        if len(usage.measurements) > before:
+            amount = billed if billed is not None else price.cost_for(incoming, outgoing)
         await bind_org(db, ctx.tenant_id, ctx.org_id)
         event_id = uuid5(grant.attempt_id, "model")
         if amount is None:
@@ -456,7 +490,9 @@ async def evaluate(db, context):
             line = Line.measured(
                 ModelCharge(event_id, incoming, outgoing, float(amount), None, stamp.date())
             )
-            await reconcile(db, grant.attempt_id, Evidence("charged", slot), (line,))
+            if receipt:
+                line = replace(line, amount=amount, source=receipt.reference(plan["gateway"]))
+            await reconcile(db, grant.attempt_id, Evidence("charged", line.source or slot), (line,))
         await db.commit()
         # Yield the checkout to waiting requests before starting the next slot.
         await asyncio.sleep(0)
@@ -468,7 +504,12 @@ async def evaluate(db, context):
                 "attempt_id": str(grant.attempt_id),
             }
         )
-        if amount is None or incoming > INPUT_LIMIT or outgoing > OUTPUT_LIMIT:
+        if (
+            amount is None
+            or amount > Decimal(plan["unit"])
+            or incoming > INPUT_LIMIT
+            or outgoing > OUTPUT_LIMIT
+        ):
             raise held()
         if not isinstance(response.content, str):
             raise held()
@@ -675,7 +716,7 @@ def response(plan, count):
         estimated_cost_usd=float(plan["cost"]),
         pricing_available=True,
         runner_model=plan["model"],
-        provider=plan["provider"],
+        provider=f"LiteLLM ({plan['gateway']})" if plan.get("gateway") else plan["provider"],
         uses_baseline_comparison=plan["options"]["baseline_comparison"],
         quote_id=plan["quote_id"],
         expires_at=datetime.fromisoformat(plan["expires"]),

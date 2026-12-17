@@ -1,0 +1,121 @@
+"""Metered, single-send LiteLLM chat evaluations on a server-pinned origin."""
+
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+
+import httpx
+
+from app.chat_gateway_origin import gateway_origin
+from app.config import settings
+from app.exceptions import AppError
+from app.outbound.client import outbound_http_client
+from app.services.execution_contract.identity import digest
+
+from .evidence import held
+
+
+def endpoint(base_url: str | None) -> str:
+    origin = settings.skill_evaluation_litellm_origin
+    if (
+        not origin
+        or not origin.startswith("https://")
+        or gateway_origin(origin, origin_only=True) != origin
+        or base_url not in (f"{origin}/v1", f"{origin}/v1/")
+    ):
+        raise AppError(
+            "pricing_unavailable",
+            "평가용 LiteLLM HTTPS 주소와 모델 연결 주소를 확인해 주세요.",
+            409,
+        )
+    return f"{origin}/v1"
+
+
+@dataclass(frozen=True, slots=True)
+class Receipt:
+    content: str | None
+    usage_metadata: dict[str, int]
+    call_id: str
+    charged: Decimal
+
+    def reference(self, url: str) -> str:
+        return digest([url, self.call_id])
+
+
+def read_receipt(response: httpx.Response) -> Receipt:
+    # A missing or ambiguous receipt must never turn into a zero-cost success.
+    # Cached completions can share a body ID across distinct billable requests.
+    call_id = response.headers.get("x-litellm-call-id", "")
+    try:
+        body = response.json()
+        counts = body["usage"]
+        incoming, outgoing = counts["prompt_tokens"], counts["completion_tokens"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise held() from exc
+    fee = response.headers.get("x-litellm-response-cost", "")
+    if (
+        not re.fullmatch(r"[A-Za-z0-9_.:-]{1,512}", call_id)
+        or len(fee) > 64
+        or not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?", fee)
+        or type(incoming) is not int
+        or type(outgoing) is not int
+        or min(incoming, outgoing) < 0
+        or max(incoming, outgoing) > 2147483647
+    ):
+        raise held()
+    try:
+        raw = Decimal(fee)
+        if not raw.is_finite() or raw < 0 or raw >= Decimal("1e12"):
+            raise held()
+        cost = raw.quantize(Decimal("0.00000001"))
+        if raw and not cost:
+            raise held()
+    except InvalidOperation as exc:
+        raise held() from exc
+    # A billable but unusable answer still has to be settled.
+    choices = body.get("choices")
+    text = None
+    if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict):
+        message = choices[0].get("message")
+        if isinstance(message, dict) and choices[0].get("finish_reason") == "stop":
+            text = message.get("content")
+    return Receipt(
+        text if isinstance(text, str) else None,
+        {"input_tokens": incoming, "output_tokens": outgoing},
+        call_id,
+        cost,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Gateway:
+    url: str
+    key: str = field(repr=False)
+    model: str
+    limit: int
+
+    async def ainvoke(self, messages: list[tuple[str, str]]) -> Receipt:
+        system, user = messages
+        async with outbound_http_client(
+            https_only=True,
+            ssrf_guard=True,
+            environment_proxies=False,
+            follow_redirects=False,
+            timeout=settings.skill_evaluation_case_timeout_seconds,
+        ) as client:
+            response = await client.post(
+                endpoint(self.url) + "/chat/completions",
+                headers={"Authorization": "Bearer " + self.key},
+                json={
+                    "model": self.model,
+                    "temperature": 0,
+                    "max_tokens": self.limit,
+                    "stream": False,
+                    "messages": [
+                        {"role": "system", "content": system[1]},
+                        {"role": "user", "content": user[1]},
+                    ],
+                },
+            )
+            response.raise_for_status()
+            return read_receipt(response)
