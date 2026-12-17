@@ -167,6 +167,7 @@ async def join(
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     if (
         pins.context != ctx
+        or not settings.team_messaging_enabled
         or not settings.inbox_agent_sources_enabled
         or not (await check_access(db, participant_id, "child", pins)).allowed
     ):
@@ -302,7 +303,8 @@ async def resolve(
         raise deny()
     if action != "publish":
         if (
-            team.closed
+            not settings.team_messaging_enabled
+            or team.closed
             or task.state not in {"running", "queued", "children", "idle", "waiting"}
             or run.cancel_requested_at
             or run.status not in {"running", "interrupted", "queued"}

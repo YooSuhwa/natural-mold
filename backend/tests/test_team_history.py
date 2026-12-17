@@ -9,6 +9,8 @@ from app.team.history import Choice, decide, history
 from app.team.messages import request_user_decision, send
 from tests.test_team_messages import setup
 
+pytestmark = pytest.mark.usefixtures("enable_team_messaging")
+
 
 @pytest.mark.parametrize(
     ("required", "choice", "outcome"),
@@ -160,3 +162,42 @@ async def test_missing_source_record_prevents_inherited_context_reuse(db):
     assert not (await history(db, ctx, conv))["messages"]
     with pytest.raises(ExecutionPermissionChanged):
         await authorize_boundary(db, root.fence, "model")
+
+
+async def test_history_follows_committed_sequence_even_if_wall_clock_moves_back(db):
+    from datetime import timedelta
+
+    root, a, b = await setup(db)
+    conv = await db.get_one(Conversation, root.fence.conversation_id)
+    earlier = await send(db, a, "first", "report", "먼저", to=root.task_id)
+    later = await send(db, b, "second", "share", "나중", to=root.task_id)
+    later.created_at = earlier.created_at - timedelta(seconds=5)
+    await db.commit()
+    result = await history(db, root.fence.tenant, conv)
+    assert [entry["text"] for entry in result["messages"]] == ["먼저", "나중"]
+
+
+async def test_emergency_stop_preserves_authorized_history_but_blocks_new_writes(db, monkeypatch):
+    from app.config import settings
+
+    root, a, b = await setup(db)
+    conv = await db.get_one(Conversation, root.fence.conversation_id)
+    q = await send(db, a, "q", "question", "기준은?", to=b.task_id)
+    await request_user_decision(db, b, q.id, "사용자가 정할 범위")
+    await db.commit()
+    monkeypatch.setattr(settings, "team_messaging_enabled", False)
+    ctx = root.fence.tenant
+    result = await history(db, ctx, conv)
+    assert result["messages"][0]["text"] == "기준은?"
+    assert not result["messages"][0]["pending"]
+    with pytest.raises(ContractError):
+        await send(db, a, "new", "share", "전송 금지", to=b.task_id)
+    with pytest.raises(ContractError):
+        await decide(
+            db,
+            ctx,
+            conv.id,
+            root.team_id,
+            q.id,
+            Choice(action="answer", version=q.version, text="서울"),
+        )

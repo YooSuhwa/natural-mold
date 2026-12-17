@@ -32,6 +32,7 @@ pytestmark = pytest.mark.integration
 async def test_concurrent_questions_and_rls(engines, monkeypatch):
     admin, app = engines
     ctx = OrgContext(uuid4(), uuid4(), uuid4())
+    monkeypatch.setattr(settings, "team_messaging_enabled", True)
     monkeypatch.setattr(settings, "db_rls_enabled", True)
     monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
     monkeypatch.setattr(settings, "execution_contract_trials", {ctx.tenant_id: [ctx.org_id]})

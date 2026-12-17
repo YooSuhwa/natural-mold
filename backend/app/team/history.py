@@ -3,11 +3,12 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.conversation_gate.decisions import GateRejected
 from app.models.conversation import Conversation
 from app.models.team import Message, Team
@@ -66,14 +67,20 @@ async def history(
         previous = await db.scalar(query.filter_by(id=before))
         if not previous:
             raise deny()
-        query = query.where(Team.created_at < previous.created_at)
-    teams = await db.scalars(query.order_by(Team.created_at.desc()).limit(21))
+        query = query.where(
+            or_(
+                Team.created_at < previous.created_at,
+                and_(Team.created_at == previous.created_at, Team.id < previous.id),
+            )
+        )
+    teams = await db.scalars(query.order_by(Team.created_at.desc(), Team.id.desc()).limit(21))
     visible = []
     last = None
     index = 0
     for index, team in enumerate(teams):
         if index == 20:
             break
+        group = []
         bindings: dict[UUID, Bound] = {}
         seen = set()
         rows = await db.scalars(
@@ -111,7 +118,7 @@ async def history(
             seen.add(row.id)
             effective = utc(row.consume_before or row.expires_at)
             active = not team.closed and now < effective and not source.run.cancel_requested_at
-            pending = row.decision == "user" and active
+            pending = row.decision == "user" and active and settings.team_messaging_enabled
             state = row.state
             if (
                 not active
@@ -119,7 +126,7 @@ async def history(
                 and state not in ("canceled", "history", "closed", "review")
             ):
                 state = "expired" if now >= effective else "closed"
-            visible.append(
+            group.append(
                 {
                     "id": row.id,
                     "team_id": team.id,
@@ -141,7 +148,7 @@ async def history(
                 }
             )
             last = team.id
-    visible.sort(key=lambda m: m["created_at"])
+        visible[0:0] = group
     return {
         "messages": visible,
         "cursor": digest(

@@ -332,6 +332,7 @@ class Settings(AuthzSettings):
     projects_rooms_office_enabled: bool = True
     rooms_evaluated_routing_profiles: dict[UUID, str] = Field(default_factory=dict)
     inbox_agent_sources_enabled: bool = True
+    team_messaging_enabled: bool = False
     chat_steer_attachments_enabled: bool = True
     inbox_auto_run_limit: int = Field(default=5, ge=1)
     inbox_auto_run_cost_limit: float = Field(default=0, ge=0)

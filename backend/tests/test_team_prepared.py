@@ -14,6 +14,8 @@ from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
 from tests.feature_setting_helpers import enable_child_instructions
 
+pytestmark = pytest.mark.usefixtures("enable_team_messaging")
+
 
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_active_prepared_team(db, tmp_path, monkeypatch, enabled):

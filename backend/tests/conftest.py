@@ -565,3 +565,10 @@ async def register_session(
     if clear_cookies:
         client.cookies.clear()
     return AuthSession(csrf=body["csrf_token"], cookies=cookies, body=body)
+
+
+@pytest.fixture
+def enable_team_messaging(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "team_messaging_enabled", True)

@@ -19,7 +19,8 @@ _offered: ContextVar[AgentConfig | None] = ContextVar("team_offer", default=None
 async def eligible(db: AsyncSession, parent: AgentConfig, child: AgentConfig) -> bool:
     ctx = parent.org_context
     if (
-        not settings.inbox_agent_sources_enabled
+        not settings.team_messaging_enabled
+        or not settings.inbox_agent_sources_enabled
         or not available(ctx.tenant_id, ctx.org_id)
         or not parent.agent_id
         or not child.agent_id
@@ -71,7 +72,8 @@ async def prepared_agents(
 ) -> dict[UUID, int]:
     ctx = cfg.org_context
     if (
-        not settings.inbox_agent_sources_enabled
+        not settings.team_messaging_enabled
+        or not settings.inbox_agent_sources_enabled
         or not available(ctx.tenant_id, ctx.org_id)
         or not cfg.agent_id
         or cfg.run_path != "chat"

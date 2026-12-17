@@ -20,6 +20,8 @@ from app.tenancy.checkpoint_audit import run_configurable
 from tests.test_chat_recovery_tool_receipts import request
 from tests.test_team_messages import setup
 
+pytestmark = pytest.mark.usefixtures("enable_team_messaging")
+
 
 async def test_active_graph_receives_and_answers_once(db):
     root, a, b = await setup(db)

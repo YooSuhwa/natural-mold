@@ -17,6 +17,8 @@ from app.team.messages import TeamSession, send, teammates, wait_for_reply
 from app.team.settings import Policy, save_policy
 from tests.execution_contract.test_effects import owned
 
+pytestmark = pytest.mark.usefixtures("enable_team_messaging")
+
 
 async def setup(db, count=2, credentials=()):
     run, actor, fence = await owned(db)

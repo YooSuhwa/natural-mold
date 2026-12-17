@@ -20,6 +20,8 @@ from tests.execution_contract.test_effects import owned
 from tests.test_team_delivery import QUOTE
 from tests.test_team_messages import members
 
+pytestmark = pytest.mark.usefixtures("enable_team_messaging")
+
 
 class State(TypedDict):
     phase: str

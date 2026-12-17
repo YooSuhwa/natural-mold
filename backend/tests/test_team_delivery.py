@@ -15,6 +15,8 @@ from app.team.delivery import confirm, dispatch, prepare
 from app.team.messages import send
 from tests.test_team_messages import setup
 
+pytestmark = pytest.mark.usefixtures("enable_team_messaging")
+
 QUOTE = Quote(Decimal(8), "v1", "fixture")
 
 
