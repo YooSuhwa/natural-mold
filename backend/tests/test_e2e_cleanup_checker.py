@@ -1348,12 +1348,14 @@ def test_team_live_selection_through_final_receipt(tmp_path, monkeypatch, synthe
             monkeypatch.setattr(module, "LIVE_NODES", nodes)
     env = {"E2E_LIVE_CASES_JSON": "[]"}
     expected = prepare_live_contract("live", project, env)
+    assert expected is not None
     raw = env["E2E_LIVE_CASES_JSON"]
     assert runner.parse_live_cases(raw, project) == expected
     ids = [n.node_id for n in expected]
     assert ids == list(cleanup.LIVE_NODES)
     payload, receipt = _final_f2_manifest(tmp_path, "live", project, ())
     export = payload["export"]
+    assert isinstance(export, dict) and isinstance(export["export_directory_absolute"], str)
     old = Path(export["export_directory_absolute"])
     new = old.with_name(old.name.split("-f2-")[0] + "-live")
     old.rename(new)
@@ -1387,7 +1389,9 @@ def test_team_live_selection_through_final_receipt(tmp_path, monkeypatch, synthe
     def validate(data):
         final.write_bytes(_canonical(data))
         final.chmod(0o600)
-        review._validate_final_e2e(tmp_path, final, payload["attempt_id"], payload["head_sha"])
+        attempt, head = payload["attempt_id"], payload["head_sha"]
+        assert isinstance(attempt, str) and isinstance(head, str)
+        review._validate_final_e2e(tmp_path, final, attempt, head)
 
     validate(payload)
     cases = json.loads(raw)
