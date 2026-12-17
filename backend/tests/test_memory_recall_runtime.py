@@ -111,6 +111,8 @@ async def test_only_the_root_agent_gets_recall_and_search(
         cfg.memory_search_scopes = "both"
         return "## 기억 사용 규칙", [{"id": "m", "scope": "user", "content": "x", "path": "auto"}]
 
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
     monkeypatch.setattr(executor, "_build_model_candidates", lambda _cfg: [MagicMock()])
     monkeypatch.setattr(executor, "_build_mcp_tools", AsyncMock(return_value=[]))
     monkeypatch.setattr(executor, "create_tool_for_runtime", lambda _config: None)
