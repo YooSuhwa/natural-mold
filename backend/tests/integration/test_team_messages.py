@@ -405,6 +405,17 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(
             await write_daily_spend(db, [saved])
             await db.commit()
 
+    async def before_commit(saved):
+        async with tenant_session(ctx, maker=sessions) as db:
+            await write_daily_spend(db, [saved])
+            await db.flush()
+            raise ConnectionError
+
+    await spend_journal.replay(journals[1], before_commit, 1)
+    assert list(journals[1].glob("*.spend"))
+    async with tenant_session(ctx, maker=sessions) as db:
+        assert await spend_used(db, "tenant", ctx.tenant_id, period) == (52 if preposted else 0)
+
     async def lost_ack(saved):
         await replay(saved)
         raise ConnectionError
@@ -445,6 +456,12 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(
             assert await db.scalar(select(func.count()).select_from(ChargeLink)) == 1
     async with tenant_session(ctx, maker=sessions) as db:
         original = (await db.scalars(select(ChargeLink))).one()
+    async with tenant_session(ctx, maker=sessions) as db:
+        with pytest.raises(ContractError, match="budget_exceeded"):
+            await prepare(db, root, mid, Quote(Decimal("48.01"), "v1", "fixture"))
+        await db.rollback()
+        await prepare(db, root, mid, Quote(Decimal("48"), "v1", "fixture"))
+        await db.rollback()
     for path in reversed(journals):
         await spend_journal.replay(path, replay, 1)
         assert not list(path.iterdir())
@@ -458,6 +475,22 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(
             assert set(await db.scalars(select(Allocation.released))) == {20}
             assert await db.scalar(select(func.count()).select_from(ChargeLink)) == 2
     async with tenant_session(ctx, maker=sessions) as db:
+        from datetime import timedelta
+
+        from app.models.execution_contract import Effect
+        from app.services.execution_contract.budget import _lock, _used, _windows
+        from app.tenancy.company_charges import accounting
+
+        effect = await db.get_one(Effect, receipt.effect_id)
+        now = datetime.now(UTC)
+        for when, amount in ((now, 50), (now + timedelta(days=45), 0)):
+            windows = await _windows(db, effect, Quote(Decimal(1), "v2", "fixture"), when)
+            assert {window.kind for window in windows} == {"week", "month"}
+            async with accounting(db):
+                for window in windows:
+                    current = await _lock(db, effect, window)
+                    assert await _used(db, effect, window, current, uuid4()) == amount
+        await db.rollback()
         assert (await db.get_one(Message, mid)).state == "next"
         with pytest.raises(ContractError, match="budget_exceeded"):
             await prepare(db, root, mid, Quote(Decimal("50.01"), "v1", "fixture"))
