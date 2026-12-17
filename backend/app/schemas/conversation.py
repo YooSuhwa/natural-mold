@@ -198,6 +198,7 @@ class MessageResponse(BaseModel):
     content: str
     tool_calls: list[dict[str, Any]] | None = None
     tool_call_id: str | None = None
+    tool_name: str | None = None
     created_at: UtcDatetime
     feedback: MessageFeedbackBrief | None = None
     attachments: list[MessageAttachmentBrief] | None = None

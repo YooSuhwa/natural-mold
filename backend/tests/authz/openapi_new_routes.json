@@ -57834,6 +57834,17 @@
           ],
           "title": "Tool Calls"
         },
+        "tool_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Name"
+        },
         "usage": {
           "anyOf": [
             {

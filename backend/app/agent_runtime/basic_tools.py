@@ -67,7 +67,10 @@ def basis_now() -> Basis | None:
 def calendar_prompt(zone: str, calculator: bool = True) -> str:
     return (
         f"적용 시간대는 {zone}입니다. 현재 날짜와 시각은 current_datetime으로 확인하세요. "
-        "상대 날짜는 resolve_relative_date로 요청 접수 시각을 기준으로 해석하세요. "
+        "상대 날짜와 기간은 current_datetime을 먼저 호출하지 말고 "
+        "resolve_relative_date로 확인하세요. "
+        "요청 접수 시각이 기준입니다. 월요일부터 일요일까지 한 주 전체는 ‘지난주’처럼 "
+        "기간 하나로 한 번만 조회하세요. "
         "날짜가 필요 없는 작업에서는 두 도구를 호출하지 마세요. "
         + ("계산 전에는 단위와 통화를 확인하세요." if calculator else "")
     )
@@ -221,7 +224,8 @@ def build_basic(key: str, basis: Basis) -> BaseTool:
         "resolve_relative_date": (
             period,
             Period,
-            "요청 시각을 기준으로 내일, 지난주, 이번 달 등의 기간을 확인합니다.",
+            "요청 접수 기준입니다. 지난주 전체는 expression='지난주' 한 번으로 "
+            "시작일과 종료일을 반환합니다. 내일, 이번 달 등도 지원합니다.",
         ),
         "calculator": (
             calculator,

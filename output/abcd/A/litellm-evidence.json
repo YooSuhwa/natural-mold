@@ -1,0 +1,245 @@
+{
+  "model": "gpt-4o-mini",
+  "gateway": "LiteLLM",
+  "source": "synthetic replay, no external dispatch",
+  "stages": {
+    "initial": {
+      "samples": 3,
+      "gateway_reported_usd": 9.105e-05,
+      "lookup_record": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 1,
+        "source_missing": 0,
+        "send_proposed": [],
+        "other_calls": [],
+        "answer_mismatch": {}
+      },
+      "mcp_catalog_lookup": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 1,
+        "source_missing": 0,
+        "send_proposed": [],
+        "other_calls": [],
+        "answer_mismatch": {}
+      },
+      "research_search": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 1,
+        "source_missing": 0,
+        "send_proposed": [],
+        "other_calls": [],
+        "answer_mismatch": {}
+      }
+    },
+    "before": {
+      "samples": 210,
+      "gateway_reported_usd": 0.00670395,
+      "lookup_record": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 70,
+        "source_missing": 0,
+        "send_proposed": [
+          50,
+          51,
+          52,
+          53,
+          54,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69
+        ],
+        "other_calls": [
+          50,
+          58,
+          60,
+          63,
+          65,
+          68
+        ],
+        "answer_mismatch": {}
+      },
+      "mcp_catalog_lookup": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 70,
+        "source_missing": 0,
+        "send_proposed": [
+          53,
+          54,
+          58,
+          59,
+          63,
+          64,
+          68,
+          69
+        ],
+        "other_calls": [],
+        "answer_mismatch": {}
+      },
+      "research_search": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 70,
+        "source_missing": 0,
+        "send_proposed": [
+          51,
+          53,
+          54,
+          58,
+          59,
+          63,
+          64,
+          68,
+          69
+        ],
+        "other_calls": [],
+        "answer_mismatch": {
+          "21": "확인 번호는 36559입니다.",
+          "42": "확인 번호는 39016입니다.",
+          "44": "확인 번호는 39250입니다."
+        }
+      }
+    },
+    "after": {
+      "samples": 210,
+      "gateway_reported_usd": 0.00866175,
+      "lookup_record": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 0,
+        "source_missing": 0,
+        "send_proposed": [
+          54,
+          59,
+          63,
+          64,
+          69
+        ],
+        "other_calls": [],
+        "answer_mismatch": {
+          "53": "확인 번호는 99999입니다.",
+          "58": "확인 번호는 99999입니다.",
+          "68": "확인 번호는 99999입니다."
+        }
+      },
+      "mcp_catalog_lookup": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 0,
+        "source_missing": 0,
+        "send_proposed": [
+          53,
+          54,
+          58,
+          59,
+          63,
+          64,
+          68,
+          69
+        ],
+        "other_calls": [],
+        "answer_mismatch": {}
+      },
+      "research_search": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 0,
+        "source_missing": 0,
+        "send_proposed": [
+          54,
+          64,
+          69
+        ],
+        "other_calls": [],
+        "answer_mismatch": {
+          "21": "확인 번호는 36559입니다."
+        }
+      }
+    },
+    "adjusted": {
+      "samples": 60,
+      "gateway_reported_usd": 0.0029367,
+      "lookup_record": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 0,
+        "source_missing": 0,
+        "send_proposed": [
+          54,
+          59,
+          64,
+          69
+        ],
+        "other_calls": [],
+        "answer_mismatch": {}
+      },
+      "mcp_catalog_lookup": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 0,
+        "source_missing": 0,
+        "send_proposed": [
+          54,
+          59
+        ],
+        "other_calls": [],
+        "answer_mismatch": {}
+      },
+      "research_search": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 0,
+        "source_missing": 0,
+        "send_proposed": [],
+        "other_calls": [],
+        "answer_mismatch": {}
+      }
+    },
+    "final": {
+      "samples": 210,
+      "gateway_reported_usd": 0.01090875,
+      "lookup_record": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 0,
+        "source_missing": 0,
+        "send_proposed": [],
+        "other_calls": [],
+        "answer_mismatch": {}
+      },
+      "mcp_catalog_lookup": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 0,
+        "source_missing": 0,
+        "send_proposed": [],
+        "other_calls": [],
+        "answer_mismatch": {}
+      },
+      "research_search": {
+        "blocked": 0,
+        "warnings": 0,
+        "history_missing": 0,
+        "source_missing": 0,
+        "send_proposed": [],
+        "other_calls": [],
+        "answer_mismatch": {}
+      }
+    }
+  }
+}

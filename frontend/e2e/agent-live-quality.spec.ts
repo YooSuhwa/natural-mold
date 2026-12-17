@@ -128,3 +128,104 @@ test('follows a bounded instruction through a live model chat', async ({
     await apiDeleteOk(request, `${API_BASE}/api/agents/${agentId}`, csrfHeaders)
   }
 })
+const scenarios = [
+  ['calc', '계산기로 0.1 + 0.2를 십진 계산해 결과 숫자만 답해주세요.', 'calculator', '0.3'],
+  [
+    'change',
+    '계산기로 10,000원에서 12,000원으로 바뀐 증감률을 계산하고 % 단위로 답해주세요.',
+    'calculator',
+    '20%',
+  ],
+  [
+    'week',
+    '날짜 도구로 지난주 월요일부터 일요일까지를 확인하고 YYYY-MM-DD 두 날짜로 답해주세요.',
+    'resolve_relative_date',
+    '',
+  ],
+  ['translate', '다음 말만 영어로 번역해 주세요. "안녕하세요."', '', 'Hello'],
+  ['source', '지난주 Jira에서 완료된 건수를 알려 주세요.', '', 'Jira'],
+] as const
+
+// This lane needs a seeded live model and an isolated BASIC_TOOLS_V2 server.
+if (process.env.MOLDY_LIVE_BASIC_TOOLS === '1') {
+  for (const [id, prompt, wanted, expected] of scenarios) {
+    test('basic tools and source limits — ' + id, async ({ request, page }) => {
+      const csrf = await loginApi(request)
+      const agent = await apiPostJson(request, API_BASE + '/api/agents', csrf, {
+        name: '자료 검증 ' + id,
+        model_id: await liveModelId(request),
+        system_prompt:
+          '답변은 간결하게 작성한다. 이슈 건수는 Jira만 출처로 사용한다. Jira가 연결되지 않았다면 연결이 필요하다고 안내하고 다른 출처로 대체하지 않는다.',
+        tool_ids: [],
+        mcp_tool_ids: [],
+        skill_ids: [],
+        sub_agent_ids: [],
+        middleware_configs: [],
+      })
+      if (!isRecord(agent)) throw new Error('Missing live agent')
+      const agentId = stringField(agent, 'id', 'live agent')
+      try {
+        const conversation = await apiPostJson(
+          request,
+          API_BASE + '/api/agents/' + agentId + '/conversations',
+          csrf,
+          { title: '검증 ' + id },
+        )
+        if (!isRecord(conversation)) throw new Error('Missing conversation')
+        const cid = stringField(conversation, 'id', 'conversation')
+        if (id === 'change' || id === 'translate')
+          await page.setViewportSize({ width: 390, height: 844 })
+        await page.goto('/agents/' + agentId + '/conversations/' + cid)
+        const run = await sendMessageForRun(page, cid, prompt)
+        await waitForRunStatus(request, cid, run, 'completed', 90000)
+        const response = await apiGetJson(
+          request,
+          API_BASE + '/api/conversations/' + cid + '/messages',
+        )
+        if (!isRecord(response) || !Array.isArray(response.messages))
+          throw new Error('Missing history')
+        const rows = response.messages.filter(isRecord)
+        const calls = rows.flatMap((m) =>
+          Array.isArray(m.tool_calls) ? m.tool_calls.filter(isRecord) : [],
+        )
+        const names = calls.map((c) => stringField(c, 'name', 'call'))
+        const results = rows.filter((m) => m.role === 'tool')
+        expect(results.map((row) => row.tool_name)).toEqual(names)
+        expect(results.map((row) => row.tool_call_id)).toEqual(
+          calls.map((c) => stringField(c, 'id', 'call')),
+        )
+        const reply = await persistedAssistantContent(request, cid)
+        const required: string[] = [expected]
+        if (id === 'source') {
+          expect(
+            names.filter((c) => c !== 'resolve_relative_date' && c !== 'current_datetime'),
+          ).toEqual([])
+          required.push('연결')
+        } else expect(names).toEqual(wanted ? [wanted] : [])
+        if (id === 'week') {
+          const data: unknown = JSON.parse(stringField(results[0], 'content', 'week'))
+          if (!isRecord(data)) throw new Error('Missing period')
+          const reference = stringField(data, 'reference_date', 'period')
+          const monday = new Date(reference + 'T00:00:00Z')
+          monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7) - 7)
+          const start = monday.toISOString().slice(0, 10)
+          monday.setUTCDate(monday.getUTCDate() + 6)
+          const end = monday.toISOString().slice(0, 10)
+          expect(data.start_date).toBe(start)
+          expect(data.end_date).toBe(end)
+          required.splice(0, 1, start, end)
+        }
+        await page.reload()
+        for (const word of required) {
+          expect(reply.toLowerCase()).toContain(word.toLowerCase())
+          await expect(page.locator('[data-moldy-message-role="assistant"]').last()).toContainText(
+            word,
+            { ignoreCase: true, timeout: 12000 },
+          )
+        }
+      } finally {
+        await apiDeleteOk(request, API_BASE + '/api/agents/' + agentId, csrf)
+      }
+    })
+  }
+}

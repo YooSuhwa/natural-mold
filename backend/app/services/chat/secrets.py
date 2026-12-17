@@ -190,3 +190,6 @@ def _redact_response_tool_calls(
             )
             if isinstance(redacted, list) and all(isinstance(item, dict) for item in redacted):
                 response.tool_calls = redacted
+    from app.agent_runtime.message_utils import project_tool_sources
+
+    project_tool_sources(responses)

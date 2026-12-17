@@ -6,6 +6,8 @@ import re
 from collections.abc import Mapping
 from urllib.parse import unquote
 
+from langchain_core.messages import ToolMessage
+
 PUBLIC_WEB_TOOLS = frozenset(
     {
         "research_search",
@@ -49,3 +51,9 @@ def public_text(text: str) -> str:
     if not has_signed_link(text):
         return text
     return "\n".join(OMITTED if has_signed_link(line) else line for line in text.split("\n"))
+
+
+def safe_tool_result(message: ToolMessage) -> ToolMessage:
+    if not (has_signed_link(message.content) or has_signed_link(message.artifact)):
+        return message
+    return message.model_copy(update={"content": OMITTED, "artifact": None})
