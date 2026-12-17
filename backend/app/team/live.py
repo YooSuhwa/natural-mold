@@ -23,7 +23,7 @@ from app.chat_recovery.fence import RunFence, current_run_fence, open_run_sessio
 from app.models.team import Delivery, Message
 from app.services.execution_contract.identity import ContractError
 from app.team.access import clock, deny
-from app.team.delivery import pending
+from app.team.delivery import dispatch_batch, pending
 from app.team.runtime import runtime_session
 from app.team.tools import TeamTool
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
@@ -73,12 +73,17 @@ async def claim_next(fence: RunFence) -> dict[UUID, str]:
             await db.flush()
         if receiver.task.state != "running":
             raise deny()
+        reserved = await db.scalar(
+            select(Delivery.id).filter_by(
+                team_id=team.id, task_id=session.task_id, active=True, state="reserved"
+            )
+        )
         ids = await db.scalars(
             select(Message.id)
             .where(
                 Message.team_id == team.id,
                 Message.recipient_id == session.task_id,
-                Message.state.in_(("next", "hold")),
+                Message.state.in_(("reserved",) if reserved else ("next", "hold")),
                 Message.read_at.is_(None),
                 Message.expires_at > await clock(db),
             )
@@ -87,10 +92,14 @@ async def claim_next(fence: RunFence) -> dict[UUID, str]:
         )
         items: dict[UUID, str] = {}
         rows = []
+        plans = []
         for mid in ids:
-            _, _, row, _, body = await pending(db, session, mid, batch=frozenset(items))
+            _, _, row, plan, body = await pending(db, session, mid, batch=frozenset(items))
             items[mid] = body
             rows.append(row)
+            plans.append(plan)
+        if rows:
+            await dispatch_batch(db, session, team, receiver, rows, plans, items)
         for row in rows:
             row.consuming_run_id = fence.run_id
             row.consuming_generation = fence.generation
@@ -125,8 +134,9 @@ async def observe_output(
             raise deny()
         for row in rows:
             if not physical or not output:
-                row.state = "review"
-                row.version += 1
+                from app.team.lifecycle import close_delivery
+
+                await close_delivery(db, row, "review")
                 continue
             row.model_output_id = output
             row.model_event_id = uuid5(physical, "moldy/spend/0")
@@ -188,37 +198,42 @@ async def confirm_saved(fence: RunFence) -> None:
         outputs = {
             m.id for m in await checkpoint_messages(saver, saved) if isinstance(m, AIMessage)
         }
+        if not all(row.model_output_id in outputs for row in rows):
+            return
+        receipt = await db.scalar(
+            select(Delivery)
+            .filter_by(
+                team_id=session.team_id,
+                task_id=session.task_id,
+                run_id=fence.run_id,
+                generation=fence.generation,
+                active=True,
+                state="dispatched",
+            )
+            .with_for_update()
+        )
+        if (
+            not receipt
+            or receipt.message_id not in {row.id for row in rows}
+            or len({(row.model_output_id, row.model_event_id) for row in rows}) != 1
+            or not rows[0].model_event_id
+        ):
+            raise deny()
+        receipt.active = False
+        receipt.state = "consumed"
+        if receiver.task.waiting_for and any(
+            row.question_id == receiver.task.waiting_for for row in rows
+        ):
+            receiver.task.waiting_for = None
+            receiver.task.interrupt = None
+            receiver.task.state = "running"
+            receiver.task.checkpoint = saved.checkpoint["id"]
+        now = await clock(db)
         for row in rows:
-            if row.model_output_id in outputs:
-                if session.activation == row.id or (
-                    receiver.task.waiting_for and row.question_id == receiver.task.waiting_for
-                ):
-                    receipt = await db.scalar(
-                        select(Delivery)
-                        .filter_by(
-                            team_id=session.team_id,
-                            task_id=session.task_id,
-                            message_id=row.id,
-                            run_id=fence.run_id,
-                            generation=fence.generation,
-                            active=True,
-                            state="dispatched",
-                        )
-                        .with_for_update()
-                    )
-                    if not receipt:
-                        raise deny()
-                    receipt.active = False
-                    receipt.state = "consumed"
-                    if not session.activation:
-                        receiver.task.waiting_for = None
-                        receiver.task.interrupt = None
-                        receiver.task.state = "running"
-                        receiver.task.checkpoint = saved.checkpoint["id"]
-                row.state = "consumed"
-                row.read_at = await clock(db)
-                row.consuming_checkpoint = saved.checkpoint["id"]
-                row.version += 1
+            row.state = "consumed"
+            row.read_at = now
+            row.consuming_checkpoint = saved.checkpoint["id"]
+            row.version += 1
         await db.commit()
 
 
@@ -265,6 +280,8 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
         output = next(iter(matched)) if len(matched) == 1 else None
         physical = runs.get(output) if output else None
         delivered = {UUID(i) for i in matched[output]} if output and physical else set()
+        if delivered != set(items):
+            delivered = set()
         async with self.permit():
             if delivered:
                 await observe_output(fence, delivered, output, physical)

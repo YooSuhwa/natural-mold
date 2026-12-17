@@ -203,9 +203,15 @@ class _Builder:
         if nested:
             if origin == "trusted_compiled":
                 raise PreparedChildCatalogError("trusted_child_unverifiable")
+            from app.team.tools import TeamTool
+
             child_inherit = {
                 "model": spec.get("model", inherit["model"]),
-                "tools": spec.get("tools", inherit["tools"]),
+                "tools": [
+                    tool
+                    for tool in spec.get("tools", inherit["tools"])
+                    if not isinstance(tool, TeamTool)
+                ],
                 "permissions": spec.get("permissions", inherit["permissions"]),
             }
             self.level(nested, child_id, child_inherit)
@@ -265,7 +271,13 @@ def build_prepared_child_catalog(
     """Normalize the effective child closure into one immutable catalog."""
 
     builder = _Builder(stored_policy, trusted_compiled or {})
-    inherit = {"model": model, "tools": list(tools), "permissions": permissions}
+    from app.team.tools import TeamTool
+
+    inherit = {
+        "model": model,
+        "tools": [tool for tool in tools if not isinstance(tool, TeamTool)],
+        "permissions": permissions,
+    }
     builder.level(list(subagents or ()), ROOT_PATH, inherit)
     children = dict(sorted(builder.children.items()))
     digest = _sha({key: child.token for key, child in children.items()})

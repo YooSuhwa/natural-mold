@@ -26,7 +26,9 @@ RESUME = "team_reply_resume"
 permitted_parent: ContextVar[UUID | None] = ContextVar("team_reply_parent", default=None)
 
 
-async def price(db: AsyncSession, team: Team, run: ConversationRun) -> Quote:
+async def price(
+    db: AsyncSession, team: Team, run: ConversationRun, *, delegated_agent: UUID | None = None
+) -> Quote:
     cap = settings.team_messaging_budget
     if not cap or not team.budget or team.budget > cap or not settings.team_messaging_enabled:
         raise ContractError("budget_required")
@@ -35,7 +37,7 @@ async def price(db: AsyncSession, team: Team, run: ConversationRun) -> Quote:
             select(Agent, Model)
             .join(Model, Agent.model_id == Model.id)
             .where(
-                Agent.id == run.agent_id,
+                Agent.id == (delegated_agent or run.agent_id),
                 Agent.tenant_id == team.tenant_id,
                 Agent.org_id == team.org_id,
             )
@@ -46,7 +48,9 @@ async def price(db: AsyncSession, team: Team, run: ConversationRun) -> Quote:
         raise deny()
     agent, model = row
     if (
-        agent.model_fallback_list
+        model.tenant_id not in (None, team.tenant_id)
+        or model.kind != "chat"
+        or agent.model_fallback_list
         or not model.context_window
         or model.context_window < 1
         or not model.max_output_tokens
@@ -63,20 +67,20 @@ async def price(db: AsyncSession, team: Team, run: ConversationRun) -> Quote:
     )
     if maximum <= 0 or maximum > min(cap, team.budget):
         raise ContractError("budget_exceeded")
-    return Quote(
-        maximum,
-        digest(
-            [
-                str(model.id),
-                model.provider,
-                model.model_name,
-                model.context_window,
-                model.max_output_tokens,
-                str(model.cost_per_input_token),
-                str(model.cost_per_output_token),
-            ]
-        ),
-        model.provider,
+    return Quote(maximum, rate_version(model), model.provider)
+
+
+def rate_version(model: Model) -> str:
+    return digest(
+        [
+            str(model.id),
+            model.provider,
+            model.model_name,
+            model.context_window,
+            model.max_output_tokens,
+            str(model.cost_per_input_token),
+            str(model.cost_per_output_token),
+        ]
     )
 
 

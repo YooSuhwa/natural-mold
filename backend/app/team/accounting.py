@@ -1,4 +1,4 @@
-"""Reconcile a resume against its existing measured model event, never the run total."""
+"""Reconcile a team input against its existing measured model event, never the run total."""
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,10 +6,12 @@ from sqlalchemy.orm import aliased
 
 from app.hooks.base import ModelCharge
 from app.models.conversation_run import ConversationRun
-from app.models.execution_contract import Attempt, Effect
-from app.models.team import Delivery, Message
+from app.models.execution_contract import Attempt, Effect, Participant, Reservation
+from app.models.model import Model
+from app.models.team import Delivery, Message, Task
 from app.services.execution_contract.identity import ContractError
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
+from app.team.parking import rate_version
 
 
 async def settle_reply(
@@ -17,8 +19,20 @@ async def settle_reply(
 ) -> None:
     measured = aliased(Attempt)
     rows = await db.execute(
-        select(Attempt.attempt_id, Message.model_event_id)
+        select(
+            Attempt.attempt_id,
+            Message.model_event_id,
+            Task.mode,
+            Task.delegation_id,
+            Participant.actor_agent_id,
+            Effect.item_key,
+            Reservation.rate_version,
+        )
+        .select_from(Attempt)
+        .join(Participant, Participant.participant_id == Attempt.participant_id)
         .join(Delivery, Delivery.effect_id == Attempt.effect_id)
+        .join(Task, Task.id == Delivery.task_id)
+        .join(Reservation, Reservation.reservation_id == Delivery.reservation_id)
         .join(Message, Message.id == Delivery.message_id)
         .join(measured, measured.spend_event_id == Message.model_event_id)
         .join(Effect, Effect.effect_id == measured.effect_id)
@@ -45,20 +59,33 @@ async def settle_reply(
             measured.participant_id == Attempt.participant_id,
             measured.outcome == "completed",
             Effect.effect_kind == "model",
-            Effect.item_key == "single",
+            Task.team_id == Delivery.team_id,
+            Reservation.effect_id == Delivery.effect_id,
+            Participant.run_id == run.id,
+            Participant.tenant_id == run.tenant_id,
+            Participant.org_id == run.org_id,
         )
     )
-    for attempt, event in rows:
+    for attempt, event, mode, delegation, actor, item, version in rows:
         matches = [call for call in calls if call.event_id == event]
         if len(matches) != 1:
             continue
         call = matches[0]
         if (
-            call.delegation_id
-            or call.actor_agent_id not in (None, run.agent_id)
+            not actor
+            or actor != (call.actor_agent_id or run.agent_id)
+            or call.delegation_id != (delegation if mode == "delegated" else None)
+            or item != str(call.delegation_id or "single")
             or call.cost_usd is None
             or not call.usage_date
             or not call.model_id
+        ):
+            continue
+        model = await db.get(Model, call.model_id, populate_existing=True)
+        if (
+            not model
+            or model.tenant_id not in (None, run.tenant_id)
+            or rate_version(model) != version
         ):
             continue
         try:

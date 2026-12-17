@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
@@ -17,12 +18,21 @@ from tests.feature_setting_helpers import enable_child_instructions
 pytestmark = pytest.mark.usefixtures("enable_team_messaging")
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-async def test_active_prepared_team(db, tmp_path, monkeypatch, enabled):
+@pytest.mark.parametrize(("enabled", "budget"), [(True, True), (False, True), (True, False)])
+async def test_active_prepared_team(db, tmp_path, monkeypatch, enabled, budget):
+    from app.config import settings
+    from app.models.agent import Agent
+    from app.models.model import Model
+
+    monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100") if budget else None)
     registry = kit.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
     enable_child_instructions(monkeypatch, True)
     seeded = await adapter.seed(db, admit_chat=True)
+    root = await db.get_one(Agent, seeded.graph.agent_id)
+    priced = await db.get_one(Model, root.model_id)
+    priced.context_window, priced.max_output_tokens = 1000, 100
+    priced.cost_per_input_token = priced.cost_per_output_token = Decimal("0.01")
     ctx = seeded.graph.context
     org = await db.get_one(Organization, ctx.org_id)
     org.settings = {**(org.settings or {}), "features": {"agents.team_parent": True}}
@@ -67,10 +77,15 @@ async def test_active_prepared_team(db, tmp_path, monkeypatch, enabled):
     try:
         run = await db.get_one(ConversationRun, seeded.run_id, populate_existing=True)
         assert run.execution_contract_version == 1
-        assert any("list_teammates" in i for i in lease.descriptor_ids) == enabled
-        if not enabled:
+        assert any("list_teammates" in i for i in lease.descriptor_ids) == (enabled and budget)
+        if not enabled or not budget:
             assert not any("team_message" in i for i in lease.descriptor_ids)
             return
+        assert not any(
+            i.startswith("tool:root/general-purpose:")
+            and i.endswith((":send_team_message", ":reply_team_message", ":list_teammates"))
+            for i in lease.descriptor_ids
+        )
         assert prepare.execution_cfg
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
@@ -89,3 +104,11 @@ async def test_active_prepared_team(db, tmp_path, monkeypatch, enabled):
         assert report.state == "consumed" and report.model_event_id
     finally:
         await registry.terminalize(seeded.run_id)
+
+
+def test_implicit_child_cannot_inherit_team_tools():
+    from app.agent_runtime.deep_agent_factory import _child_tools
+    from app.team.tools import tools
+
+    assert not _child_tools(tools(child=False))
+    assert not _child_tools(tools(child=True, independent=True))

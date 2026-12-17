@@ -37,6 +37,7 @@ async def register_job(
     fence = current_run_fence()
     if (
         not settings.team_messaging_enabled
+        or not settings.team_messaging_budget
         or not settings.inbox_agent_sources_enabled
         or job.origin != "agent"
         or parent.execution_contract_version != 1
@@ -241,6 +242,7 @@ async def join_job(db: AsyncSession, fence: RunFence, *, create: bool) -> tuple[
     pins = Pins(ctx, fence.pins_for(None))
     if (
         not settings.team_messaging_enabled
+        or not settings.team_messaging_budget
         or not settings.inbox_agent_sources_enabled
         or run.execution_contract_version != 1
         or fence.contract_version != 1
@@ -282,7 +284,11 @@ async def prepared_members(
 ) -> dict[UUID, int]:
     from app.services.execution_contract.identity import ContractError
 
-    if not settings.team_messaging_enabled or not settings.inbox_agent_sources_enabled:
+    if (
+        not settings.team_messaging_enabled
+        or not settings.team_messaging_budget
+        or not settings.inbox_agent_sources_enabled
+    ):
         return {}
     try:
         job, _, _ = await registered(db, ctx, run)

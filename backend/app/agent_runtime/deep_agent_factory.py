@@ -124,11 +124,14 @@ def actor_backend_impl(backend: Any, actor_id: Any) -> Any:
     return backend.for_actor(actor_id)
 
 
-def _child_tools(tools: Sequence[BaseTool]) -> list[BaseTool]:
+def _child_tools(tools: Sequence[BaseTool], *, explicit: bool = False) -> list[BaseTool]:
+    from app.team.tools import TeamTool
+
     return [
         tool.for_subagent() if isinstance(tool, RootGoalSkillTool) else tool
         for tool in tools
         if not isinstance(tool, ConversationReferenceTool)
+        and (explicit or not isinstance(tool, TeamTool))
     ]
 
 
@@ -149,6 +152,8 @@ def normalize_declarative_subagents_impl(
     actor_id_key: str,
     general_purpose_actor: Any,
 ) -> list[dict[str, Any]]:
+    from app.team.tools import TeamTool
+
     normalized: list[dict[str, Any]] = []
     has_general_purpose = False
     for spec in subagents or ():
@@ -163,9 +168,12 @@ def normalize_declarative_subagents_impl(
         child = dict(spec)
         child_tools = child.get("tools", tools)
         if child_tools and any(
-            isinstance(tool, (RootGoalSkillTool, ConversationReferenceTool)) for tool in child_tools
+            isinstance(tool, (RootGoalSkillTool, ConversationReferenceTool, TeamTool))
+            for tool in child_tools
         ):
-            child["tools"] = _child_tools(child_tools)
+            child["tools"] = _child_tools(
+                child_tools, explicit="tools" in spec and spec.get(actor_id_key) is not None
+            )
         default_actor = (
             general_purpose_actor if spec.get("name") == general_purpose_subagent_name else None
         )

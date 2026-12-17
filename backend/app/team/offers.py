@@ -20,6 +20,7 @@ async def eligible(db: AsyncSession, parent: AgentConfig, child: AgentConfig) ->
     ctx = parent.org_context
     if (
         not settings.team_messaging_enabled
+        or not settings.team_messaging_budget
         or not settings.inbox_agent_sources_enabled
         or not available(ctx.tenant_id, ctx.org_id)
         or not parent.agent_id
@@ -57,6 +58,7 @@ async def background_replies(cfg: AgentConfig) -> bool:
     if (
         not cfg.async_subagents
         or not settings.team_messaging_enabled
+        or not settings.team_messaging_budget
         or not settings.inbox_agent_sources_enabled
         or not cfg.agent_id
         or not available(ctx.tenant_id, ctx.org_id)
@@ -102,6 +104,7 @@ async def prepared_agents(
     ctx = cfg.org_context
     if (
         not settings.team_messaging_enabled
+        or not settings.team_messaging_budget
         or not settings.inbox_agent_sources_enabled
         or not available(ctx.tenant_id, ctx.org_id)
         or not cfg.agent_id

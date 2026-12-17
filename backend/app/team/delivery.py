@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.execution_access import Pins, utc
 from app.conversation_runs.automatic import automatic_limit_reached
 from app.conversation_runs.labels import render
-from app.models.execution_contract import Attempt
+from app.models.execution_contract import Attempt, Reservation
 from app.models.organization import Tenant
 from app.models.team import Delivery, Message, Team
 from app.services.execution_contract.budget import Lifetime, Quote, reserve
@@ -215,6 +215,88 @@ async def reserve_input(
     db.add(delivery)
     await db.flush()
     return delivery
+
+
+async def dispatch_batch(
+    db: AsyncSession,
+    session: TeamSession,
+    team: Team,
+    receiver: Bound,
+    rows: list[Message],
+    plans: list[str],
+    items: dict[UUID, str],
+) -> None:
+    """One model step has one hold. Bind every ordered input to the first delivery."""
+    from app.agent_runtime.delegated_child_control import current_delegation_id
+    from app.team.parking import price
+
+    task = receiver.task
+    delegated = task.mode == "delegated"
+    actor = receiver.participant.actor_agent_id
+    if (
+        not actor
+        or (not delegated and actor != receiver.run.agent_id)
+        or current_delegation_id() != (task.delegation_id if delegated else None)
+        or task.state != "running"
+        or receiver.run.id != session.fence.run_id
+    ):
+        raise deny()
+    quote = await price(db, team, receiver.run, delegated_agent=actor if delegated else None)
+    plan = digest(plans)
+    if all(row.state in ("next", "hold") for row in rows):
+        await reserve_input(
+            db,
+            team,
+            receiver,
+            rows[0],
+            plan,
+            digest(list(items.values())),
+            quote,
+            receiver.run.id,
+            session.fence.generation,
+        )
+        for row in rows:
+            row.state = "reserved"
+        await db.commit()
+        team, receiver = await session.begin(db)
+        checked = set()
+        for row, expected in zip(rows, plans, strict=True):
+            _, _, current, actual, _ = await pending(db, session, row.id, batch=frozenset(checked))
+            if current.state != "reserved" or actual != expected:
+                raise deny()
+            checked.add(row.id)
+        quote = await price(db, team, receiver.run, delegated_agent=actor if delegated else None)
+    elif not all(row.state == "reserved" for row in rows):
+        raise deny()
+    receipt = await db.scalar(
+        select(Delivery)
+        .filter_by(
+            team_id=team.id,
+            task_id=receiver.task.id,
+            message_id=rows[0].id,
+            run_id=session.fence.run_id,
+            generation=session.fence.generation,
+            active=True,
+            state="reserved",
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not receipt or receipt.interrupt or receiver.task.state != "running":
+        raise deny()
+    hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)
+    if (
+        hold.effect_id != receipt.effect_id
+        or hold.rate_version != quote.rate_version
+        or hold.max_amount != quote.maximum
+    ):
+        raise deny()
+    claim = await claim_effect(
+        db, receipt.effect_id, session.fence, plan, pins=receiver.pins, paid=True
+    )
+    if not claim.send:
+        raise deny()
+    receipt.state = "dispatched"
 
 
 async def dispatch(db: AsyncSession, s: TeamSession, mid: UUID) -> Input:

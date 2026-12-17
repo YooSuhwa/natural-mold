@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import cast
 from unittest.mock import AsyncMock
 
@@ -1090,8 +1091,11 @@ async def messaging_parent(db, monkeypatch, enabled=True, pinned=True, *, peer=F
     monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
     monkeypatch.setattr(settings, "execution_contract_trials", {OWNER.tenant_id: [OWNER.org_id]})
     monkeypatch.setattr(settings, "team_messaging_enabled", enabled)
+    monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
     root, child, conversation = await _seed_execution_tree(db)
     model = await db.get_one(Model, child.model_id)
+    model.context_window, model.max_output_tokens = 1000, 100
+    model.cost_per_input_token = model.cost_per_output_token = Decimal("0.01")
     model.provider = "openai_compatible"
     child.runtime_policy = {"version": 1}
     db.add(AgentMemorySettings(agent_id=child.id, memory_policy_override="off"))

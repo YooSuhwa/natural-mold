@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.delegated_child_control import active_child, current_delegation_id
 from app.authz.execution_access import Pins
 from app.chat_recovery.fence import RunFence
+from app.config import settings
 from app.models.execution_contract import Participant
 from app.models.team import Task, Team
 from app.team.access import deny, join, owner, stored_pins
@@ -83,7 +84,12 @@ async def runtime_session(
         return TeamSession(team.id, member, fence, proofs)
     if create:
         await join(
-            db, fence, root.participant_id, delegation=None, pins=Pins(ctx, fence.pins_for(None))
+            db,
+            fence,
+            root.participant_id,
+            delegation=None,
+            pins=Pins(ctx, fence.pins_for(None)),
+            budget=settings.team_messaging_budget,
         )
         if child:
             await join(

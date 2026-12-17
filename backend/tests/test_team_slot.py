@@ -41,6 +41,7 @@ def call(name, **args):
 @pytest.mark.parametrize(
     "scenario",
     [
+        "repriced",
         "streak",
         "quota",
         "connection",
@@ -84,7 +85,6 @@ async def exercise_slot(
     from langchain_core.messages import ToolMessage
 
     _limit(monkeypatch, ASYNC_MAX_CONCURRENT, 1)
-    monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
     _, _, conv, model, _, parent_run, parent, _, owner = await messaging_parent(
         db, monkeypatch, peer=peer
     )
@@ -93,8 +93,6 @@ async def exercise_slot(
 
         cfg = parent_config(parent_run, parent)
         assert pin_recovery_digest(parent_run, cfg)
-    model.context_window, model.max_output_tokens = 1000, 100
-    model.cost_per_input_token = model.cost_per_output_token = Decimal("0.01")
     await db.commit()
     with run_fence_scope(owner):
         first = await _start(db, parent)
@@ -428,7 +426,9 @@ async def exercise_slot(
         await answer_in_active_graph(owner, q.id)
         accepted = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
         assert not await db.scalar(select(ConversationRun.id).filter_by(parent_run_id=worker.id))
-        assert not await db.scalar(select(Delivery.id))
+        assert (
+            await db.execute(select(Delivery.message_id, Delivery.state, Delivery.active))
+        ).all() == [(q.id, "consumed", False)]
         monkeypatch.setattr(settings, "inbox_auto_run_cost_limit", 11)
         assert await try_queue(db, OWNER, accepted.id)
     elif idle:
@@ -523,7 +523,9 @@ async def exercise_slot(
     if scenario in ("quota", "approval", "connection", "revoked", "expired_reply"):
         from app.team.wakeup import try_queue
 
-        assert not await db.scalar(select(Delivery.id))
+        assert (
+            await db.execute(select(Delivery.message_id, Delivery.state, Delivery.active))
+        ).all() == [(q.id, "consumed", False)]
         assert not await db.scalar(select(ConversationRun.id).filter_by(parent_run_id=worker.id))
         if scenario == "quota":
             from tests.test_async_tasks import _end
@@ -564,7 +566,9 @@ async def exercise_slot(
         await db.commit()
         if scenario in ("revoked", "expired_reply"):
             assert not await try_queue(db, OWNER, reply.id)
-            assert not await db.scalar(select(Delivery.id))
+            assert (
+                await db.execute(select(Delivery.message_id, Delivery.state, Delivery.active))
+            ).all() == [(q.id, "consumed", False)]
             assert len(seen) == 3
             await db.refresh(task)
             assert not task.waiting_for and not task.interrupt
@@ -626,8 +630,18 @@ async def exercise_slot(
 
         assert await request_job_cancellation(db, first, OWNER) == resumed
         await db.commit()
-        assert (await db.scalars(select(Reservation.state))).one() == "released"
-        assert not (await db.scalars(select(Delivery))).one().active
+        receipts = (
+            await db.execute(
+                select(Delivery.message_id, Delivery.active, Reservation.state).join(
+                    Reservation, Reservation.reservation_id == Delivery.reservation_id
+                )
+            )
+        ).all()
+        assert len(receipts) == 2 and (reply.id, False, "released") in receipts
+        assert any(
+            mid == q.id and not active and state in ("dispatching", "unknown")
+            for mid, active, state in receipts
+        )
         assert await _working(db, parent) == {second.child_run_id}
         assert len(seen) == 3
         return
@@ -718,6 +732,9 @@ async def exercise_slot(
         if scenario != "rollback":
             metrics.record_charge(measured)
         metrics.record_charge(other)
+        if scenario == "repriced":
+            model.cost_per_output_token = Decimal("0.02")
+            await db.commit()
         with run_fence_scope(fence2):
             _, outcome = await _transition(
                 resumed,
@@ -734,7 +751,7 @@ async def exercise_slot(
             await db.refresh(team)
             assert team.closed
         hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)
-        if scenario == "rollback":
+        if scenario in ("rollback", "repriced"):
             assert hold.actual_amount is None and hold.state == "unknown"
         else:
             assert hold.actual_amount == Decimal("0.05") and hold.state in ("settled", "confirmed")
@@ -776,17 +793,37 @@ async def answer_in_sibling(db, job, name, tmp_path, q, registry, seen):
             )
         assert len(seen) == 5 and str(q.id) in seen[3] and "조사 기준은?" in seen[3]
         await db.refresh(q)
-        assert q.consuming_run_id == job.child_run_id and q.read_at
+        assert q.consuming_run_id == job.child_run_id and q.read_at and q.model_event_id
+        from datetime import UTC, datetime
+
+        from app.hooks.base import ModelCharge
+        from app.models.agent import Agent
+        from app.models.execution_contract import Reservation
+        from app.models.team import Delivery
+
+        agent = await db.get_one(Agent, run.agent_id)
+        metrics = RunMetricsAccumulator(started_at=None)
+        metrics.record_charge(
+            ModelCharge(q.model_event_id, 8, 1, 0.09, agent.model_id, datetime.now(UTC).date())
+        )
         await db.commit()
         with run_fence_scope(fence):
             _, outcome = await _transition(
                 run.id,
                 "completed",
                 tenant=OWNER,
-                run_metrics=RunMetricsAccumulator(started_at=None),
+                run_metrics=metrics,
                 model_name=name,
             )
         assert outcome == "completed"
+        charged = (
+            await db.scalars(
+                select(Reservation.actual_amount)
+                .join(Delivery, Delivery.reservation_id == Reservation.reservation_id)
+                .where(Delivery.message_id == q.id)
+            )
+        ).one()
+        assert charged == Decimal("0.09")
     finally:
         await registry.terminalize(job.child_run_id)
 

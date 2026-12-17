@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 
 import pytest
 from langchain.agents import create_agent
@@ -12,7 +13,7 @@ from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
 from app.chat_recovery.fence import run_fence_scope
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRunToolReceipt
-from app.models.team import Message
+from app.models.team import Delivery, Message
 from app.team.live import TeamModelMiddleware
 from app.team.messages import send
 from app.team.tools import tools
@@ -23,8 +24,43 @@ from tests.test_team_messages import setup
 pytestmark = pytest.mark.usefixtures("enable_team_messaging")
 
 
-async def test_active_graph_receives_and_answers_once(db):
+@pytest.fixture
+async def priced(db, monkeypatch):
+    from app.config import settings
+    from app.models.agent import Agent
+    from app.models.model import Model
+
+    monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
     root, a, b = await setup(db)
+    ctx = root.fence.tenant
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {ctx.tenant_id: [ctx.org_id]})
+    model = (await db.scalars(select(Model).join(Agent, Agent.model_id == Model.id))).first()
+    model.context_window = 1000
+    model.max_output_tokens = 100
+    model.cost_per_input_token = model.cost_per_output_token = Decimal("0.01")
+    await db.commit()
+    return root, a, b
+
+
+async def test_unpriced_active_batch_never_leaves_database(db, priced, monkeypatch):
+    from app.config import settings
+    from app.services.execution_contract.identity import ContractError
+    from app.team.live import claim_next
+
+    root, sender, _ = priced
+    report = await send(db, sender, "one", "report", "실적", to=root.task_id)
+    await db.commit()
+    monkeypatch.setattr(settings, "team_messaging_budget", None)
+    with run_fence_scope(root.fence), pytest.raises(ContractError, match="budget_required"):
+        await claim_next(root.fence)
+    await db.refresh(report)
+    assert report.state == "next" and not report.read_at
+    assert not await db.scalar(select(Delivery.id))
+
+
+async def test_active_graph_receives_and_answers_once(db, priced):
+    root, a, b = priced
     q = await send(db, a, "question", "question", "대상 지역?", to=root.task_id)
     r = await send(db, b, "additional", "report", "추가 자료", to=root.task_id)
     await db.commit()
@@ -79,6 +115,12 @@ async def test_active_graph_receives_and_answers_once(db):
     assert all("대상 지역?" not in str(m.content) for m in output["messages"])
     await db.refresh(q)
     assert q.state == "consumed" and q.consuming_checkpoint and q.model_event_id
+    assert r.model_event_id == q.model_event_id
+    delivery = (await db.scalars(select(Delivery))).one()
+    assert delivery.message_id == q.id and delivery.state == "consumed" and not delivery.active
+    from app.models.execution_contract import Reservation
+
+    assert (await db.scalars(select(Reservation.max_amount))).one() == Decimal("11")
     reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
     assert reply.body == "국내" and reply.recipient_id == a.task_id
     receipt = await db.get_one(ConversationRunToolReceipt, (fence.run_id, "reply1"))
@@ -208,7 +250,7 @@ async def answer_in_active_graph(fence, question_id):
         )
 
 
-async def test_ambiguous_provider_output_id_never_attaches_the_last_calls_cost(db):
+async def test_ambiguous_provider_output_id_never_attaches_the_last_calls_cost(db, priced):
     from langchain.agents.middleware import AgentMiddleware
 
     class Duplicate(AgentMiddleware):
@@ -216,7 +258,7 @@ async def test_ambiguous_provider_output_id_never_attaches_the_last_calls_cost(d
             await handler(request)
             return await handler(request)
 
-    root, sender, _ = await setup(db)
+    root, sender, _ = priced
     report = await send(db, sender, "one", "report", "실적", to=root.task_id)
     await db.commit()
     fence = root.fence
@@ -238,6 +280,8 @@ async def test_ambiguous_provider_output_id_never_attaches_the_last_calls_cost(d
         )
     await db.refresh(report)
     assert report.state == "review"
+    held = (await db.scalars(select(Delivery))).one()
+    assert held.state == "review" and not held.active
     assert not report.model_event_id and not report.read_at and not report.consuming_checkpoint
 
 
@@ -272,3 +316,43 @@ async def test_user_decision_replay_uses_one_signed_request_and_rechecks_owner(d
         await db.commit()
         with pytest.raises(ToolRecoveryBlocked):
             await middleware.awrap_tool_call(req, forbidden)
+
+
+@pytest.mark.parametrize("changed", [False, True])
+async def test_active_batch_recovers_original_inputs_only(db, priced, monkeypatch, changed):
+    from app.models.execution_contract import Reservation
+    from app.models.model import Model
+    from app.services.execution_contract.identity import ContractError
+    from app.team import delivery
+    from app.team.live import claim_next
+
+    root, a, b = priced
+    first = await send(db, a, "one", "report", "첫 번째", to=root.task_id)
+    second = await send(db, b, "two", "report", "두 번째", to=root.task_id)
+    await db.commit()
+
+    async def stopped(*args, **kwargs):
+        raise RuntimeError("after reservation")
+
+    with monkeypatch.context() as patch, run_fence_scope(root.fence):
+        patch.setattr(delivery, "claim_effect", stopped)
+        with pytest.raises(RuntimeError, match="after reservation"):
+            await claim_next(root.fence)
+    receipt = (await db.scalars(select(Delivery))).one()
+    assert receipt.active and receipt.state == "reserved"
+    later = await send(db, a, "three", "report", "다음 요청", to=root.task_id)
+    if changed:
+        model = (await db.scalars(select(Model))).one()
+        model.cost_per_input_token = Decimal("0.02")
+    await db.commit()
+    with run_fence_scope(root.fence):
+        if changed:
+            with pytest.raises(ContractError, match="team_unavailable"):
+                await claim_next(root.fence)
+        else:
+            assert list(await claim_next(root.fence)) == [first.id, second.id]
+    await db.refresh(later)
+    await db.refresh(receipt)
+    assert receipt.state == ("reserved" if changed else "dispatched")
+    assert later.state == "next" and not later.consuming_run_id
+    assert (await db.scalars(select(Reservation.reservation_id))).one() == receipt.reservation_id

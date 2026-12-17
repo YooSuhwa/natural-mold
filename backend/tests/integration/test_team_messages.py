@@ -30,6 +30,12 @@ pytestmark = pytest.mark.integration
 
 
 async def test_concurrent_questions_and_rls(engines, monkeypatch):
+    from decimal import Decimal
+
+    from app.models.agent import Agent
+    from app.models.model import Model
+
+    monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
     admin, app = engines
     ctx = OrgContext(uuid4(), uuid4(), uuid4())
     monkeypatch.setattr(settings, "team_messaging_enabled", True)
@@ -38,7 +44,11 @@ async def test_concurrent_questions_and_rls(engines, monkeypatch):
     monkeypatch.setattr(settings, "execution_contract_trials", {ctx.tenant_id: [ctx.org_id]})
     sessions = async_sessionmaker(app, expire_on_commit=False)
     async with AsyncSession(admin) as db:
-        cid, _ = await seed_chat(db, ctx)
+        cid, aid = await seed_chat(db, ctx)
+        agent = await db.get_one(Agent, aid)
+        model = await db.get_one(Model, agent.model_id)
+        model.context_window, model.max_output_tokens = 32000, 100
+        model.cost_per_input_token = model.cost_per_output_token = Decimal("0.0001")
         await db.commit()
     root, *children = await _start(sessions, ctx, cid, 7)
     limit = asyncio.Semaphore(2)
@@ -130,6 +140,16 @@ async def _consume_batch(sessions, root, messages, monkeypatch):
         assert all(m.state == "consumed" and m.read_at and m.consuming_checkpoint for m in rows)
         assert all(m.model_output_id == "first" and m.model_event_id for m in rows)
         assert len({m.model_event_id for m in rows}) == 1
+        from decimal import Decimal
+
+        from app.models.execution_contract import Reservation
+        from app.models.team import Delivery
+
+        hold = (await db.scalars(select(Reservation))).one()
+        assert hold.max_amount == Decimal("3.21")
+        delivery = (await db.scalars(select(Delivery))).one()
+        assert delivery.reservation_id == hold.reservation_id
+        assert delivery.state == "consumed" and not delivery.active
 
 
 async def _start(sessions, ctx, cid, count):
