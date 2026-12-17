@@ -1,7 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useFormatter, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -31,9 +36,38 @@ interface Entry {
   kind: string
 }
 interface Page {
+  cursor?: string
+  previous?: string | null
+  events?: { message_id: string; previous: string; cursor: string }[]
   messages: Entry[]
   before: string | null
 }
+async function readPage(path: string, before: string | null, signal: AbortSignal, cached?: Page) {
+  const params = new URLSearchParams()
+  if (before) params.set('before', before)
+  const read = () => apiFetch<Page>(path + (params.size ? '?' + params.toString() : ''), { signal })
+  if (!cached?.cursor) return read()
+  params.set('after', cached.cursor)
+  const next = await read()
+  if (!next.previous) return next
+
+  let cursor = cached.cursor
+  const contiguous =
+    next.previous === cursor &&
+    next.events?.length === next.messages.length &&
+    next.events.every((event, index) => {
+      if (event.previous !== cursor || event.message_id !== next.messages[index]?.id) return false
+      cursor = event.cursor
+      return true
+    })
+  if (!contiguous || cursor !== next.cursor) {
+    // Rebuild from the authorized snapshot once. Hidden rows have no public sequence number.
+    params.delete('after')
+    return read()
+  }
+  return { ...next, messages: [...cached.messages, ...next.messages] }
+}
+
 type Action = 'answer' | 'skip' | 'stop'
 
 function Decision({
@@ -142,14 +176,17 @@ export function TeamMessages({ id, running }: { id: string; running: boolean }) 
   const [filter, setFilter] = useState('')
   const [open, setOpen] = useState(false)
   const path = '/api/conversations/' + id + '/team-messages'
+  const client = useQueryClient()
+  const queryKey = conversationQueryKeys.team(id, owner, scope.generation)
   const query = useInfiniteQuery({
-    queryKey: conversationQueryKeys.team(id, owner, scope.generation),
+    queryKey,
     enabled: !!owner && session.isSuccess,
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) =>
-      apiFetch<Page>(path + (pageParam ? '?before=' + encodeURIComponent(pageParam) : ''), {
-        signal,
-      }),
+    queryFn: ({ pageParam, signal }) => {
+      const data = client.getQueryData<InfiniteData<Page, string | null>>(queryKey)
+      const cached = data?.pages[data.pageParams.indexOf(pageParam)]
+      return readPage(path, pageParam, signal, cached)
+    },
     getNextPageParam: (page) => page.before ?? undefined,
     refetchInterval: (q) =>
       running || open || q.state.data?.pages.some((p) => p.messages.some((m) => m.pending))

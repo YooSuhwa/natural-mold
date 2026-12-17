@@ -10133,6 +10133,23 @@
               ],
               "title": "Before"
             }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
           }
         ],
         "responses": {
@@ -72707,6 +72724,30 @@
       "title": "TeamDecisionResult",
       "type": "object"
     },
+    "TeamEvent": {
+      "properties": {
+        "cursor": {
+          "title": "Cursor",
+          "type": "string"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "previous": {
+          "title": "Previous",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "previous",
+        "cursor"
+      ],
+      "title": "TeamEvent",
+      "type": "object"
+    },
     "TeamExchange": {
       "properties": {
         "created_at": {
@@ -72846,15 +72887,35 @@
           "title": "Cursor",
           "type": "string"
         },
+        "events": {
+          "items": {
+            "$ref": "#/components/schemas/TeamEvent"
+          },
+          "title": "Events",
+          "type": "array"
+        },
         "messages": {
           "items": {
             "$ref": "#/components/schemas/TeamExchange"
           },
           "title": "Messages",
           "type": "array"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous"
         }
       },
       "required": [
+        "previous",
+        "events",
         "messages",
         "cursor",
         "before"

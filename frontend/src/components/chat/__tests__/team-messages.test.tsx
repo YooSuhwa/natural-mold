@@ -110,3 +110,50 @@ it('shows delayed messages outside the summary and deduplicates replayed events'
   await user.click(dialog.getByRole('button', { name: /리서처 1.*반영 여부 확인 필요/ }))
   expect(dialog.getByText('자료 1').closest('article')).toHaveFocus()
 })
+
+it('recovers a gap once and drops previously visible rows after a cursor reset', async () => {
+  const messages = Array.from({ length: 40 }, (_, i) => ({
+    ...base,
+    id: String(i + 1),
+    text: '공유 ' + (i + 1),
+    kind: 'share',
+    status: 'consumed',
+  }))
+  const calls: (string | null)[] = []
+  const first = { before: null, messages: messages.slice(0, 38), cursor: 'c38' }
+  const event = { message_id: '40', previous: 'c39', cursor: 'c40' }
+  server.use(
+    http.get(path, ({ request }) => {
+      calls.push(new URL(request.url).searchParams.get('after'))
+      if (calls.length === 1) return HttpResponse.json(first)
+      if (calls.length === 2) {
+        return HttpResponse.json({
+          previous: 'c38',
+          cursor: 'c40',
+          events: [event, event],
+          messages: [messages[39], messages[39]],
+          before: null,
+        })
+      }
+      if (calls.length === 3) return HttpResponse.json({ ...first, messages, cursor: 'c40' })
+      return HttpResponse.json({
+        previous: null,
+        cursor: 'new',
+        messages: messages.filter((row) => row.id !== '39'),
+        before: null,
+      })
+    }),
+  )
+  const user = userEvent.setup()
+  render(<TeamMessages id="example" running={false} />)
+  await user.click(await screen.findByRole('button', { name: /38건 보기/ }))
+  const dialog = within(await screen.findByRole('dialog'))
+  await waitFor(() => expect(dialog.getAllByRole('article')).toHaveLength(40))
+  expect(calls).toEqual([null, 'c38', null])
+  await user.keyboard('{Escape}')
+  await user.click(await screen.findByRole('button', { name: /40건 보기/ }))
+  const refreshed = within(await screen.findByRole('dialog'))
+  await waitFor(() => expect(refreshed.getAllByRole('article')).toHaveLength(39))
+  expect(refreshed.queryByText('공유 39')).toBeNull()
+  expect(calls).toEqual([null, 'c38', null, 'c40'])
+})

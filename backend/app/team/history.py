@@ -11,6 +11,7 @@ from app.authz.org_context import OrgContext
 from app.config import settings
 from app.conversation_gate.decisions import GateRejected
 from app.models.conversation import Conversation
+from app.models.organization import Organization
 from app.models.team import Message, Team
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve, screen, stored_pins
@@ -40,7 +41,15 @@ class TeamExchange(BaseModel):
     created_at: datetime
 
 
+class TeamEvent(BaseModel):
+    message_id: UUID
+    previous: str
+    cursor: str
+
+
 class TeamHistory(BaseModel):
+    previous: str | None
+    events: list[TeamEvent]
     messages: list[TeamExchange]
     cursor: str
     before: UUID | None
@@ -58,7 +67,12 @@ class Choice(BaseModel):
 
 
 async def history(
-    db: AsyncSession, ctx: OrgContext, conv: Conversation, before: UUID | None = None
+    db: AsyncSession,
+    ctx: OrgContext,
+    conv: Conversation,
+    before: UUID | None = None,
+    *,
+    after: str | None = None,
 ) -> dict:
     query = select(Team).filter_by(
         **owner(ctx), conversation_id=conv.id, branch=conv.active_branch_checkpoint_id or "default"
@@ -150,14 +164,35 @@ async def history(
             )
             last = team.id
         visible[0:0] = group
+    epoch = await db.scalar(select(Organization.authz_epoch).where(Organization.id == ctx.org_id))
+    now = await clock(db)
+    cursor = digest(
+        [
+            str(ctx.tenant_id),
+            str(ctx.org_id),
+            str(ctx.user_id),
+            str(conv.id),
+            conv.active_branch_checkpoint_id,
+            str(before),
+            epoch,
+            int(now.timestamp()) // 3600,
+        ]
+    )
+    # Chain only the visible projection. A changed decision, masking, policy
+    # or missing prefix replaces the cache instead of disclosing a hidden gap.
+    offset = 0 if cursor == after else None
+    events = []
+    for i, entry in enumerate(visible, start=1):
+        previous = cursor
+        cursor = digest([previous, TeamExchange.model_validate(entry).model_dump(mode="json")])
+        events.append(TeamEvent(message_id=entry["id"], previous=previous, cursor=cursor))
+        if cursor == after:
+            offset = i
     return {
-        "messages": visible,
-        "cursor": digest(
-            [
-                str(ctx.user_id),
-                [(str(m["id"]), m["version"], m["status"], m["pending"]) for m in visible],
-            ]
-        ),
+        "messages": visible[offset:],
+        "cursor": cursor,
+        "events": events[offset:] if offset is not None else [],
+        "previous": after if offset is not None else None,
         "before": last if last and index == 20 else None,
     }
 

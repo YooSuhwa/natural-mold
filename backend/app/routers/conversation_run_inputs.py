@@ -261,6 +261,7 @@ async def team_messages(
     conversation_id: uuid.UUID,
     response: Response,
     before: uuid.UUID | None = None,
+    after: str | None = Query(default=None, max_length=128),
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
@@ -271,7 +272,7 @@ async def team_messages(
     response.headers["Cache-Control"] = "private, no-store"
     conv = await require_private_conversation(db, conversation_id, context)
     try:
-        return await history(db, context, conv, before)
+        return await history(db, context, conv, before, after=after)
     except ContractError:
         raise HTTPException(404, "협업 내역을 찾을 수 없어요.") from None
 

@@ -277,3 +277,41 @@ async def test_stopping_one_of_two_delegations_cancels_the_worker_and_its_wait_o
     assert stopped.state == "canceled" and not stopped.waiting_for
     with pytest.raises(ContractError):
         await send(db, root, "late", "reply", "늦음", question_id=q.id)
+
+
+async def test_cursor_advances_only_for_the_visible_prefix_and_resets_after_revocation(db):
+    from sqlalchemy import delete
+
+    from app.models.agent_lifecycle import ConversationRunAgent
+    from app.team.history import TeamHistory
+
+    root, a, b = await setup(db)
+    ctx = root.fence.tenant
+    conv = await db.get_one(Conversation, root.fence.conversation_id)
+    original = await send(db, a, "first", "share", "기준", to=root.task_id)
+    await db.commit()
+    before = await history(db, ctx, conv)
+    await db.commit()
+    later = await send(db, b, "second", "report", "두 번째", to=root.task_id)
+    last = await send(db, a, "third", "report", "세 번째", to=root.task_id)
+    await db.commit()
+    updates = TeamHistory.model_validate(await history(db, ctx, conv, after=before["cursor"]))
+    assert updates.previous == before["cursor"]
+    assert [m.id for m in updates.messages] == [later.id, last.id]
+    first, second = updates.events
+    assert first.previous == before["cursor"] and first.message_id == later.id
+    assert second.previous == first.cursor and second.message_id == last.id
+    assert second.cursor == updates.cursor
+    duplicate = await history(db, ctx, conv, after=updates.cursor)
+    assert not duplicate["messages"] and not duplicate["events"]
+    gap = await history(db, ctx, conv, after=first.cursor)
+    assert [m["id"] for m in gap["messages"]] == [last.id]
+    reset = await history(db, ctx, conv, after="expired")
+    assert reset["previous"] is None
+    assert [m["id"] for m in reset["messages"]] == [original.id, later.id, last.id]
+    await db.commit()
+    await db.execute(delete(ConversationRunAgent).where(ConversationRunAgent.role == "subagent"))
+    await db.commit()
+    revoked = await history(db, ctx, conv, after=updates.cursor)
+    assert revoked["previous"] is None and not revoked["messages"] and not revoked["events"]
+    assert revoked["cursor"] != updates.cursor
