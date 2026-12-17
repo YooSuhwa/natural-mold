@@ -175,7 +175,15 @@ for (const scenario of scenarios) {
       if (res.headers()['content-type']?.includes('text/event-stream')) reads.delete(res.request())
     })
     page.on('requestfinished', (req) => reads.delete(req))
-    page.on('requestfailed', (req) => reads.delete(req))
+    page.on('requestfailed', (req) => {
+      reads.delete(req)
+      const { pathname } = new URL(req.url())
+      if (!pathname.startsWith('/api/')) return
+      const route =
+        pathname.match(/\/(team-messages|child-tasks|independent-jobs|snapshot|history-page)$/)?.[1] ??
+        'other'
+      info.annotations.push({ type: 'team-request-failure', description: req.method() + ' ' + route })
+    })
     const csrf = await loginApi(request)
     const models = records(await apiGetJson(request, API_BASE + '/api/models'), 'models')
     const model = models.find(
@@ -408,6 +416,9 @@ for (const scenario of scenarios) {
             }
             if (scenario.forbidden) expect(assistant?.content).not.toMatch(scenario.forbidden)
             await expect.poll(() => reads.size).toBe(0)
+            await page.goto('about:blank')
+            expect(errors.page).toEqual([])
+            expect(errors.network).toEqual([])
             await info.attach(code + '-' + round, {
               contentType: 'application/json',
               body: JSON.stringify({
