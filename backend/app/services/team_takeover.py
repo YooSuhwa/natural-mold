@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from app.agent_runtime import checkpointer, prepared_run_inputs
+from app.agent_runtime import prepared_run_inputs
 from app.agent_runtime.identity import AgentRunSource
 from app.agent_runtime.prepared_run_dispatch import handle_for
 from app.agent_runtime.prepared_run_materializer import materialize_prepared_lease
@@ -128,11 +128,34 @@ async def rotate(db, run, old, worker, built, anchor):
                 or not row.result
                 or not prior.checkpoint
                 or row.result_digest != digest([str(row.id), prior.checkpoint, row.result])
-                or await verify_child_checkpoint(checkpointer.get_checkpointer(), item, row.result)
+                or await verify_child_checkpoint(lease.checkpointer, item, row.result)
                 != prior.checkpoint
             ):
                 raise deny()
             await checked_result(db, team, root, row, row.result)
+        elif row.state == "waiting" and prior.state == "waiting":
+            from app.models.team import Message
+            from app.team.split_checkpoint import paused_proof
+
+            q = await db.scalar(
+                select(Message)
+                .join(Task, Task.waiting_for == Message.id)
+                .filter(
+                    Task.team_id == team.id,
+                    Task.delegation_id == item.delegation,
+                    Message.sender_id == Task.id,
+                    Message.team_id == team.id,
+                )
+            )
+            if (
+                not q
+                or not q.accepted_at
+                or not prior.checkpoint
+                or await paused_proof(lease.checkpointer, item, q.id) != prior.checkpoint
+            ):
+                raise deny()
+            item.question = q.id
+            item.continuing = True
         elif row.state != "queued" or prior.state != "ready" or prior.checkpoint:
             raise deny()
         changes.append((item, row, prior, args, digest([token, lease.digest, quote.rate_version])))
@@ -157,8 +180,12 @@ async def rotate(db, run, old, worker, built, anchor):
     restart = Restart(fence, lease.token, head.call_id, [])
     for item, row, prior, args, runtime in changes:
         row.runtime_digest = runtime
-        db.add(issue(row, fence, lease, prior.checkpoint))
-        if row.state == "queued":
+        fresh = issue(row, fence, lease, prior.checkpoint)
+        if item.continuing:
+            fresh.state = "waiting"
+            fresh.authority_digest = seal(row, fresh, lease.digest)
+        db.add(fresh)
+        if row.state in ("queued", "waiting"):
             item.fence = fence
             restart.launches.append((item, args))
     await db.flush()
@@ -196,9 +223,21 @@ async def prepare(db, run, ctx, user, worker, sessions, anchor):
             run.id,
             inputs.thread_id,
         )
+        paused = []
+        for row in await db.scalars(
+            select(Split)
+            .filter_by(**owner(ctx), run_id=run.id)
+            .where(Split.state.in_(("waiting", "done", "returned")))
+            .with_for_update()
+        ):
+            prior = await latest(db, row, run.runtime_materialization_sha256)
+            if prior.state not in ("waiting", "finished") or not prior.checkpoint:
+                raise deny()
+            paused.append(row.namespace)
         built = await materialize_prepared_lease(
             binding,
             inputs,
+            paused_namespaces=tuple(paused),
             session_factory=sessions,
             seams=prepared_run_inputs.materializer_seams(),
             tool_manifest=stored_manifest(run.metadata_json),

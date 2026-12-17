@@ -138,7 +138,18 @@ async def run_prepared_child(
 
     try:
         config = child_config(reservation.key)
-        child = reservation.launch(lambda: runnable.ainvoke(child_input, config))
+        from app.team.split import child_scope
+
+        item = child_scope.get()
+        continuing = (
+            item
+            and item.continuing
+            and item.tool_call_id == invocation_id
+            and item.path == reservation.key.child_id
+        )
+        child = reservation.launch(
+            lambda: runnable.ainvoke(None if continuing else child_input, config)
+        )
     except BaseException:
         reservation.release()
         raise

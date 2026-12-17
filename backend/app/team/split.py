@@ -40,6 +40,7 @@ class Launch:
     dynamic: bool
     tool_call_id: str
     question: UUID | None = None
+    continuing: bool = False
     notify: asyncio.Event = field(default_factory=asyncio.Event)
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     reply: asyncio.Event = field(default_factory=asyncio.Event)
@@ -417,9 +418,16 @@ async def start_child(item: Launch, request: Any, execute: Any, child: Any) -> N
     token = child_scope.set(item)
     try:
         args = request.tool_call["args"]
-        async with asyncio.timeout(300):
-            while not await authorize(item, child, args["description"]):
-                await retry_slot(item)
+        if item.continuing:
+            from app.team.split_wait import resume
+
+            if not item.question:
+                raise deny()
+            await resume(item)
+        else:
+            async with asyncio.timeout(300):
+                while not await authorize(item, child, args["description"]):
+                    await retry_slot(item)
         response = await execute(request.override(tool_call={**request.tool_call, "name": "task"}))
         messages = (
             response.update.get("messages", [])

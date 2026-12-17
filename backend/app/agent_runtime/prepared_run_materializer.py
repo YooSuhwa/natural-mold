@@ -98,6 +98,7 @@ async def materialize_prepared_lease(
     trace: Trace = _noop,
     tool_manifest: str | None = None,
     pin_tool_manifest: bool = False,
+    paused_namespaces: tuple[str, ...] = (),
     prior_materialization: tuple[str, str | None] | None = None,
 ) -> MaterializedRun:
     """Return a staged complete lease or raise after closing everything once.
@@ -118,6 +119,11 @@ async def materialize_prepared_lease(
             run_id=str(binding.run_id),
             child_node_names=inputs.checkpoint_child_nodes,
             delta_channels=inputs.delta_channels,
+            **(
+                {"paused_namespaces": paused_namespaces}
+                if paused_namespaces and prior_materialization
+                else {}
+            ),
         )
         if any(tool.name == "start_team_task" for tool in inputs.tools):
             from app.agent_runtime.lease_checkpoint_saver import LeaseCheckpointSaver

@@ -1680,6 +1680,7 @@ services/conversation_run_prepared_recovery.py	_terminalize	room_context_for_run
 services/conversation_run_prepared_recovery.py	_terminalize	row.conversation_source == ROOM_SOURCE	room-recovery
 services/conversation_run_prepared_recovery.py	_terminalize	row.conversation_source == ROOM_SOURCE	room-recovery
 services/conversation_run_prepared_recovery.py	_terminalize	run.status == 'canceling' and row.conversation_source != ROOM_SOURCE	room-recovery
+services/conversation_run_prepared_recovery.py	terminalize_orphaned_prepared_runs	row.conversation_source == 'ui' and row.execution_contract_version == 1 and row.agent_id and (row.worker_instance_id != tasks.worker_instance_id) and settings.team_split_enabled and settings.team_messaging_enabled and settings.prepared_run_lease_enabled and settings.chat_run_recovery_enabled	no-child
 services/conversation_run_queue_claim.py	claim_next_input	(ConversationRunInput.id == context.input_id,) if isinstance(context, RoomExecutionContext) else ()	separate-queue
 services/conversation_run_queue_claim.py	claim_next_input	(~inbox_runs.automatic_input(),) if capped else ()	separate-queue
 services/conversation_run_queue_claim.py	claim_next_input	conversation.source == INDEPENDENT_JOB_SOURCE	separate-queue
@@ -2560,6 +2561,8 @@ services/share_service.py	create_or_get_active_share	conversation.source in PRIV
 services/share_service.py	load_share_with_conversation_and_agent	conversation is None or conversation.agent_id is None or conversation.source in PRIVATE_CHAT_SOURCES or (conversation.source == ROOM_SOURCE)	no-share
 services/share_service.py	load_share_with_conversation_and_agent	conversation.source == INDEPENDENT_JOB_SOURCE	no-share
 services/skill_builder_service.py	attach_chat_runtime	Conversation.source != ROOM_SOURCE	panel
+services/team_takeover.py	takeover	not run or run.status != 'running' or run.execution_contract_version != 1 or (run.source != 'chat') or (run.run_source != 'CHAT') or run.cancel_requested_at or (not locked_orphan_lease_missing(run, observed_owner=row.worker_instance_id, worker_instance_id=worker, stale_before=stale_before))	no-child
+services/team_takeover.py	takeover	source=AgentRunSource.CHAT	no-child
 services/tool_connection_wait_cleanup.py	_target_gone	Conversation.source.in_(('draft', 'ui'))	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRun.source == 'resume'	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRunInput.source == 'chat'	web
@@ -2594,7 +2597,10 @@ team/offers.py	background_replies	not cfg.async_subagents or not settings.team_m
 team/offers.py	eligible	not settings.team_messaging_enabled or not settings.team_messaging_budget or (not settings.inbox_agent_sources_enabled) or (not available(ctx.tenant_id, ctx.org_id)) or (not parent.agent_id) or (not child.agent_id) or (parent.org_context != child.org_context) or (parent.run_path != 'chat') or parent.room_execution or (parent.runtime_profile != 'standard') or parent.goal_context or parent.async_subagents or parent.conversation_messages or (parent.user_id != str(ctx.user_id)) or (child.user_id != str(ctx.user_id)) or (not child_runtime_pin(child, {'tools': []}))	no-child
 team/offers.py	offer_tools	cfg.run_path != 'chat' or not recovery_runtime_digest(cfg, version=2)	no-child
 team/offers.py	prepared_agents	not settings.team_messaging_enabled or not settings.team_messaging_budget or (not settings.inbox_agent_sources_enabled) or (not available(ctx.tenant_id, ctx.org_id)) or (not cfg.agent_id) or (cfg.run_path != 'chat') or cfg.room_execution or (cfg.runtime_profile != 'standard') or cfg.goal_context or cfg.goal_followup or cfg.independent_job or (cfg.user_id != str(ctx.user_id))	no-child
+team/offers.py	split_candidate	run_source='CHAT'	no-child
+team/offers.py	split_candidate	source='chat'	no-child
 team/parking.py	unfinished	run.execution_contract_version != 1 or run.source not in ('start', 'resume')	no-child
+team/split_wait.py	blocked	approval.tenant_id != run.tenant_id or approval.org_id != run.org_id or approval.conversation_id != run.conversation_id or (approval.subject_user_id != run.user_id) or approval.resumed_run_id or (approval.kind != 'tool') or (approval.source not in ('chat', 'subagent'))	no-child
 team/wakeup.py	queue_reply	source='chat'	no-child
 tenancy/attribution.py	<module>	ExecutionSource = Literal['chat', 'trigger', 'api', 'workflow']	billing
 tenancy/attribution.py	<module>	_SOURCES: dict[str, tuple[str, InvokerType]] = {'chat': ('CHAT', 'user'), 'trigger': ('TRIGGER', 'schedule'), 'api': ('API', 'api'), 'workflow': ('WORKFLOW', 'user')}	billing

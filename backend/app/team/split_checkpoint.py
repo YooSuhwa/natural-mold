@@ -103,3 +103,68 @@ async def remember(item: Launch, call_id: str) -> None:
             ANCHOR: {"proof": head.proof, "seed": seed},
         }
         await db.commit()
+
+
+async def paused_proof(saver, item: Launch, qid: UUID) -> str:
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    from app.agent_runtime.delegated_child_checkpoint import checked_child_id
+
+    fence = item.fence
+    saved = await saver.aget_tuple(
+        {
+            "configurable": {
+                "thread_id": str(fence.conversation_id),
+                "checkpoint_ns": item.namespace,
+                "moldy_run_id": str(fence.run_id),
+                CHECKPOINT_TENANT_KEY: str(fence.tenant.tenant_id),
+            }
+        }
+    )
+    if (
+        not saved
+        or saved.pending_writes
+        or not (
+            cp := checked_child_id(
+                saved,
+                fence.conversation_id,
+                fence.run_id,
+                fence.tenant.tenant_id,
+                item.namespace,
+                item.tool_call_id,
+            )
+        )
+    ):
+        raise deny()
+    messages = await checkpoint_messages(saver, saved)
+    if (
+        not messages
+        or not isinstance(last := messages[-1], ToolMessage)
+        or last.name != "send_team_message"
+        or not isinstance(last.content, str)
+        or json.loads(last.content).get("question_id") != str(qid)
+    ):
+        raise deny()
+    return recovery_digest(
+        fence.tenant.tenant_id,
+        "team-paused",
+        [str(item.key), str(qid), cp, [m.model_dump(mode="json") for m in messages]],
+    )
+
+
+async def remember_pause(item: Launch, qid: UUID) -> None:
+    from app.team.split_proof import seal
+
+    lease = get_prepared_run_registry().acquire(
+        item.lease.binding, token=item.lease.token, digest=item.lease.digest
+    )
+    proof = await paused_proof(lease.checkpointer, item, qid)
+    async with open_run_session(item.fence) as db:
+        _, _, row, attempt = await locked(db, item.fence, item.team_id, item.key, lease)
+        if row.state != "waiting" or attempt.state != "waiting" or attempt.checkpoint:
+            raise deny()
+        attempt.checkpoint = proof
+        attempt.authority_digest = seal(row, attempt, lease.digest)
+        await db.commit()

@@ -270,6 +270,37 @@ def _child_specs(
     return specs, policy, sets
 
 
+def _collaboration_inputs(sources: PreparedRunSources) -> str:
+    from app.authz.execution_pins import credential_pins
+    from app.chat_recovery.identity import recovery_digest
+
+    def model(spec: LeaseModelSpec) -> list[Any]:
+        return [spec.provider, spec.model_name, spec.base_url, dict(spec.params)]
+
+    cfg = sources.cfg
+    return recovery_digest(
+        cfg.org_context.tenant_id,
+        "team-config-v1",
+        [
+            str(cfg.model_id),
+            model(sources.model),
+            cfg.identity_mode,
+            cfg.credential_subject_user_id,
+            str(credential_pins(cfg)),
+            cfg.system_prompt,
+            sources.memory_prompt,
+            [
+                [child.runtime_name, child.base_prompt, model(child.model)]
+                for child in sources.children
+            ],
+            [
+                [name, str(info.model_id), str(info.credentials)]
+                for name, info in sorted(cfg.child_spend_models.items())
+            ],
+        ],
+    )
+
+
 def build_preparation_inputs(
     sources: PreparedRunSources, *, bindings: RuntimePreparationBindings
 ) -> PreparationInputs:
@@ -481,7 +512,10 @@ def build_preparation_inputs(
         checkpoint_id=cfg.checkpoint_id,
         delta_channels=DELTA_CHANNELS,
         guardrails=_guardrails(sources),
-        versions=dict(sources.versions or {}),
+        versions={
+            **(sources.versions or {}),
+            **({"team_config_v1": _collaboration_inputs(sources)} if split else {}),
+        },
         secret_values=frozenset(cfg.secret_values),
         secret_reference_ids=tuple(
             sorted(

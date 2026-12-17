@@ -78,6 +78,10 @@ async def try_resume(item: Launch, qid: UUID) -> bool:
 
 async def resume(item: Launch) -> None:
     if qid := item.question:
+        if not item.continuing:
+            from app.team.split_checkpoint import remember_pause
+
+            await remember_pause(item, qid)
         async with asyncio.timeout(300):
             while not await try_resume(item, qid):
                 await retry_slot(item)

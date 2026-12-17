@@ -25,6 +25,7 @@ from tests.test_team_split import call, prepare_team
     "state",
     [
         "ready",
+        "answer",
         "finished",
         "dispatched",
         "approval_first",
@@ -64,9 +65,13 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
     saver = checkpointer.get_checkpointer()
     calls = []
 
-    scripts = install_model(monkeypatch, calls, dynamic, seed)
+    scripts = install_model(monkeypatch, calls, dynamic, seed, state)
     if interrupt:
         calls.extend(await interrupt(seed))
+        if state == "before":
+            assert not calls
+            await launch_unmarked(db, seed, monkeypatch, reader, scripts, calls, sessions)
+            return
         old = fence_for_run(await db.get_one(ConversationRun, seed.run_id, populate_existing=True))
     else:
         lease, _ = await adapter.materialize(seed, prepare, scripts)
@@ -82,13 +87,25 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
                 assert await original(item, child, description)
             raise asyncio.CancelledError
 
+        progress = split_wait.wait_for_progress
+
+        async def hold(item, qid):
+            await asyncio.Event().wait()
+
         async def pause(entry, workers):
-            await entry.ready.wait()
+            if state == "answer":
+                if "answer" not in calls:
+                    await progress(entry, workers)
+                    return
+            else:
+                await entry.ready.wait()
             paused.set()
             await asyncio.Event().wait()
 
         with monkeypatch.context() as patch:
-            if state != "finished":
+            if state == "answer":
+                patch.setattr(split_wait, "try_resume", hold)
+            elif state != "finished":
                 patch.setattr(split, "authorize", stop_before_dispatch)
             patch.setattr(split_wait, "wait_for_progress", pause)
             with run_fence_scope(old), post_marker_execution(str(run.id)):
@@ -111,6 +128,9 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
     ).metadata_json.get("team_wait_head")
     await db.commit()
     await registry.terminalize(seed.run_id)
+    from app.agent_runtime import prepared_child_launch
+
+    monkeypatch.setattr(prepared_child_launch, "_ledger", prepared_child_launch.ChildLaunchLedger())
     replacement = kit.fresh_registry(monkeypatch)
     monkeypatch.setattr(checkpointer, "get_checkpointer", lambda: reader or saver)
     monkeypatch.setattr(
@@ -210,6 +230,16 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
         ).one() == "review"
         return
     assert not failed
+    if not interrupt:
+        from app.chat_recovery.fence import RunOwnershipLost
+
+        with run_fence_scope(old):
+            head = await lease.checkpointer.aget_tuple(
+                {"configurable": {"thread_id": str(old.conversation_id), "checkpoint_ns": ""}}
+            )
+            assert head
+            with pytest.raises(RunOwnershipLost):
+                await lease.checkpointer.aput_writes(head.config, [("messages", [])], "old")
     task = tasks.get(seed.run_id)
     assert task
     await asyncio.wait_for(task, 20)
@@ -217,10 +247,24 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
     assert (current.status, current.error_code, calls) == (
         "completed",
         None,
-        ["parent", "child", "단일 결과"],
+        ["parent", "ask", "answer", "child", "단일 결과"]
+        if state == "answer"
+        else ["parent", "child", "단일 결과"],
     )
     assert current.owner_generation == old.generation + 1
     assert not replacement.active_run_ids()
+    if state == "answer":
+        from app.models.team import Message
+
+        delivered = (
+            await db.scalars(
+                select(Message).filter_by(source_run_id=seed.run_id).order_by(Message.sequence)
+            )
+        ).all()
+        assert [r.kind for r in delivered] == ["question", "reply"]
+        assert (
+            delivered[1].read_at and delivered[1].consuming_generation == current.owner_generation
+        )
     attempts = (
         await db.scalars(
             select(SplitAttempt)
@@ -288,12 +332,41 @@ async def test_worker_admits_split_with_real_child_config(
         await release_unclaimed(start)
 
 
-def install_model(monkeypatch, calls, dynamic, seed):
+def install_model(monkeypatch, calls, dynamic, seed, state):
     def step(self, messages, *args, **kwargs):
         last = messages[-1]
-        if split.child_scope.get():
+        tools = [m for m in messages if isinstance(m, ToolMessage)]
+        if state == "answer" and split.child_scope.get() and not tools:
+            out = call("list_teammates", "members")
+        elif state == "answer" and split.child_scope.get() and tools[-1].name == "list_teammates":
+            calls.append("ask")
+            out = call(
+                "send_team_message",
+                "ask",
+                kind="question",
+                to=json.loads(str(tools[-1].content))[0]["id"],
+                text="어느 지역인가요?",
+                required=True,
+            )
+        elif split.child_scope.get():
+            if state == "answer":
+                assert "서울 조사" in str(last.content)
             calls.append("child")
             out = AIMessage("단일 결과", id="single")
+        elif state == "answer" and "어느 지역인가요?" in str(last.content):
+            import re
+
+            found = re.search(r"question_id[^0-9a-f]+([0-9a-f-]{36})", str(last.content))
+            assert found
+            calls.append("answer")
+            out = call("reply_team_message", "answer", question_id=found.group(1), text="서울 조사")
+        elif state == "answer" and tools and "단일 결과" not in str(last.content):
+            assert len(tools) < 6
+            out = call(
+                split.WAIT,
+                f"collect-{len(tools)}",
+                task_id=json.loads(str(tools[0].content))["task_id"],
+            )
         elif isinstance(last, ToolMessage) and last.name == split.START:
             out = call(split.WAIT, "collect", task_id=json.loads(str(last.content))["task_id"])
         elif isinstance(last, ToolMessage):
@@ -312,3 +385,51 @@ def install_model(monkeypatch, calls, dynamic, seed):
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
     return {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
+
+
+async def launch_unmarked(db, seed, monkeypatch, reader, scripts, calls, sessions):
+    from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
+    from app.database import tenant_session
+    from app.services import prepared_run_children
+    from app.services.conversation_agent_context import resolve_agent_context
+
+    queued = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+    assert (
+        queued.status == "queued"
+        and not queued.runtime_materialized_at
+        and not queued.runtime_materialization_sha256
+    )
+    await db.commit()
+    monkeypatch.setattr(
+        "app.agent_runtime.subagents.resolve_llm_api_key_for_agent",
+        prepared_run_children.resolve_llm_api_key_for_agent,
+    )
+    monkeypatch.setattr(checkpointer, "get_checkpointer", lambda: reader)
+    monkeypatch.setattr(worker, "get_checkpointer", lambda: reader)
+    monkeypatch.setattr(
+        prepared_run_inputs, "materializer_seams", lambda: kit.seams(kit.ScriptedFactory(scripts))
+    )
+    ctx = seed.graph.context
+    async with tenant_session(ctx, maker=sessions) as session:
+        cfg = await resolve_agent_context(
+            session, seed.request.conversation_id, seed.user, context=ctx, contract_chat=True
+        )
+    await worker.start_conversation_run(
+        run_id=seed.run_id,
+        conversation_id=seed.request.conversation_id,
+        cfg=cfg,
+        user=seed.user,
+        input_payload={"messages": [{"role": "user", "content": "hi"}]},
+        moldy_source="chat",
+        executor_fn=execute_agent_stream_langgraph,
+    )
+    task = worker.get_run_task_registry().get(seed.run_id)
+    assert task
+    await asyncio.wait_for(task, 30)
+    run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+    assert run.status == "completed" and run.owner_generation == 1 and run.recovery_attempts == 0
+    assert calls == ["parent", "child", "단일 결과"]
+    entry = (await db.scalars(select(Split).filter_by(run_id=seed.run_id))).one()
+    assert (
+        await db.scalars(select(SplitAttempt.state).filter_by(invocation_id=entry.id))
+    ).one() == "finished"

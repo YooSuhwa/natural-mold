@@ -46,7 +46,9 @@ async def test_mixed_roles_with_rls(engines, monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
-@pytest.mark.parametrize("boundary", ["manual", "ready", "finished", "dispatched"])
+@pytest.mark.parametrize(
+    "boundary", ["manual", "before", "ready", "finished", "dispatched", "answer"]
+)
 async def test_collect_from_fresh_checkpoint_reader(
     engines, monkeypatch, tmp_path, dynamic, boundary
 ):
@@ -131,7 +133,7 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
             patch.setattr(checkpointer, "get_checkpointer", lambda: saver)
             patch.setattr(worker, "get_checkpointer", lambda: saver)
             calls = []
-            scripts = install_model(patch, calls, dynamic, seed)
+            scripts = install_model(patch, calls, dynamic, seed, boundary)
             enable(patch, tmp_path, seed, scripts)
             from app.agent_runtime import prepared_run_inputs
             from tests.authz import prepared_materialization_testkit as kit
@@ -141,6 +143,17 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
                 "materializer_seams",
                 lambda: kit.seams(kit.ScriptedFactory(scripts)),
             )
+            if boundary == "before":
+                from app.agent_runtime import prepared_run_transaction
+
+                build = prepared_run_transaction.materialize_prepared_lease
+
+                async def stop(*args, **kwargs):
+                    await build(*args, **kwargs)
+                    pipe.send(calls)
+                    await asyncio.Event().wait()
+
+                patch.setattr(prepared_run_transaction, "materialize_prepared_lease", stop)
             original = split.authorize
 
             async def dispatch(item, child, description):
@@ -148,12 +161,24 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
                     assert await original(item, child, description)
                 raise asyncio.CancelledError
 
+            progress = split_wait.wait_for_progress
+
+            async def hold(item, qid):
+                await asyncio.Event().wait()
+
             async def crash(entry, workers):
-                await entry.ready.wait()
+                if boundary == "answer":
+                    if "answer" not in calls:
+                        await progress(entry, workers)
+                        return
+                else:
+                    await entry.ready.wait()
                 pipe.send(calls)
                 await asyncio.Event().wait()
 
-            if boundary != "finished":
+            if boundary == "answer":
+                patch.setattr(split_wait, "try_resume", hold)
+            elif boundary != "finished":
                 patch.setattr(split, "authorize", dispatch)
             patch.setattr(split_wait, "wait_for_progress", crash)
             async with tenant_session(ctx, maker=sessions) as db:
