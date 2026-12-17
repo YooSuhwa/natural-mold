@@ -103,6 +103,27 @@ async def verified(
     if call.tool_name == "list_teammates":
         if result != await teammates(db, s):
             raise blocked()
+    elif call.tool_name == "request_user_decision":
+        from app.authz.execution_access import utc
+        from app.team.access import clock, screen
+        from app.team.messages import question
+
+        if not isinstance(result, dict) or result.get("status") != "user_decision":
+            raise blocked()
+        q = await question(db, team, UUID(str(result.get("question_id"))))
+        if (
+            q.recipient_id != source.task.id
+            or q.decision != "user"
+            or not q.reason
+            or q.accepted_at
+            or utc(q.expires_at) <= await clock(db)
+            or (s.activation and (q.id != s.activation or q.consuming_run_id != fence.run_id))
+        ):
+            raise blocked()
+        author = await s.bind(db, team, q.sender_id, "read")
+        await checked_body(db, q, author, source)
+        if (await screen(db, source, author, q.reason))[0] != q.reason:
+            raise blocked()
     elif call.tool_name in ("send_team_message", "reply_team_message"):
         row = await db.scalar(
             select(Message).filter_by(

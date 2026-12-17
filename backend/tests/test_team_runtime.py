@@ -239,3 +239,36 @@ async def test_ambiguous_provider_output_id_never_attaches_the_last_calls_cost(d
     await db.refresh(report)
     assert report.state == "review"
     assert not report.model_event_id and not report.read_at and not report.consuming_checkpoint
+
+
+async def test_user_decision_replay_uses_one_signed_request_and_rechecks_owner(db):
+    from app.chat_recovery.receipts import ToolRecoveryBlocked, blocking_receipt_code
+
+    root, child, _ = await setup(db)
+    q = await send(db, child, "topic", "question", "대상 지역?", to=root.task_id)
+    await db.commit()
+    tool = next(t for t in tools(child=False) if t.name == "request_user_decision")
+    req = request(tool, question_id=str(q.id), reason="지역을 지정해 주세요.")
+    middleware = RecoveryToolMiddleware()
+
+    async def invoke(req):
+        return await tool.ainvoke(req.tool_call)
+
+    async def forbidden(req):
+        pytest.fail("the decision was requested twice")
+
+    with run_fence_scope(root.fence):
+        first = await middleware.awrap_tool_call(req, invoke)
+        await db.refresh(q)
+        assert q.decision == "user" and q.reason and q.version > 1
+        version = q.version
+        await db.commit()
+        second = await middleware.awrap_tool_call(req, forbidden)
+        assert first == second
+        assert not await blocking_receipt_code(db, root.fence.run_id, team_fence=root.fence)
+        await db.refresh(q)
+        assert q.version == version
+        q.decision = "expired"
+        await db.commit()
+        with pytest.raises(ToolRecoveryBlocked):
+            await middleware.awrap_tool_call(req, forbidden)
