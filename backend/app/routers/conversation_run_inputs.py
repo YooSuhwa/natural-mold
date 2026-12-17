@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import request_authz_service, require_agent_run
@@ -23,6 +23,7 @@ from app.services import conversation_run_queue_service
 from app.services.conversation_gate_queue_display import visible_queue_inputs
 from app.services.conversation_run_queue_promotion import apply_pending_input, promote_pending_input
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
+from app.team.history import Choice
 
 router = APIRouter(tags=["conversation-run-inputs"])
 
@@ -249,3 +250,50 @@ async def list_message_origins(
     response.headers["Cache-Control"] = "private, no-store"
     conversation = await require_private_conversation(db, conversation_id, context)
     return await message_origins(db, conversation, context)
+
+
+@router.get("/api/conversations/{conversation_id}/team-messages")
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def team_messages(
+    conversation_id: uuid.UUID,
+    response: Response,
+    before: uuid.UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+):
+    from app.services.execution_contract.identity import ContractError
+    from app.team.history import history
+
+    response.headers["Cache-Control"] = "private, no-store"
+    conv = await require_private_conversation(db, conversation_id, context)
+    try:
+        return await history(db, context, conv, before)
+    except ContractError:
+        raise HTTPException(404, "협업 내역을 찾을 수 없어요.") from None
+
+
+@router.post("/api/conversations/{conversation_id}/team-messages/{team_id}/{question_id}/decision")
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def decide_team_message(
+    conversation_id: uuid.UUID,
+    team_id: uuid.UUID,
+    question_id: uuid.UUID,
+    choice: Choice,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+):
+    from app.services.execution_contract.identity import ContractError
+    from app.team.history import decide
+
+    await require_private_conversation(db, conversation_id, context)
+    try:
+        await decide(db, context, conversation_id, team_id, question_id, choice)
+        await db.commit()
+    except (ContractError, ValueError):
+        raise HTTPException(
+            409, "질문 상태가 바뀌었어요. 새로고침 후 다시 확인해 주세요."
+        ) from None
+    return {"accepted": True}

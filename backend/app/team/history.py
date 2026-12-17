@@ -1,0 +1,139 @@
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.execution_access import Pins, utc
+from app.authz.org_context import OrgContext
+from app.conversation_gate.decisions import GateRejected
+from app.models.conversation import Conversation
+from app.models.team import Message, Team
+from app.services.execution_contract.identity import ContractError, digest
+from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve, screen
+from app.team.delivery import checked_body
+from app.team.lifecycle import settle
+from app.team.messages import display, question, record
+
+
+class Choice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(gt=0, strict=True)
+    action: Literal["answer", "skip", "stop"]
+    text: str = Field(default="", max_length=4000)
+
+
+async def history(
+    db: AsyncSession, ctx: OrgContext, conv: Conversation, before: UUID | None = None
+) -> dict:
+    query = select(Team).filter_by(
+        **owner(ctx), conversation_id=conv.id, branch=conv.active_branch_checkpoint_id or "default"
+    )
+    if before:
+        previous = await db.scalar(query.filter_by(id=before))
+        if not previous:
+            raise deny()
+        query = query.where(Team.created_at < previous.created_at)
+    teams = await db.scalars(query.order_by(Team.created_at.desc()).limit(21))
+    visible = []
+    last = None
+    index = 0
+    for index, team in enumerate(teams):
+        if index == 20:
+            break
+        bindings: dict[UUID, Bound] = {}
+        seen = set()
+        rows = await db.scalars(
+            select(Message).filter_by(team_id=team.id, **owner(ctx)).order_by(Message.sequence)
+        )
+        for row in rows:
+            if row.question_id and row.question_id not in seen:
+                continue
+            try:
+                for key in (row.sender_id, row.recipient_id):
+                    if key not in bindings:
+                        bindings[key] = await resolve(db, team, key, Pins(ctx), "publish")
+                source, target = bindings[row.sender_id], bindings[row.recipient_id]
+                body = await checked_body(db, row, source, target)
+                reason = row.reason if row.decision == "user" else None
+                if reason and (await screen(db, target, source, reason))[0] != reason:
+                    continue
+                sender, recipient = display(source.task), display(target.task)
+                if (await screen(db, source, target, sender))[0] != sender or (
+                    await screen(db, source, target, recipient)
+                )[0] != recipient:
+                    continue
+            except (ContractError, GateRejected):
+                continue
+            now = await clock(db)
+            seen.add(row.id)
+            effective = utc(row.consume_before or row.expires_at)
+            active = not team.closed and now < effective and not source.run.cancel_requested_at
+            pending = row.decision == "user" and active
+            state = row.state
+            if not active and not row.read_at and state not in ("canceled", "history", "closed"):
+                state = "expired" if now >= effective else "closed"
+            visible.append(
+                {
+                    "id": row.id,
+                    "team_id": team.id,
+                    "from_id": row.sender_id,
+                    "to_id": row.recipient_id,
+                    "sender": sender,
+                    "recipient": recipient,
+                    "kind": row.kind,
+                    "text": body,
+                    "reason": reason if pending else None,
+                    "status": state,
+                    "decision": row.decision,
+                    "required": row.required,
+                    "question_id": row.question_id,
+                    "pending": pending,
+                    "version": row.version,
+                    "expires_at": effective,
+                    "created_at": utc(row.created_at),
+                }
+            )
+            last = team.id
+    visible.sort(key=lambda m: m["created_at"])
+    return {
+        "messages": visible,
+        "cursor": digest(
+            [
+                str(ctx.user_id),
+                [(str(m["id"]), m["version"], m["status"], m["pending"]) for m in visible],
+            ]
+        ),
+        "before": last if last and index == 20 else None,
+    }
+
+
+async def decide(
+    db: AsyncSession, ctx: OrgContext, cid: UUID, team_id: UUID, qid: UUID, choice: Choice
+) -> None:
+    team = await lock_team(db, ctx, team_id)
+    if team.conversation_id != cid:
+        raise deny()
+    q = await question(db, team, qid)
+    source = await resolve(db, team, q.sender_id, Pins(ctx), "read")
+    target = await resolve(db, team, q.recipient_id, Pins(ctx), "send")
+    await checked_body(db, q, source, target)
+    pair(target, source, answer=True)
+    if not q.reason or (await screen(db, target, source, q.reason))[0] != q.reason:
+        raise deny()
+    if q.decision != "user" or q.version != choice.version or utc(q.expires_at) <= await clock(db):
+        raise ContractError("stale")
+    if choice.action == "stop" and not choice.text:
+        await settle(db, team, stop=q.sender_id)
+        return
+    if choice.action == "skip" and not q.required and not choice.text:
+        text = "이 질문은 확인하지 못했습니다. 결과에 미확인 항목을 표시하세요."
+        kind = "skip"
+    elif choice.action == "answer" and choice.text.strip():
+        text = choice.text
+        kind = "decision"
+    else:
+        raise deny()
+    key = digest([str(ctx.user_id), str(q.id), choice.version])
+    await record(db, team, target, source, key, kind, text, False, q)
