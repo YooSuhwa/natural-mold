@@ -21,6 +21,7 @@ from app.services.agent_execution_owner import OwnedExecutionRequest
 from app.services.conversation_run_cancellation_recovery import (
     finalize_workerless_cancel_before_start,
 )
+from app.services.execution_contract.admission import transition
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
@@ -47,6 +48,7 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
     parent_run.status = "interrupted"
     parent_run.is_active = False
     parent_run.interrupt_id = "interrupt-1"
+    await transition(db, parent_run)
     await db.flush()
 
     accepted = await agent_execution_owner.admit_chat_execution(

@@ -62,6 +62,7 @@ class Setting:
         return self.choices == _SWITCH
 
 
+CHAT_EXECUTION_CONTRACT: Final = "chat.execution_contract"
 CHAT_STEER: Final = "chat.steer"
 PROJECTS_ROOMS: Final = "projects.rooms"
 ROOM_OFFICE: Final = "projects.rooms.office"
@@ -156,6 +157,11 @@ REGISTRY: Final[Mapping[str, Setting]] = {
         ),
         Setting(
             ROOM_ALLOW_UNMEASURED_COST,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": True},
+        ),
+        Setting(
+            CHAT_EXECUTION_CONTRACT,
             layers=("company", "organization"),
             defaults={"personal": True, "company": True},
         ),

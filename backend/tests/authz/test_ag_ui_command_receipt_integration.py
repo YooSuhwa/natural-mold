@@ -21,6 +21,7 @@ from app.models import (
     Conversation,
     ConversationRun,
     ConversationRunInput,
+    ExecutionRequest,
     OrganizationMember,
     TenantMember,
 )
@@ -30,8 +31,10 @@ from app.services.conversation_run_cancellation_recovery import (
     finalize_workerless_cancel_before_start,
 )
 from app.services.conversation_run_queue_claim import claim_next_input
+from app.services.conversation_run_queue_mutations import delete_pending_input
 from app.services.conversation_run_queue_persistence import enqueue_input
 from app.services.conversation_run_state import request_cancel_run
+from app.services.execution_contract.operations import detach_conversation
 from app.tenancy.checkpoint_audit import checkpoint_tenant
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.authz.test_goal_rls_integration import _actor
@@ -202,9 +205,15 @@ async def test_double_submit_serializes_and_rollback_can_be_retried(
         assert await commands.load_public_run_id(db, context, conversation, run_id) == _PUBLIC
 
 
+@pytest.mark.parametrize("legacy", [False, True], ids=["default", "legacy"])
 async def test_receipt_scope_target_retention_and_conversation_deletion(
-    lab: RlsLab, sessions: async_sessionmaker[AsyncSession]
+    lab: RlsLab,
+    sessions: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+    legacy: bool,
 ) -> None:
+    if legacy:
+        monkeypatch.setattr(settings, "execution_contract_mode", "off")
     owner = actor(lab, lab.tenant_a)
     other = actor(lab, lab.tenant_b)
     context, conversation = owner.context, owner.conversation
@@ -231,14 +240,37 @@ async def test_receipt_scope_target_retention_and_conversation_deletion(
         )
         assert await commands.load_run_binding(db, other.context, conversation, _PUBLIC) is None
     async with tenant_session(context, maker=sessions) as db:
-        await db.execute(
-            sa.delete(ConversationRunInput).where(ConversationRunInput.id == queued_id)
-        )
-        with pytest.raises(IntegrityError) as failed:
-            await db.commit()
+        remove = sa.delete(ConversationRunInput).where(ConversationRunInput.id == queued_id)
+        item = await db.get_one(ConversationRunInput, queued_id)
+        request_id, revision = item.execution_request_id, item.revision
+        if legacy:
+            assert request_id is None
+            await db.execute(remove)
+            with pytest.raises(IntegrityError) as failed:
+                await db.commit()
+        else:
+            assert request_id is not None
+            with pytest.raises(IntegrityError) as failed:
+                await db.execute(remove)
         assert getattr(failed.value.orig, "sqlstate", None) == "23503"
         await db.rollback()
         assert await commands.load_run_binding(db, context, conversation, _PUBLIC) is not None
+        if request_id is not None:
+            conv = await db.get_one(Conversation, conversation, with_for_update=True)
+            assert not await detach_conversation(db, conv, owner_delete=True)
+            await db.rollback()
+            await delete_pending_input(
+                db,
+                conversation_id=conversation,
+                input_id=queued_id,
+                context=context,
+                expected_revision=revision,
+            )
+            conv = await db.get_one(Conversation, conversation, with_for_update=True)
+            assert await detach_conversation(db, conv, owner_delete=True)
+            request = await db.get_one(ExecutionRequest, request_id, populate_existing=True)
+            assert request.state == "canceled"
+            assert request.input_id is None and request.conversation_id is None
         await db.execute(sa.delete(Conversation).where(Conversation.id == conversation))
         await db.commit()
         assert (

@@ -297,6 +297,7 @@ async def _recover(
                     row.conversation_id,
                     user,
                     context=context,
+                    contract_chat=run.execution_contract_version == 1,
                     room_text_policy=(
                         room_gate
                         if room_gate is not None and room_gate.surface == "room_text"

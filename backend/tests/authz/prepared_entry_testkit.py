@@ -125,6 +125,7 @@ async def setup(
     memory_settings: bool = True,
     **seed_options: Any,
 ) -> Harness:
+    monkeypatch.setattr(settings, "execution_contract_trials", {})
     kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch)
     seeded = await akit.seed(db, **seed_options)

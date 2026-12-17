@@ -7,7 +7,7 @@ import contextlib
 import logging
 import time
 import uuid
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from functools import partial
 from typing import Any
 
@@ -143,6 +143,14 @@ async def _run_conversation(
     rejected_before_start = False
     has_goal_attempt = False
     private_callbacks = cfg.room_execution is None
+
+    async def notify_terminal(notification: Awaitable[None]) -> None:
+        nonlocal private_callbacks
+        try:
+            await notification
+        except (ExecutionPermissionChanged, ExecutionAuthorityUnavailable):
+            private_callbacks = False
+
     executor_exhausted_normally = False
     refused_input = RefusedTurnInputs()
     terminal_delivery = OwnerTerminalDelivery(
@@ -191,7 +199,7 @@ async def _run_conversation(
             if run.status == "canceling" and run.worker_instance_id is None:
                 final_status = "canceled"
                 workerless_cancel_before_start = True
-                await _publish_message_end(ctx, status="canceled")
+                await notify_terminal(_publish_message_end(ctx, status="canceled"))
             else:
                 logger.warning(
                     "conversation run not startable run_id=%s status=%s",
@@ -321,10 +329,10 @@ async def _run_conversation(
             final_status = "stale"
             error_code = "worker_shutdown"
             error_message = "Application shutdown canceled the run before completion."
-            await _publish_stale(ctx, reason="worker_shutdown")
+            await notify_terminal(_publish_stale(ctx, reason="worker_shutdown"))
         else:
             final_status = "canceled"
-            await _publish_message_end(ctx, status="canceled")
+            await notify_terminal(_publish_message_end(ctx, status="canceled"))
     except Exception as exc:
         room_prestart = start is None and fence is None and cfg.room_execution is not None
         if room_prestart and isinstance(exc, AppError) and room_start_deferred(exc):
@@ -353,7 +361,7 @@ async def _run_conversation(
         )
         logger.error("conversation run worker failed run_id=%s", run_id, exc_info=not protected)
         if not rejected_before_start:
-            await _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
+            await notify_terminal(_publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다."))
     finally:
         registry.mark_finishing(run_id)
         await prepared_start.release_unclaimed(start)
@@ -500,7 +508,9 @@ async def _run_conversation(
                 if commit_first:
                     effective_status = await _finalize_run_status()
                     if rejected_before_start and terminal_status_committed:
-                        await _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
+                        await notify_terminal(
+                            _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
+                        )
                     if effective_status == "interrupted":
                         await record_interrupted_run_best_effort(
                             run_id, cfg.org_context, secret_values=cfg.secret_values

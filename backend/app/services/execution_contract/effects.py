@@ -1,6 +1,6 @@
 """One committed intent per logical slot. A lost response is never a retry token."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -168,12 +168,14 @@ async def _claim_locked(
     db: AsyncSession,
     actor: Participant,
     effect_id: UUID,
-    fence: RunFence,
+    fence: RunFence | None,
     plan_digest: str,
     pins: Pins,
     call: ToolDispatch | None,
     paid: bool,
 ) -> Claim:
+    if fence is None and (not actor.job_id or actor.run_id or call or not paid):
+        raise ContractError("unsupported")
     row = await db.scalar(
         select(Effect)
         .where(
@@ -213,7 +215,7 @@ async def _claim_locked(
         raise ContractError("approval_required")
     if (paid or row.effect_kind == "paid") and not hold:
         raise ContractError("unreserved")
-    if call and await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id)):
+    if call and fence and await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id)):
         raise ContractError("missing_effect")
     if hold:
         if hold.state != "reserved":
@@ -221,12 +223,12 @@ async def _claim_locked(
         from .budget import before_send
 
         await before_send(db, row, hold)
-    if call:
+    if call and fence:
         await reserve_locked(db, fence, call)
         await db.flush()
     if row.idempotency_class == "key":
         row.provider_ref = digest(
-            [str(fence.run_id), row.call_id, row.item_key, str(row.effect_id)]
+            [str(actor.run_id or actor.job_id), row.call_id, row.item_key, str(row.effect_id)]
         )
     attempt = Attempt(
         **Scope(actor.tenant_id, actor.org_id).columns(),
@@ -235,8 +237,8 @@ async def _claim_locked(
         request_id=actor.request_id,
         path_id=actor.path_id,
         attempt_no=1,
-        owner_generation=fence.generation,
-        run_id=fence.run_id,
+        owner_generation=fence.generation if fence else 1,
+        run_id=actor.run_id,
         storage_id=call.storage_id if call else None,
     )
     db.add(attempt)
@@ -245,10 +247,43 @@ async def _claim_locked(
     return Claim(attempt.attempt_id, True, row.provider_ref)
 
 
+async def _reject_ambiguous_receipt(
+    db: AsyncSession, actor: Participant, fence: RunFence, call: ToolDispatch, intent: Intent
+) -> None:
+    """S0 keyed a child by physical task or 'single'. Never replay an uncertain send."""
+    previous = await db.scalar(
+        select(Effect.effect_id).where(
+            Effect.request_id == actor.request_id,
+            Effect.path_id == actor.path_id,
+            Effect.slot_key == intent.slot,
+            Effect.effect_kind == "tool",
+            Effect.item_key.in_(("single", str(call.child_id))),
+        )
+    )
+    if previous:
+        raise ContractError("stale")
+    for old_id in {call.call_id, replace(call, delegation_id=None).storage_id}:
+        if not await db.get(ConversationRunToolReceipt, (fence.run_id, old_id)):
+            continue
+        owners = set(
+            await db.scalars(
+                select(Attempt.path_id).filter_by(
+                    request_id=actor.request_id, run_id=fence.run_id, storage_id=old_id
+                )
+            )
+        )
+        if not owners or actor.path_id in owners:
+            raise ContractError("stale")
+
+
 async def dispatch_tool(
     db: AsyncSession, fence: RunFence, call: ToolDispatch
 ) -> dict[str, Any] | None:
     try:
+        from app.agent_runtime.delegated_child_control import current_delegation_id
+
+        if call.delegation_id != current_delegation_id():
+            raise ContractError("scope_mismatch")
         actor = await _authorize_claim(db, fence, None, call)
         pins = Pins(
             fence.tenant, fence.pins_for(actor.actor_agent_id if actor.parent_path_id else None)
@@ -260,8 +295,10 @@ async def dispatch_tool(
             call.logical_digest or call.arguments_sha256,
             digest([call.tool_name, call.effect_kind, actor.policy_version]),
             "read" if call.read_only else "none",
-            str(call.child_id or "single"),
+            str(call.invocation_id or "single"),
         )
+        if call.delegation_id:
+            await _reject_ambiguous_receipt(db, actor, fence, call, intent)
         row = await plan_effect(db, actor, intent)
         claim = await _claim_locked(db, actor, row.effect_id, fence, intent.plan, pins, call, False)
         await db.commit()
@@ -296,12 +333,25 @@ async def complete_tool(db: AsyncSession, fence: RunFence, call: ToolDispatch, s
 
 async def mark_uncertain(db: AsyncSession, run_id: UUID, generation: int) -> None:
     """Under the retiring owner's locked run, before releasing or rotating the fence."""
+    await _mark_uncertain(db, Attempt.run_id == run_id, Attempt.owner_generation == generation)
+
+
+async def retire_evaluation(db: AsyncSession, request_id: UUID, job_id: UUID) -> None:
+    actors = select(Participant.participant_id).filter_by(request_id=request_id, job_id=job_id)
+    await _mark_uncertain(
+        db,
+        Attempt.request_id == request_id,
+        Attempt.run_id.is_(None),
+        Attempt.participant_id.in_(actors),
+    )
+
+
+async def _mark_uncertain(db: AsyncSession, *scope: Any) -> None:
     pairs = await db.execute(
         select(Attempt, Effect)
         .join(Effect, Effect.effect_id == Attempt.effect_id)
         .where(
-            Attempt.run_id == run_id,
-            Attempt.owner_generation == generation,
+            *scope,
             Attempt.ended_at.is_(None),
             Effect.state == "dispatching",
         )

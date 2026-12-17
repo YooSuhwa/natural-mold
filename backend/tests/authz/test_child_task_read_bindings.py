@@ -23,6 +23,7 @@ from app.services.child_task_read_bindings import (
     readable_child_task_bindings,
     readable_child_task_visibility,
 )
+from app.services.execution_contract.admission import transition
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.authz.test_child_task_authorization import ChildCase, _share_child
@@ -243,6 +244,7 @@ async def test_resumed_task_requires_both_admitted_identities(
             .where(ConversationRun.id == previous)
             .values(status="interrupted", is_active=False, interrupt_id=interrupt_id)
         )
+        await transition(db, await db.get_one(ConversationRun, previous))
         await db.commit()
         resumed = await admit_chat_execution(
             db,

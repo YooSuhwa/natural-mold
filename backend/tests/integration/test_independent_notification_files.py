@@ -31,6 +31,7 @@ from tests.authz.tenant_member_exit_native_fixture import seed_company
 from tests.integration.notification_process import kill_after_notice_flush, notification_poller
 from tests.integration.test_chat_notification_outbox import (
     Sessions,
+    _detach,
 )
 from tests.integration.test_chat_notification_outbox import (
     completed_job as completed_job,
@@ -190,6 +191,7 @@ async def test_notification_keeps_the_original_file_version_until_delegation_is_
         await admin_engine.dispose()
 
     async with private_sessions() as writer:
+        await _detach(writer, parent_id)
         await writer.execute(delete(Conversation).where(Conversation.id == parent_id))
         await writer.commit()
     async with private_sessions() as reader:

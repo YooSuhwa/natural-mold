@@ -306,6 +306,7 @@ EXECUTION_FORWARDED = {
         "recovering=True)",
         "RunConversationTarget(row.conversation_id, row.agent_id, context)",
         "resolve_agent_context(db, row.conversation_id, user, context=context, "
+        "contract_chat=run.execution_contract_version == 1, "
         "room_text_policy=room_gate if room_gate is not None "
         "and room_gate.surface == 'room_text' else None)",
     ),

@@ -237,6 +237,7 @@ async def _launch_claimed_input(
                     current_user,
                     context=context,
                     checkpoint_id=queued.checkpoint_id,
+                    contract_chat=run.execution_contract_version == 1,
                     **resolve_options,
                 )
             cfg = resolved

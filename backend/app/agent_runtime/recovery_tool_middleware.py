@@ -51,12 +51,14 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
     messages = request.state.get("messages", ()) if isinstance(request.state, Mapping) else ()
     issuer = next((m.id for m in reversed(messages) if isinstance(m, AIMessage)), None)
     tool_key = ref_of(request.tool).key if request.tool is not None else None
-    from app.agent_runtime.delegated_child_control import active_child
+    from app.agent_runtime.delegated_child_control import active_child, current_delegation_id
 
     child = active_child()
+    delegation = current_delegation_id() if fence.contract_version else None
     identity = [str(fence.run_id), issuer, tool_key, name, call.get("args")]
-    if child:
-        identity.extend((str(child.child_id), call_id))
+    scope = delegation or (child.child_id if child else None)
+    if scope:
+        identity.extend((str(scope), call_id))
     try:
         digest = recovery_digest(fence.tenant.tenant_id, "tool-arguments", identity)
     except (TypeError, ValueError) as exc:
@@ -67,6 +69,7 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
         digest,
         isinstance(request.tool, RecoverySafeReadTool),
         child_id=child.child_id if child else None,
+        delegation_id=delegation,
         logical_digest=(
             recovery_digest(fence.tenant.tenant_id, "execution-arguments", identity[1:])
             if fence.contract_version

@@ -350,6 +350,7 @@ async def test_changed_source_after_detached_inspection(
                 else:
                     update = update.values(revision=ConversationRunInput.revision + 1)
                 with lab.admin.begin() as editor:
+                    editor.execute(sa.text("SET LOCAL app.execution_worker = '1'"))
                     editor.execute(update)
             return detect(text, packs)
 

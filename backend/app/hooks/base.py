@@ -61,6 +61,7 @@ class ModelCharge:
     model_id: uuid.UUID | None = None
     usage_date: date | None = None
     actor_agent_id: uuid.UUID | None = None
+    delegation_id: uuid.UUID | None = None
 
 
 @dataclass

@@ -8,7 +8,7 @@ from contextlib import AbstractAsyncContextManager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Annotated, Any, NotRequired
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import (
@@ -56,7 +56,15 @@ class _Invocation:
     sent: dict[UUID, str] = field(default_factory=dict)
 
 
-_invocation: ContextVar[_Invocation | ChildTaskLifecycle | None] = ContextVar(
+@dataclass(frozen=True, slots=True)
+class _Untracked:
+    lifecycle: ChildTaskLifecycle
+    run_id: UUID
+    tool_call_id: str
+    namespace: str
+
+
+_invocation: ContextVar[_Invocation | _Untracked | None] = ContextVar(
     "moldy_delegated_child", default=None
 )
 _CHECK_INTERVAL = 1.0
@@ -200,7 +208,7 @@ class ChildTaskLifecycle:
                 )
                 await db.commit()
             if child_id is None:
-                legacy = _invocation.set(self)
+                legacy = _invocation.set(_Untracked(self, run_id, call_id, namespace))
                 try:
                     return await handler(request)
                 finally:
@@ -312,7 +320,7 @@ class ChildInstructionMiddleware(AgentMiddleware[Any, Any, Any]):
 
     def _task(self) -> _Invocation | None:
         task = _invocation.get()
-        if task is self.lifecycle:
+        if isinstance(task, _Untracked) and task.lifecycle is self.lifecycle:
             return None
         if not isinstance(task, _Invocation) or task.lifecycle is not self.lifecycle:
             raise ValueError("Missing authorized child invocation")
@@ -409,7 +417,18 @@ class DelegatedTaskDispatch(AgentMiddleware[Any, Any, Any]):
 
 def current_child_actor() -> ChildTaskLifecycle | None:
     child = _invocation.get()
-    return child.lifecycle if isinstance(child, _Invocation) else child
+    return child.lifecycle if child else None
+
+
+def current_delegation_id() -> UUID | None:
+    """Stable across instruction toggles and resumes of the same checkpoint."""
+    child = _invocation.get()
+    if not child:
+        return None
+    fence = current_run_fence()
+    if fence and child.run_id != fence.run_id:
+        raise ChildTaskStopped("revoked")
+    return uuid5(uuid5(child.lifecycle.child_agent_id, child.namespace), child.tool_call_id)
 
 
 def active_child() -> _Invocation | None:

@@ -25,6 +25,7 @@ from app.models.organization import Organization, OrganizationMember, TenantMemb
 from app.models.resource_policy import ResourcePolicy
 from app.models.user import User
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
+from app.services.execution_contract.admission import transition
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
 from tests.feature_setting_helpers import enable_child_instructions
@@ -357,6 +358,7 @@ async def test_resume_checks_both_original_and_current_pins(
     runtime = await db.get(ConversationRun, child_case.run_id)
     assert runtime is not None
     runtime.status, runtime.is_active, runtime.interrupt_id = "interrupted", False, "approval"
+    await transition(db, runtime)
     await db.commit()
     resumed = await admit_chat_execution(
         db,

@@ -221,6 +221,7 @@ async def _prepare(
             current_user,
             context=context,
             checkpoint_id=checkpoint_id,
+            contract_chat=run.execution_contract_version == 1,
             include_subagents=not restricted,
             connection_mode="collect" if cancels else "raise",
         )

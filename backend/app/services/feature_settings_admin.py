@@ -16,13 +16,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import sandbox_controls
 from app.authz import audit_actions
+from app.authz.execution_mode import available, company_available
 from app.authz.org_context import OrgContext
 from app.authz.org_control import OrgControlContext, OrgControlTarget, load_org_write_control
 from app.config import settings
 from app.dependencies import CurrentUser
 from app.feature_settings import (
+    CHAT_EXECUTION_CONTRACT,
     CHAT_WORKSPACE,
     REGISTRY,
+    Effective,
     Layer,
     Stored,
     allowed_above,
@@ -63,15 +66,21 @@ from app.tenancy.admin_context import (
 _HISTORY: Final = 20
 
 
-def _rows(layer: Layer, stored: Stored) -> tuple[FeatureRow, ...]:
+def _rows(
+    layer: Layer, stored: Stored, tenant: UUID, org: UUID | None = None
+) -> tuple[FeatureRow, ...]:
+    enabled = available(tenant, org) if org else company_available(tenant)
     rows = []
     for setting in REGISTRY.values():
         if layer not in setting.layers or not setting.is_switch:
             continue
         saved = stored.at(layer, setting)
+        actual = decide(setting.key, stored)
+        if setting.key == CHAT_EXECUTION_CONTRACT and not enabled:
+            actual = Effective(setting.key, False, "operator", "operator", "operator_stop")
         rows.append(
             FeatureRow(
-                **asdict(decide(setting.key, stored)),
+                **asdict(actual),
                 stored=saved if isinstance(saved, bool) else None,
                 own=saved
                 if isinstance(saved, bool)
@@ -143,7 +152,7 @@ async def _workspace() -> WorkspaceReadiness | None:
 
 async def company_features(db: AsyncSession, tenant: Tenant) -> FeatureSettingsView:
     return FeatureSettingsView(
-        features=_rows("company", stored_values(tenant.settings)),
+        features=_rows("company", stored_values(tenant.settings), tenant.id),
         limits=_limits("company", stored_values(tenant.settings)),
         history=await _history(db, target_type="tenant", target_id=tenant.id, tenant_id=tenant.id),
         updated_at=utc_timestamp(tenant.updated_at),
@@ -211,7 +220,7 @@ async def organization_features(
             and sandbox_controls.reuse_permitted(),
         )
     return FeatureSettingsView(
-        features=_rows("organization", stored),
+        features=_rows("organization", stored, organization.tenant_id, organization.id),
         limits=_limits("organization", stored),
         history=await _history(
             db,

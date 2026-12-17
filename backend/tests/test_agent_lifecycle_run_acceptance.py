@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -204,10 +205,12 @@ async def _identity_modes(db: AsyncSession, run_id: uuid.UUID) -> dict[uuid.UUID
     return dict(rows.tuples().all())
 
 
+@pytest.mark.parametrize("legacy", [False, True])
 @pytest.mark.parametrize(("initially_enabled", "enabled_on_resume"), [(True, False), (False, True)])
 async def test_chat_resume_keeps_participant_identity_pins_from_the_interrupted_run(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
+    legacy: bool,
     initially_enabled: bool,
     enabled_on_resume: bool,
 ) -> None:
@@ -224,6 +227,8 @@ async def test_chat_resume_keeps_participant_identity_pins_from_the_interrupted_
         input_preview="Research",
     )
 
+    if legacy:
+        monkeypatch.setattr("app.config.settings.execution_contract_trials", {})
     enable_child_instructions(monkeypatch, initially_enabled)
     accepted = await agent_execution_owner.admit_chat_execution(db, request)
     await db.commit()
@@ -254,9 +259,16 @@ async def test_chat_resume_keeps_participant_identity_pins_from_the_interrupted_
     await db.commit()
 
     enable_child_instructions(monkeypatch, enabled_on_resume)
-    resumed = await agent_execution_owner.admit_chat_execution(
-        db, replace(request, run_source="resume", parent_run_id=run.id, interrupt_id="approval")
-    )
+    resume = replace(request, run_source="resume", parent_run_id=run.id, interrupt_id="approval")
+    if not legacy:
+        assert run.execution_contract_version == 1
+        with pytest.raises(HTTPException) as exc:
+            await agent_execution_owner.admit_chat_execution(db, resume)
+        assert exc.value.status_code == 409
+        await db.rollback()
+        assert await _identity_modes(db, accepted.run_id) == expected
+        return
+    resumed = await agent_execution_owner.admit_chat_execution(db, resume)
     await db.commit()
     assert await _identity_modes(db, resumed.run_id) == {**expected, sibling.id: None}
     assert await _identity_modes(db, accepted.run_id) == expected

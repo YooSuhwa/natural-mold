@@ -171,7 +171,11 @@ async def test_membership_write_keeps_bound_company_and_rejects_a_foreign_compan
         with pytest.raises(SessionScopeError):
             async with identity_membership_tenant(db, uuid.uuid4()):
                 pytest.fail("entered a foreign company")
-        assert calls == [("app.tenant_id", str(TENANT), 1), ("app.user_id", str(USER), 1)]
+        assert calls == [
+            ("app.execution_worker", "1", 1),
+            ("app.tenant_id", str(TENANT), 1),
+            ("app.user_id", str(USER), 1),
+        ]
 
 
 def _sites() -> dict[tuple[str, str], int]:

@@ -186,6 +186,7 @@ async def resume_conversation(
             conversation.id,
             user,
             context=context,
+            contract_chat=parent_run.execution_contract_version == 1,
             include_subagents=not restricted,
         )
     cfg.run_path = await origin_run_path(db, parent_run)

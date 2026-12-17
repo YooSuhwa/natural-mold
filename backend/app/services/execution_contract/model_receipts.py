@@ -75,7 +75,10 @@ async def link_model_receipts(
             select(Attempt).filter_by(tenant_id=run.tenant_id, spend_event_id=call.event_id)
         )
         if prior:
-            if prior.participant_id != actor.participant_id:
+            item = await db.scalar(select(Effect.item_key).filter_by(effect_id=prior.effect_id))
+            if prior.participant_id != actor.participant_id or item != str(
+                call.delegation_id or "single"
+            ):
                 raise ContractError("conflicting_event")
             if outcome != prior.outcome:
                 prior.outcome = "conflict"
@@ -89,6 +92,7 @@ async def link_model_receipts(
             call_id=ref,
             slot_key=ref,
             effect_kind="model",
+            item_key=str(call.delegation_id or "single"),
             args_digest=digest([ref, str(call.model_id)]),
             plan_digest=digest([actor.policy_version, str(call.model_id)]),
             idempotency_class="none",

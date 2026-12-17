@@ -37,12 +37,18 @@ class ToolDispatch:
     child_id: UUID | None = None
     logical_digest: str | None = None
     slot: str | None = None
+    delegation_id: UUID | None = None
+
+    @property
+    def invocation_id(self) -> UUID | None:
+        return self.delegation_id or self.child_id
 
     @property
     def storage_id(self) -> str:
-        if self.child_id is None:
+        scope = self.invocation_id
+        if scope is None:
             return self.call_id
-        return f"child:{self.child_id}:{hashlib.sha256(self.call_id.encode()).hexdigest()}"
+        return f"child:{scope}:{hashlib.sha256(self.call_id.encode()).hexdigest()}"
 
     @property
     def effect_kind(self) -> str:

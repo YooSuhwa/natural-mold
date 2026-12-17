@@ -92,6 +92,7 @@ def chat_config_resolver(
             user,
             context=context,
             checkpoint_id=checkpoint_id,
+            contract_chat=run.execution_contract_version == 1,
             include_subagents=False,
             room_text_policy=gate if gate is not None and gate.surface == "room_text" else None,
         )

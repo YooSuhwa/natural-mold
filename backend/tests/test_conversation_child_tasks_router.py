@@ -27,6 +27,7 @@ from app.services import agent_execution_owner
 from app.services.agent_execution_acceptance import OwnedExecutionRequest
 from app.services.conversation_run_service import RunSource
 from app.services.conversation_run_state import transition_run
+from app.services.execution_contract.admission import transition
 from tests.authz.unit_scope_fixture import unit_context
 from tests.feature_setting_helpers import enable_child_instructions
 from tests.test_agent_lifecycle_run_ownership import _seed_execution_tree
@@ -310,6 +311,7 @@ async def test_consumed_interrupt_cannot_accept_more_child_instructions(
     run = await db.get(ConversationRun, delegation.run_id)
     assert run is not None and run.agent_id is not None
     run.status, run.is_active, run.interrupt_id = "interrupted", False, "approval"
+    await transition(db, run)
     await db.execute(
         update(ConversationChildTask)
         .where(ConversationChildTask.id == delegation.child_id)
