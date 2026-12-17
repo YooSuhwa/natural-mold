@@ -1,0 +1,283 @@
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.execution_access import Pins, utc
+from app.authz.execution_transaction_tracker import claimed_locks, issue_claim
+from app.chat_recovery.fence import RunFence, lock_run_fence
+from app.models.conversation import Conversation
+from app.models.execution_contract import Continuation
+from app.models.team import Message, Task, Team
+from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
+from app.services.execution_contract.identity import ContractError, digest
+from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve, screen
+from app.team.contract import action, deadline, validate_text
+
+
+@dataclass(frozen=True, slots=True)
+class Session:
+    team_id: UUID
+    task_id: UUID
+    fence: RunFence
+    pins: dict[UUID, Pins]
+
+    async def bind(self, db: AsyncSession, team: Team, task_id: UUID, operation: str) -> Bound:
+        proof = self.pins.get(task_id)
+        if not proof or proof.context != self.fence.tenant:
+            raise deny()
+        return await resolve(db, team, task_id, proof, operation)
+
+    async def begin(self, db: AsyncSession) -> tuple[Team, Bound]:
+        team = await lock_team(db, self.fence.tenant, self.team_id)
+        sender = await self.bind(db, team, self.task_id, "send")
+        if sender.run.id != self.fence.run_id or self.fence.contract_version != 1:
+            raise deny()
+        with claimed_locks(db):
+            await lock_run_fence(db, self.fence)
+        return team, sender
+
+
+async def blockers(db: AsyncSession, target: Bound) -> tuple[bool, datetime | None]:
+    conv = await db.get_one(Conversation, target.task.conversation_id, populate_existing=True)
+    pending = await db.scalar(
+        select(Continuation.continuation_id)
+        .where(
+            Continuation.request_id == target.participant.request_id,
+            Continuation.target_run_id == target.run.id,
+            Continuation.wait_kind.in_(("approval", "connection")),
+            Continuation.consumed_at.is_(None),
+        )
+        .limit(1)
+    )
+    wait = await db.scalar(
+        select(ToolConnectionWait.expires_at)
+        .where(ToolConnectionWait.conversation_id == conv.id, ToolConnectionWait.status.in_(ACTIVE))
+        .order_by(ToolConnectionWait.expires_at)
+        .limit(1)
+    )
+    return bool(conv.queue_paused or pending or wait or target.run.status == "interrupted"), utc(
+        wait
+    ) if wait else None
+
+
+async def question(db: AsyncSession, team: Team, qid: UUID) -> Message:
+    q = await db.scalar(
+        select(Message)
+        .filter_by(team_id=team.id, id=qid, kind="question")
+        .with_for_update()
+        .execution_options(populate_existing=True, **issue_claim(db))
+    )
+    if not q:
+        raise deny()
+    return q
+
+
+async def teammates(db: AsyncSession, s: Session) -> list[dict[str, str]]:
+    team, sender = await s.begin(db)
+    result = []
+    for task in await db.scalars(select(Task).filter_by(team_id=team.id).order_by(Task.number)):
+        if task.id == s.task_id:
+            continue
+        try:
+            target = await s.bind(db, team, task.id, "read")
+            pair(sender, target)
+        except ContractError:
+            continue
+        result.append({"id": str(task.id), "name": display(task)})
+    return result
+
+
+def display(task: Task) -> str:
+    return f"{task.label} {task.number}" if task.number else task.label
+
+
+async def send(
+    db: AsyncSession,
+    s: Session,
+    call_id: str,
+    kind: str,
+    text: str,
+    *,
+    to: UUID | None = None,
+    question_id: UUID | None = None,
+    required: bool = False,
+) -> Message:
+    if (
+        not call_id
+        or kind not in ("report", "share", "question", "reply")
+        or type(required) is not bool
+    ):
+        raise deny()
+    if kind == "reply":
+        if to or not question_id:
+            raise deny()
+    elif not to or question_id:
+        raise deny()
+    validate_text(kind, text, required)
+    team, sender = await s.begin(db)
+    q = await question(db, team, question_id) if question_id else None
+    if q and q.recipient_id != sender.task.id:
+        raise deny()
+    target_id = q.sender_id if q else to
+    if not target_id:
+        raise deny()
+    target = await s.bind(db, team, target_id, "read")
+    pair(sender, target, answer=q is not None)
+    key = digest([str(team.id), str(sender.task.id), str(sender.participant.request_id), call_id])
+    return await record(db, team, sender, target, key, kind, text, required, q)
+
+
+async def record(
+    db: AsyncSession,
+    team: Team,
+    sender: Bound,
+    target: Bound,
+    key: str,
+    kind: str,
+    text: str,
+    required: bool,
+    q: Message | None,
+) -> Message:
+    safe, outgoing, incoming = await screen(db, sender, target, text)
+    validate_text(kind, safe, required)
+    fingerprint = digest(
+        [str(sender.task.id), str(target.task.id), kind, required, str(q.id if q else None), text]
+    )
+    existing = await db.scalar(select(Message).filter_by(team_id=team.id, delivery_key=key))
+    if existing:
+        if existing.args_digest != fingerprint or existing.body != safe:
+            raise ContractError("request_conflict")
+        return existing
+    if kind not in ("skip", "decision") and sender.task.state != "running":
+        raise deny()
+    if team.sequence + team.held_replies + (0 if q else 2 if kind == "question" else 1) > 100:
+        raise ContractError("message_limit")
+    blocked, until = await blockers(db, target)
+    now = await clock(db)
+    limit = min(utc(team.closes_at), utc(sender.task.deadline), utc(target.task.deadline))
+    if now >= limit:
+        raise deny()
+    expires = limit
+    if q:
+        expected = "open" if kind == "reply" else "user"
+        if (
+            q.decision != expected
+            or q.sender_id != target.task.id
+            or q.recipient_id != sender.task.id
+            or utc(q.expires_at) <= now
+        ):
+            raise deny()
+        expires = deadline(utc(q.created_at), now, limit, until)
+        q.accepted_at = now
+        q.consume_before = expires
+        q.decision = kind
+        q.version += 1
+        team.held_replies -= 1
+    elif kind == "question":
+        expires = min(limit, now + timedelta(minutes=5))
+        team.held_replies += 1
+    state = action(
+        kind,
+        target.task.state,
+        blocked=blocked,
+        matching=bool(q and target.task.waiting_for == q.id),
+    )
+    if state == "reject":
+        raise deny()
+    team.sequence += 1
+    row = Message(
+        **owner(sender.pins.context),
+        team_id=team.id,
+        sequence=team.sequence,
+        sender_id=sender.task.id,
+        recipient_id=target.task.id,
+        source_run_id=sender.run.id,
+        source_generation=sender.run.owner_generation,
+        delivery_key=key,
+        args_digest=fingerprint,
+        kind=kind,
+        body=safe,
+        body_digest=digest(safe),
+        outgoing_policy=outgoing,
+        incoming_policy=incoming,
+        required=required,
+        question_id=q.id if q else None,
+        decision="open" if kind == "question" else None,
+        created_at=now,
+        expires_at=expires,
+        consume_before=expires if q else None,
+        state=state,
+        sender_checkpoint=sender.task.checkpoint,
+        recipient_checkpoint=target.task.checkpoint,
+    )
+    db.add(row)
+    await db.flush()
+    return row
+
+
+async def wait_for_reply(
+    db: AsyncSession, s: Session, qid: UUID, *, checkpoint: str, interrupt: str
+) -> str:
+    team, sender = await s.begin(db)
+    q = await question(db, team, qid)
+    task = sender.task
+    if not checkpoint or not interrupt or q.sender_id != task.id or not q.required:
+        raise deny()
+    peer = await s.bind(db, team, q.recipient_id, "read")
+    pair(sender, peer)
+    if q.accepted_at:
+        if not q.consume_before or utc(q.consume_before) <= await clock(db):
+            raise deny()
+        return "hold" if (await blockers(db, sender))[0] else "next"
+    if q.decision not in ("open", "user") or utc(q.expires_at) <= await clock(db):
+        raise deny()
+    if task.waiting_for:
+        if (task.waiting_for, task.checkpoint, task.interrupt) != (qid, checkpoint, interrupt):
+            raise deny()
+        return "waiting"
+    seen = {task.id}
+    cursor = peer.task
+    while True:
+        if cursor.id in seen:
+            q.decision = "cycle"
+            q.state = "closed"
+            q.version += 1
+            team.held_replies -= 1
+            await db.flush()
+            return "cycle"
+        if not cursor.waiting_for:
+            break
+        seen.add(cursor.id)
+        edge = await question(db, team, cursor.waiting_for)
+        if edge.accepted_at:
+            break
+        cursor = (await s.bind(db, team, edge.recipient_id, "read")).task
+    task.state = "waiting"
+    task.waiting_for = q.id
+    task.checkpoint = checkpoint
+    task.interrupt = interrupt
+    await db.flush()
+    return "waiting"
+
+
+async def request_user_decision(db: AsyncSession, s: Session, qid: UUID, reason: str) -> Message:
+    team, receiver = await s.begin(db)
+    q = await question(db, team, qid)
+    if q.recipient_id != s.task_id or utc(q.expires_at) <= await clock(db):
+        raise deny()
+    sender = await s.bind(db, team, q.sender_id, "read")
+    pair(sender, receiver)
+    safe, _, _ = await screen(db, receiver, sender, reason)
+    validate_text("decision", safe, False)
+    if q.decision == "user" and q.reason == safe:
+        return q
+    if q.decision != "open":
+        raise deny()
+    q.decision = "user"
+    q.reason = safe
+    q.version += 1
+    await db.flush()
+    return q

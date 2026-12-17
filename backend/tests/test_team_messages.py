@@ -1,0 +1,164 @@
+from decimal import Decimal
+from uuid import uuid4, uuid5
+
+import pytest
+from sqlalchemy import select
+
+from app.authz.execution_access import Pins
+from app.models.agent import Agent
+from app.models.agent_subagent import AgentSubAgentLink
+from app.models.conversation_child_task import ConversationChildTask
+from app.models.execution_contract import Participant
+from app.models.organization import Organization
+from app.models.team import Message, Task, Team
+from app.services.execution_contract.identity import ContractError, Scope
+from app.team.access import join
+from app.team.messages import Session, send, teammates, wait_for_reply
+from app.team.settings import Policy, save_policy
+from tests.execution_contract.test_effects import owned
+
+
+async def setup(db, count=2):
+    run, actor, fence = await owned(db)
+    run.run_source = "CHAT"
+    ctx = fence.tenant
+    org = await db.get_one(Organization, ctx.org_id)
+    org.settings = {
+        **org.settings,
+        "features": {"agents.team_parent": True, "agents.team_peer": True},
+    }
+    parent = await db.get_one(Agent, run.agent_id)
+    child = Agent(
+        tenant_id=ctx.tenant_id,
+        org_id=ctx.org_id,
+        user_id=ctx.user_id,
+        name="리서처",
+        model_id=parent.model_id,
+        system_prompt="child",
+    )
+    db.add(child)
+    await db.flush()
+    db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=child.id, position=0))
+    run.recovery_runtime_digest = "a" * 64
+    delegate = Participant(
+        **Scope(ctx.tenant_id, ctx.org_id).columns(),
+        request_id=actor.request_id,
+        run_id=run.id,
+        path_id=uuid4(),
+        parent_path_id=actor.path_id,
+        caller_user_id=ctx.user_id,
+        actor_agent_id=child.id,
+        run_source="SUBAGENT",
+        invoker_type="agent",
+        resource_owner_user_id=ctx.user_id,
+        on_behalf_of_user_id=ctx.user_id,
+        credential_subject_user_id=ctx.user_id,
+        billing_scope="caller",
+        policy_version="1",
+    )
+    db.add(delegate)
+    for agent in (parent, child):
+        await save_policy(db, ctx, agent.id, Policy(revision=0, team_parent=True, team_peer=True))
+    await db.commit()
+    proof = Pins(ctx)
+    root = await join(
+        db, fence, actor.participant_id, pins=proof, delegation=None, budget=Decimal("100")
+    )
+    tasks = [root]
+    for i in range(count):
+        key = f"delegate-{i}"
+        db.add(
+            ConversationChildTask(
+                run_id=run.id,
+                current_run_id=run.id,
+                child_agent_id=child.id,
+                tool_call_id=key,
+                role="agent",
+                checkpoint_ns="ns",
+                status="running",
+            )
+        )
+        await db.flush()
+        tasks.append(
+            await join(
+                db,
+                fence,
+                delegate.participant_id,
+                pins=proof,
+                delegation=uuid5(uuid5(child.id, "ns"), key),
+            )
+        )
+    await db.commit()
+    proofs = {t.id: proof for t in tasks}
+    return [Session(root.team_id, t.id, fence, proofs) for t in tasks]
+
+
+async def test_questions_pair_by_id_and_tool_replay(db):
+    root, a, b = await setup(db)
+    assert len(await teammates(db, a)) == 2
+    q1 = await send(db, a, "same", "question", "범위?", to=root.task_id, required=True)
+    q2 = await send(db, b, "same", "question", "표본?", to=root.task_id)
+    await db.commit()
+    assert (
+        await send(db, a, "same", "question", "범위?", to=root.task_id, required=True)
+    ).id == q1.id
+    with pytest.raises(ContractError, match="request_conflict"):
+        await send(db, a, "same", "question", "changed", to=root.task_id, required=True)
+    with pytest.raises(ContractError, match="team_unavailable"):
+        await send(db, b, "bad", "reply", "x", question_id=q1.id)
+    assert await wait_for_reply(db, a, q1.id, checkpoint="cp", interrupt="interrupt") == "waiting"
+    second = await send(db, root, "r2", "reply", "7", question_id=q2.id)
+    assert q1.decision == "open" and second.recipient_id == b.task_id
+    first = await send(db, root, "r1", "reply", "국내", question_id=q1.id)
+    assert first.state == "resume" and first.recipient_id == a.task_id
+    assert (await send(db, root, "r1", "reply", "국내", question_id=q1.id)).id == first.id
+    assert len((await db.scalars(select(Message))).all()) == 4
+    assert (await db.get_one(Team, a.team_id)).held_replies == 0
+
+
+async def test_cycle_and_revocation(db):
+    root, a, b = await setup(db)
+    for issuer, target, state in [(a, b, "waiting"), (b, a, "cycle")]:
+        q = await send(db, issuer, "q", "question", "몇 건?", to=target.task_id, required=True)
+        assert await wait_for_reply(db, issuer, q.id, checkpoint="saved", interrupt="i") == state
+    assert (await db.get_one(Task, b.task_id)).state == "running"
+    org = await db.get_one(Organization, a.fence.tenant.org_id)
+    org.settings = {
+        **org.settings,
+        "features": {"agents.team_parent": True, "agents.team_peer": False},
+    }
+    await db.commit()
+    with pytest.raises(ContractError, match="team_unavailable"):
+        await send(db, b, "blocked", "share", "개인", to=a.task_id)
+    assert len((await db.scalars(select(Message))).all()) == 2
+
+
+async def test_cannot_send_while_waiting_or_after_instruction_revocation(db, monkeypatch):
+    root, a, b = await setup(db)
+    q = await send(db, a, "q", "question", "표본?", to=root.task_id, required=True)
+    await wait_for_reply(db, a, q.id, checkpoint="saved", interrupt="i")
+    with pytest.raises(ContractError):
+        await send(db, a, "another", "report", "본문", to=b.task_id)
+
+    async def revoked(*_):
+        return False
+
+    monkeypatch.setattr("app.feature_settings.child_instructions_allowed", revoked)
+    with pytest.raises(ContractError):
+        await send(db, root, "r", "reply", "7", question_id=q.id)
+
+
+async def test_unrelated_direction_change_does_not_interrupt_and_regrant_cannot_reopen(db):
+    root, a, b = await setup(db)
+    peer = await db.get_one(Participant, (await db.get_one(Task, a.task_id)).participant_id)
+    for revision, enabled in enumerate((False, True), 1):
+        await save_policy(
+            db,
+            a.fence.tenant,
+            peer.actor_agent_id,
+            Policy(revision=revision, team_parent=True, team_peer=enabled),
+        )
+        await db.commit()
+        await send(db, a, str(revision), "share", "공유", to=root.task_id)
+        with pytest.raises(ContractError):
+            await send(db, a, "peer", "share", "공유", to=b.task_id)

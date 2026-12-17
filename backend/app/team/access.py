@@ -1,0 +1,294 @@
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from uuid import UUID, uuid5
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.conversation_scope import load_private_conversation
+from app.authz.execution_access import Pins, check_access, utc
+from app.authz.execution_mode import available
+from app.authz.execution_transaction_tracker import claimed_locks, issue_claim
+from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.chat_recovery.fence import RunFence, lock_run_fence
+from app.config import settings
+from app.conversation_gate.ingress import inspect_text
+from app.conversation_gate.policy import current_web_ingress_policy
+from app.models.agent import Agent
+from app.models.conversation import Conversation
+from app.models.conversation_child_task import ConversationChildTask
+from app.models.conversation_run import ConversationRun
+from app.models.execution_contract import ExecutionRequest, Participant
+from app.models.team import Task, Team, TeamSetting
+from app.services.execution_contract.identity import ContractError, Scope, digest
+from app.team.contract import Direction, Grants, allowed
+from app.team.settings import read_policy
+
+
+def owner(ctx: OrgContext) -> dict[str, UUID]:
+    return {"tenant_id": ctx.tenant_id, "org_id": ctx.org_id, "user_id": ctx.user_id}
+
+
+def deny() -> ContractError:
+    return ContractError("team_unavailable")
+
+
+async def clock(db: AsyncSession) -> datetime:
+    if db.get_bind().dialect.name == "postgresql":
+        return utc((await db.execute(select(func.clock_timestamp()))).scalar_one())
+    return datetime.now(UTC)
+
+
+async def lock_team(db: AsyncSession, ctx: OrgContext, team_id: UUID) -> Team:
+    scope = select(Team).filter_by(**owner(ctx), id=team_id)
+    existing = await db.scalar(scope)
+    if not existing:
+        raise deny()
+    conv = await db.get_one(Conversation, existing.conversation_id)
+    if not conv.agent_id:
+        raise deny()
+    await acquire_execution_proof(db, ctx, root_agent_id=conv.agent_id, conversation_ids=(conv.id,))
+    row = await db.scalar(
+        scope.with_for_update().execution_options(populate_existing=True, **issue_claim(db))
+    )
+    if not row:
+        raise deny()
+    return row
+
+
+@dataclass(frozen=True, slots=True)
+class Bound:
+    task: Task
+    participant: Participant
+    run: ConversationRun
+    pins: Pins
+    policy: Grants
+
+
+def snapshot(run: ConversationRun, pins: Pins) -> str:
+    marker = run.recovery_runtime_digest or run.runtime_materialization_sha256
+    if not marker or bool(run.runtime_materialization_sha256) != bool(run.runtime_materialized_at):
+        raise deny()
+    return digest([marker, str(pins.credentials), pins.files, pins.policy_epoch])
+
+
+async def _child(db: AsyncSession, actor: Participant, invocation: UUID) -> ConversationChildTask:
+    rows = await db.scalars(
+        select(ConversationChildTask)
+        .filter_by(current_run_id=actor.run_id, child_agent_id=actor.actor_agent_id)
+        .execution_options(populate_existing=True)
+    )
+    for row in rows:
+        if (
+            row.status in ("running", "awaiting_approval")
+            and uuid5(uuid5(row.child_agent_id, row.checkpoint_ns), row.tool_call_id) == invocation
+        ):
+            return row
+    raise deny()
+
+
+async def join(
+    db: AsyncSession,
+    fence: RunFence,
+    participant_id: UUID,
+    *,
+    delegation: UUID | None,
+    pins: Pins,
+    budget: Decimal | None = None,
+) -> Task:
+    ctx = fence.tenant
+    Scope(ctx.tenant_id, ctx.org_id).require_active()
+    if (
+        pins.context != ctx
+        or not available(ctx.tenant_id, ctx.org_id)
+        or not settings.inbox_agent_sources_enabled
+        or not (await check_access(db, participant_id, "child", pins)).allowed
+    ):
+        raise deny()
+    with claimed_locks(db):
+        run = await lock_run_fence(db, fence)
+    actor = await db.get_one(Participant, participant_id)
+    req = await db.get_one(
+        ExecutionRequest, actor.request_id, with_for_update=True, execution_options=issue_claim(db)
+    )
+    conv = await load_private_conversation(db, run.conversation_id, ctx)
+    if (
+        not conv
+        or conv.source != "ui"
+        or req.source_kind not in ("chat", "start")
+        or run.run_source != "CHAT"
+        or not actor.actor_agent_id
+        or run.execution_contract_version != 1
+        or actor.run_id != run.id
+        or run.cancel_requested_at
+        or actor.resource_owner_user_id != ctx.user_id
+        or bool(actor.parent_path_id) != bool(delegation)
+        or not set(fence.pins_for(actor.actor_agent_id if delegation else None)).issubset(
+            pins.credentials
+        )
+    ):
+        raise deny()
+    agent = await db.get_one(Agent, actor.actor_agent_id)
+    policy = await read_policy(db, ctx, agent.id)
+    grants = policy.effective
+    if not grants.team_parent and not grants.team_peer:
+        raise deny()
+    signature = snapshot(run, pins)
+    branch = conv.active_branch_checkpoint_id or "default"
+    team = await db.scalar(
+        select(Team)
+        .filter_by(**owner(ctx), request_id=req.request_id)
+        .with_for_update()
+        .execution_options(**issue_claim(db))
+    )
+    if not team:
+        if delegation or req.root_run_id != run.id:
+            raise deny()
+        team = Team(
+            **owner(ctx),
+            request_id=req.request_id,
+            conversation_id=conv.id,
+            branch=branch,
+            budget=budget,
+            closes_at=req.deadline,
+        )
+        db.add(team)
+        await db.flush()
+    if team.closed or team.branch != branch or team.conversation_id != conv.id:
+        raise deny()
+    identity = delegation or req.request_id
+    prior = await db.scalar(select(Task).filter_by(team_id=team.id, delegation_id=identity))
+    if prior:
+        if prior.participant_id != participant_id or prior.runtime_digest != signature:
+            raise deny()
+        return prior
+    number = 0
+    if delegation:
+        from app.feature_settings import child_instructions_allowed
+
+        if not await child_instructions_allowed(db, ctx):
+            raise deny()
+        await _child(db, actor, delegation)
+        root = await db.scalar(
+            select(Participant)
+            .join(Task, Task.participant_id == Participant.participant_id)
+            .where(Task.team_id == team.id, Task.number == 0)
+        )
+        if not root or actor.parent_path_id != root.path_id:
+            raise deny()
+        number = (
+            await db.scalar(select(func.max(Task.number)).filter_by(team_id=team.id)) or 0
+        ) + 1
+    task = Task(
+        **owner(ctx),
+        team_id=team.id,
+        participant_id=participant_id,
+        delegation_id=identity,
+        conversation_id=conv.id,
+        branch=branch,
+        checkpoint=conv.active_branch_checkpoint_id or str(run.id),
+        mode="delegated" if delegation else "root",
+        number=number,
+        label=agent.name,
+        runtime_digest=signature,
+        team_parent=grants.team_parent,
+        team_peer=grants.team_peer,
+        policy=str(policy.revision),
+        state="running",
+        deadline=team.closes_at,
+    )
+    db.add(task)
+    await db.flush()
+    return task
+
+
+async def resolve(db: AsyncSession, team: Team, task_id: UUID, pins: Pins, action: str) -> Bound:
+    ctx = pins.context
+    Scope(ctx.tenant_id, ctx.org_id).require_active()
+    task = await db.scalar(
+        select(Task)
+        .filter_by(**owner(ctx), team_id=team.id, id=task_id)
+        .execution_options(populate_existing=True)
+    )
+    if (
+        not task
+        or not available(ctx.tenant_id, ctx.org_id)
+        or not settings.inbox_agent_sources_enabled
+    ):
+        raise deny()
+    actor = await db.get_one(Participant, task.participant_id, populate_existing=True)
+    if (
+        not actor.run_id
+        or not actor.actor_agent_id
+        or actor.request_id != team.request_id
+        or not (await check_access(db, actor.participant_id, action, pins)).allowed
+    ):
+        raise deny()
+    run = await db.get_one(ConversationRun, actor.run_id, populate_existing=True)
+    conv = await db.get_one(Conversation, task.conversation_id, populate_existing=True)
+    if (
+        run.conversation_id != conv.id
+        or conv.source != "ui"
+        or run.execution_contract_version != 1
+        or (conv.active_branch_checkpoint_id or "default") != task.branch
+        or task.branch != team.branch
+        or snapshot(run, pins) != task.runtime_digest
+    ):
+        raise deny()
+    if action != "publish":
+        if (
+            team.closed
+            or task.state not in {"running", "queued", "children", "idle", "waiting"}
+            or run.cancel_requested_at
+            or run.status not in {"running", "interrupted", "queued"}
+            or min(utc(team.closes_at), utc(task.deadline)) <= await clock(db)
+        ):
+            raise deny()
+        if task.mode == "delegated":
+            from app.feature_settings import child_instructions_allowed
+
+            if not await child_instructions_allowed(db, ctx):
+                raise deny()
+            await _child(db, actor, task.delegation_id)
+        elif task.mode != "root":
+            raise deny()
+    current = await read_policy(db, ctx, actor.actor_agent_id)
+    if current.revision < int(task.policy):
+        raise deny()
+    since = (
+        await db.scalars(
+            select(TeamSetting)
+            .filter_by(**owner(ctx), agent_id=actor.actor_agent_id)
+            .where(TeamSetting.revision > int(task.policy))
+        )
+    ).all()
+    retained = Grants(
+        current.effective.team_parent and all(v.team_parent is True for v in since),
+        current.effective.team_peer and all(v.team_peer is True for v in since),
+    )
+    return Bound(task, actor, run, pins, retained)
+
+
+def pair(source: Bound, target: Bound, *, answer: bool = False) -> None:
+    a, b = source.task, target.task
+    if a.id == b.id or a.team_id != b.team_id or (a.number == 0 and not answer):
+        raise deny()
+    direction = Direction.peer if a.number and b.number else Direction.parent
+    if not allowed(
+        direction,
+        Grants(a.team_parent, a.team_peer),
+        source.policy,
+        Grants(b.team_parent, b.team_peer),
+        target.policy,
+    ):
+        raise deny()
+
+
+async def screen(db: AsyncSession, source: Bound, target: Bound, body: str) -> tuple[str, str, str]:
+    outgoing = await current_web_ingress_policy(db, source.task.tenant_id)
+    safe = await inspect_text(outgoing, body, direction="egress")
+    incoming = await current_web_ingress_policy(db, target.task.tenant_id)
+    safe = await inspect_text(incoming, safe, direction="ingress")
+    return safe, outgoing.version, incoming.version
