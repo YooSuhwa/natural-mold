@@ -210,7 +210,7 @@ async def _dispatch(db: AsyncSession, s: TeamSession, mid: UUID, *, sealed: bool
         await capacity(db, team, target)
     from app.agent_runtime.delegated_child_control import current_delegation_id
 
-    if current_delegation_id() != (task.delegation_id if task.number else None):
+    if current_delegation_id() != (task.delegation_id if task.mode == "delegated" else None):
         raise deny()
     claim = await claim_effect(db, receipt.effect_id, s.fence, plan, pins=target.pins, paid=True)
     if not claim.send:

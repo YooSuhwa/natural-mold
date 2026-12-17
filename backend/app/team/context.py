@@ -2,13 +2,13 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import ExecutionPermissionChanged, RunFence
 from app.conversation_gate.decisions import GateRejected
-from app.models.team import Message, Team
+from app.models.team import Message, Task, Team
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, deny, owner, pair, resolve, screen, stored_pins
 
@@ -36,6 +36,7 @@ async def check_context(
     *,
     sender: UUID | None = None,
     before: Message | None = None,
+    consumer: UUID | None = None,
 ) -> None:
     rows = list(
         await db.scalars(
@@ -45,7 +46,13 @@ async def check_context(
     if len(rows) != team.sequence or any(row.sequence != n for n, row in enumerate(rows, start=1)):
         raise deny()
     wanted = (
-        dependencies(rows, sender, before) if sender else {m.id for m in rows if m.consuming_run_id}
+        dependencies(rows, sender, before)
+        if sender
+        else {
+            m.id
+            for m in rows
+            if m.consuming_run_id and (not consumer or m.recipient_id == consumer)
+        }
     )
     actors: dict[UUID, Bound] = {}
     for row in reversed(rows):
@@ -78,16 +85,65 @@ async def check_context(
         raise deny()
 
 
+async def authorize_conversations(db: AsyncSession, ctx: OrgContext, teams: list[Team]) -> None:
+    if not teams:
+        return
+    from app.authz.organization_execution_gateway import acquire_execution_proof
+    from app.models.conversation import Conversation
+
+    children = set(
+        await db.scalars(
+            select(Task.conversation_id)
+            .filter_by(**owner(ctx), mode="independent")
+            .where(Task.team_id.in_([team.id for team in teams]))
+        )
+    )
+    if not children:
+        return
+    parents = {team.conversation_id for team in teams}
+    if len(parents) != 1:
+        raise deny()
+    parent = await db.get_one(Conversation, teams[0].conversation_id)
+    await acquire_execution_proof(
+        db, ctx, root_agent_id=parent.agent_id, conversation_ids=tuple(sorted(parents | children))
+    )
+
+
 async def require_current_context(db: AsyncSession, fence: RunFence) -> None:
     ctx = fence.tenant
-    teams = await db.scalars(
-        select(Team)
-        .filter_by(**owner(ctx), conversation_id=fence.conversation_id)
-        .where(Team.sequence > 0)
-        .order_by(Team.id)
+    teams = list(
+        await db.scalars(
+            select(Team)
+            .filter_by(**owner(ctx))
+            .where(
+                Team.sequence > 0,
+                or_(
+                    Team.conversation_id == fence.conversation_id,
+                    Team.id.in_(
+                        select(Task.team_id).filter_by(
+                            **owner(ctx), mode="independent", conversation_id=fence.conversation_id
+                        )
+                    ),
+                ),
+            )
+            .order_by(Team.id)
+        )
     )
     try:
+        await authorize_conversations(db, ctx, teams)
         for team in teams:
-            await check_context(db, ctx, team)
+            member = None
+            if team.conversation_id != fence.conversation_id:
+                member = await db.scalar(
+                    select(Task.id).filter_by(
+                        **owner(ctx),
+                        team_id=team.id,
+                        conversation_id=fence.conversation_id,
+                        mode="independent",
+                    )
+                )
+                if member is None:
+                    raise deny()
+            await check_context(db, ctx, team, consumer=member)
     except (ContractError, GateRejected) as exc:
         raise ExecutionPermissionChanged("Team input permission changed") from exc

@@ -31,7 +31,12 @@ from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 async def claim_next(fence: RunFence) -> dict[UUID, str]:
     async with open_run_session(fence) as db:
-        session = await runtime_session(db, fence, create=bool(active_child()))
+        from app.team.lease import current_lease
+
+        lease = current_lease.get()
+        session = await runtime_session(
+            db, fence, create=bool(active_child() or (lease and lease.binding.independent_job))
+        )
         if not session:
             return {}
         await db.commit()

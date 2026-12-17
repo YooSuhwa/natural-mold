@@ -838,9 +838,11 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
     child.runtime_policy = {"version": 1}
     db.add(AgentMemorySettings(agent_id=child.id, memory_policy_override="off"))
     org = await db.get_one(Organization, OWNER.org_id)
+    prior_features = (org.settings or {}).get("features", {})
+    assert isinstance(prior_features, dict)
     org.settings = {
         **(org.settings or {}),
-        "features": {**(org.settings or {}).get("features", {}), "agents.team_parent": True},
+        "features": {**prior_features, "agents.team_parent": True},
     }
     await db.flush()
     for agent in (root, child):
@@ -854,12 +856,17 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
         AsyncSubagentTarget(str(child.id), "child", "Compare"),
         run.id,
     )
+    from app.chat_recovery.fence import claim_run_owner, run_fence_scope
+
     original = await request_for_run(db, run.id)
     assert original
+    run.recovery_runtime_digest = "a" * 64
+    parent_fence = claim_run_owner(run, "parent")
     await db.commit()
-    first = await _start(db, parent)
-    duplicate = await _start(db, parent)
-    second = await _start(db, parent, call="call-2")
+    with run_fence_scope(parent_fence):
+        first = await _start(db, parent)
+        duplicate = await _start(db, parent)
+        second = await _start(db, parent, call="call-2")
     assert first.id == duplicate.id != second.id
     seen = set()
     for job in [first, second]:
@@ -872,3 +879,54 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
             seen.add(req.request_id)
         else:
             assert req is None
+    if enabled:
+        from app.authz.execution_access import Pins
+        from app.models.team import Task
+        from app.services.execution_contract.identity import ContractError
+        from app.team.independent import join_job, prepared_members
+        from app.team.messages import TeamSession, send
+
+        await db.commit()
+        worker = await _run(db, first.child_run_id)
+        await transition_run(db, worker, "running", worker_instance_id="job")
+        worker.recovery_runtime_digest = "b" * 64
+        fence = claim_run_owner(worker, "job")
+        await db.commit()
+        assert set(await prepared_members(db, OWNER, worker)) == {root.id, child.id}
+        group, member = await join_job(db, fence, create=True)
+        target = (await db.scalars(select(Task).filter_by(team_id=group.id, mode="root"))).one()
+        pins = {member: Pins(OWNER), target.id: Pins(OWNER)}
+        child_session = TeamSession(group.id, member, fence, pins)
+        parent_session = TeamSession(group.id, target.id, parent_fence, pins)
+        await db.commit()
+        q = await send(db, child_session, "question", "question", "어디까지?", to=target.id)
+        await db.commit()
+        answer = await send(db, parent_session, "answer", "reply", "국내", question_id=q.id)
+        assert answer.recipient_id == member and q.source_run_id == first.child_run_id
+        await db.commit()
+        from app.team.history import history
+        from app.team.runtime import runtime_session
+
+        runtime = await runtime_session(db, parent_fence)
+        assert runtime and member in runtime.pins
+        exchanges = await history(db, OWNER, conversation)
+        assert [entry["text"] for entry in exchanges["messages"]] == ["어디까지?", "국내"]
+        from app.chat_recovery.fence import ExecutionPermissionChanged
+        from app.team.access import clock
+        from app.team.context import require_current_context
+
+        answer.read_at = await clock(db)
+        answer.state = "consumed"
+        answer.consuming_run_id = worker.id
+        answer.consuming_checkpoint = "worker-confirmed"
+        await db.commit()
+        await require_current_context(db, fence)
+        first.cancel_requested_at = datetime.now(UTC)
+        await db.commit()
+        assert not await prepared_members(db, OWNER, worker)
+        with pytest.raises(ContractError):
+            await send(db, child_session, "late", "report", "늦음", to=target.id)
+        org.settings = {**(org.settings or {}), "features": {"agents.team_parent": False}}
+        await db.commit()
+        with pytest.raises(ExecutionPermissionChanged):
+            await require_current_context(db, fence)

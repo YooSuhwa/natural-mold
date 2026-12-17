@@ -44,7 +44,12 @@ async def clock(db: AsyncSession) -> datetime:
 
 
 async def lock_team(
-    db: AsyncSession, ctx: OrgContext, team_id: UUID, fence: RunFence | None = None
+    db: AsyncSession,
+    ctx: OrgContext,
+    team_id: UUID,
+    fence: RunFence | None = None,
+    *,
+    joining: UUID | None = None,
 ) -> Team:
     scope = select(Team).filter_by(**owner(ctx), id=team_id)
     existing = await db.scalar(scope)
@@ -53,9 +58,21 @@ async def lock_team(
     conv = await db.get_one(Conversation, existing.conversation_id)
     if not conv.agent_id:
         raise deny()
-    await acquire_execution_proof(db, ctx, root_agent_id=conv.agent_id, conversation_ids=(conv.id,))
+    participants = set(
+        await db.scalars(
+            select(Task.conversation_id).filter_by(
+                **owner(ctx), team_id=team_id, mode="independent"
+            )
+        )
+    )
+    participants.add(conv.id)
+    if joining and fence and joining == fence.conversation_id:
+        participants.add(joining)
+    await acquire_execution_proof(
+        db, ctx, root_agent_id=conv.agent_id, conversation_ids=tuple(sorted(participants))
+    )
     if fence is not None:
-        if fence.tenant != ctx or fence.conversation_id != conv.id:
+        if fence.tenant != ctx or fence.conversation_id not in participants:
             raise deny()
         with claimed_locks(db):
             await lock_run_fence(db, fence)
@@ -282,7 +299,7 @@ async def resolve(
     if (
         not actor.run_id
         or not actor.actor_agent_id
-        or actor.request_id != team.request_id
+        or (task.mode != "independent" and actor.request_id != team.request_id)
         or not (await check_access(db, actor.participant_id, action, pins)).allowed
     ):
         raise deny()
@@ -290,15 +307,25 @@ async def resolve(
     conv = await db.get_one(Conversation, task.conversation_id, populate_existing=True)
     if (
         run.conversation_id != conv.id
-        or conv.source != "ui"
+        or (task.mode != "independent" and conv.source != "ui")
         or run.execution_contract_version != 1
         or (conv.active_branch_checkpoint_id or "default") != task.branch
-        or task.branch != team.branch
+        or (task.mode != "independent" and task.branch != team.branch)
         or snapshot(run, pins) != task.runtime_digest
     ):
         raise deny()
     if task.mode == "delegated":
         await authorize_child(db, ctx, run, actor)
+    elif task.mode == "independent":
+        from app.team.independent import registered
+
+        job, group, participant = await registered(db, ctx, run, history=action == "publish")
+        if (
+            group.id != team.id
+            or job.id != task.delegation_id
+            or participant.participant_id != task.participant_id
+        ):
+            raise deny()
     elif task.mode != "root":
         raise deny()
     if action != "publish":

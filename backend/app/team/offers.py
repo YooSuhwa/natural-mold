@@ -50,11 +50,40 @@ def offer_child(cfg: AgentConfig | None) -> Iterator[None]:
         _offered.reset(token)
 
 
-def offer_tools(cfg: AgentConfig, existing: list[BaseTool]) -> bool:
+async def background_replies(cfg: AgentConfig) -> bool:
+    from app.database import tenant_session
+
+    ctx = cfg.org_context
+    if (
+        not cfg.async_subagents
+        or not settings.team_messaging_enabled
+        or not settings.inbox_agent_sources_enabled
+        or not cfg.agent_id
+        or not available(ctx.tenant_id, ctx.org_id)
+        or cfg.run_path != "chat"
+        or cfg.runtime_profile != "standard"
+        or cfg.goal_context
+        or cfg.goal_followup
+        or cfg.room_execution
+        or cfg.independent_job
+        or cfg.user_id != str(ctx.user_id)
+        or not recovery_runtime_digest(cfg, version=2)
+    ):
+        return False
+    async with tenant_session(ctx) as db:
+        if not (await read_policy(db, ctx, UUID(cfg.agent_id))).effective.team_parent:
+            return False
+        for target in cfg.async_subagents:
+            if (await read_policy(db, ctx, UUID(target.agent_id))).effective.team_parent:
+                return True
+    return False
+
+
+def offer_tools(cfg: AgentConfig, existing: list[BaseTool], *, background: bool = False) -> bool:
     child = _offered.get() is cfg
     if not child:
         specs = cfg.subagents_config or ()
-        if not specs or not any(
+        if not background and not any(
             type(t) is TeamTool for spec in specs for t in spec.get("tools", ())
         ):
             return False

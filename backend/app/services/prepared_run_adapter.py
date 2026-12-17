@@ -326,6 +326,10 @@ class PreparedRunResolver:
             and run.run_source == "CHAT"
             else {}
         )
+        if cfg.independent_job and run.execution_contract_version == 1 and run.source == "start":
+            from app.team.independent import prepared_members
+
+            team = await prepared_members(db, request.context, run)
         return build_preparation_inputs(
             PreparedRunSources(
                 cfg=cfg,

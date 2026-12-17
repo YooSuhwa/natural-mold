@@ -333,6 +333,7 @@ def build_preparation_inputs(
         ask_user_tool=question_tool,
         peer_tool=peer_tool,
         team=bool(sources.team_agents),
+        background_member=cfg.independent_job,
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (

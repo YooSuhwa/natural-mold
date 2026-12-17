@@ -8,7 +8,7 @@ from app.authz.execution_access import Pins
 from app.chat_recovery.fence import RunFence
 from app.models.execution_contract import Participant
 from app.models.team import Task, Team
-from app.team.access import deny, join, owner
+from app.team.access import deny, join, owner, stored_pins
 from app.team.messages import TeamSession
 
 
@@ -59,6 +59,21 @@ async def runtime_session(
         )
         if not actor:
             raise deny()
+    if lease and lease.binding.independent_job:
+        from app.team.independent import join_job
+
+        if (
+            child
+            or lease.binding.run_id != fence.run_id
+            or lease.binding.conversation_id != fence.conversation_id
+        ):
+            raise deny()
+        team, member = await join_job(db, fence, create=create)
+        proofs = {member: Pins(ctx, fence.pins_for(None))}
+        for tid in await db.scalars(select(Task.id).filter_by(team_id=team.id)):
+            if tid != member:
+                proofs[tid] = await stored_pins(db, ctx, team, tid)
+        return TeamSession(team.id, member, fence, proofs)
     if create:
         await join(
             db, fence, root.participant_id, delegation=None, pins=Pins(ctx, fence.pins_for(None))
@@ -91,4 +106,6 @@ async def runtime_session(
             and task.participant_id == actor.participant_id
         ):
             current = task.id
+    for tid in await db.scalars(select(Task.id).filter_by(team_id=team.id, mode="independent")):
+        pins[tid] = await stored_pins(db, ctx, team, tid)
     return TeamSession(team.id, current, fence, pins) if current else None

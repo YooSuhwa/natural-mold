@@ -64,6 +64,7 @@ def prepared_tool_set(
     peer_tool: BaseTool | None = None,
     subject: str = "",
     team: bool = False,
+    background_member: bool = False,
 ) -> PreparedToolSet:
     """Build the selected tool set once, before the marker, with closed origins."""
 
@@ -96,7 +97,7 @@ def prepared_tool_set(
     if team:
         from app.team.tools import tools as team_tools
 
-        for item in team_tools(child=bool(subject)):
+        for item in team_tools(child=bool(subject) or background_member):
             if item.name in {t.name for t in tools}:
                 raise unsupported("team_tool_conflict")
             tools.append(item)

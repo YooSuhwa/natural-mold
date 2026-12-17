@@ -14,7 +14,7 @@ from app.models.conversation import Conversation
 from app.models.team import Message, Team
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve, screen, stored_pins
-from app.team.context import dependencies
+from app.team.context import authorize_conversations, dependencies
 from app.team.delivery import checked_body
 from app.team.lifecycle import settle
 from app.team.messages import display, question, record
@@ -73,7 +73,8 @@ async def history(
                 and_(Team.created_at == previous.created_at, Team.id < previous.id),
             )
         )
-    teams = await db.scalars(query.order_by(Team.created_at.desc(), Team.id.desc()).limit(21))
+    teams = list(await db.scalars(query.order_by(Team.created_at.desc(), Team.id.desc()).limit(21)))
+    await authorize_conversations(db, ctx, teams[:20])
     visible = []
     last = None
     index = 0

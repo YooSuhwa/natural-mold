@@ -32,7 +32,7 @@ def admitted(
         archived
         or not fence
         or fence.contract_version != 1
-        or binding.independent_job
+        or (binding.independent_job and (child or census.participant != "root"))
         or binding.room_context
         or binding.run_id != fence.run_id
         or binding.conversation_id != fence.conversation_id
