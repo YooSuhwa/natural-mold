@@ -94,9 +94,11 @@ async def checkpoint(
     return saved.checkpoint["id"], item.id
 
 
-async def bind_interrupt(db: AsyncSession, run: ConversationRun, request: ExecutionRequest) -> bool:
+async def inspect_wait(
+    db: AsyncSession, run: ConversationRun, request: ExecutionRequest
+) -> tuple[Task, Message, str, str] | None:
     if request.source_kind != "start" or not request.origin_request_id:
-        return False
+        return None
     row = (
         await db.execute(
             select(Team, Task)
@@ -115,7 +117,7 @@ async def bind_interrupt(db: AsyncSession, run: ConversationRun, request: Execut
         )
     ).one_or_none()
     if not row:
-        return False
+        return None
     team, task = row
     q = await db.get_one(Message, task.waiting_for, with_for_update=True, populate_existing=True)
     ctx = OrgContext(team.org_id, team.tenant_id, team.user_id)
@@ -129,9 +131,18 @@ async def bind_interrupt(db: AsyncSession, run: ConversationRun, request: Execut
         or q.source_run_id != run.id
         or run.cancel_requested_at
         or q.source_generation != run.owner_generation
-        or (run.interrupt_id and run.interrupt_id != iid)
         or utc(q.consume_before or q.expires_at) <= await clock(db)
     ):
+        raise deny()
+    return task, q, cp, iid
+
+
+async def bind_interrupt(db: AsyncSession, run: ConversationRun, request: ExecutionRequest) -> bool:
+    proof = await inspect_wait(db, run, request)
+    if not proof:
+        return False
+    task, q, cp, iid = proof
+    if run.interrupt_id and run.interrupt_id != iid:
         raise deny()
     task.checkpoint = cp
     task.interrupt = run.interrupt_id = iid
@@ -220,3 +231,19 @@ async def unfinished(db: AsyncSession, run: ConversationRun) -> bool:
             .limit(1)
         )
     )
+
+
+async def hidden_interrupt(db: AsyncSession, run: ConversationRun) -> str | None:
+    """The public stream reports only user-facing interrupts. Prove private waits in storage."""
+    from app.services.execution_contract.admission import request_for_run
+
+    if run.execution_contract_version != 1:
+        return None
+    request = await request_for_run(db, run.id)
+    if not request:
+        return None
+    try:
+        proof = await inspect_wait(db, run, request)
+    except ContractError:
+        return None
+    return proof[3] if proof else None

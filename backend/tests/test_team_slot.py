@@ -130,11 +130,39 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         fence = fence_for_run(worker).with_config(prepare.execution_cfg)
         await db.commit()
         with run_fence_scope(fence), post_marker_execution(str(worker.id)):
-            result = await lease.runnable.ainvoke(
-                {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+            from app.agent_runtime.streaming import stream_agent_response
+            from app.services.conversation_run_interrupts import (
+                has_interrupt_events,
+                interrupt_id_from_events,
             )
-        assert len(seen) == 3 and len(result["__interrupt__"]) == 1
-        saved = result["__interrupt__"][0]
+
+            if scenario in ("direct", "paused"):
+                trace = []
+                errors = []
+                async for _ in stream_agent_response(
+                    lease.runnable,
+                    {"messages": list(lease.messages)},
+                    dict(lease.config),
+                    trace_sink=trace,
+                    error_sink=errors,
+                    run_id=str(worker.id),
+                ):
+                    pass
+                assert not errors
+                graph = await lease.runnable.aget_state(dict(lease.config))
+                interrupts = [i for t in graph.tasks for i in t.interrupts]
+                assert not has_interrupt_events(trace)
+                status = "completed"
+                interrupt_id = interrupt_id_from_events(trace)
+            else:
+                result = await lease.runnable.ainvoke(
+                    {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+                )
+                interrupts = result["__interrupt__"]
+                status = "interrupted"
+                interrupt_id = interrupts[0].id
+        assert len(seen) == 3 and len(interrupts) == 1
+        saved = interrupts[0]
         q = (await db.scalars(select(Message).filter_by(source_run_id=worker.id))).one()
         assert saved.value == {"type": "team_reply_wait", "question_id": str(q.id)}
         await db.commit()
@@ -144,8 +172,8 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         with run_fence_scope(fence):
             _, outcome = await _transition(
                 worker.id,
-                "interrupted",
-                interrupt_id=saved.id,
+                status,
+                interrupt_id=interrupt_id,
                 tenant=OWNER,
                 run_metrics=RunMetricsAccumulator(started_at=None),
                 model_name=name,
@@ -181,6 +209,12 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
     assert refused.value.status_code == 409
     await db.commit()
     child = await db.get_one(Conversation, first.child_conversation_id)
+    from app.services.ag_ui_read_pending import read_proven_interrupts
+    from app.services.conversation_pending_interrupts import load_pending_interrupt_tasks
+
+    assert not (await read_proven_interrupts(db, child, OWNER, worker)).interrupts
+    assert not await load_pending_interrupt_tasks(db, child, user_id=OWNER.user_id, context=OWNER)
+    await db.commit()
     from app.models.execution_contract import Reservation
     from app.models.team import Delivery, Team
     from app.services.execution_contract.admission import request_for_run

@@ -153,9 +153,13 @@ async def _transition(
         )
         try:
             if effective_status == "completed" and job is not None:
-                from app.team.parking import unfinished
+                from app.team.parking import hidden_interrupt, unfinished
 
-                if await unfinished(session, run):
+                private_wait = await hidden_interrupt(session, run)
+                if private_wait:
+                    effective_status = "interrupted"
+                    interrupt_id = private_wait
+                elif await unfinished(session, run):
                     effective_status = "failed"
                     error_code = "team_reply_closed"
                     error_message = "필수 질문에 대한 답변을 반영하지 못했습니다."

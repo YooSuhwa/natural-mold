@@ -82,7 +82,7 @@ async def load_pending_interrupt_tasks(
         context=context,
         readable_run_ids=readable_run_ids,
     )
-    if run is None:
+    if run is None or "team_reply_wait" in (run.metadata_json or {}):
         return []
 
     interrupts = await load_run_interrupts(db, conversation, context, run.id)

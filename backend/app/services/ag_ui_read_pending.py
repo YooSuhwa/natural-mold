@@ -63,7 +63,11 @@ async def read_proven_interrupts(
     current = await conversation_run_service.get_latest_interrupted_run(
         db, conversation_id=conversation.id, context=context, readable_run_ids=readable
     )
-    if current is None or current.id != run.id:
+    if (
+        current is None
+        or current.id != run.id
+        or "team_reply_wait" in (current.metadata_json or {})
+    ):
         return CurrentReadInterrupts()
     return await _read_run_proof(db, conversation, context, current, checkpoint_id=checkpoint_id)
 
