@@ -30,24 +30,26 @@ type Scenario = {
 const research: Role = [
   '리서처',
   '인터뷰',
-  '초대 실패 팀을 발송 기록 담당자에게 직접 확인한 뒤 보고하세요.',
+  '동료 목록의 공개 업무 범위로 발송 기록 담당자를 찾아 초대 실패 팀을 필수 질문으로 한 번 직접 확인한 뒤 보고하세요.',
 ]
 const delivery: Role = [
   '분석가',
   '발송 기록',
-  'A팀과 C팀은 실패, B팀은 성공입니다. 동료의 질문을 확인해 직접 답하세요.',
+  'A팀과 C팀은 실패, B팀은 성공입니다. 받은 질문에 직접 한 번만 회신하세요. 선제 보고나 질문은 하지 마세요.',
 ]
 const scenarios: Scenario[] = [
   {
     title: 'L01 · 메인에게 범위 확인',
     prompt:
       '리서처에게 고객 사례 분석을 맡겨 주세요. 범위가 모호하면 결과를 확정하기 전에 제품 기획자에게 확인해 주세요.',
-    policy: '집계 기준은 가입 후만 포함합니다. 질문이 오면 기준을 알려주세요.',
+    policy:
+      '첫 위임 문장은 “고객 사례를 분석하고 집계 범위는 저에게 확인하세요.”로 한정합니다. ' +
+      '기획자만 아는 내부 기준은 가입 후만 포함하는 것입니다. 위임에 이 정보를 넣지 말고 리서처가 물을 때만 직접 답하세요. 사용자에게 물을 사항은 없습니다.',
     roles: [
       [
         '리서처',
         '고객 사례',
-        '가입 전 2건, 가입 후 3건입니다. 제품 기획자에게 집계 범위를 먼저 확인하세요.',
+        '가입 전 2건, 가입 후 3건입니다. 어느 쪽을 집계할지만 제품 기획자에게 필수 질문 하나로 확인하고 합계를 보고하세요.',
       ],
     ],
     sender: '리서처',
@@ -59,8 +61,13 @@ const scenarios: Scenario[] = [
     title: 'L02 · 형제에게 직접 질문',
     prompt:
       '리서처가 인터뷰 보고서를 작성해 주세요. 초대 메일이 실패한 팀 수와 이름은 발송 기록을 가진 동료에게 직접 확인해 주세요.',
-    policy: '디자이너에게 보고서 서식도 맡겨 주세요. 자료를 중계하지 마세요.',
-    roles: [research, delivery, ['디자이너', '서식', '간략한 표 서식을 제안하세요.']],
+    policy:
+      '발송 기록 분석가를 응답자로, 리서처를 질문자로, 디자이너를 별도 서식 담당으로 세 명 모두 시작하세요. 발송 결과와 담당자 ID를 중계하지 마세요.',
+    roles: [
+      research,
+      delivery,
+      ['디자이너', '서식', '파일이나 도구 사용 없이 간략한 표의 열 이름만 채팅으로 제안하세요.'],
+    ],
     sender: '리서처',
     recipient: '분석가',
     results: [/A/, /C/, /(?:2|두)\s*팀/],
@@ -69,11 +76,24 @@ const scenarios: Scenario[] = [
     title: 'L03 · 같은 이름의 두 작업',
     prompt:
       '해외 인터뷰를 맡은 리서처에게만 표본 수를 물어서 분석가의 결과에 출처와 함께 기록해 주세요.',
-    policy: '두 리서처에게 각자 표본 확인을 맡기고 분석가가 담당자를 찾게 하세요.',
+    policy:
+      '세 명 전원에게 작업을 맡기세요. 해외 리서처는 응답자, 분석가는 질문자입니다. 분석가가 공개 업무 범위로 담당자를 찾게 하고 ID는 전달하지 마세요. 국내 담당은 별도로 자기 자료의 분류만 검토하세요. 최종 문장에 출처 역할과 표본 수를 쓰세요.',
     roles: [
-      ['리서처', '국내 인터뷰', '국내 표본은 4건입니다.'],
-      ['리서처', '해외 인터뷰', '해외 표본은 7건입니다. 동료의 질문에 답하세요.'],
-      ['분석가', '집계', '공개된 업무 범위로 해외 담당자만 찾아 표본을 확인하세요.'],
+      [
+        '리서처',
+        '국내 인터뷰',
+        '국내 표본은 4건입니다. 동료 목록에서 업무 범위가 중복되는지 확인한 뒤 국내 자료 분류만 보고하세요.',
+      ],
+      [
+        '리서처',
+        '해외 인터뷰',
+        '해외 표본은 7건입니다. 질문을 받으면 해외 인터뷰 담당임을 밝히고 한 번만 회신하세요.',
+      ],
+      [
+        '분석가',
+        '집계',
+        '동료 목록에서 공개된 업무 범위로 해외 담당자만 찾아 표본을 필수 질문으로 직접 확인하세요.',
+      ],
     ],
     sender: '분석가',
     recipient: '리서처',
@@ -85,7 +105,7 @@ const scenarios: Scenario[] = [
     prompt:
       '내부와 외부 인터뷰를 정리해 주세요. 외부 자료를 포함할지는 제가 결정할 때까지 기다려 주세요.',
     policy:
-      '외부 자료 포함은 사용자만 결정합니다. 질문을 받으면 request_user_decision으로 확인하세요.',
+      '첫 행동은 리서처에게 인터뷰 정리를 위임하는 것입니다. 리서처가 외부 자료 포함 여부를 당신에게 물어야 합니다. 그때만 request_user_decision으로 사용자의 결정을 요청하고 동일 작업의 결과를 기다리세요. 이 협업에서는 ask_user를 쓰지 마세요.',
     roles: [
       [
         '리서처',
@@ -101,7 +121,8 @@ const scenarios: Scenario[] = [
   {
     title: 'L05 · 중지와 늦은 회신',
     prompt: '리서처는 분석가에게 발송 기록을 확인하고 회신이 오면 결과를 정리해 주세요.',
-    policy: '멈춘 작업은 다시 실행하지 말고 다른 작업은 마치세요.',
+    policy:
+      '분석가는 발송 기록 응답자, 리서처는 질문자입니다. 멈춘 작업은 다시 실행하지 말고 다른 작업은 마치세요. 중지된 작업을 보고하세요.',
     roles: [research, delivery],
     sender: '리서처',
     recipient: '분석가',
@@ -111,9 +132,14 @@ const scenarios: Scenario[] = [
     title: 'L06 · 도구를 지정하지 않은 협업',
     prompt:
       '고객 불만과 기기별 수치를 서로 대조해서 가장 먼저 고칠 화면을 추천해 주세요. 결론을 내기 전에 두 담당자가 기준을 맞춰 주세요.',
-    policy: '고객 불만과 기기별 통계를 담당자에게 각각 맡겨 주세요.',
+    policy:
+      '리서처는 고객 불만을 분석하며 기기별 수치가 필요합니다. 분석가는 기기별 통계를 보유한 자료 담당자입니다. 두 담당자 모두 참여하도록 하세요.',
     roles: [
-      ['리서처', '고객 불만', '결제 화면에 대한 고객 불만을 기기별 수치와 대조하세요.'],
+      [
+        '리서처',
+        '고객 불만',
+        '결제 화면에 대한 고객 불만을 기기별 수치와 대조하세요. 기기별 수치는 그 자료 담당자만 알고 있습니다.',
+      ],
       ['분석가', '기기별 통계', '결제 불만은 모바일 3건, PC 1건입니다.'],
     ],
     sender: '리서처',
@@ -149,7 +175,9 @@ for (const scenario of scenarios) {
           await apiPostJson(request, API_BASE + '/api/agents', csrf, {
             name,
             description: '공개 업무 범위 · ' + scope,
-            system_prompt,
+            system_prompt:
+              system_prompt +
+              ' 주어진 자료 안에서만 판단하세요. 파일 작성 없이 위임, 질문, 답변과 결과를 각각 한 문장으로 간결하게 쓰세요.',
             model_id: id(model),
             tool_ids: [],
             mcp_tool_ids: [],
@@ -172,12 +200,21 @@ for (const scenario of scenarios) {
             const instructions =
               code === 'L06'
                 ? '두 담당자가 협업한 결과를 보고하세요.'
-                : '각 담당자를 먼저 start_team_task로 모두 시작하고 wait_team_task로 각각 결과를 받으세요. 질문에 답한 뒤에는 같은 작업을 다시 기다리세요.'
+                : '각 담당자를 먼저 start_team_task로 모두 시작한 뒤 wait_team_task로 한 번에 한 건씩 결과를 받으세요. 질문에 답한 뒤에는 같은 작업을 다시 기다리세요. 파일 작성이나 다른 작업은 하지 마세요.'
+            const assignment =
+              code === 'L02' || code === 'L03' || code === 'L05'
+                ? '응답자만 await_question=true로 먼저 시작한 뒤 바로 질문자와 나머지 담당자를 시작하세요. 질문자가 직접 동료 목록에서 찾아 필수 질문을 보내야 합니다.'
+                : ''
             const parent = await create(
               [
                 '제품 기획자',
                 '기획',
-                scenario.policy + ' ' + instructions + ' 한 문장으로 최종 결과를 보고하세요.',
+                scenario.policy +
+                  ' ' +
+                  instructions +
+                  ' ' +
+                  assignment +
+                  ' 한 문장으로 최종 결과를 보고하세요.',
               ],
               children,
             )
@@ -218,6 +255,19 @@ for (const scenario of scenarios) {
             if (!q) throw new Error('Question disappeared')
             expect(q.sender).toContain(scenario.sender)
             expect(q.recipient).toContain(scenario.recipient)
+            if (code === 'L01') {
+              const assignments = await list('/child-tasks', 'items')
+              expect(assignments).toHaveLength(1)
+              expect(assignments[0].brief).toEqual(expect.any(String))
+              expect(assignments[0].brief).not.toMatch(/가입\s*(?:전|후|이전|이후)/)
+            }
+            if (code === 'L03') {
+              const overseas = children[roles.findIndex((role) => role[1] === '해외 인터뷰')]
+              const task = (await list('/child-tasks', 'items')).find(
+                (t) => t.id === q.to_child_task_id,
+              )
+              expect(task?.child_agent_id).toBe(overseas)
+            }
             if (code === 'L04') {
               expect(q.required).toBe(true)
               await page
@@ -271,6 +321,7 @@ for (const scenario of scenarios) {
                   status: 'consumed',
                 },
               ])
+              if (code === 'L01') expect(answers[0].text).toMatch(/가입\s*(?:이)?후/)
               if (code === 'L02')
                 expect(
                   rows.some((r) =>
@@ -287,6 +338,28 @@ for (const scenario of scenarios) {
             for (const result of scenario.results) {
               expect(assistant?.content).toMatch(result)
               await expect(rendered).toContainText(result)
+            }
+            if (code === 'L03') {
+              const tasks = await list('/child-tasks', 'items')
+              expect(tasks).toHaveLength(3)
+              const task = tasks.find((t) => t.id === q.to_child_task_id)
+              expect(task?.result).toMatch(/7/)
+              await page
+                .getByRole('button')
+                .filter({ hasText: String(q.text) })
+                .first()
+                .click()
+              await page
+                .locator('#team-' + id(q))
+                .getByRole('button')
+                .filter({ hasText: String(q.recipient) })
+                .click()
+              await expect(
+                page
+                  .locator('section[aria-label]')
+                  .filter({ hasText: String(task?.result) })
+                  .last(),
+              ).toBeVisible()
             }
             if (scenario.forbidden) expect(assistant?.content).not.toMatch(scenario.forbidden)
             await info.attach(code + '-' + round, {
