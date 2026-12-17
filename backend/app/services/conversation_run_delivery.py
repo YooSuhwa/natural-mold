@@ -15,6 +15,7 @@ from app.agent_runtime.chat_steer_model_delivery import steer_message_id
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker
 from app.agent_runtime.memory_paths import origin_run
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
+from app.authz.conversation_scope import require_private_conversation
 from app.authz.worker_conversation_scope import (
     WorkerConversationTarget,
     load_worker_conversation,
@@ -304,10 +305,20 @@ async def _backfill_turn_attachments(
                 run_id=fence.run_id,
                 allow_terminal=True,
             )
-        conversation = await load_worker_conversation(session, target)
-        if conversation is None:
-            return
-        message_id = await chat_service.resolve_turn_user_message_id(session, conversation)
+        if fence is not None and fence.contract_version == 1:
+            # The publish check locked this conversation before the run row.
+            # Recheck readership without re-entering the parent lock sequence.
+            conversation = await require_private_conversation(
+                session, target.conversation_id, target.context
+            )
+            message_id = await chat_service.resolve_turn_user_message_id(
+                session, conversation, attachment_ids=attachment_ids
+            )
+        else:
+            conversation = await load_worker_conversation(session, target)
+            if conversation is None:
+                return
+            message_id = await chat_service.resolve_turn_user_message_id(session, conversation)
         if not message_id:
             return
         await chat_service.link_attachments_to_message(

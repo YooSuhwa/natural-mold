@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.attachment_contract import _refs_of
 from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.conversation_scope import load_private_conversation, require_private_conversation
 from app.authz.org_context import OrgContext
@@ -179,26 +180,12 @@ async def resolve_turn_user_message_id(
     conversation: Conversation,
     *,
     tree: Any = None,
+    attachment_ids: Sequence[uuid.UUID] | None = None,
 ) -> str | None:
-    """Resolve THIS turn's user message id as the read path will compute it (M1).
+    """Match uploads to one human message using the same id and index as history.
 
-    A sent upload's ``message_attachments.message_id`` must equal the id that
-    :func:`list_messages_from_checkpointer` will later key attachment hydration
-    on — i.e. ``str(parse_msg_id(msg.id, conversation.id, idx))`` for the user
-    message. We reproduce **the exact same tree walk and enumeration** that the
-    read path uses (``messages = [node.message for node in tree.nodes]`` →
-    ``enumerate``), then take the **last** ``human`` message: the assistant's
-    reply never appends a HumanMessage, so the last human in the active chain is
-    always the message the user just sent. This holds across multi-turn /
-    branch / HiTL-interrupt because the active chain is rebuilt each time.
-
-    ``msg_id_sink`` carries **AI** message ids only (streaming only sinks
-    ``ai``/``AIMessageChunk``), so the user id is never available there — it
-    must be derived from the post-run checkpoint, never assumed at ``idx=0``.
-
-    Returns the id as a string, or ``None`` if there is no user message (e.g.
-    an empty/garbage checkpoint). ``db`` is unused today but kept in the
-    signature so a future pricing/identity lookup needn't change call sites.
+    Another input may already be on the active branch when the worker finalizes.
+    Only legacy callers without pinned upload IDs use the last human message.
     """
 
     if tree is None:
@@ -215,11 +202,19 @@ async def resolve_turn_user_message_id(
         return None
 
     messages = [node.message for node in tree.nodes]
+    expected = {str(key) for key in attachment_ids or ()}
+    found = None
     for idx in range(len(messages) - 1, -1, -1):
         msg = messages[idx]
-        if getattr(msg, "type", None) == "human":
+        if getattr(msg, "type", None) != "human":
+            continue
+        if attachment_ids is None:
             return str(parse_msg_id(getattr(msg, "id", None), conversation.id, idx))
-    return None
+        if expected and expected.issubset(ref["id"] for ref in _refs_of(msg)):
+            if found is not None:
+                return None
+            found = str(parse_msg_id(msg.id, conversation.id, idx))
+    return found
 
 
 async def link_attachments_to_message(
