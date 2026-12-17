@@ -58,3 +58,7 @@
 ## A 시간대
 - me_settings, org_research_search, tool_request_plan, conversation_ag_ui_commands, execution-timezone-section. 사용자 preferences → AG-UI 브라우저 → 조직 → 회사 → 서울. 조직 If-Match, 개인 null 자동·잘못된 이름 거절. 채팅 기본 도구 v2일 때만 고정. CORS에 시험 멱등 키와 브라우저 시간대 허용. 스케줄러의 예정 시각 전달은 S0 일반 채팅 밖.
 - API와 접수 기준 실패 2건 확인 후 75 passed. 개인 설정 누락 대역 및 번역 범위 수정 후 FE 19개 파일 244 passed. 실제 모바일 390 개인 뉴욕, 데스크톱 1440 조직 런던 저장 후 새로고침 200, 넘침 0. ruff·pyright, tsc·ESLint 변경 파일 통과.
+
+## 검색·설정 통합 재검증
+- 3311/8311 실제 API와 PostgreSQL, 스크립트 모델, 루프백으로 바꾼 HTTP 전송. 같은 Idempotency-Key 동시 2회 + 결과 재조회 1회. 공급자 시험 요청 1회, research_probes success 1건, execution_requests succeeded 1건, execution_company_charges 1건 USD 0.01000000. 실제 유료 호출 없음. 검사 도중 삭제된 키는 결과를 덮어쓰지 않음.
+- deep-research-upgrade-fallback.spec.ts 1 passed (22.4s). 스킬 갱신, 채팅 대체 전송·기간·인용 복원·정책 변경 포함. ruff 4753개 파일 포맷, 변경 파일 pyright 0. 문서 검사에서 status.md 미등록 확인 후 docs/document-inventory.yaml에 등록, 286개 문서/36 ADR 통과.

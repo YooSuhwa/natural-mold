@@ -139,6 +139,14 @@ def provider_server(port: int) -> Iterator[int]:
             body = self.rfile.read(size)
             if self.path == "/tavily":
                 data = json.loads(body)
+                if (
+                    data == {"query": "connection test", "search_depth": "basic", "max_results": 1}
+                    and self.headers.get("Authorization") == f"Bearer {TAVILY_KEY}"
+                ):
+                    with lock:
+                        calls.append({"provider": "tavily", "status": 200, "time_range": "probe"})
+                    self.reply(200, {"results": []})
+                    return
                 valid = (
                     data.get("query") == SEARCH_QUERY
                     and data.get("max_results") == 3
@@ -259,7 +267,16 @@ def create_app() -> FastAPI:
             async with outbound_http_client(
                 transport=LoopbackProviderTransport(port), ssrf_guard=True
             ) as client:
+
+                @asynccontextmanager
+                async def probe_client(**kwargs: Any) -> AsyncIterator[httpx.AsyncClient]:
+                    async with outbound_http_client(
+                        transport=LoopbackProviderTransport(port), ssrf_guard=True, **kwargs
+                    ) as probe:
+                        yield probe
+
                 with (
+                    patch("app.credentials.tester.outbound_http_client", probe_client),
                     patch.object(tool_factory, "_TOOL_HTTP_CLIENT", client),
                     patch.dict(PROVIDER_MAP, {"e2e_scripted": ResearchScriptedModel}),
                 ):

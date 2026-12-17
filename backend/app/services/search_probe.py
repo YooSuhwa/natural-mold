@@ -13,6 +13,7 @@ from app.credentials.boundary import open_values
 from app.credentials.registry import registry
 from app.credentials.tester import CredentialTester
 from app.exceptions import AppError
+from app.models.credential import Credential
 from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.organization import Tenant
 from app.models.research_dispatch import ResearchProbe
@@ -42,7 +43,7 @@ def _result(row: ResearchProbe) -> ProbeResult:
 
 async def _claim(
     change: TenantCatalogMutation, tenant: Tenant, row: ResearchProbe, price: Decimal
-) -> UUID:
+) -> tuple[UUID, UUID]:
     db = change.db
     scope = Scope(tenant.id, None)
     origin = Origin(scope, "search_probe", row.actor_id, tenant.id, str(row.id))
@@ -88,7 +89,7 @@ async def _claim(
     )
     if not claim.send:
         raise ContractError("stale")
-    return claim.attempt_id
+    return claim.attempt_id, req.request_id
 
 
 async def run_probe(
@@ -140,7 +141,7 @@ async def run_probe(
     db.add(row)
     await db.flush()
     async with accounting(db):
-        attempt = await _claim(change, tenant, row, Decimal(unit.amount))
+        attempt, request_id = await _claim(change, tenant, row, Decimal(unit.amount))
     await record(
         change,
         tenant,
@@ -172,8 +173,21 @@ async def run_probe(
         else:
             await reconcile(db, attempt, Evidence("unknown", ""))
         await db.flush()
-    await db.refresh(key, with_for_update=True)
-    if key.connection_revision == revision and key.status == "active":
+    request = await db.get_one(
+        ExecutionRequest, request_id, with_for_update=True, populate_existing=True
+    )
+    if request.state == "running":
+        request.state = "succeeded" if success else ("failed" if outcome == "failed" else "waiting")
+    current = await db.get(
+        Credential, payload.credential_id, with_for_update=True, populate_existing=True
+    )
+    if (
+        current
+        and current.tenant_id == row.tenant_id
+        and current.connection_revision == revision
+        and current.status == "active"
+    ):
+        key = current
         key.last_test_result = {"success": success, "outcome": outcome}
         key.last_tested_at = datetime.now(UTC).replace(tzinfo=None)
         key.keep_connection_revision(key.updated_at)

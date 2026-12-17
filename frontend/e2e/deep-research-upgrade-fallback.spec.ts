@@ -122,16 +122,45 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
   await apiPostJson(request, `${API_BASE}/api/me/active-org`, csrf, { org_id: org.id })
   try {
     const company = `${API_BASE}/api/tenants/${home.tenant_id}`
-    const key = id.parse(await apiPostJson(request, `${company}/credentials`, csrf, {
-      name: 'Loopback search', definition_key: 'tavily', data: {api_key:'local-fixture-key'}, allowed_org_ids: [org.id],
-    }))
+    const key = id.parse(
+      await apiPostJson(request, `${company}/credentials`, csrf, {
+        name: 'Loopback search',
+        definition_key: 'tavily',
+        data: { api_key: 'local-fixture-key' },
+        allowed_org_ids: [org.id],
+      }),
+    )
     const selection = `${company}/search-settings/tavily`
     const previous = await request.get(selection)
     expect(previous.status()).toBe(200)
-    await apiJson(await request.put(selection, {
-      headers: {...csrf, 'If-Match':previous.headers()['etag']},
-      data: {mode:'bound', credential_id:key.id, unit_price:{amount:'0.01',currency:'USD'}},
-    }), 'Select the isolated company key')
+    await apiJson(
+      await request.put(selection, {
+        headers: { ...csrf, 'If-Match': previous.headers()['etag'] },
+        data: {
+          mode: 'bound',
+          credential_id: key.id,
+          unit_price: { amount: '0.01', currency: 'USD' },
+        },
+      }),
+      'Select the isolated company key',
+    )
+    const token = randomUUID()
+    const probe = () =>
+      request.post(selection + '/probe', {
+        headers: { ...csrf, 'Idempotency-Key': token },
+        data: { credential_id: key.id, confirm_cost: true },
+      })
+    const results = await Promise.all([probe(), probe()])
+    for (const res of results) {
+      expect(res.status()).toBe(200)
+      expect(await res.text()).not.toContain('local-fixture-key')
+    }
+    const replay = await probe()
+    expect(await replay.json()).toMatchObject({ outcome: 'success' })
+    const afterProbe = await observations()
+    expect(afterProbe.calls.slice(baseline.calls.length)).toEqual([
+      { provider: 'tavily', status: 200, time_range: 'probe' },
+    ])
     await setProviders(request, csrf, org.id, ['tavily', 'searxng'])
     const items = z
       .array(id.extend({ slug: z.string() }))
@@ -198,7 +227,7 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     )
     const completed = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_FALLBACK')
     const observed = await observations()
-    expect(observed.calls.slice(baseline.calls.length)).toEqual([
+    expect(observed.calls.slice(afterProbe.calls.length)).toEqual([
       { provider: 'tavily', status: 503, time_range: 'month' },
       { provider: 'searxng', status: 200, time_range: 'month' },
     ])
