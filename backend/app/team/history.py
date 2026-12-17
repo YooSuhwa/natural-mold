@@ -164,6 +164,11 @@ async def history(
 async def decide(
     db: AsyncSession, ctx: OrgContext, cid: UUID, team_id: UUID, qid: UUID, choice: Choice
 ) -> None:
+    stop = None
+    if choice.action == "stop" and not choice.text:
+        from app.team.cancellation import lock_question_child
+
+        stop = await lock_question_child(db, ctx, cid, team_id, qid)
     team = await lock_team(db, ctx, team_id)
     if team.conversation_id != cid:
         raise deny()
@@ -180,7 +185,13 @@ async def decide(
         raise deny()
     if q.decision != "user" or q.version != choice.version or utc(q.expires_at) <= await clock(db):
         raise ContractError("stale")
-    if choice.action == "stop" and not choice.text:
+    if stop:
+        from app.child_tasks.persistence import settle_child_status_locked
+
+        task_id, child = stop
+        if task_id != q.sender_id:
+            raise deny()
+        await settle_child_status_locked(db, child, status="cancelled")
         await settle(db, team, stop=q.sender_id)
         return
     if choice.action == "skip" and not q.required and not choice.text:

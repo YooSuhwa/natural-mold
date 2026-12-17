@@ -1,0 +1,75 @@
+from uuid import UUID, uuid5
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.org_context import OrgContext
+from app.exceptions import AppError
+from app.models.conversation_child_task import ConversationChildTask
+from app.models.execution_contract import Participant
+from app.models.team import Message, Task, Team
+from app.team.access import _child, deny, owner
+from app.team.lifecycle import settle
+
+
+async def lock_question_child(
+    db: AsyncSession, ctx: OrgContext, cid: UUID, team_id: UUID, qid: UUID
+) -> tuple[UUID, ConversationChildTask]:
+    from app.services.child_tasks_api import lock_child_for_cancel
+
+    row = (
+        await db.execute(
+            select(Task, Participant)
+            .join(Participant, Participant.participant_id == Task.participant_id)
+            .join(Message, Message.sender_id == Task.id)
+            .where(
+                Task.tenant_id == ctx.tenant_id,
+                Task.org_id == ctx.org_id,
+                Task.user_id == ctx.user_id,
+                Task.mode == "delegated",
+                Task.conversation_id == cid,
+                Task.team_id == team_id,
+                Message.team_id == team_id,
+                Message.id == qid,
+                Message.kind == "question",
+            )
+        )
+    ).one_or_none()
+    if not row:
+        raise deny()
+    task, actor = row
+    child = await _child(db, actor, task.delegation_id)
+    try:
+        current = await lock_child_for_cancel(db, cid, child.id, ctx)
+    except AppError as exc:
+        if exc.status in (403, 404, 409):
+            raise deny() from exc
+        raise
+    if current.status != "running" or current.current_run_id != actor.run_id:
+        raise deny()
+    return task.id, current
+
+
+async def close_child_exchange(
+    db: AsyncSession, ctx: OrgContext, cid: UUID, child: ConversationChildTask
+) -> None:
+    delegation = uuid5(uuid5(child.child_agent_id, child.checkpoint_ns), child.tool_call_id)
+    task = await db.scalar(
+        select(Task)
+        .filter_by(**owner(ctx), conversation_id=cid, delegation_id=delegation, mode="delegated")
+        .join(Participant, Participant.participant_id == Task.participant_id)
+        .where(
+            Participant.run_id == child.current_run_id,
+            Participant.actor_agent_id == child.child_agent_id,
+        )
+    )
+    if not task:
+        return
+    team = await db.scalar(
+        select(Team)
+        .filter_by(**owner(ctx), id=task.team_id, conversation_id=cid, closed=False)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if team:
+        await settle(db, team, stop=task.id)

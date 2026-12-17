@@ -268,15 +268,29 @@ async def admit_child_instruction(
     return child, request
 
 
+async def lock_child_for_cancel(
+    db: AsyncSession,
+    conversation_id: UUID,
+    child_id: UUID,
+    context: OrgContext,
+) -> ConversationChildTask:
+    child, run = await _load(db, conversation_id, child_id, context, command=True)
+    if child.status != "cancelled":
+        await _require_open(db, context, child, run)
+    return child
+
+
 async def cancel_child(
     db: AsyncSession,
     conversation_id: UUID,
     child_id: UUID,
     context: OrgContext,
 ) -> ChildTaskResponse:
-    child, run = await _load(db, conversation_id, child_id, context, command=True)
+    child = await lock_child_for_cancel(db, conversation_id, child_id, context)
     if child.status != "cancelled":
-        await _require_open(db, context, child, run)
+        from app.team.cancellation import close_child_exchange
+
+        await close_child_exchange(db, context, conversation_id, child)
         await settle_child_status_locked(db, child, status="cancelled")
         await db.flush()
         await db.refresh(child)

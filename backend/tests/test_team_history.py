@@ -36,6 +36,11 @@ async def test_user_decision_is_exclusive_and_scoped(db, required, choice, outco
             await decide(
                 db, ctx, conv.id, root.team_id, q.id, Choice(version=q.version, action="skip")
             )
+    # A rejected HTTP decision ends its transaction and any proof acquired in it.
+    await db.rollback()
+    await db.refresh(conv)
+    await db.refresh(q)
+    assert q.decision == "user" and q.version == args.version
     await decide(db, ctx, conv.id, root.team_id, q.id, args)
     await db.commit()
     assert q.decision == outcome
@@ -236,3 +241,39 @@ async def test_followup_cannot_reuse_a_revoked_source_even_after_request_rollove
     await require_current_context(db, replace(later, conversation_id=uuid4()))
     conv = await db.get_one(Conversation, later.conversation_id)
     assert not (await history(db, ctx, conv))["messages"]
+
+
+@pytest.mark.parametrize("via_team", [True, False])
+async def test_stopping_one_of_two_delegations_cancels_the_worker_and_its_wait_only(db, via_team):
+    from sqlalchemy import select
+
+    from app.models.conversation_child_task import ConversationChildTask
+    from app.services.child_tasks_api import cancel_child
+    from app.team.messages import wait_for_reply
+
+    root, a, b = await setup(db)
+    ctx = root.fence.tenant
+    cid = root.fence.conversation_id
+    q = await send(db, a, "ask", "question", "집계 범위?", to=root.task_id, required=True)
+    await request_user_decision(db, root, q.id, "사용자 선택 필요")
+    await wait_for_reply(db, a, q.id, checkpoint="cp", interrupt="reply")
+    untouched = await send(db, b, "ask", "question", "목표?", to=root.task_id)
+    await db.commit()
+    first, second = (
+        await db.scalars(select(ConversationChildTask).order_by(ConversationChildTask.tool_call_id))
+    ).all()
+    if via_team:
+        await decide(db, ctx, cid, root.team_id, q.id, Choice(version=q.version, action="stop"))
+        await db.commit()
+    else:
+        await cancel_child(db, cid, first.id, ctx)
+    await db.refresh(first)
+    await db.refresh(second)
+    await db.refresh(q)
+    await db.refresh(untouched)
+    assert (first.status, second.status) == ("cancelled", "running")
+    assert q.decision == "canceled" and untouched.decision == "open"
+    stopped = await db.get_one(Task, a.task_id, populate_existing=True)
+    assert stopped.state == "canceled" and not stopped.waiting_for
+    with pytest.raises(ContractError):
+        await send(db, root, "late", "reply", "늦음", question_id=q.id)
