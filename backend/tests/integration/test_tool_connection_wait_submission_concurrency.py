@@ -21,7 +21,9 @@ from pydantic import JsonValue
 from sqlalchemy import func, select, text, update
 
 from app import scheduler_tool_connection_waits as job
+from app.config import settings
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
+from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.organization import Tenant
@@ -36,6 +38,7 @@ from app.services import (
 from app.services import tool_connection_wait_cleanup as cleanup
 from app.services import tool_connection_wait_worker as worker
 from app.services import tool_connection_waits as wait_service
+from app.services.tool_connection_wait_open import open_run_retry_wait
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.integration.test_conversation_queue_concurrency import (
     _enqueue,
@@ -123,22 +126,25 @@ class _Lane:
                 db, conversation_id=self.conversation_id, context=self.context
             )
             assert claimed is not None and claimed.input.id == self.failed_id
-            await conversation_run_service.transition_run(db, claimed.run, "failed")
-            claimed.input.status = "failed"
-            await db.commit()
-            wait = ToolConnectionWait(
-                tenant_id=TEST_TENANT_ID,
-                org_id=TEST_ORG_ID,
-                conversation_id=self.conversation_id,
-                agent_id=agent_id,
-                user_id=self.user_id,
-                target_kind="retry",
-                input_id=self.failed_id,
-                source_run_id=claimed.run.id,
-                requirements=[],
-                **{"status": "continuing", **values},
+            self.monkeypatch.setattr(settings, "tool_connection_card_enabled", True)
+            self.monkeypatch.setattr(settings, "tool_connection_wait_enabled", True)
+            await conversation_run_service.transition_run(
+                db, claimed.run, "failed", pending_connection=True
             )
-            db.add(wait)
+            wait_id = await open_run_retry_wait(
+                db,
+                context=self.context,
+                conversation=await db.get_one(
+                    Conversation, self.conversation_id, with_for_update=True
+                ),
+                run=claimed.run,
+                items=[{"reason": "missing", "resource_type": "tool", "required": True}],
+            )
+            assert wait_id is not None
+            claimed.input.status = "failed"
+            wait = await db.get_one(ToolConnectionWait, wait_id)
+            for key, value in {"status": "continuing", **values}.items():
+                setattr(wait, key, value)
             await db.commit()
             self.wait_id = wait.id
         return wait.id

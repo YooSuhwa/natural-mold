@@ -612,7 +612,7 @@ async def test_a_tool_the_company_switched_off_or_blocks_is_not_listed(
 
 
 @pytest.mark.parametrize("mode", ["wait", "stream"])
-@pytest.mark.usefixtures("legacy_run_executor")
+@pytest.mark.usefixtures("legacy_run_executor", "concurrent_sqlite_sessions")
 async def test_an_agent_api_run_pins_its_block_for_its_resume(
     monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:

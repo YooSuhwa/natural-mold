@@ -37,6 +37,7 @@ from app.services import trace_storage
 from app.services.chat_notification_access import open_chat_notification
 from app.services.conversation_goal_service import apply_goal_action, block_goal
 from app.services.conversation_run_state import transition_run
+from app.services.execution_contract.operations import detach_conversation
 from app.services.independent_jobs import accept_independent_job
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.feature_setting_helpers import company_allows_independent_work
@@ -75,6 +76,12 @@ async def _set_notice_policy(db: AsyncSession, group: Tenant | Organization, all
     await db.commit()
 
 
+async def _detach(db: AsyncSession, conversation_id: UUID) -> None:
+    conversation = await db.get(Conversation, conversation_id, with_for_update=True)
+    if conversation is not None:
+        assert await detach_conversation(db, conversation, owner_delete=True)
+
+
 @pytest.fixture
 async def completed_job(
     lab: RlsLab, monkeypatch: pytest.MonkeyPatch
@@ -109,6 +116,8 @@ async def completed_job(
             try:
                 yield ctx, job.child_conversation_id, run.id, job.id
             finally:
+                await _detach(db, parent_id)
+                await _detach(db, job.child_conversation_id)
                 await db.execute(
                     delete(Conversation).where(
                         Conversation.id.in_([parent_id, job.child_conversation_id])
@@ -313,6 +322,7 @@ async def completed_run(lab: RlsLab) -> AsyncIterator[tuple[OrgContext, UUID, UU
             try:
                 yield ctx, conversation_id, run_id
             finally:
+                await _detach(db, conversation_id)
                 await db.execute(delete(Conversation).where(Conversation.id == conversation_id))
                 await db.commit()
     finally:
@@ -687,6 +697,8 @@ async def test_access_removal_overlapping_delivery_retries_before_publishing(
         )
         expected_id = ctx.user_id
     async with tenant_session(ctx, maker=sessions) as deleting:
+        if removed == "parent":
+            await _detach(deleting, parent_id)
         assert await deleting.scalar(removal) == expected_id
         async with tenant_session(worker, maker=sessions) as first:
             async with asyncio.timeout(4):
@@ -731,6 +743,8 @@ async def test_access_removal_overlapping_delivery_retries_before_publishing(
         assert receipt.status == "delivered" and receipt.notification_id == notice_id
 
     async with tenant_session(ctx, maker=sessions) as deleting:
+        if removed == "parent":
+            await _detach(deleting, parent_id)
         assert await deleting.scalar(removal) == expected_id
         async with tenant_session(ctx, maker=sessions) as reader, asyncio.timeout(4):
             page = await list_notifications(
