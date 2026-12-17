@@ -79,6 +79,9 @@ async def request_job_cancellation(
         return None
     job.cancel_requested_at = job.cancel_requested_at or datetime.now(UTC)
     job.result_owed = False
+    from app.team.cancellation import close_job_exchange
+
+    await close_job_exchange(db, context, job)
     if not working:
         return None
     if run.status == "interrupted":

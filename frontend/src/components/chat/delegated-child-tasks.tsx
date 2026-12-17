@@ -25,9 +25,7 @@ export function DelegatedChildTasks({ conversationId }: { readonly conversationI
   return (
     <>
       <SubagentTeamStrip tasks={list.tasks} allowLegacy={list.allowLegacyDetails} />
-      {list.tasks.length > 0 && (
-        <TeamMessages key={conversationId} id={conversationId} running={running} />
-      )}
+      <TeamMessages key={conversationId} id={conversationId} running={running} />
       {list.hasNextPage && (
         <Button
           type="button"

@@ -192,6 +192,14 @@ async def decide(
         task_id, child = stop
         if task_id != q.sender_id:
             raise deny()
+        from app.models.independent_chat_job import IndependentChatJob
+
+        if isinstance(child, IndependentChatJob):
+            from app.services.independent_job_cancellation import request_job_cancellation
+
+            if await request_job_cancellation(db, child, ctx) != source.run.id:
+                raise deny()
+            return
         await settle_child_status_locked(db, child, status="cancelled")
         await settle(db, team, stop=q.sender_id)
         return

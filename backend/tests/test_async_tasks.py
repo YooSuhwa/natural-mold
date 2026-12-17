@@ -881,8 +881,8 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
             assert req is None
     if enabled:
         from app.authz.execution_access import Pins
+        from app.chat_recovery.fence import RunOwnershipLost
         from app.models.team import Task
-        from app.services.execution_contract.identity import ContractError
         from app.team.independent import join_job, prepared_members
         from app.team.messages import TeamSession, send
 
@@ -921,10 +921,28 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
         answer.consuming_checkpoint = "worker-confirmed"
         await db.commit()
         await require_current_context(db, fence)
-        first.cancel_requested_at = datetime.now(UTC)
+        from app.team.history import Choice, decide
+        from app.team.messages import request_user_decision
+
+        another = await send(db, child_session, "clarify", "question", "일정은?", to=target.id)
         await db.commit()
+        await request_user_decision(db, parent_session, another.id, "일정 확인")
+        await db.commit()
+        await decide(
+            db,
+            OWNER,
+            conversation.id,
+            group.id,
+            another.id,
+            Choice(action="stop", version=another.version),
+        )
+        await db.commit()
+        await db.refresh(first)
+        await db.refresh(second)
+        assert first.cancel_requested_at and second.cancel_requested_at is None
+        assert another.decision == "canceled"
         assert not await prepared_members(db, OWNER, worker)
-        with pytest.raises(ContractError):
+        with pytest.raises(RunOwnershipLost):
             await send(db, child_session, "late", "report", "늦음", to=target.id)
         org.settings = {**(org.settings or {}), "features": {"agents.team_parent": False}}
         await db.commit()
