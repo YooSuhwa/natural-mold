@@ -15,7 +15,7 @@ from app.team.lifecycle import settle
 
 async def lock_question_child(
     db: AsyncSession, ctx: OrgContext, cid: UUID, team_id: UUID, qid: UUID
-) -> tuple[UUID, ConversationChildTask | IndependentChatJob]:
+) -> tuple[UUID, ConversationChildTask | IndependentChatJob | None]:
     from app.services.child_tasks_api import lock_child_for_cancel
 
     row = (
@@ -28,7 +28,7 @@ async def lock_question_child(
                 Task.tenant_id == ctx.tenant_id,
                 Task.org_id == ctx.org_id,
                 Task.user_id == ctx.user_id,
-                Task.mode.in_(("delegated", "independent")),
+                Task.mode.in_(("delegated", "independent", "dynamic")),
                 Team.conversation_id == cid,
                 Task.team_id == team_id,
                 Message.team_id == team_id,
@@ -68,6 +68,12 @@ async def lock_question_child(
         return task.id, job
     if task.conversation_id != cid:
         raise deny()
+    if task.mode == "dynamic":
+        # No stored child agent. The caller rechecks the task and decision
+        # under the team lock before retiring the attempt.
+        if task.waiting_for != qid or task.id != task.delegation_id:
+            raise deny()
+        return task.id, None
     child = await _child(db, actor, task.delegation_id)
     try:
         current = await lock_child_for_cancel(db, cid, child.id, ctx)

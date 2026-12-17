@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import ExecutionPermissionChanged, RunFence
 from app.conversation_gate.decisions import GateRejected
-from app.models.team import Message, Task, Team
+from app.models.team import Message, Split, Task, Team
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, deny, owner, pair, resolve, screen, stored_pins
 
@@ -38,6 +38,8 @@ async def check_context(
     before: Message | None = None,
     consumer: UUID | None = None,
 ) -> None:
+    if not consumer:
+        await returned_outputs(db, ctx, team)
     rows = list(
         await db.scalars(
             select(Message).filter_by(**owner(ctx), team_id=team.id).order_by(Message.sequence)
@@ -117,7 +119,10 @@ async def context_teams(db: AsyncSession, ctx: OrgContext, conversation_id: UUID
             select(Team)
             .filter_by(**owner(ctx))
             .where(
-                Team.sequence > 0,
+                or_(
+                    Team.sequence > 0,
+                    Team.id.in_(select(Split.team_id).filter_by(**owner(ctx), state="returned")),
+                ),
                 or_(
                     Team.conversation_id == conversation_id,
                     Team.id.in_(
@@ -133,23 +138,90 @@ async def context_teams(db: AsyncSession, ctx: OrgContext, conversation_id: UUID
 
 
 async def require_current_context(db: AsyncSession, fence: RunFence) -> None:
-    ctx = fence.tenant
-    teams = await context_teams(db, ctx, fence.conversation_id)
+    if not await can_read_thread(db, fence.tenant, fence.conversation_id):
+        raise ExecutionPermissionChanged("Team input permission changed")
+
+
+async def returned_outputs(db: AsyncSession, ctx: OrgContext, team: Team) -> None:
+    from app.models.team import SplitAttempt
+    from app.team.split_proof import seal
+
+    entries = (
+        await db.scalars(
+            select(Split)
+            .filter_by(**owner(ctx), team_id=team.id, state="returned")
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    if not entries:
+        return
+    root_id = await db.scalar(select(Task.id).filter_by(**owner(ctx), team_id=team.id, mode="root"))
+    if not root_id:
+        raise deny()
+    root = await resolve(db, team, root_id, await stored_pins(db, ctx, team, root_id), "publish")
+    marker = root.run.runtime_materialization_sha256
+    for row in entries:
+        attempt = await db.scalar(
+            select(SplitAttempt)
+            .filter_by(**owner(ctx), invocation_id=row.id)
+            .order_by(SplitAttempt.generation.desc())
+            .limit(1)
+            .execution_options(populate_existing=True)
+        )
+        tid = await db.scalar(
+            select(Task.id).filter_by(
+                **owner(ctx), team_id=team.id, delegation_id=row.delegation_id
+            )
+        )
+        if (
+            not marker
+            or not tid
+            or root.run.id != row.run_id
+            or not attempt
+            or not row.result
+            or attempt.state != "finished"
+            or not attempt.checkpoint
+            or not row.collected_by
+            or attempt.authority_digest != seal(row, attempt, marker)
+            or row.result_digest != digest([str(row.id), attempt.checkpoint, row.result])
+        ):
+            raise deny()
+        source = await resolve(db, team, tid, await stored_pins(db, ctx, team, tid), "publish")
+        pair(source, root)
+        if (
+            source.run.id != row.run_id
+            or (source.task.mode == "dynamic") != (row.child_agent_id is None)
+            or (row.child_agent_id and row.child_agent_id != source.participant.actor_agent_id)
+            or (await screen(db, source, root, row.result))[0] != row.result
+        ):
+            raise deny()
+
+
+async def can_read_thread(
+    db: AsyncSession, ctx: OrgContext, conversation_id: UUID, *, public: bool = False
+) -> bool:
+    """A public reader cannot establish a private participant's grants."""
+    teams = await context_teams(db, ctx, conversation_id)
+    if public and teams:
+        return False
+    from app.authz.execution_lock_cursor import ExecutionProofError
+
     try:
         await authorize_conversations(db, ctx, teams)
         for team in teams:
             member = None
-            if team.conversation_id != fence.conversation_id:
+            if team.conversation_id != conversation_id:
                 member = await db.scalar(
                     select(Task.id).filter_by(
                         **owner(ctx),
                         team_id=team.id,
-                        conversation_id=fence.conversation_id,
+                        conversation_id=conversation_id,
                         mode="independent",
                     )
                 )
-                if member is None:
-                    raise deny()
+                if not member:
+                    return False
             await check_context(db, ctx, team, consumer=member)
-    except (ContractError, GateRejected) as exc:
-        raise ExecutionPermissionChanged("Team input permission changed") from exc
+        return True
+    except (ContractError, GateRejected, ExecutionProofError):
+        return False

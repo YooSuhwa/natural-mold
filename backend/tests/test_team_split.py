@@ -22,7 +22,7 @@ def call(tool, key, **args):
     return AIMessage("", tool_calls=[{"id": key, "name": tool, "args": args}])
 
 
-async def prepare_team(db, tmp_path, monkeypatch):
+async def prepare_team(db, tmp_path, monkeypatch, *, mcp=False):
     registry = kit.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
     enable_child_instructions(monkeypatch, True)
@@ -32,7 +32,8 @@ async def prepare_team(db, tmp_path, monkeypatch):
     seed = await adapter.seed(db, admit_chat=True)
     from sqlalchemy import delete
 
-    await db.execute(delete(adapter.AgentMcpToolLink).filter_by(agent_id=seed.graph.agent_id))
+    if not mcp:
+        await db.execute(delete(adapter.AgentMcpToolLink).filter_by(agent_id=seed.graph.agent_id))
     ctx = seed.graph.context
     org = await db.get_one(Organization, ctx.org_id)
     org.settings = {
@@ -112,12 +113,34 @@ async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monk
         from app.team.replay import recovery_results
 
         assert await recovery_results(db, fence) == {"launch", "collect", "again"}
+        from app.agent_runtime.conversation_checkpointer import require_conversation_thread
+        from app.chat_recovery.fence import ExecutionPermissionChanged
+        from app.exceptions import AppError
+        from app.team.context import can_read_thread, require_current_context
+
+        ctx = seed.graph.context
+        await db.rollback()
+        assert not await can_read_thread(db, ctx, fence.conversation_id, public=True)
+        await require_conversation_thread(db, str(fence.conversation_id), ctx)
+        await db.commit()
+        agent = seed.graph.agent_id if dynamic else seed.child_agent_id
+        await save_policy(db, ctx, agent, Policy(revision=1, team_parent=False, team_peer=True))
+        await db.commit()
+        with pytest.raises(ExecutionPermissionChanged):
+            await require_current_context(db, fence)
+        with pytest.raises(AppError):
+            await require_conversation_thread(db, str(fence.conversation_id), ctx)
+        assert not await recovery_results(db, fence)
     finally:
         await registry.terminalize(seed.run_id)
 
 
-@pytest.mark.parametrize("dynamic", [False, True])
-async def test_required_roundtrip(concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic):
+@pytest.mark.parametrize(
+    ("dynamic", "decision"), [(False, None), (True, None), (True, "stop"), (True, "answer")]
+)
+async def test_required_roundtrip(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic, decision
+):
     import asyncio
     import re
 
@@ -165,15 +188,54 @@ async def test_required_roundtrip(concurrent_sqlite_sessions, db, tmp_path, monk
         if "어느 지역인가요?" in content:
             qid = re.search(r"question_id[^0-9a-f]+([0-9a-f-]{36})", content)
             assert qid, content
+            if decision:
+                return respond(
+                    call(
+                        "request_user_decision",
+                        "escalate",
+                        question_id=qid.group(1),
+                        reason="조사 지역을 정해 주세요.",
+                    )
+                )
             return respond(
                 call("reply_team_message", "answer", question_id=qid.group(1), text="서울 조사")
             )
+        if decision == "stop" and "error" in content:
+            return respond(AIMessage("stopped"))
         assert "error" not in content, seen
         if "지역 확인 완료" in content:
             return respond(AIMessage("done"))
         assert len(tools) < 5, seen
         return respond(call("wait_team_task", f"get-{len(tools)}", task_id=key))
 
+    original = kit.GuardedScriptedModel._agenerate
+
+    async def apply_decision(self, messages, *args, **kwargs):
+        from app.services.independent_job_runs import split_count
+        from app.team.history import Choice, decide
+
+        last = messages[-1]
+        if decision and isinstance(last, ToolMessage) and last.name == "request_user_decision":
+            q = (await db.scalars(select(Message))).one()
+            assert q.decision == "user"
+            assert await split_count(db, fence.conversation_id, fence.tenant, working=True) == 0
+            assert await split_count(db, fence.conversation_id, fence.tenant, working=False) == 1
+            await decide(
+                db,
+                fence.tenant,
+                fence.conversation_id,
+                q.team_id,
+                q.id,
+                Choice(
+                    action=decision,
+                    version=q.version,
+                    text="서울 조사" if decision == "answer" else "",
+                ),
+            )
+            await db.commit()
+        return await original(self, messages, *args, **kwargs)
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", apply_decision)
     monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
     scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
     lease, _ = await adapter.materialize(seed, prepare, scripts)
@@ -189,10 +251,14 @@ async def test_required_roundtrip(concurrent_sqlite_sessions, db, tmp_path, monk
                 )
         split = (await db.scalars(select(Split))).one()
         attempt = (await db.scalars(select(SplitAttempt))).one()
+        if decision == "stop":
+            assert split.state == "cancelled" and attempt.state == "revoked" and not split.result
+            assert len([c for c, _ in seen if c]) == 2
+            return
         assert split.state == "returned" and attempt.checkpoint
         assert (split.child_agent_id is None) == dynamic
         rows = (await db.scalars(select(Message).order_by(Message.sequence))).all()
-        assert [r.kind for r in rows] == ["question", "reply"]
+        assert [r.kind for r in rows] == ["question", "decision" if decision else "reply"]
         assert all(r.state == "consumed" and r.read_at and r.consuming_checkpoint for r in rows)
         assert rows[0].sender_id == rows[1].recipient_id
         assert rows[0].consuming_checkpoint != rows[1].consuming_checkpoint
@@ -241,6 +307,7 @@ async def mixed_peers(db, tmp_path, monkeypatch):
         tools = [m for m in messages if isinstance(m, ToolMessage)]
 
         def emit(m):
+            m.usage_metadata = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
             return ChatResult(generations=[ChatGeneration(message=m)])
 
         if item:
@@ -303,9 +370,13 @@ async def mixed_peers(db, tmp_path, monkeypatch):
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
         with run_fence_scope(fence), post_marker_execution(str(run.id)):
+            from app.agent_runtime.spend_callback import capture_spend
+
+            charges = {}
+            config = capture_spend(dict(lease.config), prepare.execution_cfg, charges)
             async with asyncio.timeout(30):
                 result = await lease.runnable.ainvoke(
-                    {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+                    {"messages": list(lease.messages)}, config, durability="sync"
                 )
         replies = [
             json.loads(str(m.content))
@@ -325,6 +396,19 @@ async def mixed_peers(db, tmp_path, monkeypatch):
         rows = list(await db.scalars(select(Message).order_by(Message.sequence)))
         assert [str(m.recipient_id) for m in rows] == [keys[1], keys[0]]
         assert all(m.read_at for m in rows)
+        records = list(charges["_model_charges"].values())
+        assert len(records) == len(steps) + 7
+        for i, task in enumerate(tasks):
+            same = [c for c in records if c.delegation_id == (task.delegation_id if i else None)]
+            assert len(same) == [7, 3, 2, 1][i]
+            actor = seed.child_agent_id if i == 3 else seed.graph.agent_id
+            model = (await db.get_one(Agent, actor)).model_id
+            assert all(
+                c.model_id == model and c.actor_agent_id == (actor if i == 3 else None)
+                for c in same
+            )
+            assert all(c.cost_usd == pytest.approx(0.1 if i == 3 else 0.05) for c in same)
+        assert {row.model_event_id for row in rows} <= set(charges["_model_charges"])
     finally:
         gate.set()
         await registry.terminalize(seed.run_id)
@@ -443,3 +527,20 @@ async def test_handoff_after_child_commit(
     finally:
         current_lease.reset(token)
         await replacement.terminalize(seed.run_id)
+
+
+@pytest.mark.parametrize("mcp", [False, True])
+async def test_no_split_without_opt_in_or_with_mcp(db, tmp_path, monkeypatch, mcp):
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch, mcp=mcp)
+    monkeypatch.setattr(settings, "team_split_enabled", mcp)
+    lease, _ = await adapter.materialize(
+        seed, prepare, {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
+    )
+    try:
+        assert "root/temporary-researcher" not in lease.binding.participant_paths
+        assert not any(
+            i.endswith((":start_team_task", ":wait_team_task")) for i in lease.descriptor_ids
+        )
+        assert any(seed.child_name in p for p in lease.binding.participant_paths)
+    finally:
+        await registry.terminalize(seed.run_id)

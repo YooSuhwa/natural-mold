@@ -6,8 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.checkpoint_messages import run_checkpoint
-from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
+from app.agent_runtime.conversation_checkpointer import team_wait_position
 from app.authz.execution_access import utc
 from app.authz.org_context import OrgContext
 from app.config import settings
@@ -19,7 +18,6 @@ from app.models.team import Message, Task, Team
 from app.services.execution_contract.budget import Quote, money
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import clock, deny
-from app.team.continuation import only_interrupt
 
 WAIT = "team_reply_wait"
 RESUME = "team_reply_resume"
@@ -87,15 +85,7 @@ def rate_version(model: Model) -> str:
 async def checkpoint(
     db: AsyncSession, ctx: OrgContext, run: ConversationRun, qid: UUID
 ) -> tuple[str, str]:
-    saver = await conversation_checkpointer(str(run.conversation_id), ctx, db=db)
-    saved = await run_checkpoint(run.conversation_id, run.id, saver=saver, tenant_id=ctx.tenant_id)
-    head = await saver.aget_tuple(
-        {"configurable": {"thread_id": str(run.conversation_id), "checkpoint_ns": ""}}
-    )
-    if not saved or not head or head.checkpoint["id"] != saved.checkpoint["id"]:
-        raise deny()
-    _, item = only_interrupt(saved, qid)
-    return saved.checkpoint["id"], item.id
+    return await team_wait_position(db, ctx, run.conversation_id, run.id, qid)
 
 
 async def inspect_wait(

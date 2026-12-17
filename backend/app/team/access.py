@@ -382,7 +382,8 @@ async def resolve(
             or delegation.delegation_id != task.delegation_id
             or task.id != delegation.id
             or (action != "publish" and not accepted and delegation.state in ("done", "returned"))
-            or delegation.state in ("cancelled", "failed", "review")
+            or delegation.state in ("failed", "review")
+            or (delegation.state == "cancelled" and action != "publish")
         ):
             raise deny()
         if action != "publish" and not settings.team_split_enabled:

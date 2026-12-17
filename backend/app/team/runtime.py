@@ -32,6 +32,20 @@ async def runtime_session(
         from app.team.split import dynamic_session
 
         return await dynamic_session(db, fence, split)
+    if split:
+        from app.team.split import locked
+
+        _, _, entry, attempt = await locked(db, fence, split.team_id, split.key, split.lease)
+        actor_child = active_child()
+        if (
+            not actor_child
+            or entry.child_agent_id != actor_child.lifecycle.child_agent_id
+            or entry.delegation_id != current_delegation_id()
+            or split.fence != fence
+            or entry.state != "running"
+            or attempt.state != "executing"
+        ):
+            raise deny()
     ctx = fence.tenant
     child = active_child()
     delegation = current_delegation_id()

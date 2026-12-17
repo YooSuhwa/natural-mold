@@ -234,6 +234,11 @@ async def decide(
             raise deny()
         from app.models.independent_chat_job import IndependentChatJob
 
+        if child is None:
+            if source.task.mode != "dynamic" or source.task.waiting_for != q.id:
+                raise deny()
+            await settle(db, team, stop=q.sender_id)
+            return None
         if isinstance(child, IndependentChatJob):
             from app.services.independent_job_cancellation import request_job_cancellation
 

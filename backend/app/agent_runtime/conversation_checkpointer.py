@@ -48,7 +48,7 @@ def require_row_scope(scope: tuple[object, object, object] | None, ctx: TenantSc
         raise conversation_not_found()
 
 
-async def require_conversation_thread(db: AsyncSession, thread_id: str, ctx: TenantScoped) -> None:
+async def _owned_thread(db: AsyncSession, thread_id: str, ctx: TenantScoped):
     """404 unless ``thread_id`` is a conversation of ``ctx``'s company (and org/owner)."""
     conversation_id = _thread_uuid(thread_id)
     row = None
@@ -61,6 +61,43 @@ async def require_conversation_thread(db: AsyncSession, thread_id: str, ctx: Ten
             )
         ).one_or_none()
     require_row_scope(None if row is None else tuple(row), ctx)
+    return row
+
+
+async def team_wait_position(
+    db: AsyncSession,
+    ctx: TenantScoped,
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    question_id: uuid.UUID,
+) -> tuple[str, str]:
+    """Check a wait marker while holding terminal locks. Never expose messages or the saver."""
+    from app.agent_runtime.checkpoint_messages import run_checkpoint
+    from app.team.access import deny
+    from app.team.continuation import only_interrupt
+
+    await _owned_thread(db, str(conversation_id), ctx)
+    saver = default_saver()
+    saved = await run_checkpoint(conversation_id, run_id, saver=saver, tenant_id=ctx.tenant_id)
+    head = await saver.aget_tuple(
+        {"configurable": {"thread_id": str(conversation_id), "checkpoint_ns": ""}}
+    )
+    if not saved or not head or head.checkpoint["id"] != saved.checkpoint["id"]:
+        raise deny()
+    _, item = only_interrupt(saved, question_id)
+    return saved.checkpoint["id"], item.id
+
+
+async def require_conversation_thread(db: AsyncSession, thread_id: str, ctx: TenantScoped) -> None:
+    row = await _owned_thread(db, thread_id, ctx)
+    conversation_id = _thread_uuid(thread_id)
+    if row is not None and row.org_id and row.user_id and conversation_id:
+        from app.authz.org_context import OrgContext
+        from app.team.context import can_read_thread
+
+        owner = OrgContext(org_id=row.org_id, tenant_id=row.tenant_id, user_id=row.user_id)
+        if not await can_read_thread(db, owner, conversation_id):
+            raise conversation_not_found()
 
 
 def default_saver() -> Any:

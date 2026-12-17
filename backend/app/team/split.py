@@ -358,6 +358,11 @@ async def collect(db: AsyncSession, s: TeamSession, call_id: str, task_id: UUID)
         ):
             raise deny()
         await checked_result(db, team, root, row, row.result)
+        from app.models.conversation import Conversation
+        from app.team.access import clock
+
+        conv = await db.get_one(Conversation, team.conversation_id)
+        conv.memory_external_content_at = conv.memory_external_content_at or await clock(db)
         row.state = "returned"
         row.collected_by = call_id
         attempt.authority_digest = seal(row, attempt, current().digest)

@@ -33,6 +33,7 @@ QUEUE_CONCURRENCY_TARGETS: Final = (
     "tests/integration/test_conversation_queue_concurrency.py",
     "tests/integration/test_team_messages.py",
     "tests/integration/test_team_recovery.py",
+    "tests/integration/test_team_split_pg.py",
     "tests/integration/test_mcp_refresh_concurrency.py",
     "tests/integration/test_conversation_job_transaction.py",
     "tests/integration/test_conversation_worker_ownership.py",
