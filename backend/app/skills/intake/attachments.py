@@ -113,6 +113,7 @@ async def read(db, ctx, data):
 async def receive(db, ctx, key, data):
     raw = await read(db, ctx, data)
     ref = {"attachment": data.model_dump(mode="json"), "purpose": data.purpose}
+    hashed = hashlib.sha256(raw).hexdigest()
     for old in await db.scalars(
         select(SkillIntake)
         .filter_by(**scope(ctx), source="attachment")
@@ -120,10 +121,20 @@ async def receive(db, ctx, key, data):
     ):
         if (
             old.state not in workflow.CLOSED
-            and old.source_ref.get("attachment") == ref["attachment"]
-            and old.source_ref["archive_sha256"] == hashlib.sha256(raw).hexdigest()
+            and old.source_ref.get("purpose") == data.purpose
+            and old.source_ref.get("attachment", {}).get("conversation_id")
+            == ref["attachment"]["conversation_id"]
+            and old.source_ref["archive_sha256"] == hashed
+            and utc(old.expires_at) > now()
         ):
-            return old
+            try:
+                original = await read(
+                    db, ctx, Attachment.model_validate(old.source_ref["attachment"])
+                )
+            except AppError:
+                continue
+            if original == raw:
+                return old
     return await workflow.submit(db, ctx, key, "attachment", raw, ref=ref)
 
 

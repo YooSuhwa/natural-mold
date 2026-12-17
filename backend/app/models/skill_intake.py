@@ -91,6 +91,7 @@ class SkillInstallation(Owner, Base):
     inspection_id: Mapped[UUID | None]
     decision_digest: Mapped[str | None] = mapped_column(String(64))
     hold_state: Mapped[str] = mapped_column(String(16))
+    grace_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

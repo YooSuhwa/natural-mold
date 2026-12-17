@@ -67,6 +67,7 @@ NOTIFICATION_KINDS: Final = (
     "chat_goal.blocked",
     "chat_task.completed",
     *ROOM_NOTICE_KINDS,
+    "skill.inspection",
 )
 KIND_CHECK: Final = "kind IN (" + ",".join(f"'{kind}'" for kind in NOTIFICATION_KINDS) + ")"
 _TABLE = "notifications"

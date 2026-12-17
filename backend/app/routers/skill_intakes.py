@@ -31,6 +31,7 @@ User = Annotated[CurrentUser, Depends(get_current_user)]
 
 
 class Proof(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
     decision_digest: str = Field(pattern="^[0-9a-f]{64}$")
     report_digest: str = Field(pattern="^[0-9a-f]{64}$")
     confirmed: StrictBool = False
@@ -113,23 +114,7 @@ async def request_review(intake_id: UUID, proof: Proof, db: DB, ctx: Context, ke
 @authz_policy(SELF)
 async def retry(intake_id: UUID, db: DB, ctx: Context, key: Key):
     row = await flow.load(db, ctx, intake_id, lock=True)
-    rules = await policy.current(db, ctx.tenant_id)
-    if rules.stopped or rules.mode == "off" or row.source not in rules.sources:
-        raise flow.conflict()
-    view = await flow.view(db, row)
-    if view["state"] in flow.CLOSED or not key.strip():
-        raise flow.conflict()
-    signature = flow.digest(["retry", str(row.id), key])
-    attempts = row.source_ref.get("retry_keys", [])
-    if signature in attempts:
-        return view
-    if view["state"] != "retry_required":
-        raise flow.conflict()
-    await requests.retire_review(db, row)
-    row.source_ref = {**row.source_ref, "retry_keys": [*attempts, signature]}
-    await flow.enqueue(db, ctx, row)
-    await db.commit()
-    return await flow.view(db, row)
+    return await requests.retry(db, ctx, row, key)
 
 
 @router.delete(path + "/{intake_id}", status_code=204, dependencies=csrf)

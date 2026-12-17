@@ -63,6 +63,8 @@ async def scan_slot(job, path):
 
 
 async def overlapping_result(db, row, fingerprint):
+    if row.target_id or row.generation != 1:
+        return None
     previous = await db.scalar(
         select(SkillInspection)
         .filter_by(
@@ -144,6 +146,9 @@ async def complete(job, ctx, root, expected, profile, fingerprint, cached):
         async with job.session() as db:
             row = await fence(db, ctx, job)
             row.state = "retry_required"
+            from .notices import status
+
+            await status(db, row, row.state)
             await db.commit()
         return {"status": "retry_required"}
     await job.progress(90)
@@ -171,6 +176,16 @@ async def complete(job, ctx, root, expected, profile, fingerprint, cached):
         if rules.mode == "enforce" and not rules.stopped:
             await workflow.inspected_existing(db, ctx, row, outcome, item)
             state = row.state
+        from .notices import status
+
+        if state in ("blocked", "retry_required"):
+            await status(db, row, state)
+        elif row.target_id and state == "ready":
+            link = await db.scalar(
+                select(workflow.SkillInstallation).filter_by(**owner(row), intake_id=row.id)
+            )
+            if link:
+                await status(db, row, "grace" if link.hold_state == "grace" else "held")
         await workflow.audit(db, row, "blocked" if state == "blocked" else "inspected")
         await db.commit()
     if state in {"committed", "expired", "blocked"}:

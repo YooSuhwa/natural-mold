@@ -79,7 +79,9 @@ def test_revision_chain_and_kinds_match_the_model() -> None:
         addition = _later(revision)
         assert room_kinds == addition._BEFORE
         room_kinds = (*room_kinds, *addition._ROOM)
-    assert room_kinds == NOTIFICATION_KINDS
+    intake = _later("i120d_intake_lifecycle")
+    assert room_kinds == intake._BEFORE
+    assert (*room_kinds, intake._NEW_KIND) == NOTIFICATION_KINDS
 
 
 def _later(name: str) -> Any:

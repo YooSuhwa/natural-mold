@@ -50,6 +50,8 @@ async def test_review_is_not_install(client, db, monkeypatch, tmp_path):
         await review.decide(db, admin, row, [decision])
     db.add(TenantRoleGrant(user_id=uid, tenant_id=admin.tenant_id, role="admin"))
     await db.commit()
+    assert await review.notify_new_reviewers(db) == 1
+    assert await review.notify_new_reviewers(db) == 0
     with pytest.raises(AppError):
         await review.decide(db, admin, row, [{"type": "approve", "decision_digest": "x" * 64}])
     await review.decide(db, admin, row, [decision])

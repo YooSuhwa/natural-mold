@@ -31181,6 +31181,109 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/guardrails/skill-intake/operations": {
+      "get": {
+        "operationId": "intake_operations_api_tenants__tenant_id__guardrails_skill_intake_operations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Intake Operations",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/skill-intake/operations/{intake_id}/retry": {
+      "post": {
+        "operationId": "retry_intake_failure_api_tenants__tenant_id__guardrails_skill_intake_operations__intake_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Intake Failure",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/guardrails/templates": {
       "get": {
         "operationId": "list_guardrail_templates_api_tenants__tenant_id__guardrails_templates_get",
@@ -49012,6 +49115,18 @@
           "title": "Decision Digest",
           "type": "string"
         },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
         "report_digest": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Report Digest",
@@ -62593,6 +62708,7 @@
         },
         "version": {
           "default": 1,
+          "minimum": 1.0,
           "title": "Version",
           "type": "integer"
         }
@@ -62923,6 +63039,18 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Decision Digest",
           "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
         },
         "report_digest": {
           "pattern": "^[0-9a-f]{64}$",
@@ -71032,6 +71160,11 @@
         "trigger_enabled": {
           "default": false,
           "title": "Trigger Enabled",
+          "type": "boolean"
+        },
+        "trigger_only": {
+          "default": false,
+          "title": "Trigger Only",
           "type": "boolean"
         },
         "version": {

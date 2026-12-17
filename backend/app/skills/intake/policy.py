@@ -26,7 +26,7 @@ class ExceptionRule(BaseModel):
 
 class Policy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    version: int = 1
+    version: int = Field(default=1, ge=1)
     mode: Literal["off", "observe", "enforce"] = "off"
     sources: list[str] = ["text", "upload", "builder", "marketplace", "existing"]
     stopped: bool = False
@@ -80,6 +80,12 @@ def decide(
     reasons = {level: [] for level in ("block", "retry", "review", "confirm", "allow")}
     if scope["source"] not in policy.sources:
         reasons["block"].append("source_disabled")
+    if scope["source"] == "github" and not personal and policy.github_scope == "listed":
+        repo = scope.get("source_ref", {}).get("repo", "").lower()
+        if not repo or not {repo, repo.split("/")[0] + "/*"}.intersection(
+            v.lower() for v in policy.repositories
+        ):
+            reasons["block"].append("repository_disabled")
     if rules & mandatory:
         reasons["block"].extend(sorted(rules & mandatory))
     if not report["complete"] or not report["execution_successful"]:

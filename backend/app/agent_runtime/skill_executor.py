@@ -396,6 +396,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
             await record_chat_execution_nonfatal(
                 skill_id=descriptor.id,
+                inspection=descriptor.inspection,
                 user_id=ctx.user_id,
                 thread_id=ctx.thread_id,
                 agent_id=ctx.agent_id,

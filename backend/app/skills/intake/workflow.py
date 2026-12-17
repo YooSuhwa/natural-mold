@@ -45,6 +45,10 @@ def conflict(code="stale"):
 
 
 async def audit(db, row, event, actor=None):
+    if event in ("held", "hold_released") or (row.target_id and event == "committed"):
+        from .notices import status
+
+        await status(db, row, "held" if event == "held" else "hold_released")
     await audit_service.record_event(
         db,
         actor_type="user" if actor else "system",
@@ -119,6 +123,7 @@ async def submit(
     external=None,
     pending=None,
     commit_now=True,
+    scheduled=False,
 ):
     await require_private_actor(db, ctx)
     await bind_org(db, ctx.tenant_id, ctx.org_id)
@@ -226,11 +231,36 @@ async def submit(
             "count": len(entries),
             "size": sum(len(v) for _, v in entries),
             "profile": candidate.execution_profile or {},
+            "required_connections": [
+                v["key"]
+                for v in candidate.credential_requirements or []
+                if isinstance(v, dict) and v.get("required") and isinstance(v.get("key"), str)
+            ],
         }
         db.add(row)
         await enqueue(db, ctx, row)
         if row.target_id and rules.mode == "enforce":
             link = await installation(db, row, body)
+            if (
+                scheduled
+                and isinstance(body, Skill)
+                and not rules.rescan_auto_hold
+                and not settings.personal_docker
+                and link.hold_state == "active"
+            ):
+                from .evidence import verify
+
+                try:
+                    prior = await verify(db, ctx, body, required=True)
+                except AppError:
+                    prior = None
+                if (
+                    prior
+                    and prior.execution_tree_hash == row.content_hash
+                    and prior.profile_digest == row.profile_digest
+                ):
+                    row.source_ref = {**row.source_ref, "renewal_of": str(link.intake_id)}
+            link.grace_until = None
             link.hold_state = "pending"
             link.intake_id = row.id
             link.inspection_id = None
@@ -318,7 +348,10 @@ async def view(db, row):
                 )
             }
             values["inspection"].update(
-                findings=issues[:200], truncated=len(issues) > 200, total_findings=len(issues)
+                environment=item.report.get("environment", []),
+                findings=issues[:200],
+                truncated=len(issues) > 200,
+                total_findings=len(issues),
             )
             values["report_digest"] = item.report_digest
             if state in ("ready", "approved") and not rules.stopped and rules.mode == "enforce":
@@ -349,8 +382,21 @@ async def view(db, row):
         "allowed_actions": actions,
         "source": {
             "kind": row.source,
-            **{k: row.source_ref.get(k) for k in ("name", "version", "count", "size", "commit")},
+            **{
+                k: row.source_ref.get(k)
+                for k in (
+                    "name",
+                    "version",
+                    "count",
+                    "size",
+                    "commit",
+                    "required_connections",
+                    "repo",
+                    "path",
+                )
+            },
         },
+        "created_at": row.created_at,
         "expires_at": row.expires_at,
         "approval_request_id": row.approval_id,
         "result": row.result,
@@ -467,6 +513,7 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
         link.intake_id = row.id
     link.inspection_id = item.id
     link.hold_state = "active"
+    link.grace_until = None
     link.decision_digest = proof.decision_digest
     link.confirmed_at = now()
     row.state = "committed"
@@ -530,6 +577,24 @@ async def inspected_existing(db, ctx, row, outcome, item):
     if link.intake_id != row.id:
         row.state = "expired"
         return
+    if (
+        row.source_ref.get("renewal_of")
+        and outcome["decision"] == "confirm"
+        and outcome["decision_reasons"] == ["caution"]
+        and row.generation == 1
+    ):
+        from .evidence import prior_evidence
+
+        rules = await policy.current(db, ctx.tenant_id)
+        try:
+            previous, old = await prior_evidence(db, link, row, rules)
+            if decision(previous, old, rules)["verdict"] == "safe":
+                link.hold_state = "grace"
+                link.grace_until = min(
+                    utc(old.expires_at), utc(row.expires_at), now() + timedelta(hours=24)
+                )
+        except AppError:
+            pass
     if outcome["decision"] in ("block", "review"):
         link.hold_state = "held"
     if outcome["decision"] != "allow":
@@ -542,6 +607,7 @@ async def inspected_existing(db, ctx, row, outcome, item):
         return
     link.inspection_id = item.id
     link.hold_state = "active"
+    link.grace_until = None
     link.confirmed_at = now()
     link.decision_digest = outcome["decision_digest"]
     row.state = "committed"
@@ -590,6 +656,10 @@ async def purge(db):
         if row.state == "committed":
             row.expires_at = cutoff + timedelta(days=30)
         else:
+            if row.state not in CLOSED and row.source != "attachment_file":
+                from .notices import status
+
+                await status(db, row, "expired")
             row.state = "expired"
     await db.flush()
     linked = (

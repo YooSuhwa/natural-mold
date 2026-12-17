@@ -381,7 +381,15 @@ async def _expire_one(due: _Due) -> None:
             return
         if row.kind == "skill_intake_review":
             from app.models.skill_intake import SkillIntake
+            from app.skills.intake.notices import status
 
+            intake = await db.scalar(
+                select(SkillIntake)
+                .filter_by(approval_id=row.id, state="awaiting_review")
+                .with_for_update()
+            )
+            if intake:
+                await status(db, intake, "expired")
             await db.execute(
                 update(SkillIntake)
                 .where(SkillIntake.approval_id == row.id, SkillIntake.state == "awaiting_review")

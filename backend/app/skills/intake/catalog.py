@@ -121,6 +121,11 @@ async def inspect_next(platform):
     )
     platform.add(attempt)
     await platform.flush()
+    old = await platform.get(SkillCatalogVerdict, key, populate_existing=True)
+    if (status == "held" and (not old or old.status != "held")) or (
+        old and old.status == "held" and status != "held"
+    ):
+        await notify_affected(platform, key, status)
     await platform.merge(
         SkillCatalogVerdict(
             version_id=key,
@@ -163,3 +168,30 @@ async def require_original(db, version_id, tree=None):
     ):
         raise held()
     return str(verdict.inspection_id)
+
+
+async def notify_affected(platform, version_id, status):
+    from app.models.skill import Skill
+
+    from .notices import dispatch
+
+    targets = await platform.execute(
+        select(Skill.tenant_id, Skill.org_id, Skill.user_id)
+        .where(
+            Skill.source_marketplace_version_id == version_id,
+            Skill.is_system.is_(True),
+            Skill.tenant_id.is_not(None),
+            Skill.org_id.is_not(None),
+        )
+        .distinct()
+    )
+    for company, org, user in targets:
+        await dispatch(
+            platform,
+            company,
+            org,
+            user,
+            version_id,
+            "platform_held" if status == "held" else "platform_restored",
+            admins=True,
+        )

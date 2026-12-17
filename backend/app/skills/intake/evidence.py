@@ -152,6 +152,30 @@ class Evidence:
         }
 
 
+async def prior_evidence(db, link, renewal, rules):
+    if rules.rescan_auto_hold or settings.personal_docker or rules.mode != "enforce":
+        raise held()
+    previous = await db.scalar(
+        select(SkillIntake)
+        .filter_by(**owner(link), id=UUID(renewal.source_ref["renewal_of"]), state="committed")
+        .execution_options(populate_existing=True)
+    )
+    if (
+        not previous
+        or not previous.result
+        or previous.result.get("installation_id") != str(link.id)
+        or previous.result.get("revision_id") != str(link.revision_id)
+        or previous.content_hash != renewal.content_hash
+        or previous.profile_digest != renewal.profile_digest
+    ):
+        raise held()
+    item = await inspection(db, previous)
+    result = decision(previous, item, rules, link.decision_digest)
+    if result["decision"] != "allow" or result["decision_digest"] != link.decision_digest:
+        raise held()
+    return previous, item
+
+
 async def verify(
     db: AsyncSession,
     ctx: OrgContext,
@@ -193,17 +217,31 @@ async def verify(
         .filter_by(**owner(skill), skill_id=skill.id, revision_id=skill.current_revision_id)
         .execution_options(populate_existing=True)
     )
-    if not link or link.hold_state != "active":
+    if not link or link.hold_state not in ("active", "grace"):
         raise held()
     row = await db.scalar(
         select(SkillIntake)
-        .filter_by(**owner(skill), id=link.intake_id, state="committed")
+        .filter_by(
+            **owner(skill),
+            id=link.intake_id,
+            state="ready" if link.hold_state == "grace" else "committed",
+        )
         .execution_options(populate_existing=True)
     )
-    if not row or link.inspection_id != row.inspection_id:
+    if not row:
         raise held()
-    item = await inspection(db, row)
-    result = decision(row, item, rules, link.decision_digest if link.confirmed_at else None)
+    if link.hold_state == "grace":
+        if not link.grace_until or utc(link.grace_until) <= now() or row.generation != 1:
+            raise held()
+        current = decision(row, await inspection(db, row), rules)
+        if current["decision"] != "confirm" or current["decision_reasons"] != ["caution"]:
+            raise held()
+        row, item = await prior_evidence(db, link, row, rules)
+    else:
+        if link.inspection_id != row.inspection_id or not link.confirmed_at:
+            raise held()
+        item = await inspection(db, row)
+    result = decision(row, item, rules, link.decision_digest)
     if (
         result["decision"] != "allow"
         or result["decision_digest"] != link.decision_digest

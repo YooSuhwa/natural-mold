@@ -660,12 +660,16 @@ async def orphan_attachment_gc_run() -> int:
     removed = 0
     async with platform_session("scheduler.retention_gc", maker=async_session) as db:
         try:
-            from app.skills.intake.maintenance import backfill, sweep_abandoned
+            from app.skills.intake.maintenance import backfill, inventory_revisions, sweep_abandoned
             from app.skills.intake.workflow import purge
 
             await purge(db)
             await sweep_abandoned(db)
             await backfill(db, async_session)
+            await inventory_revisions(db)
+            from app.skills.intake.review import notify_new_reviewers
+
+            await notify_new_reviewers(db)
             from app.skills.intake.catalog import inspect_next
 
             await inspect_next(db)

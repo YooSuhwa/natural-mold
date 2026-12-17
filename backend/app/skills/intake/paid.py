@@ -49,6 +49,7 @@ def options(data):
         "repeats": data.repeats,
         "baseline_comparison": data.baseline_comparison,
         "trigger_enabled": data.trigger_enabled,
+        **({"trigger_only": True} if data.trigger_only else {}),
         "grader_model_id": data.grader_model_id,
     }
 
@@ -59,6 +60,19 @@ def fields(case):
 
 def positive(case):
     return fields(case).get("expected_skill", "target") not in (None, "")
+
+
+def validate_materials(cases, tree):
+    result = {}
+    for case in cases:
+        if not positive(case):
+            continue
+        for path in fields(case).get("files", []):
+            raw = tree[path]
+            if len(raw) > INPUT_LIMIT or b"\x00" in raw or path.lower() == "skill.md":
+                raise ValueError("invalid_material")
+            result[path] = raw.decode("utf-8")
+    return result
 
 
 async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, ModelPricing]:
@@ -85,7 +99,24 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, 
     triggers = (
         sum("expected_skill" in fields(c) for c in cases.evals) if opts["trigger_enabled"] else 0
     )
-    positives = sum(positive(c) for c in cases.evals)
+    only = opts.get("trigger_only", False)
+    if only and (
+        not triggers
+        or opts["baseline_comparison"]
+        or opts["repeats"] != 1
+        or opts.get("generate_cases")
+    ):
+        raise AppError(
+            "invalid_trigger_run", "선택 평가에는 선택 대상이 지정된 항목이 필요합니다.", 422
+        )
+    positives = 0 if only else sum(positive(c) for c in cases.evals)
+    if positives and any(fields(c).get("files") for c in cases.evals):
+        from .evidence import files
+
+        try:
+            validate_materials(cases.evals, dict(files(skill)))
+        except (KeyError, ValueError, OSError):
+            raise held() from None
     if opts.get("generate_cases"):
         if opts["repeats"] != 1 or opts["baseline_comparison"] or opts["trigger_enabled"]:
             raise held()
@@ -161,11 +192,13 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, 
             private_scoped(select(Skill), Skill, ctx)
             .where(Skill.id != skill.id)
             .order_by(Skill.id)
-            .limit(9)
+            .limit(100)
         )
         for other in others:
             try:
-                await verify(db, ctx, other, required=True)
+                proof = await verify(db, ctx, other, required=True)
+                if not proof or any(c["slug"] == other.slug for c in candidates):
+                    continue
             except AppError:
                 continue
             candidates.append(
@@ -174,10 +207,15 @@ async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, 
                     "name": other.name,
                     "description": other.description,
                     "revision": str(other.current_revision_id),
+                    "evidence": digest(proof.plan()),
                 }
             )
+            if len(candidates) == 10:
+                break
     for case in cases.evals:
-        if set(fields(case).get("acceptable_skills", [])) - {s["slug"] for s in candidates}:
+        if triggers and set(fields(case).get("acceptable_skills", [])) - {
+            s["slug"] for s in candidates
+        }:
             raise held()
     rates = digest(
         [
@@ -263,6 +301,11 @@ async def evaluate(db, context):
     tree = list(manifest(mounted, settings.skill_max_package_bytes))
     if digest_package_files(tree) != plan["skill"]["installation"][2]:
         raise held()
+    materials = (
+        {}
+        if plan["options"].get("trigger_only") or plan["options"].get("generate_cases")
+        else validate_materials(context.evals, dict(tree))
+    )
     instruction = dict(tree)["SKILL.md"].decode("utf-8")
     usage = LlmUsageCollector()
     events = []
@@ -392,7 +435,7 @@ async def evaluate(db, context):
                     / 3
                 )
                 negatives += int(not positive(case))
-        if not positive(case):
+        if opts.get("trigger_only") or not positive(case):
             continue
         for repeat in range(opts["repeats"]):
             arms = (
@@ -406,6 +449,7 @@ async def evaluate(db, context):
                     "Answer the task. No tools or external actions.",
                     {
                         "task": case["input"],
+                        "files": {path: materials[path] for path in info.get("files", [])},
                         "instructions": instruction if arm == "with_skill" else "",
                     },
                 )
@@ -461,8 +505,41 @@ async def evaluate(db, context):
                 row["pass_rate"] = sum(valid_scores) / len(valid_scores)
                 scores.append(row["pass_rate"])
     summary = {"case_count": len(rows), "calls": events, "status": benchmark["status"]}
-    if scores and len(scores) == sum(positive(c) for c in context.evals):
+    summary["comparison_digest"] = digest(
+        [plan[k] for k in ("v", "prompt", "cases", "options", "model", "provider", "rates")]
+        + [materials]
+    )
+    summary["trigger_only"] = bool(opts.get("trigger_only"))
+    summary["grader_model"] = plan["model"]
+    summary["missing_grades"] = sum(
+        g is None
+        for row, case in zip(rows, context.evals, strict=True)
+        if case.get("expected")
+        for arm in ("with_skill", "without_skill")
+        for g in row[arm]
+    )
+    if opts["baseline_comparison"] and benchmark["valid"]:
+        summary["pass_rate"] = benchmark["with_rate"]
+    elif (
+        not opts["baseline_comparison"]
+        and scores
+        and len(scores) == sum(positive(c) for c in context.evals)
+    ):
         summary["pass_rate"] = sum(scores) / len(scores)
+    summary["selection_errors"] = sum(
+        "error" in choice for row in rows for choice in row["selections"]
+    )
+    for expected, metric, key in (
+        (True, "target_recall", "target_recall"),
+        (False, "selection_rate", "false_positive_rate"),
+    ):
+        rates = [
+            row[metric]
+            for row, case in zip(rows, context.evals, strict=True)
+            if positive(case) == expected and metric in row
+        ]
+        if rates:
+            summary[key] = sum(rates) / len(rates)
     if triggers:
         summary["trigger_accuracy"] = sum(triggers) / len(triggers)
     return SkillEvaluationResult(
@@ -573,7 +650,7 @@ def slots(cases, opts):
         if opts["trigger_enabled"] and "expected_skill" in fields(c):
             for t in range(3):
                 yield f"select/{i}/{t}"
-        if positive(c):
+        if positive(c) and not opts.get("trigger_only"):
             for r in range(opts["repeats"]):
                 for arm in (
                     ["with_skill", "without_skill"]

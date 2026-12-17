@@ -101,6 +101,7 @@ class SkillRuntimeDescriptor:
     execution_profile: dict[str, Any] | None = None
     credential_bindings: dict[str, ResolvedCredential] = field(default_factory=dict)
     approval_default: dict[str, Any] | None = None
+    inspection: dict[str, Any] | None = None
 
 
 @dataclass
@@ -250,6 +251,7 @@ def _build_descriptor_from_skill_dict(
         name=str(raw.get("name") or slug),
         description=str(raw.get("description") or ""),
         original_storage_path=original,
+        inspection=raw.get("inspection"),
         runtime_storage_path=original,
         execution_profile=(
             raw.get("execution_profile") if isinstance(raw.get("execution_profile"), dict) else None

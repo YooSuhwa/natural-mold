@@ -40,6 +40,11 @@ async def request_review(db, row, proof):
         raise workflow.conflict()
     row.state = "awaiting_review"
     row.expires_at = now() + timedelta(days=30)
+    note = getattr(proof, "note", None)
+    if note:
+        from app.skills.staging import check_text
+
+        check_text(note)
     approval = ApprovalRequest(
         tenant_id=row.tenant_id,
         org_id=row.org_id,
@@ -60,6 +65,7 @@ async def request_review(db, row, proof):
                 "name": KIND,
                 "args": {
                     "decision_digest": proof.decision_digest,
+                    "note": note,
                     "score": item.report["score"],
                     "verdict": outcome["verdict"],
                     "source": row.source,
@@ -74,17 +80,7 @@ async def request_review(db, row, proof):
     db.add(approval)
     await db.flush()
     row.approval_id = approval.id
-    await notify(
-        db,
-        kind="approval.requested",
-        recipients=(await registrations.deciders(db, approval)) - {row.user_id},
-        tenant_id=row.tenant_id,
-        org_id=row.org_id,
-        target=Target("approval_request", approval.id, approval.agent_name),
-        actor_id=row.user_id,
-        payload={"source": "skill_intake", "action_count": 1},
-        link="/approvals",
-    )
+    await notify_reviewers(db, approval, row)
     await workflow.audit(db, row, "review_requested", row.user_id)
     await db.commit()
 
@@ -140,7 +136,7 @@ async def decide(db, ctx, approval, decisions):
         recipients=[row.user_id],
         tenant_id=row.tenant_id,
         org_id=row.org_id,
-        target=Target("approval_request", approval.id, approval.agent_name),
+        target=Target("approval_request", approval.id),
         actor_id=ctx.user_id,
         payload={"source": "skill_intake", "status": row.state},
         link="/skills",
@@ -149,3 +145,63 @@ async def decide(db, ctx, approval, decisions):
     await db.commit()
     await db.refresh(approval)
     return approval
+
+
+async def notify_reviewers(db, approval, row, *, initial=True):
+    from app.models.notification import Notification
+
+    recipients = (await registrations.deciders(db, approval)) - {row.user_id}
+    if not recipients and initial:
+        from .notices import status
+
+        await status(db, row, "unassigned")
+    notified = set(
+        await db.scalars(
+            select(Notification.user_id).filter_by(
+                tenant_id=row.tenant_id,
+                org_id=row.org_id,
+                kind="approval.requested",
+                target_type="approval_request",
+                target_id=approval.id,
+            )
+        )
+    )
+    recipients -= notified
+    if not recipients:
+        return 0
+    await notify(
+        db,
+        kind="approval.requested",
+        recipients=recipients,
+        tenant_id=row.tenant_id,
+        org_id=row.org_id,
+        target=Target("approval_request", approval.id),
+        actor_id=row.user_id,
+        payload={"source": "skill_intake", "action_count": 1},
+        link="/approvals",
+    )
+    return len(recipients)
+
+
+async def notify_new_reviewers(db):
+    from app.models.skill_intake import SkillIntake
+
+    query = (
+        select(ApprovalRequest, SkillIntake)
+        .join(SkillIntake, SkillIntake.approval_id == ApprovalRequest.id)
+        .where(
+            ApprovalRequest.source == "skill_intake",
+            ApprovalRequest.status == "pending",
+            ApprovalRequest.expires_at > now(),
+            SkillIntake.state == "awaiting_review",
+            SkillIntake.tenant_id == ApprovalRequest.tenant_id,
+            SkillIntake.org_id == ApprovalRequest.org_id,
+            SkillIntake.user_id == ApprovalRequest.requester_user_id,
+        )
+        .order_by(ApprovalRequest.created_at)
+    )
+    count = 0
+    for approval, row in await db.execute(query):
+        count += await notify_reviewers(db, approval, row, initial=False)
+    await db.commit()
+    return count

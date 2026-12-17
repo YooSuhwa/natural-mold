@@ -6,7 +6,9 @@ from datetime import timedelta
 from sqlalchemy import and_, or_, select
 
 from app.authz.org_context import OrgContext
+from app.authz.skill_intake_scope import installed_parent, revision_parent
 from app.database import tenant_session
+from app.exceptions import AppError
 from app.models.organization import Tenant
 from app.models.skill import Skill
 from app.models.skill_intake import SkillInspection, SkillInstallation, SkillIntake
@@ -15,12 +17,40 @@ from . import policy, scanner, workflow
 from .evidence import now, scope
 
 
-async def backfill(platform, maker):
+async def eligible_companies(platform, *, observe=False):
+    from app.authz.notifications import Target, notify
+    from app.models.organization import TenantRoleGrant
+
     eligible = []
     for tenant_id in await platform.scalars(select(Tenant.id).filter_by(status="active")):
-        rules = await policy.current(platform, tenant_id)
-        if rules.mode == "enforce" and not rules.stopped and "existing" in rules.sources:
+        try:
+            rules = await policy.current(platform, tenant_id)
+        except AppError:
+            admins = await platform.scalars(
+                select(TenantRoleGrant.user_id).filter_by(tenant_id=tenant_id, role="admin")
+            )
+            await notify(
+                platform,
+                kind="skill.inspection",
+                recipients=admins,
+                tenant_id=tenant_id,
+                org_id=None,
+                target=Target("skill_policy", tenant_id),
+                payload={"status": "invalid_policy"},
+            )
+            await platform.commit()
+            continue
+        if (
+            (rules.mode == "enforce" or observe and rules.mode == "observe")
+            and not rules.stopped
+            and "existing" in rules.sources
+        ):
             eligible.append(tenant_id)
+    return eligible
+
+
+async def backfill(platform, maker):
+    eligible = await eligible_companies(platform)
     if not eligible:
         return 0
     fingerprint = scanner.fingerprint()
@@ -35,10 +65,7 @@ async def backfill(platform, maker):
         select(Skill.id, Skill.org_id, Skill.tenant_id, Skill.user_id, Skill.current_revision_id)
         .outerjoin(
             SkillInstallation,
-            and_(
-                SkillInstallation.skill_id == Skill.id,
-                SkillInstallation.revision_id == Skill.current_revision_id,
-            ),
+            installed_parent(),
         )
         .outerjoin(SkillInspection, SkillInstallation.inspection_id == SkillInspection.id)
         .where(
@@ -49,9 +76,12 @@ async def backfill(platform, maker):
             or_(
                 SkillInstallation.id.is_(None),
                 and_(
+                    SkillInstallation.hold_state == "grace", SkillInstallation.grace_until <= now()
+                ),
+                and_(
                     SkillInstallation.hold_state == "active",
                     or_(
-                        SkillInspection.expires_at <= now(),
+                        SkillInspection.expires_at <= now() + timedelta(hours=48),
                         SkillInspection.fingerprint != fingerprint,
                     ),
                 ),
@@ -78,6 +108,7 @@ async def backfill(platform, maker):
                     f"scheduled/{key}/{revision}/{fingerprint}/{now().date()}",
                     "existing",
                     skill,
+                    scheduled=True,
                 )
                 count += 1
         except Exception:
@@ -134,4 +165,102 @@ async def sweep_abandoned(platform):
                 if not path.is_symlink() and path.is_dir() and path.stat().st_mtime <= cutoff:
                     await asyncio.to_thread(shutil.rmtree, path, ignore_errors=True)
                     count += int(not path.exists())
+    return count
+
+
+def _archive_record(revision, skill):
+    import hashlib
+
+    from app.config import settings
+    from app.exceptions import AppError
+    from app.skills.package_hash import PackageHashError, digest_package_files, manifest
+    from app.skills.packager import extract_package
+    from app.skills.staging import staging, validate
+    from app.storage.paths import resolve_company_data_path
+
+    result = {"version": 1, "checked_at": now().isoformat(), "state": "recovery_required"}
+    try:
+        suffix = f"skill-revisions/{skill.id}/r{revision.revision_number}/skill.zip"
+        if (
+            revision.storage_provider != "local"
+            or not revision.content_hash
+            or revision.object_key not in (suffix, f"tenants/{skill.tenant_id}/{suffix}")
+            or (revision.metadata_json or {}).get("snapshot_pruned")
+        ):
+            return result
+        archive = resolve_company_data_path(revision.object_key, skill.tenant_id)
+        if archive.stat().st_size > settings.skill_max_package_bytes or archive.is_symlink():
+            return result
+        with staging(skill.tenant_id) as root:
+            extract_package(archive.read_bytes(), root)
+            validate(root)
+            entries = list(manifest(root, settings.skill_max_package_bytes))
+            tree = digest_package_files(entries)
+            if tree != revision.content_hash and not (
+                len(entries) == 1
+                and entries[0][0] == "SKILL.md"
+                and hashlib.sha256(entries[0][1]).hexdigest() == revision.content_hash
+            ):
+                return result
+            result.update(state="preserved", execution_tree_hash=tree)
+    except (ValueError, OSError, AppError, PackageHashError):
+        pass
+    return result
+
+
+async def inventory_revisions(platform, *, refresh=False):
+    """Catalogue even unreferenced versions. Never infer a revision from a timestamp."""
+    import asyncio
+
+    from app.models.skill_revision import SkillRevision
+
+    eligible = await eligible_companies(platform, observe=True)
+    if not eligible:
+        return 0
+    checked = SkillRevision.metadata_json["intake_archive"]["checked_at"].as_string()
+    query = (
+        select(SkillRevision, Skill)
+        .join(Skill, revision_parent())
+        .where(
+            Skill.org_id.is_not(None),
+            Skill.tenant_id.is_not(None),
+            Skill.tenant_id.in_(eligible),
+            or_(Skill.current_revision_id.is_(None), Skill.current_revision_id != SkillRevision.id),
+        )
+        .order_by(checked.asc().nulls_first(), SkillRevision.id)
+        .limit(60)
+    )
+    if not refresh:
+        query = query.where(
+            or_(checked.is_(None), checked < (now() - timedelta(days=7)).isoformat())
+        )
+    records = (await platform.execute(query)).all()
+    count = 0
+    for rev, skill in records:
+        rules = await policy.current(platform, skill.tenant_id)
+        if rules.mode == "off" or rules.stopped or "existing" not in rules.sources:
+            continue
+        record = await asyncio.to_thread(_archive_record, rev, skill)
+        current = await platform.scalar(
+            select(SkillRevision)
+            .filter_by(
+                id=rev.id,
+                user_id=skill.user_id,
+                skill_id=skill.id,
+                object_key=rev.object_key,
+                content_hash=rev.content_hash,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if current:
+            if (current.metadata_json or {}).get("snapshot_pruned"):
+                record = {
+                    "version": 1,
+                    "checked_at": now().isoformat(),
+                    "state": "recovery_required",
+                }
+            current.metadata_json = {**(current.metadata_json or {}), "intake_archive": record}
+            count += 1
+        await platform.commit()
     return count

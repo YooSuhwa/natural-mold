@@ -70,6 +70,8 @@ def validate_cases(cases: list, *, slug: str | None = None):
         meta = case.get("metadata") or {}
         if not isinstance(meta, dict):
             raise ValueError("invalid_metadata")
+        if any(meta[key] != case[key] for key in meta.keys() & case.keys()):
+            raise ValueError("conflicting_metadata")
         fields = {**meta, **case}
         expected = fields.get("expected_skill")
         if (

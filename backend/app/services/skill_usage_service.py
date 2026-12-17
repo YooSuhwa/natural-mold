@@ -94,6 +94,7 @@ async def record_chat_execution(
     user_id: uuid.UUID,
     conversation_id: uuid.UUID | None,
     agent_id: uuid.UUID | None,
+    inspection: dict | None = None,
 ) -> SkillUsageEvent:
     """Append one chat ``execute_in_skill`` execution event."""
 
@@ -101,6 +102,10 @@ async def record_chat_execution(
         skill_id=skill_id,
         user_id=user_id,
         source_kind="chat_execution",
+        skill_revision_id=uuid.UUID(inspection["inspection"]["skill_revision_id"])
+        if inspection
+        else None,
+        execution_tree_hash=inspection["installation"][2] if inspection else None,
         conversation_id=conversation_id,
         agent_id=agent_id,
         tokens_in=0,
@@ -120,6 +125,7 @@ async def record_chat_execution_nonfatal(
     thread_id: str | None,
     agent_id: uuid.UUID | None,
     tenant_id: uuid.UUID,
+    inspection: dict | None = None,
 ) -> None:
     """Chat-path recorder — own session, swallows every failure.
 
@@ -142,6 +148,7 @@ async def record_chat_execution_nonfatal(
                 skill_id=skill_id,
                 user_id=user_id,
                 conversation_id=conversation_id,
+                inspection=inspection,
                 agent_id=agent_id,
             )
             await db.commit()

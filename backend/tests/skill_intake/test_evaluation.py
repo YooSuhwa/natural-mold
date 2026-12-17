@@ -56,7 +56,18 @@ def test_metrics():
 
 
 @pytest.mark.parametrize(
-    "mode", ["measured", "lost", "tamper", "stopped", "repriced", "cancel", "restart", "generate"]
+    "mode",
+    [
+        "trigger",
+        "measured",
+        "lost",
+        "tamper",
+        "stopped",
+        "repriced",
+        "cancel",
+        "restart",
+        "generate",
+    ],
 )
 async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     await setup(db, client, monkeypatch, tmp_path)
@@ -103,6 +114,8 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     await db.commit()
     path = f"/api/skills/{skill.id}/evaluations/{cases.id}"
     data = {"version": 2, "trigger_enabled": True}
+    if mode == "trigger":
+        data.update(trigger_only=True, baseline_comparison=False)
     if mode == "generate":
         data.update(generate_cases=True, trigger_enabled=False, baseline_comparison=False)
     if mode == "repriced":
@@ -115,7 +128,7 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     resp = await client.post(path + "/estimate", json=data)
     assert resp.status_code == 200, resp.text
     quoted = resp.json()
-    assert quoted["max_model_calls"] == (1 if mode == "generate" else 12)
+    assert quoted["max_model_calls"] == {"generate": 1, "trigger": 6}.get(mode, 12)
     data.update(
         quote_id=quoted["quote_id"],
         expires_at=quoted["expires_at"],
@@ -196,6 +209,13 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         return
     run = await worker.run_once(db, UUID(queued.json()["id"]))
     await db.commit()
+    if mode == "trigger":
+        assert run.status == "completed" and "pass_rate" not in run.summary
+        assert len(requested) == 6 and len(list(await db.scalars(select(Reservation)))) == 6
+        assert run.summary["trigger_accuracy"] == 0.5 and run.summary["target_recall"] == 0
+        assert run.summary["false_positive_rate"] == 0
+        assert (await client.get(path.rsplit("/", 1)[0] + "/version-stats")).json() == []
+        return
     if mode == "generate":
         assert run.status == "completed" and run.summary["status"] == "proposal"
         assert run.case_results == [

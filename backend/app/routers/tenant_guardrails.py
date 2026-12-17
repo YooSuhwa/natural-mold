@@ -12,8 +12,9 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.org_context import OrgContext
 from app.authz.policies import GOVERNANCE, SELF, authz_policy
-from app.dependencies import CurrentUser, get_current_user, get_db, verify_csrf
+from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.exceptions import AppError
 from app.routers.conversation_gate_http import (
     BoundedConversationJsonRoute,
@@ -339,9 +340,18 @@ async def put_registration_settings(
 
 
 def _intake_view(context):
-    rules = IntakePolicy.model_validate((context.tenant.settings or {}).get("skill_intake", {}))
+    try:
+        rules = IntakePolicy.model_validate((context.tenant.settings or {}).get("skill_intake", {}))
+        content = rules.model_dump(mode="json", exclude={"exceptions"})
+    except ValueError:
+        content = {
+            **IntakePolicy(stopped=True, execution_stopped=True).model_dump(
+                mode="json", exclude={"exceptions"}
+            ),
+            "invalid": True,
+        }
     return JSONResponse(
-        content=rules.model_dump(mode="json", exclude={"exceptions"}),
+        content=content,
         headers={"ETag": etag(context.tenant.updated_at)},
     )
 
@@ -352,7 +362,7 @@ async def get_intake_policy(context: TenantAdminContext = Depends(company_contex
     return _intake_view(context)
 
 
-async def _intake_admin(db, context, match=None, *, read=False):
+async def _intake_admin(db, context, match=None, *, read=False, repair: IntakePolicy | None = None):
     fresh = await load_tenant_admin_context(
         db, context.actor, TenantAdminTarget(context.tenant.id, permission="can_manage_tenant")
     )
@@ -361,7 +371,18 @@ async def _intake_admin(db, context, match=None, *, read=False):
             raise AppError("version_required", "최신 설정을 먼저 불러와 주세요.", 428)
         if parse_version(match, quoted=True) != utc_timestamp(fresh.tenant.updated_at):
             raise AppError("stale_version", "설정이 바뀌었습니다. 다시 확인해 주세요.", 412)
-    return fresh, IntakePolicy.model_validate((fresh.tenant.settings or {}).get("skill_intake", {}))
+    try:
+        return fresh, IntakePolicy.model_validate(
+            (fresh.tenant.settings or {}).get("skill_intake", {})
+        )
+    except ValueError:
+        if repair is None:
+            raise AppError("invalid_policy", "반입 정책을 먼저 복구해 주세요.", 409) from None
+        if not (repair.stopped and repair.execution_stopped and repair.mode == "off"):
+            raise AppError(
+                "invalid_policy", "검사와 실행을 중지한 상태로 먼저 복구해 주세요.", 409
+            ) from None
+        return fresh, IntakePolicy()
 
 
 async def _save_intake(db, fresh, rules):
@@ -393,7 +414,7 @@ async def update_intake_policy(
     if_match: str | None = Header(None),
     _csrf: None = Depends(verify_csrf),
 ):
-    fresh, rules = await _intake_admin(db, context, if_match)
+    fresh, rules = await _intake_admin(db, context, if_match, repair=payload)
     payload.version = rules.version
     payload.exceptions = rules.exceptions
     await _save_intake(db, fresh, payload)
@@ -453,3 +474,36 @@ async def delete_intake_exception(
     rules.exceptions = [r for r in rules.exceptions if r.id != exception_id]
     await _save_intake(db, fresh, rules)
     return Response(status_code=204)
+
+
+@router.get("/skill-intake/operations")
+@authz_policy(GOVERNANCE)
+async def intake_operations(
+    ctx: OrgContext = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+    context: TenantAdminContext = Depends(company_context),
+):
+    from app.skills.intake.requests import operations
+
+    if context.tenant.id != ctx.tenant_id:
+        raise AppError("not_found", "회사를 찾을 수 없습니다.", 404)
+    await _intake_admin(db, context, read=True)
+    return await operations(db, ctx)
+
+
+@router.post("/skill-intake/operations/{intake_id}/retry", status_code=202)
+@authz_policy(GOVERNANCE)
+async def retry_intake_failure(
+    intake_id: UUID,
+    key: str = Header(alias="Idempotency-Key", min_length=1, max_length=200),
+    ctx: OrgContext = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+    context: TenantAdminContext = Depends(company_context),
+    _csrf: None = Depends(verify_csrf),
+):
+    from app.skills.intake.requests import admin_retry
+
+    if context.tenant.id != ctx.tenant_id:
+        raise AppError("not_found", "회사를 찾을 수 없습니다.", 404)
+    await _intake_admin(db, context, read=True)
+    return await admin_retry(db, ctx, key, intake_id)

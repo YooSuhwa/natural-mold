@@ -150,3 +150,13 @@
 |시험 자료|임시 로그는 /tmp/d0749 아래 regfinal, retryall, catpg2, pgrole, guarded, pyright, vit에 있다. 임시 DB와 서버는 검증 후 종료한다. 공유 데이터와 환경 파일은 수정하지 않았다.|
 
 원본 기획서의 34개 항목은 위 표에서 각각 구현과 검증 수준을 구분했다. 표에 미검증으로 적힌 운영·실연동 항목은 출시 승인에 포함하지 않는다. 원격 push, PR, 원격 CI, 병합과 배포는 수행하지 않았다.
+
+## 34개 항목 재대조와 보강 1차
+
+추가 작업 기준 e85aaa352061e7126b6cebd9de95f940cf23f6f4. 위의 1차 구현 기록에서 남긴 과제 중 현재 상태는 이 절 이후를 우선한다.
+
+- 01·09·10·11·17·19–22. D/maintenance, workflow, worker, evidence, notices, review, requests, catalog, approvals/inbox, notification_queries, tenant_guardrails 및 i120d_intake_lifecycle. 동일한 파일과 선언의 정기 갱신에 한해 이전 SAFE 근거의 잔여 시간과 24시간 중 짧은 기간을 적용한다. 수동 재검사, 불완전 검사와 필수 차단은 즉시 중지한다. 알림의 수신 권한은 열람 시 다시 확인한다. 조직 관리자 변경 후 새 검토자 알림, 손상 정책 중지 복구, 현재 조직 실패 집계·재시도, 플랫폼 원본 보류 알림을 추가했다. test_remaining, test_lifecycle, test_h02_migration 21건 통과.
+- 02–05·12–15·23–24. D/scanner, attachments, policy. 해석 불가능한 의존성은 미완료로 유지한다. 환경 변수명만 추출하고 GitHub 허용 목록은 매 판정 때 대조한다. 동일 조직·소유자·대화·목적·첨부 바이트에 유효한 원본만 재사용한다. 12개 내장 파일 복사본을 격리 CLI로 다시 검사했다. 허용 4, 확인 5, 미완료 2, 필수 차단 1로 유지됐다.
+- 06–08·27–31. D/paid, evaluation, requests, skill_evaluation_service, skill_evaluation 스키마. 2건의 선택 전용 평가를 추가하기 전 422를 확인했다. 수정 후 로컬 모델 대역에서 6회만 예약·실행하고 일반 통계에서 제외한다. 동일한 허용 자료만 양쪽에 전달하며 비교 조건과 유효한 쌍을 분리한다. test_evaluation과 알림 마이그레이션 14건 통과.
+- 과거 파일은 skill_revisions의 보관본을 원래 해시와 대조했다. 새 채팅 사용 기록에는 실행 당시 revision과 tree hash를 추가했다. 기존에 버전 정보가 없는 사용 기록은 미확인으로 집계한다. DB 원본에 해당 연결 정보가 없어 과거 사용 버전을 확정할 수 없다.
+- 전용 PostgreSQL에서 i119d → i120d → i119d → i120d, S0·D 8건, RLS·권한 97건 통과. 사용 기록·유예·알림이 남아 있는 경우 i120d 하향은 거절한다. 넓은 회귀 1차 1721 통과, 6개 PostgreSQL 별도, 정책 버전 하한 변경과 겹친 OpenAPI 스냅숏 1건 실패 후 계약을 다시 생성하고 재검증 중이다.

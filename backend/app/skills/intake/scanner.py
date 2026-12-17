@@ -21,7 +21,7 @@ def fingerprint() -> str:
         [
             settings.skill_inspector_image,
             VERSION,
-            "moldy/2",
+            "moldy/3",
             "nfc/1",
             "yaml/1",
             "offline",
@@ -56,9 +56,73 @@ def profile(root: Path, *, name: str, description: str | None, external: dict) -
     }
 
 
+def unresolved(name, body):
+    import tomllib
+
+    def pinned(spec):
+        return re.fullmatch(r"[\w.-]+(?:\[[\w.,-]+\])?\s*==\s*[\w.+!-]+", spec.strip())
+
+    try:
+        if name == "requirements.txt":
+            return any(
+                not pinned(line)
+                for raw in body.splitlines()
+                if (line := raw.partition("#")[0].strip())
+            )
+        if name == "pyproject.toml":
+            doc = tomllib.loads(body)
+            project = doc.get("project", {})
+            return (
+                "dependencies" in project.get("dynamic", [])
+                or "poetry" in doc.get("tool", {})
+                or any(
+                    not pinned(item)
+                    for item in [
+                        *project.get("dependencies", []),
+                        *doc.get("build-system", {}).get("requires", []),
+                        *(
+                            spec
+                            for group in project.get("optional-dependencies", {}).values()
+                            for spec in group
+                        ),
+                    ]
+                )
+            )
+        if name == "package.json":
+            doc = json.loads(body)
+            return any(
+                not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][\w.-]+)?", v)
+                for group in (
+                    "dependencies",
+                    "devDependencies",
+                    "optionalDependencies",
+                    "peerDependencies",
+                )
+                for v in doc.get(group, {}).values()
+            )
+        if name == "package-lock.json":
+            items = json.loads(body)["packages"]
+            return any(not item.get("version") for key, item in items.items() if key)
+        return name in {
+            "Pipfile",
+            "Pipfile.lock",
+            "poetry.lock",
+            "uv.lock",
+            "yarn.lock",
+            "pnpm-lock.yaml",
+            "Cargo.toml",
+            "go.mod",
+            "Gemfile",
+            "pom.xml",
+        }
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return True
+
+
 def local_rules(root: Path, declared: dict) -> dict:
     findings = []
     domains = set(declared.get("network_domains", []))
+    environment = set()
     scripts = shell = 0
     missing = set()
     for name, data in manifest(root, settings.skill_max_package_bytes):
@@ -80,6 +144,12 @@ def local_rules(root: Path, declared: dict) -> dict:
             "MR1": ("LOW", extension in {".sh", ".ps1", ".bat", ".exe"}),
             "ME1": ("MEDIUM", re.search(r"\b(?:os\.environ|os\.getenv|process\.env)\b", body)),
         }
+        environment.update(
+            re.findall(
+                r"""(?:os\.(?:environ(?:\.get)?|getenv)\s*[\[(]\s*['"]|process\.env\.)([A-Za-z_]\w{0,63})\b""",
+                body,
+            )
+        )
         for host in re.findall(r"https?://([a-zA-Z0-9.-]+)", body):
             if host.lower() not in declared.get("network_domains", []):
                 checks["MN1"] = ("MEDIUM", True)
@@ -94,12 +164,10 @@ def local_rules(root: Path, declared: dict) -> dict:
             "package-lock.json",
         } and osv_version() in ("expired", "missing"):
             missing.add("osv_" + osv_version())
-        if path.name == "requirements.txt" and any(
-            line.strip() and not line.startswith("#") and "==" not in line
-            for line in body.splitlines()
-        ):
+        if unresolved(path.name, body):
             missing.add("unresolved_dependency")
     return {
+        "environment": sorted(environment),
         "scripts": scripts,
         "shell": shell,
         "domains": sorted(domains),
@@ -234,9 +302,12 @@ async def scan(root: Path, declared: dict) -> dict:
             "SKILLSPECTOR_OSV_DB_PATH=/osv",
         ]
         if settings.skill_osv_root and osv_version() not in ("expired", "missing"):
-            args.extend(
-                ["-v", f"{await asyncio.to_thread(Path(settings.skill_osv_root).resolve)}:/osv:ro"]
-            )
+            from .osv import version
+
+            snapshot = await asyncio.to_thread(Path(settings.skill_osv_root).resolve, strict=True)
+            if await asyncio.to_thread(version, snapshot) != osv_version():
+                raise ValueError("snapshot_changed")
+            args.extend(["-v", f"{snapshot}:/osv:ro"])
         args.extend([image, "scan", "/pkg", "--no-llm", "-f", "json"])
         proc = await asyncio.create_subprocess_exec(
             *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE

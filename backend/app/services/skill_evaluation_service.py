@@ -362,6 +362,7 @@ async def version_stats(
                         SkillEvaluationRun.skill_version,
                         SkillEvaluationRun.skill_content_hash,
                         SkillEvaluationRun.summary,
+                        SkillEvaluationRun.eval_schema_version,
                         SkillEvaluationRun.benchmark,
                         SkillEvaluationRun.created_at,
                     )
@@ -372,14 +373,20 @@ async def version_stats(
         .scalars()
         .all()
     )
-    groups: dict[tuple[str | None, str | None], list[SkillEvaluationRun]] = {}
+    groups: dict[tuple[str | None, str | None, str], list[SkillEvaluationRun]] = {}
     for run in rows:
-        if (run.summary or {}).get("status") != "proposal":
-            groups.setdefault((run.skill_version, run.skill_content_hash), []).append(run)
+        summary = run.summary or {}
+        if summary.get("status") == "proposal" or summary.get("trigger_only"):
+            continue
+        comparison = str(
+            summary.get("comparison_digest")
+            or (run.id if run.eval_schema_version == 2 else "legacy")
+        )
+        groups.setdefault((run.skill_version, run.skill_content_hash, comparison), []).append(run)
 
     stats = [
         _version_group_stats(version, content_hash, runs)
-        for (version, content_hash), runs in groups.items()
+        for (version, content_hash, _), runs in groups.items()
     ]
     stats.sort(key=lambda item: item.last_run_at)
     return stats
