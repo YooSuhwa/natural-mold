@@ -137,7 +137,8 @@ def test_osv_replacement_and_integrity(tmp_path):
     assert osv.version(store / "current") == "missing"
 
 
-async def test_schedule_and_resume(client, db, tmp_path, monkeypatch):
+@pytest.mark.parametrize("system_origin", [False, True])
+async def test_schedule_and_resume(client, db, tmp_path, monkeypatch, system_origin):
     from app.skills.creation import TextSkillCreation
     from app.skills.intake import evidence, maintenance
     from tests.authz.unit_scope_fixture import create_test_text_skill
@@ -152,6 +153,7 @@ async def test_schedule_and_resume(client, db, tmp_path, monkeypatch):
         ),
         ctx,
     )
+    skill.is_system = system_origin
     await db.commit()
     with pytest.raises(AppError):
         await evidence.verify(db, ctx, skill)

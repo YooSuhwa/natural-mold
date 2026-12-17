@@ -191,3 +191,53 @@ async def test_read_and_model_refuse_changed_mount():
     with pytest.raises(PermissionError):
         await guard.awrap_model_call("model", handler)
     handler.assert_awaited_once_with("read_file")
+
+
+async def test_overlapping_scans_keep_independent_decisions(client, db, tmp_path, monkeypatch):
+    await setup(db, client, monkeypatch, tmp_path)
+    calls = []
+
+    async def scan(root, profile):
+        calls.append(root)
+        return await safe(root, profile)
+
+    monkeypatch.setattr(scanner, "scan", scan)
+    first, second = [
+        ROOT
+        + "/"
+        + (await client.post(ROOT + "/text", headers={"Idempotency-Key": key}, json=TEXT)).json()[
+            "id"
+        ]
+        for key in ("original", "overlap")
+    ]
+    assert first != second
+    await run_job()
+    await run_job()
+    a, b = [(await client.get(url)).json() for url in (first, second)]
+    assert a["state"] == b["state"] == "ready"
+    assert a["report_digest"] == b["report_digest"]
+    assert a["decision_digest"] != b["decision_digest"]
+    assert len(calls) == 1
+    assert (await client.delete(first)).status_code == 204
+    assert (await client.get(second)).json()["state"] == "ready"
+
+
+async def test_sweep_only_abandoned_directories(client, db, tmp_path, monkeypatch):
+    import time
+    from uuid import uuid4
+
+    from app.skills.intake import maintenance
+
+    await setup(db, client, monkeypatch, tmp_path)
+    response = await client.post(ROOT + "/text", headers=KEY, json=TEXT)
+    root = tmp_path / "tenants" / str(TEST_TENANT_ID) / "skill-intake"
+    active = root / response.json()["id"]
+    stale, fresh, unexpected = (root / name for name in (str(uuid4()), str(uuid4()), "other"))
+    for path in (stale, fresh, unexpected):
+        path.mkdir()
+    old = time.time() - 86400
+    for path in (active, stale, unexpected):
+        os.utime(path, (old, old))
+    assert await maintenance.sweep_abandoned(db) == 1
+    assert not stale.exists()
+    assert active.exists() and fresh.exists() and unexpected.exists()

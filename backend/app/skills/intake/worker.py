@@ -1,4 +1,6 @@
 import asyncio
+import fcntl
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from uuid import UUID
 
@@ -9,7 +11,7 @@ from app.authz.org_context import OrgContext
 from app.jobs.context import JobContext
 from app.jobs.registry import JobCanceled
 from app.models.job import Job
-from app.models.skill_intake import SkillInspection
+from app.models.skill_intake import SkillInspection, SkillIntake
 from app.services.execution_contract.identity import digest
 from app.skills.package_hash import compute_package_tree_hash
 
@@ -42,6 +44,52 @@ async def fence(db, ctx, job):
     return row
 
 
+@asynccontextmanager
+async def scan_slot(job, path):
+    # A small fixed set of locks on the same volume as the inspected packages.
+    # No database connection or row lock is held during the scan.
+    with path.open("ab") as lock:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                await asyncio.sleep(1)
+                await job.progress(10)
+                job.check_canceled()
+                if not job.owns_lease(asyncio.get_running_loop().time()):
+                    raise JobCanceled from None
+        yield
+
+
+async def overlapping_result(db, row, fingerprint):
+    previous = await db.scalar(
+        select(SkillInspection)
+        .filter_by(
+            **owner(row),
+            fingerprint=fingerprint,
+            content_hash=row.content_hash,
+            profile_digest=row.profile_digest,
+        )
+        .where(
+            SkillInspection.intake_id != row.id,
+            SkillInspection.created_at
+            >= select(SkillIntake.created_at).filter_by(**owner(row), id=row.id).scalar_subquery(),
+            SkillInspection.expires_at > now(),
+        )
+        .order_by(SkillInspection.created_at.desc())
+        .limit(1)
+    )
+    if (
+        previous
+        and previous.report_digest == digest(previous.report)
+        and previous.report.get("complete")
+        and previous.report.get("execution_successful")
+    ):
+        return previous.report, previous.expires_at
+    return None
+
+
 async def inspect(job: JobContext) -> dict:
     if not job.actor_id:
         raise JobCanceled
@@ -51,27 +99,42 @@ async def inspect(job: JobContext) -> dict:
         row = await fence(db, ctx, job)
         root = stage(row)
         expected = row.content_hash
-        profile = row.source_ref["profile"]
         fingerprint = scanner.fingerprint()
+        slot = digest(
+            [str(ctx.org_id), str(ctx.user_id), expected, row.profile_digest, fingerprint]
+        )[:3]
         await db.commit()
+    async with scan_slot(job, root.parent.parent / f".lock-{slot}"):
+        async with job.session() as db:
+            row = await fence(db, ctx, job)
+            profile = row.source_ref["profile"]
+            cached = await overlapping_result(db, row, fingerprint)
+            await db.commit()
+        return await complete(job, ctx, root, expected, profile, fingerprint, cached)
+
+
+async def complete(job, ctx, root, expected, profile, fingerprint, cached):
     try:
         if await asyncio.to_thread(compute_package_tree_hash, root) != expected:
             raise ValueError
-        task = asyncio.create_task(scanner.scan(root, profile))
-        try:
-            async with asyncio.timeout(270):
-                while not task.done():
-                    await asyncio.wait([task], timeout=20)
-                    if not task.done():
-                        await job.progress(45)
-                        job.check_canceled()
-                        if not job.owns_lease(asyncio.get_running_loop().time()):
-                            raise JobCanceled
-                report = task.result()
-        finally:
-            if not task.done():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
+        if cached:
+            report = cached[0]
+        else:
+            task = asyncio.create_task(scanner.scan(root, profile))
+            try:
+                async with asyncio.timeout(270):
+                    while not task.done():
+                        await asyncio.wait([task], timeout=20)
+                        if not task.done():
+                            await job.progress(45)
+                            job.check_canceled()
+                            if not job.owns_lease(asyncio.get_running_loop().time()):
+                                raise JobCanceled
+                    report = task.result()
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
         if (
             await asyncio.to_thread(compute_package_tree_hash, root) != expected
             or fingerprint != scanner.fingerprint()
@@ -96,7 +159,7 @@ async def inspect(job: JobContext) -> dict:
             fingerprint=fingerprint,
             report=report,
             report_digest=digest(report),
-            expires_at=now() + timedelta(days=38),
+            expires_at=cached[1] if cached else now() + timedelta(days=38),
         )
         db.add(item)
         await db.flush()

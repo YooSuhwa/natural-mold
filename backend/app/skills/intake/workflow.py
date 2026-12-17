@@ -502,7 +502,7 @@ async def legacy_submission(db, ctx, request, source, body):
 
 
 async def revision_changed(db, skill, *, initial=False):
-    if not skill.tenant_id or not skill.org_id or skill.is_system:
+    if not skill.tenant_id or not skill.org_id or not skill.user_id:
         return
     rules = await policy.current(db, skill.tenant_id)
     if rules.stopped or "existing" not in rules.sources or rules.mode == "off":

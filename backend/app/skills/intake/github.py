@@ -74,45 +74,81 @@ def parse(url):
     return "/".join(parts[:2]).lower(), parts[3:]
 
 
-async def fetch(url, limit=1024**2):
+def redirect_targets(url):
+    archive = re.fullmatch(
+        r"https://codeload\.github\.com/([\w.-]+/[\w.-]+)/zip/([a-f0-9]{40})", url, re.ASCII
+    )
+    if not archive:
+        # A metadata or ref lookup must never move to a different repository or ref.
+        return {url}
+    repo, sha = archive.groups()
+    return {
+        url,
+        f"https://codeload.github.com/{repo}/legacy.zip/{sha}",
+        f"https://github.com/{repo}/archive/{sha}.zip",
+        f"https://api.github.com/repos/{repo}/zipball/{sha}",
+    }
+
+
+def count_request():
     current = time.monotonic()
     while requests and requests[0] < current - 3600:
         requests.popleft()
     if len(requests) >= 1000:
         raise AppError("rate_limit", "잠시 후 다시 시도해 주세요.", 429)
     requests.append(current)
+
+
+async def fetch(url, limit=1024**2):
+    allowed = redirect_targets(url)
     try:
-        async with (
-            asyncio.timeout(60),
-            outbound_http_client(
-                https_only=True,
-                ssrf_guard=True,
-                follow_redirects=False,
-                environment_proxies=False,
-                headers={"Accept-Encoding": "identity"},
-            ) as client,
-            client.stream("GET", url) as response,
-        ):
-            if response.status_code == 429 or response.headers.get("x-ratelimit-remaining") == "0":
-                raise AppError(
-                    "rate_limit",
-                    "GitHub 요청 한도를 초과했습니다.",
-                    429,
-                    details={"retry_after": response.headers.get("retry-after", "60")[:12]},
-                )
-            if response.status_code == 404:
-                raise AppError("source_missing", "공개 버전을 찾을 수 없습니다.", 404)
-            if (
-                response.status_code != 200
-                or response.headers.get("content-encoding", "identity") != "identity"
-            ):
-                raise AppError("source_denied", "공개 저장소에 접근할 수 없습니다.", 403)
-            buf = bytearray()
-            async for chunk in response.aiter_raw():
-                if len(buf) + len(chunk) > limit:
-                    raise AppError("package_too_large", "저장소 크기 한도를 초과했습니다.", 413)
-                buf.extend(chunk)
-            return bytes(buf)
+        async with asyncio.timeout(60):
+            for hop in range(4):
+                count_request()
+                async with (
+                    outbound_http_client(
+                        https_only=True,
+                        ssrf_guard=True,
+                        follow_redirects=False,
+                        environment_proxies=False,
+                        headers={"Accept-Encoding": "identity"},
+                    ) as client,
+                    client.stream("GET", url) as response,
+                ):
+                    if response.is_redirect:
+                        destination = response.headers.get("location")
+                        if not destination or destination not in allowed or hop == 3:
+                            raise invalid()
+                        url = destination
+                        continue
+                    if (
+                        response.status_code == 429
+                        or response.headers.get("x-ratelimit-remaining") == "0"
+                    ):
+                        raise AppError(
+                            "rate_limit",
+                            "GitHub 요청 한도를 초과했습니다.",
+                            429,
+                            details={"retry_after": response.headers.get("retry-after", "60")[:12]},
+                        )
+                    if response.status_code == 422 and "/commits/" in url:
+                        raise AppError("source_missing", "해당 버전을 찾을 수 없습니다.", 422)
+                    if response.status_code == 404:
+                        raise AppError("source_missing", "공개 버전을 찾을 수 없습니다.", 404)
+                    if (
+                        response.status_code != 200
+                        or response.headers.get("content-encoding", "identity") != "identity"
+                    ):
+                        raise AppError("source_denied", "공개 저장소에 접근할 수 없습니다.", 403)
+                    buf = bytearray()
+                    async for chunk in response.aiter_raw():
+                        if len(buf) + len(chunk) > limit:
+                            raise AppError(
+                                "package_too_large", "저장소 크기 한도를 초과했습니다.", 413
+                            )
+                        buf.extend(chunk)
+                    return bytes(buf)
+        raise invalid()
     except (TimeoutError, httpx.HTTPError):
         raise AppError("source_unavailable", "저장소를 다시 확인해 주세요.", 502) from None
 
@@ -156,13 +192,14 @@ async def resolve(rules, data):
                 await fetch(f"https://api.github.com/repos/{repo}/commits/{quote(ref, safe='')}")
             )
         except AppError as exc:
-            if exc.status == 404:
+            if exc.status == 404 or (exc.status == 422 and exc.code == "source_missing"):
                 continue
             raise
         sha = obj.get("sha")
         if not isinstance(sha, str) or not re.fullmatch("[a-f0-9]{40}", sha):
             raise invalid()
-        sub = "/".join(tail[len(ref.split("/")) :]).removesuffix("SKILL.md").strip("/")
+        parts = tail[len(ref.split("/")) :]
+        sub = "/".join(parts[:-1] if parts[-1:] == ["SKILL.md"] else parts)
         found.append({"repo": repo, "commit": sha, "prefix": sub})
     if len(found) != 1:
         raise AppError("ambiguous_ref", "브랜치나 태그를 정확히 입력해 주세요.", 422)

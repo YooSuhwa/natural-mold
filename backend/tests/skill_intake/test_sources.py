@@ -120,3 +120,71 @@ async def test_private_archive(client, db, tmp_path, monkeypatch, purpose):
     else:
         assert (await client.delete(ROOT + "/" + upload_id)).status_code == 204
         assert (await client.post(url + "/commit", headers=KEY, json=proof)).status_code == 409
+
+
+async def test_ref_candidates_and_exact_blob(monkeypatch):
+    async def fake(url):
+        if "/commits/" not in url:
+            return b'{"private":false, "full_name":"sample/memo", "default_branch":"main"}'
+        if url.endswith("/commits/main"):
+            return json.dumps({"sha": SHA}).encode()
+        raise AppError("source_missing", "missing", 422)
+
+    monkeypatch.setattr(github, "fetch", fake)
+    rules = github.policy.Policy(mode="enforce", sources=["github"], repositories=["sample/memo"])
+    ref = await github.resolve(
+        rules,
+        github.GitHub(
+            url="https://github.com/sample/memo/blob/main/mySKILL.md/SKILL.md",
+            external_consent=True,
+        ),
+    )
+    assert ref == {"commit": SHA, "prefix": "mySKILL.md", "repo": "sample/memo"}
+
+
+async def test_pinned_redirects(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    import httpx
+
+    start = f"https://codeload.github.com/sample/memo/zip/{SHA}"
+    archive = f"https://github.com/sample/memo/archive/{SHA}.zip"
+    seen = []
+    redirects = []
+
+    class Data(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"test"
+
+    def respond(req):
+        seen.append(str(req.url))
+        if redirects:
+            return httpx.Response(302, headers={"Location": redirects.pop(0)})
+        return httpx.Response(200, stream=Data())
+
+    @asynccontextmanager
+    async def client(**kwargs):
+        assert kwargs["ssrf_guard"] and kwargs["https_only"] and not kwargs["follow_redirects"]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as stub:
+            yield stub
+
+    monkeypatch.setattr(github, "outbound_http_client", client)
+    for url in (
+        archive.replace("sample", "other"),
+        archive.replace("https", "http"),
+        archive.replace(SHA, "b" * 40),
+        archive + "?foo",
+        archive.replace("github.com", "github.com.invalid"),
+    ):
+        redirects.append(url)
+        with pytest.raises(AppError):
+            await github.fetch(start)
+        assert seen == [start]
+        seen.clear()
+
+    redirects.extend([archive, start, archive, start])
+    with pytest.raises(AppError):
+        await github.fetch(start)
+    assert seen == [start, archive, start, archive]
+    redirects.extend([archive, start, archive])
+    assert await github.fetch(start) == b"test"
