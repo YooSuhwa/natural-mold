@@ -270,6 +270,7 @@ def upgrade() -> None:
             owner_generation INTEGER NOT NULL,
             run_id UUID,
             storage_id VARCHAR,
+            spend_event_id UUID,
             started_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
             ended_at TIMESTAMP WITH TIME ZONE,
             outcome VARCHAR,
@@ -297,6 +298,9 @@ def upgrade() -> None:
             FOREIGN KEY(run_id, storage_id) REFERENCES conversation_run_tool_receipts (run_id,
                 tool_call_id),
             CHECK (storage_id IS NULL OR (run_id IS NOT NULL AND org_id IS NOT NULL)),
+            CHECK (storage_id IS NULL OR spend_event_id IS NULL),
+            UNIQUE (tenant_id, spend_event_id),
+            FOREIGN KEY(tenant_id, spend_event_id) REFERENCES spend_events (tenant_id, event_id),
             UNIQUE (tenant_id, scope_kind, scope_id, effect_id, attempt_no),
             CHECK (attempt_no > 0 AND owner_generation > 0),
             FOREIGN KEY(tenant_id) REFERENCES tenants (id)
@@ -449,20 +453,15 @@ def upgrade() -> None:
         BEGIN
           IF current_setting('app.execution_worker', true) IS DISTINCT FROM '1' THEN
             IF TG_TABLE_NAME = 'conversation_run_inputs' THEN
-              IF OLD.execution_request_id IS NOT NULL AND
-                (NEW.run_id IS DISTINCT FROM OLD.run_id OR
-                 NEW.execution_request_id IS DISTINCT FROM OLD.execution_request_id OR
-                 NEW.input_payload::text IS DISTINCT FROM OLD.input_payload::text) THEN
+              IF OLD.execution_request_id IS NOT NULL OR NEW.execution_request_id IS NOT NULL THEN
                 RAISE EXCEPTION 'execution_worker_required';
               END IF;
             ELSIF TG_OP = 'INSERT' THEN
               IF NEW.source='resume' AND EXISTS (SELECT 1 FROM conversation_runs
                  WHERE id=NEW.parent_run_id AND execution_contract_version IS NOT NULL)
               THEN RAISE EXCEPTION 'execution_worker_required'; END IF;
-            ELSIF OLD.execution_contract_version IS NOT NULL AND
-                 (NEW.status='running' OR
-                  NEW.execution_contract_version IS DISTINCT FROM OLD.execution_contract_version)
-              THEN
+            ELSIF OLD.execution_contract_version IS NOT NULL OR
+                  NEW.execution_contract_version IS NOT NULL THEN
               RAISE EXCEPTION 'execution_worker_required';
             END IF;
           END IF;
@@ -481,6 +480,9 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("SET LOCAL app.scope = 'platform'")
     db = op.get_bind()
+    # Block producers until both the evidence check and the transactional DDL finish.
+    tables = ("conversation_runs", "conversation_run_inputs", *TABLES)
+    db.execute(sa.text("LOCK TABLE " + ", ".join(tables) + " IN ACCESS EXCLUSIVE MODE"))
     for name in TABLES:
         if db.scalar(sa.select(sa.literal(1)).select_from(sa.table(name)).limit(1)):
             raise RuntimeError("execution contract evidence must be retained")

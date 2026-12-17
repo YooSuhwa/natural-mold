@@ -132,3 +132,38 @@ async def test_g07_period_change_rechecks_cap_and_atomic_bundle(db):
         )
         == 1
     )
+
+
+async def test_approval_must_match_paid_plan(db):
+    _, actor, fence = await owned(db)
+    row = await plan_effect(db, actor, intent())
+    hold = await reserve(db, row, Quote(Decimal(70), "price", "test"))
+    await db.commit()
+    pins = Pins(fence.tenant, plan_digest="c" * 64, approved_digest="c" * 64)
+    with pytest.raises(ContractError, match="stale"):
+        await claim_effect(db, row.effect_id, fence, row.plan_digest, pins=pins)
+    assert hold.state == "reserved"
+
+
+@pytest.mark.parametrize("outcome", ["charged", "unknown", "unsent"])
+async def test_conflicting_proof_keeps_reservation(db, outcome):
+    _, actor, fence = await owned(db)
+    row = await plan_effect(db, actor, intent())
+    hold = await reserve(db, row, Quote(Decimal(70), "price", "test"))
+    await db.commit()
+    claim = await claim_effect(db, row.effect_id, fence, row.plan_digest, pins=Pins(fence.tenant))
+    await db.commit()
+    lines = (Line(uuid4(), Decimal(1), datetime.now(UTC).date()),)
+    if outcome == "unsent":
+        await reconcile(db, claim.attempt_id, Evidence("completed", "yes", uuid4(), "confirmed"))
+        await db.commit()
+        lines = ()
+    with pytest.raises(ContractError, match="missing_evidence|conflicting_event"):
+        await reconcile(
+            db,
+            claim.attempt_id,
+            Evidence(outcome, "no" if not lines else "", uuid4(), "reason"),
+            lines,
+        )
+    await db.refresh(hold)
+    assert hold.state == "dispatching"

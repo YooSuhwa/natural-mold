@@ -257,6 +257,8 @@ async def build_subagents_config(
             hold_subagent_guard(spec, child_cfg)
         if tracked_conversation is not None:
             from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
+            from app.authz.execution_mode import available
+            from app.chat_recovery.fence import credential_pins
             from app.chat_recovery.identity import child_runtime_pin
 
             lifecycle = ChildTaskLifecycle(
@@ -265,6 +267,11 @@ async def build_subagents_config(
                 child_agent_id=child.id,
                 role=child_identity.runtime_name,
                 recovery_pin=child_runtime_pin(child_cfg, spec) if enabled else None,
+                execution_credentials=(
+                    credential_pins(child_cfg)
+                    if available(context.tenant_id, context.org_id)
+                    else ()
+                ),
             )
             spec["middleware"] = [lifecycle.middleware(), *spec.get("middleware", [])]
         if components.skills_sources is not None:

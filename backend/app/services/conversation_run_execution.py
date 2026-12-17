@@ -180,25 +180,15 @@ async def _run_conversation(
             if fence.contract_version is not None:
                 from dataclasses import replace
 
-                from app.chat_recovery.identity import CONNECTION_REVISION
+                from app.agent_runtime.delegated_child_control import task_lifecycles
+                from app.chat_recovery.fence import credential_pins
 
-                credentials = [
-                    (cfg.resolved_model_credential_id, cfg.resolved_model_credential_version)
-                ]
-                credentials.extend(
-                    (tool.get("credential_id"), tool.get(CONNECTION_REVISION))
-                    for tool in cfg.tools_config
-                )
-                credentials.extend(
-                    (model.get("resolved_credential_id"), model.get("resolved_credential_version"))
-                    for model in cfg.model_fallback_chain or ()
-                )
                 fence = replace(
                     fence,
-                    credentials=tuple(
-                        (uuid.UUID(str(key)), str(revision or ""))
-                        for key, revision in credentials
-                        if key
+                    credentials=credential_pins(cfg),
+                    child_credentials=tuple(
+                        (child.child_agent_id, child.execution_credentials)
+                        for child in task_lifecycles(cfg.subagents_config).values()
                     ),
                 )
             owner_context.enter_context(run_fence_scope(fence))

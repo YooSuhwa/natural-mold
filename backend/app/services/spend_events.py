@@ -101,7 +101,7 @@ async def claim(db: AsyncSession, entries: Sequence[SpendEntry]) -> list[SpendEn
     for row in rows:
         entry = _entry(row)
         claimed.append(entry)
-        if entry.user_id and entry.agent_id:
+        if entry.user_id:
             row.user_id = entry.user_id
             row.org_id = entry.org_id
             row.agent_id = entry.agent_id

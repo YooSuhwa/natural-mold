@@ -2646,7 +2646,7 @@ services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source ==
 services/agent_execution_acceptance.py	_accept_execution	request.source == 'chat' and room_admission is None	envelope
 services/conversation_run_owned_start.py	prepare_owned_start	not cfg.room_execution and (not cfg.independent_job)	room-worker
 services/conversation_run_queue_persistence.py	persist_direct_input	persisted.execution_request_id and run.source != 'resume'	separate-queue
-services/execution_contract/admission.py	accept	Scope(ctx.tenant_id, ctx.org_id) != origin.scope or origin.caller != ctx.user_id or (not proof.covers_conversation(origin.target)) or ctx.room_execution	private-write
+services/execution_contract/admission.py	validate_origin	Scope(ctx.tenant_id, ctx.org_id) != origin.scope or origin.caller != ctx.user_id or (not proof.covers_conversation(origin.target)) or ctx.room_execution	private-write
 services/execution_contract/chat.py	bind_chat	not conv or conv.source != 'ui'	private-write
 services/execution_contract/chat.py	bind_chat	run.run_source != 'CHAT'	private-write
 services/execution_contract/chat.py	bind_chat	run.source == 'resume'	private-write

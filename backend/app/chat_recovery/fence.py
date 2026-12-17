@@ -8,6 +8,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.agent_runtime.runtime_config import AgentConfig
 
 from langgraph.errors import GraphBubbleUp
 from sqlalchemy import Select, select
@@ -39,6 +43,35 @@ class RunFence:
     started_at: datetime | None = None
     contract_version: int | None = None
     credentials: tuple[tuple[uuid.UUID, str], ...] = ()
+    child_credentials: tuple[tuple[uuid.UUID, tuple[tuple[uuid.UUID, str], ...]], ...] = ()
+
+    def pins_for(self, child_agent_id: uuid.UUID | None) -> tuple[tuple[uuid.UUID, str], ...]:
+        if child_agent_id is None:
+            return self.credentials
+        children = dict(self.child_credentials)
+        if child_agent_id not in children and (children or self.credentials):
+            raise ExecutionPermissionChanged("Unbound execution participant")
+        return children.get(child_agent_id, ())
+
+
+def credential_pins(cfg: AgentConfig) -> tuple[tuple[uuid.UUID, str], ...]:
+    from app.chat_recovery.identity import CONNECTION_REVISION
+
+    bindings = [(cfg.resolved_model_credential_id, cfg.resolved_model_credential_version)]
+    bindings.extend(
+        (
+            tool.get("credential_id"),
+            tool.get("execution_credential_revision") or tool.get(CONNECTION_REVISION),
+        )
+        for tool in cfg.tools_config
+    )
+    bindings.extend(
+        (model.get("resolved_credential_id"), model.get("resolved_credential_version"))
+        for model in cfg.model_fallback_chain or ()
+    )
+    return tuple(
+        dict.fromkeys((uuid.UUID(str(key)), str(version or "")) for key, version in bindings if key)
+    )
 
 
 _current: ContextVar[RunFence | None] = ContextVar("conversation_run_fence", default=None)
@@ -171,13 +204,24 @@ async def authorize_boundary(db: AsyncSession, fence: RunFence, action: str) -> 
         action != "publish" and not available(ctx.tenant_id, ctx.org_id)
     ):
         raise ExecutionPermissionChanged("Execution contract paused")
+    from app.agent_runtime.delegated_child_control import active_child
+
+    child = active_child()
+    if child and child.run_id != fence.run_id:
+        raise ExecutionPermissionChanged("Child belongs to a different run")
+    agent_id = child.lifecycle.child_agent_id if child else None
     pid = await db.scalar(
         select(Participant.participant_id).where(
             Participant.run_id == fence.run_id,
             Participant.tenant_id == ctx.tenant_id,
             Participant.org_id == ctx.org_id,
-            Participant.parent_path_id.is_(None),
+            Participant.actor_agent_id == agent_id
+            if agent_id
+            else Participant.parent_path_id.is_(None),
         )
     )
-    if not pid or not (await check_access(db, pid, action, Pins(ctx, fence.credentials))).allowed:
+    if (
+        not pid
+        or not (await check_access(db, pid, action, Pins(ctx, fence.pins_for(agent_id)))).allowed
+    ):
         raise ExecutionPermissionChanged("Execution permission changed")

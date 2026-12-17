@@ -93,6 +93,10 @@ async def delete_conversation_row(
     )
     if active is not None:
         return None
+    from app.services.execution_contract.operations import detach_conversation
+
+    if not await detach_conversation(db, conversation):
+        return None
     paths = tuple(
         await db.scalars(
             select(MessageAttachment.storage_path).where(

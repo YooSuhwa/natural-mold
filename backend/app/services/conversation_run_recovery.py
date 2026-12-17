@@ -234,8 +234,10 @@ async def _recover(
         if not _matches(run, row, stale_before):
             return False
         if run.execution_contract_version:
-            from app.authz.execution_mode import available
+            from app.authz.execution_mode import available, bind_org
 
+            if run.tenant_id and run.org_id:
+                await bind_org(db, run.tenant_id, run.org_id)
             if not run.tenant_id or not run.org_id or not available(run.tenant_id, run.org_id):
                 await _stop(db, run, "recovery_disabled")
                 return False

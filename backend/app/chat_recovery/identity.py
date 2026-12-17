@@ -122,7 +122,11 @@ _SEPARATE_FIELDS = frozenset(
 
 
 def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
-    pinned = {key: value for key, value in entry.items() if key != CONNECTION_REVISION}
+    pinned = {
+        key: value
+        for key, value in entry.items()
+        if key not in (CONNECTION_REVISION, "execution_credential_revision")
+    }
     revision = entry.get(CONNECTION_REVISION)
     if version == 2 and revision is not None:
         pinned["credentials"] = {CONNECTION_REVISION: revision}
@@ -151,7 +155,14 @@ def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
             "managed-child",
             {
                 "config": {
-                    f.name: getattr(cfg, f.name)
+                    f.name: (
+                        [
+                            {k: v for k, v in t.items() if k != "execution_credential_revision"}
+                            for t in cfg.tools_config
+                        ]
+                        if f.name == "tools_config"
+                        else getattr(cfg, f.name)
+                    )
                     for f in fields(cfg)
                     if f.name not in _SEPARATE_FIELDS
                 },

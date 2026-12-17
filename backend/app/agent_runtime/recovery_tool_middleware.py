@@ -236,6 +236,10 @@ class RecoveryToolMiddleware(AgentMiddleware):
                         raise ToolRecoveryBlocked("tool_receipt_conflict")
             if room_run is not None:
                 return await handler(request)
+            if request.tool is ask_user and fence.contract_version == 1:
+                # A checkpoint question resumes the same node without an external dispatch.
+                await _require_owner(fence)
+                return await handler(request)
         call = _dispatch(request, fence)
         cached = await reserve_dispatch(fence, call)
         if cached is not None:

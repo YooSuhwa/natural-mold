@@ -143,8 +143,10 @@ async def _authorize_claim(
     if fence.contract_version != 1 or not available(fence.tenant.tenant_id, fence.tenant.org_id):
         raise ContractError("unsupported")
     actor = await _actor(db, fence, call.child_id if call else None)
+    bound = fence.pins_for(actor.actor_agent_id if call and call.child_id else None)
     if (
-        pins.context != fence.tenant
+        not set(bound).issubset(pins.credentials)
+        or pins.context != fence.tenant
         or not (await check_access(db, actor.participant_id, "send", pins)).allowed
     ):
         raise ContractError("denied")
@@ -175,6 +177,7 @@ async def _claim_locked(
     if (
         not row
         or row.plan_digest != plan_digest
+        or (pins.plan_digest is not None and pins.plan_digest != row.plan_digest)
         or (
             call
             and (
@@ -187,7 +190,10 @@ async def _claim_locked(
     if row.state != "planned":
         return await _prior(db, row, call)
     hold = await db.scalar(
-        select(Reservation).where(Reservation.effect_id == effect_id).with_for_update()
+        select(Reservation)
+        .where(Reservation.effect_id == effect_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if (
         row.idempotency_class == "none"
@@ -197,6 +203,8 @@ async def _claim_locked(
         raise ContractError("approval_required")
     if (paid or row.effect_kind == "paid") and not hold:
         raise ContractError("unreserved")
+    if call and await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id)):
+        raise ContractError("missing_effect")
     if hold:
         if hold.state != "reserved":
             raise ContractError("unreserved")
@@ -204,8 +212,6 @@ async def _claim_locked(
 
         await before_send(db, row, hold)
     if call:
-        if await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id)):
-            raise ContractError("missing_effect")
         await reserve_locked(db, fence, call)
         await db.flush()
     if row.idempotency_class == "key":
@@ -233,7 +239,8 @@ async def dispatch_tool(
     db: AsyncSession, fence: RunFence, call: ToolDispatch
 ) -> dict[str, Any] | None:
     try:
-        pins = Pins(fence.tenant, fence.credentials)
+        child = await _actor(db, fence, call.child_id) if call.child_id else None
+        pins = Pins(fence.tenant, fence.pins_for(child.actor_agent_id if child else None))
         actor = await _authorize_claim(db, fence, pins, call)
         intent = Intent(
             call.call_id,

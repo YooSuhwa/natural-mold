@@ -224,6 +224,7 @@ class Attempt(Scoped, Base):
     owner_generation: Mapped[int]
     run_id: Mapped[UUID | None]
     storage_id: Mapped[str | None]
+    spend_event_id: Mapped[UUID | None]
     started_at: Mapped[datetime] = mapped_column(TIME, server_default=func.now())
     ended_at: Mapped[datetime | None] = mapped_column(TIME)
     outcome: Mapped[str | None]
@@ -241,6 +242,9 @@ class Attempt(Scoped, Base):
             ],
         ),
         Check("storage_id IS NULL OR (run_id IS NOT NULL AND org_id IS NOT NULL)"),
+        Check("storage_id IS NULL OR spend_event_id IS NULL"),
+        Unique("tenant_id", "spend_event_id"),
+        Fk(["tenant_id", "spend_event_id"], ["spend_events.tenant_id", "spend_events.event_id"]),
         Unique(*K, "effect_id", "attempt_no"),
         Check("attempt_no > 0 AND owner_generation > 0"),
         Index(

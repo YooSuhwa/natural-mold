@@ -18,10 +18,32 @@ from app.models.conversation_run_input import ConversationRunInput
 from app.models.execution_contract import ExecutionRequest
 from app.models.tool_connection_wait import ToolConnectionWait
 
-from .admission import Resume, accept, bind_participant, request_for_run, wait_for
+from .admission import Resume, accept, bind_participant, request_for_run, validate_origin, wait_for
 from .identity import ContractError, Origin, Scope, digest, fingerprints
 
 logger = logging.getLogger(__name__)
+
+
+def _observe(db: AsyncSession, origin: Origin) -> None:
+    from app.authz.execution_lock_cursor import ExecutionProofError
+
+    proof = live_proof(db)
+    candidate = "denied"
+    if proof:
+        try:
+            validate_origin(db, origin, proof)
+        except (ContractError, ExecutionProofError):
+            pass
+        else:
+            candidate = (
+                "accepted"
+                if settings.execution_contract_worker_version == 1
+                and not settings.execution_contract_stopped
+                else "held"
+            )
+    logger.info(
+        "execution_contract observe route=%s native=accepted candidate=%s", origin.kind, candidate
+    )
 
 
 def pinned(run: ConversationRun) -> bool:
@@ -41,9 +63,16 @@ async def enqueue(
         return
     proof = live_proof(db)
     if not item.execution_request_id and settings.execution_contract_mode == "observe":
-        logger.info(
-            "execution_contract observe route=chat accepted=true proof=%s",
-            bool(proof and proof.covers_conversation(conv.id)),
+        _observe(
+            db,
+            Origin(
+                Scope(ctx.tenant_id, ctx.org_id),
+                "chat",
+                item.user_id,
+                conv.id,
+                str(item.id),
+                item.revision,
+            ),
         )
         return
     require_enabled(ctx.tenant_id, ctx.org_id)
@@ -78,11 +107,18 @@ async def close_input(
     if not item.execution_request_id:
         return
     await bind_org(db, ctx.tenant_id, ctx.org_id)
-    row = await db.get(ExecutionRequest, item.execution_request_id, with_for_update=True)
+    row = await db.get(
+        ExecutionRequest, item.execution_request_id, with_for_update=True, populate_existing=True
+    )
     if not row or row.caller_user_id != ctx.user_id or row.conversation_id != item.conversation_id:
         raise HTTPException(404, "대화를 찾을 수 없습니다.")
-    if row.state == "accepted":
-        row.state = state
+    if row.state == "accepted" or (
+        row.state == "waiting" and item.id != row.input_id and not item.run_id
+    ):
+        from .operations import cancel_plans
+
+        row.state = state if not row.root_run_id else "canceled"
+        await cancel_plans(db, row.request_id)
     await db.flush()
 
 
@@ -137,7 +173,16 @@ async def bind_chat(db: AsyncSession, run: ConversationRun, ctx: OrgContext) -> 
     if not conv or conv.source != "ui":
         return
     if settings.execution_contract_mode == "observe":
-        logger.info("execution_contract observe route=%s accepted=true", run.source)
+        _observe(
+            db,
+            Origin(
+                Scope(ctx.tenant_id, ctx.org_id),
+                run.source,
+                ctx.user_id,
+                conv.id,
+                str(metadata.get("command_id") or run.id),
+            ),
+        )
         return
     require_enabled(ctx.tenant_id, ctx.org_id)
     await bind_org(db, ctx.tenant_id, ctx.org_id)

@@ -173,3 +173,72 @@ async def test_g11_pause_resume(db, monkeypatch):
     assert await db.get(ExecutionRequest, item.execution_request_id)
     with pytest.raises(HTTPException):
         await submit(db, cid, key="second")
+
+
+async def test_v1_ask_user_resume(db):
+    from langchain_core.messages import AIMessage, ToolCall
+    from langgraph.checkpoint.memory import InMemorySaver
+    from langgraph.types import Command
+
+    from app.agent_runtime.runtime_component_builder import build_agent
+    from app.agent_runtime.tools.ask_user import ask_user
+    from app.chat_recovery.fence import run_fence_scope
+    from tests.authz.runtime_prototype import ScriptedModel
+
+    cid = await seed_conversation_with_agent()
+    await submit(db, cid)
+    await db.commit()
+    claimed = await queue.claim_next_input(db, conversation_id=cid, context=CTX)
+    assert claimed
+    run = claimed.run
+    assert run.agent_id
+    await db.commit()
+    target = RunExecutionTarget(run.id, RunConversationTarget(cid, run.agent_id, CTX))
+    started, ok = await _transition_to_running(target, worker_instance_id="worker")
+    assert started and ok
+    cfg = {"configurable": {"thread_id": str(cid)}}
+    with run_fence_scope(fence_for_run(started)):
+        call = ToolCall(name="ask_user", args={"question": "Pick one"}, id="pick", type="tool_call")
+        model = ScriptedModel(
+            responses=[AIMessage(id="one", content="", tool_calls=[call]), AIMessage("done")]
+        )
+        graph = build_agent(model, [ask_user], "Test", checkpointer=InMemorySaver())
+        result = await graph.ainvoke({"messages": [("user", "Choose")]}, config=cfg)
+    await db.refresh(run)
+    iid = result["__interrupt__"][0].id
+    await transition_run(db, run, "interrupted", interrupt_id=iid)
+    await db.commit()
+    accepted = await admit_chat_execution(
+        db,
+        OwnedExecutionRequest(
+            conversation_id=cid,
+            root_agent_id=run.agent_id,
+            context=CTX,
+            source="chat",
+            run_source="resume",
+            parent_run_id=run.id,
+            input_preview=None,
+            interrupt_id=iid,
+        ),
+    )
+    await db.commit()
+    resumed, ok = await _transition_to_running(
+        RunExecutionTarget(accepted.run_id, target.conversation), worker_instance_id="worker2"
+    )
+    assert resumed and ok
+    with run_fence_scope(fence_for_run(resumed)):
+        result = await graph.ainvoke(Command(resume="Hello"), config=cfg)
+        assert result["messages"][-1].content == "done"
+    assert "unknown" not in await db.scalars(select(Effect.state))
+
+
+async def test_observe_compares_without_writes(db, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "execution_contract_mode", "observe")
+    caplog.set_level("INFO", logger="app.services.execution_contract.chat")
+    cid = await seed_conversation_with_agent()
+    await submit(db, cid)
+    assert "native=accepted candidate=accepted" in caplog.text
+    monkeypatch.setattr("app.services.execution_contract.chat.live_proof", lambda db: None)
+    await submit(db, cid, key="second")
+    assert "native=accepted candidate=denied" in caplog.text
+    assert not (await db.scalars(select(ExecutionRequest))).all()

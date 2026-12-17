@@ -905,3 +905,29 @@ async def test_g02_trial_retry_lineage(
     await db.refresh(req)
     assert req.state == ("failed" if by_user else "succeeded")
     assert len((await db.scalars(select(ExecutionRequest))).all()) == 1 + int(by_user)
+
+
+async def test_cancel_released_retry_closes_original(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.models.execution_contract import ExecutionRequest
+    from app.services import conversation_run_queue_service as queue
+
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {TEST_TENANT_ID: [TEST_ORG_ID]})
+    cid, failed, wait = await _gate_sent_and_failed(client, db, monkeypatch)
+    original = failed.execution_request_id
+    assert original
+    await job.check_due_tool_connection_waits()
+    done = await _reload(db, wait)
+    assert done.continuation_input_id
+    item = await db.get_one(
+        ConversationRunInput, done.continuation_input_id, populate_existing=True
+    )
+    await queue.delete_pending_input(
+        db, conversation_id=cid, input_id=item.id, context=OWNER, expected_revision=item.revision
+    )
+    await db.commit()
+    assert (
+        await db.get_one(ExecutionRequest, original, populate_existing=True)
+    ).state == "canceled"

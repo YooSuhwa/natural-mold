@@ -204,6 +204,15 @@ async def test_g07_two_organizations_first_period(engines, monkeypatch):
         assert held == [Decimal(70)]
         print("G07 held", held, "available", 100 - sum(held))
         assert 100 - sum(held) == 30
+        winner = await db.scalar(select(Reservation.org_id).where(Reservation.tenant_id == t))
+    async with AsyncSession(app) as db:
+        await set_scope(db, Scope(t, b if winner == a else a))
+        await db.execute(text("SET LOCAL app.execution_accounting='on'"))
+        assert await db.scalar(select(Reservation.org_id)) == winner
+        deleted = await db.scalar(
+            text("DELETE FROM execution_reservation_scopes RETURNING reservation_id")
+        )
+        assert deleted is None
 
 
 async def seed_chat(db, ctx):
@@ -285,6 +294,24 @@ async def test_g02_g04_g11_worker_resume_race(engines, monkeypatch):
         assert bound and item.execution_request_id
         rid = bound.run.id
         await db.commit()
+    for statement, key in (
+        ("UPDATE conversation_runs SET status='stale' WHERE id=:key", rid),
+        (
+            "UPDATE conversation_run_inputs SET status='canceled',"
+            " revision=revision+1 WHERE id=:key",
+            item.id,
+        ),
+    ):
+        async with app.begin() as old:
+            await old.execute(
+                text(
+                    "SELECT set_config('app.tenant_id',:t,true),set_config('app.user_id',:u,true)"
+                ),
+                {"t": str(ctx.tenant_id), "u": str(ctx.user_id)},
+            )
+            with pytest.raises(DBAPIError, match="execution_worker_required"):
+                await old.execute(text(statement), {"key": key})
+            await old.rollback()
     async with app.begin() as conn:
         await conn.execute(
             text("SELECT set_config('app.tenant_id',:t,true),set_config('app.user_id',:u,true)"),

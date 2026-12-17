@@ -98,7 +98,11 @@ async def _ledger(
             (
                 Participant.run_id == attempt.run_id
                 if attempt.run_id
-                else Participant.retired_run_id == source.retired_run_id
+                else (
+                    Participant.retired_run_id == source.retired_run_id
+                    if source.retired_run_id
+                    else Participant.job_id == source.job_id
+                )
             ),
             Participant.request_id == attempt.request_id,
             Participant.parent_path_id.is_(None),
@@ -233,6 +237,12 @@ async def reconcile(
         )
         if not effect or evidence.outcome not in {"unknown", "unsent", "charged", "completed"}:
             raise ContractError("unsupported")
+        if evidence.outcome != "unknown" and not evidence.reference.strip():
+            raise ContractError("missing_evidence")
+        if charge_lines and evidence.outcome != "charged":
+            raise ContractError("conflicting_event")
+        if evidence.outcome == "unsent" and effect.state == "completed":
+            raise ContractError("conflicting_event")
         if not hold or evidence.outcome == "completed":
             if charge_lines or evidence.outcome == "charged":
                 raise ContractError("unreserved")
@@ -259,14 +269,12 @@ async def reconcile(
             )
         if hold.state == "reserved":
             raise ContractError("unreserved")
-        if not evidence.reference or evidence.outcome == "unknown":
+        if evidence.outcome == "unknown":
             if hold.state == "dispatching":
                 hold.state = "unknown"
             if effect.state == "dispatching":
                 effect.state = "unknown"
         elif evidence.outcome == "unsent":
-            if charge_lines:
-                raise ContractError("conflicting_event")
             if not evidence.operator or not evidence.reason:
                 raise ContractError("missing_evidence")
             proof = f"{evidence.reference}/{evidence.operator}/{evidence.reason}"

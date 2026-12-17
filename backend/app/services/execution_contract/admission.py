@@ -35,6 +35,19 @@ class Resume:
     revision: int
 
 
+def validate_origin(db: AsyncSession, origin: Origin, proof: ExecutionTransactionProof) -> str:
+    proof.require_live(db)
+    ctx = proof.scope
+    if (
+        Scope(ctx.tenant_id, ctx.org_id) != origin.scope
+        or origin.caller != ctx.user_id
+        or not proof.covers_conversation(origin.target)
+        or ctx.room_execution
+    ):
+        raise ContractError("scope_mismatch")
+    return origin.key()
+
+
 async def accept(
     db: AsyncSession,
     origin: Origin,
@@ -46,16 +59,8 @@ async def accept(
     deadline: datetime | None = None,
 ) -> Accepted:
     origin.scope.require_active()
-    proof.require_live(db)
+    key = validate_origin(db, origin, proof)
     ctx = proof.scope
-    if (
-        Scope(ctx.tenant_id, ctx.org_id) != origin.scope
-        or origin.caller != ctx.user_id
-        or not proof.covers_conversation(origin.target)
-        or ctx.room_execution
-    ):
-        raise ContractError("scope_mismatch")
-    key = origin.key()
     matching = await db.scalar(
         select(ExecutionRequest)
         .filter_by(**origin.scope.columns(), accept_key=key)

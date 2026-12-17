@@ -73,6 +73,7 @@ class ChildTaskLifecycle:
     session_scope: Callable[[], AbstractAsyncContextManager[AsyncSession]] | None = None
 
     recovery_pin: str | None = None
+    execution_credentials: tuple[tuple[UUID, str], ...] = ()
 
     def session(self) -> AbstractAsyncContextManager[AsyncSession]:
         return self.session_scope() if self.session_scope else tenant_session(self.context)

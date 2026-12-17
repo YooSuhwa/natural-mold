@@ -303,6 +303,15 @@ async def reserve(
                 quote.quote_id,
             ):
                 raise ContractError("stale")
+            if (utc(hold.expires_at) if hold.expires_at else None) != (
+                utc(quote.expires) if quote.expires else None
+            ):
+                raise ContractError("stale")
+            if hold.state == "reserved":
+                current = await _lifetime_scopes(db, hold)
+                expected = {Lifetime(s.axis, s.subject, utc(s.start), s.limit) for s in scopes}
+                if set(current) != expected:
+                    raise ContractError("stale")
             return hold
         if hold.state != "reserved" or not quote.quote_id or hold.quote_id == quote.quote_id:
             raise ContractError("stale")
@@ -348,18 +357,14 @@ async def reserve_bundle(
             .with_for_update()
         )
         now = datetime.now(UTC)
-        return [
-            await reserve(db, row, quote, scopes, now=now)
+        locked = {
+            row.effect_id: await reserve(db, row, quote, scopes, now=now)
             for row, quote, scopes in sorted(items, key=lambda item: item[0].effect_id.bytes)
-        ]
+        }
+        return [locked[key] for key in ids]
 
 
-async def before_send(
-    db: AsyncSession, row: Effect, hold: Reservation, *, now: datetime | None = None
-) -> None:
-    Scope(row.tenant_id, row.org_id).require_active()
-    if hold.state != "reserved" or hold.effect_id != row.effect_id:
-        raise ContractError("unreserved")
+async def _lifetime_scopes(db: AsyncSession, hold: Reservation) -> list[Lifetime]:
     scopes = []
     async with accounting(db):
         periods = await db.scalars(
@@ -368,6 +373,7 @@ async def before_send(
             .where(
                 Allocation.reservation_id == hold.reservation_id,
                 BudgetPeriod.period_kind == "lifetime",
+                Allocation.allocated > Allocation.released,
             )
         )
         for period in periods:
@@ -377,10 +383,20 @@ async def before_send(
                 Lifetime(
                     cast(Any, period.axis),
                     UUID(period.subject_key),
-                    period.period_start,
+                    utc(period.period_start),
                     period.lifetime_limit,
                 )
             )
+    return scopes
+
+
+async def before_send(
+    db: AsyncSession, row: Effect, hold: Reservation, *, now: datetime | None = None
+) -> None:
+    Scope(row.tenant_id, row.org_id).require_active()
+    if hold.state != "reserved" or hold.effect_id != row.effect_id:
+        raise ContractError("unreserved")
+    scopes = await _lifetime_scopes(db, hold)
     quote = Quote(
         hold.max_amount,
         hold.rate_version,

@@ -12,12 +12,15 @@ from app.authz.agent_execution_scope import AgentExecutionTarget, require_execut
 from app.authz.execution_lock_cursor import ExecutionProofError
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.authz.run_agent_loader import authorize_shared_tree
+from app.authz.run_decisions import fresh_run_decision_scope
 from app.credentials.company_use import company_credential_usable
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.models.credential import Credential
 from app.models.execution_contract import ExecutionRequest, Participant
 from app.models.organization import Organization
+from app.services.agent_lifecycle_locks import read_agent_tree
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,17 +85,24 @@ async def check_access(
     ):
         return Decision("denied")
     try:
-        proof = await acquire_execution_proof(
-            db, ctx, root_agent_id=run.agent_id, conversation_ids=(run.conversation_id,)
-        )
-        if (
-            proof.archived_bypass
-            or actor.actor_agent_id not in proof.agent_ids
-            or not proof.covers_conversation(run.conversation_id)
-        ):
-            return Decision("denied")
-        await require_executable_agent_tree(db, AgentExecutionTarget(run.agent_id, ctx, run=True))
-    except (AppError, ExecutionProofError):
+        with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY") as memo:
+            await authorize_shared_tree(await read_agent_tree(db, run.agent_id), ctx)
+            memo.seal()
+            proof = await acquire_execution_proof(
+                db, ctx, root_agent_id=run.agent_id, conversation_ids=(run.conversation_id,)
+            )
+            if (
+                proof.archived_bypass
+                or actor.actor_agent_id not in proof.agent_ids
+                or not proof.covers_conversation(run.conversation_id)
+            ):
+                return Decision("denied")
+            await require_executable_agent_tree(
+                db, AgentExecutionTarget(run.agent_id, ctx, run=True)
+            )
+    except AppError as exc:
+        return Decision("held" if exc.status >= 500 else "denied")
+    except ExecutionProofError:
         return Decision("denied")
     epoch = await db.scalar(select(Organization.authz_epoch).where(Organization.id == ctx.org_id))
     if pins.held:

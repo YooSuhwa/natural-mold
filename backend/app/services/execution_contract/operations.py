@@ -4,10 +4,11 @@ from collections import Counter
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
+from app.models.conversation import Conversation
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.execution_contract import (
     Attempt,
@@ -24,6 +25,20 @@ from .budget import release
 from .identity import ContractError, Scope
 
 LIVE = ("accepted", "running", "waiting")
+
+
+async def _pending_model_events(db: AsyncSession, effects: Select[tuple[UUID]]) -> list[UUID]:
+    return list(
+        await db.scalars(
+            select(Attempt.attempt_id)
+            .join(
+                SpendEvent,
+                (Attempt.spend_event_id == SpendEvent.event_id)
+                & (Attempt.tenant_id == SpendEvent.tenant_id),
+            )
+            .where(Attempt.effect_id.in_(effects), SpendEvent.settled_at.is_(None))
+        )
+    )
 
 
 async def inventory(db: AsyncSession, scope: Scope, *, version: int = 1) -> dict[str, int]:
@@ -57,6 +72,8 @@ async def inventory(db: AsyncSession, scope: Scope, *, version: int = 1) -> dict
     ):
         totals["refunds"] += int(direction < 0)
         totals["unposted"] += int(pending is not None)
+    if pending_models := await _pending_model_events(db, effects):
+        totals["unposted"] += len(pending_models)
     for files in await db.scalars(
         select(ConversationRunInput.attachment_ids).where(
             ConversationRunInput.execution_request_id.in_(req)
@@ -87,7 +104,12 @@ async def cancel_plans(db: AsyncSession, request_id: UUID) -> None:
 
 
 async def retire_references(
-    db: AsyncSession, scope: Scope, request_id: UUID, *, retain_until: datetime
+    db: AsyncSession,
+    scope: Scope,
+    request_id: UUID,
+    *,
+    retain_until: datetime,
+    owner_delete: bool = False,
 ) -> None:
     """Detach live payload FKs after retention. Preserve original keys and charge evidence."""
     now = datetime.now(UTC)
@@ -107,7 +129,7 @@ async def retire_references(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if not req or req.state in LIVE or utc(req.deadline) > now:
+    if not req or req.state in LIVE or (not owner_delete and utc(req.deadline) > now):
         raise ContractError("retained")
     for row in await db.scalars(
         select(Effect)
@@ -140,7 +162,9 @@ async def retire_references(
     attempts = (
         await db.scalars(select(Attempt).where(Attempt.request_id == request_id).with_for_update())
     ).all()
-    if any(not a.ended_at for a in attempts):
+    if any(not a.ended_at for a in attempts) or await _pending_model_events(
+        db, select(Effect.effect_id).where(Effect.request_id == request_id)
+    ):
         raise ContractError("unconfirmed")
     for a in attempts:
         a.run_id = a.storage_id = None
@@ -153,3 +177,29 @@ async def retire_references(
         item.execution_request_id = None
     req.input_id = req.root_run_id = req.conversation_id = None
     await db.flush()
+
+
+async def detach_conversation(
+    db: AsyncSession, conversation: Conversation, *, owner_delete: bool = False
+) -> bool:
+    """Under a locked conversation, detach all eligible references or leave all intact."""
+    from app.authz.execution_mode import bind_org
+
+    if not conversation.tenant_id or not conversation.org_id:
+        return True
+    await bind_org(db, conversation.tenant_id, conversation.org_id)
+    scope = Scope(conversation.tenant_id, conversation.org_id)
+    refs = await db.scalars(
+        select(ExecutionRequest.request_id)
+        .filter_by(**scope.columns(), conversation_id=conversation.id)
+        .order_by(ExecutionRequest.request_id)
+    )
+    try:
+        async with db.begin_nested():
+            for ref in refs:
+                await retire_references(
+                    db, scope, ref, retain_until=datetime.now(UTC), owner_delete=owner_delete
+                )
+    except ContractError:
+        return False
+    return True

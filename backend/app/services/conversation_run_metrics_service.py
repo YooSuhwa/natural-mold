@@ -116,6 +116,10 @@ async def persist_run_metrics_and_usage(
                 for call in snapshot.model_charges
             ],
         )
+        if run.execution_contract_version == 1:
+            from app.services.execution_contract.model_receipts import link_model_receipts
+
+            await link_model_receipts(db, run, snapshot.model_charges)
         if usage is not None:
             await link_usage(
                 db, run.tenant_id, [c.event_id for c in snapshot.model_charges], usage.id

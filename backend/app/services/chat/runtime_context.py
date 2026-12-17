@@ -201,6 +201,14 @@ async def build_tools_config(
         "credential_subject_user_id": str(subject.account_user_id),
     }
 
+    def execution_fields(resolved: Any) -> dict[str, str]:
+        from app.authz.execution_mode import available
+
+        revision = getattr(resolved, "execution_revision", None)
+        if revision and available(context.tenant_id, context.org_id):
+            return {"execution_credential_revision": revision}
+        return {}
+
     def required(kind: str, target: Any, declared: bool) -> bool:
         if plan is None:
             return bool(declared)
@@ -230,6 +238,7 @@ async def build_tools_config(
                     if resolved and resolved.connection_revision
                     else {}
                 ),
+                **execution_fields(resolved),
                 **room_connection_fields(context, tool, resolved),
                 **default_config(tool.approval_default),
                 **actor,
@@ -292,6 +301,7 @@ async def build_tools_config(
                 "mcp_transport_headers": resolution.headers,
                 "credentials": resolution.credentials,
                 **mcp_auth_fields(server, resolution.resolved, runtime_actor_user_id, identity),
+                **execution_fields(resolution.resolved),
                 **room_connection_fields(context, server, resolution.resolved),
                 "credential_destination": destination_config(
                     resolution.resolved, identity, agent.user_id
