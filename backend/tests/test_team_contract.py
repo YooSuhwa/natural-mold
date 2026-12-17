@@ -72,3 +72,32 @@ def test_recovery_cuts():
     assert sent.resolve() == "review"
     assert replace(sent, confirmed=True).resolve() == "restore"
     assert replace(sent, confirmed=True, authorized=False).resolve() == "close"
+
+
+async def test_owner_settings_are_default_off_and_versioned(client, db):
+    from app.models.organization import Organization
+    from tests.authz.unit_scope_fixture import TEST_ORG_ID
+    from tests.test_agents import _create_agent, _create_model
+
+    agent = await _create_agent(client, await _create_model(client))
+    url = f"/api/agents/{agent}/team-policy"
+    view = (await client.get(url)).json()
+    assert view["revision"] == 0 and not any(view["effective"].values())
+    first = {"revision": 0, "team_parent": True, "team_peer": None}
+    org = await db.get_one(Organization, TEST_ORG_ID)
+    org.settings = {
+        **org.settings,
+        "features": {"agents.team_parent": True, "agents.team_peer": False},
+    }
+    await db.commit()
+    response = await client.put(url, json=first)
+    assert response.status_code == 200, response.text
+    assert response.json()["effective"] == {"team_parent": True, "team_peer": False}
+    assert (await client.put(url, json=first)).status_code == 409
+    assert (
+        await client.put(url, json={**first, "team_peer": True, "revision": 1})
+    ).status_code == 422
+    org.settings = {**org.settings, "features": {"agents.team_parent": False}}
+    await db.commit()
+    view = (await client.get(url)).json()
+    assert view["team_parent"] and not view["effective"]["team_parent"]

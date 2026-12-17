@@ -62,6 +62,8 @@ from app.services.agent_update_service import linked_targets
 from app.services.conversation_run_worker import get_run_task_registry
 from app.services.image_preview import get_or_create_image_preview_async
 from app.services.tool_manifest_preview import tool_manifest_preview
+from app.team.settings import Policy as TeamPolicy
+from app.team.settings import PolicyView, read_policy, save_policy
 from app.tools.registry import registry as tool_registry
 from app.workflows import chat_tool as workflow_chat_tool
 
@@ -527,3 +529,41 @@ async def list_middlewares() -> list[dict[str, Any]]:
     deepagents가 자동 추가하는 빌트인 미들웨어는 제외한다.
     """
     return get_middleware_registry(exclude_builtin=True)
+
+
+@router.get("/{agent_id}/team-policy")
+@authz_policy(RES("agent", "can_edit", param="agent_id", min_visible="can_run"))
+async def get_team_policy(
+    agent_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> PolicyView:
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
+    _require_standard_profile(agent)
+    if (
+        agent.user_id != context.user_id
+        or agent.org_id != context.org_id
+        or agent.tenant_id != context.tenant_id
+    ):
+        raise agent_not_found()
+    return await read_policy(db, context, agent_id)
+
+
+@router.put("/{agent_id}/team-policy")
+@authz_policy(RES("agent", "can_edit", param="agent_id", min_visible="can_run"))
+async def update_team_policy(
+    agent_id: uuid.UUID,
+    body: TeamPolicy,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> PolicyView:
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
+    _require_standard_profile(agent)
+    result = await save_policy(db, context, agent_id, body)
+    await db.commit()
+    return result

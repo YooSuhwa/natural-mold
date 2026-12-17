@@ -30,6 +30,11 @@ ACCOUNTING_READ_TABLES: Final = frozenset(
 
 DIRECT_TENANT: Final = frozenset(
     {
+        "team_settings",
+        "team_sessions",
+        "team_tasks",
+        "team_messages",
+        "team_deliveries",
         "execution_attempts",
         "execution_budget_periods",
         "execution_charge_links",

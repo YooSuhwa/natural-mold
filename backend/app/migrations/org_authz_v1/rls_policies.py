@@ -188,6 +188,10 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         return _goal_policy(quote, name)
     if name == "independent_chat_jobs":
         return _independent_job_policy(quote, name)
+    if name.startswith("team_") and name in DIRECT_TENANT:
+        boundary = f"tenant_id = {TENANT} "
+        boundary += "AND org_id = nullif(current_setting('app.org_id', true), '')::uuid"
+        return TablePolicy(name, *_scoped(boundary, boundary))
     if name.startswith("execution_") and name in DIRECT_TENANT:
         company = f"tenant_id = {TENANT}"
         accounting = "current_setting('app.execution_accounting', true) = 'on'"

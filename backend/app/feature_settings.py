@@ -87,6 +87,8 @@ WORKSPACE_RETENTION_SECONDS: Final = "chat.workspace.retention_seconds"
 LEGACY_WORKSPACE_KEY: Final = "goal_sandbox_enabled"
 CHAT_WORK_NOTIFICATIONS: Final = "chat.work_notifications"
 WORK_NOTICE_DELIVERY: Final = "chat.work_notifications.delivery"
+TEAM_PARENT: Final = "agents.team_parent"
+TEAM_PEER: Final = "agents.team_peer"
 AGENTS_ASYNC_SUBAGENTS: Final = "agents.async_subagents"
 ASYNC_USER_STARTED: Final = "agents.async_subagents.user_started"
 ASYNC_CHILD_INSTRUCTIONS: Final = "agents.async_subagents.child_instructions"
@@ -236,6 +238,18 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("company", "organization"),
             defaults={"personal": True, "company": True},
             stop_flag="chat_work_notifications_enabled",
+        ),
+        Setting(
+            TEAM_PARENT,
+            layers=("organization",),
+            defaults={"personal": False, "company": False},
+            stop_flag="inbox_agent_sources_enabled",
+        ),
+        Setting(
+            TEAM_PEER,
+            layers=("organization",),
+            defaults={"personal": False, "company": False},
+            stop_flag="inbox_agent_sources_enabled",
         ),
         Setting(
             AGENTS_ASYNC_SUBAGENTS,
