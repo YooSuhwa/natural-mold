@@ -491,3 +491,59 @@ async def test_peer_links_are_per_invocation_even_for_one_registered_agent(db):
     await db.commit()
     (row,) = (await history(db, ctx, conv))["messages"]
     assert row["to_child_task_id"] is None
+
+
+@pytest.mark.usefixtures("quoted_team_budget")
+async def test_earlier_report_in_same_input_as_reply_still_checks_its_author(db):
+    from app.chat_recovery.fence import ExecutionPermissionChanged, authorize_boundary
+    from app.models.execution_contract import Reservation
+    from app.models.organization import Organization
+    from app.team.access import clock
+    from app.team.context import can_read_thread, dependencies
+    from app.team.delivery import prepare
+    from tests.test_team_delivery import QUOTE
+
+    root, author, asker, peer = await setup(db, count=3)
+    report = await send(db, author, "data", "report", "자료", to=asker.task_id)
+    q = await send(db, asker, "query", "question", "몇 건?", to=peer.task_id, required=True)
+    q.read_at = await clock(db)
+    q.state = "consumed"
+    q.consuming_checkpoint = "received-question"
+    q.consuming_run_id = root.fence.run_id
+    await db.commit()
+    reply = await send(db, peer, "response", "reply", "두 건", question_id=q.id)
+    await db.commit()
+    delivery = await prepare(db, asker, report.id, QUOTE)
+    await db.commit()
+    delivery.state = "dispatched"
+    reservation = await db.get_one(Reservation, delivery.reservation_id)
+    reservation.state = "dispatching"
+    for message in (report, reply):
+        message.consuming_run_id = root.fence.run_id
+        message.consuming_generation = root.fence.generation
+        message.state = "inflight"
+    await db.commit()
+    with pytest.raises(ContractError):
+        dependencies([report, q, reply], asker.task_id)
+    await authorize_boundary(db, root.fence, "model")
+    assert not await can_read_thread(db, root.fence.tenant, root.fence.conversation_id)
+    delivery.generation += 1
+    await db.commit()
+    with pytest.raises(ExecutionPermissionChanged):
+        await authorize_boundary(db, root.fence, "model")
+    delivery.generation -= 1
+    delivery.active = False
+    await db.commit()
+    with pytest.raises(ExecutionPermissionChanged):
+        await authorize_boundary(db, root.fence, "model")
+    delivery.active = True
+    report.state = "consumed"
+    await db.commit()
+    with pytest.raises(ExecutionPermissionChanged):
+        await authorize_boundary(db, root.fence, "model")
+    report.state = "inflight"
+    org = await db.get_one(Organization, root.fence.tenant.org_id)
+    org.settings = {"features": {"agents.team_parent": True, "agents.team_peer": False}}
+    await db.commit()
+    with pytest.raises(ExecutionPermissionChanged):
+        await authorize_boundary(db, root.fence, "model")

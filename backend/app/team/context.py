@@ -14,7 +14,13 @@ from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, deny, owner, pair, resolve, screen, stored_pins
 
 
-def dependencies(rows: list[Message], sender: UUID, before: Message | None = None) -> set[UUID]:
+def dependencies(
+    rows: list[Message],
+    sender: UUID,
+    before: Message | None = None,
+    *,
+    batch: frozenset[UUID] = frozenset(),
+) -> set[UUID]:
     wanted = set()
     for row in rows:
         if before and row.sequence >= before.sequence:
@@ -23,11 +29,50 @@ def dependencies(rows: list[Message], sender: UUID, before: Message | None = Non
             wanted.add(row.id)
         if row.recipient_id != sender or not row.consuming_run_id:
             continue
-        if row.read_at is None or not row.consuming_checkpoint:
+        if (row.read_at is None or not row.consuming_checkpoint) and row.id not in batch:
             raise deny()
         # A wall-clock comparison cannot exclude a source after skew or delayed commit.
         wanted.add(row.id)
     return wanted
+
+
+async def pending_inputs(
+    db: AsyncSession, team: Team, rows: list[Message], fence: RunFence
+) -> frozenset[UUID]:
+    """Keep concurrent inputs in the proof graph without counting them as consumed."""
+    from app.models.execution_contract import Reservation
+    from app.models.team import Delivery
+
+    inputs = [
+        row
+        for row in rows
+        if row.state == "inflight" and not row.read_at and not row.consuming_checkpoint
+    ]
+    if not inputs:
+        return frozenset()
+    active = set(
+        await db.execute(
+            select(Delivery.task_id, Delivery.run_id, Delivery.generation)
+            .join(Reservation, Reservation.reservation_id == Delivery.reservation_id)
+            .where(
+                Delivery.team_id == team.id,
+                Delivery.run_id == fence.run_id,
+                Delivery.generation == fence.generation,
+                Delivery.active.is_(True),
+                Delivery.state == "dispatched",
+                Delivery.message_id.in_([row.id for row in inputs]),
+                Reservation.tenant_id == team.tenant_id,
+                Reservation.org_id == team.org_id,
+                Reservation.effect_id == Delivery.effect_id,
+                Reservation.state == "dispatching",
+            )
+        )
+    )
+    return frozenset(
+        row.id
+        for row in inputs
+        if (row.recipient_id, row.consuming_run_id, row.consuming_generation) in active
+    )
 
 
 async def check_context(
@@ -38,6 +83,7 @@ async def check_context(
     sender: UUID | None = None,
     before: Message | None = None,
     consumer: UUID | None = None,
+    active: RunFence | None = None,
 ) -> None:
     if not consumer:
         await returned_outputs(db, ctx, team)
@@ -56,6 +102,11 @@ async def check_context(
             for m in rows
             if m.consuming_run_id and (not consumer or m.recipient_id == consumer)
         }
+    )
+    batch = (
+        await pending_inputs(db, team, rows, active)
+        if active and sender is None and consumer is None
+        else frozenset()
     )
     actors: dict[UUID, Bound] = {}
     for row in reversed(rows):
@@ -85,7 +136,7 @@ async def check_context(
             raise deny()
         if row.question_id:
             wanted.add(row.question_id)
-        wanted.update(dependencies(rows, row.sender_id, row))
+        wanted.update(dependencies(rows, row.sender_id, row, batch=batch))
     if wanted:
         raise deny()
 
@@ -140,7 +191,9 @@ async def context_teams(db: AsyncSession, ctx: OrgContext, conversation_id: UUID
 async def require_current_context(
     db: AsyncSession, fence: RunFence, *, child: bool = False
 ) -> None:
-    if not await can_read_thread(db, fence.tenant, fence.conversation_id, child=child):
+    if not await can_read_thread(
+        db, fence.tenant, fence.conversation_id, child=child, active=fence
+    ):
         raise ExecutionPermissionChanged("Team input permission changed")
 
 
@@ -206,6 +259,7 @@ async def can_read_thread(
     *,
     public: bool = False,
     child: bool = False,
+    active: RunFence | None = None,
 ) -> bool:
     """A public reader cannot establish a private participant's grants."""
     teams = await context_teams(db, ctx, conversation_id)
@@ -232,7 +286,7 @@ async def can_read_thread(
                 )
                 if not member:
                     return False
-            await check_context(db, ctx, team, consumer=member)
+            await check_context(db, ctx, team, consumer=member, active=active)
         return True
     except (ContractError, GateRejected, ExecutionProofError):
         return False
