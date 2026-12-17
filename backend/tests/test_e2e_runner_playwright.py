@@ -507,7 +507,11 @@ def test_canonical_live_contract_cannot_be_redefined_by_environment(
     monkeypatch.setenv("E2E_LIVE_CASES_JSON", '[{"spec":"e2e/forged.spec.ts","title":"x"}]')
     monkeypatch.setenv("E2E_LIVE_TITLE_FILTER", ".*")
 
-    assert len(canonical_live_nodes("live-manual")) == 5
+    nodes = canonical_live_nodes("live-manual")
+    assert len(nodes) == 11
+    messaging = [node for node in nodes if node.spec == "e2e/team-messaging-live.spec.ts"]
+    assert [node.title.split(" · ")[0] for node in messaging] == [f"L0{i}" for i in range(1, 7)]
+    assert len(set(nodes) - set(messaging)) == 5
     assert json.loads(canonical_live_cases_json()) == [
         {"spec": spec, "title": title} for spec, title in CANONICAL_LIVE_CASES
     ]
