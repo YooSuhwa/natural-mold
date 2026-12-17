@@ -333,3 +333,89 @@ async def pg_slot(engines, monkeypatch, tmp_path, **options):
         monkeypatch.setattr(name + ".async_session", sessions)
     async with AsyncSession(admin, expire_on_commit=False) as db:
         await exercise_slot(db, monkeypatch, tmp_path, "peer_paused", sessions=sessions, **options)
+
+
+@pytest.mark.parametrize("preposted", [True, False])
+async def test_retry_settlement_and_refund_across_fresh_sessions(engines, monkeypatch, preposted):
+    from datetime import UTC, datetime
+    from decimal import Decimal
+
+    from app.hooks.base import ModelCharge
+    from app.models.conversation_run import ConversationRun
+    from app.models.execution_contract import Allocation, ChargeLink, Reservation
+    from app.models.organization import Tenant
+    from app.services.execution_contract.budget import Quote
+    from app.services.execution_contract.settlement import Evidence, Line, reconcile
+    from app.services.spend_flush import write_daily_spend
+    from app.services.spend_writer import SpendEntry
+    from app.team.delivery import confirm, dispatch, prepare
+    from app.tenancy.limit_usage import period_of, spend_used
+
+    sessions, root, children = await _batch_team(engines, monkeypatch)
+    ctx = root.fence.tenant
+    day = datetime.now(UTC).date()
+    event = uuid4()
+    async with tenant_session(ctx, maker=sessions) as db:
+        run = await db.get_one(ConversationRun, root.fence.run_id)
+        period = period_of((await db.get_one(Tenant, ctx.tenant_id)).settings)
+        report = await send(db, children[0], "cost", "report", "비용 집계", to=root.task_id)
+        await db.commit()
+        receipt = await prepare(db, root, report.id, Quote(Decimal(70), "v1", "fixture"))
+        await db.commit()
+        item = await dispatch(db, root, report.id)
+        await db.commit()
+        await confirm(db, root, item, "saved")
+        await db.commit()
+        entry = SpendEntry(
+            day,
+            ctx.user_id,
+            10,
+            20,
+            Decimal(52),
+            run.agent_id,
+            org_id=ctx.org_id,
+            tenant_id=ctx.tenant_id,
+            event_id=event,
+        )
+        if preposted:
+            await write_daily_spend(db, [entry])
+        unknown = await reconcile(db, item.attempt_id, Evidence("unknown", ""))
+        assert unknown.accounting_state == "unknown"
+        await db.commit()
+        hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)
+        assert hold.max_amount == 70 and hold.actual_amount is None
+        assert set(await db.scalars(select(Allocation.released))) == {0}
+    charge = Line.measured(ModelCharge(event, 10, 20, 52, None, day))
+    for _ in range(2):
+        async with tenant_session(ctx, maker=sessions) as db:
+            settled = await reconcile(
+                db, item.attempt_id, Evidence("charged", "provider"), (charge,)
+            )
+            assert settled.actual == 52
+            await write_daily_spend(db, [entry])
+            await db.commit()
+            assert await spend_used(db, "tenant", ctx.tenant_id, period) == 52
+            assert set(await db.scalars(select(Allocation.released))) == {18}
+            assert await db.scalar(select(func.count()).select_from(ChargeLink)) == 1
+    async with tenant_session(ctx, maker=sessions) as db:
+        original = (await db.scalars(select(ChargeLink))).one()
+    refund = Line(uuid4(), Decimal(2), day, correction_of=original.charge_id)
+    correction = Evidence("charged", "adjustment", uuid4(), "refund")
+    for _ in range(2):
+        async with tenant_session(ctx, maker=sessions) as db:
+            assert (await reconcile(db, item.attempt_id, correction, (refund,))).actual == 50
+            await db.commit()
+            assert await spend_used(db, "tenant", ctx.tenant_id, period) == 50
+            assert set(await db.scalars(select(Allocation.released))) == {20}
+            assert await db.scalar(select(func.count()).select_from(ChargeLink)) == 2
+    async with tenant_session(ctx, maker=sessions) as db:
+        next_row = await send(db, children[1], "new", "report", "추가 조사", to=root.task_id)
+        await db.commit()
+        mid = next_row.id
+        with pytest.raises(ContractError, match="budget_exceeded"):
+            await prepare(db, root, mid, Quote(Decimal("50.01"), "v1", "fixture"))
+        await db.rollback()
+    async with tenant_session(ctx, maker=sessions) as db:
+        last = await prepare(db, root, mid, Quote(Decimal(50), "v1", "fixture"))
+        assert last.reservation_id != receipt.reservation_id
+        await db.commit()
