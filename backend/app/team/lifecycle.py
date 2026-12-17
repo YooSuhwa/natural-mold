@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
-from app.models.execution_contract import Effect, Reservation
+from app.models.execution_contract import Effect, Participant, Reservation
 from app.models.team import Delivery, Message, Task, Team
 from app.services.execution_contract.budget import release
 from app.team.access import clock
@@ -119,7 +119,9 @@ async def settle(
     await db.flush()
 
 
-async def close_request(db: AsyncSession, request_id: UUID, status: str) -> None:
+async def close_request(
+    db: AsyncSession, request_id: UUID, status: str, *, origin: UUID | None = None
+) -> None:
     team = await db.scalar(
         select(Team)
         .filter_by(request_id=request_id, closed=False)
@@ -128,3 +130,29 @@ async def close_request(db: AsyncSession, request_id: UUID, status: str) -> None
     )
     if team:
         await settle(db, team, terminal=status)
+    if team or not origin:
+        return
+    row = (
+        await db.execute(
+            select(Team, Task)
+            .join(Task, Task.team_id == Team.id)
+            .join(Participant, Participant.participant_id == Task.participant_id)
+            .where(
+                Team.request_id == origin,
+                Participant.request_id == request_id,
+                Participant.caller_user_id == Team.user_id,
+                Participant.tenant_id == Team.tenant_id,
+                Participant.org_id == Team.org_id,
+                Task.mode == "independent",
+                Team.closed.is_(False),
+            )
+            .with_for_update(of=Team)
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    if row:
+        team, task = row
+        if task.state not in ("expired", "canceled", "failed", "completed", "stale"):
+            task.state = status
+            await db.flush()
+        await settle(db, team, stop=task.id)

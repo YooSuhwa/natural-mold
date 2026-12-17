@@ -948,6 +948,23 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
         await db.refresh(second)
         assert first.cancel_requested_at and second.cancel_requested_at is None
         assert another.decision == "canceled"
+        sibling = (await db.scalars(select(Task).filter_by(delegation_id=second.id))).one()
+        assert sibling.state == "running"
+        runtime = await runtime_session(db, parent_fence)
+        assert runtime
+        from app.chat_recovery.fence import fence_for_run
+
+        sibling_fence = fence_for_run(await _run(db, second.child_run_id))
+        sibling_session = TeamSession(group.id, sibling.id, sibling_fence, runtime.pins)
+        pending = await send(db, sibling_session, "last", "question", "추가 자료?", to=target.id)
+        await db.commit()
+        await _end(db, second.child_run_id)
+        await db.refresh(sibling)
+        await db.refresh(pending)
+        await db.refresh(group)
+        assert sibling.state == "completed"
+        assert pending.decision == "canceled" and pending.state == "canceled"
+        assert not group.closed and group.held_replies == 0
         assert not await prepared_members(db, OWNER, worker)
         with pytest.raises(RunOwnershipLost):
             await send(db, child_session, "late", "report", "늦음", to=target.id)
