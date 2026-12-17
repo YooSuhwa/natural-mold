@@ -155,24 +155,33 @@ async def fetch(url, limit=1024**2):
         raise AppError("source_unavailable", "저장소를 다시 확인해 주세요.", 502) from None
 
 
+async def metadata(url):
+    raw = await fetch(url)
+    try:
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            return data
+    except (ValueError, RecursionError):
+        pass
+    raise AppError("source_unavailable", "저장소 정보를 다시 확인해 주세요.", 502)
+
+
 async def public(rules, repo):
-    if (
-        rules.stopped
-        or rules.mode == "off"
-        or "github" not in rules.sources
-        or (
-            rules.github_scope == "listed"
-            and not settings.personal_docker
-            and not {repo, repo.split("/")[0] + "/*"}.intersection(
-                v.lower() for v in rules.repositories
-            )
+    if not rules.accepts("github") or (
+        rules.github_scope == "listed"
+        and not settings.personal_docker
+        and not {repo, repo.split("/")[0] + "/*"}.intersection(
+            v.lower() for v in rules.repositories
         )
     ):
         raise AppError("source_disabled", "허용된 공개 저장소를 선택해 주세요.", 403)
-    data = json.loads(await fetch(f"https://api.github.com/repos/{repo}"))
-    if data.get("private") is not False or data.get("full_name", "").lower() != repo:
+    data = await metadata(f"https://api.github.com/repos/{repo}")
+    name, branch = data.get("full_name"), data.get("default_branch")
+    if data.get("private") is not False or not isinstance(name, str) or name.lower() != repo:
         raise invalid()
-    return data["default_branch"]
+    if not isinstance(branch, str) or not branch.strip():
+        raise AppError("source_unavailable", "저장소의 기본 브랜치를 확인할 수 없습니다.", 502)
+    return branch
 
 
 async def resolve(rules, data):
@@ -190,8 +199,8 @@ async def resolve(rules, data):
         if any(k in ("", ".", "..") for k in ref.split("/")):
             raise invalid()
         try:
-            obj = json.loads(
-                await fetch(f"https://api.github.com/repos/{repo}/commits/{quote(ref, safe='')}")
+            obj = await metadata(
+                f"https://api.github.com/repos/{repo}/commits/{quote(ref, safe='')}"
             )
         except AppError as exc:
             if exc.status == 404 or (exc.status == 422 and exc.code == "source_missing"):
@@ -336,13 +345,18 @@ async def choose(db, ctx, row, data, key):
     try:
         raw = await asyncio.to_thread(cache.read_bytes)
     except FileNotFoundError:
-        raw = await download(ref)
+        try:
+            raw = await download(ref)
+        except AppError as exc:
+            if exc.code == "source_missing":
+                raise workflow.conflict() from None
+            raise
     if hashlib.sha256(raw).hexdigest() != ref["checksum"]:
         raise workflow.conflict()
     _, package = await asyncio.to_thread(archive, raw, ref["prefix"], data.path)
     if package is None:
         raise invalid()
-    return await workflow.submit(
+    selected = await workflow.submit(
         db,
         ctx,
         key,
@@ -351,3 +365,10 @@ async def choose(db, ctx, row, data, key):
         ref={**ref, "path": data.path, "selection": digest(key)},
         pending=row,
     )
+    try:
+        await asyncio.to_thread(cache.unlink, missing_ok=True)
+    except OSError:
+        import logging
+
+        logging.getLogger(__name__).warning("Deferred selection cache cleanup for %s", row.id)
+    return selected

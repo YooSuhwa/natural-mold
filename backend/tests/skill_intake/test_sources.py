@@ -72,6 +72,9 @@ async def test_choice(client, db, tmp_path, monkeypatch):
     ).status_code == 409
     r = await client.post(url + "/select", headers=KEY, json=choice)
     assert r.status_code == 202 and r.json()["id"] == item["id"], r.text
+    assert not list(tmp_path.rglob("source.zip"))
+    replay = await client.post(url + "/select", headers=KEY, json=choice)
+    assert replay.status_code == 202 and replay.json()["id"] == item["id"]
     await run_job()
     view = (await client.get(url)).json()
     assert view["source"]["count"] == 1
@@ -239,3 +242,45 @@ async def test_last_permitted_github_response(monkeypatch):
 
     monkeypatch.setattr(github, "outbound_http_client", client)
     assert await github.fetch("https://api.github.com/repos/sample/memo") == b"last"
+
+
+@pytest.mark.parametrize(
+    "content", [b"not-json", b"[]", b'{"private":false,"full_name":"sample/memo"}']
+)
+async def test_github_metadata_failure_is_recoverable(monkeypatch, content):
+    async def fake(url):
+        return content
+
+    monkeypatch.setattr(github, "fetch", fake)
+    rules = github.policy.Policy(mode="enforce", sources=["github"], repositories=["sample/memo"])
+    with pytest.raises(AppError) as error:
+        await github.resolve(
+            rules, github.GitHub(url="https://github.com/sample/memo", external_consent=True)
+        )
+    assert error.value.status == 502 and error.value.code == "source_unavailable"
+
+
+async def test_missing_selected_commit_returns_conflict(client, db, tmp_path, monkeypatch):
+    await prepare(db, client, monkeypatch, tmp_path)
+    cache_lost = False
+
+    async def fake(url, *args):
+        if url.endswith("/memo"):
+            return b'{"private":false,"full_name":"sample/memo","default_branch":"main"}'
+        if url.endswith("/commits/main"):
+            return json.dumps({"sha": SHA}).encode()
+        assert url.endswith(SHA)
+        if cache_lost:
+            raise AppError("source_missing", "missing", 404)
+        return workflow.pack([(f"root/{n}/SKILL.md", TEXT["content"].encode()) for n in ("a", "b")])
+
+    monkeypatch.setattr(github, "fetch", fake)
+    data = {"url": "https://github.com/sample/memo", "external_consent": True}
+    start = (await client.post(ROOT + "/github", headers=KEY, json=data)).json()
+    assert start["state"] == "selecting"
+    next(tmp_path.rglob("source.zip")).unlink()
+    cache_lost = True
+    url = ROOT + "/" + start["id"]
+    response = await client.post(url + "/select", headers=KEY, json={"commit": SHA, "path": "a"})
+    assert response.status_code == 409
+    assert (await client.get(url)).json()["state"] == "selecting"
