@@ -141,7 +141,7 @@ def _execution_metadata(cfg: AgentConfig, display_names: dict[str, str]) -> Agen
     from app.authz.execution_pins import credential_pins
 
     input_rate, output_rate = cfg.stream_token_rates
-    return dataclasses.replace(
+    metadata = dataclasses.replace(
         cfg,
         cost_per_input_token=input_rate,
         cost_per_output_token=output_rate,
@@ -149,16 +149,14 @@ def _execution_metadata(cfg: AgentConfig, display_names: dict[str, str]) -> Agen
         base_url=None,
         provider_api_keys=None,
         tools_config=[],
-        execution_credentials=(
-            credential_pins(cfg)
-            if available(cfg.org_context.tenant_id, cfg.org_context.org_id)
-            else ()
-        ),
         model_fallback_chain=None,
         subagents_config=None,
         subagent_display_names=display_names or None,
         secret_values=set(),
     )
+    if available(cfg.org_context.tenant_id, cfg.org_context.org_id):
+        metadata.execution_credentials = credential_pins(cfg)
+    return metadata
 
 
 class PreparedRunResolver:

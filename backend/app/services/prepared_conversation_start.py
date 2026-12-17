@@ -35,7 +35,8 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from copy import copy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -324,7 +325,8 @@ async def _start_prepared(
         return PreparedRunStart(run, started=False)
     ((handle, secrets),) = handles
     metadata = resolver.execution_cfg or inputs.cfg
-    worker_cfg = replace(metadata, secret_values=set(secrets) | inputs.cfg.secret_values)
+    worker_cfg = copy(metadata)
+    worker_cfg.secret_values = set(secrets) | inputs.cfg.secret_values
     executor = prepared_executor(runner, handle, stream_input, metadata, worker_instance_id)
     return PreparedRunStart(
         locked[0],
