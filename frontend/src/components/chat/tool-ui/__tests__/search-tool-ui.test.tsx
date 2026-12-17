@@ -1,3 +1,4 @@
+import { UnconfirmedEffectContext } from '../../context/unconfirmed-effect'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import enMessages from '../../../../../messages/en.json'
@@ -140,3 +141,20 @@ it.each([
   expect(screen.queryByText(message)).not.toBeInTheDocument()
   expect(screen.queryByText('excerpts')).not.toBeInTheDocument()
 })
+
+it.each([
+  ['research_search', 'Research search could not be completed. Retry later.'],
+  ['tavily_search', 'Research search could not be completed. Retry later.'],
+  ['research_search', 'Search provider refused the request (HTTP 400).'],
+])(
+  'uses the run outcome instead of suggesting another %s request when delivery is uncertain',
+  (toolName, error) => {
+    render(
+      <UnconfirmedEffectContext.Provider value={true}>
+        <SearchRender toolName={toolName} args={{ query: 'q' }} result={error} status={DONE} />
+      </UnconfirmedEffectContext.Provider>,
+    )
+    expect(screen.getByText('failure.unconfirmed')).toBeVisible()
+    expect(screen.queryByText(/retry later/i)).toBeNull()
+  },
+)

@@ -7,7 +7,7 @@ import {
   type ThreadMessage,
 } from '@assistant-ui/react'
 import { resolveDataUI } from '@/lib/chat/data-ui-registry'
-import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
+import { recoveryErrorCode } from '@/lib/chat-runs/recovery-error'
 import type { Message as MoldyMessage } from '@/lib/types'
 import { parseTimestamp } from '@/lib/utils/format-relative-time'
 import { approvalDecisionsForMessage, indexApprovalDecisions } from './approval-decisions'
@@ -324,17 +324,8 @@ export function buildAgUiChatRepository(
     headId,
     children: snapshot.subagents,
   })
-  const messages = restored.map((message) => {
-    const parentId = visibleAncestor(roots.get(message.id)?.link.parentMessageId ?? null)
-    if (!visibleIds.has(message.id) && message.metadata.custom.moldyInterruptParentId === headId) {
-      const pendingParent = headId
-      headId = message.id
-      return { message, parentId: pendingParent }
-    }
-    return { message, parentId }
-  })
   const failed = snapshot.failedPhysicalRunId
-  if (
+  const showFailure =
     failed &&
     failed === snapshot.latestPhysicalRunId &&
     (!snapshot.selectedPhysicalRunId || snapshot.selectedPhysicalRunId === failed) &&
@@ -343,10 +334,28 @@ export function buildAgUiChatRepository(
     snapshot.errorCode !== 'document_input_incomplete' &&
     !snapshot.activeRunId &&
     !snapshot.interruptRunId
-  ) {
+  const recoveryError = showFailure ? recoveryErrorCode(snapshot.errorCode) : undefined
+  const messages = restored.map((message) => {
+    const parentId = visibleAncestor(roots.get(message.id)?.link.parentMessageId ?? null)
+    if (!visibleIds.has(message.id) && message.metadata.custom.moldyInterruptParentId === headId) {
+      const pendingParent = headId
+      headId = message.id
+      return { message, parentId: pendingParent }
+    }
+    if (
+      recoveryError === 'recovery_effect_unconfirmed' &&
+      message.role === 'assistant' &&
+      roots.get(message.id)?.link.physicalRunId === failed
+    ) {
+      const { metadata } = message
+      const custom = { ...metadata.custom, unconfirmedEffect: true }
+      return { message: { ...message, metadata: { ...metadata, custom } }, parentId }
+    }
+    return { message, parentId }
+  })
+  if (showFailure) {
     const id = `moldy-failed-${failed}`
     if (!visibleIds.has(id)) {
-      const gateNotice = conversationGateFailure(snapshot.errorCode)?.notice
       const connection = snapshot.connection?.requirements
       messages.push({
         parentId: headId,
@@ -358,7 +367,7 @@ export function buildAgUiChatRepository(
             metadata: {
               custom: {
                 terminalNotice: 'failed',
-                gateNotice,
+                recoveryError,
                 ...(connection && { connection }),
                 providerFailure:
                   snapshot.errorCode === 'provider_budget_exceeded' ||

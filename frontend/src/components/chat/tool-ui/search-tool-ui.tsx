@@ -1,5 +1,7 @@
 'use client'
 
+import { useContext } from 'react'
+import { UnconfirmedEffectContext } from '../context/unconfirmed-effect'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useLocale, useTranslations } from 'next-intl'
 import { ExternalLinkIcon, GlobeIcon, SearchIcon, SparklesIcon } from 'lucide-react'
@@ -97,8 +99,9 @@ function SearchResultCard({ item }: { item: SearchResultItem }) {
   )
 }
 
-function searchFailure(message: string) {
-  if (/temporarily unavailable|Retry later/i.test(message)) return 'temporary'
+function searchFailure(message: string, unconfirmed: boolean) {
+  if (/temporarily unavailable|Retry later/i.test(message))
+    return unconfirmed ? 'unconfirmed' : 'temporary'
   if (/search_outcome_unknown|search_already_dispatched/.test(message)) return 'unconfirmed'
   if (/execution_path_unsupported/.test(message)) return 'unsupported'
   if (/approved organization search connection/.test(message)) return 'connection'
@@ -112,7 +115,7 @@ function searchFailure(message: string) {
     )
   )
     return 'policy'
-  return 'unknown'
+  return unconfirmed ? 'unconfirmed' : 'unknown'
 }
 
 export function SearchRender({
@@ -129,6 +132,7 @@ export function SearchRender({
   status: { readonly type: string }
 }) {
   const t = useTranslations('chat.toolCall.search')
+  const unconfirmed = useContext(UnconfirmedEffectContext)
   const isGroupChild = useIsToolGroupChild()
   const isRunning = status.type === 'running' || status.type === 'requires-action'
   const cancelled = status.type === 'incomplete'
@@ -153,7 +157,7 @@ export function SearchRender({
   const errorMessage = !failed
     ? undefined
     : managed
-      ? t(`failure.${searchFailure(detail)}`)
+      ? t(`failure.${searchFailure(detail, unconfirmed)}`)
       : detail
   const hasBody = !isRunning && (items.length > 0 || Boolean(answer) || Boolean(errorMessage))
   const body = hasBody ? (
