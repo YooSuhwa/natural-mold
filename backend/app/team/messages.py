@@ -274,8 +274,11 @@ async def register_wait(
     if q.accepted_at:
         if not q.consume_before or utc(q.consume_before) <= await clock(db):
             raise deny()
-        return "hold" if (await blockers(db, sender))[0] else "next"
-    if q.decision not in ("open", "user") or utc(q.expires_at) <= await clock(db):
+        if not (await blockers(db, sender))[0]:
+            return "next"
+        if task.mode != "independent":
+            return "hold"
+    elif q.decision not in ("open", "user") or utc(q.expires_at) <= await clock(db):
         raise deny()
     if task.waiting_for:
         if task.waiting_for != qid or (
@@ -285,7 +288,7 @@ async def register_wait(
         return "waiting"
     seen = {task.id}
     cursor = peer.task
-    while True:
+    while not q.accepted_at:
         if cursor.id in seen:
             q.decision = "cycle"
             q.state = "closed"

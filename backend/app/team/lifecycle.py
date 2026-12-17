@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
+from app.authz.org_context import OrgContext
 from app.models.execution_contract import Effect, Participant, Reservation
 from app.models.team import Delivery, Message, Task, Team
 from app.services.execution_contract.budget import release
@@ -160,3 +161,32 @@ async def close_request(
             task.state = status
             await db.flush()
         await settle(db, team, stop=task.id)
+
+
+async def revoke_pending(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> None:
+    """An independent delegation depends on both parent grants, even for peer traffic."""
+    from app.models.independent_chat_job import IndependentChatJob
+
+    job = IndependentChatJob
+    rows = await db.execute(
+        select(Team, Task)
+        .join(Task, Task.team_id == Team.id)
+        .join(job, job.id == Task.delegation_id)
+        .where(
+            Team.tenant_id == ctx.tenant_id,
+            Team.org_id == ctx.org_id,
+            Team.user_id == ctx.user_id,
+            Team.closed.is_(False),
+            Task.mode == "independent",
+            Task.state == "waiting",
+            job.child_conversation_id == Task.conversation_id,
+            job.parent_conversation_id == Team.conversation_id,
+            (job.parent_agent_id == agent_id) | (job.child_agent_id == agent_id),
+        )
+        .order_by(Team.id, Task.number)
+        .with_for_update(of=Team)
+        .execution_options(populate_existing=True)
+    )
+    for team, task in rows:
+        if task.state == "waiting":
+            await settle(db, team, stop=task.id)

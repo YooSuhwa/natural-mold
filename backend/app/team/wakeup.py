@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import prepare_delivery_key
+from app.conversation_runs.automatic import automatic_limit_reached
 from app.conversation_runs.commands import store_command
 from app.conversation_runs.jobs import enqueue_stored_run
 from app.models.conversation_run import ConversationRun
@@ -16,7 +17,7 @@ from app.models.team import Delivery, Message, Task, Team
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.execution_contract.identity import digest
 from app.team.access import Bound, deny, lock_team, owner, resolve, stored_pins
-from app.team.delivery import capacity, inspect_pending, reserve_input
+from app.team.delivery import inspect_pending, reserve_input
 from app.team.messages import TeamSession, blockers, question
 from app.team.parking import RESUME, WAIT, checkpoint, permitted_parent, price
 
@@ -61,7 +62,9 @@ async def queue_reply(db: AsyncSession, ctx: OrgContext, mid: UUID) -> UUID | No
     sender = await stored_pins(db, ctx, team, row.sender_id)
     _, _, _, plan, body = await inspect_pending(db, team, target, mid, {row.sender_id: sender})
     quote = await price(db, team, run)
-    await capacity(db, team, target)
+    # Admission takes the company rate slot. Only the collaboration streak is checked here.
+    if team.automatic >= 10 or await automatic_limit_reached(db, team.conversation_id, ctx):
+        return None
     binding: dict[str, JsonValue] = {
         "message": str(mid),
         "checkpoint": cp,

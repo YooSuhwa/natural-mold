@@ -40,7 +40,22 @@ def call(name, **args):
 
 @pytest.mark.parametrize(
     "scenario",
-    ["expire", "cancel", "stop", "decision", "cancel_queued", "rollback", "direct", "paused"],
+    [
+        "quota",
+        "connection",
+        "approval",
+        "revoked",
+        "late",
+        "expired_reply",
+        "expire",
+        "cancel",
+        "stop",
+        "decision",
+        "cancel_queued",
+        "rollback",
+        "direct",
+        "paused",
+    ],
 )
 async def test_one_worker_parks_before_sibling_and_resumes_once(
     db, monkeypatch, tmp_path, scenario
@@ -65,6 +80,15 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         second = await _start(db, parent, call="second")
     assert await _working(db, parent) == {first.child_run_id}
     await db.commit()
+    if scenario == "quota":
+        from app.models.organization import Tenant
+        from app.tenancy.limit_capacity import active_run_count, reset_rate_windows
+
+        tenant = await db.get_one(Tenant, OWNER.tenant_id)
+        ceiling = await active_run_count(db, OWNER.tenant_id)
+        tenant.limits = {"concurrent_run_limit": ceiling, "request_rate_limit": 1}
+        monkeypatch.setattr(settings, "rate_limit_enabled", False)
+        await db.commit()
     registry = kit.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
     name = model.model_name
@@ -197,7 +221,41 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
             inputs, steers = await _inbox(db, conv.id)
             assert len(inputs) + len(steers) == 1
         return
-    child.queue_paused = paused
+    if scenario == "quota":
+        from datetime import UTC, datetime
+
+        from tests.test_async_tasks import _parent_run
+
+        other_conv = Conversation(
+            tenant_id=OWNER.tenant_id,
+            org_id=OWNER.org_id,
+            user_id=OWNER.user_id,
+            agent_id=conv.agent_id,
+            agent_name_snapshot="root",
+            title="다른 대화",
+            last_activity_at=datetime.now(UTC),
+        )
+        db.add(other_conv)
+        await db.commit()
+        competing = await _parent_run(db, other_conv)
+        assert await active_run_count(db, OWNER.tenant_id) == ceiling
+        reset_rate_windows()
+        monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    if scenario in ("approval", "connection"):
+        from app.models.conversation_run_input import ConversationRunInput
+        from app.services.execution_contract.admission import wait_for
+        from tests.test_tool_connection_wait_queue_p8 import _hold, _release
+
+        request = await request_for_run(db, worker.id)
+        assert request
+        await wait_for(db, request, "approval", "independent", "unchanged", worker.id)
+        await db.commit()
+        approval = (await db.scalars(select(Continuation).filter_by(wait_kind="approval"))).one()
+        initial_input = (
+            await db.scalars(select(ConversationRunInput).filter_by(run_id=worker.id))
+        ).one()
+        connection = await _hold(db, initial_input)
+    child.queue_paused = paused or scenario in ("revoked", "expired_reply")
     await db.commit()
     if scenario in ("decision", "stop"):
         from app.team.history import Choice, decide
@@ -246,6 +304,57 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         await answer_in_active_graph(owner, q.id)
     reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
     await db.commit()
+    if scenario in ("quota", "approval", "connection", "revoked", "expired_reply"):
+        from app.team.wakeup import try_queue
+
+        assert not await db.scalar(select(Delivery.id))
+        assert not await db.scalar(select(ConversationRun.id).filter_by(parent_run_id=worker.id))
+        if scenario == "quota":
+            from tests.test_async_tasks import _end
+
+            await _end(db, competing.id)
+            assert await active_run_count(db, OWNER.tenant_id) == ceiling - 1
+        elif scenario == "revoked":
+            from app.team.settings import Policy, read_policy, save_policy
+
+            current = await read_policy(db, OWNER, first.child_agent_id)
+            await save_policy(
+                db,
+                OWNER,
+                first.child_agent_id,
+                Policy(revision=current.revision, team_parent=False, team_peer=False),
+            )
+            child.queue_paused = False
+        elif scenario == "expired_reply":
+            await db.refresh(q)
+            reply.expires_at = q.consume_before = await clock(db)
+            child.queue_paused = False
+            await db.flush()
+            await settle(db, team)
+        else:
+            assert reply.state == "hold"
+            assert not approval.consumed_at and connection.status == "waiting"
+            if scenario == "connection":
+                await _release(db, connection)
+            else:
+                approval.consumed_at = await clock(db)
+                await db.commit()
+            assert await queue_reply(db, OWNER, reply.id) is None
+            await db.commit()
+            if scenario == "approval":
+                await _release(db, connection)
+            else:
+                approval.consumed_at = await clock(db)
+        await db.commit()
+        if scenario in ("revoked", "expired_reply"):
+            assert not await try_queue(db, OWNER, reply.id)
+            assert not await db.scalar(select(Delivery.id))
+            assert len(seen) == 3
+            await db.refresh(task)
+            assert not task.waiting_for and not task.interrupt
+            assert await open_agent_task_count(db, conv.id, OWNER) == 1
+            return
+        assert await try_queue(db, OWNER, reply.id)
     if paused:
         from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -332,6 +441,23 @@ async def exercise_slot(db, monkeypatch, tmp_path, scenario, *, sessions=None):
         worker2 = await _run(db, resumed)
         fence2 = fence_for_run(worker2).with_config(prepare2.execution_cfg)
         await db.commit()
+        if scenario == "late":
+            from app.chat_recovery.fence import ExecutionPermissionChanged
+
+            await db.refresh(q)
+            q.version += 1
+            await db.commit()
+            with (
+                run_fence_scope(fence2),
+                post_marker_execution(str(resumed)),
+                pytest.raises(ExecutionPermissionChanged),
+            ):
+                await lease2.runnable.ainvoke(
+                    Command(resume=prepared.input_payload), dict(lease2.config), durability="sync"
+                )
+            assert len(seen) == 3
+            assert not reply.read_at
+            return
         with run_fence_scope(fence2), post_marker_execution(str(resumed)):
             result = await lease2.runnable.ainvoke(
                 Command(resume=prepared.input_payload), dict(lease2.config), durability="sync"

@@ -28,7 +28,7 @@ permitted_parent: ContextVar[UUID | None] = ContextVar("team_reply_parent", defa
 
 async def price(db: AsyncSession, team: Team, run: ConversationRun) -> Quote:
     cap = settings.team_messaging_budget
-    if not cap or not team.budget or not settings.team_messaging_enabled:
+    if not cap or not team.budget or team.budget > cap or not settings.team_messaging_enabled:
         raise ContractError("budget_required")
     row = (
         await db.execute(

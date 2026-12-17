@@ -86,4 +86,8 @@ async def save_policy(
         )
     )
     await db.flush()
+    if current.team_parent and not patch.team_parent:
+        from app.team.lifecycle import revoke_pending
+
+        await revoke_pending(db, ctx, agent_id)
     return await read_policy(db, ctx, agent_id)
