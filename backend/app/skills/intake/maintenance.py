@@ -53,9 +53,13 @@ async def backfill(platform, maker):
     eligible = await eligible_companies(platform)
     if not eligible:
         return 0
+    from sqlalchemy import case
+
+    versions = {key: (await policy.current(platform, key)).version for key in eligible}
     fingerprint = scanner.fingerprint()
     pending = (
         select(SkillIntake.id)
+        .correlate(Skill)
         .where(
             SkillIntake.target_id == Skill.id, SkillIntake.created_at > now() - timedelta(hours=1)
         )
@@ -68,6 +72,7 @@ async def backfill(platform, maker):
             installed_parent(),
         )
         .outerjoin(SkillInspection, SkillInstallation.inspection_id == SkillInspection.id)
+        .outerjoin(SkillIntake, SkillIntake.id == SkillInstallation.intake_id)
         .where(
             Skill.tenant_id.in_(eligible),
             Skill.org_id.is_not(None),
@@ -83,6 +88,9 @@ async def backfill(platform, maker):
                     or_(
                         SkillInspection.expires_at <= now() + timedelta(hours=48),
                         SkillInspection.fingerprint != fingerprint,
+                        SkillIntake.result["policy_version"].as_integer().is_(None),
+                        SkillIntake.result["policy_version"].as_integer()
+                        != case(versions, value=Skill.tenant_id),
                     ),
                 ),
             ),
@@ -105,7 +113,7 @@ async def backfill(platform, maker):
                 await workflow.submit(
                     db,
                     ctx,
-                    f"scheduled/{key}/{revision}/{fingerprint}/{now().date()}",
+                    f"scheduled/{key}/{revision}/{fingerprint}/{versions[company]}/{now().date()}",
                     "existing",
                     skill,
                     scheduled=True,

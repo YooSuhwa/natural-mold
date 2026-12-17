@@ -56,13 +56,16 @@ router = APIRouter(prefix="/api/skills/{skill_id}/evaluations", tags=["skill-eva
 @authz_policy(RES("skill", "can_view", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def list_skill_evaluations(
     skill_id: uuid.UUID,
+    archived: bool = False,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> list[SkillEvaluationSetResponse]:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
-    rows = await skill_evaluation_service.list_evaluation_sets(db, skill=skill, user_id=user.id)
+    rows = await skill_evaluation_service.list_evaluation_sets(
+        db, skill=skill, user_id=user.id, archived=archived
+    )
     latest_runs = await skill_evaluation_service.latest_runs_by_evaluation_set(
         db,
         skill=skill,
@@ -122,6 +125,7 @@ async def get_skill_evaluation_version_stats(
             avg_pass_rate=item.avg_pass_rate,
             latest_pass_rate_delta=item.latest_pass_rate_delta,
             latest_measured=item.latest_measured,
+            comparison_digest=item.comparison_digest,
             first_run_at=item.first_run_at,
             last_run_at=item.last_run_at,
         )

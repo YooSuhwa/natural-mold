@@ -15,6 +15,7 @@ import { SkillCaseFeedbackControls } from './skill-case-feedback-controls'
 type SkillEvaluationRunDetailProps = {
   readonly currentSkillContentHash?: string | null
   readonly isLoading?: boolean
+  readonly cases?: readonly JsonValue[]
   readonly run: SkillEvaluationRun | null
   readonly skillId?: string | null
 }
@@ -96,6 +97,7 @@ function usageItems(run: SkillEvaluationRun, t: ReturnType<typeof useTranslation
 
 export function SkillEvaluationRunDetail({
   currentSkillContentHash,
+  cases,
   isLoading = false,
   run,
   skillId = null,
@@ -144,6 +146,21 @@ export function SkillEvaluationRunDetail({
         </span>
       </div>
 
+      {(
+        ['target_recall', 'false_positive_rate', 'selection_errors', 'missing_grades'] as const
+      ).map((key) => {
+        const value = numberValue(run.summary, key)
+        return value === null ? null : (
+          <p key={key} className="text-body">
+            {intro(key, {
+              value:
+                key === 'target_recall' || key === 'false_positive_rate'
+                  ? normalizedRate(value)
+                  : value,
+            })}
+          </p>
+        )
+      })}
       {typeof run.benchmark?.status === 'string' &&
         ['improved', 'worse', 'similar', 'insufficient', 'unavailable'].includes(
           run.benchmark.status,
@@ -197,6 +214,11 @@ export function SkillEvaluationRunDetail({
             {caseResults.map((item, index) => {
               const record = jsonRecord(item)
               const title = textValue(record?.name) ?? t('caseTitle', { number: index + 1 })
+              const original =
+                cases?.[typeof record?.case_index === 'number' ? record.case_index : index]
+              const query = jsonRecord(original ?? null)
+              const input = textValue(query?.input ?? query?.prompt ?? original)
+              const expected = textValue(query?.expected ?? query?.expected_output)
               const status = textValue(record?.status)
               const feedback = textValue(record?.grader_feedback) ?? textValue(record?.feedback)
               const evidence = jsonPreview(record?.evidence)
@@ -211,6 +233,16 @@ export function SkillEvaluationRunDetail({
                       <span className="text-xs text-muted-foreground">{status}</span>
                     ) : null}
                   </div>
+                  {input && (
+                    <p className="mt-2 whitespace-pre-wrap break-words text-body">
+                      {intro('input')} · {input}
+                    </p>
+                  )}
+                  {expected && (
+                    <p className="mt-2 whitespace-pre-wrap break-words text-body">
+                      {intro('expected')} · {expected}
+                    </p>
+                  )}
                   {typeof record?.trigger_accuracy === 'number' && (
                     <p className="mt-2 text-body">
                       {t('metric.triggerAccuracy', {

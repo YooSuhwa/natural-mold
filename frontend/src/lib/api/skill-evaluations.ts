@@ -12,8 +12,10 @@ import type {
 } from '@/lib/types/skill-evaluation'
 
 export const skillEvaluationsApi = {
-  listSets: (skillId: string) =>
-    apiFetch<SkillEvaluationSet[]>(`/api/skills/${skillId}/evaluations`),
+  listSets: (skillId: string, archived = false) =>
+    apiFetch<SkillEvaluationSet[]>(
+      `/api/skills/${skillId}/evaluations` + (archived ? '?archived=true' : ''),
+    ),
 
   createSet: (skillId: string, data: SkillEvaluationSetCreate) =>
     apiFetch<SkillEvaluationSet>(`/api/skills/${skillId}/evaluations`, {

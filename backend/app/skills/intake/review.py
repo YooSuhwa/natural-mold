@@ -184,19 +184,17 @@ async def notify_reviewers(db, approval, row, *, initial=True):
 
 
 async def notify_new_reviewers(db):
+    from app.authz.skill_intake_scope import assigned_review
     from app.models.skill_intake import SkillIntake
 
     query = (
         select(ApprovalRequest, SkillIntake)
-        .join(SkillIntake, SkillIntake.approval_id == ApprovalRequest.id)
+        .join(SkillIntake, assigned_review())
         .where(
             ApprovalRequest.source == "skill_intake",
             ApprovalRequest.status == "pending",
             ApprovalRequest.expires_at > now(),
             SkillIntake.state == "awaiting_review",
-            SkillIntake.tenant_id == ApprovalRequest.tenant_id,
-            SkillIntake.org_id == ApprovalRequest.org_id,
-            SkillIntake.user_id == ApprovalRequest.requester_user_id,
         )
         .order_by(ApprovalRequest.created_at)
     )

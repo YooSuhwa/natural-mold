@@ -13,6 +13,7 @@ import {
 import type { SkillEvaluationRun, SkillEvaluationSet } from '@/lib/types/skill-evaluation'
 
 import { SkillEvaluationRunDetail } from './skill-evaluation-run-detail'
+import { useInspection } from '@/lib/hooks/use-skill-intakes'
 import { CaseEditor } from './skill-case-editor'
 import { SkillEvaluationSetCard } from './skill-evaluation-set-card'
 import { SkillFeedbackCard } from './skill-feedback-card'
@@ -51,7 +52,9 @@ export function SkillEvaluationTab({
   skillId,
 }: SkillEvaluationTabProps) {
   const t = useTranslations('skill.detailDialog.evaluation')
-  const { data: sets, isLoading } = useSkillEvaluationSets(skillId)
+  const intro = useTranslations('skill.intake')
+  const [archived, showArchived] = useState(false)
+  const { data: sets, isLoading, isError } = useSkillEvaluationSets(skillId, archived)
   const evaluationSets = useMemo(() => sets ?? [], [sets])
   const [selectedSetId, setSelectedSetId] = useState<string | null>(null)
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
@@ -76,10 +79,41 @@ export function SkillEvaluationTab({
     return <Skeleton className="h-32 w-full rounded-lg" />
   }
 
+  const historyToggle = canEdit && (
+    <Button
+      variant="outline"
+      onClick={() => {
+        showArchived(!archived)
+        setSelectedRunId(null)
+        setSelectedSetId(null)
+      }}
+    >
+      {intro(archived ? 'activeSets' : 'archivedSets')}
+    </Button>
+  )
+  if (isError)
+    return (
+      <div>
+        {historyToggle}
+        <p role="alert">{intro('failure')}</p>
+      </div>
+    )
+  if (!evaluationSets.length && archived)
+    return (
+      <div>
+        {historyToggle}
+        <p>{intro('emptyArchive')}</p>
+      </div>
+    )
+
   if (evaluationSets.length === 0) {
     return (
       <div className="space-y-4">
-        {canEdit && <CaseEditor skillId={skillId} slug={slug} />}
+        {historyToggle}
+        {!archived && canEdit && evaluationMode === 'quoted' && (
+          <KeywordPreview skillId={skillId} slug={slug} />
+        )}
+        {!archived && canEdit && <CaseEditor skillId={skillId} slug={slug} />}
         <div className="grid gap-4 lg:grid-cols-2">
           <SkillUsageSummaryCard skillId={skillId} />
           <SkillFeedbackCard skillId={skillId} />
@@ -94,7 +128,11 @@ export function SkillEvaluationTab({
 
   return (
     <div className="space-y-4">
-      {canEdit && <CaseEditor skillId={skillId} slug={slug} />}
+      {historyToggle}
+      {!archived && canEdit && evaluationMode === 'quoted' && (
+        <KeywordPreview skillId={skillId} slug={slug} />
+      )}
+      {!archived && canEdit && <CaseEditor skillId={skillId} slug={slug} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <SkillUsageSummaryCard skillId={skillId} />
         <SkillFeedbackCard skillId={skillId} />
@@ -103,21 +141,35 @@ export function SkillEvaluationTab({
       <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(20rem,1fr)]">
         <div className="space-y-4">
           <div className="space-y-3">
-            {evaluationSets.map((set) => (
-              <SkillEvaluationSetCard
-                evaluationMode={evaluationMode}
-                slug={slug}
-                canEdit={canEdit}
-                key={set.id}
-                currentSkillContentHash={resolvedContentHash}
-                needsCredentialSetup={needsCredentialSetup}
-                onOpenCredentials={onOpenCredentials}
-                onSelect={() => selectSet(set.id)}
-                selected={selectedSet?.id === set.id}
-                set={set}
-                skillId={skillId}
-              />
-            ))}
+            {evaluationSets.map((set) =>
+              archived ? (
+                <Button
+                  key={set.id}
+                  aria-pressed={selectedSet?.id === set.id}
+                  variant={selectedSet?.id === set.id ? 'secondary' : 'outline'}
+                  className="max-w-full"
+                  onClick={() => selectSet(set.id)}
+                >
+                  <span className="truncate">
+                    {set.name} · {set.id.slice(0, 8)}
+                  </span>
+                </Button>
+              ) : (
+                <SkillEvaluationSetCard
+                  evaluationMode={evaluationMode}
+                  slug={slug}
+                  canEdit={canEdit}
+                  key={set.id}
+                  currentSkillContentHash={resolvedContentHash}
+                  needsCredentialSetup={needsCredentialSetup}
+                  onOpenCredentials={onOpenCredentials}
+                  onSelect={() => selectSet(set.id)}
+                  selected={selectedSet?.id === set.id}
+                  set={set}
+                  skillId={skillId}
+                />
+              ),
+            )}
           </div>
           <section className="rounded-lg border border-border/70 p-3">
             <h3 className="text-sm font-semibold">{t('runHistoryTitle')}</h3>
@@ -155,11 +207,37 @@ export function SkillEvaluationTab({
           <SkillEvaluationRunDetail
             currentSkillContentHash={resolvedContentHash}
             isLoading={runsQuery.isLoading}
+            cases={selectedSet?.evals}
             run={selectedRun}
             skillId={skillId}
           />
         )}
       </div>
     </div>
+  )
+}
+
+function KeywordPreview({ skillId, slug }: { skillId: string; slug?: string }) {
+  const t = useTranslations('skill.intake')
+  const items = useInspection(skillId).data?.keyword_preview
+  if (!items?.length) return null
+  const correct = items.filter((item) => item.selected === !!item.expected_skill).length
+  return (
+    <details className="moldy-muted-panel p-3 text-body">
+      <summary className="cursor-pointer">{t('keyword', { correct, total: items.length })}</summary>
+      <p className="mt-2">{t('keywordHelp')}</p>
+      <ul>
+        {items.map((item, i) => (
+          <li key={i} className="mt-1 break-words">
+            {t(item.selected ? 'chosen' : 'skipped')} · {item.input}
+          </li>
+        ))}
+      </ul>
+      <CaseEditor
+        skillId={skillId}
+        slug={slug}
+        proposals={items.map(({ input, expected_skill }) => ({ input, expected_skill }))}
+      />
+    </details>
   )
 }

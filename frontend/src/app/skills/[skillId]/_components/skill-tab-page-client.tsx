@@ -16,7 +16,7 @@ import { SkillEvaluationTab } from '@/components/skill/skill-evaluation-tab'
 import { SkillHistoryTab } from '@/components/skill/skill-history-tab'
 import { ApiError } from '@/lib/api/client'
 import { useResourceAccess } from '@/lib/authz/use-resource-access'
-import { useIntakeOptions } from '@/lib/hooks/use-skill-intakes'
+import { useIntakeOptions, useInspection } from '@/lib/hooks/use-skill-intakes'
 import { useSkill } from '@/lib/hooks/use-skills'
 import { cn } from '@/lib/utils'
 import type { Skill } from '@/lib/types/skill'
@@ -101,6 +101,8 @@ function SkillTabBody({
 }) {
   const router = useRouter()
   const intake = useIntakeOptions()
+  const inspection = useInspection(skill.id)
+  const t = useTranslations('skill.intake')
   const access = useResourceAccess('skill', [skill])
   const canEdit = access.can(skill, 'can_edit')
   const shell = canEdit ? renderSkillStudioTabShell : renderSkillReadOnlyTabShell
@@ -113,6 +115,22 @@ function SkillTabBody({
   }
 
   if (tab === 'evaluation') {
+    if (intake.isLoading || (intake.enforced && inspection.isLoading))
+      return <Skeleton className="m-4 h-24" />
+    if (
+      intake.isError ||
+      (intake.enforced &&
+        (inspection.isError || !['active', 'grace'].includes(inspection.data?.hold_state ?? '')))
+    ) {
+      return shell({
+        body: (
+          <p role="status" className="p-4 text-body">
+            {t('evaluationHeld')}
+          </p>
+        ),
+        footer: null,
+      })
+    }
     return shell({
       body: (
         <SkillEvaluationTab

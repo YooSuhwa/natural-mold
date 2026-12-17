@@ -19,6 +19,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
   const action = useIntakeAction()
   const info = row.inspection
   const [confirmed, confirm] = useState('')
+  const [note, setNote] = useState('')
   const [selection, select] = useState('')
   const expired = Date.parse(row.expires_at) <= useNow({ updateInterval: 1000 }).getTime()
   function send(kind: string) {
@@ -27,6 +28,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
       kind === 'select'
         ? { path: selection, commit: row.source.commit }
         : {
+            ...(kind === 'review-request' && note.trim() ? { note: note.trim() } : {}),
             decision_digest: row.decision_digest,
             report_digest: row.report_digest,
             confirmed: confirmed === row.decision_digest,
@@ -54,6 +56,24 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
           {row.state === 'inspecting' && t('progress', { percent: row.progress ?? 0 })}
         </span>
       </div>
+      {row.created_at && <p>{t('submitted', { date: formatDisplayDateTime(row.created_at) })}</p>}
+      {row.source.count && (
+        <p>
+          {t('packageInfo', {
+            count: row.source.count,
+            size: row.source.size ?? 0,
+            version: row.source.version || '—',
+          })}
+        </p>
+      )}
+      {row.source.repo && (
+        <p className="break-all">
+          {row.source.repo}/{row.source.path}
+        </p>
+      )}
+      {!!row.source.required_connections?.length && (
+        <p>{t('requiredConnections', { list: row.source.required_connections.join(', ') })}</p>
+      )}
       {row.source.commit && <code className="text-caption">{row.source.commit}</code>}
       {info && (
         <>
@@ -64,6 +84,42 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
               issues: info.total_findings,
             })}
           </p>
+          {info.recommendation && <p>{t('recommendation', { value: info.recommendation })}</p>}
+          {row.fingerprint && (
+            <details>
+              <summary className="cursor-pointer">{t('evidence')}</summary>
+              <p>
+                {t('origin', {
+                  kind: row.source.origin ?? row.source.kind,
+                  version: row.policy_version ?? '—',
+                })}
+              </p>
+              <p>
+                {t('tree')} <code>{row.content_hash}</code>
+              </p>
+              <p>
+                {t('declaration')} <code>{row.profile_digest}</code>
+              </p>
+              <p>
+                {t('inspector')} <code>{row.fingerprint}</code>
+              </p>
+            </details>
+          )}
+          {!!info.environment?.length && (
+            <p>{t('environment', { list: info.environment.join(', ') })}</p>
+          )}
+          {!!row.exceptions?.length && (
+            <p>{t('exceptionCount', { count: row.exceptions.length })}</p>
+          )}
+          {!!row.decision_reasons?.length && (
+            <p>{t('reasons', { list: row.decision_reasons.join(', ') })}</p>
+          )}
+          {row.allowed_actions.includes('review-request') && (
+            <label>
+              {t('note')}
+              <Input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+          )}
           {info.domains.length > 0 && <p>{t('domains', { list: info.domains.join(', ') })}</p>}
           {!info.complete && (
             <p>
@@ -142,6 +198,7 @@ export function SkillIntakes() {
   const t = useTranslations('skill.intake')
   const { data, options, isError, refetch } = useIntakes()
   const action = useIntakeAction()
+  const [ref, setRef] = useState('')
   const [url, setUrl] = useState('')
   const [consent, setConsent] = useState('')
   if (!options.enforced) return null
@@ -164,6 +221,18 @@ export function SkillIntakes() {
           <p className="text-caption">{t('empty')}</p>
         ) : (
           rows.map((row) => <IntakeCard key={row.id} row={row} />)
+        )}
+        {data?.some((row) => ['canceled', 'committed', 'expired'].includes(row.state)) && (
+          <details>
+            <summary className="cursor-pointer text-body">{t('closedRequests')}</summary>
+            <div className="mt-2 grid gap-2">
+              {data
+                .filter((row) => ['canceled', 'committed', 'expired'].includes(row.state))
+                .map((row) => (
+                  <IntakeCard key={row.id} row={row} />
+                ))}
+            </div>
+          </details>
         )}
         {!options.data?.stopped && options.data?.sources.includes('attachment') && (
           <label className="grid gap-2">
@@ -200,6 +269,16 @@ export function SkillIntakes() {
                     placeholder={t('url')}
                   />
                 </label>
+                <label className="grid gap-2 text-body">
+                  {t('branch')}
+                  <Input
+                    value={ref}
+                    onChange={(e) => {
+                      setRef(e.target.value)
+                      setConsent('')
+                    }}
+                  />
+                </label>
                 <label className="flex min-h-11 items-center gap-2 text-body">
                   <Checkbox
                     checked={!!url && consent === url}
@@ -214,8 +293,17 @@ export function SkillIntakes() {
                   disabled={!url || url !== consent || action.isPending}
                   onClick={() =>
                     action.mutate(
-                      { path: '/github', body: { url, external_consent: true } },
-                      { onSuccess: () => setUrl('') },
+                      {
+                        path: '/github',
+                        body: { url, ref: ref.trim() || undefined, external_consent: true },
+                      },
+                      {
+                        onSuccess: () => {
+                          setUrl('')
+                          setRef('')
+                          setConsent('')
+                        },
+                      },
                     )
                   }
                 >
@@ -240,6 +328,20 @@ export function InstalledInspection({ skillId }: { skillId: string }) {
       <strong>{t(data.hold_state)}</strong>
       {data.quality && (
         <span>{t('quality', { grade: data.quality.grade, score: data.quality.score })}</span>
+      )}
+      {data.grace_until && (
+        <span>{t('graceUntil', { date: formatDisplayDateTime(data.grace_until) })}</span>
+      )}
+      {!!data.history?.length && (
+        <details>
+          <summary className="cursor-pointer">{t('history')}</summary>
+          {data.history.map((v) => (
+            <p key={v.revision_id}>
+              #{v.number} · {t(v.state)}
+            </p>
+          ))}
+          {!!data.unresolved_usage && <p>{t('unresolved', { count: data.unresolved_usage })}</p>}
+        </details>
       )}
       {data.hold_state !== 'active' && (
         <Link href="/skills" className="underline">

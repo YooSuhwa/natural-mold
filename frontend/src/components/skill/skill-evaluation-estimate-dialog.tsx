@@ -22,6 +22,7 @@ import { formatDisplayUsd } from '@/lib/utils/display-format'
 import type { SkillEvaluationRunEstimate } from '@/lib/types/skill-evaluation'
 
 type SkillEvaluationEstimateDialogProps = {
+  readonly triggerOnly?: boolean
   readonly generating?: boolean
   readonly quoted?: boolean
   readonly failed?: boolean
@@ -45,6 +46,7 @@ function roundedSeconds(value: number): number {
 }
 
 export function SkillEvaluationEstimateDialog({
+  triggerOnly,
   generating,
   quoted,
   failed,
@@ -131,7 +133,7 @@ export function SkillEvaluationEstimateDialog({
                 </div>
               ) : null}
             </dl>
-            {!generating && (
+            {!generating && !triggerOnly && (
               <label
                 htmlFor={BASELINE_TOGGLE_ID}
                 className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 p-3 text-sm"
@@ -172,14 +174,21 @@ export function SkillEvaluationEstimateDialog({
                 </label>
                 <label className="flex min-h-11 items-center gap-2">
                   <Checkbox checked={external} onCheckedChange={(v) => setExternal(Boolean(v))} />
-                  {intro(generating ? 'generationExternal' : 'external', {
-                    provider:
-                      estimate.provider === 'openai'
-                        ? 'OpenAI'
-                        : estimate.provider === 'anthropic'
-                          ? 'Anthropic'
-                          : (estimate.provider ?? '—'),
-                  })}
+                  {intro(
+                    generating
+                      ? 'generationExternal'
+                      : triggerOnly
+                        ? 'triggerExternal'
+                        : 'external',
+                    {
+                      provider:
+                        estimate.provider === 'openai'
+                          ? 'OpenAI'
+                          : estimate.provider === 'anthropic'
+                            ? 'Anthropic'
+                            : (estimate.provider ?? '—'),
+                    },
+                  )}
                 </label>
                 {(expired || failed) && <p role="alert">{intro('quoteError')}</p>}
               </div>

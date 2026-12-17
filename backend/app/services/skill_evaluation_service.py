@@ -80,13 +80,18 @@ async def list_evaluation_sets(
     *,
     skill: Skill,
     user_id: uuid.UUID,
+    archived: bool = False,
 ) -> list[SkillEvaluationSet]:
     result = await db.execute(
         select(SkillEvaluationSet)
         .where(SkillEvaluationSet.skill_id == skill.id, SkillEvaluationSet.user_id == user_id)
         .order_by(desc(SkillEvaluationSet.updated_at), desc(SkillEvaluationSet.created_at))
     )
-    return [row for row in result.scalars() if not (row.generation_strategy or {}).get("hidden")]
+    return [
+        row
+        for row in result.scalars()
+        if bool((row.generation_strategy or {}).get("hidden")) == archived
+    ]
 
 
 async def get_evaluation_set(
@@ -331,6 +336,7 @@ class SkillVersionStats:
     latest_measured: bool
     first_run_at: datetime
     last_run_at: datetime
+    comparison_digest: str | None = None
 
 
 async def version_stats(
@@ -385,8 +391,8 @@ async def version_stats(
         groups.setdefault((run.skill_version, run.skill_content_hash, comparison), []).append(run)
 
     stats = [
-        _version_group_stats(version, content_hash, runs)
-        for (version, content_hash, _), runs in groups.items()
+        _version_group_stats(version, content_hash, runs, comparison)
+        for (version, content_hash, comparison), runs in groups.items()
     ]
     stats.sort(key=lambda item: item.last_run_at)
     return stats
@@ -396,12 +402,14 @@ def _version_group_stats(
     version: str | None,
     content_hash: str | None,
     runs: list[SkillEvaluationRun],
+    comparison: str = "legacy",
 ) -> SkillVersionStats:
     pass_rates = [rate for rate in (_run_pass_rate(run) for run in runs) if rate is not None]
     latest = runs[-1]
     latest_benchmark = latest.benchmark if isinstance(latest.benchmark, dict) else {}
     delta = latest_benchmark.get("pass_rate_delta")
     return SkillVersionStats(
+        comparison_digest=None if comparison == "legacy" else comparison,
         skill_version=version,
         content_hash=content_hash,
         run_count=len(runs),

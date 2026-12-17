@@ -78,9 +78,10 @@ def decide(
     mandatory = {"YR1", "YR2", "TT3", "SECRET", *policy.always_block_rules}
     rules = {item["rule_id"] for item in findings}
     reasons = {level: [] for level in ("block", "retry", "review", "confirm", "allow")}
-    if scope["source"] not in policy.sources:
+    origin = scope.get("source_ref", {}).get("origin", scope["source"])
+    if scope["source"] not in policy.sources or origin not in policy.sources:
         reasons["block"].append("source_disabled")
-    if scope["source"] == "github" and not personal and policy.github_scope == "listed":
+    if origin == "github" and not personal and policy.github_scope == "listed":
         repo = scope.get("source_ref", {}).get("repo", "").lower()
         if not repo or not {repo, repo.split("/")[0] + "/*"}.intersection(
             v.lower() for v in policy.repositories

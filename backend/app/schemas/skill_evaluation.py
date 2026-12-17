@@ -102,6 +102,7 @@ class SkillEvaluationVersionStatsResponse(BaseModel):
     avg_pass_rate: float | None = None
     latest_pass_rate_delta: float | None = None
     latest_measured: bool = False
+    comparison_digest: str | None = None
     first_run_at: datetime
     last_run_at: datetime
 

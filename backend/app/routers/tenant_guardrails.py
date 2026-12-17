@@ -448,6 +448,9 @@ async def add_intake_exception(
 
     fresh, rules = await _intake_admin(db, context, if_match)
     await require_company_org(db, fresh.tenant.id, payload.org_id)
+    from app.skills.staging import check_text
+
+    check_text(payload.reason)
     if (
         settings.personal_docker
         or len(rules.exceptions) >= 200

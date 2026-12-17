@@ -88,3 +88,40 @@ test('과금과 외부 전송 모두 동의해야 하며 새 견적에 동의를
   expect(submit()).toBeDisabled()
   expect(confirm).not.toHaveBeenCalled()
 })
+
+test('검토 요청에 설명과 현재 검사 근거를 함께 보낸다', async () => {
+  const user = userEvent.setup()
+  const row = {
+    id: 'a',
+    state: 'ready',
+    progress: null,
+    decision: 'review',
+    allowed_actions: ['review-request'],
+    report_digest: 'r',
+    decision_digest: 'd',
+    source: { kind: 'text', required_connections: ['sample'] },
+    candidates: [],
+    expires_at,
+    inspection: {
+      score: 42,
+      complete: true,
+      missing_checks: [],
+      scripts: 1,
+      domains: [],
+      total_findings: 0,
+      findings: [],
+      environment: ['DEMO_NAME'],
+    },
+  }
+  render(<IntakeCard row={row} />)
+  expect(screen.getByText(/DEMO_NAME/)).toBeInTheDocument()
+  await user.type(screen.getByRole('textbox'), '검토용')
+  await user.click(screen.getByRole('button', { name: '검토 요청' }))
+  expect(mutate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      path: '/a/review-request',
+      body: expect.objectContaining({ note: '검토용', report_digest: 'r', decision_digest: 'd' }),
+    }),
+    expect.anything(),
+  )
+})

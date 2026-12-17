@@ -82,9 +82,9 @@
 |05 H4|skills/staging.py, package_metadata.py, D/workflow.py|실행 선언·도메인 검증, 외부 선언과 충돌 시 거절|M, 스킬 메타데이터·리비전 회귀|
 |06 H5|agent_runtime/skill_builder/eval_runner.py, services/skill_evaluation_worker_state.py|평가에서 실제 연결·명령·실행형 점검 금지|skill_evaluation_runtime_context, E|
 |07 H6|config.py, agent_runtime/skill_executor.py, skill_sandbox.py|운영 중 격리 불가 시 호스트 대체 금지|skill_executor_sandbox_denials, skill_sandbox. 운영 OpenSandbox 미검증|
-|08 H7|marketplace/evaluation_preparation.py, routers/skill_uploads.py, D/paid.py|설치 중 모델 0회, 생성 시 별도 견적 1회|M, E generate, marketplace_install_evaluation_preparation. 생성은 기존 평가 셋에서 시작|
+|08 H7|marketplace/evaluation_preparation.py, routers/skill_uploads.py, D/paid.py|설치 중 모델 0회, 생성 시 별도 견적 1회|M, E generate, marketplace_install_evaluation_preparation. 셋이 없으면 무료 예시를 검토해 저장한 뒤 유료 생성을 요청|
 |09 등록·도구|authz/skill_access.py, D/workflow.py, tools.py|기존 can_edit와 생성 권한 및 등록 정책 유지|authz/test_skill_routes_authz, tool_approval_modes. 도구 승인은 모델 대역|
-|10 검사 저장|models/skill_intake.py, alembic/versions의 i119d, D/evidence.py|소유자·조직·회사·해시·지문·설치 리비전 일치|W, integration/test_skill_intake_pg 및 기존 S0 PostgreSQL|
+|10 검사 저장|models/skill_intake.py, alembic/versions의 i119d·i120d, D/evidence.py|소유자·조직·회사·해시·지문·설치 리비전 일치|W, integration/test_skill_intake_pg 및 기존 S0 PostgreSQL|
 |11 작업·정리|jobs/builtin.py, scheduler.py, D/worker.py, maintenance.py, workflow.py|시도·임대·기한·세대 확인, 취소와 정리|W, L. 큐는 기존 jobs 사용. 겹친 검사 1회·개별 취소와 고아 경로 회수 검증. 공유 볼륨의 다중 호스트 잠금 미검증|
 |12 L0|skills/staging.py, package_hash.py|검사·실행 파일 집합 일치, 비밀정보 차단|M T05, W|
 |13 L1|docker/skill-inspector, D/scanner.py|고정 이미지, 무통신, 읽기 전용 검사와 불완전 상태 차단|W, 시드 12건 실제 CLI. 배포 라이선스 검토 전|
@@ -93,21 +93,21 @@
 |16 L3|D/scanner.py|모델 검토 비활성, 원권고 보존|CLI --no-llm, 5B 별도 동의·보관 설계 전 개방 금지|
 |17 판정|D/policy.py, evidence.py|필수 차단 우선, 전체 근거 검사, 지문과 승인 결합|W 201번째 TT3, 31점 확인 UI. 원점수 하향 재계산 미허용|
 |18 API|routers/skill_intakes.py, D/requests.py, workflow.py|동일 키 재조회, 변경 409, digest 검증 후 확정|W, L, OpenAPI와 익명·CSRF 점검. 강제 전환한 구형 호출자는 결과 화면 재개 필요|
-|19 결정|approvals/inbox.py, service.py, D/review.py|관리자만 결정, 본인·오래된 판정·중복 거부|L 실제 역할. 관리자 교체 중 동시 결정 운영 부하 미검증|
-|20 정책|routers/tenant_guardrails.py, D/policy.py, UI/features/guardrails|회사 정책과 예외, If-Match와 필수 규칙|실제 화면 정책 변경·복원, 예외 수명 전체 브라우저 여정 미검증|
-|21 검토|D/review.py, approvals/inbox.py, UI/components/approvals|검토와 설치 분리, 알림 및 승인 후 재검증|L, 승인함 회귀. 외부 알림 전송 없음|
-|22 보류|services/skill_revision_service.py, D/maintenance.py, evidence.py, agent_runtime/skill_evidence_guard.py|편집·복원 시 새 검사, 사용 경계에서 본문·마운트 대조|W, L, 실제 재검사. 조직 소유 활성 설치본과 시스템 사본 대상. D/catalog.py의 플랫폼 원본 검사 및 요약 접근은 별도. 과거 대화 전수 이관은 남음|
+|19 결정|approvals/inbox.py, service.py, D/review.py|관리자만 결정, 본인·오래된 판정·중복 거부|L 실제 역할. 검토자 변경 시 신규 수신자 한 번만 통지. 운영 동시 부하 미검증|
+|20 정책|routers/tenant_guardrails.py, D/policy.py, UI/features/guardrails|회사 정책과 예외, If-Match와 필수 규칙|실제 정책 변경·복원, 모바일 예외 등록·해제, 손상 정책 중지 복구. 실시간 만료 경과는 대역|
+|21 검토|D/review.py, approvals/inbox.py, UI/components/approvals|검토와 설치 분리, 알림 및 승인 후 재검증|L, test_remaining, 승인함 회귀. 보류·복구·담당자 변경은 앱 내 알림|
+|22 보류|services/skill_revision_service.py, D/maintenance.py, evidence.py, agent_runtime/skill_evidence_guard.py|편집·복원 시 새 검사, 사용 경계에서 본문·마운트 대조|W, L, 실제 재검사. 조직 소유 활성 설치본과 시스템 사본 대상. D/catalog.py의 플랫폼 원본 검사 및 요약 접근은 별도. 보관 파일 대조, 버전이 없는 과거 대화는 미확인 집계|
 |23 GitHub|D/github.py|공개 범위·동의·SHA·선택 경로·용량 확인|S 합성 응답. 동일 저장소·커밋의 허용된 경로로 최대 3회 이동. 실저장소와 다중 인스턴스 한도 미검증|
 |24 첨부|D/attachments.py, UI/components/skill/skill-intake-panel.tsx|스킬 전용 자료와 대화 소유권 확인, 독립 초안|S, 첨부 설치 모바일·데스크톱. 일반 채팅 입력창 및 룸은 C 연동 전|
 |25 도구|D/tools.py, agent_runtime/assistant/assistant_agent.py, skill_builder/tools.py|사용자가 승인한 건만 쓰기, 초안 교체 방지|L, builder 계열. 기본 꺼짐. B·C 통합 전|
 |26 화면|UI/components/skill/skill-intake-panel.tsx, marketplace의 install-wizard·update-strategy-dialog, UI/lib/hooks/use-skill-intakes.ts|상태 재개와 확인, 설치 후 재조회|Vitest, Playwright. 모든 마켓 전략과 채팅 카드를 브라우저로 통합한 시험은 남음|
 |27 기존 평가|services/skill_evaluation_worker*.py|소유권 확인, 중도 취소·재시작, 과거 결과 조회|E, skill_evaluation_worker 계열, authz/test_h07_skill_evaluation_tenants|
 |28 E1|services/skill_evaluation_file_adapter.py, D/evaluation.py|별칭 충돌과 경로 거절, 원 필드 보존, 명령 제거|E, skill_evaluation 파일 어댑터 회귀|
-|29 E2|D/paid.py|최대 10개 후보, 선택 3회, 순서와 부정 오류 보존|E 모델 대역, 실모델 선택 품질 미평가|
+|29 E2|D/paid.py|최대 10개 후보, 선택 3회, 순서와 부정 오류 보존|E 모델 대역의 선택 전용 6회와 무료 키워드 예시 8개. 실모델 선택 품질 미평가|
 |30 E3|D/paid.py, evaluation.py|정답·상대 응답 분리, 도구 없는 개별 채점 및 JSON 검증|E. 기본 엔드포인트와 가격이 확정된 지원 모델로 제한|
-|31 E4|D/evaluation.py, paid.py|1~5회, 완전한 쌍, Wilson과 쌍별 재표집, 통계 표시 제한|E, skill_evaluation_version_stats. 한국어 실모델 기준 자료 승인 전|
+|31 E4|D/evaluation.py, paid.py|1~5회, 완전한 쌍, Wilson과 쌍별 재표집, 통계 표시 제한|E, skill_evaluation_version_stats. 평가 조건별 그룹화. 한국어 실모델 기준 자료 승인 전|
 |32 E5|services/skill_revision_service.py, D/evaluation.py, requests.py|리비전별 정적 품질 기록, 비교 점수와 분리|E, 실제 모바일 73점 C 확인. 자체 감점 규칙 사용|
-|33 E6|routers/skill_evaluations.py, UI/components/skill/skill-case-editor.tsx|버전 충돌 412, 이전 결과 보존, 생성안 검토 뒤 별도 저장|E, Playwright 생성안 검토·저장. 합성 모델만 사용|
+|33 E6|routers/skill_evaluations.py, UI/components/skill/skill-case-editor.tsx|버전 충돌 412, 이전 결과 보존, 생성안 검토 뒤 별도 저장|E, Playwright 생성안 검토·저장 및 이전 실행 질문 순서·점수 대조. 합성 모델만 사용|
 |34 E7|agent_runtime/skill_builder/eval_runner.py, D/evaluation.py|실제 시험 명령은 B의 제한 승인 전 차단|E, 평가 런타임 회귀. 5A 실제 실행 미개방|
 
 ## A·B·C 인계와 공통 검증표
@@ -134,11 +134,11 @@
 
 - 회사 반입 정책 기본값은 off다. 스킬 채팅 도구와 유료 평가도 기본적으로 꺼져 있다. 신규 접수·확정을 멈추려면 stopped를 켜고 evaluation_enabled를 끈다. 사용 중단까지 필요하면 execution_stopped를 켠다. 미확정 지출은 S0 대조 전까지 유지한다. 실행을 거부한 명령은 복구 후에도 다시 보내지 않는다.
 - 전환 전에 워커와 API의 종류·버전을 맞춘다. 형식을 모르는 구버전으로 새 작업을 보내지 않는다. DB에 검사 기록이 있으면 스키마를 유지하고 기능을 중지한다. off로 되돌려도 이미 검사에 묶인 설치본은 무검사 실행으로 풀리지 않는다. 정책·지문 변경 후 현재 판정과 파일을 다시 확인한다.
-- 즉시 공개할 수 없는 범위는 과거 대화가 참조한 전체 버전의 복구 대조, 기본 제공 스킬 보류의 관리자별 알림, 승인된 운영 OSV 자료와 오탐 분류, 운영 격리와 공유 볼륨, 실제 모델·외부 연동, A·B·C의 동시 검증이다. rescan_auto_hold=false의 선택적 유예는 적용하지 않고 즉시 보류한다. 자동 생성은 기존 평가 셋에서만 시작한다. E7과 L3는 별도 실행 권한과 전송 동의가 갖춰지기 전까지 닫아 둔다.
+- 과거 버전을 확인할 자료가 없는 대화는 미확인으로 유지한다. 기본 제공 스킬의 보류는 해당 버전을 쓰는 회사와 조직에 알린다. 정기 재검사의 선택적 유예는 이전 근거와 새 근거를 함께 확인한다. E7은 B의 제한 승인과 격리, L3는 별도 전송 동의와 보관 기준을 확인하기 전까지 닫아 둔다.
 
-## 최종 로컬 검증 기록
+## 추가 작업 전 로컬 검증 기록
 
-구현 마지막 커밋은 a40520f7b9dd6d8028b936f470f2600df812d2e3이다. 재시도 키 재전송 시 두 번째 409를 재현한 후 접수 건별로 재시도 키를 기록했다. 같은 키는 사후에 다시 실패해도 새 세대를 만들지 않는다. 기한은 그대로 유지하며 검사기 지문이 바뀐 검토 건은 기존 결정을 만료하고 다시 신청한다.
+추가 작업 전 구현 커밋은 a40520f7b9dd6d8028b936f470f2600df812d2e3이다. 재시도 키 재전송 시 두 번째 409를 재현한 후 접수 건별로 재시도 키를 기록했다. 같은 키는 사후에 다시 실패해도 새 세대를 만들지 않는다. 기한은 그대로 유지하며 검사기 지문이 바뀐 검토 건은 기존 결정을 만료하고 다시 신청한다.
 
 |검사|결과와 실행 범위|
 |---|---|
@@ -159,4 +159,26 @@
 - 02–05·12–15·23–24. D/scanner, attachments, policy. 해석 불가능한 의존성은 미완료로 유지한다. 환경 변수명만 추출하고 GitHub 허용 목록은 매 판정 때 대조한다. 동일 조직·소유자·대화·목적·첨부 바이트에 유효한 원본만 재사용한다. 12개 내장 파일 복사본을 격리 CLI로 다시 검사했다. 허용 4, 확인 5, 미완료 2, 필수 차단 1로 유지됐다.
 - 06–08·27–31. D/paid, evaluation, requests, skill_evaluation_service, skill_evaluation 스키마. 2건의 선택 전용 평가를 추가하기 전 422를 확인했다. 수정 후 로컬 모델 대역에서 6회만 예약·실행하고 일반 통계에서 제외한다. 동일한 허용 자료만 양쪽에 전달하며 비교 조건과 유효한 쌍을 분리한다. test_evaluation과 알림 마이그레이션 14건 통과.
 - 과거 파일은 skill_revisions의 보관본을 원래 해시와 대조했다. 새 채팅 사용 기록에는 실행 당시 revision과 tree hash를 추가했다. 기존에 버전 정보가 없는 사용 기록은 미확인으로 집계한다. DB 원본에 해당 연결 정보가 없어 과거 사용 버전을 확정할 수 없다.
-- 전용 PostgreSQL에서 i119d → i120d → i119d → i120d, S0·D 8건, RLS·권한 97건 통과. 사용 기록·유예·알림이 남아 있는 경우 i120d 하향은 거절한다. 넓은 회귀 1차 1721 통과, 6개 PostgreSQL 별도, 정책 버전 하한 변경과 겹친 OpenAPI 스냅숏 1건 실패 후 계약을 다시 생성하고 재검증 중이다.
+- 전용 PostgreSQL에서 i119d → i120d → i119d → i120d, S0·D 8건, RLS·권한 97건 통과. 사용 기록·유예·알림이 남아 있는 경우 i120d 하향은 거절한다. 넓은 회귀 1차 1721 통과, 6개 PostgreSQL 별도, 정책 버전 하한 변경과 겹친 OpenAPI 스냅숏 1건 실패 후 계약을 다시 생성하고 재검증했다. 결과는 다음 절에 기록했다.
+
+## 34개 항목 재대조와 보강 2차
+
+첫 보강 커밋은 bd1d9fb8f다. 기획서의 01–34 인수 기준과 추가 작업 기준의 변경 파일을 다시 대조했다. 다음 기록은 위 표의 해당 행을 보충한다.
+
+- 01–15·17–24. 검사기로 직접 읽은 합성 파일과 시드, 원본 검사, 전용 DB, 권한·정책 및 기존 워커의 회귀를 구분했다. D/workflow와 policy는 재검사와 편집 후에도 반입 출처와 GitHub 저장소를 검사한다. 기존에 허용된 출처를 제외하고 재검사를 요청하면 차단된다. test_remaining의 disabled_origin은 수정 전 관리자 집계 0을 재현한 뒤 미확인 1건 및 실행 차단을 검증한다. 규칙 버전 변경은 maintenance의 재검사 대상에 포함된다.
+- 18–26. UI의 skill-intake-panel, skill-intake-policy, notification-text에 현재 판정과 원권고, 요청·종료 내역, 관리자용 조직별 보류·장애, 재검사·메모·알림을 연결했다. 알림 조회와 재배정 권한은 authz/notification_queries와 skill_intake_scope가 검증한다. B와 C의 실제 명령 및 룸 전송은 이 경로에서 활성화하지 않는다.
+- 27–33. skill_evaluation_service, skill_response_enrichment, skill-evaluation-tab, skill-evaluation-run-detail 및 skill-tab-page-client를 대조했다. 보관 버전은 동일 소유자 범위에서 archived=true로만 구분 조회한다. 수정 전 이전 셋 누락과 선택 전용 실행의 낮은 통과율 오표시를 각각 재현했다. 수정 후 원래 셋의 질문 순서와 실행 ID를 대조했으며 선택 전용 실행과 생성안은 일반 통과율에 반영하지 않는다. 그래프도 같은 평가 조건만 비교한다. 구버전의 비교 조건이 없으면 새 실행과 합치지 않는다.
+- 16·34. 5B 모델 검토와 5A 실명령 경계는 계속 닫혀 있다. A·B·C에 넘길 계약과 남은 통합 항목은 위 인계 표에 유지했다. 회사 밖으로 자료를 전송하거나 유료 모델을 호출하지 않았다.
+
+### 최종 확인
+
+|검증|결과와 범위|
+|---|---|
+|백엔드 넓은 회귀|스냅숏 재검증 후 1,722 통과. PostgreSQL 전용 6건은 별도 실행했다. 경고 5건은 스트리밍 베타와 연결 취소 코루틴 관련이다.|
+|추가 수정 회귀|평가·권한 159, 스킬·승인·라우트 705, 출처와 스케줄러 112, 마지막 변경 후 검사·평가·라우트·스케줄러 251 통과. 이 묶음들은 중복되므로 합산하지 않는다.|
+|PostgreSQL|전용 55743의 제한 역할 S0·D 8건 재통과. 별도 RLS·권한 97건 통과. 공용 DB에 연결하지 않았다.|
+|실제 브라우저|3314·8314, 1280·1440·390px. 실제 Next 화면과 FastAPI, SQLite 및 로컬 검사 컨테이너를 사용했다. 사용자 세션과 CSRF, 모델은 테스트 대역이다. 텍스트 반입과 설치, 8개 예시에서 2문항 저장, 동의 0개·1개에서 제출 차단, 2개에서 선택 6회, 이전 버전의 질문 순서, 모바일 예외 등록 201과 해제 204, 관리자 확인 필요 0→1, 보류와 재검사 후 복귀를 확인했다. 가로 스크롤은 발생하지 않았다.|
+|화면·정적 검사|Vitest 18개 파일 114 통과. TypeScript, 변경 파일 ESLint, 디자인 시스템, 번역, 접근성, 타입 안전성, 프론트엔드 구조 차단 항목 0건. 기존 카드 구조와 아키텍처 권고는 남는다. Ruff 35개 파일 및 Pyright 통과. 권한 조건 검사 additions=0.|
+|정리|전용 브라우저, 3314·8314, 일회용 PostgreSQL 종료. 실제 과금·외부 자료 전송·원격 반영 없음.|
+
+남은 검증은 운영 OSV 스냅숏 및 검사기 배포 검토, 운영 환경 격리와 다중 호스트, 실제 제공자 품질·과금, A·B·C 공통 흐름이다. 기록 자체에 리비전이 없는 과거 사용은 사후에 원본을 확정할 수 없다.

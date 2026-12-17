@@ -27003,6 +27003,16 @@
               "title": "Skill Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -71654,6 +71664,17 @@
             }
           ],
           "title": "Avg Pass Rate"
+        },
+        "comparison_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Comparison Digest"
         },
         "content_hash": {
           "anyOf": [

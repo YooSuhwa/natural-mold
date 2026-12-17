@@ -162,3 +162,24 @@ def test_unresolved_inventory(tmp_path):
     assert "unresolved_dependency" in report["missing_checks"]
     assert scanner.unresolved("pyproject.toml", '[project]\ndependencies=["sample>=2"]')
     assert not scanner.unresolved("requirements.txt", "sample==2.0.1 # pinned")
+
+
+async def test_rescan_keeps_disabled_origin(client, db, tmp_path, monkeypatch):
+    skill = await install(db, client, tmp_path, monkeypatch)
+    db.add(TenantRoleGrant(user_id=TEST_USER_ID, tenant_id=TEST_TENANT_ID, role="admin"))
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    tenant.settings = {
+        **tenant.settings,
+        "skill_intake": {"version": 2, "mode": "enforce", "sources": ["existing"]},
+    }
+    await db.commit()
+    path = f"/api/tenants/{TEST_TENANT_ID}/guardrails/skill-intake/operations"
+    assert (await client.get(path)).json()["holds"] == 1
+    ctx = unit_context(TEST_USER_ID)
+    row = await workflow.submit(db, ctx, "new-check", "existing", skill)
+    await run_job()
+    await db.refresh(row)
+    assert row.state == "blocked"
+    assert (await workflow.view(db, row))["source"]["origin"] == "text"
+    with pytest.raises(AppError):
+        await evidence.verify(db, ctx, skill, required=True)

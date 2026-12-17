@@ -15,6 +15,9 @@ export type Policy = {
   execution_stopped: boolean
   evaluation_enabled: boolean
   review_all: boolean
+  invalid?: boolean
+  rescan_auto_hold: boolean
+  always_block_rules: string[]
   scripts: string
   network: string
   caution: string
@@ -34,6 +37,7 @@ export type ExceptionRule = {
 }
 const policyKey = (tenant: string, scope: (string | boolean | undefined)[]) =>
   ['skill-intakes', 'policy', tenant, ...scope] as const
+const operationsKey = (key: ReturnType<typeof policyKey>) => [...key, 'operations'] as const
 export function useIntakePolicy(tenant: string, admin: boolean) {
   const cache = useQueryClient()
   const key = policyKey(tenant, [
@@ -48,7 +52,8 @@ export function useIntakePolicy(tenant: string, admin: boolean) {
       const response = await apiFetchResponse(path)
       if (!response.ok) throw Error()
       const policy: Policy = await response.json()
-      const exceptions = admin ? await apiFetch<ExceptionRule[]>(path + '/exceptions') : []
+      const exceptions =
+        admin && !policy.invalid ? await apiFetch<ExceptionRule[]>(path + '/exceptions') : []
       return { policy, exceptions, etag: response.headers.get('ETag') }
     },
   })
@@ -68,7 +73,7 @@ export function useIntakePolicy(tenant: string, admin: boolean) {
         {
           method: remove ? 'DELETE' : exception ? 'POST' : 'PUT',
           headers: { 'If-Match': etag },
-          body: data ? JSON.stringify(data) : undefined,
+          body: data ? JSON.stringify({ ...data, invalid: undefined }) : undefined,
         },
       )
     },
@@ -76,5 +81,27 @@ export function useIntakePolicy(tenant: string, admin: boolean) {
       await cache.invalidateQueries({ queryKey: key.slice(0, 1) })
     },
   })
-  return { read, update }
+  const operations = useQuery({
+    queryKey: operationsKey(key),
+    enabled: admin && !!read.data && !read.data.policy.invalid,
+    queryFn: () =>
+      apiFetch<{
+        total: number
+        holds: number
+        held: { id: string; state: string }[]
+        failures: number
+        failed: { id: string; source: string; created_at: string }[]
+      }>(path + '/operations'),
+  })
+  const retry = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(path + '/operations/' + encodeURIComponent(id) + '/retry', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': crypto.randomUUID() },
+      }),
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: key.slice(0, 1) })
+    },
+  })
+  return { read, update, operations, retry }
 }

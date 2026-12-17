@@ -17,7 +17,13 @@ const options = {
   network: ['allow', 'listed', 'block'],
   github_scope: ['listed', 'any_public'],
 } as const
-const booleans = ['stopped', 'execution_stopped', 'review_all', 'evaluation_enabled'] as const
+const booleans = [
+  'rescan_auto_hold',
+  'stopped',
+  'execution_stopped',
+  'review_all',
+  'evaluation_enabled',
+] as const
 const sources = ['upload', 'text', 'existing', 'marketplace', 'builder', 'github', 'attachment']
 const split = (s: string) =>
   Array.from(
@@ -31,7 +37,7 @@ const split = (s: string) =>
 
 export function SkillIntakePolicy({ tenantId, isAdmin }: { tenantId: string; isAdmin: boolean }) {
   const t = useTranslations('skill.policy')
-  const { read, update } = useIntakePolicy(tenantId, isAdmin)
+  const { read, update, operations, retry } = useIntakePolicy(tenantId, isAdmin)
   const [draft, set] = useState<{ policy: Policy; etag: string } | null>(null)
   const data = draft ?? read.data
   const p = data?.policy
@@ -41,7 +47,41 @@ export function SkillIntakePolicy({ tenantId, isAdmin }: { tenantId: string; isA
   }
   return (
     <SettingsSectionCard title={t('title')} description={t('description')}>
-      {read.isError || update.isError ? (
+      {p?.invalid && <p role="alert">{t('invalid')}</p>}
+      {isAdmin && operations.data && (
+        <details className="moldy-muted-panel p-3 text-body">
+          <summary className="cursor-pointer">
+            {t('health', {
+              total: operations.data.total,
+              holds: operations.data.holds,
+              failures: operations.data.failures,
+            })}
+          </summary>
+          {operations.data.held.map((item) => (
+            <p key={item.id} className="mt-2 break-all">
+              {t('attention', { id: item.id, state: t('state_' + item.state) })}
+            </p>
+          ))}
+          {operations.data.failed.map((item) => (
+            <div key={item.id} className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {t(item.source)} · {formatDisplayDateTime(item.created_at)} · {item.id.slice(0, 8)}
+              </span>
+              <Button
+                variant="outline"
+                disabled={p?.stopped || retry.isPending}
+                onClick={() => retry.mutate(item.id)}
+              >
+                {t('retry')}
+              </Button>
+            </div>
+          ))}
+          <Button variant="outline" onClick={() => void operations.refetch()}>
+            {t('reload')}
+          </Button>
+        </details>
+      )}
+      {read.isError || update.isError || operations.isError || retry.isError ? (
         <p role="alert">
           {t('failed')}{' '}
           <Button
@@ -49,6 +89,7 @@ export function SkillIntakePolicy({ tenantId, isAdmin }: { tenantId: string; isA
             onClick={() => {
               set(null)
               update.reset()
+              retry.reset()
               void read.refetch()
             }}
           >
@@ -95,13 +136,20 @@ export function SkillIntakePolicy({ tenantId, isAdmin }: { tenantId: string; isA
               ))}
             </div>
           </fieldset>
-          {(['repositories', 'domains'] as const).map((k) => (
+          {(['repositories', 'domains', 'always_block_rules'] as const).map((k) => (
             <label className="grid gap-1" key={k}>
               {t(k)}
               <Textarea
                 key={read.data?.etag}
                 defaultValue={p[k].join('\n')}
-                onChange={(e) => change({ [k]: split(e.target.value) })}
+                onChange={(e) =>
+                  change({
+                    [k]:
+                      k === 'always_block_rules'
+                        ? split(e.target.value).map((v) => v.toUpperCase())
+                        : split(e.target.value),
+                  })
+                }
               />
             </label>
           ))}
@@ -114,7 +162,7 @@ export function SkillIntakePolicy({ tenantId, isAdmin }: { tenantId: string; isA
           {isAdmin && (
             <Button
               variant="outline"
-              disabled={!draft}
+              disabled={!draft && !p.invalid}
               onClick={() => update.mutate({ data: p, etag }, { onSuccess: () => set(null) })}
             >
               {t('save')}

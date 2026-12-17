@@ -69,7 +69,25 @@ function EditCases({
     },
   })
   function modify(i: number, patch: JsonObject) {
-    update(cases.map((v, k) => (k === i ? { ...v, ...patch } : v)))
+    update(
+      cases.map((v, k) => {
+        if (i !== k) return v
+        const next = { ...v, ...patch }
+        for (const [field, aliases] of Object.entries({
+          input: ['prompt', 'question'],
+          expected: ['expected_output', 'ground_truth'],
+        })) {
+          if (field in patch)
+            for (const alias of aliases) if (alias in v) next[alias] = patch[field]
+        }
+        if (record(v.metadata)) {
+          const meta = { ...v.metadata }
+          for (const field of Object.keys(next)) if (field in meta) meta[field] = next[field]
+          next.metadata = meta
+        }
+        return next
+      }),
+    )
   }
   return (
     <fieldset

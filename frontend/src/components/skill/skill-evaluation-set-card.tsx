@@ -88,6 +88,7 @@ export function SkillEvaluationSetCard({
   const intro = useTranslations('skill.intake')
   const [settings, change] = useState({
     repeats: 1,
+    trigger_only: false,
     trigger_enabled: false,
     grader_model_id: 'text_primary',
   })
@@ -109,7 +110,9 @@ export function SkillEvaluationSetCard({
       ...settings,
       version: 2 as const,
       baseline_comparison: next,
-      ...(proposal ? { generate_cases: true, repeats: 1, trigger_enabled: false } : {}),
+      ...(proposal
+        ? { generate_cases: true, trigger_only: false, repeats: 1, trigger_enabled: false }
+        : {}),
     }
   }
   function requestEstimate(next: boolean, openOnSuccess: boolean, proposal = false): void {
@@ -125,8 +128,8 @@ export function SkillEvaluationSetCard({
   }
 
   function requestRunAgain(): void {
-    setBaselineComparison(true)
-    requestEstimate(true, true)
+    setBaselineComparison(!settings.trigger_only)
+    requestEstimate(!settings.trigger_only, true)
   }
 
   function handleBaselineComparisonChange(next: boolean): void {
@@ -231,7 +234,7 @@ export function SkillEvaluationSetCard({
               className="min-h-11 rounded-md border bg-background px-2"
               value={settings.repeats}
               onChange={(e) => change({ ...settings, repeats: Number(e.target.value) })}
-              disabled={isMutating}
+              disabled={isMutating || settings.trigger_only}
             >
               {[1, 2, 3, 4, 5].map((n) => (
                 <option key={n}>{n}</option>
@@ -255,10 +258,27 @@ export function SkillEvaluationSetCard({
               aria-label={intro('trigger')}
               type="checkbox"
               checked={settings.trigger_enabled}
-              disabled={isMutating}
+              disabled={isMutating || settings.trigger_only}
               onChange={(e) => change({ ...settings, trigger_enabled: e.target.checked })}
             />
             {intro('trigger')}
+          </label>
+          <label className="flex min-h-11 items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label={intro('triggerOnly')}
+              checked={settings.trigger_only}
+              disabled={isMutating}
+              onChange={(e) =>
+                change({
+                  ...settings,
+                  trigger_only: e.target.checked,
+                  trigger_enabled: true,
+                  repeats: 1,
+                })
+              }
+            />
+            {intro('triggerOnly')}
           </label>
           {canEdit && (
             <Button
@@ -278,6 +298,7 @@ export function SkillEvaluationSetCard({
       <SkillEvaluationEstimateDialog
         key={estimate?.quote_id}
         generating={generating}
+        triggerOnly={settings.trigger_only && !generating}
         quoted={quoted}
         failed={estimateRun.isError}
         open={estimateOpen}

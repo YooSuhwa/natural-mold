@@ -22,7 +22,9 @@ export function SkillVersionPassRatePanel({ skillId }: { readonly skillId: strin
   const items = stats ?? []
   if (items.length === 0) return null
 
+  const comparison = items.at(-1)?.comparison_digest
   const rows: SkillMetricBarRow[] = items
+    .filter((item) => item.comparison_digest === comparison)
     .filter((item) => item.latest_pass_rate !== null && item.latest_pass_rate !== undefined)
     .map((item, index) => {
       const rate = item.latest_pass_rate ?? 0

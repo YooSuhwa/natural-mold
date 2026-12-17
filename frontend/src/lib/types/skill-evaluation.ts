@@ -30,6 +30,7 @@ export type EvaluationOptions = {
   version: 2
   baseline_comparison: boolean
   repeats: number
+  trigger_only?: boolean
   trigger_enabled: boolean
   generate_cases?: boolean
   grader_model_id: string
@@ -74,6 +75,7 @@ export type SkillEvaluationVersionStats = {
   readonly latest_pass_rate?: number | null
   readonly avg_pass_rate?: number | null
   readonly latest_pass_rate_delta?: number | null
+  readonly comparison_digest?: string | null
   readonly latest_measured: boolean
   readonly first_run_at: string
   readonly last_run_at: string

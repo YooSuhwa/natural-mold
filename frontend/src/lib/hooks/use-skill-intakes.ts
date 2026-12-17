@@ -20,8 +20,25 @@ export type Intake = {
   decision?: string
   decision_reasons?: string[]
   allowed_actions: string[]
-  source: { kind: string; name?: string; commit?: string }
+  exceptions?: string[]
+  created_at?: string
+  source: {
+    version?: string
+    count?: number
+    size?: number
+    origin?: string
+    repo?: string
+    path?: string
+    required_connections?: string[]
+    kind: string
+    name?: string
+    commit?: string
+  }
   candidates: string[]
+  content_hash?: string
+  profile_digest?: string
+  fingerprint?: string
+  policy_version?: number
   report_digest?: string
   decision_digest?: string
   expires_at: string
@@ -29,6 +46,8 @@ export type Intake = {
     score: number | null
     complete: boolean
     missing_checks: string[]
+    recommendation?: string
+    environment?: string[]
     scripts: number
     domains: string[]
     total_findings: number
@@ -110,7 +129,7 @@ export function useIntakes() {
       query.state.data?.some((row) => row.state === 'inspecting')
         ? 2000
         : query.state.data?.some((row) => row.state === 'awaiting_review')
-          ? 15000
+          ? 10000
           : false,
   })
   return { ...query, options }
@@ -124,6 +143,10 @@ export function useInspection(skillId: string) {
     queryFn: () =>
       apiFetch<{
         hold_state: string
+        grace_until?: string
+        unresolved_usage?: number
+        history?: { revision_id: string; number: number; state: string }[]
+        keyword_preview?: { input: string; expected_skill: string | null; selected: boolean }[]
         intake_id: string | null
         quality?: { grade: string; score: number } | null
       }>(`/api/skills/${skillId}/inspection`),

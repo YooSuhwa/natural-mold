@@ -146,7 +146,7 @@ async def inspection(db, ctx, skill):
 
 async def operations(db, ctx):
     """Current organization only, no package contents or private locations."""
-    from sqlalchemy import and_, func, or_
+    from sqlalchemy import and_, func, literal, or_
 
     from app.models.skill import Skill
     from app.models.skill_intake import SkillInspection
@@ -156,6 +156,7 @@ async def operations(db, ctx):
     await flow.require_private_actor(db, ctx)
     await flow.bind_org(db, ctx.tenant_id, ctx.org_id)
     boundary = {"tenant_id": ctx.tenant_id, "org_id": ctx.org_id}
+    rules = await flow.policy.current(db, ctx.tenant_id)
     installs = (
         select(Skill.id, SkillInstallation.hold_state)
         .outerjoin(
@@ -163,6 +164,7 @@ async def operations(db, ctx):
             installed_parent(),
         )
         .outerjoin(SkillInspection, SkillInspection.id == SkillInstallation.inspection_id)
+        .outerjoin(SkillIntake, SkillIntake.id == SkillInstallation.intake_id)
         .where(Skill.tenant_id == ctx.tenant_id, Skill.org_id == ctx.org_id)
     )
     total = await db.scalar(select(func.count()).select_from(installs.subquery()))
@@ -170,6 +172,10 @@ async def operations(db, ctx):
         or_(
             SkillInstallation.id.is_(None),
             SkillInstallation.hold_state != "active",
+            SkillInspection.id.is_(None),
+            SkillIntake.result["policy_version"].as_integer().is_(None),
+            SkillIntake.result["policy_version"].as_integer() != rules.version,
+            literal(rules.execution_stopped),
             SkillInspection.expires_at <= now(),
             SkillInspection.fingerprint != scanner.fingerprint(),
         )
@@ -201,7 +207,7 @@ async def operations(db, ctx):
         "holds": count,
         "failures": failures,
         "held": [
-            {"id": k, "state": "expired" if state == "active" else state or "pending"}
+            {"id": k, "state": "stale" if state == "active" else state or "pending"}
             for k, state in (await db.execute(held.order_by(Skill.id).limit(100)))
         ],
         "failed": [

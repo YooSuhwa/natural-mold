@@ -41,10 +41,12 @@ export const skillEvaluationKeys = {
   ) => ['skills', skillId, 'evaluations', evaluationSetId, 'runs', runId, 'case-feedback'] as const,
 }
 
-export function useSkillEvaluationSets(skillId: string | null | undefined) {
+export function useSkillEvaluationSets(skillId: string | null | undefined, archived = false) {
   return useQuery({
-    queryKey: skillEvaluationKeys.sets(skillId),
-    queryFn: () => skillEvaluationsApi.listSets(requireQueryId(skillId, 'skillId')),
+    queryKey: archived
+      ? skillEvaluationKeys.set(skillId, 'archive')
+      : skillEvaluationKeys.sets(skillId),
+    queryFn: () => skillEvaluationsApi.listSets(requireQueryId(skillId, 'skillId'), archived),
     enabled: !!skillId,
     refetchInterval: (query) =>
       query.state.data?.some(

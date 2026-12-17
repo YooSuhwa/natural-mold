@@ -214,6 +214,8 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         assert len(requested) == 6 and len(list(await db.scalars(select(Reservation)))) == 6
         assert run.summary["trigger_accuracy"] == 0.5 and run.summary["target_recall"] == 0
         assert run.summary["false_positive_rate"] == 0
+        detail = await client.get(f"/api/skills/{skill.id}")
+        assert detail.status_code == 200 and "low_confidence" not in detail.text
         assert (await client.get(path.rsplit("/", 1)[0] + "/version-stats")).json() == []
         return
     if mode == "generate":
@@ -249,6 +251,11 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         assert (await client.put(path, json=patch, headers=headers)).status_code == 412
         assert (await client.get(path)).json()["evals"] == cases.evals
         new_id = edited.json()["id"]
+        old = await client.get(path.rsplit("/", 1)[0] + "?archived=true")
+        assert [v["id"] for v in old.json()] == [str(cases.id)]
+        assert old.json()[0]["evals"] == cases.evals
+        assert old.json()[0]["latest_run"]["id"] == str(run.id)
+        assert [v["id"] for v in (await client.get(path.rsplit("/", 1)[0])).json()] == [new_id]
         assert (
             await client.delete(
                 path.rsplit("/", 1)[0] + "/" + new_id, headers={"If-Match": f'"{new_id}"'}

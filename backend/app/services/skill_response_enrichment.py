@@ -162,8 +162,17 @@ async def _latest_runs_by_skill(
     for run in result.scalars():
         quote = (run.run_config or {}).get("quote")
         options = quote.get("options") if isinstance(quote, dict) else None
-        if not isinstance(options, dict) or options.get("generate_cases") is not True:
-            latest.setdefault(run.skill_id, run)
+        if isinstance(options, dict) and (
+            options.get("generate_cases") or options.get("trigger_only")
+        ):
+            continue
+        if (
+            run.eval_schema_version == 2
+            and run.status == "completed"
+            and (run.summary or {}).get("pass_rate") is None
+        ):
+            continue
+        latest.setdefault(run.skill_id, run)
     return latest
 
 

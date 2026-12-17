@@ -240,6 +240,28 @@ async def submit(
         db.add(row)
         await enqueue(db, ctx, row)
         if row.target_id and rules.mode == "enforce":
+            previous = await db.scalar(
+                select(SkillIntake)
+                .join(SkillInstallation, SkillIntake.id == SkillInstallation.intake_id)
+                .where(SkillInstallation.skill_id == row.target_id)
+                .order_by(
+                    (SkillInstallation.revision_id == row.revision_id).desc(),
+                    SkillInstallation.created_at.desc(),
+                )
+                .limit(1)
+            )
+            if previous:
+                if owner(previous) != scope(ctx):
+                    raise held()
+                row.source_ref = {
+                    **row.source_ref,
+                    "origin": previous.source_ref.get("origin", previous.source),
+                    **{
+                        key: previous.source_ref[key]
+                        for key in ("repo", "commit", "path")
+                        if key in previous.source_ref
+                    },
+                }
             link = await installation(db, row, body)
             if (
                 scheduled
@@ -391,6 +413,7 @@ async def view(db, row):
                     "size",
                     "commit",
                     "required_connections",
+                    "origin",
                     "repo",
                     "path",
                 )
@@ -523,6 +546,7 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
         "skill_id": str(skill.id),
         "revision_id": str(skill.current_revision_id),
         "installation_id": str(link.id),
+        "policy_version": outcome["policy_version"],
         "decision_digest": proof.decision_digest,
         "report_digest": proof.report_digest,
     }
@@ -615,6 +639,7 @@ async def inspected_existing(db, ctx, row, outcome, item):
         "skill_id": str(skill.id),
         "revision_id": str(skill.current_revision_id),
         "installation_id": str(link.id),
+        "policy_version": outcome["policy_version"],
         "kind": skill.kind,
         "decision_digest": link.decision_digest,
         "report_digest": item.report_digest,
