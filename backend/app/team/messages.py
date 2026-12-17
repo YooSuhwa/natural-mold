@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import Pins, utc
 from app.chat_recovery.fence import RunFence
+from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.execution_contract import Continuation
 from app.models.team import Message, Task, Team
@@ -104,7 +105,22 @@ async def teammates(db: AsyncSession, s: TeamSession) -> list[dict[str, str]]:
         except ContractError:
             continue
         label, _, _ = await screen(db, target, sender, display(task))
-        result.append({"id": str(task.id), "name": label})
+        member = {"id": str(task.id), "name": label}
+        if task.mode == "delegated" and target.participant.actor_agent_id:
+            description = await db.scalar(
+                select(Agent.description).filter_by(
+                    id=target.participant.actor_agent_id,
+                    org_id=task.org_id,
+                    tenant_id=task.tenant_id,
+                )
+            )
+            first = (description or "").partition("\n")[0]
+            prefix = "공개 업무 범위 · "
+            if first.startswith(prefix):
+                scope = first[len(prefix) :].strip()
+                if 0 < len(scope) <= 80 and scope.isprintable():
+                    member["scope"], _, _ = await screen(db, target, sender, scope)
+        result.append(member)
     return result
 
 

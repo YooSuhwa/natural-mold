@@ -66,9 +66,11 @@ async def test_active_graph_receives_and_answers_once(db, priced):
     await db.commit()
     fence = root.fence
     inputs = []
+    offered = []
 
     class Model(FakeMessagesListChatModel):
-        def bind_tools(self, *args, **kwargs):
+        def bind_tools(self, tools, **kwargs):
+            offered.append({t.name for t in tools})
             return self
 
         def _generate(self, messages, *args, **kwargs):
@@ -110,6 +112,8 @@ async def test_active_graph_receives_and_answers_once(db, priced):
     assert len(inputs) == 2 and sum("대상 지역?" in text for batch in inputs for text in batch) == 1
     assert str(q.id) in inputs[0][-2] and "추가 자료" in inputs[0][-1]
     assert len(inputs[1]) == 1
+    assert offered[0] == {"reply_team_message", "request_user_decision"}
+    assert not any(offered[1:])
     await db.refresh(r)
     assert r.state == "consumed" and r.model_event_id
     assert all("대상 지역?" not in str(m.content) for m in output["messages"])

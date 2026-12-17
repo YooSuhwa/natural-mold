@@ -126,6 +126,10 @@ async def _execute(name: str, **args: Any) -> str:
     ):
         raise ToolRecoveryBlocked("tool_receipt_conflict")
     call = active.call
+    if name == "reply_team_message":
+        from app.team.e2e_reply import before_reply
+
+        await before_reply(fence, args["question_id"])
     async with open_run_session(fence) as db:
         reference_task = None
         wake = None
@@ -154,6 +158,38 @@ async def _execute(name: str, **args: Any) -> str:
             elif name == "request_user_decision":
                 q = await request_user_decision(db, s, args["question_id"], args["reason"])
                 result = {"question_id": str(q.id), "status": "user_decision"}
+                if q.required:
+                    from sqlalchemy import select
+
+                    from app.models.team import Split, Task
+
+                    key = await db.scalar(
+                        select(Split.id)
+                        .join(
+                            Task,
+                            (Task.team_id == Split.team_id)
+                            & (Task.delegation_id == Split.delegation_id),
+                        )
+                        .where(
+                            Split.team_id == s.team_id,
+                            Task.id == q.sender_id,
+                            Task.waiting_for == q.id,
+                            Split.state == "waiting",
+                            select(Task.id)
+                            .filter_by(team_id=s.team_id, id=s.task_id, mode="root")
+                            .correlate(None)
+                            .exists(),
+                        )
+                    )
+                    if key:
+                        result.update(
+                            task_id=str(key),
+                            next_tool="wait_team_task",
+                            instruction=(
+                                "Call wait_team_task now. It waits for the user and the "
+                                "final result. Do not end the turn."
+                            ),
+                        )
             else:
                 if name == "send_team_message":
                     if args.get("required"):
@@ -240,12 +276,15 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
     common = [
         make(
             "reply_team_message",
-            "Reply once by question_id. This cannot approve a tool.",
+            "Reply once only to an incoming question addressed to you. "
+            "Never reply to a reply, decision or skip. Use those to finish your task. "
+            "This cannot approve a tool.",
             Answer,
         ),
         make(
             "request_user_decision",
-            "Refer a received question to the owner only if you cannot decide.",
+            "Refer an incoming open question to the owner only if you cannot decide. "
+            "Do not refer a reply or a decision.",
             Decision,
         ),
     ]
@@ -272,7 +311,7 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
             [
                 make(
                     "list_teammates",
-                    "List only current recipients in this delegation. Use their exact IDs.",
+                    "List current recipients. Match the public scope and use the ID.",
                     Members,
                 ),
                 make(
@@ -285,7 +324,9 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
     if child and split:
         common[-1].description = (
             "Send a report, share or question. In collaborative assignments set "
-            "required=true for a question that pauses this assignment until answered."
+            "required=true for a question that pauses this assignment until answered. "
+            "After a reply or decision, return your final answer directly. "
+            "Do not send a duplicate report."
         )
     if independent:
         common[-1].description = (

@@ -319,3 +319,22 @@ async def test_recovery_batches_progress_past_deferred_replies(db, monkeypatch):
     assert await expiry.wake_replies(platform, lambda ctx: sessions()) == 1
     assert seen == ids
     assert batches == [0, 2, 4]
+
+
+async def test_peer_scope_exposes_only_declared_public_work(db):
+    _, a, b = await setup(db)
+    agent = (await db.scalars(select(Agent).filter_by(name="리서처"))).one()
+    agent.description = "해외 표본 7건"
+    await db.commit()
+
+    async def peer():
+        return next(t for t in await teammates(db, a) if t["id"] == str(b.task_id))
+
+    assert "scope" not in await peer()
+    agent.description = "공개 업무 범위 · 해외 인터뷰\n비공개 표본 7건"
+    await db.commit()
+    assert (await peer())["scope"] == "해외 인터뷰"
+    assert "7" not in (await peer())["scope"]
+    agent.description = None
+    await db.commit()
+    assert "scope" not in await peer()

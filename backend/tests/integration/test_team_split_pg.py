@@ -39,10 +39,11 @@ def configure(engines, monkeypatch):
     return admin, sessions
 
 
-async def test_mixed_roles_with_rls(engines, monkeypatch, tmp_path):
+@pytest.mark.parametrize("late", [False, True])
+async def test_mixed_roles_with_rls(engines, monkeypatch, tmp_path, late):
     admin, _ = configure(engines, monkeypatch)
     async with AsyncSession(admin, expire_on_commit=False) as db:
-        await mixed_peers(db, tmp_path, monkeypatch)
+        await mixed_peers(db, tmp_path, monkeypatch, late=late)
 
 
 async def test_registered_and_temporary_compete_for_last_slot(engines, monkeypatch, tmp_path):

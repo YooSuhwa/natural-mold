@@ -13,6 +13,7 @@ from langgraph.config import get_config
 from langgraph.constants import CONFIG_KEY_CHECKPOINTER
 from langgraph.runtime import Runtime
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.checkpoint_messages import checkpoint_messages, run_checkpoint
 from app.agent_runtime.delegated_child_checkpoint import checked_child_id
@@ -24,12 +25,38 @@ from app.models.team import Delivery, Message
 from app.services.execution_contract.identity import ContractError
 from app.team.access import clock, deny
 from app.team.delivery import dispatch_batch, pending
+from app.team.messages import TeamSession
 from app.team.runtime import runtime_session
 from app.team.tools import TeamTool
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 
-async def claim_next(fence: RunFence) -> dict[UUID, str]:
+async def open_questions(
+    db: AsyncSession, session: TeamSession, incoming: dict[UUID, str]
+) -> set[UUID]:
+    query = (
+        select(Message.id)
+        .filter_by(
+            team_id=session.team_id, recipient_id=session.task_id, kind="question", decision="open"
+        )
+        .where(
+            Message.expires_at > await clock(db),
+            Message.accepted_at.is_(None),
+            Message.id.in_(incoming.keys())
+            | (
+                (Message.state == "consumed")
+                & (Message.consuming_run_id == session.fence.run_id)
+                & Message.read_at.is_not(None)
+                & Message.consuming_checkpoint.is_not(None)
+            ),
+        )
+    )
+    if session.activation:
+        query = query.where(Message.id == session.activation)
+    return set(await db.scalars(query))
+
+
+async def claim_next(fence: RunFence, *, questions: set[UUID] | None = None) -> dict[UUID, str]:
     async with open_run_session(fence) as db:
         from app.team.lease import current_lease
 
@@ -51,7 +78,10 @@ async def claim_next(fence: RunFence) -> dict[UUID, str]:
         if session.activation:
             from app.team.activation import dispatch
 
-            return await dispatch(db, session, team, receiver)
+            activated = await dispatch(db, session, team, receiver)
+            if questions is not None:
+                questions.update(await open_questions(db, session, activated))
+            return activated
         if (
             receiver.task.mode == "independent"
             and receiver.task.state == "waiting"
@@ -111,6 +141,8 @@ async def claim_next(fence: RunFence) -> dict[UUID, str]:
             row.consuming_run_id = fence.run_id
             row.consuming_generation = fence.generation
             row.state = "inflight"
+        if questions is not None:
+            questions.update(await open_questions(db, session, items))
         await db.commit()
         return items
 
@@ -270,7 +302,19 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             )
         try:
             async with self.permit():
-                items = await claim_next(fence)
+                questions: set[UUID] = set()
+                items = await claim_next(fence, questions=questions)
+                if not questions:
+                    request = request.override(
+                        tools=[
+                            t
+                            for t in request.tools
+                            if not (
+                                isinstance(t, TeamTool)
+                                and t.name in {"reply_team_message", "request_user_decision"}
+                            )
+                        ]
+                    )
         except (ContractError, DispatchDeniedError) as exc:
             from app.team.split_restart import pending as replacement
 

@@ -264,6 +264,10 @@ async def test_required_roundtrip(
             return respond(
                 call("reply_team_message", "answer", question_id=qid.group(1), text="서울 조사")
             )
+        if tools[-1].name == "request_user_decision":
+            instruction = json.loads(str(tools[-1].content))
+            assert instruction["task_id"] == key
+            assert instruction["next_tool"] == "wait_team_task"
         if decision == "stop" and "error" in content:
             return respond(AIMessage("stopped"))
         assert "error" not in content, seen
@@ -334,7 +338,13 @@ async def test_one_slot_mixed_peers(concurrent_sqlite_sessions, db, tmp_path, mo
     await mixed_peers(db, tmp_path, monkeypatch)
 
 
-async def mixed_peers(db, tmp_path, monkeypatch):
+async def test_cancel_before_peer_reply_commit(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    await mixed_peers(db, tmp_path, monkeypatch, late=True)
+
+
+async def mixed_peers(db, tmp_path, monkeypatch, *, late=False):
     import asyncio
     import re
 
@@ -415,7 +425,7 @@ async def mixed_peers(db, tmp_path, monkeypatch):
                     "start_team_task",
                     ["first", "second", "third"][i],
                     description="분석 " + str(i),
-                    subagent_type=TEMP if i < 2 else seed.child_name,
+                    subagent_type=seed.child_name if i == (0 if late else 2) else TEMP,
                 )
             )
         gate.set()
@@ -433,12 +443,22 @@ async def mixed_peers(db, tmp_path, monkeypatch):
         run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
+        from contextvars import copy_context
+
+        user_context = copy_context()
         with run_fence_scope(fence), post_marker_execution(str(run.id)):
             from app.agent_runtime.spend_callback import capture_spend
 
             charges = {}
             config = capture_spend(dict(lease.config), prepare.execution_cfg, charges)
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(30), asyncio.TaskGroup() as group:
+                if late:
+                    from tests.test_team_reply_barrier import cancel_when_acknowledged
+
+                    group.create_task(
+                        cancel_when_acknowledged(db, fence, tmp_path, monkeypatch, gate),
+                        context=user_context,
+                    )
                 result = await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, config, durability="sync"
                 )
@@ -447,6 +467,27 @@ async def mixed_peers(db, tmp_path, monkeypatch):
             for m in result["messages"]
             if isinstance(m, ToolMessage) and m.name == "wait_team_task"
         ]
+        if late:
+            assert [m.get("result") for m in replies] == [None, "ok-second", "ok-third"], replies
+            assert steps.count("first") == 2
+            assert steps.count("second") == 2 and steps.count("third") == 1
+            assert len(charges["_model_charges"]) == len(steps) + 7
+            assert await split_count(db, run.conversation_id, ctx, working=False) == 0
+            entries = list(
+                await db.scalars(
+                    select(Split).filter_by(run_id=run.id).execution_options(populate_existing=True)
+                )
+            )
+            assert sorted(e.state for e in entries) == ["cancelled", "returned", "returned"]
+            question = (
+                await db.scalars(
+                    select(Message)
+                    .filter_by(source_run_id=fence.run_id)
+                    .execution_options(populate_existing=True)
+                )
+            ).one()
+            assert question.decision == "canceled"
+            return
         assert [m.get("result") for m in replies] == ["ok-first", "ok-second", "ok-third"], (
             steps,
             replies,
