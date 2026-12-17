@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -15,6 +16,36 @@ from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve,
 from app.team.delivery import checked_body
 from app.team.lifecycle import settle
 from app.team.messages import display, question, record
+
+
+class TeamExchange(BaseModel):
+    id: UUID
+    team_id: UUID
+    from_id: UUID
+    to_id: UUID
+    sender: str
+    recipient: str
+    kind: str
+    text: str
+    reason: str | None
+    status: str
+    decision: str | None
+    required: bool
+    question_id: UUID | None
+    pending: bool
+    version: int
+    expires_at: datetime
+    created_at: datetime
+
+
+class TeamHistory(BaseModel):
+    messages: list[TeamExchange]
+    cursor: str
+    before: UUID | None
+
+
+class TeamDecisionResult(BaseModel):
+    accepted: Literal[True]
 
 
 class Choice(BaseModel):

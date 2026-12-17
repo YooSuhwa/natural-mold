@@ -31,7 +31,10 @@ def test_d06_routes_declare_plan_policies() -> None:
         if isinstance(route, APIRoute) and route.endpoint.__module__ in DOMAIN
         for method in route.methods
     }
-    assert len(routes) == 30
+    assert len(routes) == 31
+    assert routes["GET /api/triggers/{trigger_id}/runs/{run_id}"] == PRIVATE(
+        "agent_triggers", param="trigger_id"
+    )
     assert routes["GET /api/triggers/preview"] == PRIVATE("agent_triggers")
     v1 = {k: p for k, p in routes.items() if " /v1/" in k}
     assert v1.pop("GET /v1/health") == PUBLIC
@@ -41,7 +44,7 @@ def test_d06_routes_declare_plan_policies() -> None:
         "agent_api_keys", param="api_key_id"
     )
     rest = [p for k, p in routes.items() if "/v1/" not in k and "candidates" not in k]
-    assert len(rest) == 17 and all(p is not None and p.kind == "PRIVATE" for p in rest)
+    assert len(rest) == 18 and all(p is not None and p.kind == "PRIVATE" for p in rest)
 
 
 @pytest.fixture

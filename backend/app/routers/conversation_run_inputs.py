@@ -23,7 +23,8 @@ from app.services import conversation_run_queue_service
 from app.services.conversation_gate_queue_display import visible_queue_inputs
 from app.services.conversation_run_queue_promotion import apply_pending_input, promote_pending_input
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
-from app.team.history import Choice
+from app.services.message_origins import Origin
+from app.team.history import Choice, TeamDecisionResult, TeamHistory
 
 router = APIRouter(tags=["conversation-run-inputs"])
 
@@ -236,7 +237,9 @@ async def resume_conversation_run_inputs(
     )
 
 
-@router.get("/api/conversations/{conversation_id}/message-origins")
+@router.get(
+    "/api/conversations/{conversation_id}/message-origins", response_model=dict[str, Origin]
+)
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def list_message_origins(
     conversation_id: uuid.UUID,
@@ -252,7 +255,7 @@ async def list_message_origins(
     return await message_origins(db, conversation, context)
 
 
-@router.get("/api/conversations/{conversation_id}/team-messages")
+@router.get("/api/conversations/{conversation_id}/team-messages", response_model=TeamHistory)
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def team_messages(
     conversation_id: uuid.UUID,
@@ -273,7 +276,10 @@ async def team_messages(
         raise HTTPException(404, "협업 내역을 찾을 수 없어요.") from None
 
 
-@router.post("/api/conversations/{conversation_id}/team-messages/{team_id}/{question_id}/decision")
+@router.post(
+    "/api/conversations/{conversation_id}/team-messages/{team_id}/{question_id}/decision",
+    response_model=TeamDecisionResult,
+)
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def decide_team_message(
     conversation_id: uuid.UUID,

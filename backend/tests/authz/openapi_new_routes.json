@@ -3131,6 +3131,100 @@
         ]
       }
     },
+    "/api/agents/{agent_id}/team-policy": {
+      "get": {
+        "operationId": "get_team_policy_api_agents__agent_id__team_policy_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Team Policy",
+        "tags": [
+          "agents"
+        ]
+      },
+      "put": {
+        "operationId": "update_team_policy_api_agents__agent_id__team_policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Policy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Team Policy",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/{agent_id}/tool-approval": {
       "get": {
         "description": "The settings, the company cap and every tool \u00d7 path as a run decides it.",
@@ -8348,6 +8442,54 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/message-origins": {
+      "get": {
+        "operationId": "list_message_origins_api_conversations__conversation_id__message_origins_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Origin"
+                  },
+                  "title": "Response List Message Origins Api Conversations  Conversation Id  Message Origins Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Message Origins",
+        "tags": [
+          "conversations",
+          "conversation-run-inputs"
+        ]
+      }
+    },
     "/api/conversations/{conversation_id}/messages": {
       "get": {
         "operationId": "list_messages_api_conversations__conversation_id__messages_get",
@@ -9958,6 +10100,141 @@
         "tags": [
           "conversations",
           "conversation-run-steers"
+        ]
+      }
+    },
+    "/api/conversations/{conversation_id}/team-messages": {
+      "get": {
+        "operationId": "team_messages_api_conversations__conversation_id__team_messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Team Messages",
+        "tags": [
+          "conversations",
+          "conversation-run-inputs"
+        ]
+      }
+    },
+    "/api/conversations/{conversation_id}/team-messages/{team_id}/{question_id}/decision": {
+      "post": {
+        "operationId": "decide_team_message_api_conversations__conversation_id__team_messages__team_id___question_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamDecisionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Team Message",
+        "tags": [
+          "conversations",
+          "conversation-run-inputs"
         ]
       }
     },
@@ -33556,6 +33833,59 @@
         ]
       }
     },
+    "/api/triggers/{trigger_id}/runs/{run_id}": {
+      "get": {
+        "operationId": "read_trigger_run_api_triggers__trigger_id__runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerRunResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Trigger Run",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
     "/api/uploads": {
       "post": {
         "operationId": "create_upload_api_uploads_post",
@@ -43155,6 +43485,37 @@
       "title": "ChildTaskResponse",
       "type": "object"
     },
+    "Choice": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "answer",
+            "skip",
+            "stop"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Text",
+          "type": "string"
+        },
+        "version": {
+          "exclusiveMinimum": 0.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "action"
+      ],
+      "title": "Choice",
+      "type": "object"
+    },
     "Clause": {
       "additionalProperties": false,
       "properties": {
@@ -48770,6 +49131,22 @@
         "granted_at"
       ],
       "title": "GrantView",
+      "type": "object"
+    },
+    "Grants": {
+      "properties": {
+        "team_parent": {
+          "default": false,
+          "title": "Team Parent",
+          "type": "boolean"
+        },
+        "team_peer": {
+          "default": false,
+          "title": "Team Peer",
+          "type": "boolean"
+        }
+      },
+      "title": "Grants",
       "type": "object"
     },
     "GroupCreate": {
@@ -59977,6 +60354,100 @@
       "title": "OrganizationView",
       "type": "object"
     },
+    "Origin": {
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Id"
+        },
+        "conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Conversation Id"
+        },
+        "recipient": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Recipient"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "sender": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sender"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Title"
+        },
+        "trigger_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Trigger Id"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "Origin",
+      "type": "object"
+    },
     "OutboxFailure": {
       "properties": {
         "attempts": {
@@ -60705,6 +61176,92 @@
         "has_more"
       ],
       "title": "PlatformTenantPage",
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "minimum": 0.0,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "team_parent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Team Parent"
+        },
+        "team_peer": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Team Peer"
+        }
+      },
+      "required": [
+        "revision",
+        "team_parent",
+        "team_peer"
+      ],
+      "title": "Policy",
+      "type": "object"
+    },
+    "PolicyView": {
+      "additionalProperties": false,
+      "properties": {
+        "ceiling": {
+          "$ref": "#/components/schemas/Grants"
+        },
+        "effective": {
+          "$ref": "#/components/schemas/Grants"
+        },
+        "revision": {
+          "minimum": 0.0,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "team_parent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Team Parent"
+        },
+        "team_peer": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Team Peer"
+        }
+      },
+      "required": [
+        "revision",
+        "team_parent",
+        "team_peer",
+        "ceiling",
+        "effective"
+      ],
+      "title": "PolicyView",
       "type": "object"
     },
     "PreviewChange": {
@@ -72121,6 +72678,175 @@
         "checked_at"
       ],
       "title": "SystemStatusOut",
+      "type": "object"
+    },
+    "TeamDecisionResult": {
+      "properties": {
+        "accepted": {
+          "const": true,
+          "title": "Accepted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accepted"
+      ],
+      "title": "TeamDecisionResult",
+      "type": "object"
+    },
+    "TeamExchange": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Decision"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "from_id": {
+          "format": "uuid",
+          "title": "From Id",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "pending": {
+          "title": "Pending",
+          "type": "boolean"
+        },
+        "question_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Question Id"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "recipient": {
+          "title": "Recipient",
+          "type": "string"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "sender": {
+          "title": "Sender",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "team_id": {
+          "format": "uuid",
+          "title": "Team Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "to_id": {
+          "format": "uuid",
+          "title": "To Id",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "team_id",
+        "from_id",
+        "to_id",
+        "sender",
+        "recipient",
+        "kind",
+        "text",
+        "reason",
+        "status",
+        "decision",
+        "required",
+        "question_id",
+        "pending",
+        "version",
+        "expires_at",
+        "created_at"
+      ],
+      "title": "TeamExchange",
+      "type": "object"
+    },
+    "TeamHistory": {
+      "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Before"
+        },
+        "cursor": {
+          "title": "Cursor",
+          "type": "string"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/components/schemas/TeamExchange"
+          },
+          "title": "Messages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "messages",
+        "cursor",
+        "before"
+      ],
+      "title": "TeamHistory",
       "type": "object"
     },
     "TemplateResponse": {

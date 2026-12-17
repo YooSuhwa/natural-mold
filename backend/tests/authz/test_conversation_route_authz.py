@@ -105,6 +105,10 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         if isinstance(r, APIRoute)
         for method in r.methods
     }
+    for verb in ("GET", "PUT"):
+        assert policies[verb, "/api/agents/{agent_id}/team-policy"] == RES(
+            "agent", "can_edit", param="agent_id", min_visible="can_run"
+        )
     for operation in private_artifacts:
         assert policies[operation] == PRIVATE("conversation_artifacts", param="artifact_id")
     for operation in documents:
@@ -118,10 +122,13 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         assert policies[verb, "/api/conversations/{conversation_id}/working-document"] == PRIVATE(
             "conversations", param="conversation_id"
         )
-    assert len(routes) == 133
+    assert len(routes) == 136
     conversation = "/api/conversations/{conversation_id}"
     protocol = conversation + "/ag-ui"
     scoped_routes = {
+        ("GET", conversation + "/message-origins"),
+        ("GET", conversation + "/team-messages"),
+        ("POST", conversation + "/team-messages/{team_id}/{question_id}/decision"),
         ("GET", conversation + "/messages/{message_id}/evidence"),
         ("GET", conversation + "/runs/{run_id}/documents"),
         ("POST", protocol + "/runs"),
