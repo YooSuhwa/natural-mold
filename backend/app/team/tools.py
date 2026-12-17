@@ -80,6 +80,7 @@ async def _execute(name: str, **args: Any) -> str:
         raise ToolRecoveryBlocked("tool_receipt_conflict")
     call = active.call
     async with open_run_session(fence) as db:
+        reference_task = None
         try:
             s = await runtime_session(db, fence)
             if not s:
@@ -106,6 +107,7 @@ async def _execute(name: str, **args: Any) -> str:
                 }
                 if row.kind == "question":
                     result["question_id"] = str(row.id)
+            reference_task = s.task_id
         except (ContractError, GateRejected, ValueError) as exc:
             await db.rollback()
             from app.chat_recovery.fence import lock_run_fence
@@ -118,6 +120,12 @@ async def _execute(name: str, **args: Any) -> str:
             }
         content = json.dumps(result, ensure_ascii=False)
         reference = {"name": name, "tool_call_id": call.call_id, "content": content}
+        if reference_task:
+            from app.team.replay import signature
+
+            reference["team_proof"] = signature(
+                fence, call, reference_task, content, fence.generation
+            )
         await confirm_locked(db, fence, call, reference, "completed")
         await complete_tool(db, fence, call, "completed")
         await db.commit()

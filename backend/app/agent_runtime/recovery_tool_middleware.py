@@ -248,6 +248,10 @@ class RecoveryToolMiddleware(AgentMiddleware):
         if type(request.tool) is TeamTool:
             if fence.contract_version != 1 or request.tool.name != call.tool_name:
                 raise ToolRecoveryBlocked("tool_receipt_conflict")
+            from app.team.replay import restore
+
+            if cached_team := await restore(fence, call):
+                return cached_team
             await reserve_dispatch(fence, call)
             with team_call(call) as invocation:
                 result = await handler(request)

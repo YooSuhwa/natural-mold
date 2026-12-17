@@ -157,7 +157,11 @@ async def confirm_locked(
 
 
 async def blocking_receipt_code(
-    db: AsyncSession, run_id: UUID, *, completed_call_ids: Collection[str] = ()
+    db: AsyncSession,
+    run_id: UUID,
+    *,
+    completed_call_ids: Collection[str] = (),
+    team_fence: RunFence | None = None,
 ) -> str | None:
     """Run inside the scoped takeover transaction with the run row locked.
 
@@ -170,9 +174,21 @@ async def blocking_receipt_code(
             receipt.tool_call_id, receipt.effect_kind, receipt.status, receipt.result_json.is_(None)
         ).where(receipt.run_id == run_id)
     )
+    local = frozenset()
+    if team_fence and team_fence.run_id == run_id:
+        from app.team.replay import recovery_results
+
+        local = await recovery_results(db, team_fence)
     confirmed = set(completed_call_ids)
     missing = False
     for call_id, effect, status, missing_result in rows:
+        if (
+            call_id in local
+            and effect == "external_write"
+            and status == "completed"
+            and not missing_result
+        ):
+            continue
         if effect != "read" and status != AUTH_REJECTED:
             return "recovery_effect_unconfirmed"
         if status in ("completed", AUTH_REJECTED) and missing_result and call_id not in confirmed:

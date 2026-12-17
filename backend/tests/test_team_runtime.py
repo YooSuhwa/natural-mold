@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from langchain.agents import create_agent
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -113,6 +114,17 @@ async def test_same_call_from_two_physical_children_keeps_distinct_references(db
                 response = await RecoveryToolMiddleware().awrap_tool_call(req, invoke)
                 assert isinstance(response, ToolMessage) and isinstance(response.content, str)
                 assert json.loads(response.content)["status"] == "next"
+                from app.chat_recovery.receipts import ToolRecoveryBlocked
+
+                async def forbidden(req):
+                    pytest.fail("A confirmed message was dispatched twice")
+
+                restored = await RecoveryToolMiddleware().awrap_tool_call(req, forbidden)
+                assert isinstance(restored, ToolMessage) and restored.content == response.content
+                wrong = request(tool, to=str(root.task_id), kind="share", text="변경")
+                with pytest.raises(ToolRecoveryBlocked):
+                    await RecoveryToolMiddleware().awrap_tool_call(wrong, forbidden)
+
         finally:
             control._invocation.reset(token)
     rows = (await db.scalars(select(Message))).all()
@@ -121,3 +133,29 @@ async def test_same_call_from_two_physical_children_keeps_distinct_references(db
     assert {json.loads(r.result_json["content"])["message_id"] for r in receipts} == {
         str(r.id) for r in rows
     }
+
+    from app.chat_recovery.receipts import blocking_receipt_code
+
+    assert await blocking_receipt_code(db, fence.run_id) == "recovery_effect_unconfirmed"
+    assert await blocking_receipt_code(db, fence.run_id, team_fence=fence) is None
+    original = receipts[0].result_json
+    receipts[0].result_json = {**receipts[0].result_json, "content": "{}"}
+    await db.commit()
+    assert (
+        await blocking_receipt_code(db, fence.run_id, team_fence=fence)
+        == "recovery_effect_unconfirmed"
+    )
+
+    receipts[0].result_json = original
+    from app.models.organization import Organization
+
+    org = await db.get_one(Organization, fence.tenant.org_id)
+    org.settings = {
+        **(org.settings or {}),
+        "features": {"agents.team_parent": False, "agents.team_peer": True},
+    }
+    await db.commit()
+    assert (
+        await blocking_receipt_code(db, fence.run_id, team_fence=fence)
+        == "recovery_effect_unconfirmed"
+    )
