@@ -794,3 +794,28 @@ async def test_a_company_allows_background_work_before_its_agents_use_it(
     assert decide(AGENTS_ASYNC_SUBAGENTS, Stored(kind="personal")).value is True
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", False)
     assert decide(AGENTS_ASYNC_SUBAGENTS, allowed).reason == "operator_stop"
+
+
+async def test_delivered_result_links_only_the_matching_child_request(
+    db: AsyncSession, parent: Parent
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.agent_runtime.chat_steer_model_delivery import steer_message_id
+    from app.services.message_origins import message_origins
+
+    job = await _start(db, parent)
+    await _end(db, job.child_run_id)
+    await results.deliver_job_result(job.id, OWNER)
+    _, (steer,) = await _inbox(db, parent.scope.conversation_id)
+    conv = await db.get_one(Conversation, parent.scope.conversation_id)
+    key = steer_message_id(steer.id)
+    assert key not in await message_origins(db, conv, OWNER)
+    steer.delivery_started_at = datetime.now(UTC)
+    await db.commit()
+    linked = (await message_origins(db, conv, OWNER))[key]
+    assert linked.conversation_id == job.child_conversation_id
+    assert linked.message_id == str(job.request_id)
+    steer.sender_run_id = parent.run_id
+    await db.commit()
+    assert key not in await message_origins(db, conv, OWNER)

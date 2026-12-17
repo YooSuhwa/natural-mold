@@ -27,6 +27,7 @@ class Origin(BaseModel):
     title: str | None = None
     sender: str | None = None
     recipient: str | None = None
+    message_id: str | None = None
     conversation_id: UUID | None = None
     agent_id: UUID | None = None
     trigger_id: UUID | None = None
@@ -74,6 +75,17 @@ async def message_origins(
     )
     if job:
         refs[str(job.request_id)] = ("delegation", job.parent_conversation_id)
+    results: dict[str, tuple[UUID, UUID]] = {}
+
+    def remember(mid: str, delivery: ConversationRunInput | ConversationRunSteer) -> None:
+        if not delivery.sender_conversation_id:
+            return
+        if delivery.source == "subagent_result":
+            if not delivery.sender_task_id or not delivery.sender_run_id:
+                return
+            results[mid] = (delivery.sender_task_id, delivery.sender_run_id)
+        refs[mid] = (delivery.source, delivery.sender_conversation_id)
+
     queued = ConversationRunInput
     for row in await db.scalars(
         select(queued).where(
@@ -88,9 +100,9 @@ async def message_origins(
         msgs = row.input_payload.get("messages")
         if isinstance(msgs, list) and len(msgs) == 1 and isinstance(msgs[0], dict):
             mid = msgs[0].get("id")
-            refs[str(mid or row.id)] = (row.source, row.sender_conversation_id)
+            remember(str(mid or row.id), row)
             if not mid:
-                refs[recoverable_input_id(row.run_id)] = (row.source, row.sender_conversation_id)
+                remember(recoverable_input_id(row.run_id), row)
     steer = ConversationRunSteer
     for item in await db.scalars(
         select(steer).where(
@@ -101,9 +113,27 @@ async def message_origins(
         )
     ):
         if item.sender_conversation_id:
-            refs[steer_message_id(item.id)] = (item.source, item.sender_conversation_id)
+            remember(steer_message_id(item.id), item)
     if not refs:
         return output
+    verified: dict[tuple[UUID, UUID, UUID], str | None] = {}
+    if results:
+        from app.services.independent_job_runs import job_run_lineage
+
+        chain = job_run_lineage(ctx, list({task for task, _ in results.values()}))
+        jobs = await db.execute(
+            select(IndependentChatJob, chain.c.run_id)
+            .join(chain, chain.c.job_id == IndependentChatJob.id)
+            .where(
+                IndependentChatJob.parent_conversation_id == conversation.id,
+                IndependentChatJob.parent_agent_id == conversation.agent_id,
+                private_scope_predicate(IndependentChatJob, ctx),
+            )
+        )
+        for item_job, run_id in jobs:
+            key = (item_job.id, run_id, item_job.child_conversation_id)
+            verified[key] = str(item_job.request_id) if item_job.child_run_id == run_id else None
+
     origins = {
         cid: await load_private_conversation(db, cid, ctx) for cid in {v[1] for v in refs.values()}
     }
@@ -123,7 +153,14 @@ async def message_origins(
         origin = origins[cid]
         if not origin or not origin.agent_id or not conversation.agent_id:
             continue
+        message_id = None
+        if source == "subagent_result":
+            key = (*results[mid], cid)
+            if key not in verified:
+                continue
+            message_id = verified[key]
         output[mid] = Origin(
+            message_id=message_id,
             source=source,
             sender=names.get(origin.agent_id),
             recipient=names.get(conversation.agent_id),
