@@ -158,14 +158,17 @@ def test_production_hides_docs_and_blocks_helpers(monkeypatch):
         enforce_production_safety(settings)
 
 
-async def test_anonymous_requests(monkeypatch):
+@pytest.mark.usefixtures("_client_audit_session")
+async def test_anonymous_requests(monkeypatch, db):
     import re
     from unittest.mock import AsyncMock
 
     from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import select
 
     from app import database
     from app.dependencies import get_db
+    from app.models.audit_event import AuditEvent
     from app.routers import conversation_ag_ui_v1_read, room_timeline, shares
     from app.services import room_automations
     from app.workflows import starts
@@ -224,6 +227,14 @@ async def test_anonymous_requests(monkeypatch):
                     failures[key] = response.status_code
     assert checked == 683
     assert not failures, str(failures)
+    intake_denials = await db.scalars(
+        select(AuditEvent).filter_by(
+            action="auth.access_denied",
+            target_id="/api/skill-intakes",
+            reason_code="not_authenticated",
+        )
+    )
+    assert {(row.event_metadata or {}).get("method") for row in intake_denials} == {"GET", "POST"}
 
 
 @pytest.mark.parametrize("target", ["session", "csrf", "super", "manual", "key"])
