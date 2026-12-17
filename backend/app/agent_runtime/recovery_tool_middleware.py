@@ -243,6 +243,17 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 await _require_owner(fence)
                 return await handler(request)
         call = _dispatch(request, fence)
+        from app.team.tools import TeamTool, team_call
+
+        if type(request.tool) is TeamTool:
+            if fence.contract_version != 1 or request.tool.name != call.tool_name:
+                raise ToolRecoveryBlocked("tool_receipt_conflict")
+            await reserve_dispatch(fence, call)
+            with team_call(call) as invocation:
+                result = await handler(request)
+                if not invocation.stored:
+                    raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
+                return result
         cached = await reserve_dispatch(fence, call)
         if cached is not None:
             return _replayed(call, cached)

@@ -74,7 +74,11 @@ async def history(
             active = not team.closed and now < effective and not source.run.cancel_requested_at
             pending = row.decision == "user" and active
             state = row.state
-            if not active and not row.read_at and state not in ("canceled", "history", "closed"):
+            if (
+                not active
+                and not row.read_at
+                and state not in ("canceled", "history", "closed", "review")
+            ):
                 state = "expired" if now >= effective else "closed"
             visible.append(
                 {

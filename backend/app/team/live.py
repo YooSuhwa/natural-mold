@@ -1,0 +1,182 @@
+"""Deliver to an already scheduled model step without creating a second charge."""
+
+from typing import Any
+from uuid import UUID, uuid5
+
+from langchain.agents.middleware import AgentMiddleware, AgentState
+from langchain.agents.middleware.types import ModelRequest, ModelResponse
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.config import get_config
+from langgraph.constants import CONFIG_KEY_CHECKPOINTER
+from langgraph.runtime import Runtime
+from sqlalchemy import select
+
+from app.agent_runtime.checkpoint_messages import checkpoint_messages, run_checkpoint
+from app.agent_runtime.delegated_child_checkpoint import checked_child_id
+from app.agent_runtime.delegated_child_control import active_child
+from app.agent_runtime.model_input_receipt import observe_message_delivery, text_digest
+from app.chat_recovery.fence import RunFence, current_run_fence, open_run_session
+from app.models.team import Message
+from app.services.execution_contract.identity import ContractError
+from app.team.access import clock, deny
+from app.team.delivery import pending
+from app.team.runtime import runtime_session
+from app.team.tools import TeamTool
+from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
+
+
+async def claim_next(fence: RunFence) -> tuple[UUID, str] | None:
+    async with open_run_session(fence) as db:
+        session = await runtime_session(db, fence, create=bool(active_child()))
+        if not session:
+            return None
+        await db.commit()
+        team, receiver = await session.begin(db)
+        if receiver.task.state != "running":
+            raise deny()
+        mid = await db.scalar(
+            select(Message.id)
+            .where(
+                Message.team_id == team.id,
+                Message.recipient_id == session.task_id,
+                Message.state.in_(("next", "hold")),
+                Message.read_at.is_(None),
+                Message.expires_at > await clock(db),
+            )
+            .order_by(Message.sequence)
+            .limit(1)
+        )
+        if not mid:
+            return None
+        _, _, row, _, body = await pending(db, session, mid)
+        row.consuming_run_id = fence.run_id
+        row.consuming_generation = fence.generation
+        row.state = "inflight"
+        await db.commit()
+        return mid, body
+
+
+async def observe_output(fence: RunFence, mid: UUID, output: str, physical: UUID) -> None:
+    async with open_run_session(fence) as db:
+        session = await runtime_session(db, fence)
+        if not session:
+            raise deny()
+        await session.begin(db)
+        row = await db.scalar(
+            select(Message)
+            .filter_by(
+                id=mid,
+                recipient_id=session.task_id,
+                team_id=session.team_id,
+                state="inflight",
+                consuming_generation=fence.generation,
+                consuming_run_id=fence.run_id,
+            )
+            .with_for_update()
+        )
+        if not row or row.model_output_id:
+            raise deny()
+        row.model_output_id = output
+        row.model_event_id = uuid5(physical, "moldy/spend/0")
+        await db.commit()
+
+
+async def confirm_saved(fence: RunFence) -> None:
+    child = active_child()
+    cfg = get_config().get("configurable", {})
+    saver = cfg.get(CONFIG_KEY_CHECKPOINTER)
+    if not isinstance(saver, BaseCheckpointSaver):
+        return
+    async with open_run_session(fence) as db:
+        session = await runtime_session(db, fence)
+        if not session:
+            return
+        await session.begin(db)
+        rows = (
+            await db.scalars(
+                select(Message)
+                .filter_by(
+                    team_id=session.team_id,
+                    recipient_id=session.task_id,
+                    state="inflight",
+                    consuming_run_id=fence.run_id,
+                    consuming_generation=fence.generation,
+                )
+                .where(Message.model_output_id.is_not(None))
+            )
+        ).all()
+        if not rows:
+            return
+        if child:
+            saved = await saver.aget_tuple(
+                {
+                    "configurable": {
+                        "thread_id": str(fence.conversation_id),
+                        "checkpoint_ns": child.namespace,
+                        "moldy_run_id": str(fence.run_id),
+                        CHECKPOINT_TENANT_KEY: str(fence.tenant.tenant_id),
+                    }
+                }
+            )
+            if not saved or not checked_child_id(
+                saved,
+                fence.conversation_id,
+                fence.run_id,
+                fence.tenant.tenant_id,
+                child.namespace,
+                child.tool_call_id,
+            ):
+                return
+        else:
+            saved = await run_checkpoint(
+                fence.conversation_id, fence.run_id, saver=saver, tenant_id=fence.tenant.tenant_id
+            )
+            if not saved:
+                return
+        outputs = {
+            m.id for m in await checkpoint_messages(saver, saved) if isinstance(m, AIMessage)
+        }
+        for row in rows:
+            if row.model_output_id in outputs:
+                row.state = "consumed"
+                row.read_at = await clock(db)
+                row.consuming_checkpoint = saved.checkpoint["id"]
+                row.version += 1
+        await db.commit()
+
+
+class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
+    async def awrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
+        fence = current_run_fence()
+        if not fence or fence.contract_version != 1:
+            return await handler(
+                request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
+            )
+        try:
+            item = await claim_next(fence)
+        except ContractError:
+            return await handler(
+                request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
+            )
+        if not item:
+            return await handler(request)
+        mid, body = item
+        message_id = str(uuid5(mid, "team.input"))
+        incoming = HumanMessage(content=body, id=message_id)
+        runs: dict[str, UUID] = {}
+        response, matched = await observe_message_delivery(
+            request.override(messages=[*request.messages, incoming]),
+            handler,
+            {message_id: (str(mid), text_digest(body))},
+            physical_runs=runs,
+        )
+        if len(matched) == 1:
+            output = next(iter(matched))
+            await observe_output(fence, mid, output, runs[output])
+        return response
+
+    async def aafter_model(self, state: AgentState, runtime: Runtime) -> None:
+        fence = current_run_fence()
+        if fence and fence.contract_version == 1:
+            await confirm_saved(fence)

@@ -241,13 +241,22 @@ async def build_subagents_config(
         )
         parent_cfg.secret_values.update(collect_cfg_secret_values(child_cfg))
 
-        components = await _prepare_runtime_components(
-            child_cfg,
-            is_trigger_mode=is_trigger_mode,
-            include_ask_user=False,
-            include_agent_memory_file=False,
-            scope_offload_backend=False,
+        from app.team.offers import eligible, offer_child
+
+        offer = (
+            contract_chat
+            and enabled
+            and tracked_conversation is not None
+            and await eligible(db, parent_cfg, child_cfg)
         )
+        with offer_child(child_cfg if offer else None):
+            components = await _prepare_runtime_components(
+                child_cfg,
+                is_trigger_mode=is_trigger_mode,
+                include_ask_user=False,
+                include_agent_memory_file=False,
+                scope_offload_backend=False,
+            )
 
         spec: dict[str, Any] = {
             "name": child_identity.runtime_name,

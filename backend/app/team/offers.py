@@ -1,0 +1,66 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from uuid import UUID
+
+from langchain_core.tools import BaseTool
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.runtime_config import AgentConfig
+from app.authz.execution_mode import available
+from app.chat_recovery.identity import child_runtime_pin, recovery_runtime_digest
+from app.config import settings
+from app.team.settings import read_policy
+from app.team.tools import TeamTool, tools
+
+_offered: ContextVar[AgentConfig | None] = ContextVar("team_offer", default=None)
+
+
+async def eligible(db: AsyncSession, parent: AgentConfig, child: AgentConfig) -> bool:
+    ctx = parent.org_context
+    if (
+        not settings.inbox_agent_sources_enabled
+        or not available(ctx.tenant_id, ctx.org_id)
+        or not parent.agent_id
+        or not child.agent_id
+        or parent.org_context != child.org_context
+        or parent.run_path != "chat"
+        or parent.room_execution
+        or parent.runtime_profile != "standard"
+        or parent.goal_context
+        or parent.async_subagents
+        or parent.conversation_messages
+        or parent.user_id != str(ctx.user_id)
+        or child.user_id != str(ctx.user_id)
+        or not child_runtime_pin(child, {"tools": []})
+    ):
+        return False
+    root = (await read_policy(db, ctx, UUID(parent.agent_id))).effective
+    target = (await read_policy(db, ctx, UUID(child.agent_id))).effective
+    return (root.team_parent and target.team_parent) or (root.team_peer and target.team_peer)
+
+
+@contextmanager
+def offer_child(cfg: AgentConfig | None) -> Iterator[None]:
+    token = _offered.set(cfg)
+    try:
+        yield
+    finally:
+        _offered.reset(token)
+
+
+def offer_tools(cfg: AgentConfig, existing: list[BaseTool]) -> bool:
+    child = _offered.get() is cfg
+    if not child:
+        specs = cfg.subagents_config or ()
+        if not specs or not any(
+            type(t) is TeamTool for spec in specs for t in spec.get("tools", ())
+        ):
+            return False
+        if cfg.run_path != "chat" or not recovery_runtime_digest(cfg, version=2):
+            return False
+    options = tools(child=child)
+    if {t.name for t in options} & {t.name for t in existing}:
+        return False
+    existing.extend(options)
+    return True

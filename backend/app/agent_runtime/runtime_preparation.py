@@ -493,6 +493,13 @@ async def prepare_runtime_components_impl(
             if peer := RoomPeerTool.for_config(cfg):
                 langchain_tools.append(peer)
     langchain_tools.extend(free_substitutes(held, langchain_tools))
+    if not is_trigger_mode and not cfg.room_execution:
+        from app.team.offers import offer_tools
+
+        if offer_tools(cfg, langchain_tools):
+            from app.team.live import TeamModelMiddleware
+
+            middleware.append(TeamModelMiddleware())
     if include_agent_memory_file:
         manifest = await pinned_tool_manifest(
             cfg,

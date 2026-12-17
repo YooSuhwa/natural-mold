@@ -1,0 +1,162 @@
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import Any, Literal
+from uuid import UUID
+
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel, ConfigDict, StrictBool
+
+from app.agent_runtime.delegated_child_control import active_child, current_delegation_id
+from app.chat_recovery.fence import current_run_fence, open_run_session
+from app.chat_recovery.receipts import ToolDispatch, ToolRecoveryBlocked, confirm_locked
+from app.conversation_gate.decisions import GateRejected
+from app.services.execution_contract.effects import complete_tool
+from app.services.execution_contract.identity import ContractError
+from app.team.access import deny
+from app.team.messages import request_user_decision, send, teammates
+from app.team.runtime import runtime_session
+
+
+class Members(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Send(Members):
+    to: UUID
+    kind: Literal["question", "share", "report"]
+    text: str
+    required: StrictBool = False
+
+
+class Answer(Members):
+    question_id: UUID
+    text: str
+
+
+class Decision(Members):
+    question_id: UUID
+    reason: str
+
+
+class TeamTool(StructuredTool):
+    pass
+
+
+@dataclass
+class Invocation:
+    call: ToolDispatch
+    stored: bool = False
+
+
+_scope: ContextVar[Invocation | None] = ContextVar("team_tool", default=None)
+
+
+@contextmanager
+def team_call(call: ToolDispatch) -> Iterator[Invocation]:
+    invocation = Invocation(call)
+    token = _scope.set(invocation)
+    try:
+        yield invocation
+    finally:
+        _scope.reset(token)
+
+
+async def _execute(name: str, **args: Any) -> str:
+    fence = current_run_fence()
+    active = _scope.get()
+    child = active_child()
+    if (
+        not active
+        or active.stored
+        or not fence
+        or fence.contract_version != 1
+        or active.call.tool_name != name
+        or active.call.invocation_id != current_delegation_id()
+        or active.call.child_id != (child.child_id if child else None)
+    ):
+        raise ToolRecoveryBlocked("tool_receipt_conflict")
+    call = active.call
+    async with open_run_session(fence) as db:
+        try:
+            s = await runtime_session(db, fence)
+            if not s:
+                raise deny()
+            result: object
+            if name == "list_teammates":
+                result = await teammates(db, s)
+            elif name == "request_user_decision":
+                q = await request_user_decision(db, s, args["question_id"], args["reason"])
+                result = {"question_id": str(q.id), "status": "user_decision"}
+            else:
+                if name == "send_team_message":
+                    if args.get("required"):
+                        raise ContractError("wait_unavailable")
+                    row = await send(db, s, call.call_id, **args)
+                elif name == "reply_team_message":
+                    row = await send(db, s, call.call_id, "reply", **args)
+                else:
+                    raise deny()
+                result = {
+                    "message_id": str(row.id),
+                    "status": row.state,
+                    "expires_at": row.expires_at.isoformat(),
+                }
+                if row.kind == "question":
+                    result["question_id"] = str(row.id)
+        except (ContractError, GateRejected, ValueError) as exc:
+            await db.rollback()
+            from app.chat_recovery.fence import lock_run_fence
+
+            await lock_run_fence(db, fence)
+            result = {
+                "error": "wait_unavailable"
+                if isinstance(exc, ContractError) and exc.code == "wait_unavailable"
+                else "team_unavailable"
+            }
+        content = json.dumps(result, ensure_ascii=False)
+        reference = {"name": name, "tool_call_id": call.call_id, "content": content}
+        await confirm_locked(db, fence, call, reference, "completed")
+        await complete_tool(db, fence, call, "completed")
+        await db.commit()
+        active.stored = True
+        return content
+
+
+def tools(*, child: bool) -> list[TeamTool]:
+    def make(name: str, description: str, schema: type[BaseModel]) -> TeamTool:
+        async def invoke(**args: Any) -> str:
+            return await _execute(name, **args)
+
+        return TeamTool(name=name, description=description, args_schema=schema, coroutine=invoke)
+
+    common = [
+        make(
+            "reply_team_message",
+            "Reply once by question_id. This cannot approve a tool.",
+            Answer,
+        ),
+        make(
+            "request_user_decision",
+            "Refer a received question to the owner only if you cannot decide.",
+            Decision,
+        ),
+    ]
+    if child:
+        common.extend(
+            [
+                make(
+                    "list_teammates",
+                    "List only current recipients in this delegation. Use their exact IDs.",
+                    Members,
+                ),
+                make(
+                    "send_team_message",
+                    "Send a report, context or optional question to a listed ID. Keep working.",
+                    Send,
+                ),
+            ]
+        )
+    return common

@@ -73,6 +73,7 @@ class _ModelDelivery(BaseCallbackHandler):
         self.validate_input = validate_input
         self.started: dict[UUID, set[str]] = {}
         self.finished: dict[str, set[str]] = {}
+        self.runs: dict[str, UUID] = {}
 
     def on_chat_model_start(
         self,
@@ -105,6 +106,8 @@ class _ModelDelivery(BaseCallbackHandler):
             for generation in batch:
                 if isinstance(generation, ChatGeneration) and generation.message.id:
                     self.finished.setdefault(generation.message.id, set()).update(matched)
+                    if matched:
+                        self.runs[generation.message.id] = run_id
 
 
 async def observe_message_delivery(
@@ -112,6 +115,7 @@ async def observe_message_delivery(
     handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     expected: Mapping[str, tuple[str, str]],
     *,
+    physical_runs: dict[str, UUID] | None = None,
     validate_input: Callable[[str, HumanMessage, Sequence[BaseMessage]], bool] | None = None,
 ) -> tuple[ModelResponse, dict[str, set[str]]]:
     """Map returned model message IDs to the matching (receipt ID, text digest) inputs."""
@@ -131,4 +135,6 @@ async def observe_message_delivery(
         for message in response.result
         if message.id and observer.finished.get(message.id)
     }
+    if physical_runs is not None:
+        physical_runs.update({key: observer.runs[key] for key in confirmed})
     return response, confirmed

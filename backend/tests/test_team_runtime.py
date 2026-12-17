@@ -1,0 +1,119 @@
+import json
+
+from langchain.agents import create_agent
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy import select
+
+from app.agent_runtime import delegated_child_control as control
+from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
+from app.chat_recovery.fence import run_fence_scope
+from app.models.conversation_child_task import ConversationChildTask
+from app.models.conversation_run import ConversationRunToolReceipt
+from app.models.team import Message
+from app.team.live import TeamModelMiddleware
+from app.team.messages import send
+from app.team.tools import tools
+from app.tenancy.checkpoint_audit import run_configurable
+from tests.test_chat_recovery_tool_receipts import request
+from tests.test_team_messages import setup
+
+
+async def test_active_graph_receives_and_answers_once(db):
+    root, a, b = await setup(db)
+    q = await send(db, a, "question", "question", "대상 지역?", to=root.task_id)
+    await db.commit()
+    fence = root.fence
+    inputs = []
+
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, *args, **kwargs):
+            return self
+
+        def _generate(self, messages, *args, **kwargs):
+            inputs.append([m.content for m in messages if isinstance(m, HumanMessage)])
+            return super()._generate(messages, *args, **kwargs)
+
+    model = Model(
+        responses=[
+            AIMessage(
+                content="",
+                id="first",
+                tool_calls=[
+                    {
+                        "id": "reply1",
+                        "name": "reply_team_message",
+                        "args": {"question_id": str(q.id), "text": "국내"},
+                    }
+                ],
+            ),
+            AIMessage(content="완료", id="second"),
+        ]
+    )
+    graph = create_agent(
+        model,
+        tools=tools(child=False),
+        middleware=[TeamModelMiddleware(), RecoveryToolMiddleware()],
+        checkpointer=InMemorySaver(),
+    )
+    with run_fence_scope(fence):
+        output = await graph.ainvoke(
+            {"messages": [HumanMessage(content="시장 조사")]},
+            {
+                "configurable": run_configurable(
+                    str(fence.conversation_id), fence.run_id, fence.tenant.tenant_id
+                )
+            },
+            durability="sync",
+        )
+    assert len(inputs) == 2 and sum("대상 지역?" in text for batch in inputs for text in batch) == 1
+    assert str(q.id) in inputs[0][-1]
+    assert all("대상 지역?" not in str(m.content) for m in output["messages"])
+    await db.refresh(q)
+    assert q.state == "consumed" and q.consuming_checkpoint and q.model_event_id
+    reply = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
+    assert reply.body == "국내" and reply.recipient_id == a.task_id
+    receipt = await db.get_one(ConversationRunToolReceipt, (fence.run_id, "reply1"))
+    assert receipt.status == "completed" and str(reply.id) in receipt.result_json["content"]
+
+
+async def test_same_call_from_two_physical_children_keeps_distinct_references(db):
+    root, a, b = await setup(db)
+    fence = root.fence
+    tool = next(t for t in tools(child=True) if t.name == "send_team_message")
+    children = (
+        await db.scalars(select(ConversationChildTask).order_by(ConversationChildTask.tool_call_id))
+    ).all()
+    await db.commit()
+    for task in children:
+        lifecycle = control.ChildTaskLifecycle(
+            fence.tenant,
+            fence.conversation_id,
+            task.child_agent_id,
+            task.role,
+            recovery_pin="a" * 64,
+        )
+        token = control._invocation.set(
+            control._Invocation(
+                lifecycle, task.id, fence.run_id, task.tool_call_id, task.checkpoint_ns
+            )
+        )
+        try:
+            with run_fence_scope(fence):
+                req = request(tool, to=str(root.task_id), kind="share", text="참고 자료")
+
+                async def invoke(req):
+                    return await tool.ainvoke(req.tool_call)
+
+                response = await RecoveryToolMiddleware().awrap_tool_call(req, invoke)
+                assert isinstance(response, ToolMessage) and isinstance(response.content, str)
+                assert json.loads(response.content)["status"] == "next"
+        finally:
+            control._invocation.reset(token)
+    rows = (await db.scalars(select(Message))).all()
+    assert {r.sender_id for r in rows} == {a.task_id, b.task_id}
+    receipts = (await db.scalars(select(ConversationRunToolReceipt))).all()
+    assert {json.loads(r.result_json["content"])["message_id"] for r in receipts} == {
+        str(r.id) for r in rows
+    }

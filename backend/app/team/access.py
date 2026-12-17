@@ -96,7 +96,7 @@ async def stored_pins(db: AsyncSession, ctx: OrgContext, team: Team, task_id: UU
         for item in json.loads(raw):
             if isinstance(item, list) and len(item) == 2:
                 credentials.append((UUID(item[0]), item[1]))
-            else:
+            elif isinstance(item, dict):
                 credentials.append(
                     ResourcePin(
                         UUID(item["credential_id"]),
@@ -106,6 +106,8 @@ async def stored_pins(db: AsyncSession, ctx: OrgContext, team: Team, task_id: UU
                         item["mode"],
                     )
                 )
+            else:
+                raise deny()
     except (ValueError, TypeError, KeyError) as exc:
         raise deny() from exc
     return Pins(ctx, tuple(credentials))

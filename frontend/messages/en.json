@@ -3764,6 +3764,8 @@
         "start": "Scheduled",
         "resume": "Resuming",
         "reserved": "Queued",
+        "inflight": "Checking delivery",
+        "review": "Delivery needs review",
         "dispatched": "Delivering",
         "consumed": "Applied",
         "hold": "On hold",

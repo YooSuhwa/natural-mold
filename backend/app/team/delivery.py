@@ -78,7 +78,9 @@ async def pending(db: AsyncSession, s: Session, mid: UUID) -> tuple[Team, Bound,
         .where(
             Message.recipient_id == task.id,
             Message.sequence < row.sequence,
-            Message.state.in_(("next", "hold", "start", "resume", "reserved", "dispatched")),
+            Message.state.in_(
+                ("next", "hold", "start", "resume", "reserved", "dispatched", "inflight")
+            ),
             Message.expires_at > now,
             Message.read_at.is_(None),
         )

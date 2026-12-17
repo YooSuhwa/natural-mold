@@ -1,0 +1,81 @@
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.delegated_child_control import active_child, current_delegation_id
+from app.authz.execution_access import Pins
+from app.chat_recovery.fence import RunFence
+from app.models.execution_contract import Participant
+from app.models.team import Task, Team
+from app.team.access import deny, join, owner
+from app.team.messages import Session
+
+
+async def runtime_session(
+    db: AsyncSession, fence: RunFence, *, create: bool = False
+) -> Session | None:
+    ctx = fence.tenant
+    child = active_child()
+    delegation = current_delegation_id()
+    if (
+        fence.contract_version != 1
+        or bool(child) != bool(delegation)
+        or (
+            child
+            and (
+                child.run_id != fence.run_id
+                or not child.lifecycle.recovery_pin
+                or child.lifecycle.session_scope is not None
+            )
+        )
+    ):
+        raise deny()
+    participants = select(Participant).filter_by(
+        run_id=fence.run_id, tenant_id=ctx.tenant_id, org_id=ctx.org_id, caller_user_id=ctx.user_id
+    )
+    root = await db.scalar(participants.where(Participant.parent_path_id.is_(None)))
+    if not root:
+        raise deny()
+    actor = root
+    if child:
+        actor = await db.scalar(
+            participants.filter_by(
+                parent_path_id=root.path_id, actor_agent_id=child.lifecycle.child_agent_id
+            )
+        )
+        if not actor:
+            raise deny()
+    if create:
+        await join(
+            db, fence, root.participant_id, delegation=None, pins=Pins(ctx, fence.pins_for(None))
+        )
+        if child:
+            await join(
+                db,
+                fence,
+                actor.participant_id,
+                delegation=delegation,
+                pins=Pins(ctx, fence.pins_for(actor.actor_agent_id)),
+            )
+    team = await db.scalar(
+        select(Team).filter_by(
+            **owner(ctx), request_id=root.request_id, conversation_id=fence.conversation_id
+        )
+    )
+    if not team:
+        return None
+    pins = {}
+    current: UUID | None = None
+    for task, person in await db.execute(
+        select(Task, Participant)
+        .join(Participant, Participant.participant_id == Task.participant_id)
+        .where(Task.team_id == team.id, Participant.run_id == fence.run_id)
+    ):
+        pins[task.id] = Pins(ctx, fence.pins_for(person.actor_agent_id if task.number else None))
+        if (
+            task.delegation_id == (delegation or root.request_id)
+            and task.participant_id == actor.participant_id
+        ):
+            current = task.id
+    return Session(team.id, current, fence, pins) if current else None

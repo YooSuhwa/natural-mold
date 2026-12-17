@@ -110,3 +110,47 @@ async def test_expire_accepted_and_unanswered_questions_separately(db):
     assert answer.state == "expired" and q.accepted_at and not answer.read_at
     assert (await db.get_one(Task, a.task_id)).state == "expired"
     assert (await db.get_one(Task, b.task_id)).state == "running"
+
+
+@pytest.mark.parametrize("first", ["connection", "approval"])
+async def test_reply_cannot_clear_approval_connection_or_queue_pause(db, first):
+    from app.models.conversation import Conversation
+    from app.models.execution_contract import Continuation, ExecutionRequest
+    from app.services.execution_contract.admission import wait_for
+    from app.team.messages import wait_for_reply
+    from tests.test_tool_connection_wait_queue_p8 import _enqueue, _hold, _release
+
+    root, a, b = await setup(db)
+    q = await send(db, a, "one", "question", "한도?", to=root.task_id, required=True)
+    await wait_for_reply(db, a, q.id, checkpoint="cp", interrupt="reply")
+    await db.commit()
+    conv = await db.get_one(Conversation, root.fence.conversation_id)
+    team = await db.get_one(Team, root.team_id)
+    req = await db.get_one(ExecutionRequest, team.request_id)
+    await wait_for(db, req, "approval", "approval-1", "original", root.fence.run_id)
+    await db.commit()
+    approval = (await db.scalars(select(Continuation))).one()
+    wait = await _hold(db, await _enqueue(db, conv.id, "connect"))
+    answer = await send(db, root, "reply", "reply", "10", question_id=q.id)
+    await db.commit()
+    assert answer.state == "hold" and wait.status == "waiting" and approval.consumed_at is None
+    assert q.accepted_at and not answer.read_at
+    conv.queue_paused = True
+    await db.commit()
+    for reason in [first, "approval" if first == "connection" else "connection"]:
+        if reason == "connection":
+            await _release(db, wait)
+        else:
+            approval.consumed_at = datetime.now(UTC)
+            await db.commit()
+        with pytest.raises(ContractError):
+            await prepare(db, a, answer.id, QUOTE)
+    assert not (await db.scalar(select(Reservation)))
+    conv.queue_paused = False
+    await db.commit()
+    delivery = await prepare(db, a, answer.id, QUOTE)
+    await db.commit()
+    assert delivery.interrupt == "reply"
+    assert team.automatic == 1
+    assert (await prepare(db, a, answer.id, QUOTE)).id == delivery.id
+    assert team.automatic == 1

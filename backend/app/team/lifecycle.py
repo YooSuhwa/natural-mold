@@ -32,7 +32,7 @@ async def close_delivery(db: AsyncSession, row: Message, reason: str) -> None:
                 await release(db, hold)
                 effect.state = "canceled"
         receipt.state = "review" if receipt.state == "dispatched" else reason
-    row.state = reason
+    row.state = "review" if row.state in ("inflight", "dispatched") else reason
     row.version += 1
 
 
@@ -73,7 +73,7 @@ async def settle(
         changed = False
         for q in questions:
             reply = replies.get(q.id)
-            if reply and (reply.read_at or reply.state in ("expired", "canceled")):
+            if reply and (reply.read_at or reply.state in ("expired", "canceled", "review")):
                 continue
             if not reply and q.decision not in ("user", "open"):
                 continue
@@ -97,7 +97,15 @@ async def settle(
                 stopped.add(sender.id)
                 changed = True
     for row in rows:
-        if row.state not in ("next", "start", "resume", "hold", "reserved", "dispatched"):
+        if row.state not in (
+            "next",
+            "start",
+            "resume",
+            "hold",
+            "reserved",
+            "dispatched",
+            "inflight",
+        ):
             continue
         if row.sender_id in stopped or row.recipient_id in stopped or utc(row.expires_at) <= now:
             await close_delivery(
