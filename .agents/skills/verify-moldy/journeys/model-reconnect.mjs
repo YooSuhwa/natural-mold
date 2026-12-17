@@ -156,6 +156,8 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
   await page.getByRole('combobox', { name: t.select }).click()
   await page.getByRole('option', { name: new RegExp(chat.display_name) }).click()
   await expect(page.getByRole('combobox', { name: t.select })).toContainText(chat.display_name)
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('e2e_scripted', { useInnerText: true })
   await step('chat-connect')
   await button(t.newKey).click()
   await page.locator('#cred-name').fill('Chat ' + Date.now())
