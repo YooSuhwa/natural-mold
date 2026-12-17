@@ -112,6 +112,30 @@ async def prepare_owned_start(
                     session, run, room, selected_room_news(cfg.tools_config), recovering=True
                 )
             configure_run_steering(run, cfg)
+            if run.runtime_materialized_at:
+                from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
+                from app.services.team_takeover import transfer
+
+                grant = transfer.get()
+                if (
+                    not grant
+                    or grant.fence != recovery_fence
+                    or grant.executor is not executor_fn
+                    or grant.lease.digest != run.runtime_materialization_sha256
+                ):
+                    raise RecoveryPolicyChanged
+                lease = grant.lease
+                get_prepared_run_registry().acquire(
+                    lease.binding, token=lease.token, digest=lease.digest
+                )
+                session.expunge(run)
+                return (
+                    prepared_start.PreparedRunStart(
+                        run, True, executor=executor_fn, binding=lease.binding
+                    ),
+                    dataclasses.replace(cfg, secret_values=set(lease.secret_values)),
+                    None,
+                )
             if not recovery_pin_matches(run, cfg):
                 raise RecoveryPolicyChanged
             session.expunge(run)

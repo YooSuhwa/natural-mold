@@ -98,6 +98,7 @@ async def materialize_prepared_lease(
     trace: Trace = _noop,
     tool_manifest: str | None = None,
     pin_tool_manifest: bool = False,
+    prior_materialization: tuple[str, str | None] | None = None,
 ) -> MaterializedRun:
     """Return a staged complete lease or raise after closing everything once.
 
@@ -118,6 +119,16 @@ async def materialize_prepared_lease(
             child_node_names=inputs.checkpoint_child_nodes,
             delta_channels=inputs.delta_channels,
         )
+        if any(tool.name == "start_team_task" for tool in inputs.tools):
+            from app.agent_runtime.lease_checkpoint_saver import LeaseCheckpointSaver
+            from app.team.tools import TeamTool
+
+            if any(
+                type(tool) is TeamTool and tool.name == "start_team_task" for tool in inputs.tools
+            ):
+                if not isinstance(saver, LeaseCheckpointSaver):
+                    raise PreparedCompileError("team_checkpoint_unavailable")
+                saver.require_owner()
         saver = protect_checkpointer(
             saver, inputs.conversation_gate, thread_id=inputs.thread_id, run_id=str(binding.run_id)
         )
@@ -224,6 +235,18 @@ async def materialize_prepared_lease(
         )
         trace("census")
         run_binding = replace(binding, participant_paths=(ROOT_PATH, *catalog.children))
+        if prior_materialization is not None:
+            marker, original_seed = prior_materialization
+            previous, _, _ = lease_digest(
+                run_binding,
+                inputs=inputs,
+                catalog=catalog,
+                mcp=mcp,
+                censuses=censuses,
+                seed_checkpoint_id=original_seed,
+            )
+            if not seed.checkpoint_id or previous != marker:
+                raise PreparedCompileError("prepared_identity_changed")
         token = registry.reserve(run_binding)
         reserved = run_binding
         trace("reserve")
@@ -321,7 +344,12 @@ async def materialize_prepared_lease(
         await registry.stage(lease)
         trace("stage")
         return MaterializedRun(
-            lease, mcp.discovery_count, tool_manifest if pin_tool_manifest else None
+            lease,
+            mcp.discovery_count,
+            tool_manifest if pin_tool_manifest else None,
+            child_tokens={k: v.token for k, v in catalog.children.items()}
+            if prior_materialization
+            else {},
         )
     except BaseException:
         try:

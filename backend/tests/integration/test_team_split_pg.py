@@ -25,7 +25,13 @@ def configure(engines, monkeypatch):
 
     monkeypatch.setattr(adapter, "seed_graph", seed_enrolled)
     for name in (
+        "app.database",
+        "app.agent_runtime.runtime.usage_guard",
+        "app.services.memory_embedder",
         "app.chat_recovery.fence",
+        "app.services.conversation_run_worker",
+        "app.services.conversation_stream_service",
+        "app.services.audit_service",
         "app.services.agent_execution_runtime",
         "app.async_tasks.slots",
     ):
@@ -40,7 +46,10 @@ async def test_mixed_roles_with_rls(engines, monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
-async def test_collect_from_fresh_checkpoint_reader(engines, monkeypatch, tmp_path, dynamic):
+@pytest.mark.parametrize("boundary", ["manual", "ready", "finished", "dispatched"])
+async def test_collect_from_fresh_checkpoint_reader(
+    engines, monkeypatch, tmp_path, dynamic, boundary
+):
     from uuid import uuid4
 
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -53,7 +62,7 @@ async def test_collect_from_fresh_checkpoint_reader(engines, monkeypatch, tmp_pa
     base = admin.url.set(drivername="postgresql").render_as_string(hide_password=False)
     schema = f"team_split_{uuid4().hex}"
     name = sql.Identifier(schema)
-    dsn = make_conninfo(base, options=f"-c search_path={schema}")
+    dsn = make_conninfo(base, options=f"-c search_path={schema},public")
     async with await AsyncConnection.connect(base, autocommit=True) as control:
         await control.execute(sql.SQL("CREATE SCHEMA {}").format(name))
         try:
@@ -64,8 +73,128 @@ async def test_collect_from_fresh_checkpoint_reader(engines, monkeypatch, tmp_pa
             ):
                 await writer.setup()
                 monkeypatch.setattr(kit, "InMemorySaver", lambda: writer)
+                if boundary != "manual":
+                    from tests.test_team_takeover import restart
+
+                    async def interrupt(seed):
+                        return await _kill(engines[1].url, dsn, seed, dynamic, boundary, tmp_path)
+
+                    await restart(
+                        db, tmp_path, monkeypatch, dynamic, boundary, sessions, reader, interrupt
+                    )
+                    return
                 await handoff(
                     db, tmp_path, monkeypatch, dynamic, "finished", reader=reader, sessions=sessions
                 )
         finally:
             await control.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(name))
+
+
+def _worker(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
+    import asyncio
+
+    asyncio.run(_run(pipe, url, dsn, seed, dynamic, boundary, tmp_path))
+
+
+async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
+    import asyncio
+    from decimal import Decimal
+
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.agent_runtime import checkpointer
+    from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
+    from app.database import tenant_session
+    from app.services import conversation_run_worker as worker
+    from app.services import prepared_run_children
+    from app.services.conversation_agent_context import resolve_agent_context
+    from app.team import split, split_wait
+    from tests.authz.prepared_entry_testkit import enable
+    from tests.feature_setting_helpers import enable_child_instructions
+    from tests.test_team_takeover import install_model
+
+    ctx = seed.graph.context
+    with pytest.MonkeyPatch.context() as patch:
+        settings.team_split_enabled = True
+        settings.team_messaging_enabled = True
+        settings.team_messaging_budget = Decimal(100)
+        settings.execution_contract_trials = {ctx.tenant_id: [ctx.org_id]}
+        enable_child_instructions(patch, True)
+        adapter.patch_keys(patch)
+        patch.setattr(
+            "app.agent_runtime.subagents.resolve_llm_api_key_for_agent",
+            prepared_run_children.resolve_llm_api_key_for_agent,
+        )
+        _, sessions = configure((None, create_async_engine(url)), patch)
+        async with AsyncPostgresSaver.from_conn_string(dsn) as saver:
+            patch.setattr(checkpointer, "get_checkpointer", lambda: saver)
+            patch.setattr(worker, "get_checkpointer", lambda: saver)
+            calls = []
+            scripts = install_model(patch, calls, dynamic, seed)
+            enable(patch, tmp_path, seed, scripts)
+            from app.agent_runtime import prepared_run_inputs
+            from tests.authz import prepared_materialization_testkit as kit
+
+            patch.setattr(
+                prepared_run_inputs,
+                "materializer_seams",
+                lambda: kit.seams(kit.ScriptedFactory(scripts)),
+            )
+            original = split.authorize
+
+            async def dispatch(item, child, description):
+                if boundary == "dispatched":
+                    assert await original(item, child, description)
+                raise asyncio.CancelledError
+
+            async def crash(entry, workers):
+                await entry.ready.wait()
+                pipe.send(calls)
+                await asyncio.Event().wait()
+
+            if boundary != "finished":
+                patch.setattr(split, "authorize", dispatch)
+            patch.setattr(split_wait, "wait_for_progress", crash)
+            async with tenant_session(ctx, maker=sessions) as db:
+                cfg = await resolve_agent_context(
+                    db, seed.request.conversation_id, seed.user, context=ctx, contract_chat=True
+                )
+                await db.commit()
+            await worker.start_conversation_run(
+                run_id=seed.run_id,
+                conversation_id=seed.request.conversation_id,
+                cfg=cfg,
+                user=seed.user,
+                input_payload={"messages": [{"role": "user", "content": "hi"}]},
+                moldy_source="chat",
+                executor_fn=execute_agent_stream_langgraph,
+            )
+            task = worker.get_run_task_registry().get(seed.run_id)
+            assert task
+            await task
+            raise AssertionError("worker never reached the wait")
+
+
+async def _kill(url, dsn, seed, dynamic, boundary, tmp_path):
+    import asyncio
+    import multiprocessing
+    import signal
+
+    spawn = multiprocessing.get_context("spawn")
+    reader, pipe = spawn.Pipe(False)
+    proc = spawn.Process(target=_worker, args=(pipe, url, dsn, seed, dynamic, boundary, tmp_path))
+    proc.start()
+    pipe.close()
+    try:
+        assert await asyncio.to_thread(reader.poll, 60)
+        calls = reader.recv()
+        proc.kill()
+        await asyncio.to_thread(proc.join, 10)
+        assert proc.exitcode == -signal.SIGKILL
+        return calls
+    finally:
+        reader.close()
+        if proc.is_alive():
+            proc.kill()
+            await asyncio.to_thread(proc.join, 10)

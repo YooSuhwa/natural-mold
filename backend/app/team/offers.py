@@ -131,3 +131,44 @@ async def prepared_agents(
     if revisions:
         revisions[parent] = root.revision
     return revisions
+
+
+async def split_candidate(run_id: UUID, cfg: AgentConfig) -> bool:
+    from sqlalchemy import select
+
+    from app.database import tenant_session
+    from app.feature_settings import child_instructions_allowed
+    from app.models.conversation_run import ConversationRun
+    from app.services import agent_execution_runtime
+
+    if (
+        not settings.team_split_enabled
+        or not settings.team_messaging_enabled
+        or not cfg.subagents_config
+        or cfg.tools_config
+        or cfg.agent_skills
+        or cfg.model_fallback_chain
+        or cfg.async_subagents
+        or cfg.workflow_tools
+        or cfg.past_conversations
+        or cfg.conversation_messages
+    ):
+        return False
+    ctx = cfg.org_context
+    children = [m.agent_id for m in cfg.child_spend_models.values() if m.agent_id]
+    async with tenant_session(ctx, maker=agent_execution_runtime.async_session) as db:
+        version = await db.scalar(
+            select(ConversationRun.execution_contract_version).filter_by(
+                id=run_id,
+                source="chat",
+                run_source="CHAT",
+                tenant_id=ctx.tenant_id,
+                org_id=ctx.org_id,
+                user_id=ctx.user_id,
+            )
+        )
+        return (
+            version == 1
+            and await child_instructions_allowed(db, ctx)
+            and bool(await prepared_agents(db, cfg, children))
+        )

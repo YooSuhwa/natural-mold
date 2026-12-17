@@ -79,7 +79,10 @@ async def reserve_locked(
     receipt = await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id))
     if receipt is None:
         if fence.generation > 1 and not call.read_only:
-            raise ToolRecoveryBlocked("recovery_tool_not_allowed")
+            from app.team.tools import local_recovery_call
+
+            if not local_recovery_call(fence, call):
+                raise ToolRecoveryBlocked("recovery_tool_not_allowed")
         db.add(
             ConversationRunToolReceipt(
                 tenant_id=fence.tenant.tenant_id,

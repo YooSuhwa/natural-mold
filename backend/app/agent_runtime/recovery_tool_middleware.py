@@ -252,8 +252,8 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
             if cached_team := await restore(fence, call):
                 return cached_team
-            await reserve_dispatch(fence, call)
             with team_call(call) as invocation:
+                await reserve_dispatch(fence, call)
                 result = await handler(request)
                 if not invocation.stored:
                     raise ToolRecoveryBlocked("recovery_effect_unconfirmed")

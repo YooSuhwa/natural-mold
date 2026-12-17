@@ -77,6 +77,40 @@ def team_call(call: ToolDispatch) -> Iterator[Invocation]:
         _scope.reset(token)
 
 
+def local_recovery_call(fence, call) -> bool:
+    from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
+    from app.team.lease import current_lease
+    from app.team.split_restart import pending
+
+    active = _scope.get()
+    lease = current_lease.get()
+    restart = pending.get()
+    if (
+        not active
+        or active.call is not call
+        or active.stored
+        or not lease
+        or not restart
+        or fence != current_run_fence()
+        or fence.contract_version != 1
+        or lease.binding.run_id != fence.run_id
+        or restart.fence != fence
+        or restart.token != lease.token
+        or call.tool_name
+        not in (
+            "wait_team_task",
+            "send_team_message",
+            "list_teammates",
+            "reply_team_message",
+            "request_user_decision",
+        )
+        or call.invocation_id != current_delegation_id()
+    ):
+        return False
+    get_prepared_run_registry().acquire(lease.binding, token=lease.token, digest=lease.digest)
+    return True
+
+
 async def _execute(name: str, **args: Any) -> str:
     fence = current_run_fence()
     active = _scope.get()

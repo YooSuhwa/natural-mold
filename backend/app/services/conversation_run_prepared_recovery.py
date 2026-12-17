@@ -79,6 +79,7 @@ async def _candidates(
             ConversationRun.worker_instance_id,
             Conversation.source.label("conversation_source"),
             Conversation.org_id,
+            ConversationRun.execution_contract_version,
             Conversation.tenant_id,
         )
         .join(Conversation, Conversation.id == ConversationRun.conversation_id)
@@ -205,6 +206,38 @@ async def terminalize_orphaned_prepared_runs(
         if row.id in tasks.active_run_ids() or row.id in held:
             continue
         try:
+            from app.config import settings
+
+            if (
+                row.conversation_source == "ui"
+                and row.execution_contract_version == 1
+                and row.agent_id
+                and row.worker_instance_id != tasks.worker_instance_id
+                and settings.team_split_enabled
+                and settings.team_messaging_enabled
+                and settings.prepared_run_lease_enabled
+                and settings.chat_run_recovery_enabled
+            ):
+                from app.agent_runtime.prepared_run_compile import PreparedCompileError
+                from app.agent_runtime.prepared_run_input_policy import PreparedRunUnsupportedError
+                from app.services.execution_contract.identity import ContractError
+                from app.services.team_takeover import takeover
+
+                try:
+                    if await takeover(row, session_factory, tasks.worker_instance_id, stale_before):
+                        continue
+                except (
+                    ContractError,
+                    PreparedCompileError,
+                    PreparedRunUnsupportedError,
+                    AppError,
+                    KeyError,
+                    TypeError,
+                    ValueError,
+                ) as error:
+                    logger.warning(
+                        "Team recovery denied run_id=%s reason=%s", row.id, type(error).__name__
+                    )
             if await _terminalize(
                 session_factory,
                 row,

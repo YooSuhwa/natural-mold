@@ -242,7 +242,11 @@ async def authorize(item: Launch, child: Any, description: str) -> bool:
             or row.path != item.path
         ):
             raise deny()
-        if not await split_slot_available(db, item.fence.tenant, team.conversation_id):
+        from app.team.split_wait import blocked
+
+        if await blocked(db, root) or not await split_slot_available(
+            db, item.fence.tenant, team.conversation_id
+        ):
             return False
         row.state = "running"
         attempt.state = "executing"
@@ -271,17 +275,21 @@ async def checked_result(db, team, root, row, text):
 
 
 async def child_checkpoint(item: Launch, text: str) -> str:
+
+    lease = get_prepared_run_registry().acquire(
+        item.lease.binding, token=item.lease.token, digest=item.lease.digest
+    )
+    return await verify_child_checkpoint(lease.checkpointer, item, text)
+
+
+async def verify_child_checkpoint(saver, item: Launch, text: str) -> str:
     from langchain_core.messages import AIMessage
 
     from app.agent_runtime.checkpoint_messages import checkpoint_messages
     from app.agent_runtime.delegated_child_checkpoint import checked_child_id
     from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
-    lease = get_prepared_run_registry().acquire(
-        item.lease.binding, token=item.lease.token, digest=item.lease.digest
-    )
     fence = item.fence
-    saver = lease.checkpointer
     saved = await saver.aget_tuple(
         {
             "configurable": {
@@ -472,14 +480,19 @@ async def route(request, handler, children, controls, workers, execute):
                 pending.reply.set()
         return response
     if name == WAIT:
+        from app.team.split_restart import restore_workers
+
+        await restore_workers(request, context, workers, execute)
         try:
             key = UUID(str(request.tool_call["args"]["task_id"]))
         except (ValueError, KeyError, TypeError):
             return await handler(request)
         entry = workers.get(key)
         if entry:
+            from app.team.split_checkpoint import remember
             from app.team.split_wait import wait_for_progress
 
+            await remember(entry, context.call_id)
             await wait_for_progress(entry, workers)
     token = dispatch.set(context)
     try:

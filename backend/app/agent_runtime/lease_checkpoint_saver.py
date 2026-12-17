@@ -37,6 +37,8 @@ class _Lineage:
     """Shared mutable lineage state (``with_allowlist`` clones share it)."""
 
     def __init__(self) -> None:
+        self.fenced = False
+        self.owner: object | None = None
         self.owned: dict[str, list[str]] = {}
         self.pending: dict[tuple[str, str], asyncio.Event] = {}
         self.seed_writes: dict[str, list[tuple[str, Sequence[tuple[str, Any]]]]] = {}
@@ -59,6 +61,27 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
         self._lineage = _Lineage()
         for namespace in sorted(seed.entries, key=lambda item: item.count("|")):
             namespaces.authorize(namespace)
+
+    def require_owner(self) -> None:
+        self._lineage.fenced = True
+
+    def _writer(self) -> BaseCheckpointSaver[Any]:
+        if not self._lineage.fenced:
+            return self._upstream
+        from app.agent_runtime.recovery_checkpoint_saver import RecoveryCheckpointSaver
+        from app.chat_recovery.fence import RunOwnershipLost, current_run_fence
+
+        fence = current_run_fence()
+        if (
+            not fence
+            or fence.contract_version != 1
+            or str(fence.run_id) != self._run_id
+            or str(fence.conversation_id) != self._seed.thread_id
+            or self._lineage.owner not in (None, fence.owner_token)
+        ):
+            raise RunOwnershipLost()
+        self._lineage.owner = fence.owner_token
+        return RecoveryCheckpointSaver(self._upstream, fence)
 
     def with_allowlist(self, extra_allowlist: Collection[tuple[str, ...]]) -> LeaseCheckpointSaver:
         upstream = self._upstream.with_allowlist(extra_allowlist)
@@ -220,7 +243,7 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
             raise CheckpointLineageDeniedError("stored")
         completed = pending[key] = asyncio.Event()
         try:
-            stored = await self._upstream.aput(config, checkpoint, metadata, new_versions)
+            stored = await self._writer().aput(config, checkpoint, metadata, new_versions)
             if self._scope(stored) != key:
                 raise CheckpointLineageDeniedError("stored")
             self._lineage.owned.setdefault(namespace, []).append(checkpoint_id)
@@ -245,7 +268,7 @@ class LeaseCheckpointSaver(BaseCheckpointSaver[str]):
             self._is_seed(namespace, checkpoint_id) or self._is_owned(namespace, checkpoint_id)
         ):
             raise CheckpointLineageDeniedError("writes")
-        await self._upstream.aput_writes(config, writes, task_id, task_path)
+        await self._writer().aput_writes(config, writes, task_id, task_path)
         if self._is_seed(namespace, checkpoint_id):
             self._lineage.seed_writes.setdefault(namespace, []).append((task_id, list(writes)))
 

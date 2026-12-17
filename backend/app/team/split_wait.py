@@ -40,7 +40,7 @@ async def park(db: AsyncSession, s: TeamSession, item: Launch, q: Message) -> bo
 
 async def try_resume(item: Launch, qid: UUID) -> bool:
     async with open_run_session(item.fence) as db:
-        team, _, row, attempt = await locked(db, item.fence, item.team_id, item.key, item.lease)
+        team, root, row, attempt = await locked(db, item.fence, item.team_id, item.key, item.lease)
         q = await question(db, team, qid)
         ctx = item.fence.tenant
         sender = await resolve(
@@ -55,7 +55,7 @@ async def try_resume(item: Launch, qid: UUID) -> bool:
             or q.decision not in ("open", "user", "reply", "decision", "skip")
         ):
             raise deny()
-        if not q.accepted_at or (await blockers(db, sender))[0]:
+        if not q.accepted_at or await blocked(db, root):
             return False
         reply = await db.scalar(
             select(Message).filter_by(
@@ -104,3 +104,52 @@ async def wait_for_progress(target: Launch, workers: dict[UUID, Launch]) -> None
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def blocked(db, root) -> bool:
+    from app.models.approval_request import ApprovalRequest
+    from app.models.tool_connection_wait import ACTIVE, ToolConnectionWait
+
+    run = root.run
+    now = await clock(db)
+    waiting = False
+    for approval in await db.scalars(
+        select(ApprovalRequest).filter_by(run_id=run.id).with_for_update()
+    ):
+        if (
+            approval.tenant_id != run.tenant_id
+            or approval.org_id != run.org_id
+            or approval.conversation_id != run.conversation_id
+            or approval.subject_user_id != run.user_id
+            or approval.resumed_run_id
+            or approval.kind != "tool"
+            or approval.source not in ("chat", "subagent")
+        ):
+            raise deny()
+        if approval.status == "pending" and utc(approval.expires_at) > now:
+            waiting = True
+        elif (
+            approval.status != "approved"
+            or approval.decided_by != approval.decider_user_id
+            or not approval.decision_no
+            or not approval.decided_at
+            or utc(approval.decided_at) >= utc(approval.expires_at)
+            or approval.edited_args_digest
+        ):
+            raise deny()
+    for wait in await db.scalars(
+        select(ToolConnectionWait).filter_by(source_run_id=run.id).with_for_update()
+    ):
+        if (
+            wait.conversation_id != run.conversation_id
+            or wait.tenant_id != run.tenant_id
+            or wait.org_id != run.org_id
+            or wait.user_id != run.user_id
+            or wait.continuation_run_id
+        ):
+            raise deny()
+        if wait.status in ACTIVE and utc(wait.expires_at) > now:
+            waiting = True
+        elif wait.status != "released" or wait.continuation != "awaiting_other_slots":
+            raise deny()
+    return waiting or (await blockers(db, root))[0]

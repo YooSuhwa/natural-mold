@@ -1,0 +1,314 @@
+import asyncio
+import json
+from datetime import timedelta
+
+import pytest
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from sqlalchemy import select
+
+from app.agent_runtime import checkpointer, prepared_run_inputs
+from app.agent_runtime.runtime_hydration_guard import post_marker_execution
+from app.chat_recovery.fence import fence_for_run, run_fence_scope
+from app.models.conversation_run import ConversationRun, utc_now_naive
+from app.models.team import Split, SplitAttempt
+from app.services import conversation_run_worker as worker
+from app.services.conversation_run_prepared_recovery import terminalize_orphaned_prepared_runs
+from app.team import split, split_wait
+from tests.authz import prepared_adapter_testkit as adapter
+from tests.authz import prepared_materialization_testkit as kit
+from tests.test_team_split import call, prepare_team
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+@pytest.mark.parametrize(
+    "state",
+    [
+        "ready",
+        "finished",
+        "dispatched",
+        "approval_first",
+        "connection_first",
+        "rejected",
+        "changed",
+        "tampered",
+        "off",
+    ],
+)
+async def test_replacement(concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic, state):
+    from tests.conftest import TestSession
+
+    await restart(db, tmp_path, monkeypatch, dynamic, state, TestSession)
+
+
+async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=None, interrupt=None):
+    registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
+    from app.models.memory import UserMemorySettings
+    from app.services.prepared_run_adapter import (
+        PreparedRunRequest,
+        PreparedRunResolver,
+        chat_config_resolver,
+    )
+
+    db.add(UserMemorySettings(user_id=seed.user.id, memory_write_policy="off"))
+    await db.commit()
+    ctx = seed.graph.context
+    prepare = PreparedRunResolver(
+        PreparedRunRequest(
+            ctx,
+            chat_config_resolver(seed.user, ctx),
+            tmp_path,
+            messages_history=[{"role": "user", "content": "hi"}],
+        )
+    )
+    saver = checkpointer.get_checkpointer()
+    calls = []
+
+    scripts = install_model(monkeypatch, calls, dynamic, seed)
+    if interrupt:
+        calls.extend(await interrupt(seed))
+        old = fence_for_run(await db.get_one(ConversationRun, seed.run_id, populate_existing=True))
+    else:
+        lease, _ = await adapter.materialize(seed, prepare, scripts)
+        assert prepare.execution_cfg
+        run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+        old = fence_for_run(run).with_config(prepare.execution_cfg)
+        await db.commit()
+        original = split.authorize
+        paused = asyncio.Event()
+
+        async def stop_before_dispatch(item, child, description):
+            if state == "dispatched":
+                assert await original(item, child, description)
+            raise asyncio.CancelledError
+
+        async def pause(entry, workers):
+            await entry.ready.wait()
+            paused.set()
+            await asyncio.Event().wait()
+
+        with monkeypatch.context() as patch:
+            if state != "finished":
+                patch.setattr(split, "authorize", stop_before_dispatch)
+            patch.setattr(split_wait, "wait_for_progress", pause)
+            with run_fence_scope(old), post_marker_execution(str(run.id)):
+                running = asyncio.create_task(
+                    lease.runnable.ainvoke(
+                        {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+                    )
+                )
+                signal = asyncio.create_task(paused.wait())
+                await asyncio.wait(
+                    [running, signal], timeout=12, return_when=asyncio.FIRST_COMPLETED
+                )
+                if running.done():
+                    await running
+                assert paused.is_set()
+                running.cancel()
+                await asyncio.gather(running, return_exceptions=True)
+    assert (
+        await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+    ).metadata_json.get("team_wait_head")
+    await db.commit()
+    await registry.terminalize(seed.run_id)
+    replacement = kit.fresh_registry(monkeypatch)
+    monkeypatch.setattr(checkpointer, "get_checkpointer", lambda: reader or saver)
+    monkeypatch.setattr(
+        prepared_run_inputs, "materializer_seams", lambda: kit.seams(kit.ScriptedFactory(scripts))
+    )
+    tasks = worker.RunTaskRegistry(worker_instance_id="replacement")
+    monkeypatch.setattr(worker, "get_run_task_registry", lambda: tasks)
+
+    from app.database import tenant_sessions
+
+    scoped = tenant_sessions(ctx, maker=sessions)
+
+    async def sweep():
+        return await terminalize_orphaned_prepared_runs(
+            session_factory=scoped, stale_before=utc_now_naive() + timedelta(seconds=1)
+        )
+
+    assert not await terminalize_orphaned_prepared_runs(
+        session_factory=scoped, stale_before=utc_now_naive() - timedelta(hours=1)
+    )
+    assert not tasks.active_run_ids()
+    if state in {"approval_first", "connection_first", "rejected"}:
+        from datetime import UTC, datetime
+
+        from app.models.approval_request import ApprovalRequest
+        from app.models.tool_connection_wait import ToolConnectionWait
+
+        common = {
+            "tenant_id": ctx.tenant_id,
+            "org_id": ctx.org_id,
+            "conversation_id": old.conversation_id,
+            "agent_id": seed.graph.agent_id,
+        }
+        approval = ApprovalRequest(
+            **common,
+            run_id=seed.run_id,
+            interrupt_id="interrupt",
+            subject_user_id=ctx.user_id,
+            decider_user_id=ctx.user_id,
+            source="subagent",
+            args_digest="0" * 64,
+            expires_at=datetime.now(UTC) + timedelta(minutes=10),
+        )
+        connection = ToolConnectionWait(
+            **common,
+            user_id=ctx.user_id,
+            source_run_id=seed.run_id,
+            target_kind="checkpoint",
+            slots=[],
+            status="waiting",
+        )
+        db.add_all([approval, connection])
+        await db.commit()
+        for gate in (
+            ("approval", "connection") if state == "approval_first" else ("connection", "approval")
+        ):
+            assert not await sweep()
+            assert not tasks.active_run_ids() and not replacement.active_run_ids()
+            assert (
+                await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+            ).owner_generation == old.generation
+            if gate == "approval":
+                approval.status = "rejected" if state == "rejected" else "approved"
+                approval.decided_by = ctx.user_id
+                approval.decision_no = 1
+                approval.decided_at = datetime.now(UTC)
+            else:
+                connection.status = "released"
+                connection.continuation = "awaiting_other_slots"
+            await db.commit()
+    if state == "changed":
+        from app.models.agent import Agent
+
+        (await db.get_one(Agent, seed.child_agent_id)).system_prompt = "different"
+        await db.commit()
+    if state == "tampered":
+        (await db.scalars(select(Split).filter_by(run_id=seed.run_id))).one().arguments_digest = (
+            "0" * 64
+        )
+        await db.commit()
+    if state == "off":
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "team_split_enabled", False)
+    failed = await sweep()
+    if state in {"rejected", "changed", "tampered", "off"}:
+        assert failed == [seed.run_id]
+        assert (
+            not tasks.active_run_ids() and not replacement.active_run_ids() and calls == ["parent"]
+        )
+        return
+    if state == "dispatched":
+        assert failed == [seed.run_id]
+        assert calls == ["parent"]
+        assert (
+            await db.scalars(select(Split.state).filter_by(run_id=seed.run_id))
+        ).one() == "review"
+        return
+    assert not failed
+    task = tasks.get(seed.run_id)
+    assert task
+    await asyncio.wait_for(task, 20)
+    current = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+    assert (current.status, current.error_code, calls) == (
+        "completed",
+        None,
+        ["parent", "child", "단일 결과"],
+    )
+    assert current.owner_generation == old.generation + 1
+    assert not replacement.active_run_ids()
+    attempts = (
+        await db.scalars(
+            select(SplitAttempt)
+            .join(Split, Split.id == SplitAttempt.invocation_id)
+            .filter(Split.run_id == seed.run_id)
+            .order_by(SplitAttempt.generation)
+        )
+    ).all()
+    assert [a.state for a in attempts] == ["revoked", "finished"]
+    assert attempts[0].id != attempts[1].id and attempts[0].lease_digest != attempts[1].lease_digest
+
+
+async def test_worker_admits_split_with_real_child_config(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
+    from app.models.memory import UserMemorySettings
+    from app.services.conversation_agent_context import resolve_agent_context
+    from tests.authz.prepared_entry_testkit import enable
+
+    _, seed, _ = await prepare_team(db, tmp_path, monkeypatch)
+    db.add(UserMemorySettings(user_id=seed.user.id, memory_write_policy="off"))
+    await db.commit()
+    harness = enable(
+        monkeypatch,
+        tmp_path,
+        seed,
+        {name: [AIMessage("ok")] for name in (seed.root_model, seed.child_model)},
+    )
+    from app.services import prepared_run_children
+
+    monkeypatch.setattr(
+        "app.agent_runtime.subagents.resolve_llm_api_key_for_agent",
+        prepared_run_children.resolve_llm_api_key_for_agent,
+    )
+    cfg = await resolve_agent_context(
+        db, seed.request.conversation_id, seed.user, context=seed.graph.context, contract_chat=True
+    )
+    await db.commit()
+    assert cfg.subagents_config
+    import time
+
+    from app.services.conversation_run_owned_start import prepare_owned_start
+
+    start, _, _ = await prepare_owned_start(
+        run_id=seed.run_id,
+        conversation_id=seed.request.conversation_id,
+        cfg=cfg,
+        user=seed.user,
+        input_payload={"messages": [{"role": "user", "content": "hi"}]},
+        moldy_source="chat",
+        executor_fn=execute_agent_stream_langgraph,
+        worker_instance_id=worker.get_run_task_registry().worker_instance_id,
+        attachment_ids=None,
+        config_transform=None,
+        started_at=time.monotonic(),
+        recovery_fence=None,
+    )
+    from app.services.prepared_conversation_start import release_unclaimed
+
+    try:
+        assert start.binding and len(harness.leases) == 1
+        assert any(s.endswith(":start_team_task") for s in harness.leases[0].descriptor_ids)
+    finally:
+        await release_unclaimed(start)
+
+
+def install_model(monkeypatch, calls, dynamic, seed):
+    def step(self, messages, *args, **kwargs):
+        last = messages[-1]
+        if split.child_scope.get():
+            calls.append("child")
+            out = AIMessage("단일 결과", id="single")
+        elif isinstance(last, ToolMessage) and last.name == split.START:
+            out = call(split.WAIT, "collect", task_id=json.loads(str(last.content))["task_id"])
+        elif isinstance(last, ToolMessage):
+            calls.append(json.loads(str(last.content)).get("result"))
+            out = AIMessage("확인 완료", id="final")
+        else:
+            calls.append("parent")
+            out = call(
+                split.START,
+                "launch",
+                subagent_type=split.TEMP if dynamic else seed.child_name,
+                description="조사",
+            )
+        out.usage_metadata = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
+        return ChatResult(generations=[ChatGeneration(message=out)])
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
+    return {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}

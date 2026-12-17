@@ -194,9 +194,18 @@ async def start_owned_run(
         raise PreparedStartError from AppError(
             "independent_job_unsupported", "독립 작업 실행 경로를 사용할 수 없습니다", status=409
         )
+    split = False
     if runner is not None and not required:
+        from app.team.offers import split_candidate
+
+        split = bool(
+            not runner.resume
+            and runner.langgraph
+            and not inputs.config_transform
+            and await split_candidate(target.run_id, inputs.cfg)
+        )
         cfg = inputs.cfg
-        if inputs.checkpoint_recovery and recovery_runtime_digest(cfg) is not None:
+        if not split and inputs.checkpoint_recovery and recovery_runtime_digest(cfg) is not None:
             runner = None
         elif cfg.run_path == "chat" and (
             cfg.past_conversations
@@ -209,7 +218,7 @@ async def start_owned_run(
     if runner is not None:
         try:
             start = await _start_prepared(
-                target, inputs, runner, worker_instance_id, started_at, transition
+                target, inputs, runner, worker_instance_id, started_at, transition, split=split
             )
         except (AppError, RoomBudgetExceeded) as error:
             if inputs.cfg.room_execution is not None:
@@ -232,6 +241,8 @@ async def _start_prepared(
     worker_instance_id: str,
     started_at: float,
     transition: Transition,
+    *,
+    split: bool = False,
 ) -> PreparedRunStart | None:
     from app.services.agent_execution_runtime import (
         RuntimeOwnershipRequest,
@@ -259,13 +270,26 @@ async def _start_prepared(
 
         if not await automatic_run_can_start(db, run, conversation.context):
             raise PreparedRunTransactionError(RUN_NOT_MATERIALIZABLE)
-        if run.execution_contract_version and (
-            inputs.cfg.tools_config or inputs.cfg.subagents_config or inputs.cfg.agent_skills
+        if (
+            not split
+            and run.execution_contract_version
+            and (inputs.cfg.tools_config or inputs.cfg.subagents_config or inputs.cfg.agent_skills)
         ):
             raise unsupported("execution_receipt")
         if runner.resume and inputs.cfg.output_schema is not None:
             raise unsupported("workflow_resume_schema")
         prepared = await resolver(db, run)
+        if split and (
+            run.execution_contract_version != 1
+            or not any(t.name == "start_team_task" for t in prepared.tools)
+        ):
+            from app.agent_runtime.prepared_run_support import OnceCloser
+
+            transient = OnceCloser()
+            for closer in prepared.transient_closers:
+                transient.add(closer)
+            await transient()
+            raise unsupported("execution_receipt")
         locked.append(run)
         return prepared
 

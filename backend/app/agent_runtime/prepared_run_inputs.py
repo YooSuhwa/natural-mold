@@ -176,3 +176,4 @@ class MaterializedRun:
     mcp_discovery_count: int
     tool_manifest: str | None = None
     """The tool information block built for this run to pin (``None``: none was built)."""
+    child_tokens: Mapping[str, str] = field(default_factory=dict, repr=False, kw_only=True)
