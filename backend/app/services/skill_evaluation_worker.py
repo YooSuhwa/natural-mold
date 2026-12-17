@@ -25,6 +25,8 @@ from app.services.skill_evaluation_usage_ledger import record_evaluation_usage_n
 from app.services.skill_evaluation_worker_leader import (
     own_evaluation,
     release_skill_evaluation_worker_leader,
+    still_leader,
+    supports_recovery_locks,
     try_acquire_skill_evaluation_worker_leader,
 )
 from app.services.skill_evaluation_worker_outcomes import (
@@ -56,6 +58,9 @@ from app.services.skill_evaluation_worker_types import (
 
 logger = logging.getLogger(__name__)
 
+_POLL_SECONDS = 2.0
+_RECOVERY_SECONDS = 30.0
+
 
 class SkillEvaluationSessionFactory(Protocol):
     """Construct an async session, including project-specific subclasses."""
@@ -82,28 +87,29 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         *,
         reconcile_stale: bool = False,
     ) -> bool:
+        """Return current leadership. A standby keeps watching until stop()."""
+        if self._task is not None and not self._task.done():
+            return not self.standby
         if session_factory is not None:
             self._session_factory = session_factory
-        if self._task is not None and not self._task.done():
-            return True
         owns_database = self._session_factory is None or self._session_factory is async_session
         self.standby = owns_database and not await try_acquire_skill_evaluation_worker_leader()
-        if self.standby:
-            return False
-        self._holds_leader_lock = owns_database
+        self._holds_leader_lock = owns_database and not self.standby
         try:
-            if reconcile_stale:
+            if reconcile_stale and not self.standby:
                 await self.reconcile_stale_runs(self._session_factory)
             self._stopping = asyncio.Event()
             self._wake = asyncio.Event()
             self._semaphore = asyncio.Semaphore(max(1, self.max_concurrent))
-            self._task = asyncio.create_task(self._loop(), name="skill-evaluation-worker")
+            self._task = asyncio.create_task(
+                self._serve(self._stopping, reconcile_stale), name="skill-evaluation-worker"
+            )
         except BaseException:
             if self._holds_leader_lock:
                 self._holds_leader_lock = False
                 await release_skill_evaluation_worker_leader()
             raise
-        return True
+        return not self.standby
 
     async def stop(self, *, timeout_seconds: float = 10.0) -> None:
         if self._stopping is not None:
@@ -118,19 +124,29 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         except TimeoutError:
             pass
         finally:
-            with anyio.CancelScope(shield=True):
-                for active_task in self._active_tasks:
-                    active_task.cancel()
-                if self._active_tasks:
-                    await asyncio.gather(*self._active_tasks, return_exceptions=True)
-                self._task = None
-                self._active_tasks.clear()
-                self._semaphore = None
-                self._stopping = None
-                self._wake = None
-                if self._holds_leader_lock:
-                    self._holds_leader_lock = False
-                    await release_skill_evaluation_worker_leader()
+            # Also covers cancellation before the supervisor first ran.
+            await self._drain()
+            self._task = None
+            self._semaphore = None
+            self._stopping = None
+            self._wake = None
+
+    async def _serve(self, stopping: asyncio.Event, reconcile_stale: bool) -> None:
+        try:
+            await self._loop(stopping, reconcile_stale)
+        finally:
+            # A dead task must not pin the PostgreSQL lock until process exit.
+            await self._drain()
+
+    async def _drain(self) -> None:
+        with anyio.CancelScope(shield=True):
+            for active_task in self._active_tasks:
+                active_task.cancel()
+            if self._active_tasks:
+                await asyncio.gather(*self._active_tasks, return_exceptions=True)
+            self._active_tasks.clear()
+            if self._holds_leader_lock:
+                await self._step_down()
 
     async def reconcile_stale_runs(
         self,
@@ -166,7 +182,11 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         await record_run_audit(db, run, "skill_evaluation.run_start")
         await mark_grading(db, run)
         await db.commit()
+        # Let an already waiting cancel or poll take the returned pool slot.
+        await asyncio.sleep(0)
         await db.refresh(run)
+        if run.status == "cancelled":
+            return run
         if context.config.get("v") == 2:
             from app.skills.intake.paid import execute
 
@@ -240,28 +260,71 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
                 break
             self.enqueue(job, tenant_id=tenant, user_id=user)
 
-    async def _loop(self) -> None:
+    async def _step_down(self) -> None:
+        self.standby = True
+        self._holds_leader_lock = False
+        await release_skill_evaluation_worker_leader()
+
+    async def _campaign(self, stopping: asyncio.Event) -> None:
+        try:
+            await asyncio.wait_for(stopping.wait(), _POLL_SECONDS)
+        except TimeoutError:
+            if not stopping.is_set() and await try_acquire_skill_evaluation_worker_leader():
+                self._holds_leader_lock = True
+                self.standby = False
+
+    def _finished(self, item: SkillEvaluationQueueItem, task: asyncio.Task[None]) -> None:
+        self.finish(item)
+        self._active_tasks.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            logger.error("Evaluation worker failed run_id=%s", item.run_id, exc_info=error)
+
+    async def _loop(self, stopping: asyncio.Event, reconcile_stale: bool) -> None:
         loop = asyncio.get_running_loop()
         next_scan = 0.0
-        while self._stopping is None or not self._stopping.is_set():
-            self._active_tasks = {task for task in self._active_tasks if not task.done()}
-            if len(self._active_tasks) >= max(1, self.max_concurrent):
-                await asyncio.wait(self._active_tasks, return_when=asyncio.FIRST_COMPLETED)
+        next_recovery = loop.time() + _RECOVERY_SECONDS
+        while not stopping.is_set():
+            if self.standby:
+                await self._campaign(stopping)
+                next_scan = next_recovery = 0.0
                 continue
             if self._holds_leader_lock and loop.time() >= next_scan:
+                if not await still_leader():
+                    await self._step_down()
+                    continue
                 try:
-                    await self._refill()
+                    if (
+                        reconcile_stale
+                        and supports_recovery_locks()
+                        and loop.time() >= next_recovery
+                    ):
+                        await self.reconcile_stale_runs(self._session_factory)
+                        next_recovery = loop.time() + _RECOVERY_SECONDS
+                    if len(self._active_tasks) < max(1, self.max_concurrent):
+                        await self._refill()
                 except CONNECTION_ERRORS:
                     logger.exception("Could not refresh the evaluation queue")
-                next_scan = loop.time() + 2
-                if self._stopping and self._stopping.is_set():
+                    await self._step_down()
+                    continue
+                next_scan = loop.time() + _POLL_SECONDS
+                if stopping.is_set():
                     break
+            timeout = max(0, next_scan - loop.time()) if self._holds_leader_lock else None
+            if len(self._active_tasks) >= max(1, self.max_concurrent):
+                await asyncio.wait(
+                    self._active_tasks, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+                )
+                continue
+            if self._queue and self._holds_leader_lock and not await still_leader():
+                await self._step_down()
+                continue
+            if stopping.is_set():
+                break
             item = self.pop_next()
             if item is None:
                 wake = self._wake
                 if wake is None:
                     return
-                timeout = max(0, next_scan - loop.time()) if self._holds_leader_lock else None
                 try:
                     await asyncio.wait_for(wake.wait(), timeout)
                 except TimeoutError:
@@ -269,7 +332,7 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
                 wake.clear()
                 continue
             task = asyncio.create_task(self._execute_run(item))
-            task.add_done_callback(lambda _done, popped=item: self.finish(popped))
+            task.add_done_callback(lambda done, popped=item: self._finished(popped, done))
             self._active_tasks.add(task)
         if self._active_tasks:
             await asyncio.gather(*self._active_tasks, return_exceptions=True)

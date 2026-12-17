@@ -394,6 +394,8 @@ async def evaluate(db, context):
             )
             await reconcile(db, grant.attempt_id, Evidence("charged", slot), (line,))
         await db.commit()
+        # Yield the checkout to waiting requests before starting the next slot.
+        await asyncio.sleep(0)
         events.append(
             {
                 "slot": slot,
@@ -756,6 +758,7 @@ async def execute(db, context, run):
         await reserve_bundle(db, holds)
         await db.commit()
         bound = True
+        await asyncio.sleep(0)
         result = await asyncio.wait_for(evaluate(db, context), timeout=plan["timeout"])
         await bind_org(db, ctx.tenant_id, ctx.org_id)
         if not await cancel_if_requested(db, run) and await mark_completed(db, run, result):

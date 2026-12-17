@@ -133,6 +133,8 @@ async def _drain_paid(db, factory, tenant_id, cancelled):
         )
     ).all()
     count = 0
+    # Return the read-only company checkout before opening the owner's session.
+    await db.commit()
     for job, org, user in jobs:
         ctx = OrgContext(org, tenant_id, user)
         async with tenant_session(ctx, maker=factory or async_session) as scoped:

@@ -38,9 +38,13 @@ async def try_acquire_skill_evaluation_worker_leader() -> bool:
         )
         return True
 
-    conn = await _try_lock(engine, _SKILL_EVALUATION_WORKER_LOCK_ID)
+    try:
+        conn = await _try_lock(engine, _SKILL_EVALUATION_WORKER_LOCK_ID)
+    except CONNECTION_ERRORS:
+        logger.warning("Evaluation leader connection unavailable, retrying", exc_info=True)
+        return False
     if conn is None:
-        logger.warning("Skill evaluation worker leader lock not acquired; skipping worker")
+        logger.debug("Another worker leads skill evaluations")
         return False
     _leader_connection = conn
     logger.info("Skill evaluation worker leader lock acquired")
@@ -57,6 +61,11 @@ async def _try_lock(engine: AsyncEngine, key: int) -> AsyncConnection | None:
             )
         )
         await conn.commit()
+        if acquired:
+            # Session locks outlive transactions. Return the pool slot now, then
+            # physically close this connection on release. Budget one leader and
+            # at most max_concurrent run sessions in addition to the SQL pool.
+            await conn.run_sync(lambda sync: sync.detach())
     except BaseException:
         await _discard(conn)
         raise
@@ -64,6 +73,38 @@ async def _try_lock(engine: AsyncEngine, key: int) -> AsyncConnection | None:
         await conn.close()
         return None
     return conn
+
+
+def supports_recovery_locks() -> bool:
+    # Without per-run advisory locks reconciliation cannot distinguish live work.
+    return engine.dialect.name == "postgresql"
+
+
+async def still_leader() -> bool:
+    if engine.dialect.name != "postgresql":
+        return True
+    conn = _leader_connection
+    if conn is None or conn.closed or conn.invalidated:
+        return False
+    try:
+        held = await conn.scalar(
+            text("""
+                select exists (
+                    select 1 from pg_locks where locktype = 'advisory'
+                    and pid = pg_backend_pid() and classid::bigint = :high
+                    and objid::bigint = :low and objsubid = 1 and granted
+                )
+            """),
+            {
+                "high": _SKILL_EVALUATION_WORKER_LOCK_ID >> 32,
+                "low": _SKILL_EVALUATION_WORKER_LOCK_ID & 0xFFFFFFFF,
+            },
+        )
+        await conn.commit()
+        return bool(held)
+    except CONNECTION_ERRORS:
+        logger.warning("Evaluation leader connection lost", exc_info=True)
+        return False
 
 
 def _run_key(run_id: UUID) -> int:
@@ -92,15 +133,7 @@ async def own_evaluation(db: AsyncSession, run_id: UUID) -> AsyncIterator[bool]:
         yield True
     finally:
         with anyio.CancelScope(shield=True):
-            try:
-                if not conn.invalidated:
-                    await conn.execute(text("select pg_advisory_unlock(:key)"), {"key": key})
-                    await conn.commit()
-            except BaseException:
-                await _discard(conn)
-                raise
-            finally:
-                await conn.close()
+            await conn.close()
 
 
 async def claim_recovery(db: AsyncSession, run_id: UUID) -> bool:
@@ -117,14 +150,8 @@ async def release_skill_evaluation_worker_leader() -> None:
     _leader_connection = None
     if conn is None:
         return
-    try:
-        if not conn.invalidated:
-            await conn.execute(
-                text("select pg_advisory_unlock(:lock_id)"),
-                {"lock_id": _SKILL_EVALUATION_WORKER_LOCK_ID},
-            )
-            await conn.commit()
-    except CONNECTION_ERRORS:
-        logger.warning("Skill evaluation worker leader connection lost during release")
-    finally:
-        await _discard(conn)
+    with anyio.CancelScope(shield=True):
+        try:
+            await conn.close()
+        except CONNECTION_ERRORS:
+            logger.warning("Skill evaluation worker leader connection lost during release")
