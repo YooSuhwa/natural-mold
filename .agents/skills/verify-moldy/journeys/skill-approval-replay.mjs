@@ -13,6 +13,18 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
       { stdio: 'inherit' },
     )
   if (state.PG_DB !== 'moldy_abcd_b') throw Error('Start with VERIFY_SKILL_REPLAY=1')
+  const preview = page.locator('[data-slot="chat-right-rail"]').getByRole('dialog')
+  const closePreview = async () => {
+    if (!(await preview.isVisible())) return
+    await step('mobile-file-preview')
+    await preview
+      .getByRole('button', {
+        name: messages.chat.rightRail.closePanel,
+        exact: true,
+      })
+      .click()
+    await expect(preview).toBeHidden()
+  }
   const reports = []
   for (const mode of (
     process.env.REPLAY_MODE ?? '0,1,2,14,reject,cancel,double,lost,restart'
@@ -52,6 +64,7 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
     if (mode === '0') {
       const prior = page.getByRole('button', { name: messages.chat.approval.priorAllow })
       await expect(prior).toBeVisible({ timeout: 45000 })
+      await closePreview()
       await step('prior')
       await prior.click()
       await expect(page.getByText(messages.chat.approval.priorDone)).toBeVisible()
@@ -59,6 +72,7 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
     } else if (mode !== 'docs')
       for (let n = 1; n <= (Number(mode) || 1); n++) {
         await expect(button).toBeVisible({ timeout: 90000 })
+        await closePreview()
         if (n === 1) {
           const pending = evidence(state, c.id).at(-1)
           expect(pending?.answer).toBe('pending')
@@ -66,6 +80,7 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
           if (mode === 'restart') control('restart')
           await page.reload()
           await expect(button).toBeVisible({ timeout: 30000 })
+          await closePreview()
           expect(evidence(state, c.id).at(-1).card).toBe(pending.card)
         }
         const current = evidence(state, c.id).at(-1)
@@ -140,6 +155,7 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
       await expect(page.getByText('스킬 재생 완료', { exact: true }).last()).toBeVisible({
         timeout: 30000,
       })
+    await closePreview()
     await step(mode + '-done')
     const rows = evidence(state, c.id)
     const files = await api.get('/api/conversations/' + c.id + '/artifacts')
