@@ -1170,7 +1170,7 @@ async def test_multihop_cycle_returns_client_error(client: AsyncClient) -> None:
         response = await client.put(f"/api/agents/{parent}", json={"sub_agent_ids": [child]})
         assert response.status_code == 200, response.text
     result = await client.put(f"/api/agents/{c}", json={"sub_agent_ids": [a]})
-    assert result.status_code == 400
+    assert result.status_code == 422 and "delegation_cycle" in result.text
 
 
 async def test_new_agent_preview_is_an_estimate(client: AsyncClient, manifest_on: None) -> None:

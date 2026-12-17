@@ -4,11 +4,11 @@ from collections import deque
 from collections.abc import Iterable
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.exceptions import ValidationError
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 
@@ -30,7 +30,9 @@ def topological[K](edges: Iterable[tuple[K, K]]) -> list[K]:
             if degree[b] == 0:
                 ready.append(b)
     if len(result) != len(degree):
-        raise HTTPException(400, "하위 에이전트나 도구 연결이 순환합니다. 연결을 확인해 주세요.")
+        raise ValidationError(
+            "delegation_cycle", "하위 에이전트나 도구 연결이 순환합니다. 연결을 확인해 주세요."
+        )
     return result
 
 

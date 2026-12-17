@@ -108,8 +108,7 @@ def test_common_t03_pending_never_activates():
 
 
 def test_cycle_before_aggregation_and_shared_required():
-    from fastapi import HTTPException
-
+    from app.exceptions import ValidationError
     from app.marketplace.dependency_plans import Edge, Manifest, Node, inspect_paths
 
     nodes = [
@@ -131,6 +130,6 @@ def test_cycle_before_aggregation_and_shared_required():
         "root/left/shared": True,
         "root/right/shared": False,
     }
-    with pytest.raises(HTTPException) as cycle:
+    with pytest.raises(ValidationError) as cycle:
         inspect_paths(Manifest(nodes=nodes, edges=[*edges, edge("shared", "left")]))
-    assert cycle.value.status_code == 400
+    assert cycle.value.status == 422 and cycle.value.code == "delegation_cycle"

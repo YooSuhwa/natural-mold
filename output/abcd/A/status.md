@@ -46,3 +46,7 @@
 ## C02 검사 전 단계
 - backend/app/services/skill_requirements, marketplace/dependency_plans, intake_boundary, a_db34_install 및 설치·갱신·생성 경계. 승인된 대상만 요구사항으로 저장. 리비전·ETag 분리, 15분 계획과 경로별 검사. 검사 결과를 클라이언트가 지정할 수 없음. tool_installation_v2 기본 OFF. v2는 OFF여도 기존 경로로 우회 불가.
 - test_installation_dependencies, OpenAPI 5 passed. 마켓·스킬 회귀 330 passed, UI 회귀 44 passed, 전용 PG 19 passed. T03의 required+202 pending으로 활성·설치 0건 확인. D의 201 실검사·설치·활성화·재확인은 미통합. 전용 DB 실제 브라우저에서 스킬 설정에 필수 조회 추가·저장·새로고침, 390/1440px 확인.
+
+## C04 승인 전 경계와 경합 검증
+- delegated_child_control, child_tasks/persistence, agent_update_service 및 dependency_graph. 실제 실패 3건과 요청 비용 허용 근거가 없어 일반·준비 채팅의 1단계 유지. S0 요청의 부모 경로·실행 주체·마감과 정지 여부 확인. 모델 비용은 기존 S0 영수증, 검색은 회사 예약만 사용. 다단계 설정·추가 위임 예산은 출시 조건 전 보류.
+- 중첩 task와 순환 코드 시험 2건 실패 재현 후 167 passed. 원래 마감·참여자 추가 시험 포함 test_parallel 4 passed, 변경 잠금 순서와 편집 55 passed. 전용 PostgreSQL 27 passed. 8311 인증 세션에서 실제 두 방향 동시 저장 200 1건, 422 delegation_cycle 1건. 합성 v2 설치 예제에서 1440/390px 필수 경로 2개, 검사 보류, 가로 넘침 0.

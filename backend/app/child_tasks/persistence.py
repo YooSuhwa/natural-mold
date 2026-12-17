@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
+from sqlalchemy.orm import aliased, load_only
 from sqlalchemy.sql import Select
 
 from app.authz.child_task_authorization import (
@@ -15,6 +16,8 @@ from app.authz.child_task_authorization import (
     require_same_child_identity,
 )
 from app.authz.conversation_run_scope import owned_run_predicate, private_run_predicate
+from app.authz.execution_access import utc
+from app.authz.execution_mode import available
 from app.authz.execution_transaction_tracker import claimed_locks
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
@@ -25,6 +28,7 @@ from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_child_task import ConversationChildInstruction, ConversationChildTask
 from app.models.conversation_run import ConversationRun, utc_now_naive
+from app.models.execution_contract import ExecutionRequest, Participant
 
 _TERMINAL = frozenset({"cancelled", "failed", "completed"})
 _OPEN = ("running", "awaiting_approval")
@@ -86,6 +90,41 @@ async def has_open_child_tasks(
     return found is not None
 
 
+async def _require_direct_child(
+    db: AsyncSession, context: OrgContext, run_id: UUID, child_agent_id: UUID
+) -> None:
+    root = aliased(Participant)
+    deadline = await db.scalar(
+        select(ExecutionRequest.deadline)
+        .join(Participant, Participant.request_id == ExecutionRequest.request_id)
+        .join(
+            root,
+            (root.request_id == Participant.request_id)
+            & (root.run_id == Participant.run_id)
+            & (root.path_id == Participant.parent_path_id),
+        )
+        .join(ConversationRun, ConversationRun.id == root.run_id)
+        .where(
+            ExecutionRequest.state == "running",
+            ExecutionRequest.tenant_id == context.tenant_id,
+            ExecutionRequest.org_id == context.org_id,
+            root.parent_path_id.is_(None),
+            root.actor_agent_id == ConversationRun.agent_id,
+            root.caller_user_id == context.user_id,
+            Participant.run_id == run_id,
+            Participant.caller_user_id == context.user_id,
+            Participant.actor_agent_id == child_agent_id,
+            Participant.actor_agent_id != root.actor_agent_id,
+        )
+    )
+    if (
+        not available(context.tenant_id, context.org_id)
+        or not deadline
+        or utc(deadline) <= datetime.now(UTC)
+    ):
+        raise ChildTaskStopped("revoked")
+
+
 async def begin_child_task(
     db: AsyncSession,
     *,
@@ -130,6 +169,13 @@ async def begin_child_task(
     pins = dict(participants.tuples().all())
     if pins.keys() != {"root", "subagent"}:
         raise ChildTaskStopped("revoked")
+    contract = await db.scalar(
+        select(ConversationRun.execution_contract_version).where(ConversationRun.id == run_id)
+    )
+    if contract is not None:
+        if contract != 1:
+            raise ChildTaskStopped("revoked")
+        await _require_direct_child(db, context, run_id, child_agent_id)
     legacy = all(mode is None for mode in pins.values())
     if legacy or not allow_create:
         scoped_run = await db.get(ConversationRun, run_id)

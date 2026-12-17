@@ -76,9 +76,6 @@ async def update_agent(
     agent = scoped
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
-    if expected_version is not None:
-        await db.refresh(agent, ["updated_at"], with_for_update=True)
-        require_current_version(agent.updated_at, expected_version)
     if data.sub_agent_ids:
         await check_children(db, context, agent.id, data.sub_agent_ids)
     heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))
@@ -99,6 +96,9 @@ async def update_agent(
         await lock_delegations(db, context)
     if data.sub_agent_ids:
         await check_children(db, context, agent.id, data.sub_agent_ids)
+    if expected_version is not None:
+        await db.refresh(agent, ["updated_at"], with_for_update=True)
+        require_current_version(agent.updated_at, expected_version)
     if before is not None or data.required_link_ids is not None:
         agent.updated_at = bump_timestamp(agent.updated_at).replace(tzinfo=None)
     added = await added_keys(
