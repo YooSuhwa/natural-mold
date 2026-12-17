@@ -46,6 +46,12 @@ from tests.authz import prepared_materialization_testkit as kit
 from tests.authz.test_organization_archive_concurrency import _case, _context, _count, _lifecycle
 from tests.conftest import TestSession
 
+
+@pytest.fixture(autouse=True)
+def isolated_fallbacks(monkeypatch):
+    monkeypatch.setattr(prepared_conversation_start, "FALLBACKS", Counter())
+
+
 pytest_plugins = [
     "tests.authz.tenant_organizations_fixture",
     "tests.authz.tenant_organization_lifecycle_app",

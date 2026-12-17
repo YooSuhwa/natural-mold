@@ -105,6 +105,7 @@ class PreparedRunSources:
     run_id: str | None = None
     team_agents: frozenset[UUID] = frozenset()
     references: ReferenceScope | None = None
+    team_memory: str | None = None
 
 
 def _guardrails(sources: PreparedRunSources) -> PreparedGuardrails | None:
@@ -292,6 +293,7 @@ def _collaboration_inputs(sources: PreparedRunSources) -> str:
             cfg.system_prompt,
             sources.memory_prompt,
             str(sources.references),
+            *([sources.team_memory] if sources.team_memory else []),
             [
                 [child.runtime_name, child.base_prompt, model(child.model)]
                 for child in sources.children
@@ -373,8 +375,33 @@ def build_preparation_inputs(
         and not cfg.agent_skills
         and not cfg.tools_config
     )
+    if (
+        split
+        and sources.references
+        and (
+            sources.references.context != cfg.org_context
+            or str(sources.references.agent_id) != cfg.agent_id
+            or str(sources.references.conversation_id) != str(cfg.thread_id)
+        )
+    ):
+        raise unsupported("team_reference_scope")
+    memory_tools = []
+    if sources.team_memory:
+        from app.agent_runtime.tools.memory import build_memory_tools
+
+        if not split:
+            raise unsupported("memory_tools")
+        memory_tools = build_memory_tools(
+            context=cfg.org_context,
+            agent_id=cfg.agent_id,
+            conversation_id=cfg.thread_id,
+            is_trigger_mode=False,
+            prepared=True,
+        )
+        prompt += "\n\n" + bindings.memory_tool_instruction_prompt(user_scope=True)
     root_tools = prepared_tool_set(
         readable_goal_tool_configs(configs) if cfg.goal_followup else configs,
+        memory_tools=memory_tools,
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
         stored_policy=_stored(cfg),
@@ -483,7 +510,8 @@ def build_preparation_inputs(
             item.name: [str(cfg.thread_id)]
             for group in [root_tools, *child_sets]
             for item in group.origins
-            if item.resource_arg in ("__team_conversation", "__team_reference_scope")
+            if item.resource_arg
+            in ("__team_conversation", "__team_reference_scope", "__team_memory")
         },
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,

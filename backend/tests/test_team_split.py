@@ -756,3 +756,45 @@ async def test_personal_split_keeps_references_only_on_root(
         assert "회의 기록 A" in reply and "회의 기록 B" not in reply
     finally:
         await registry.terminalize(seed.run_id)
+
+
+@pytest.mark.parametrize(
+    ("key", "stopped"),
+    [
+        ("team_messaging_enabled", False),
+        ("inbox_agent_sources_enabled", False),
+        ("team_messaging_budget", Decimal(0)),
+        ("team_messaging_budget", None),
+    ],
+)
+async def test_default_admission_honors_stop_and_recovers(db, tmp_path, monkeypatch, key, stopped):
+    from app.team.settings import read_policy
+
+    for disabled in (True, False):
+        registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch, defaults="company")
+        with monkeypatch.context() as env:
+            if disabled:
+                env.setattr(settings, key, stopped)
+            lease, _ = await adapter.materialize(
+                seed,
+                prepare,
+                {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)},
+            )
+            try:
+                names = {d.split(":")[-1] for d in lease.descriptor_ids}
+                for tool in (
+                    "start_team_task",
+                    "wait_team_task",
+                    "reply_team_message",
+                    "send_team_message",
+                ):
+                    assert (tool in names) == (not disabled), tool
+                assert ("root/temporary-researcher" in lease.binding.participant_paths) == (
+                    not disabled
+                )
+                assert any(seed.child_name in p for p in lease.binding.participant_paths)
+            finally:
+                await registry.terminalize(seed.run_id)
+        view = await read_policy(db, seed.graph.context, seed.graph.agent_id)
+        assert view.revision == 0 and view.effective.team_parent and view.effective.team_peer
+        await db.commit()

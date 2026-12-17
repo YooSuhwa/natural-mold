@@ -160,6 +160,7 @@ def require_lease_supported(
     builtin_types: frozenset[str],
     provider_middleware: Sequence[Any],
     memory_write_policy: str,
+    team_memory: bool = False,
     subject: str = "",
 ) -> None:
     """Raise ``PreparedRunUnsupportedError`` for any shape the lease cannot carry."""
@@ -179,7 +180,7 @@ def require_lease_supported(
     stored = cfg.runtime_policy.source == "stored"
     if cfg.agent_skills and not stored:
         raise unsupported(f"{subject}skill_execution")
-    if cfg.user_id is not None and memory_write_policy != "off":
+    if cfg.user_id is not None and memory_write_policy != "off" and not team_memory:
         raise unsupported(f"{subject}memory_tools")
     from app.approvals.tool_modes import has_default, plan_for
 

@@ -200,11 +200,25 @@ class PreparedRunResolver:
             raise agent_not_found()
         bindings = self._bindings()
         trigger = request.is_trigger_mode
+        write_policy = await self._memory.write_policy(cfg, db, is_trigger_mode=trigger)
+        team_memory = bool(
+            write_policy in ("ask", "auto")
+            and cfg.user_id == str(request.context.user_id)
+            and cfg.agent_id == str(run.agent_id)
+            and str(cfg.thread_id) == str(run.conversation_id)
+            and cfg.org_context == request.context
+            and cfg.run_path == "chat"
+            and not (trigger or room or cfg.independent_job)
+            and run.execution_contract_version == 1
+            and run.source == "chat"
+            and run.run_source == "CHAT"
+        )
         require_lease_supported(
             cfg,
             builtin_types=bindings.deepagent_builtin_types,
             provider_middleware=bindings.get_provider_middleware(cfg.provider),
-            memory_write_policy=await self._memory.write_policy(cfg, db, is_trigger_mode=trigger),
+            memory_write_policy=write_policy,
+            team_memory=team_memory,
         )
         if await conversation_has_attachments(
             db, conversation_id=run.conversation_id, context=request.context
@@ -339,6 +353,11 @@ class PreparedRunResolver:
             from app.team.access import deny
 
             raise deny()
+        if team_memory:
+            from app.agent_runtime.runtime.shared_memo import memo_proposals_enabled
+
+            if not team or await memo_proposals_enabled(cfg, db):
+                raise unsupported("memory_tools")
         references = None
         if team and allow_past and not cfg.independent_job:
             from app.conversation_reference.queries import ReferenceScope, pin_references
@@ -349,6 +368,7 @@ class PreparedRunResolver:
         return build_preparation_inputs(
             PreparedRunSources(
                 references=references,
+                team_memory=write_policy if team_memory else None,
                 cfg=cfg,
                 model=model,
                 messages_history=request.messages_history,

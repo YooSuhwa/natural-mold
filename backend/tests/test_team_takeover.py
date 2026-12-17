@@ -56,8 +56,9 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
         chat_config_resolver,
     )
 
-    db.add(UserMemorySettings(user_id=seed.user.id, memory_write_policy="off"))
-    await db.commit()
+    if state != "user":
+        db.add(UserMemorySettings(user_id=seed.user.id, memory_write_policy="off"))
+        await db.commit()
     ctx = seed.graph.context
     prepare = PreparedRunResolver(
         PreparedRunRequest(
@@ -322,8 +323,9 @@ async def test_worker_admits_split_with_real_child_config(
     from tests.authz.prepared_entry_testkit import enable
 
     _, seed, _ = await prepare_team(db, tmp_path, monkeypatch, defaults=kind)
-    db.add(UserMemorySettings(user_id=seed.user.id, memory_write_policy="off"))
-    await db.commit()
+    if kind is None:
+        db.add(UserMemorySettings(user_id=seed.user.id, memory_write_policy="off"))
+        await db.commit()
     harness = enable(
         monkeypatch,
         tmp_path,
@@ -483,3 +485,54 @@ async def launch_unmarked(db, seed, monkeypatch, reader, scripts, calls, session
     assert (
         await db.scalars(select(SplitAttempt.state).filter_by(invocation_id=entry.id))
     ).one() == "finished"
+
+
+async def test_default_company_memory_requires_review_and_is_root_only(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    from app.agent_runtime.tools import memory
+    from app.models.memory import MemoryProposal, MemoryRecord
+    from app.services.prepared_run_adapter import (
+        PreparedRunRequest,
+        PreparedRunResolver,
+        chat_config_resolver,
+    )
+    from tests.conftest import TestSession
+
+    registry, seed, _ = await prepare_team(db, tmp_path, monkeypatch, defaults="company")
+    ctx = seed.graph.context
+    monkeypatch.setattr(memory, "async_session", TestSession)
+    prepare = PreparedRunResolver(
+        PreparedRunRequest(
+            ctx,
+            chat_config_resolver(seed.user, ctx),
+            tmp_path,
+            messages_history=[{"role": "user", "content": "hi"}],
+        )
+    )
+    scripts = {
+        seed.root_model: [
+            call("save_user_memory", "pref", content="사용자는 간단한 한국어 요약을 선호합니다."),
+            AIMessage("done"),
+        ],
+        seed.child_model: [AIMessage("unused")],
+    }
+    lease, _ = await adapter.materialize(seed, prepare, scripts)
+    try:
+        assert prepare.execution_cfg
+        for name in memory.MEMORY_TOOL_NAMES:
+            [descriptor] = [d for d in lease.descriptor_ids if d.endswith(":" + name)]
+            assert descriptor.startswith("tool:root:")
+        run = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+        fence = fence_for_run(run).with_config(prepare.execution_cfg)
+        await db.commit()
+        with run_fence_scope(fence), post_marker_execution(str(run.id)):
+            result = await lease.runnable.ainvoke(
+                {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+            )
+        [reply] = [str(m.content) for m in result["messages"] if isinstance(m, ToolMessage)]
+        assert "memory_proposed" in reply
+        assert not await db.scalar(select(MemoryRecord.id))
+        assert len((await db.scalars(select(MemoryProposal))).all()) == 1
+    finally:
+        await registry.terminalize(seed.run_id)

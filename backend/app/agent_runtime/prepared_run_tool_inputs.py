@@ -68,6 +68,7 @@ def prepared_tool_set(
     split: bool = False,
     background_member: bool = False,
     references: ReferenceScope | None = None,
+    memory_tools: Sequence[BaseTool] = (),
 ) -> PreparedToolSet:
     """Build the selected tool set once, before the marker, with closed origins."""
 
@@ -115,6 +116,19 @@ def prepared_tool_set(
                     resource_arg="__team_conversation",
                 )
             )
+    for tool in memory_tools:
+        if not split or subject or background_member or tool.name in {t.name for t in tools}:
+            raise unsupported("memory_tools")
+        tools.append(tool)
+        origins.append(
+            ToolOrigin(
+                tool.name,
+                "app",
+                tool.name,
+                access_class="live_application_resource",
+                resource_arg="__team_memory",
+            )
+        )
     if references is not None:
         from app.conversation_reference.tools import build_reference_tools
 

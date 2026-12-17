@@ -315,3 +315,34 @@ async def test_cursor_advances_only_for_the_visible_prefix_and_resets_after_revo
     revoked = await history(db, ctx, conv, after=updates.cursor)
     assert revoked["previous"] is None and not revoked["messages"] and not revoked["events"]
     assert revoked["cursor"] != updates.cursor
+
+
+@pytest.mark.parametrize("prepared", [True, False])
+async def test_private_team_input_never_becomes_a_portable_memory(db, prepared):
+    import json
+
+    from sqlalchemy import select
+
+    from app.agent_runtime.tools.memory import build_memory_tools
+    from app.chat_recovery.fence import run_fence_scope
+    from app.models.memory import MemoryProposal, MemoryRecord
+    from tests.conftest import TestSession
+
+    root, child, _ = await setup(db)
+    conv = await db.get_one(Conversation, root.fence.conversation_id)
+    await send(db, child, "secret", "report", "비공개 자료", to=root.task_id)
+    await db.commit()
+    tools = build_memory_tools(
+        context=root.fence.tenant,
+        agent_id=str(conv.agent_id),
+        conversation_id=str(conv.id),
+        is_trigger_mode=False,
+        session_factory=TestSession,
+        prepared=prepared,
+    )
+    with run_fence_scope(root.fence):
+        save = next(t for t in tools if t.name == "save_user_memory")
+        reply = json.loads(await save.ainvoke({"content": "사용자는 비공개 자료를 요약합니다."}))
+        assert reply["memory_event"] == "memory_rejected"
+    assert not await db.scalar(select(MemoryProposal.id))
+    assert not await db.scalar(select(MemoryRecord.id))

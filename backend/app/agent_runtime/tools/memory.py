@@ -28,6 +28,10 @@ MEMORY_TOOL_NAMES = frozenset({"propose_memory", "save_user_memory", "save_agent
 TOOL_KINDS = frozenset({"fact", "preference", "commitment", "experience"})
 
 
+class PreparedMemoryTool(StructuredTool):
+    """Root-only memory tools on a scoped team lease."""
+
+
 class _MemoryShapeInput(BaseModel):
     kind: Literal["fact", "preference", "commitment", "experience"] = Field(
         default="fact",
@@ -126,6 +130,7 @@ def build_memory_tools(
     is_trigger_mode: bool,
     session_factory: SessionFactory | None = None,
     agent_memo_proposals: bool = False,
+    prepared: bool = False,
     run_path: str = "chat",
 ) -> list[BaseTool]:
     """Build policy-bound long-term memory tools for a Moldy agent run.
@@ -179,12 +184,30 @@ def build_memory_tools(
             return _json(body)
 
         async with tenant_session(context, maker=session_factory or async_session) as db:
+            if prepared:
+                from app.chat_recovery.fence import current_run_fence, lock_run_fence
+
+                fence = current_run_fence()
+                if (
+                    not fence
+                    or fence.tenant != context
+                    or fence.conversation_id != conversation_uuid
+                ):
+                    return payload("memory_rejected", reason_code="scope_not_allowed")
+                run = await lock_run_fence(db, fence)
+                if run.agent_id != agent_uuid:
+                    return payload("memory_rejected", reason_code="scope_not_allowed")
             policy = await memory_service.resolve_effective_policy(
                 db, context=context, agent_id=agent_uuid
             )
             if policy.allowed_scopes != "both" and policy.allowed_scopes != scope:
                 return payload("memory_rejected", reason_code="scope_not_allowed")
             origin = await _origin(db, state)
+            if conversation_uuid and (prepared or origin == "tool_derived"):
+                from app.team.context import context_teams
+
+                if await context_teams(db, context, conversation_uuid):
+                    return payload("memory_rejected", reason_code="scope_not_allowed")
             try:
                 result = await memory_service.write_memory(
                     db,
@@ -271,9 +294,10 @@ def build_memory_tools(
             memo, context, agent_uuid, conversation_uuid, session_factory, service=memory_service
         )
     ]
+    factory = PreparedMemoryTool if prepared else StructuredTool
     if access.user_scope and access.agent_scope:
         tools.append(
-            StructuredTool.from_function(
+            factory.from_function(
                 coroutine=propose_memory,
                 name="propose_memory",
                 description=(
@@ -285,7 +309,7 @@ def build_memory_tools(
         )
     if access.user_scope:
         tools.append(
-            StructuredTool.from_function(
+            factory.from_function(
                 coroutine=save_user_memory,
                 name="save_user_memory",
                 description=(
@@ -297,7 +321,7 @@ def build_memory_tools(
         )
     if access.agent_scope:
         tools.append(
-            StructuredTool.from_function(
+            factory.from_function(
                 coroutine=save_agent_memory,
                 name="save_agent_memory",
                 description=(
