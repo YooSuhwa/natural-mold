@@ -1398,7 +1398,8 @@
           "models": "Models",
           "credentials": "Shared credentials",
           "llm": "Service LLM",
-          "catalog": "Company catalog"
+          "catalog": "Company catalog",
+          "search": "Web search"
         }
       },
       "models": {
@@ -1530,6 +1531,26 @@
         },
         "platformHidden": "Hidden by the platform",
         "toggle": "Use {name}"
+      },
+      "search": {
+        "title": "Tavily search key",
+        "description": "Select the company key. Designated organizations must also allow Tavily in their search policy.",
+        "current": "Shared with {count} organizations",
+        "disabled": "Disable search key",
+        "unconfigured": "No search key is ready.",
+        "empty": "Add a Tavily key under shared credentials and select at least one organization.",
+        "key": "Search key",
+        "unavailable": "Selected key unavailable",
+        "price": "Price per credit (USD)",
+        "priceHelp": "Save a price before testing. You can do this with the search key disabled.",
+        "consent": "I agree to send one test search with {name} at a cost of one credit to the company.",
+        "test": "Test selected key",
+        "success": "Connection verified.",
+        "failed": "Connection failed. Check the key.",
+        "unknown": "The result is unknown. This test will not be sent again.",
+        "probeError": "Could not confirm the result. Check search availability and pricing.",
+        "save": "Save search settings",
+        "saved": "Search settings saved."
       }
     },
     "catalog": {
@@ -1559,6 +1580,26 @@
         "required": "{count} agents that require it will no longer run.",
         "submit": "Turn off"
       }
+    },
+    "webPolicy": {
+      "title": "Web access and usage",
+      "description": "Only features enabled on the server are available. Save providers and web access separately.",
+      "balance": "{count} searches left this month · Resets {date}",
+      "tavily": "Tavily",
+      "searxng": "SearXNG",
+      "ready": "Ready",
+      "blocked": "Unavailable",
+      "general_search_enabled": "Allow search in regular chats",
+      "fetch_enabled": "Allow fetching source pages",
+      "mode": "Maximum research scope",
+      "standard": "Standard",
+      "extended": "Extended",
+      "deep": "Deep research",
+      "limit": "Monthly page limit (0 disables fetching)",
+      "domains": "Allowed source domains",
+      "domainsHelp": "Separate exact hosts with commas. Include subdomains individually. Leave empty to allow all public hosts permitted by the server.",
+      "save": "Save web access",
+      "saved": "Web access saved."
     }
   },
   "sidebar": {

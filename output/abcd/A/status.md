@@ -29,3 +29,8 @@
 ## B04 API
 - routers/tenant_search, org_research_search, services/search_probe, search_readiness. 회사 버전과 조직 버전을 따로 검사. 중복 시험은 기존 결과를 반환하고 조직 횟수와 분리. S0 identity/budget/effects는 search_probe 회사 작업에만 회사 범위를 허용. 서버가 꺼져 있거나 단가가 없으면 시험을 거부.
 - tests/authz/test_e07_company_credentials의 신규 GET 404 실패 후 구현. 회사 경로·정책·복호화·검색 65 passed. 시험 HTTP는 CredentialTester 대역. 설정 UI와 별도 PG 시험 진행 예정.
+
+## B04 화면
+- frontend company-search-tab, company-credential-dialog, org-web-section. 공용 자격증명 외 Tavily 숨김, 시험 동의·탭 재시도 키 유지, 조직별 월 잔여 횟수와 초기화 시각, 웹 정책 분리 저장.
+- 신규 API·S0 91 passed. 화면 회귀 7개 파일 143 passed. tsc, ESLint 오류 0, 번역·디자인·a11y 검사. 새 쿼리 키 위반 1건 수정 후 architecture strict 신규 0.
+- 3311/8311, 전용 moldy_e2e_scripted_research_abcd_a. Playwright 실제 회사 설정 데스크톱 중지·단가 저장, 390px 가상 화면 합성 키 등록·조직 지정·선택 저장, 조직 웹 정책 수정·저장, 문서 가로 넘침 0. 실제 Tavily 전송 OFF. PR/CI 제외.

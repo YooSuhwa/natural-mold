@@ -15,10 +15,11 @@ export function canRetryCredentialUpdate(error: unknown): boolean {
   return retryable && !(apiError && FINAL_UPDATE_STATUSES.has(apiError.status))
 }
 
-export function useCredentialTypes() {
+export function useCredentialTypes(company = false) {
   return useQuery({
     queryKey: credentialQueryKeys.types,
     queryFn: credentialsApi.listTypes,
+    select: (types) => (company ? types : types.filter((type) => type.key !== 'tavily')),
     staleTime: 5 * 60_000,
   })
 }

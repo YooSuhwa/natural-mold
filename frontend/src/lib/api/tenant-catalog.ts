@@ -1,6 +1,9 @@
 import { apiFetch } from './client'
 import { tenantPath, tenantVersionHeader } from './tenant-admin'
 import type {
+  CompanySearchView,
+  CompanySearchChoice,
+  ProbeResult,
   CatalogOverride,
   PromptCacheSetting,
   TenantCatalogPolicy,
@@ -23,6 +26,18 @@ const idPath = (tenantId: string, kind: string, id: string) =>
   tenantPath(tenantId, `/${kind}/${encodeURIComponent(id)}`)
 
 export const tenantCatalogApi = {
+  getSearch: (tenantId: string) =>
+    apiFetch<CompanySearchView>(tenantPath(tenantId, '/search-settings/tavily')),
+  saveSearch: (tenantId: string, data: CompanySearchChoice, version: string) =>
+    apiFetch<CompanySearchView>(
+      tenantPath(tenantId, '/search-settings/tavily'),
+      json('PUT', data, tenantVersionHeader(version)),
+    ),
+  probe: (tenantId: string, id: string, token: string) =>
+    apiFetch<ProbeResult>(
+      tenantPath(tenantId, '/search-settings/tavily/probe'),
+      json('POST', { credential_id: id, confirm_cost: true }, { 'Idempotency-Key': token }),
+    ),
   listModels: (tenantId: string) => apiFetch<TenantModelList>(tenantPath(tenantId, '/models')),
   putPromptCache: (tenantId: string, orgIds: string[] | null, version: string) =>
     apiFetch<PromptCacheSetting>(

@@ -13,6 +13,9 @@ import type {
   OrgRetentionUpdate,
   OrgRetentionView,
   OrgRetentionWrite,
+  WebPolicy,
+  WebPolicyView,
+  ResearchReadiness,
   ResearchSearchPolicy,
   ResearchSearchPolicyView,
   UsageLimitView,
@@ -49,6 +52,15 @@ export const orgGovernanceApi = {
       body: JSON.stringify(data),
     }),
 
+  getWeb: (orgId: string) => apiFetch<WebPolicyView>(`${orgPath(orgId)}/research-web-policy`),
+  getReadiness: (orgId: string) =>
+    apiFetch<ResearchReadiness>(`${orgPath(orgId)}/research-readiness`),
+  putWeb: (orgId: string, data: WebPolicy, version: string) =>
+    apiFetch<WebPolicyView>(`${orgPath(orgId)}/research-web-policy`, {
+      method: 'PUT',
+      headers: organizationVersionHeader(version),
+      body: JSON.stringify(data),
+    }),
   getResearchSearch: (orgId: string) =>
     apiFetch<ResearchSearchPolicyView>(`${orgPath(orgId)}/research-search-policy`),
   putResearchSearch: (orgId: string, data: ResearchSearchPolicy, version: string) =>

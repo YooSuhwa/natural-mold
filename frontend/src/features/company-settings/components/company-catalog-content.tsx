@@ -7,11 +7,12 @@ import { CountedTabs } from '@/components/shared/counted-tabs'
 import { CompanyAdminGate } from './company-admin-gate'
 import { CompanyCatalogPolicyTab } from './company-catalog-policy-tab'
 import { CompanyCredentialsTab } from './company-credentials-tab'
+import { CompanySearchTab } from './company-search-tab'
 import { CompanyLlmTab } from './company-llm-tab'
 import { CompanyPromptCacheSection } from './company-prompt-cache-section'
 import { CompanyModelsTab } from './company-models-tab'
 
-const TABS = ['models', 'credentials', 'llm', 'catalog'] as const
+const TABS = ['models', 'credentials', 'search', 'llm', 'catalog'] as const
 type Tab = (typeof TABS)[number]
 
 function isTab(value: string): value is Tab {
@@ -26,12 +27,15 @@ export function CompanyCatalogContent() {
     <CompanyAdminGate title={t('title')} description={t('description')} requireAdmin>
       {({ tenantId }) => (
         <div className="space-y-4">
-          <CountedTabs
-            value={tab}
-            onValueChange={(value) => (isTab(value) ? setTab(value) : undefined)}
-            ariaLabel={t('tabsLabel')}
-            tabs={TABS.map((value) => ({ value, label: t(`tabs.${value}`) }))}
-          />
+          <div className="overflow-x-auto">
+            <CountedTabs
+              value={tab}
+              onValueChange={(value) => (isTab(value) ? setTab(value) : undefined)}
+              ariaLabel={t('tabsLabel')}
+              tabs={TABS.map((value) => ({ value, label: t(`tabs.${value}`) }))}
+            />
+          </div>
+          {tab === 'search' ? <CompanySearchTab tenantId={tenantId} /> : null}
           {tab === 'models' ? <CompanyModelsTab tenantId={tenantId} /> : null}
           {tab === 'models' ? <CompanyPromptCacheSection tenantId={tenantId} /> : null}
           {tab === 'credentials' ? <CompanyCredentialsTab tenantId={tenantId} /> : null}
