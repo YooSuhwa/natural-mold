@@ -655,6 +655,7 @@ async def test_registered_image_model(db, endpoint, wire, monkeypatch, provider)
         provider=provider,
         operations=["chat"] if chat else ["generations", "edits"],
         fixed_usd="0.03",
+        idempotency_verified=True,
     )
     config.write_text(json.dumps([rate]))
     monkeypatch.setattr(settings, "image_model_contracts_file", str(config), raising=False)
@@ -703,4 +704,55 @@ async def test_registered_image_model(db, endpoint, wire, monkeypatch, provider)
     assert await bound(db, ctx)
     monkeypatch.setattr(settings, "skill_image_providers", frozenset({"apimaster"}))
     assert not await images.provider_available(db, ctx.fence, ctx.actor.actor_agent_id)
+    assert len(wire.history) == 2
+
+    from pydantic import SecretStr
+
+    from app.services import image_model_connection
+    from app.services.execution_contract.identity import digest
+
+    monkeypatch.setattr(settings, "skill_image_providers", None)
+    for invalid in ({"fixed_usd": "0.05"}, {"idempotency_verified": False}, {"lookup_only": True}):
+        config.write_text(json.dumps([rate | invalid]))
+        assert not await images.provider_available(db, ctx.fence, ctx.actor.actor_agent_id)
+    config.write_text(json.dumps([rate | {"lookup_only": True}]))
+    day = datetime.now(UTC).date()
+    recovered = await image_model_connection.connect(
+        db,
+        ctx.fence.tenant,
+        service.binding,
+        ENGINE,
+        base,
+        name,
+        SecretStr("fixture-only"),
+        recovery=(day, service.rate, digest([service.name, service.account])),
+    )
+    assert recovered and not recovered.accepts(req, {})
+    final = {
+        "credential_id": str(ctx.cred.id),
+        "revision": ctx.cred.connection_revision,
+        "model_id": str(model.id),
+        "submission_id": "unique",
+        "request_key": KEY,
+        "amount_usd": "0.03",
+        "billing_final": True,
+        "acceptance_final": True,
+        "evidence_sha256": "f" * 64,
+        "status": "accepted",
+    }
+    results = config.with_name("results.json")
+    monkeypatch.setattr(settings, "image_model_results_file", str(results))
+    for rows in [
+        [final, final],
+        [final | {"request_key": "d" * 64}],
+        [final | {"revision": "changed"}],
+        [final | {"model_id": str(uuid4())}],
+    ]:
+        results.write_text(json.dumps(rows))
+        assert not await recovered.lookup(KEY) and not await recovered.rejection(KEY)
+    results.write_text(json.dumps([final]))
+    assert await recovered.lookup(KEY) == images.Receipt("unique", Decimal(".03"), day, b"")
+    assert not await recovered.rejection(KEY)
+    results.write_text(json.dumps([final | {"status": "not_accepted", "amount_usd": "0"}]))
+    assert await recovered.rejection(KEY) and not await recovered.lookup(KEY)
     assert len(wire.history) == 2

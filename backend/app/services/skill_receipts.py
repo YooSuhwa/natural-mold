@@ -17,9 +17,10 @@ from app.models.execution_contract import Attempt, Effect
 from app.models.skill_execution import ImageItem, SkillCost
 from app.services.execution_contract.identity import ContractError, Scope
 from app.services.execution_contract.settlement import Evidence, reconcile
+from app.services.image_model_connection import RegisteredImage
 
 
-async def _confirm_unsent(db, link, effect, attempt, service: APIMaster):
+async def _confirm_unsent(db, link, effect, attempt, service: APIMaster | RegisteredImage):
     key = effect.provider_ref
     require(key)
     scope = link.tenant_id, link.org_id
@@ -45,7 +46,7 @@ async def _confirm_unsent(db, link, effect, attempt, service: APIMaster):
         NAMESPACE_URL, f"urn:moldy:local-operator:{socket.gethostname()}:{os.geteuid()}"
     )
     result = await reconcile(
-        db, attempt_id, Evidence("unsent", proof, operator, "apimaster_not_accepted")
+        db, attempt_id, Evidence("unsent", proof, operator, service.name + "_not_accepted")
     )
     require(result.accounting_state == "released")
     item.state = "canceled"
@@ -85,7 +86,7 @@ async def lookup_unknown(
     if not service:
         raise ContractError("provider_unavailable")
     if confirm_unsent:
-        if not isinstance(service, APIMaster):
+        if not isinstance(service, (APIMaster, RegisteredImage)):
             raise ContractError("provider_unavailable")
         return await _confirm_unsent(db, link, effect, attempt, service)
     return await images.recover_receipt(db, item_id, attempt.attempt_id, service) is not None

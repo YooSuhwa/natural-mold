@@ -88,7 +88,7 @@ async def _original(db, scope, link):
         and item.user_id == plan.user_id
         and plan.plan_digest == digest(plan.plan)
         and plan.plan["quote"]["item_id"] == str(item.item_id)
-        and plan.plan["quote"]["provider"] == "apimaster"
+        and plan.plan["quote"]["provider"] == plan.plan["target"]["price"][0]
     )
     target = plan.plan["target"]
     price = target["price"]
@@ -96,7 +96,7 @@ async def _original(db, scope, link):
         item.fingerprint == digest(price)
         and target["connection"] == [price[2:4]]
         and target["runner"] == ["image", 1, price[4]]
-        and price[0] == "apimaster"
+        and price[0] in ("apimaster", "openai", "openai_compatible", "openrouter")
     )
     return plan.user_id, (UUID(price[2]), price[3]), price[4], price[6]
 
@@ -106,7 +106,7 @@ async def resolve(db, fence, agent_id, recovery):
         contracts = await asyncio.to_thread(
             api.legacy_contracts, settings.skill_apimaster_contracts_file
         )
-        if not contracts and (recovery or not settings.image_model_contracts_file):
+        if not contracts and not settings.image_model_contracts_file:
             return None
         if recovery:
             link, attempt = recovery
@@ -129,7 +129,7 @@ async def resolve(db, fence, agent_id, recovery):
                 return None
         else:
             matches = [c for c in matches if not c.lookup_only]
-        if not matches and (recovery or not settings.image_model_contracts_file):
+        if not matches and not settings.image_model_contracts_file:
             return None
         cred = await db.scalar(
             select(Credential)
@@ -161,10 +161,24 @@ async def resolve(db, fence, agent_id, recovery):
             base, CredentialDestination(tuple(cred.allowed_hosts or ()), empty_ok=True)
         )
         if base != api.BASE or (model or api.MODEL) != api.MODEL or not matches:
-            if recovery or matches or not model:
+            if matches and not recovery:
                 return None
+            model = model or (
+                "openai/gpt-5.4-image-2"
+                if base == "https://openrouter.ai/api/v1"
+                else "gpt-image-2"
+            )
             return await image_model_connection.connect(
-                db, scope, binding, engine, base, model, SecretStr(key)
+                db,
+                scope,
+                binding,
+                engine,
+                base,
+                model,
+                SecretStr(key),
+                recovery=(utc(attempt.started_at).date(), rate, link.provider)
+                if recovery
+                else None,
             )
         if recovery:
             for contract in matches:

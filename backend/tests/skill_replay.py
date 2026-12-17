@@ -304,6 +304,30 @@ original = E2EScriptedChatModel._generate
 
 def generate(self, messages, *args, **kwargs):
     text = self._latest_human_text(messages)
+    if text == "모델 연결 확인" or text.startswith("로그인 만료 확인 "):
+        if text.startswith("로그인 만료 확인 "):
+            from openai import AuthenticationError
+
+            marker = root() / ("login-" + digest(text))
+            if not marker.exists():
+                marker.touch()
+                raise AuthenticationError(
+                    "fixture",
+                    response=httpx.Response(
+                        401, request=httpx.Request("POST", "https://model.invalid")
+                    ),
+                    body={},
+                )
+        return ChatResult(
+            generations=[
+                ChatGeneration(
+                    message=AIMessage(
+                        content="모델을 다시 연결했어요.",
+                        usage_metadata=TOKEN_USAGE_METADATA.copy(),
+                    )
+                )
+            ]
+        )
     if not text.startswith("스킬 재생 "):
         return original(self, messages, *args, **kwargs)
     _, _, mode, cid = text.split()

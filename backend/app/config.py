@@ -52,6 +52,7 @@ class Settings(AuthzSettings):
     skill_internal_auto: bool = True
     skill_image_consent: bool = True
     image_model_contracts_file: str = ""
+    image_model_results_file: str = ""
     skill_apimaster_contracts_file: str = ""
     skill_image_providers: frozenset[str] | None = None
     execution_contract_stopped: bool = False

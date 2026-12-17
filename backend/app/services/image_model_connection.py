@@ -15,7 +15,7 @@ from app.agent_runtime import execution_plans as p
 from app.agent_runtime.skill_images import Receipt
 from app.config import settings
 from app.services import image_model_wire as wire
-from app.services.execution_contract.identity import digest
+from app.services.execution_contract.identity import digest, fingerprints
 from app.services.model_connections import connection_model
 
 
@@ -33,7 +33,22 @@ class ImageRate(BaseModel):
     operations: tuple[Literal["generations", "edits", "chat"], ...] = Field(min_length=1)
     inline_result: Literal[True]
     evidence_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    lookup_only: Literal[False] = False
+    idempotency_verified: Literal[True]
+    lookup_only: bool = False
+
+
+class FinalResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    request_key: str = Field(pattern=r"^[a-f0-9]{64}$")
+    model_id: UUID
+    credential_id: UUID
+    revision: str
+    submission_id: wire.Token
+    status: Literal["accepted", "not_accepted"]
+    amount_usd: str = Field(pattern=wire.AMOUNT)
+    billing_final: Literal[True]
+    acceptance_final: Literal[True]
+    evidence_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 DEFAULT_BASES = {
@@ -42,9 +57,20 @@ DEFAULT_BASES = {
 }
 
 
-async def connect(db, scope, binding, engine, base_url, model_name, secret):
+async def connect(db, scope, binding, engine, base_url, model_name, secret, *, recovery=None):
     rates = await asyncio.to_thread(wire.contracts, settings.image_model_contracts_file, ImageRate)
     matches = [r for r in rates if (r.base_url, r.model) == (base_url, model_name)]
+    if recovery:
+        day, rate_hash, account_hash = recovery
+        for rate in matches:
+            original = RegisteredImage(rate, binding, engine, secret, day)
+            if digest([original.name, original.account]) == account_hash and any(
+                original.rate_for(k + ":" + v) == rate_hash
+                for k, v in fingerprints(secret.get_secret_value()).items()
+            ):
+                return original
+        return None
+    matches = [r for r in matches if not r.lookup_only]
     if not matches:
         return None
     row = await connection_model(db, scope, [r.model_id for r in matches], "image")
@@ -60,7 +86,8 @@ async def connect(db, scope, binding, engine, base_url, model_name, secret):
         or row.model_name != rate.model
         or (row.base_url or endpoint or "").removesuffix("/") != base_url
         or (endpoint and endpoint != base_url)
-        or (rate.provider == "openrouter") != ("chat" in rate.operations)
+        or (rate.provider == "openrouter" and "chat" not in rate.operations)
+        or (rate.provider == "openai" and "chat" in rate.operations)
         or ("chat" in rate.operations and rate.operations != ("chat",))
     ):
         return None
@@ -94,9 +121,10 @@ class RegisteredImage(wire.ImageRequest):
 
     @property
     def rate(self):
-        return digest(
-            [self.contract.model_dump(mode="json"), p.fingerprint(self.secret.get_secret_value())]
-        )
+        return self.rate_for(p.fingerprint(self.secret.get_secret_value()))
+
+    def rate_for(self, key):
+        return digest([self.contract.model_dump(mode="json", exclude={"lookup_only"}), key])
 
     @property
     def maximum(self):
@@ -107,27 +135,83 @@ class RegisteredImage(wire.ImageRequest):
         return self.contract.expires_at
 
     def _matches(self, request):
-        if self.name != "openrouter":
+        if self.recovery_day or self.contract.lookup_only:
+            return False
+        if "chat" not in self.contract.operations:
             return super()._matches(request)
         prompt = request.get("prompt")
-        return (
-            isinstance(prompt, str)
-            and bool(prompt.strip())
-            and request
-            == {
-                "url": self.base_url + "/chat/completions",
-                "model": self.model,
-                "prompt": prompt,
-                "references": [],
-                "payload": {
-                    "model": self.model,
-                    "modalities": ["image", "text"],
-                    "messages": [{"role": "user", "content": prompt}],
+        if not isinstance(prompt, str) or not prompt.strip():
+            return False
+        messages = [{"role": "user", "content": prompt}]
+        body = {"model": self.model, "modalities": ["image", "text"], "messages": messages}
+        if self.name != "openrouter":
+            messages.insert(
+                0,
+                {
+                    "role": "system",
+                    "content": (
+                        "Create the requested image. Return image data in the "
+                        "response when the model supports it."
+                    ),
                 },
-            }
+            )
+            if not isinstance(request.get("payload"), dict):
+                return False
+            config = request["payload"].get("image_config")
+            if (
+                not isinstance(config, dict)
+                or set(config) - {"image_size", "aspect_ratio"}
+                or config.get("image_size") not in ("1K", "2K", "4K")
+                or not isinstance(config.get("aspect_ratio", "1:1"), str)
+                or not re.fullmatch(r"[1-9][0-9]?:[1-9][0-9]?", config.get("aspect_ratio", "1:1"))
+            ):
+                return False
+            body["image_config"] = config
+        return request == {
+            "url": self.base_url + "/chat/completions",
+            "model": self.model,
+            "prompt": prompt,
+            "references": [],
+            "payload": body,
+        }
+
+    async def _result(self, key):
+        if not self.recovery_day:
+            return None
+        records = await asyncio.to_thread(
+            wire.contracts, settings.image_model_results_file, FinalResult
         )
+        same = [r for r in records if r.request_key == key]
+        if len(same) != 1:
+            return None
+        [result] = same
+        if (
+            result.model_id != self.contract.model_id
+            or (result.credential_id, result.revision) != self.binding
+        ):
+            return None
+        if (
+            sum(
+                1
+                for r in records
+                if r.credential_id == result.credential_id
+                and r.submission_id == result.submission_id
+            )
+            != 1
+        ):
+            return None
+        return result
 
     async def lookup(self, key):
+        result = await self._result(key)
+        if result and result.status == "accepted" and self.recovery_day:
+            return Receipt(result.submission_id, Decimal(result.amount_usd), self.recovery_day, b"")
+        return None
+
+    async def rejection(self, key):
+        result = await self._result(key)
+        if result and result.status == "not_accepted" and Decimal(result.amount_usd) == 0:
+            return digest(result.model_dump(mode="json"))
         return None
 
     async def send(self, key, request, files):
@@ -137,7 +221,7 @@ class RegisteredImage(wire.ImageRequest):
             wire.image_client() as client,
             client.stream("POST", request["url"], headers=self._headers(key), **body) as response,
         ):
-            if self.name == "openrouter":
+            if "chat" in self.contract.operations:
                 data = await wire.read_body(response, 29 * 1024**2)
                 inline = _chat_image(data)
             else:

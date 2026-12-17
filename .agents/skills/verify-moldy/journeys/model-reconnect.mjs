@@ -81,6 +81,7 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
           version: 'test',
           maximum_usd: '0.04',
           fixed_usd: '0.03',
+          idempotency_verified: true,
           expires_at: data.until,
           sizes: ['1536x864'],
           operations: ['generations'],
@@ -172,10 +173,22 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
   expect(restored.model.id).toBe(prior)
   expect(restored.llm_credential_id).toBeNull()
   await button(messages.chat.page.retryMessage).dblclick()
-  await expect(
-    page.getByText('E2E scripted document model is ready.', { exact: true }).last(),
-  ).toBeVisible({ timeout: 60000 })
+  await expect(page.getByText('모델을 다시 연결했어요.', { exact: true }).last()).toBeVisible({
+    timeout: 60000,
+  })
   expect(bodies).toEqual([bodies[0], bodies[0]])
   await step('chat-retried')
+  const next = await open()
+  await next.composer.fill('로그인 만료 확인 ' + next.c.id)
+  await next.composer.press('Enter')
+  await expect(page.getByText(t.expired)).toBeVisible({ timeout: 45000 })
+  await button(t.reconnect).click()
+  await expect(page.getByRole('dialog')).toContainText(t.chat)
+  await button(t.back).click()
+  await button(messages.chat.message.retry).click()
+  await expect(page.getByText('모델을 다시 연결했어요.', { exact: true })).toBeVisible({
+    timeout: 45000,
+  })
+  await step('expired-retried')
   return { image: 'one approved post', chat: 'one retry' }
 }
