@@ -37,7 +37,11 @@ class Claim:
 
 
 async def plan_effect(db: AsyncSession, actor: Participant, intent: Intent) -> Effect:
-    Scope(actor.tenant_id, actor.org_id).require_active()
+    Scope(actor.tenant_id, actor.org_id).require_effect(intent.kind)
+    if not actor.org_id and (
+        actor.run_source != "search_probe" or not actor.job_id or actor.billing_scope != "company"
+    ):
+        raise ContractError("unsupported")
     if not intent.slot or not intent.item or not intent.kind:
         raise ContractError("unsupported")
     identity = {
@@ -164,16 +168,27 @@ async def _authorize_claim(
     return actor
 
 
+@dataclass(frozen=True)
+class ProbePins:
+    plan_digest: str
+    approved_digest: None = None
+    approval_until: None = None
+
+
 async def _claim_locked(
     db: AsyncSession,
     actor: Participant,
     effect_id: UUID,
     fence: RunFence | None,
     plan_digest: str,
-    pins: Pins,
+    pins: Pins | ProbePins,
     call: ToolDispatch | None,
     paid: bool,
 ) -> Claim:
+    if isinstance(pins, ProbePins) and (
+        actor.org_id or actor.run_source != "search_probe" or fence is not None
+    ):
+        raise ContractError("unsupported")
     if fence is None and (not actor.job_id or actor.run_id or call or not paid):
         raise ContractError("unsupported")
     row = await db.scalar(

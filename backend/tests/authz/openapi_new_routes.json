@@ -19581,6 +19581,49 @@
         ]
       }
     },
+    "/api/orgs/{org_id}/research-readiness": {
+      "get": {
+        "operationId": "get_readiness_api_orgs__org_id__research_readiness_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Readiness",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
     "/api/orgs/{org_id}/research-search-policy": {
       "get": {
         "operationId": "get_research_search_policy_api_orgs__org_id__research_search_policy_get",
@@ -19686,6 +19729,116 @@
           }
         },
         "summary": "Put Research Search Policy",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/research-web-policy": {
+      "get": {
+        "operationId": "get_web_policy_api_orgs__org_id__research_web_policy_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Web Policy",
+        "tags": [
+          "organization administration"
+        ]
+      },
+      "put": {
+        "operationId": "put_web_policy_api_orgs__org_id__research_web_policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Web Policy",
         "tags": [
           "organization administration"
         ]
@@ -32147,6 +32300,181 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/search-settings/tavily": {
+      "get": {
+        "operationId": "get_company_search_api_tenants__tenant_id__search_settings_tavily_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Company Search",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "set_company_search_api_tenants__tenant_id__search_settings_tavily_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanySearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Company Search",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/search-settings/tavily/probe": {
+      "post": {
+        "operationId": "probe_company_search_api_tenants__tenant_id__search_settings_tavily_probe_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Probe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Company Search",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/sso-connections": {
       "get": {
         "operationId": "list_sso_connections_api_tenants__tenant_id__sso_connections_get",
@@ -43318,6 +43646,46 @@
         }
       },
       "title": "CompanyRuntimeSettings",
+      "type": "object"
+    },
+    "CompanySearch": {
+      "additionalProperties": false,
+      "properties": {
+        "credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Id"
+        },
+        "mode": {
+          "enum": [
+            "bound",
+            "disabled"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "unit_price": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UnitPrice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "title": "CompanySearch",
       "type": "object"
     },
     "CompanySharedCredentialResponse": {
@@ -60897,6 +61265,57 @@
       "title": "PrincipalView",
       "type": "object"
     },
+    "Probe": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm_cost": {
+          "title": "Confirm Cost",
+          "type": "boolean"
+        },
+        "credential_id": {
+          "format": "uuid",
+          "title": "Credential Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "credential_id",
+        "confirm_cost"
+      ],
+      "title": "Probe",
+      "type": "object"
+    },
+    "ProbeResult": {
+      "properties": {
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Latency Ms"
+        },
+        "outcome": {
+          "title": "Outcome",
+          "type": "string"
+        },
+        "tested_at": {
+          "format": "date-time",
+          "title": "Tested At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "latency_ms",
+        "tested_at"
+      ],
+      "title": "ProbeResult",
+      "type": "object"
+    },
     "ProfileUpdateRequest": {
       "description": "PATCH /api/auth/me/profile payload.",
       "properties": {
@@ -61074,6 +61493,31 @@
         "mode"
       ],
       "title": "ProposalRequest",
+      "type": "object"
+    },
+    "ProviderState": {
+      "properties": {
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "ready",
+        "reason"
+      ],
+      "title": "ProviderState",
       "type": "object"
     },
     "PublicChatResourceReference": {
@@ -61719,6 +62163,33 @@
         "updated"
       ],
       "title": "ReadAllResult",
+      "type": "object"
+    },
+    "Readiness": {
+      "properties": {
+        "providers": {
+          "additionalProperties": {
+            "$ref": "#/components/schemas/ProviderState"
+          },
+          "title": "Providers",
+          "type": "object"
+        },
+        "remaining": {
+          "title": "Remaining",
+          "type": "integer"
+        },
+        "resets_at": {
+          "format": "date-time",
+          "title": "Resets At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "providers",
+        "remaining",
+        "resets_at"
+      ],
+      "title": "Readiness",
       "type": "object"
     },
     "ReadinessAction": {
@@ -67678,6 +68149,82 @@
         }
       },
       "title": "SavedOfficeAppearance",
+      "type": "object"
+    },
+    "SearchView": {
+      "properties": {
+        "configured": {
+          "title": "Configured",
+          "type": "boolean"
+        },
+        "credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Id"
+        },
+        "designated_org_count": {
+          "title": "Designated Org Count",
+          "type": "integer"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "bound",
+                "disabled"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mode"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "unit_price": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UnitPrice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "credential_id",
+        "unit_price",
+        "configured",
+        "reason",
+        "designated_org_count",
+        "updated_at"
+      ],
+      "title": "SearchView",
       "type": "object"
     },
     "Selection": {
@@ -77684,6 +78231,27 @@
       "title": "TurnTraceResponse",
       "type": "object"
     },
+    "UnitPrice": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "pattern": "^(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,8})?$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "const": "USD",
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "title": "UnitPrice",
+      "type": "object"
+    },
     "UnreadCount": {
       "properties": {
         "by_org": {
@@ -78892,6 +79460,67 @@
         "source"
       ],
       "title": "VideoPart",
+      "type": "object"
+    },
+    "WebPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_domains": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Allowed Domains",
+          "type": "array"
+        },
+        "fetch_enabled": {
+          "default": false,
+          "title": "Fetch Enabled",
+          "type": "boolean"
+        },
+        "general_search_enabled": {
+          "default": false,
+          "title": "General Search Enabled",
+          "type": "boolean"
+        },
+        "max_mode": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "extended",
+            "deep"
+          ],
+          "title": "Max Mode",
+          "type": "string"
+        },
+        "monthly_fetch_limit": {
+          "default": 0,
+          "maximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Monthly Fetch Limit",
+          "type": "integer"
+        }
+      },
+      "title": "WebPolicy",
+      "type": "object"
+    },
+    "WebView": {
+      "properties": {
+        "policy": {
+          "$ref": "#/components/schemas/WebPolicy"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "policy",
+        "updated_at"
+      ],
+      "title": "WebView",
       "type": "object"
     },
     "Word": {

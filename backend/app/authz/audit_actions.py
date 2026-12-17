@@ -154,3 +154,6 @@ REGISTRATION_RESET: Final = "registration.reset"
 MCP_TOOL_BLOCK_UPDATED: Final = "mcp_tool.block_updated"
 EMERGENCY_STOP_APPLY: Final = "emergency_stop.apply"
 EMERGENCY_STOP_RELEASE: Final = "emergency_stop.release"
+
+TENANT_SEARCH_SETTING_UPDATE: Final = "tenant.search_setting_update"
+TENANT_SEARCH_PROBE: Final = "tenant.search_probe"

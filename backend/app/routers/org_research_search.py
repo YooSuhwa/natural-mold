@@ -1,26 +1,29 @@
 """Organization administrators manage external research-search destinations and limits."""
 
 from fastapi import APIRouter, Depends, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_control import OrgControlContext
 from app.authz.policies import GOVERNANCE, SELF, authz_policy
-from app.dependencies import verify_csrf
+from app.dependencies import get_db, verify_csrf
 from app.routers.org_catalog import org_policy_read_context
 from app.routers.orgs import mutation_request
 from app.schemas.research_search import ResearchSearchPolicy, ResearchSearchPolicyView
+from app.schemas.search_settings import Readiness, WebPolicy, WebView
 from app.services.orgs.info import OrgMutationRequest
 from app.services.orgs.research_search import (
     research_search_policy_view,
     update_research_search_policy,
+    update_web,
+    web_view,
 )
 from app.services.orgs.versioning import etag
+from app.services.search_readiness import readiness
 
-router = APIRouter(
-    prefix="/api/orgs/{org_id}/research-search-policy", tags=["organization administration"]
-)
+router = APIRouter(prefix="/api/orgs/{org_id}", tags=["organization administration"])
 
 
-@router.get("", response_model=ResearchSearchPolicyView)
+@router.get("/research-search-policy", response_model=ResearchSearchPolicyView)
 @authz_policy(SELF)
 async def get_research_search_policy(
     response: Response, context: OrgControlContext = Depends(org_policy_read_context)
@@ -30,7 +33,11 @@ async def get_research_search_policy(
     return view
 
 
-@router.put("", response_model=ResearchSearchPolicyView, dependencies=[Depends(verify_csrf)])
+@router.put(
+    "/research-search-policy",
+    response_model=ResearchSearchPolicyView,
+    dependencies=[Depends(verify_csrf)],
+)
 @authz_policy(GOVERNANCE)
 async def put_research_search_policy(
     payload: ResearchSearchPolicy,
@@ -41,3 +48,35 @@ async def put_research_search_policy(
     view = await update_research_search_policy(mutation, context, payload)
     response.headers["ETag"] = etag(view.updated_at)
     return view
+
+
+@router.get("/research-web-policy")
+@authz_policy(SELF)
+async def get_web_policy(
+    response: Response, context: OrgControlContext = Depends(org_policy_read_context)
+) -> WebView:
+    view = web_view(context.organization)
+    response.headers["ETag"] = etag(view.updated_at)
+    return view
+
+
+@router.put("/research-web-policy", dependencies=[Depends(verify_csrf)])
+@authz_policy(GOVERNANCE)
+async def put_web_policy(
+    payload: WebPolicy,
+    response: Response,
+    context: OrgControlContext = Depends(org_policy_read_context),
+    mutation: OrgMutationRequest = Depends(mutation_request),
+) -> WebView:
+    view = await update_web(mutation, context, payload)
+    response.headers["ETag"] = etag(view.updated_at)
+    return view
+
+
+@router.get("/research-readiness")
+@authz_policy(SELF)
+async def get_readiness(
+    context: OrgControlContext = Depends(org_policy_read_context),
+    db: AsyncSession = Depends(get_db),
+) -> Readiness:
+    return await readiness(db, context.organization)

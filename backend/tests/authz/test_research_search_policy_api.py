@@ -137,3 +137,41 @@ def test_invalid_search_destinations_are_rejected(endpoint: str) -> None:
 def test_inconsistent_search_policies_are_rejected(input_values: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         ResearchSearchPolicy.model_validate(input_values)
+
+
+async def test_web_policy_shares_version_and_readiness_hides_destinations(
+    db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
+) -> None:
+    await grant_admin(db, org_fixture)
+    root = f"/api/orgs/{org_fixture.first}/research-"
+    web = root + "web-policy"
+    original = await raw_client.get(web)
+    assert original.json()["policy"] == {
+        "general_search_enabled": False,
+        "fetch_enabled": False,
+        "max_mode": "standard",
+        "monthly_fetch_limit": 0,
+        "allowed_domains": [],
+    }
+    headers = {**org_fixture.session.headers(), "If-Match": original.headers["etag"]}
+    assert (
+        await raw_client.put(web, headers=headers, json={"allowed_domains": ["*.example.com"]})
+    ).status_code == 422
+    saved = await raw_client.put(
+        web, headers=headers, json={"allowed_domains": ["WWW.Example.com"]}
+    )
+    assert saved.json()["policy"]["allowed_domains"] == ["www.example.com"]
+    payload = {"providers": ["searxng"], "searxng_endpoint": ENDPOINT, "monthly_attempt_limit": 5}
+    assert (
+        await raw_client.put(root + "search-policy", headers=headers, json=payload)
+    ).status_code == 409
+    headers["If-Match"] = saved.headers["etag"]
+    assert (
+        await raw_client.put(root + "search-policy", headers=headers, json=payload)
+    ).status_code == 200
+    ready = await raw_client.get(root + "readiness")
+    assert (
+        ready.json()["remaining"] == 5
+        and ENDPOINT not in ready.text
+        and "credential" not in ready.text
+    )

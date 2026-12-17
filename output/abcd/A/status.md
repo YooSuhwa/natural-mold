@@ -25,3 +25,7 @@
 ## B03a
 - services/search_credentials, tool_request_plan, research_search_policy, recovery_tool_middleware 및 research_dispatch, 독립 a_db34_search. 신규 경로 research_company_keys 기본 OFF. 승인·소속·연결 버전·긴급 중지 확인 후 S0 전송권/금액 예약과 월 집계를 원자적으로 저장. 응답 유실 시 unknown 보류. 테스트 중 잠금 순서 위반 수정 후 재검증.
 - tests/execution_contract/test_search_dispatch.py 7건 포함 151 passed (HTTP 대역). PostgreSQL 공통·검색·연결 회귀 18 passed. 기존 단위 목록 1255 passed (작업 중 기준). ruff, 변경 pyright 통과. 실키 전환·과금 대사 별도.
+
+## B04 API
+- routers/tenant_search, org_research_search, services/search_probe, search_readiness. 회사 버전과 조직 버전을 따로 검사. 중복 시험은 기존 결과를 반환하고 조직 횟수와 분리. S0 identity/budget/effects는 search_probe 회사 작업에만 회사 범위를 허용. 서버가 꺼져 있거나 단가가 없으면 시험을 거부.
+- tests/authz/test_e07_company_credentials의 신규 GET 404 실패 후 구현. 회사 경로·정책·복호화·검색 65 passed. 시험 HTTP는 CredentialTester 대역. 설정 UI와 별도 PG 시험 진행 예정.

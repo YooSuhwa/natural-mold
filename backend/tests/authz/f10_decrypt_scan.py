@@ -52,6 +52,7 @@ PURPOSES: dict[str, frozenset[str]] = {
     "refresh": frozenset({"credentials/oauth_refresh.py", "credentials/oauth_service.py"}),
     "probe": frozenset(
         {
+            "services/search_probe.py",
             "services/model_test_run.py",
             "routers/credentials.py",
             "services/health_check.py",

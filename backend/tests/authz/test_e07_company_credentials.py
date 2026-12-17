@@ -117,3 +117,70 @@ async def test_enforced_designation_grants_and_revokes(
         assert not any(t[2] == obj and t[1] in ("allowed_org", "consumer") for t in stored(store))
         assert (await client.delete(f"{CREDENTIALS}/{body['id']}")).status_code == 204
         assert not any(t[2] == obj for t in stored(store))
+
+
+SEARCH = f"{TENANT}/search-settings/tavily"
+
+
+async def test_search_selection_version_and_scope(client: AsyncClient, db: AsyncSession) -> None:
+    assert (await client.get(SEARCH)).status_code == 403
+    await make_admin(db)
+    created = await client.post(
+        CREDENTIALS, json={**NEW, "definition_key": "tavily", "allowed_org_ids": [str(TEST_ORG_ID)]}
+    )
+    assert created.status_code == 201, created.text
+    key = created.json()["id"]
+    old = await client.get(SEARCH)
+    assert old.json()["mode"] is None
+    data = {"mode": "bound", "credential_id": key}
+    assert (await client.put(SEARCH, json=data)).status_code == 409
+    headers = {"If-Match": old.headers["etag"]}
+    saved = await client.put(SEARCH, json=data, headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["configured"] and saved.json()["designated_org_count"] == 1
+    assert SECRET not in saved.text
+    assert (await client.put(SEARCH, json=data, headers=headers)).status_code == 409
+    assert (await client.delete(f"{CREDENTIALS}/{key}")).status_code == 409
+    assert (
+        await client.post(SEARCH + "/probe", json={"credential_id": key, "confirm_cost": True})
+    ).status_code == 422
+
+
+async def test_paid_probe_one_send(client: AsyncClient, db: AsyncSession, monkeypatch) -> None:
+    from sqlalchemy import select
+
+    from app.config import settings
+    from app.credentials.tester import CredentialTester, TestResult
+    from app.models.execution_contract import CompanyCharge
+
+    await make_admin(db)
+    monkeypatch.setattr(settings, "research_company_keys", True)
+    monkeypatch.setattr(settings, "research_tavily_enabled", True)
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {TEST_TENANT_ID: [TEST_ORG_ID]})
+    calls = []
+
+    async def fake(self, definition, decrypted_data):
+        calls.append(definition.key)
+        return TestResult(True, 200, SECRET, {})
+
+    monkeypatch.setattr(CredentialTester, "run", fake)
+    created = await client.post(
+        CREDENTIALS, json={**NEW, "definition_key": "tavily", "allowed_org_ids": [str(TEST_ORG_ID)]}
+    )
+    key = created.json()["id"]
+    old = await client.get(SEARCH)
+    saved = await client.put(
+        SEARCH,
+        headers={"If-Match": old.headers["etag"]},
+        json={"mode": "disabled", "unit_price": {"currency": "USD", "amount": "0.01"}},
+    )
+    assert saved.status_code == 200
+    headers = {"Idempotency-Key": "test-only"}
+    body = {"credential_id": key, "confirm_cost": True}
+    for _ in range(2):
+        response = await client.post(SEARCH + "/probe", headers=headers, json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["outcome"] == "success" and SECRET not in response.text
+    assert calls == ["tavily"]
+    assert len((await db.scalars(select(CompanyCharge))).all()) == 1
