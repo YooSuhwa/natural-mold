@@ -56,3 +56,31 @@ def deadline(created: datetime, now: datetime, *limits: datetime | None) -> date
     if now >= end:
         raise ValueError("task_expired")
     return end
+
+
+@dataclass(frozen=True, slots=True)
+class Recovery:
+    live: bool
+    authorized: bool
+    materialized: bool
+    digest: bool
+    queued: bool
+    sent: bool
+    confirmed: bool
+    proven_unsent: bool
+    replacements: int
+
+    def resolve(self) -> str:
+        if self.live:
+            return "leave"
+        if not self.authorized:
+            return "close"
+        if self.materialized != self.digest:
+            return "review"
+        if self.confirmed:
+            return "restore"
+        if self.sent or not self.proven_unsent:
+            return "review"
+        if self.materialized:
+            return "replace" if self.replacements == 0 else "review"
+        return "reclaim" if self.queued else "review"

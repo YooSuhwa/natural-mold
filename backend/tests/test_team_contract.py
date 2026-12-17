@@ -54,3 +54,21 @@ def test_team_label_and_input():
             validate_text("question", value, False)
     with pytest.raises(ValueError, match="invalid_team_input"):
         validate_text("report", "hi", True)
+
+
+def test_recovery_cuts():
+    from dataclasses import replace
+
+    from app.team.contract import Recovery
+
+    queued = Recovery(False, True, False, False, True, False, False, True, 0)
+    assert queued.resolve() == "reclaim"
+    assert replace(queued, digest=True).resolve() == "review"
+    prepared = replace(queued, queued=False, materialized=True, digest=True)
+    assert prepared.resolve() == "replace"
+    assert replace(prepared, replacements=1).resolve() == "review"
+    assert replace(prepared, live=True).resolve() == "leave"
+    sent = replace(prepared, sent=True, proven_unsent=False)
+    assert sent.resolve() == "review"
+    assert replace(sent, confirmed=True).resolve() == "restore"
+    assert replace(sent, confirmed=True, authorized=False).resolve() == "close"
