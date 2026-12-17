@@ -79,6 +79,8 @@ async def test_concurrent_questions_and_rls(engines, monkeypatch):
     ids = await asyncio.wait_for(asyncio.gather(*(submit(i) for i in [0, 0, *range(1, 40)])), 60)
     assert len(set(ids)) == 40 and ids[0] == ids[1]
 
+    await _consume_batch(sessions, root, ids, monkeypatch)
+
     async def reply(key):
         async with tenant_session(ctx, maker=sessions) as db:
             try:
@@ -103,3 +105,45 @@ async def test_concurrent_questions_and_rls(engines, monkeypatch):
         async with tenant_session(other, maker=sessions) as db:
             for table in [Team, Task, TeamSetting, Message]:
                 assert await db.scalar(select(func.count()).select_from(table)) == 0
+
+
+async def _consume_batch(sessions, root, messages, monkeypatch):
+    from langchain.agents import create_agent
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage, HumanMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from app.team.live import TeamModelMiddleware
+    from app.tenancy.checkpoint_audit import run_configurable
+
+    seen = []
+
+    class Model(FakeMessagesListChatModel):
+        def _generate(self, messages, *args, **kwargs):
+            seen.append([str(m.content) for m in messages if isinstance(m, HumanMessage)])
+            return super()._generate(messages, *args, **kwargs)
+
+    monkeypatch.setattr(fence, "async_session", sessions)
+    token = root.fence
+    agent = create_agent(
+        Model(responses=[AIMessage("수신", id="first"), AIMessage("검토", id="second")]),
+        middleware=[TeamModelMiddleware()],
+        checkpointer=InMemorySaver(),
+    )
+    config = run_configurable(str(token.conversation_id), token.run_id, token.tenant.tenant_id)
+    with fence.run_fence_scope(token):
+        for text in ("수집", "확인"):
+            await agent.ainvoke(
+                {"messages": [HumanMessage(text)]},
+                {"configurable": config},
+                durability="sync",
+            )
+    async with tenant_session(token.tenant, maker=sessions) as db:
+        rows = list(await db.scalars(select(Message).order_by(Message.sequence)))
+        assert {m.id for m in rows} == set(messages)
+        assert len(seen) == 2 and len(seen[0]) == 41
+        assert all(str(m.id) in text for m, text in zip(rows, seen[0][1:], strict=True))
+        assert seen[1] == ["수집", "확인"]
+        assert all(m.state == "consumed" and m.read_at and m.consuming_checkpoint for m in rows)
+        assert all(m.model_output_id == "first" and m.model_event_id for m in rows)
+        assert len({m.model_event_id for m in rows}) == 1
