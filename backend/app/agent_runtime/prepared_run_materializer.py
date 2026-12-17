@@ -283,6 +283,7 @@ async def materialize_prepared_lease(
             admission_factory=lambda: admission,
             app_middleware=(
                 guards[ROOT_PATH],
+                *guards[ROOT_PATH].team_inputs(),
                 *((root_budget,) if root_budget else ()),
                 *inputs.custom_middleware,
                 *inputs.root_middleware,

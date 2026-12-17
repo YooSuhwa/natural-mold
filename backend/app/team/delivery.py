@@ -36,7 +36,9 @@ async def checked_body(db: AsyncSession, row: Message, sender: Bound, target: Bo
     return safe
 
 
-async def pending(db: AsyncSession, s: Session, mid: UUID) -> tuple[Team, Bound, Message, str, str]:
+async def pending(
+    db: AsyncSession, s: Session, mid: UUID, *, batch: frozenset[UUID] = frozenset()
+) -> tuple[Team, Bound, Message, str, str]:
     team, target = await s.begin(db)
     task = target.task
     row = await db.scalar(
@@ -46,7 +48,13 @@ async def pending(db: AsyncSession, s: Session, mid: UUID) -> tuple[Team, Bound,
     )
     if not row or row.state not in ("next", "resume", "start", "hold", "reserved") or row.read_at:
         raise deny()
-    sender = await s.bind(db, team, row.sender_id, "send")
+    sender = await s.bind(
+        db,
+        team,
+        row.sender_id,
+        "send",
+        accepted=row.kind in ("share", "report", "reply", "decision", "skip"),
+    )
     safe = await checked_body(db, row, sender, target)
     now = await clock(db)
     blocked, until = await blockers(db, target)
@@ -78,6 +86,7 @@ async def pending(db: AsyncSession, s: Session, mid: UUID) -> tuple[Team, Bound,
         .where(
             Message.recipient_id == task.id,
             Message.sequence < row.sequence,
+            Message.id.not_in(batch),
             Message.state.in_(
                 ("next", "hold", "start", "resume", "reserved", "dispatched", "inflight")
             ),
@@ -88,11 +97,13 @@ async def pending(db: AsyncSession, s: Session, mid: UUID) -> tuple[Team, Bound,
     )
     if prior and mode != "resume":
         raise deny()
+    from_label, _, _ = await screen(db, sender, target, display(sender.task))
+    to_label, _, _ = await screen(db, target, target, display(task))
     details = {
         "message_id": str(mid),
         "kind": row.kind,
-        "from": display(sender.task),
-        "to": display(task),
+        "from": from_label,
+        "to": to_label,
         "from_id": str(sender.task.id),
         "to_id": str(task.id),
         "expires_at": utc(row.expires_at).isoformat(),

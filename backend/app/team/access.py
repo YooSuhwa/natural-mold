@@ -137,7 +137,9 @@ async def authorize_child(
         raise deny()
 
 
-async def _child(db: AsyncSession, actor: Participant, invocation: UUID) -> ConversationChildTask:
+async def _child(
+    db: AsyncSession, actor: Participant, invocation: UUID, *, accepted: bool = False
+) -> ConversationChildTask:
     rows = await db.scalars(
         select(ConversationChildTask)
         .filter_by(current_run_id=actor.run_id, child_agent_id=actor.actor_agent_id)
@@ -146,8 +148,8 @@ async def _child(db: AsyncSession, actor: Participant, invocation: UUID) -> Conv
     for row in rows:
         if (
             row.status in ("running", "awaiting_approval")
-            and uuid5(uuid5(row.child_agent_id, row.checkpoint_ns), row.tool_call_id) == invocation
-        ):
+            or (accepted and row.status == "completed")
+        ) and uuid5(uuid5(row.child_agent_id, row.checkpoint_ns), row.tool_call_id) == invocation:
             return row
     raise deny()
 
@@ -263,7 +265,9 @@ async def join(
     return task
 
 
-async def resolve(db: AsyncSession, team: Team, task_id: UUID, pins: Pins, action: str) -> Bound:
+async def resolve(
+    db: AsyncSession, team: Team, task_id: UUID, pins: Pins, action: str, *, accepted: bool = False
+) -> Bound:
     ctx = pins.context
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     task = await db.scalar(
@@ -310,7 +314,7 @@ async def resolve(db: AsyncSession, team: Team, task_id: UUID, pins: Pins, actio
 
             if not await child_instructions_allowed(db, ctx):
                 raise deny()
-            await _child(db, actor, task.delegation_id)
+            await _child(db, actor, task.delegation_id, accepted=accepted)
     current = await read_policy(db, ctx, actor.actor_agent_id)
     if current.revision < int(task.policy):
         raise deny()

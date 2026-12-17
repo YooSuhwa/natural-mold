@@ -1,5 +1,7 @@
 """Deliver to an already scheduled model step without creating a second charge."""
 
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from typing import Any
 from uuid import UUID, uuid5
 
@@ -15,6 +17,7 @@ from sqlalchemy import select
 from app.agent_runtime.checkpoint_messages import checkpoint_messages, run_checkpoint
 from app.agent_runtime.delegated_child_checkpoint import checked_child_id
 from app.agent_runtime.delegated_child_control import active_child
+from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.model_input_receipt import observe_message_delivery, text_digest
 from app.chat_recovery.fence import RunFence, current_run_fence, open_run_session
 from app.models.team import Message
@@ -26,16 +29,16 @@ from app.team.tools import TeamTool
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 
-async def claim_next(fence: RunFence) -> tuple[UUID, str] | None:
+async def claim_next(fence: RunFence) -> dict[UUID, str]:
     async with open_run_session(fence) as db:
         session = await runtime_session(db, fence, create=bool(active_child()))
         if not session:
-            return None
+            return {}
         await db.commit()
         team, receiver = await session.begin(db)
         if receiver.task.state != "running":
             raise deny()
-        mid = await db.scalar(
+        ids = await db.scalars(
             select(Message.id)
             .where(
                 Message.team_id == team.id,
@@ -45,40 +48,47 @@ async def claim_next(fence: RunFence) -> tuple[UUID, str] | None:
                 Message.expires_at > await clock(db),
             )
             .order_by(Message.sequence)
-            .limit(1)
+            .limit(100)
         )
-        if not mid:
-            return None
-        _, _, row, _, body = await pending(db, session, mid)
-        row.consuming_run_id = fence.run_id
-        row.consuming_generation = fence.generation
-        row.state = "inflight"
+        items: dict[UUID, str] = {}
+        rows = []
+        for mid in ids:
+            _, _, row, _, body = await pending(db, session, mid, batch=frozenset(items))
+            items[mid] = body
+            rows.append(row)
+        for row in rows:
+            row.consuming_run_id = fence.run_id
+            row.consuming_generation = fence.generation
+            row.state = "inflight"
         await db.commit()
-        return mid, body
+        return items
 
 
-async def observe_output(fence: RunFence, mid: UUID, output: str, physical: UUID) -> None:
+async def observe_output(fence: RunFence, mids: set[UUID], output: str, physical: UUID) -> None:
     async with open_run_session(fence) as db:
         session = await runtime_session(db, fence)
         if not session:
             raise deny()
         await session.begin(db)
-        row = await db.scalar(
-            select(Message)
-            .filter_by(
-                id=mid,
-                recipient_id=session.task_id,
-                team_id=session.team_id,
-                state="inflight",
-                consuming_generation=fence.generation,
-                consuming_run_id=fence.run_id,
+        rows = (
+            await db.scalars(
+                select(Message)
+                .where(Message.id.in_(mids))
+                .filter_by(
+                    recipient_id=session.task_id,
+                    team_id=session.team_id,
+                    state="inflight",
+                    consuming_generation=fence.generation,
+                    consuming_run_id=fence.run_id,
+                )
+                .with_for_update()
             )
-            .with_for_update()
-        )
-        if not row or row.model_output_id:
+        ).all()
+        if len(rows) != len(mids) or any(row.model_output_id for row in rows):
             raise deny()
-        row.model_output_id = output
-        row.model_event_id = uuid5(physical, "moldy/spend/0")
+        for row in rows:
+            row.model_output_id = output
+            row.model_event_id = uuid5(physical, "moldy/spend/0")
         await db.commit()
 
 
@@ -147,6 +157,9 @@ async def confirm_saved(fence: RunFence) -> None:
 
 
 class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
+    def __init__(self, permit: Callable[[], AbstractAsyncContextManager[None]] = nullcontext):
+        self.permit = permit
+
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
         fence = current_run_fence()
         if not fence or fence.contract_version != 1:
@@ -154,29 +167,40 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
                 request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
             )
         try:
-            item = await claim_next(fence)
-        except ContractError:
+            async with self.permit():
+                items = await claim_next(fence)
+        except (ContractError, DispatchDeniedError):
             return await handler(
                 request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
             )
-        if not item:
+        if not items:
             return await handler(request)
-        mid, body = item
-        message_id = str(uuid5(mid, "team.input"))
-        incoming = HumanMessage(content=body, id=message_id)
+        incoming = []
+        expected = {}
+        for mid, body in items.items():
+            message_id = str(uuid5(mid, "team.input"))
+            incoming.append(HumanMessage(content=body, id=message_id))
+            expected[message_id] = (str(mid), text_digest(body))
         runs: dict[str, UUID] = {}
         response, matched = await observe_message_delivery(
-            request.override(messages=[*request.messages, incoming]),
+            request.override(messages=[*request.messages, *incoming]),
             handler,
-            {message_id: (str(mid), text_digest(body))},
+            expected,
             physical_runs=runs,
         )
         if len(matched) == 1:
             output = next(iter(matched))
-            await observe_output(fence, mid, output, runs[output])
+            async with self.permit():
+                await observe_output(
+                    fence, {UUID(i) for i in matched[output]}, output, runs[output]
+                )
         return response
 
     async def aafter_model(self, state: AgentState, runtime: Runtime) -> None:
         fence = current_run_fence()
         if fence and fence.contract_version == 1:
-            await confirm_saved(fence)
+            try:
+                async with self.permit():
+                    await confirm_saved(fence)
+            except (ContractError, DispatchDeniedError):
+                return

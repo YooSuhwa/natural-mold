@@ -23,6 +23,7 @@ from tests.test_team_messages import setup
 async def test_active_graph_receives_and_answers_once(db):
     root, a, b = await setup(db)
     q = await send(db, a, "question", "question", "대상 지역?", to=root.task_id)
+    r = await send(db, b, "additional", "report", "추가 자료", to=root.task_id)
     await db.commit()
     fence = root.fence
     inputs = []
@@ -68,7 +69,10 @@ async def test_active_graph_receives_and_answers_once(db):
             durability="sync",
         )
     assert len(inputs) == 2 and sum("대상 지역?" in text for batch in inputs for text in batch) == 1
-    assert str(q.id) in inputs[0][-1]
+    assert str(q.id) in inputs[0][-2] and "추가 자료" in inputs[0][-1]
+    assert len(inputs[1]) == 1
+    await db.refresh(r)
+    assert r.state == "consumed" and r.model_event_id
     assert all("대상 지역?" not in str(m.content) for m in output["messages"])
     await db.refresh(q)
     assert q.state == "consumed" and q.consuming_checkpoint and q.model_event_id

@@ -63,6 +63,7 @@ def prepared_tool_set(
     ask_user_tool: BaseTool | None = None,
     peer_tool: BaseTool | None = None,
     subject: str = "",
+    team: bool = False,
 ) -> PreparedToolSet:
     """Build the selected tool set once, before the marker, with closed origins."""
 
@@ -92,6 +93,22 @@ def prepared_tool_set(
     if stored_policy:
         kept = [i for i, tool in enumerate(tools) if tool.name not in STORED_RESERVED_TOOL_NAMES]
         tools, origins = [tools[i] for i in kept], [origins[i] for i in kept]
+    if team:
+        from app.team.tools import tools as team_tools
+
+        for item in team_tools(child=bool(subject)):
+            if item.name in {t.name for t in tools}:
+                raise unsupported("team_tool_conflict")
+            tools.append(item)
+            origins.append(
+                ToolOrigin(
+                    item.name,
+                    "app",
+                    item.name,
+                    access_class="live_application_resource",
+                    resource_arg="__team_conversation",
+                )
+            )
     if ask_user_tool is not None:
         tools.append(ask_user_tool)
         origins.append(

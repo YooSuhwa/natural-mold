@@ -15,6 +15,14 @@ from app.team.messages import Session
 async def runtime_session(
     db: AsyncSession, fence: RunFence, *, create: bool = False
 ) -> Session | None:
+    from app.models.conversation_run import ConversationRun
+    from app.team.lease import current_lease
+
+    lease = current_lease.get()
+    if lease:
+        run = await db.get_one(ConversationRun, fence.run_id)
+        if not run.runtime_materialized_at or run.runtime_materialization_sha256 != lease.digest:
+            raise deny()
     ctx = fence.tenant
     child = active_child()
     delegation = current_delegation_id()
@@ -25,8 +33,13 @@ async def runtime_session(
             child
             and (
                 child.run_id != fence.run_id
-                or not child.lifecycle.recovery_pin
-                or child.lifecycle.session_scope is not None
+                or (
+                    not lease
+                    and (
+                        not child.lifecycle.recovery_pin
+                        or child.lifecycle.session_scope is not None
+                    )
+                )
             )
         )
     ):

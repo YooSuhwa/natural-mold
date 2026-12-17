@@ -102,6 +102,7 @@ class PreparedRunSources:
     secret_reference_ids: tuple[str, ...] = ()
     versions: Mapping[str, str] | None = None
     run_id: str | None = None
+    team_agents: frozenset[UUID] = frozenset()
 
 
 def _guardrails(sources: PreparedRunSources) -> PreparedGuardrails | None:
@@ -244,6 +245,7 @@ def _child_specs(
             allow_mcp=False,
             stored_policy=_stored(cfg),
             subject=subject,
+            team=child.agent_id in sources.team_agents,
         )
         spec: dict[str, Any] = {
             "name": child.runtime_name,
@@ -330,6 +332,7 @@ def build_preparation_inputs(
         stored_policy=_stored(cfg),
         ask_user_tool=question_tool,
         peer_tool=peer_tool,
+        team=bool(sources.team_agents),
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (
@@ -391,7 +394,12 @@ def build_preparation_inputs(
         else root_tools.tools,
         preloaded_resources={peer_tool.name: [p[0] for p in cfg.room_peer_targets]}
         if peer_tool
-        else {},
+        else {
+            item.name: [str(cfg.thread_id)]
+            for group in [root_tools, *child_sets]
+            for item in group.origins
+            if item.resource_arg == "__team_conversation"
+        },
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,
         subagents=tuple(children),

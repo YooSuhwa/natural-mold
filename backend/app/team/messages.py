@@ -23,11 +23,13 @@ class Session:
     fence: RunFence
     pins: dict[UUID, Pins]
 
-    async def bind(self, db: AsyncSession, team: Team, task_id: UUID, operation: str) -> Bound:
+    async def bind(
+        self, db: AsyncSession, team: Team, task_id: UUID, operation: str, *, accepted: bool = False
+    ) -> Bound:
         proof = self.pins.get(task_id)
         if not proof or proof.context != self.fence.tenant:
             raise deny()
-        return await resolve(db, team, task_id, proof, operation)
+        return await resolve(db, team, task_id, proof, operation, accepted=accepted)
 
     async def begin(self, db: AsyncSession) -> tuple[Team, Bound]:
         team = await lock_team(db, self.fence.tenant, self.team_id, self.fence)
@@ -83,7 +85,8 @@ async def teammates(db: AsyncSession, s: Session) -> list[dict[str, str]]:
             pair(sender, target)
         except ContractError:
             continue
-        result.append({"id": str(task.id), "name": display(task)})
+        label, _, _ = await screen(db, target, sender, display(task))
+        result.append({"id": str(task.id), "name": label})
     return result
 
 

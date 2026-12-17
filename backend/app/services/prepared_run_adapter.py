@@ -314,6 +314,18 @@ class PreparedRunResolver:
                     db, context=request.context, conversation_id=run.conversation_id
                 )
             )
+        from app.team.offers import prepared_agents
+
+        team = (
+            await prepared_agents(
+                db, cfg, [child.agent_id for child in resolved.children if child.agent_id]
+            )
+            if track_child_tasks
+            and run.execution_contract_version == 1
+            and run.source == "chat"
+            and run.run_source == "CHAT"
+            else {}
+        )
         return build_preparation_inputs(
             PreparedRunSources(
                 cfg=cfg,
@@ -325,6 +337,7 @@ class PreparedRunResolver:
                 memory_prompt=memory_prompt,
                 is_trigger_mode=trigger,
                 track_child_tasks=track_child_tasks,
+                team_agents=frozenset(team),
                 secret_reference_ids=(*refs, *resolved.reference_ids),
                 versions={
                     "agent_updated_at": agent.updated_at.isoformat() if agent.updated_at else "",
@@ -336,6 +349,7 @@ class PreparedRunResolver:
                         else {}
                     ),
                     **resolved.versions,
+                    **{f"team:{k}": str(v) for k, v in team.items()},
                 },
                 run_id=str(run.id),
             ),

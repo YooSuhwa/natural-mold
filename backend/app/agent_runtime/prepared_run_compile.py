@@ -141,7 +141,16 @@ def compile_children(
             entries = compiled_subagent_entries(catalog, runnables, child.child_id)
             tail.append(SubAgentMiddleware(backend=backend, subagents=entries))
         if guards is not None:
-            head.append(guards[child.child_id])
+            from app.agent_runtime.lease_bound_tool import LeaseBoundToolMiddleware
+
+            leaf = guards[child.child_id]
+            head.append(leaf)
+            if (
+                isinstance(leaf, LeaseBoundToolMiddleware)
+                and child_controls
+                and child.child_id in child_controls
+            ):
+                head.extend(leaf.team_inputs())
         if usage_guard is not None:
             head.append(usage_guard)
         spec = prepared_child_spec(

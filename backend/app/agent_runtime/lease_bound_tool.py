@@ -98,6 +98,21 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
     def name(self) -> str:
         return f"LeaseBoundToolMiddleware[{self._census.participant}]"
 
+    def team_inputs(self) -> list[AgentMiddleware]:
+        from functools import partial
+
+        from app.team.lease import input_permit
+        from app.team.live import TeamModelMiddleware
+
+        desc = self._census.tool_descriptors.get("reply_team_message")
+        if not desc or desc.resource_arg != "__team_conversation":
+            return []
+        return [
+            TeamModelMiddleware(
+                partial(input_permit, self._lease, self._census, self._session_factory)
+            )
+        ]
+
     def _deny(self, request: ToolCallRequest, code: str) -> ToolMessage:
         call = request.tool_call
         name = str(call.get("name") or "")
@@ -142,6 +157,14 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                 session_factory=self._session_factory,
             ) as permit:
                 live = descriptor.access_class == "live_application_resource"
+                if live and descriptor.resource_arg == "__team_conversation":
+                    from app.team.lease import admitted
+                    from app.team.tools import TeamTool
+
+                    if type(request.tool) is not TeamTool or request.tool.name != name:
+                        return self._deny(request, DESCRIPTOR_NOT_PREPARED)
+                    with admitted(self._lease, self._census, descriptor, permit.archived_bypass):
+                        return await RecoveryToolMiddleware().awrap_tool_call(request, handler)
                 if live and not self._resources_prepared(descriptor, call.get("args")):
                     code = (
                         ORGANIZATION_ARCHIVED

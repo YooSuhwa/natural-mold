@@ -64,3 +64,36 @@ def offer_tools(cfg: AgentConfig, existing: list[BaseTool]) -> bool:
         return False
     existing.extend(options)
     return True
+
+
+async def prepared_agents(
+    db: AsyncSession, cfg: AgentConfig, children: list[UUID]
+) -> dict[UUID, int]:
+    ctx = cfg.org_context
+    if (
+        not settings.inbox_agent_sources_enabled
+        or not available(ctx.tenant_id, ctx.org_id)
+        or not cfg.agent_id
+        or cfg.run_path != "chat"
+        or cfg.room_execution
+        or cfg.runtime_profile != "standard"
+        or cfg.goal_context
+        or cfg.goal_followup
+        or cfg.independent_job
+        or cfg.user_id != str(ctx.user_id)
+    ):
+        return {}
+    parent = UUID(cfg.agent_id)
+    root = await read_policy(db, ctx, parent)
+    if not (root.effective.team_parent or root.effective.team_peer):
+        return {}
+    revisions = {}
+    for agent in children:
+        child = await read_policy(db, ctx, agent)
+        if (root.effective.team_parent and child.effective.team_parent) or (
+            root.effective.team_peer and child.effective.team_peer
+        ):
+            revisions[agent] = child.revision
+    if revisions:
+        revisions[parent] = root.revision
+    return revisions
