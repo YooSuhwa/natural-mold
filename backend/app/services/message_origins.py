@@ -55,7 +55,7 @@ async def message_origins(
             personal_trigger_predicate(ctx),
             ConversationRun.conversation_id == conversation.id,
             private_scope_predicate(ConversationRun, ctx),
-            ConversationRun.source == "trigger",
+            ConversationRun.run_source == "TRIGGER",
             run.source.in_(("scheduled", "run_now")),
         )
     )

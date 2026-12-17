@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useFormatter, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
-import { ScheduleRunList } from '@/features/schedules/components/schedule-run-list'
+import { Skeleton } from '@/components/ui/skeleton'
 import { apiFetch } from '@/lib/api/client'
 import type { TriggerRun } from '@/lib/types'
 import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
@@ -27,7 +27,7 @@ interface Origin {
 function Firing({ origin, owner }: { origin: Origin; owner: string }) {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
-  const t = useTranslations('scheduleCenter.history')
+  const t = useTranslations('chat.inboxMessage')
   const format = useFormatter()
   const scope = currentOrgScope()
   const run = useQuery({
@@ -58,27 +58,39 @@ function Firing({ origin, owner }: { origin: Origin; owner: string }) {
           if (!next) requestAnimationFrame(() => button.current?.focus())
         }}
       >
-        <DialogShell.Header title={t('title')} />
+        <DialogShell.Header
+          title={t('runTitle')}
+          description={redactSensitiveText(origin.title ?? '')}
+        />
         <DialogShell.Body>
-          <ScheduleRunList
-            runs={valid && run.data ? [run.data] : []}
-            loading={run.isFetching}
-            formatDate={(value) =>
-              value
-                ? format.dateTime(new Date(value), {
-                    dateStyle: 'medium',
-                    timeStyle: 'medium',
-                    timeZone: 'Asia/Seoul',
-                  })
-                : ''
-            }
-            labels={{
-              runNow: t('runNow'),
-              scheduled: t('scheduled'),
-              openConversation: t('openConversation'),
-              empty: t('empty'),
-            }}
-          />
+          {run.isFetching ? (
+            <Skeleton className="h-12 w-full" />
+          ) : valid && run.data ? (
+            <div className="min-w-0 space-y-3 text-sm">
+              <p className="flex flex-wrap gap-2 text-muted-foreground">
+                <span>{run.data.source === 'run_now' ? t('manual') : t('scheduled')}</span>
+                <time dateTime={run.data.started_at}>
+                  {format.dateTime(
+                    new Date(
+                      /(Z|[+-]\d\d:\d\d)$/.test(run.data.started_at)
+                        ? run.data.started_at
+                        : run.data.started_at + 'Z',
+                    ),
+                    { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Seoul' },
+                  )}
+                </time>
+              </p>
+              <p role="status">
+                {run.data.status === 'success'
+                  ? t('status.success')
+                  : run.data.status === 'running' || run.data.status === 'queued'
+                    ? t('running')
+                    : t('ended')}
+              </p>
+            </div>
+          ) : (
+            <p role="alert">{t('unavailable')}</p>
+          )}
         </DialogShell.Body>
       </DialogShell>
     </>

@@ -429,7 +429,12 @@ async def _prepare_agent(
     timings["build_agent_ms"] = int((time.perf_counter() - build_started) * 1000)
     last_mark = time.perf_counter()
 
-    lc_messages = runtime_attr("convert_to_langchain_messages")(messages_history)
+    convert = runtime_attr("convert_to_langchain_messages")
+    lc_messages = (
+        convert(messages_history, schedule=True)
+        if cfg.run_path == "trigger"
+        else convert(messages_history)
+    )
     mark_timing("messages_ms")
     configurable: dict[str, Any] = {
         "thread_id": cfg.thread_id,

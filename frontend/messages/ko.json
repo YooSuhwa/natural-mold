@@ -3733,6 +3733,10 @@
       "cancel": "지금 반영 취소"
     },
     "inboxMessage": {
+      "runTitle": "예약 작업 실행 내역",
+      "running": "진행 중",
+      "ended": "실행 종료",
+      "unavailable": "이 실행 내역을 볼 수 없어요.",
       "scheduled": "예약된 작업으로 전송됨",
       "manual": "직접 실행한 작업",
       "agentInput": "에이전트가 보낸 메시지",

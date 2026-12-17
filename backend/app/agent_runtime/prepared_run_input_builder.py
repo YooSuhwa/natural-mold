@@ -375,7 +375,11 @@ def build_preparation_inputs(
         room_context=cfg.room_execution,
         thread_id=cfg.thread_id,
         system_prompt=prompt,
-        messages=tuple(convert_to_langchain_messages(sources.messages_history)),
+        messages=tuple(
+            convert_to_langchain_messages(
+                sources.messages_history, schedule=cfg.run_path == "trigger"
+            )
+        ),
         model=sources.model,
         snapshot_catalog=builder.build(),
         run_root=sources.run_root,

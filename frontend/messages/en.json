@@ -3733,6 +3733,10 @@
       "cancel": "Cancel apply now"
     },
     "inboxMessage": {
+      "runTitle": "Scheduled task run",
+      "running": "In progress",
+      "ended": "Run ended",
+      "unavailable": "This run is unavailable.",
       "scheduled": "Sent by a scheduled task",
       "manual": "Run manually",
       "agentInput": "Message from an agent",
