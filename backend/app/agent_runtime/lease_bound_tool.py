@@ -146,6 +146,11 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
         descriptor = self._census.tool_descriptors.get(name)
         if descriptor is None:
             return self._deny(request, DESCRIPTOR_NOT_PREPARED)
+        from app.team.split import child_scope
+
+        item = child_scope.get()
+        if item and item.dynamic and descriptor.resource_arg != "__team_conversation":
+            return self._deny(request, DESCRIPTOR_NOT_PREPARED)
         if descriptor.operation_kind == ORCHESTRATION_ADMISSION:
             return self._deny(request, LIVE_RESOURCE_NOT_PREPARED)
         try:

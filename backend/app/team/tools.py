@@ -31,6 +31,15 @@ class Send(Members):
     required: StrictBool = False
 
 
+class StartTask(Members):
+    subagent_type: str
+    description: str
+
+
+class WaitTask(Members):
+    task_id: UUID
+
+
 class Wait(Members):
     question_id: UUID
 
@@ -87,11 +96,19 @@ async def _execute(name: str, **args: Any) -> str:
         reference_task = None
         wake = None
         try:
-            s = await runtime_session(db, fence)
+            s = await runtime_session(db, fence, create=name == "start_team_task")
             if not s:
                 raise deny()
             result: object
-            if name == "list_teammates":
+            if name == "start_team_task":
+                from app.team.split import begin
+
+                result = await begin(db, s, call.call_id, **args)
+            elif name == "wait_team_task":
+                from app.team.split import collect
+
+                result = await collect(db, s, call.call_id, **args)
+            elif name == "list_teammates":
                 result = await teammates(db, s)
             elif name == "wait_for_reply":
                 from app.team.messages import register_wait
@@ -156,7 +173,7 @@ async def _execute(name: str, **args: Any) -> str:
         return content
 
 
-def tools(*, child: bool, independent: bool = False) -> list[TeamTool]:
+def tools(*, child: bool, independent: bool = False, split: bool = False) -> list[TeamTool]:
     def make(name: str, description: str, schema: type[BaseModel]) -> TeamTool:
         async def invoke(**args: Any) -> str:
             return await _execute(name, **args)
@@ -175,6 +192,24 @@ def tools(*, child: bool, independent: bool = False) -> list[TeamTool]:
             Decision,
         ),
     ]
+    if split and not child:
+        common.extend(
+            [
+                make(
+                    "start_team_task",
+                    "Start a collaborative task by subagent_type and description. "
+                    "Use wait_team_task with the returned task_id. "
+                    "Answer questions before waiting again.",
+                    StartTask,
+                ),
+                make(
+                    "wait_team_task",
+                    "Wait for the task result or a question. "
+                    "Call alone. After answering, wait again with the same task_id.",
+                    WaitTask,
+                ),
+            ]
+        )
     if child:
         common.extend(
             [

@@ -243,6 +243,14 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
         fence = current_run_fence()
+        from app.chat_recovery.fence import ExecutionPermissionChanged
+        from app.team.split import child_scope
+
+        split = child_scope.get()
+        if split and (not fence or fence != split.fence):
+            raise ExecutionPermissionChanged("Missing team authority")
+        if split and split.dynamic:
+            request = request.override(tools=[t for t in request.tools if isinstance(t, TeamTool)])
         if not fence or fence.contract_version != 1:
             return await handler(
                 request.override(tools=[t for t in request.tools if not isinstance(t, TeamTool)])
@@ -251,7 +259,8 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             async with self.permit():
                 items = await claim_next(fence)
         except (ContractError, DispatchDeniedError) as exc:
-            from app.chat_recovery.fence import ExecutionPermissionChanged
+            if split:
+                raise ExecutionPermissionChanged("Missing team authority") from exc
             from app.models.conversation_run import ConversationRun
             from app.team.parking import RESUME
 

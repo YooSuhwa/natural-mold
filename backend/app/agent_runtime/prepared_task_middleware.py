@@ -114,6 +114,7 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
     ) -> None:
         super().__init__()
         self.tools = []
+        self._team_workers: dict[Any, Any] = {}
         self._level = catalog.level(parent_path)
         self._parent_path = parent_path
         ids = {child.child_id for child in self._level.values()}
@@ -137,6 +138,22 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
         handler: Callable[[ToolCallRequest], Awaitable[ToolResult]],
     ) -> ToolResult:
         if request.tool_call.get("name") != TASK_TOOL_NAME:
+            if self._parent_path == ROOT_PATH and request.tool_call.get("name") in (
+                "start_team_task",
+                "wait_team_task",
+            ):
+                from app.team.split import route
+                from app.team.tools import TeamTool
+
+                if isinstance(request.tool, TeamTool):
+                    return await route(
+                        request,
+                        handler,
+                        self._level,
+                        self._child_controls,
+                        self._team_workers,
+                        self._dispatch,
+                    )
             return await handler(request)
         return await self._dispatch(request)
 
@@ -163,6 +180,16 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
                 name=TASK_TOOL_NAME,
                 tool_call_id=invocation_id,
             )
+        if (
+            child.name == "temporary-researcher"
+            and child.child_id not in self._child_controls
+            and "send_team_message" in child.tools
+        ):
+            from app.team.split import child_scope
+
+            active = child_scope.get()
+            if not active or not active.dynamic or active.path != child.child_id:
+                raise DispatchDeniedError("child_control_not_prepared")
         parent_task_id = invoking_task_id(runtime.config, self._parent_path)
         variant = requested_variant(runtime.config)
         runnable = self._runnables.get((child.child_id, variant))

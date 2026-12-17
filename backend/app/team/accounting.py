@@ -74,7 +74,7 @@ async def settle_reply(
         if (
             not actor
             or actor != (call.actor_agent_id or run.agent_id)
-            or call.delegation_id != (delegation if mode == "delegated" else None)
+            or call.delegation_id != (delegation if mode in ("delegated", "dynamic") else None)
             or item != str(call.delegation_id or "single")
             or call.cost_usd is None
             or not call.usage_date

@@ -162,6 +162,27 @@ async def settle(
             await close_delivery(
                 db, row, "history" if row.kind in ("share", "report") else "canceled"
             )
+    if stopped or team.closed:
+        from app.models.team import Split, SplitAttempt
+
+        ended = {tasks[tid].delegation_id for tid in stopped}
+        for entry in await db.scalars(
+            select(Split)
+            .filter_by(team_id=team.id)
+            .where(Split.state.in_(("queued", "running", "waiting", "done")))
+            .with_for_update()
+        ):
+            if (
+                team.closed
+                or entry.delegation_id in ended
+                or (root and (root.id in stopped or root.state == "idle"))
+            ):
+                entry.state = "cancelled"
+                entry.result = entry.result_digest = None
+                for attempt in await db.scalars(
+                    select(SplitAttempt).filter_by(invocation_id=entry.id).with_for_update()
+                ):
+                    attempt.state = "revoked"
     for tid in stopped:
         task = tasks[tid]
         task.interrupt = task.waiting_for = None

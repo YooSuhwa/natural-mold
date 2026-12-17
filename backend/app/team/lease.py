@@ -27,6 +27,10 @@ def admitted(
 ) -> Iterator[None]:
     fence = current_run_fence()
     child = active_child()
+    from app.team.split import child_scope
+
+    split = child_scope.get()
+    dynamic = split and split.dynamic
     binding = lease.binding
     if (
         archived
@@ -50,7 +54,15 @@ def admitted(
                 or dict(fence.child_paths).get(census.participant) != child.lifecycle.child_agent_id
             )
         )
-        or (not child and census.participant != "root")
+        or (
+            split
+            and (
+                split.path != census.participant
+                or split.lease.token != lease.token
+                or split.fence != fence
+            )
+        )
+        or (not child and not dynamic and census.participant != "root")
     ):
         raise DispatchDeniedError("team_unavailable")
     token = current_lease.set(lease)

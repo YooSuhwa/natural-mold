@@ -325,6 +325,17 @@ def build_preparation_inputs(
     from app.agent_runtime.room_peer_tool import RoomPeerTool
 
     peer_tool = RoomPeerTool.for_config(cfg) if not trigger and not cfg.independent_job else None
+    from app.config import settings
+
+    split = bool(
+        settings.team_split_enabled
+        and sources.team_agents
+        and sources.track_child_tasks
+        and not cfg.independent_job
+        and not cfg.async_subagents
+        and not cfg.agent_skills
+        and not cfg.tools_config
+    )
     root_tools = prepared_tool_set(
         readable_goal_tool_configs(configs) if cfg.goal_followup else configs,
         create_tool=bindings.create_tool_for_runtime,
@@ -333,12 +344,46 @@ def build_preparation_inputs(
         ask_user_tool=question_tool,
         peer_tool=peer_tool,
         team=bool(sources.team_agents),
+        split=split,
         background_member=cfg.independent_job,
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (
         _child_specs(sources, bindings) if allow_children else ([], {}, [])
     )
+    if split:
+        from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
+        from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY
+        from app.team.split import TEMP
+
+        if any(c["name"] == TEMP for c in children):
+            raise unsupported("team_role_conflict")
+        temporary = prepared_tool_set(
+            [],
+            create_tool=bindings.create_tool_for_runtime,
+            allow_mcp=False,
+            stored_policy=True,
+            subject="temporary:",
+            team=True,
+        )
+        children.append(
+            {
+                "name": TEMP,
+                "description": "Temporary researcher for start_team_task only.",
+                "system_prompt": "Research the assigned question. "
+                "Only use team messages. Do not use files or other tools.",
+                ACTOR_ID_KEY: GENERAL_PURPOSE_ACTOR,
+                "tools": list(temporary.tools),
+            }
+        )
+        child_sets.append(temporary)
+        child_tools[f"root/{TEMP}"] = temporary.names
+        prompt += (
+            "\nStart a collaborative assignment with start_team_task. "
+            "Use temporary-researcher for a temporary role. "
+            "Wait by task_id. "
+            "Answer any question and wait again before finishing."
+        )
     if trigger or cfg.unattended_approval is not None:
         _refuse_unattended_approvals(sources, bindings, root_tools, child_sets)
     goal_middleware: list[AgentMiddleware[Any, Any, Any]] = []

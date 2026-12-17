@@ -145,10 +145,9 @@ def compile_children(
 
             leaf = guards[child.child_id]
             head.append(leaf)
-            if (
-                isinstance(leaf, LeaseBoundToolMiddleware)
-                and child_controls
-                and child.child_id in child_controls
+            if isinstance(leaf, LeaseBoundToolMiddleware) and (
+                (child_controls and child.child_id in child_controls)
+                or child.name == "temporary-researcher"
             ):
                 head.extend(leaf.team_inputs())
         if usage_guard is not None:

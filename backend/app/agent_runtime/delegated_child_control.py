@@ -424,6 +424,13 @@ def current_delegation_id() -> UUID | None:
     """Stable across instruction toggles and resumes of the same checkpoint."""
     child = _invocation.get()
     if not child:
+        from app.team.split import child_scope
+
+        split = child_scope.get()
+        if split and split.dynamic:
+            if current_run_fence() != split.fence:
+                raise ChildTaskStopped("revoked")
+            return split.delegation
         return None
     fence = current_run_fence()
     if fence and child.run_id != fence.run_id:

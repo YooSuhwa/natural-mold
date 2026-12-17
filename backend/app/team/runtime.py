@@ -25,6 +25,13 @@ async def runtime_session(
         not run.runtime_materialized_at or run.runtime_materialization_sha256 != lease.digest
     ):
         raise deny()
+    from app.team.split import child_scope
+
+    split = child_scope.get()
+    if split and split.dynamic:
+        from app.team.split import dynamic_session
+
+        return await dynamic_session(db, fence, split)
     ctx = fence.tenant
     child = active_child()
     delegation = current_delegation_id()
@@ -113,7 +120,9 @@ async def runtime_session(
         .join(Participant, Participant.participant_id == Task.participant_id)
         .where(Task.team_id == team.id, Participant.run_id == fence.run_id)
     ):
-        pins[task.id] = Pins(ctx, fence.pins_for(person.actor_agent_id if task.number else None))
+        pins[task.id] = Pins(
+            ctx, fence.pins_for(person.actor_agent_id if task.mode == "delegated" else None)
+        )
         if (
             task.delegation_id == (delegation or root.request_id)
             and task.participant_id == actor.participant_id

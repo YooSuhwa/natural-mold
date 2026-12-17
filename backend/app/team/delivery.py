@@ -231,7 +231,7 @@ async def dispatch_batch(
     from app.team.parking import price
 
     task = receiver.task
-    delegated = task.mode == "delegated"
+    delegated = task.mode in ("delegated", "dynamic")
     actor = receiver.participant.actor_agent_id
     if (
         not actor

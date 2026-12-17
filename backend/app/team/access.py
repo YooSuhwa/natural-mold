@@ -364,6 +364,27 @@ async def resolve(
                 raise deny() from exc
         elif snapshot(await original(db, run), pins) != task.runtime_digest:
             raise deny()
+    elif task.mode == "dynamic":
+        from app.models.team import Split
+
+        delegation = await db.scalar(
+            select(Split).filter_by(
+                **owner(ctx),
+                team_id=team.id,
+                id=task.delegation_id,
+                run_id=run.id,
+                child_agent_id=None,
+            )
+        )
+        if (
+            not delegation
+            or actor.parent_path_id
+            or delegation.delegation_id != task.delegation_id
+            or delegation.state in ("cancelled", "failed", "review")
+        ):
+            raise deny()
+        if action != "publish" and not settings.team_split_enabled:
+            raise deny()
     elif task.mode != "root":
         raise deny()
     if action != "publish":

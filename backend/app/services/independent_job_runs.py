@@ -232,7 +232,9 @@ async def open_agent_task_count(
     db: AsyncSession, conversation_id: UUID, context: OrgContext
 ) -> int:
     runs = await agent_task_runs(db, conversation_id, context)
-    opened = sum(run.open for run in runs)
+    opened = sum(run.open for run in runs) + await split_count(
+        db, conversation_id, context, working=False
+    )
     ended = [run.job_id for run in runs if not run.open and not run.stopped]
     if not ended:
         return opened
@@ -456,3 +458,27 @@ async def notification_job_is_visible(
     return job_id in await notification_jobs_visible(
         db, {job_id: (conversation_id, run_id)}, context
     )
+
+
+async def split_count(
+    db: AsyncSession, conversation_id: UUID, context: OrgContext, *, working: bool
+) -> int:
+    from app.models.team import Split, Team
+
+    states = ("running",) if working else ("queued", "running", "waiting")
+    count = await db.scalar(
+        select(func.count(Split.id))
+        .join(Team, Team.id == Split.team_id)
+        .where(
+            Team.conversation_id == conversation_id,
+            Team.closed.is_(False),
+            Split.state.in_(states),
+            Split.tenant_id == context.tenant_id,
+            Split.org_id == context.org_id,
+            Split.user_id == context.user_id,
+            Team.tenant_id == context.tenant_id,
+            Team.org_id == context.org_id,
+            Team.user_id == context.user_id,
+        )
+    )
+    return int(count or 0)

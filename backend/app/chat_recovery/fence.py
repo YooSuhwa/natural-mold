@@ -222,7 +222,9 @@ async def authorize_boundary(
 
         target = dict(fence.child_paths).get(participant_path)
         if not target and participant_path != f"root/{GENERAL_PURPOSE_NAME}":
-            raise ExecutionPermissionChanged("Unbound prepared participant")
+            from app.team.split import check_dynamic_boundary
+
+            await check_dynamic_boundary(db, fence, participant_path)
         agent_id = target
     pid = await db.scalar(
         select(Participant.participant_id).where(
