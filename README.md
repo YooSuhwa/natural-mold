@@ -391,6 +391,8 @@ Personal and company installations require inspection by default. For local deve
 
 For packages with dependency manifests, prepare offline OSV archives in `PyPI/all.zip` and `npm/all.zip` under the source directory. From `backend/`, run `uv run --no-sync python -m app.skills.intake.osv "$SOURCE" "$DEST" "$COLLECTED_AT" "$PYPI_SHA256" "$NPM_SHA256"` with a timezone-aware ISO 8601 timestamp less than seven days old and verified hashes. Set `SKILL_OSV_ROOT` to the absolute path of `$DEST/current` and restart the API and worker.
 
+To fetch the public PyPI and npm archives directly, run `uv run --no-sync python -m scripts.refresh_skill_osv --download "$DEST"` in `backend/` on a host with the pinned inspector image. The command checks transport checksums and archive structure, then runs two offline samples before switching `$DEST/current`. A failure leaves the current snapshot in place. Refresh before seven days have elapsed since the older upstream modification time. Previous bundles remain available for recovery. The command does not schedule updates.
+
 Private chat imports and the evaluation worker default to enabled. Use `SKILL_INTAKE_CHAT_ENABLED=false` or `SKILL_EVALUATION_ENABLED=false` to disable them. Paid evaluations require a priced model, cost approval and separate consent for external transfer. Installation grants no command execution privileges.
 
 ### Skill sandbox

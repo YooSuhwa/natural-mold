@@ -315,3 +315,73 @@ async def test_install_and_reuse_never_generate_cases(embedded, client, db, tmp_
         assert not await db.scalar(select(SkillEvaluationRun))
         blocked.assert_not_called()
     assert requests[0] == requests[1]
+
+
+@pytest.mark.parametrize("failure", ["checksum", "size", "stale", "sample", None])
+async def test_osv_refresh_stages_and_validates_before_switch(tmp_path, monkeypatch, failure):
+    import base64
+    from email.utils import format_datetime
+
+    from scripts import refresh_skill_osv as updater
+
+    store = tmp_path / "snapshots"
+    first = osv.activate(tmp_path, store, workflow.now() - timedelta(days=1), _bundle(tmp_path))
+    monkeypatch.setattr(settings, "skill_inspector_image", "sha256:" + "1" * 64)
+    monkeypatch.setattr(settings, "skill_osv_root", str(store / "current"))
+    seen = []
+    samples = []
+
+    def respond(request):
+        name = request.url.path.split("/")[1]
+        assert (
+            str(request.url) == f"https://osv-vulnerabilities.storage.googleapis.com/{name}/all.zip"
+        )
+        seen.append(name)
+        raw = (tmp_path / name / "all.zip").read_bytes()
+        md5 = base64.b64encode(hashlib.md5(raw, usedforsecurity=False).digest()).decode()
+        stamp = workflow.now() - timedelta(days=8 if failure == "stale" else 0)
+        return httpx.Response(
+            200,
+            headers={
+                "content-length": str(len(raw) - int(failure == "size")),
+                "last-modified": format_datetime(stamp),
+                "x-goog-hash": "crc32c=stub, md5=" + ("wrong" if failure == "checksum" else md5),
+            },
+            stream=httpx.ByteStream(raw),
+        )
+
+    def client(**opts):
+        assert opts["https_only"] and opts["ssrf_guard"]
+        assert not opts["follow_redirects"] and not opts["environment_proxies"]
+        return httpx.AsyncClient(transport=httpx.MockTransport(respond))
+
+    async def scan(pkg, profile):
+        assert (store / "current").resolve() == first
+        assert settings.skill_osv_root != str(store / "current")
+        assert scanner.osv_version() not in {"missing", "expired"}
+        samples.append(pkg.name)
+        return {
+            "complete": True,
+            "findings": [] if failure == "sample" and len(samples) == 2 else [{"rule_id": "SC4"}],
+        }
+
+    monkeypatch.setattr(updater, "outbound_http_client", client)
+    monkeypatch.setattr(scanner, "scan", scan)
+    if failure:
+        with pytest.raises(
+            ValueError,
+            match={
+                "checksum": "checksum",
+                "size": "declared size",
+                "stale": "expired",
+                "sample": "sample did not match",
+            }[failure],
+        ):
+            await updater.refresh(store)
+        assert (store / "current").resolve() == first
+    else:
+        fresh = await updater.refresh(store)
+        assert (store / "current").resolve() == fresh != first
+        assert seen == ["PyPI", "npm"] and samples == ["sample-PyPI", "sample-npm"]
+    assert settings.skill_osv_root == str(store / "current")
+    assert first.is_dir()

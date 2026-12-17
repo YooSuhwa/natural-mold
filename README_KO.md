@@ -360,6 +360,8 @@ uv run --no-sync python -m app.skills.intake.osv "$SOURCE" "$DEST" "$COLLECTED_A
 
 `COLLECTED_AT`은 시간대를 포함한 ISO 8601 형식입니다. `SKILL_OSV_ROOT`를 `DEST/current`의 절대 경로로 설정하고 API와 워커를 재시작하세요. 설치 도구는 확인한 자료만 교체합니다. 버전이 불분명한 의존성은 먼저 고정하세요.
 
+공식 OSV 자료를 직접 받으려면 검사 이미지가 준비된 호스트의 `backend/`에서 `uv run --no-sync python -m scripts.refresh_skill_osv --download "$DEST"`를 실행하세요. 이 명령은 공개 PyPI·npm 자료만 내려받습니다. 전송 체크섬과 압축 구조를 확인하고 네트워크를 끈 검사기가 두 표본에서 모두 일치 항목을 찾으면 `$DEST/current`를 교체합니다. 실패하면 현재 자료를 유지합니다. 오래된 자료의 유효기간이 늘어나지 않도록 두 자료 중 더 이른 수정 시각부터 7일이 지나기 전에 다시 실행하세요. 이전 묶음은 복구용으로 남습니다. 자동 갱신은 등록하지 않습니다.
+
 비공개 채팅 반입과 평가 워커는 기본으로 켜집니다. 각각 `SKILL_INTAKE_CHAT_ENABLED=false`, `SKILL_EVALUATION_ENABLED=false`로 끌 수 있습니다. 유료 평가에는 모델과 단가 설정, 견적별 비용 승인과 외부 전송 동의가 모두 필요합니다. 설치 확인은 평가나 명령 실행을 승인하지 않습니다.
 
 ### 스킬 샌드박스
