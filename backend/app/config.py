@@ -66,11 +66,11 @@ class Settings(AuthzSettings):
 
     google_cse_id: str = ""
 
-    basic_tools_v2: bool = False
+    basic_tools_v2: bool = True
     calculator_disabled: bool = False
     tool_installation_v2: bool = False
-    research_company_keys: bool = False
-    research_tavily_enabled: bool = False
+    research_company_keys: bool = True
+    research_tavily_enabled: bool = True
 
     google_chat_webhook_url: str = ""
 

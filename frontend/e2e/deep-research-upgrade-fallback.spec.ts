@@ -121,6 +121,28 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
   ).organization
   await apiPostJson(request, `${API_BASE}/api/me/active-org`, csrf, { org_id: org.id })
   try {
+    const readiness = () => apiGetJson(request, `${API_BASE}/api/orgs/${org.id}/research-readiness`)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/settings/organization')
+    await expect(
+      page.getByText('조직 관리자가 리서치 검색 제공자와 월 호출 한도를 설정해야 합니다.').first(),
+    ).toBeVisible()
+    expect(await readiness()).toMatchObject({
+      providers: {
+        tavily: { ready: false, reason: 'policy_required' },
+        searxng: { ready: false, reason: 'policy_required' },
+      },
+      remaining: 0,
+    })
+    await setProviders(request, csrf, org.id, ['tavily', 'searxng'])
+    expect(await readiness()).toMatchObject({
+      providers: { tavily: { ready: false, reason: 'not_configured' }, searxng: { ready: true } },
+      remaining: 4,
+    })
+    await page.reload()
+    await expect(page.getByText('회사 검색 키를 선택해 주세요.')).toBeVisible()
+    expect((await observations()).calls).toEqual(baseline.calls)
+    await page.setViewportSize({ width: 1280, height: 800 })
     const company = `${API_BASE}/api/tenants/${home.tenant_id}`
     const key = id.parse(
       await apiPostJson(request, `${company}/credentials`, csrf, {
@@ -162,6 +184,10 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
       { provider: 'tavily', status: 200, time_range: 'probe' },
     ])
     await setProviders(request, csrf, org.id, ['tavily', 'searxng'])
+    expect(await readiness()).toMatchObject({
+      providers: { tavily: { ready: true }, searxng: { ready: true } },
+      remaining: 4,
+    })
     const items = z
       .array(id.extend({ slug: z.string() }))
       .parse(
@@ -225,6 +251,39 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
         system_prompt: 'Use the attached Deep Research skill to find sources.',
       }),
     )
+    const basic = id.parse(
+      await apiPostJson(request, `${API_BASE}/api/agents/${agent.id}/conversations`, csrf, {
+        title: 'Default tools',
+      }),
+    )
+    await page.goto(`/agents/${agent.id}/conversations/${basic.id}`)
+    const basicRun = await sendMessageForRun(page, basic.id, 'E2E_DEFAULT_TOOLS')
+    await waitForRunStatus(request, basic.id, basicRun, 'completed', 90000)
+    const stored = z
+      .object({
+        messages: z.array(
+          z.object({
+            role: z.string(),
+            content: z.string(),
+            tool_calls: z.array(z.object({ name: z.string() })).nullable(),
+          }),
+        ),
+      })
+      .parse(await apiGetJson(request, `${API_BASE}/api/conversations/${basic.id}/messages`))
+    expect(stored.messages.flatMap((m) => m.tool_calls?.map((t) => t.name) ?? [])).toEqual([
+      'resolve_relative_date',
+      'calculator',
+    ])
+    const outputs = stored.messages
+      .filter((m) => m.role === 'tool')
+      .map((m) => JSON.parse(m.content))
+    expect(outputs).toEqual([
+      expect.objectContaining({ success: true, period_id: expect.any(String) }),
+      { result: '0.3' },
+    ])
+    await page.reload()
+    await expect(page.getByText('Default tools complete.', { exact: true })).toBeVisible()
+    expect((await observations()).calls).toEqual(afterProbe.calls)
     const paid = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_PAID')
     expect(JSON.parse(paid.result)).toMatchObject({
       provider: 'tavily',
@@ -279,6 +338,12 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     await expect(page.getByText(/요청한 기간을 지원하는 검색 제공자가 없습니다/)).toBeVisible()
     expect((await observations()).calls).toEqual(observed.calls)
     await setProviders(request, csrf, org.id, [])
+    expect(await readiness()).toMatchObject({
+      providers: {
+        tavily: { ready: false, reason: 'disabled' },
+        searxng: { ready: false, reason: 'disabled' },
+      },
+    })
     const blocked = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_BLOCKED')
     expect(blocked.result).toMatch(/not enabled/i)
     await expect(page.getByText(/검색이 허용되지 않았습니다/)).toBeVisible()

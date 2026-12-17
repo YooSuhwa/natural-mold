@@ -15,9 +15,14 @@ from app.services.orgs.info import OrgMutationRequest
 from app.services.orgs.versioning import bump_version, require_current_version, utc_timestamp
 
 
-def research_search_policy_view(organization: Organization) -> ResearchSearchPolicyView:
+def stored_search_policy(organization: Organization) -> ResearchSearchPolicy | None:
+    """Missing settings grant neither a provider nor a monthly budget."""
     value = organization.settings.get(RESEARCH_SEARCH_POLICY_KEY)
-    policy = ResearchSearchPolicy.model_validate(value) if value is not None else None
+    return ResearchSearchPolicy.model_validate(value) if value is not None else None
+
+
+def research_search_policy_view(organization: Organization) -> ResearchSearchPolicyView:
+    policy = stored_search_policy(organization)
     return ResearchSearchPolicyView(
         policy=policy, updated_at=utc_timestamp(organization.updated_at)
     )

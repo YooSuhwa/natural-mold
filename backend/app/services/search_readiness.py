@@ -13,11 +13,12 @@ from app.credentials.company_use import (
     designated_to,
     is_company_credential,
 )
+from app.feature_settings import CHAT_EXECUTION_CONTRACT, decide, stored_values
 from app.models.agent import Agent
 from app.models.organization import Organization, Tenant
 from app.models.research_search_usage import ResearchSearchUsage
 from app.schemas.search_settings import ProviderState, Readiness
-from app.services.orgs.research_search import research_search_policy_view
+from app.services.orgs.research_search import stored_search_policy
 from app.services.search_credentials import SearchPolicyError, resolve_company_key, selection
 from app.tenancy.limit_usage import period_of
 
@@ -29,8 +30,10 @@ async def _reason(
         return "stopped"
     try:
         config = selection(tenant)
-        if not config or not config.credential_id:
+        if not config:
             return "not_configured"
+        if not config.credential_id:
+            return "company_disabled"
         key = await resolve_company_key(db, tenant, config.credential_id, lock=False)
         if not await designated_to(db, key, org.id):
             return "not_designated"
@@ -49,19 +52,24 @@ async def readiness(
     db: AsyncSession, org: Organization, *, caller: UUID | None = None
 ) -> Readiness:
     tenant = await db.get_one(Tenant, org.tenant_id)
-    policy = research_search_policy_view(org).policy
+    policy = stored_search_policy(org)
     month = period_of(tenant.settings)
     counter = await db.get(ResearchSearchUsage, (tenant.id, org.id, month.start))
     remaining = max(
         0, (policy.monthly_attempt_limit if policy else 0) - (counter.attempts if counter else 0)
     )
+    contract = decide(CHAT_EXECUTION_CONTRACT, stored_values(tenant.settings, org.settings))
     states = {}
     for provider in ("tavily", "searxng"):
         reason = None
-        if not policy or provider not in policy.providers:
+        if policy is None:
+            reason = "policy_required"
+        elif provider not in policy.providers:
             reason = "disabled"
         elif not settings.research_company_keys or not available(tenant.id, org.id):
             reason = "stopped"
+        elif contract.value is not True:
+            reason = "contract_disabled"
         elif not remaining:
             reason = "exhausted"
         elif provider == "tavily":

@@ -139,6 +139,28 @@ def test_inconsistent_search_policies_are_rejected(input_values: dict[str, objec
         ResearchSearchPolicy.model_validate(input_values)
 
 
+async def test_web_permissions_do_not_grant_research_search(
+    db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
+) -> None:
+    await grant_admin(db, org_fixture)
+    root = f"/api/orgs/{org_fixture.first}/research-"
+    web = root + "web-policy"
+    original = await raw_client.get(web)
+    headers = {**org_fixture.session.headers(), "If-Match": original.headers["etag"]}
+    saved = await raw_client.put(
+        web,
+        headers=headers,
+        json={"general_search_enabled": True, "fetch_enabled": True, "monthly_fetch_limit": 2},
+    )
+    assert saved.status_code == 200
+    assert (await raw_client.get(root + "search-policy")).json()["policy"] is None
+    state = (await raw_client.get(root + "readiness")).json()
+    assert state["remaining"] == 0
+    assert state["providers"] == {
+        name: {"ready": False, "reason": "policy_required"} for name in ("tavily", "searxng")
+    }
+
+
 async def test_web_policy_shares_version_and_readiness_hides_destinations(
     db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
 ) -> None:
@@ -169,6 +191,7 @@ async def test_web_policy_shares_version_and_readiness_hides_destinations(
     assert (
         await raw_client.put(root + "search-policy", headers=headers, json=payload)
     ).status_code == 200
+    assert (await raw_client.get(web)).json()["policy"] == saved.json()["policy"]
     ready = await raw_client.get(root + "readiness")
     assert (
         ready.json()["remaining"] == 5

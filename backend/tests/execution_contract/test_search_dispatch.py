@@ -74,6 +74,7 @@ async def setup(db, monkeypatch):
         "selected_key_revoked",
         "changed",
         "stop",
+        "company_stop",
         "wrong_org",
         "no_dispatch",
     ],
@@ -112,6 +113,8 @@ async def test_dispatch_once(db, monkeypatch, outcome):
         tenant.settings = {**tenant.settings, "unrelated": True}
     elif outcome == "stop":
         monkeypatch.setattr(settings, "research_tavily_enabled", False)
+    elif outcome == "company_stop":
+        monkeypatch.setattr(settings, "research_company_keys", False)
     elif outcome == "wrong_org":
         actor = replace(actor, org_id=uuid4())
     elif outcome == "no_dispatch":

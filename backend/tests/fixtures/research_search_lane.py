@@ -53,6 +53,28 @@ class ResearchScriptedModel(E2EScriptedChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         text = self._latest_human_text(messages)
+        if "E2E_DEFAULT_TOOLS" in text:
+            if not {"calculator", "resolve_relative_date", "current_datetime"} <= set(
+                self._bound_tool_names
+            ):
+                raise ValueError("Missing default tools")
+            last = messages[-1]
+            if isinstance(last, ToolMessage) and last.name == "calculator":
+                message = AIMessage(content="Default tools complete.")
+            else:
+                period = not isinstance(last, ToolMessage)
+                name = "resolve_relative_date" if period else "calculator"
+                message = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": name,
+                            "id": "call_default_" + name,
+                            "args": {"expression": "지난주" if period else "0.1+0.2"},
+                        }
+                    ],
+                )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         marker = next((name for name in PERIODS if name in text), None)
         if marker is None:
             return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)

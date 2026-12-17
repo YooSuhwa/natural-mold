@@ -158,7 +158,7 @@ const scenarios = [
   ['source', '지난주 Jira에서 완료된 건수를 알려 주세요.', '', 'Jira'],
 ] as const
 
-// This lane needs a seeded live model and an isolated BASIC_TOOLS_V2 server.
+// Live model requests require explicit opt-in even when basic tools are enabled by default.
 if (process.env.MOLDY_LIVE_BASIC_TOOLS === '1') {
   for (const [id, prompt, wanted, expected] of scenarios) {
     test('basic tools and source limits — ' + id, async ({ request, page }) => {
