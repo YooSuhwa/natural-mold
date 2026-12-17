@@ -3,6 +3,28 @@
 - 전용 db34, codex/a-tools-search-mcp-app. 2026-12-17 origin/main = FETCH_HEAD = d7471e6d4de409a0e4ba7143ef67b38e5bd205ea. S0-1 포함, enforce 유지.
 - 공용 환경/데이터 링크만 확인. MOLDY_DISABLE_ENV_FILE, 별도 DATA_ROOT와 db34-abcd-a 전용 PostgreSQL moldy_abcd_a. 빈 DB에서 i118_execution_contract 적용 후 SELECT 확인. 기준 tests/execution_contract 68 passed (12.67s).
 
+## 기획서와 기본값 재검수 · 2026-12-17
+
+검수 시작은 `c389404981a782ec80f5cf698f8f4ec9177d3384`, 수정과 회귀 추가는 `119fa8798c5c471e810afec1a92493c409f554bb`다. 원본의 #s0, 공통 G·T와 역할표, ADR-024, 기본값 지침을 기준으로 01~111의 번호와 단계를 대조했다. 일치 111건, 누락·단계 불일치 0건이다. 아래 인수표에서 로컬 또는 실제 시험 결과가 있는 행은 24건이며 부분 28건, 차단 1건, 보류 52건, 조건 보류 6건이다. 이 분류는 외부 공급자와 공동 인수까지 통과한 건수를 뜻하지 않는다.
+
+### 이번에 수정한 검색 동작
+
+- 100번에서 `research_search`와 `tavily_search`의 입력을 확인했다. 모델이 별도 키나 제공자를 지정하면 스키마가 해당 인수를 버리고 조직 기본 연결로 검색을 시도했다. HTTP 대역으로 처음 12건이 실패했고 이전 필드와 표기 변형을 추가하자 10건이 더 실패했다. `backend/app/agent_runtime/tool_factory.py`에서 인수가 사라지기 전에 검사한다. 저장된 연결 ID가 있지만 자격 정보가 풀리지 않은 경우도 차단한다. `backend/app/tools/definitions/{search_transport,research_search,tavily_search}.py`는 직접 실행에도 같은 검사를 적용한다. 두 도구 각각 12개 입력과 미해결 저장 계정을 검증했다. 차단된 호출에서 제공자 전송이나 회사 비용 전환은 없었다.
+- `frontend/src/components/chat/tool-ui/search-tool-ui.tsx`와 `frontend/messages/{ko,en}.json`에서 연결 지정, 권한 철회, 기간·실행 경로 미지원, 이미 전송했거나 결과가 불명인 경우를 구분했다. 결과가 불확실하면 다시 보내기 전 사용 내역 확인을 안내한다. 잘못된 안내 6건이 수정 전 실패했고 수정 후 모두 통과했다.
+- 기본 기능 스위치는 직전 변경값을 유지했다. 날짜·계산, 회사 키 검색과 Tavily, 연결 카드·대기·실행 중 재연결·도구 안내가 기본 켜짐이고 계산기 중지는 꺼짐이다. 개인·신규 회사·기존 회사별로 회사와 조직에서 실행 설정을 끄고 켠 뒤 초기화했다. 새 채팅에만 새 설정을 적용했다. 기존 검색 도구 1개는 남았고 새 MCP 연결은 없었다. 조직 미설정 시 검색 제공자와 사용 한도는 없으며 일반 검색·본문 읽기는 꺼짐, 월 본문 한도는 0이다. 회사 키 사용과 외부 전송 동의를 자동으로 부여하지 않는다.
+- 107번은 꺼짐·비교에서 받은 입력을 적용 모드에서 이어도 구형 입력을 승격하지 않았다. 신규 입력에만 공통 요청을 만들었다. 끄기·비교·긴급 중지·계획 누락 시 전송·예약·효과 기록이 없었다. 86번은 기존 실행 목록의 키 부재·빈 값·고정값을 재개와 복구에서 구분했다. 92번은 저장본과 초안의 권한을 8가지로 나눴다. API와 실행 로더가 같은 권한 대역을 읽게 고쳐 공유 조회·편집도 실제 라우트로 검증했다. 조회자는 저장본만, 편집자와 소유자는 둘 다 열 수 있고 실행자는 둘 다 거부됐다.
+
+### 실행 증거와 범위
+
+- DB와 파일은 전용 경로에 격리했다. PostgreSQL 통합 74건 통과, LangGraph 스트리밍 베타 경고 1건. 이전 형식 인수까지 추가한 뒤 검색·목록 고정 13건 재통과. `backend/tests/integration/test_search_dispatch_pg.py`에서 실제 RLS 역할로 같은 회사의 두 조직에 같은 사용자와 질의를 넣었다. 지정된 조직만 합성 키로 HTTP 대역을 1회 호출하고 가상 USD 0.01을 기록했다. 별도 사례에서 첫 503 응답 중 다른 트랜잭션이 조직 허용을 철회하자 첫 시도만 월 한도에 반영됐다. 금액은 미확정으로 남았고 대체 전송과 확정 청구는 없었다.
+- Next.js·API·워커·PostgreSQL·Playwright를 실제 실행했다. 모델은 스크립트 대역, Tavily와 SearXNG는 로컬 HTTP 대역이다. `backend/tests/fixtures/research_search_lane.py`와 `frontend/e2e/deep-research-upgrade-fallback.spec.ts`의 6개 채팅이 완료됐다. 연결 지정 거부 후 새로고침해도 한도 4회 그대로였다. 검색 전송 3건과 한도 차감 3건이 일치했다. 성공 2건과 503 미확정 1건이며 연결 시험 1건은 별도다. 한·영 390·1440px, 밝고 어두운 테마, 키보드·새로고침 4건을 반복 확인했다. 추가 전송과 가로 넘침은 없었다. 로컬 화면은 `screens/override-{ko,en}{390,1440}.png`에 보관했다.
+- 백엔드 광범위 회귀 1,418건과 최종 수정 집중 회귀 157건이 통과했다. LangGraph 스트리밍 베타 경고 2건과 websockets 지원 종료 예정 경고 2건이 있었다. 광범위 회귀를 시작한 뒤 추가한 이전 형식과 초기화 사례는 집중 검사에 포함했다. 프런트 36파일 218건과 줄바꿈 수정 후 카드 16건 통과. 중복되는 검사는 합산하지 않는다. Ruff·Pyright·TypeScript·ESLint·Prettier, 번역·디자인·구조·접근성·타입·E2E 규칙, 권한 조건과 문서 목록을 확인했다. 디자인 검사에서 새 카드 구조 경고는 없었다.
+- 전용 프로세스와 DB를 종료하고 3311·8311·18311·54787 포트 해제를 확인했다. 공유 설정과 데이터는 그대로이며 새 마이그레이션은 없다. 이 검수에서 외부 모델과 유료 Tavily는 호출하지 않았다. 아래 18건의 LiteLLM 실측은 이번 수정 전 기본값 검증이다. 공급자 최종 청구액은 확정할 수 없다.
+
+### 남은 범위
+
+D의 실제 검사 증거 전까지 새 설치 형식은 차단하고 기존 설치를 유지한다. 룸·목표·워크플로·이력·복합 복구의 전 경로 검증은 B·C와 공동 후보에서 진행할 범위다. #s0의 예약·룸·외부 API 실행 방식은 유지했다. 실계정 해제·외부 추적·공급자 정산, 구버전 워커 혼재와 과거 데이터 전체 이전은 이번 로컬 시험으로 확인하지 않았다. P2의 검색·원문 비교 60건, 도구 선택 비교 100건, 추가 위임이 필요한 업무 3건과 비용 승인 등 착수 조건이 충족되지 않았다. 심화 조사와 추가 공급자는 선행 조건을 유지한다.
+
 ## 기본값 변경 후 LiteLLM 실모델 검증 · 2026-12-17 21:47~21:51 KST
 
 기준 `8a72fffee6e93b22ddd2074e817411be9e49777d`. [호출별 토큰과 금액](./defaults-live.json)을 직전 시험과 분리했다. API와 전용 실행 워커에서 기능 환경변수 7개를 생략하고 각각의 적용값을 확인했다. 기본 날짜·계산, 회사 검색, Tavily 경로가 켜졌고 설치 V2는 꺼졌다. 실제 Next.js·브라우저·API·워커·전용 PostgreSQL과 LiteLLM gpt-5.4-mini를 사용했다. 검색 제공자만 로컬 HTTP 대역으로 연결했다. 실제 Tavily 요청은 0건이다.
@@ -310,7 +332,7 @@
 
 |근거|구현 파일|검증 파일|
 |---|---|---|
-|접수|`backend/app/services/execution_contract/chat.py`<br>`backend/app/services/ag_ui_server_submission.py`<br>`backend/app/services/tool_request_plan.py`|`backend/tests/execution_contract/test_tool_plans.py`<br>`backend/tests/test_tool_connection_wait_resume_p11.py`<br>`backend/tests/integration/test_tool_connection_wait_checkpoint_pg.py`|
+|접수|`backend/app/services/execution_contract/chat.py`<br>`backend/app/services/ag_ui_server_submission.py`<br>`backend/app/services/tool_request_plan.py`|`backend/tests/execution_contract/test_tool_defaults.py`<br>`backend/tests/execution_contract/test_tool_plans.py`<br>`backend/tests/test_tool_connection_wait_resume_p11.py`<br>`backend/tests/integration/test_tool_connection_wait_checkpoint_pg.py`|
 |권한|`backend/app/authz/execution_access.py`<br>`backend/app/authz/execution_pins.py`<br>`backend/app/authz/tool_definitions.py`<br>`backend/app/services/chat/runtime_context.py`|`backend/tests/execution_contract/test_access.py`<br>`backend/tests/execution_contract/test_tool_plans.py`<br>`backend/tests/integration/test_tool_manifest_pin_pg.py`|
 |복구|`backend/app/agent_runtime/recovery_tool_middleware.py`<br>`backend/app/services/conversation_run_recovery.py`<br>`backend/app/chat_recovery/fence.py`|`backend/tests/test_chat_recovery_tool_receipts.py`<br>`backend/tests/authz/test_prepared_queue_recovery.py`<br>`backend/tests/execution_contract/test_effects.py`|
 |달력|`backend/app/agent_runtime/basic_tools.py`<br>`backend/app/agent_runtime/tool_factory.py`<br>`backend/app/services/tool_request_plan.py`<br>`backend/app/routers/me_settings.py`<br>`frontend/src/features/feature-settings/components/execution-timezone-section.tsx`|`backend/tests/execution_contract/test_basic_tools.py`<br>`backend/tests/execution_contract/test_tool_plans.py`<br>`backend/tests/agent_runtime/test_temporal_context.py`|
@@ -318,7 +340,7 @@
 |회사키|`backend/app/credentials/definitions/tavily.py`<br>`backend/app/credentials/tenant_encryption.py`<br>`backend/app/credentials/rotation.py`<br>`backend/app/services/tenants/company_credentials.py`<br>`frontend/src/features/company-settings/components/company-credential-dialog.tsx`|`backend/tests/test_tavily_company_keys.py`<br>`backend/tests/authz/test_e07_company_credentials.py`<br>`backend/tests/authz/test_f10_decrypt_boundary.py`|
 |회사설정|`backend/app/routers/tenant_search.py`<br>`backend/app/routers/org_research_search.py`<br>`backend/app/services/search_readiness.py`<br>`frontend/src/features/company-settings/components/company-search-tab.tsx`<br>`frontend/src/features/organizations/components/org-web-section.tsx`|`backend/tests/authz/test_e07_company_credentials.py`<br>`backend/tests/authz/test_research_search_policy_api.py`<br>`backend/tests/authz/test_company_administration_routes.py`|
 |시험|`backend/app/services/search_probe.py`<br>`backend/app/routers/tenant_search.py`<br>`backend/app/models/research_dispatch.py`<br>`frontend/src/features/company-settings/components/company-search-tab.tsx`|`backend/tests/authz/test_e07_company_credentials.py`<br>`frontend/e2e/deep-research-upgrade-fallback.spec.ts`|
-|검색|`backend/app/services/research_search_policy.py`<br>`backend/app/services/search_credentials.py`<br>`backend/app/tools/definitions/research_search.py`<br>`backend/app/tools/definitions/tavily_search.py`|`backend/tests/execution_contract/test_search_dispatch.py`<br>`backend/tests/test_research_search_policy.py`<br>`backend/tests/test_research_search_tool.py`<br>`backend/tests/integration/test_research_search_postgres.py`<br>`frontend/e2e/deep-research-upgrade-fallback.spec.ts`|
+|검색|`backend/app/services/research_search_policy.py`<br>`backend/app/services/search_credentials.py`<br>`backend/app/tools/definitions/research_search.py`<br>`backend/app/tools/definitions/tavily_search.py`<br>`backend/app/tools/definitions/search_transport.py`<br>`frontend/src/components/chat/tool-ui/search-tool-ui.tsx`|`backend/tests/execution_contract/test_search_dispatch.py`<br>`backend/tests/test_research_search_policy.py`<br>`backend/tests/test_research_search_tool.py`<br>`backend/tests/integration/test_research_search_postgres.py`<br>`backend/tests/integration/test_search_dispatch_pg.py`<br>`frontend/src/components/chat/tool-ui/__tests__/search-tool-ui.test.tsx`<br>`frontend/e2e/deep-research-upgrade-fallback.spec.ts`|
 |비용|`backend/app/services/execution_contract/budget.py`<br>`backend/app/services/execution_contract/effects.py`<br>`backend/app/services/search_credentials.py`|`backend/tests/execution_contract/test_budget.py`<br>`backend/tests/execution_contract/test_search_dispatch.py`<br>`backend/tests/integration/test_execution_contract.py`<br>`backend/tests/test_spend_recovery.py`|
 |초안|`backend/app/services/prompt_preview.py`<br>`backend/app/services/tool_manifest_preview.py`<br>`backend/app/agent_runtime/tool_manifest.py`<br>`backend/app/routers/agents.py`<br>`frontend/src/app/agents/[agentId]/settings/_components/form-mode/draft-preview.tsx`|`backend/tests/test_tool_manifest_preview_p18.py`<br>`backend/tests/test_tool_manifest_p17.py`<br>`frontend/tests/pages/agent-settings.test.tsx`|
 |편집|`backend/app/agent_runtime/assistant/tools/write_tools/attach_guard.py`<br>`backend/app/agent_runtime/assistant/tools/write_tools/tool_links.py`<br>`backend/app/services/agent_update_service.py`|`backend/tests/test_assistant_write_tools.py`<br>`backend/tests/test_tool_manifest_preview_p18.py`|
@@ -332,7 +354,7 @@
 |---:|---|---|---|---|---|
 |01|B01~04|회사 키 등록 후 조직 A 지정·승인 · A에서 검색|모의 공급자에 회사 키 1회, 응답·화면에 키 없음|회사키 검색|실제 · 전용 회사 Tavily 기본 검색 1회, 키 노출 0건|
 |02|B01~04|회사 설정 없음 또는 긴급 중지 · Tavily만 승인하고 환경 키만 둔 채 각각 검색|전송 0, search_not_configured와 provider_disabled 구분, 환경 키 미사용|검색 회사설정|실제 PG · 기존·신규 도구 모두 미설정과 긴급 중지 구분, 합성 환경 키 미사용|
-|03|B01~04|회사 키를 조직 A만 지정 · A와 B에서 같은 질의 실행|A는 회사 키 1회, B는 0회. 다른 키로 대체 금지|회사키 검색|부분 · 지정 조직 실제 검색 1회. 별도 RLS 회사에서 타 조직 지정만 있는 두 도구 전송 0회. 동일 실키를 두 조직에 걸쳐 재시험하지 않음|
+|03|B01~04|회사 키를 조직 A만 지정 · A와 B에서 같은 질의 실행|A는 회사 키 1회, B는 0회. 다른 키로 대체 금지|회사키 검색|실제 PG · 같은 회사·사용자·질의로 두 조직을 비교. 지정된 조직만 선택한 합성 키로 HTTP 대역 1회, 다른 조직은 예비 키가 있어도 전송·차감 0회. 이전 실제 Tavily 시험과 분리|
 |04|B01~04|회사 데이터 키 사용 배포 · 키 등록, 회사 키 교체, 검색|새 키는 0x02 형식, 교체 후에도 복호화 성공, 기존 회사 공유 키 형식 불변|회사키|로컬 · 봉인 형식과 회전|
 |05|B01~04|같은 회사에 Tavily 키 2개, 선택 키 폐기 · 검색 실행|구성 오류로 종료, 다른 키로 전환 없음, 전송과 차감 모두 0|회사키 회사설정|실제 PG · 합성 키 2개, 선택 키 폐기 뒤 두 도구 모두 전송·시도·예약·청구 0건|
 |06|B01~04|회사 관리자 두 명의 동시 편집 · 같은 ETag로 저장, 그 뒤 선택된 키 삭제 시도|첫 저장만 성공, 나머지는 409 stale_version, 선택 키 삭제는 409 credential_in_use|회사키 회사설정|실제 · 전용 PG와 로컬 API, 관리자 2명 동시 저장 3회, 선택 키 삭제 6건 차단|
@@ -341,7 +363,7 @@
 |09|B01~04|회사·조직·일반 사용자 계정 · 화면 및 API 직접 접근, CSRF 누락, 타 회사 ID 제출|서버에서 거부. 권한 밖의 목록과 키 식별자 미반환|진단 회사키 회사설정|실제 · 임시 회사 역할별 API, CSRF와 타 회사 거부, 소유자 설정 화면|
 |10|B01~04|미설정과 명시적 끄기 · 0.1.0 직접 호출과 새 검색 비교|현행의 미설정 예외는 전환 전 회귀에서만 확인. 03b 이후 두 경우 모두 전송·차감 0회|검색 회사설정|실제 PG · 미설정·끄기에서 현행 두 도구 모두 전송·예약·차감 0건. 과거 배포본 미실행|
 |11|B01~04|월간 잔여 1회 · PostgreSQL에서 동시 요청 2개 전송|예약·전송 1회, 나머지는 차단. 회사별 월 경계 확인|검색 비용|실제 · PG 잠금 회귀와 두 탭 LiteLLM·SearXNG 경합, 한도 1회만 사용. 월 경계는 별도 회귀|
-|12|B01~04|첫 요청 503 후 조직 철회 · 승인된 대체 요청 전 권한 변경|첫 시도만 차감. 철회 뒤 추가 호출 0회|검색 권한|부분 · 철회·키 변경·무관한 설정 변경 확인, 실계정 토큰 갱신 미실시|
+|12|B01~04|첫 요청 503 후 조직 철회 · 승인된 대체 요청 전 권한 변경|첫 시도만 차감. 철회 뒤 추가 호출 0회|검색 권한|실제 PG · 503 대역 응답 중 별도 트랜잭션에서 조직 권한 철회. 첫 시도 1회만 월 한도에 반영, 비용은 미확정 보류. 대체 전송·확정 청구 0건|
 |13|B05~06|Tavily 503, SearXNG 정상 · month 검색 후 새로고침|동일 기간으로 2회, 실제 공급자·발행일·URL 복원. 재검색 없음|검색|보류 · 기존 대체·기간 회귀만 확인. 동일 조건 60건 비교 평가 없음|
 |14|B05~06|미지원 주간 검색과 발행일 누락 · SearXNG만 허용한 week 및 별도 month 실험|week 전송 0, month 범위 밖·미상·미래 결과 제외|검색|보류 · 기존 대체·기간 회귀만 확인. 동일 조건 60건 비교 평가 없음|
 |15|B05~06|인증·한도·TLS 오류와 정상 빈 결과 · 각 응답을 분리해 실행|첫 요청 뒤 타 업체 호출 0회, 빈 결과와 오류 구분|검색|보류 · 기존 대체·기간 회귀만 확인. 동일 조건 60건 비교 평가 없음|
@@ -415,13 +437,13 @@
 |83|C03|별칭 기본 꺼짐 · 신규·이전·마켓 설치 조직에서 언어 모델 등록 후 도구를 추가·수정하고 재생성 API 호출|기본값 false. 별칭 작업·LLM 호출·생성 비용 0. 재생성 409. 원본 검색과 승인본 갱신은 정상|권한 초안|보류 · 최근 오선택·토큰 초과 근거와 100건 비교 평가 없음|
 |84|C03|별칭 선택 활성화와 중지 · 승인한 모델로 별칭을 켜고 변경 없는 재점검 후 대기·재시도·전송 중에 옵션 해제|누락된 승인본만 생성. 중지 뒤 전송 0건. 늦은 결과 폐기. 기존 별칭은 검색에서 즉시 제외하고 원문 벡터 유지|권한 초안|보류 · 최근 오선택·토큰 초과 근거와 100건 비교 평가 없음|
 |85|C03|자동 모드와 대체 검색 · 직접 노출·자동·시험 설정에서 토큰 경계와 초과, 후보 0개를 비교합니다. 조직 자동 모드에서 임베딩 정상·미설정·장애·빈 결과를 시험합니다.|에이전트 자동 모드는 비교를 통과한 조직·에이전트의 승인된 요청에서만 전환. 후보 0개면 검색 미노출. 조직 자동 모드는 원문 의미 검색, 미설정·장애는 BM25, 정상 빈 결과는 유지. 기본 별칭 LLM 호출 0회|권한 초안|보류 · 최근 오선택·토큰 초과 근거와 100건 비교 평가 없음|
-|86|00,C01|기존 목록과 새 조립 방식 · 플래그를 각각 켜고 끈 상태에서 새 요청, 재개, 복구를 비교합니다.|실행당 조립 버전은 하나. 기존 목록의 키 없음·빈 문자열·값 있음을 구분하고 중복 안내나 미승인 노출이 없음|초안 접수|부분 · 저장본과 편집 예상치·채팅 고정·기능 전환·신규 자식·연결 대체 구분, 전체 모델별 토큰 미측정|
+|86|00,C01|기존 목록과 새 조립 방식 · 플래그를 각각 켜고 끈 상태에서 새 요청, 재개, 복구를 비교합니다.|실행당 조립 버전은 하나. 기존 목록의 키 없음·빈 문자열·값 있음을 구분하고 중복 안내나 미승인 노출이 없음|초안 접수|로컬 · 새 실행·재개·복구에서 목록 키 없음, 빈 문자열, 고정값을 구분. 기능 전환 후에도 기존 값 유지. 연결 대체, 회사 차단과 중복 안내 검사. 모델별 토큰 비교는 별도 미실시|
 |87|00,C01,C04,B07|연결 대기 재개 · input·retry·checkpoint 각각에서 연결 변경, 탭 중복 확인, 취소·만료와 재개를 경합시킵니다.|같은 대기는 한 번만 처리. 대기열 순서와 기존 요청의 마감·비용 유지. 실행 권한을 잃으면 발송하지 않음|접수 복구|부분 · input·retry·checkpoint 및 PG 경합, MCP 응답 유실 뒤 재전송 0건. 분산 워커·탭 전체 조합 미실시|
 |88|00,C04|준비 경로 전환과 복구 · 자식 MCP·스킬, 첨부와 저장 문서, 출력 스키마가 있는 워크플로를 재개하고 브라우저를 다시 엽니다.|허용 사유에 한해 준비 확정 전 전환. 확정 후 재실행 없음. 대기 카드와 서버 상태 일치|접수 복구|부분 · 일반·준비 채팅, 다른 최초 경로는 S0 기준 기존 방식 유지|
-|89|00,A,B01~04|업그레이드와 신규 설치 · 기존 회사, 신규 회사, 개인 공간에서 기본값, 명시한 설정과 초기화를 비교합니다.|기존 회사의 legacy 설정과 서버 플래그를 구분. 이전·재설정으로 웹 권한이나 에이전트 연결이 늘어나지 않음|접수 회사설정|부분 · 개인·신규 및 legacy 회사, 명시적 OFF·복구, 접수 버전 유지, 웹·리서치 권한 독립 확인. 전체 데이터 이전 미실시|
+|89|00,A,B01~04|업그레이드와 신규 설치 · 기존 회사, 신규 회사, 개인 공간에서 기본값, 명시한 설정과 초기화를 비교합니다.|기존 회사의 legacy 설정과 서버 플래그를 구분. 이전·재설정으로 웹 권한이나 에이전트 연결이 늘어나지 않음|접수 회사설정|로컬 · 개인·신규 회사·legacy 회사에서 서버 기본값과 OFF, 회사·조직 설정 끄기→켜기→초기화, 접수 버전 보존 확인. 기존 도구 1개 유지, 신규 MCP 연결·웹 권한·한도 증가 없음. 과거 데이터 전체 이전은 미실시|
 |90|A,C01|문서 읽기와 편집 구분 · 문서 범위 조회, 이미지 입력, 저장 문서 편집, 산출물 버전 관리와 실행 주체를 바꿉니다.|활성 도구만 모델과 첨부 안내에 표시. 저장 문서 편집과 PDF 내보내기 권한·승인을 유지|문서 초안|부분 · 실제 DOCX·PDF·PNG, OCR·시각 입력과 첨부 복원. 룸·편집기 전체 조합 미실시|
 |91|B05~06,B07|서명된 링크와 비공개 입력 · 검색 결과·본문·리디렉션·인용에 서명된 주소를 넣고 비공개 입력의 전송 승인을 거절합니다.|거절한 값의 외부 전송 0건. 민감한 링크·토큰은 저장본, 카드, 공유, 오류, 추적에 남지 않음|검색|보류 · 기존 대체·기간 회귀만 확인. 동일 조건 60건 비교 평가 없음|
-|92|C01|저장본 조회와 초안 비교 · 조회자·편집자·소유자를 바꿔 저장본 GET과 초안 POST를 비교합니다. 기존 기능을 끈 경우도 확인합니다.|권한·자격 주체별 응답 분리. 저장본을 초안으로 오인하지 않음. MCP·모델·토큰 갱신·과금 0회|초안 접수|부분 · 저장본과 편집 예상치·채팅 고정·기능 전환·신규 자식·연결 대체 구분, 전체 모델별 토큰 미측정|
+|92|C01|저장본 조회와 초안 비교 · 조회자·편집자·소유자를 바꿔 저장본 GET과 초안 POST를 비교합니다. 기존 기능을 끈 경우도 확인합니다.|권한·자격 주체별 응답 분리. 저장본을 초안으로 오인하지 않음. MCP·모델·토큰 갱신·과금 0회|초안 접수|로컬 · 실행자·조회자·편집자·소유자 × 목록 ON/OFF 8건. 저장본 GET과 초안 POST 권한 분리, 작성 전후 저장본 동일. 외부 HTTP·갱신·예약·지출 0건. 권한 서비스는 대역|
 |93|C01,C03|검색 전 목록 노출 · 같은 MCP 서버의 연결·미연결·승인 대기 도구를 두고 첫 요청, 검색 결과, 다음 요청, 철회 뒤를 비교합니다.|검색 전 시스템 안내와 도구 정의에 후보가 없음. 다음 요청부터 허용된 결과만 표시. 철회 후 재개해도 실행 불가|초안 권한|조건 보류 · 기존 직접 연결 유지. C03 미착수|
 |94|C02,C03|계정 연결과 스킬 사용 · 설치 중 필수 계정을 연결 카드로 인증한 뒤 설치를 마치고 스킬을 읽기 전과 후에 호출합니다.|카드는 인증만 요청. 일반 검색 후보가 늘지 않음. 승인된 버전·계정·스킬을 확인한 다음 요청에서만 전용 도구가 보임|설치 스킬|부분 · 검사 전 차단, T03 일치·불일치. D 실검사·계정 인증 후 설치 미통합|
 |95|C02,C04|선택 자식과 순환 검사 · 필수·선택 자식의 연결 해제와 1·2·3개 노드 순환을 편집·게시·설치 경로에서 재현합니다.|선택 경로만 제외 가능. 필수 미승인은 차단. 순환에는 4xx를 반환하고 부분 저장·500 오류 없음|위임 설치|부분 · 순환 저장 200/422. 선택 부모만 제외 가능하고 그 아래 필수 도구 단독 제외 409. D 연동 후 설치 미검증|
@@ -429,14 +451,14 @@
 |97|00,C04|메시지와 로컬 파일 · 같은 요청을 본인·수신자·자식으로 실행하고 승인 철회와 취소 뒤 재개합니다.|대상 권한을 각각 판정합니다. 파일 접근 자동 상속, 취소 후 전송과 중복 정산이 없습니다.|권한 위임|부분 · 참가자·권한 경계, 룸 전송과 파일은 C와 공동 검증 필요|
 |98|00,C01,B05~06|외부 자료 출처와 정상 차단율 · 일반 도구·MCP·웹별 정상 50건, 지시 혼합 20건 이상을 모델 입력·스트림·공유·복구까지 비교합니다.|출처 누락·승인 우회·개인정보 노출 0건. 경로별 정상 차단율이 증가하지 않습니다.|초안 권한 복구|부분 · LiteLLM 3경로 전후 210건씩, 430개 회귀. 실제 공급자·전체 공유/복구 조합 제외|
 |99|A|기억 쓰기 금지와 대기 중 철회 · 사용자·조직·에이전트별로 읽기만 허용하고 저장을 요청합니다. 허용 상태로 등록한 작업도 실행 직전 철회합니다.|금지 상태에서 후보·제안·초안·작업 생성 0건. 대기 작업의 후속 생성과 저장도 중단합니다.|기억|로컬 · 경로 상한, 예약 후속 작업과 저장 전 철회. 기존 출처 없는 제안의 경로 복원 불가|
-|100|B01~04|선택 계정과 실제 비용 부담 · 회사 키·조직 주소·개별 계정의 표시를 예약, API, 설치, 재개 기록과 대조합니다. 선택 이후 연결을 교체합니다.|다른 명의나 버전으로 전송·차감 0건. 키 원문은 노출되지 않습니다.|검색 회사설정|부분 · 채팅 준비·설정에서 연결별 부담과 상태, 검색 결과 복원 확인. 예약·API·설치 전체 표시 미통합|
+|100|B01~04|선택 계정과 실제 비용 부담 · 회사 키·조직 주소·개별 계정의 표시를 예약, API, 설치, 재개 기록과 대조합니다. 선택 이후 연결을 교체합니다.|다른 명의나 버전으로 전송·차감 0건. 키 원문은 노출되지 않습니다.|검색 회사설정|부분 · 준비·설정의 부담과 상태, 검색 결과 복원, 두 도구의 연결 지정 인수 12종 및 미해결 저장 계정 차단 확인. 예약·API·설치 전체 표시 미통합|
 |101|B05~06|기존 검색과 개선안 판정 · 동일 60건 이상에서 원문 근거, 오류, 성공당 비용과 지연을 비교합니다. 기준 미달 결과도 입력합니다.|품질·비용·지연 기준을 모두 통과해야 착수합니다. 미달 시 기존 도구를 유지하고 B07을 보류합니다.|검색|보류 · 기존 대체·기간 회귀만 확인. 동일 조건 60건 비교 평가 없음|
 |102|C03|목록과 검색 방식 비교 · 조직별 100건 이상에서 직접 제공과 검색을 비교합니다. 30개 이상이지만 선택 오류와 토큰 부담이 없는 사례도 확인합니다.|개수만으로 전환하지 않습니다. 허용 범위 손실이나 미승인 실행이 있으면 도입하지 않습니다.|권한 초안|보류 · 최근 오선택·토큰 초과 근거와 100건 비교 평가 없음|
 |103|C04|추가 위임 필요성과 비용 · 실제 실패 사례 3건 이상에서 단순 재배치와 추가 위임을 비교합니다. 요청별 비용 미승인도 시험합니다.|필요성 또는 허용 비용이 확인되지 않으면 깊이 1을 유지합니다. 승인 시에도 취소·복구가 한도를 넘지 않습니다.|위임 비용|조건 보류 · 깊이 1 유지, 실사례 3건과 비용 승인 없음|
 |104|B07|딥리서치 진입과 표시 · C02·B06·C04를 하나씩 제외하고 C03만 제외한 경우와 비교합니다. 재개 시 범위와 잔여량을 대조합니다.|필수 단계가 빠지면 0.2.0 유지. C03 없이도 직접 제공으로 통합 가능합니다. 중복 조사와 예산 표시 차이 0건.|검색 위임 설치|보류 · C02·B06·C04 미통과. 0.2.0 유지|
 |105|C02|같은 연결과 다른 권한 · 직접 도구·스킬·손자 에이전트에서 같은 계정을 요구합니다. 권한 또는 계정을 하나만 바꿔 재설치합니다.|동일 요청은 한 번만 확인하고 경로를 모두 표시합니다. 추가 권한은 별도 동의를 받습니다.|설치 스킬|부분 · 직접·하위 경로의 동일 대상·버전·권한을 묶고 사용처 유지. 깊이 1 유지, 실제 계정 동의 미통합|
 |106|B08|공급자 추가 판단 · 한국어 품질·전송 범위의 미충족 요구를 기존 공급자와 비교합니다. 약관 미확정과 비용 초과도 시험합니다.|수요·개선 근거·전송·라이선스·비용 승인이 하나라도 없으면 추가하지 않습니다.|검색|보류 · 공급자 추가 승인·법무·비용 검토 전|
-|107|00,B01~04|비교에서 실제 적용으로 전환 · 같은 입력으로 꺼짐·비교·적용·중단을 순회합니다. 전환 전에 받은 요청을 재개하고 새 요청도 보냅니다.|비교 중 추가 호출·예약·승인 0건. 기존 요청의 버전을 유지하고 새 입력에만 새 판정을 씁니다. 전환 후 장부가 없으면 검색 전송 0건입니다.|접수 검색 비용|부분 · 전용 빈 DB 왕복·중지·버전 유지. 구버전 워커 혼재 미실시|
+|107|00,B01~04|비교에서 실제 적용으로 전환 · 같은 입력으로 꺼짐·비교·적용·중단을 순회합니다. 전환 전에 받은 요청을 재개하고 새 요청도 보냅니다.|비교 중 추가 호출·예약·승인 0건. 기존 요청의 버전을 유지하고 새 입력에만 새 판정을 씁니다. 전환 후 장부가 없으면 검색 전송 0건입니다.|접수 검색 비용|로컬 · off·observe 접수분은 enforce 이후에도 기존 형식 유지. 신규 입력만 공통 요청 생성. 비교·끄기·긴급 중지·계획 누락은 전송·예약·효과 0건. 구버전 워커 혼재는 58에 남김|
 |108|A,C01|날짜 도구의 이전 입력 형식 · 기존 reference_date·timezone 인수를 가진 저장 노드와 승인 대기를 재개합니다. 새 모델 요청에는 같은 추가 인수를 넣어 봅니다.|기존 인수와 결과 필드, 승인 해시를 유지합니다. 새 요청은 추가 인수를 거절합니다. 날짜 도구 중복 노출과 다른 요청의 기간 ID 사용이 없습니다.|달력|로컬 · 기존 인수·승인 해시·워크플로 시각 고정, 새 입력 거부. 현재 저장 노드 스키마에는 상대 날짜가 없음|
 |109|00,A|기억의 최초 실행 경로 유지 · 예약·워크플로·API·채널·자식 실행을 채팅에서 재개합니다. 읽기·쓰기 설정과 최초 경로를 바꿔 비교합니다.|예약은 허용한 에이전트 범위만, 워크플로는 에이전트 기록 읽기만 허용합니다. API·채널·자식·출처 미상은 개인 및 에이전트 기록을 읽거나 쓰지 않습니다.|기억|로컬 · 경로 상한, 예약 후속 작업과 저장 전 철회. 기존 출처 없는 제안의 경로 복원 불가|
 |110|B01~04|회사 설정과 연결 버전 변경 · 준비와 전송 예약 사이에 다른 회사 설정만 수정한 경우, 같은 ID의 키 교체, 조직 지정 해제, 같은 계정의 토큰 갱신을 비교합니다.|ETag만 바뀌면 동일 조건을 한 번 재검사합니다. 연결 버전 변경·권한 철회 시 전송 0건입니다. 같은 계정의 갱신은 현재 권한을 다시 확인합니다.|검색 권한|부분 · 키 변경·철회와 무관한 설정 회귀, Keycloak 동일 계정 갱신과 로그아웃 검증. 외부 Jira 미실시|
