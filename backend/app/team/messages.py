@@ -6,8 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import Pins, utc
-from app.authz.execution_transaction_tracker import claimed_locks, issue_claim
-from app.chat_recovery.fence import RunFence, lock_run_fence
+from app.chat_recovery.fence import RunFence
 from app.models.conversation import Conversation
 from app.models.execution_contract import Continuation
 from app.models.team import Message, Task, Team
@@ -31,12 +30,10 @@ class Session:
         return await resolve(db, team, task_id, proof, operation)
 
     async def begin(self, db: AsyncSession) -> tuple[Team, Bound]:
-        team = await lock_team(db, self.fence.tenant, self.team_id)
+        team = await lock_team(db, self.fence.tenant, self.team_id, self.fence)
         sender = await self.bind(db, team, self.task_id, "send")
         if sender.run.id != self.fence.run_id or self.fence.contract_version != 1:
             raise deny()
-        with claimed_locks(db):
-            await lock_run_fence(db, self.fence)
         return team, sender
 
 
@@ -68,7 +65,7 @@ async def question(db: AsyncSession, team: Team, qid: UUID) -> Message:
         select(Message)
         .filter_by(team_id=team.id, id=qid, kind="question")
         .with_for_update()
-        .execution_options(populate_existing=True, **issue_claim(db))
+        .execution_options(populate_existing=True)
     )
     if not q:
         raise deny()

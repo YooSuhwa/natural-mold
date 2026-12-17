@@ -57,3 +57,56 @@ async def test_budget_required_and_insufficient_balance(db):
         with pytest.raises(ContractError):
             await prepare(db, root, m.id, QUOTE)
         assert await db.scalar(select(Reservation)) is None
+
+
+@pytest.mark.parametrize("sent", [True, False])
+async def test_cancel_fences_unsent_and_keeps_uncertain_cost(db, sent):
+    from app.models.conversation_run import ConversationRun
+    from app.services.conversation_run_state import transition_run
+
+    root, a, b = await setup(db)
+    m = await send(db, a, "one", "question", "한도?", to=root.task_id, required=True)
+    await db.commit()
+    d = await prepare(db, root, m.id, QUOTE)
+    await db.commit()
+    if sent:
+        await dispatch(db, root, m.id)
+        await db.commit()
+    run = await db.get_one(ConversationRun, root.fence.run_id, with_for_update=True)
+    await transition_run(db, run, "canceling")
+    await transition_run(db, run, "canceled", cancellation_ack_worker_id="worker1")
+    await db.commit()
+    await db.refresh(d)
+    assert not d.active and d.state == ("review" if sent else "canceled")
+    assert (await db.get_one(Reservation, d.reservation_id, populate_existing=True)).state == (
+        "unknown" if sent else "released"
+    )
+    assert m.decision == "canceled"
+    assert (await db.get_one(Team, root.team_id)).closed
+
+
+async def test_expire_accepted_and_unanswered_questions_separately(db):
+    from datetime import timedelta
+
+    from app.models.team import Task
+    from app.team.lifecycle import settle
+    from app.team.messages import wait_for_reply
+
+    root, a, b = await setup(db)
+    team = await db.get_one(Team, root.team_id)
+    q = await send(db, a, "one", "question", "계속?", to=root.task_id, required=True)
+    optional = await send(db, b, "other", "question", "범위?", to=root.task_id)
+    await wait_for_reply(db, a, q.id, checkpoint="saved", interrupt="reply")
+    answer = await send(db, root, "r", "reply", "진행", question_id=q.id)
+    q.expires_at = optional.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    await db.commit()
+    await settle(db, team)
+    assert optional.decision == "expired" and team.held_replies == 0
+    assert q.decision == "reply" and answer.state == "resume"
+    q.consume_before = answer.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    await db.commit()
+    for _ in range(2):
+        await settle(db, team)
+    assert answer.state == "expired" and q.accepted_at and not answer.read_at
+    assert (await db.get_one(Task, a.task_id)).state == "expired"
+    assert (await db.get_one(Task, b.task_id)).state == "running"

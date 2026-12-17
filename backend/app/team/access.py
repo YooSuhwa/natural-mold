@@ -8,8 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import load_private_conversation
 from app.authz.execution_access import Pins, check_access, utc
-from app.authz.execution_mode import available
-from app.authz.execution_transaction_tracker import claimed_locks, issue_claim
+from app.authz.execution_transaction_tracker import claimed_locks
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.chat_recovery.fence import RunFence, lock_run_fence
@@ -41,7 +40,9 @@ async def clock(db: AsyncSession) -> datetime:
     return datetime.now(UTC)
 
 
-async def lock_team(db: AsyncSession, ctx: OrgContext, team_id: UUID) -> Team:
+async def lock_team(
+    db: AsyncSession, ctx: OrgContext, team_id: UUID, fence: RunFence | None = None
+) -> Team:
     scope = select(Team).filter_by(**owner(ctx), id=team_id)
     existing = await db.scalar(scope)
     if not existing:
@@ -50,9 +51,12 @@ async def lock_team(db: AsyncSession, ctx: OrgContext, team_id: UUID) -> Team:
     if not conv.agent_id:
         raise deny()
     await acquire_execution_proof(db, ctx, root_agent_id=conv.agent_id, conversation_ids=(conv.id,))
-    row = await db.scalar(
-        scope.with_for_update().execution_options(populate_existing=True, **issue_claim(db))
-    )
+    if fence is not None:
+        if fence.tenant != ctx or fence.conversation_id != conv.id:
+            raise deny()
+        with claimed_locks(db):
+            await lock_run_fence(db, fence)
+    row = await db.scalar(scope.with_for_update().execution_options(populate_existing=True))
     if not row:
         raise deny()
     return row
@@ -102,7 +106,6 @@ async def join(
     Scope(ctx.tenant_id, ctx.org_id).require_active()
     if (
         pins.context != ctx
-        or not available(ctx.tenant_id, ctx.org_id)
         or not settings.inbox_agent_sources_enabled
         or not (await check_access(db, participant_id, "child", pins)).allowed
     ):
@@ -110,9 +113,7 @@ async def join(
     with claimed_locks(db):
         run = await lock_run_fence(db, fence)
     actor = await db.get_one(Participant, participant_id)
-    req = await db.get_one(
-        ExecutionRequest, actor.request_id, with_for_update=True, execution_options=issue_claim(db)
-    )
+    req = await db.get_one(ExecutionRequest, actor.request_id, with_for_update=True)
     conv = await load_private_conversation(db, run.conversation_id, ctx)
     if (
         not conv
@@ -138,10 +139,7 @@ async def join(
     signature = snapshot(run, pins)
     branch = conv.active_branch_checkpoint_id or "default"
     team = await db.scalar(
-        select(Team)
-        .filter_by(**owner(ctx), request_id=req.request_id)
-        .with_for_update()
-        .execution_options(**issue_claim(db))
+        select(Team).filter_by(**owner(ctx), request_id=req.request_id).with_for_update()
     )
     if not team:
         if delegation or req.root_run_id != run.id:
@@ -212,11 +210,7 @@ async def resolve(db: AsyncSession, team: Team, task_id: UUID, pins: Pins, actio
         .filter_by(**owner(ctx), team_id=team.id, id=task_id)
         .execution_options(populate_existing=True)
     )
-    if (
-        not task
-        or not available(ctx.tenant_id, ctx.org_id)
-        or not settings.inbox_agent_sources_enabled
-    ):
+    if not task or not settings.inbox_agent_sources_enabled:
         raise deny()
     actor = await db.get_one(Participant, task.participant_id, populate_existing=True)
     if (

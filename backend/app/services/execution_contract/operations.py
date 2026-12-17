@@ -178,6 +178,11 @@ async def retire_references(
             actor.retired_run_id, actor.run_id = actor.run_id, None
     for item in inputs:
         item.execution_request_id = None
+    from sqlalchemy import delete
+
+    from app.models.team import Team
+
+    await db.execute(delete(Team).where(Team.request_id == request_id))
     req.input_id = req.root_run_id = req.conversation_id = None
     await db.flush()
 

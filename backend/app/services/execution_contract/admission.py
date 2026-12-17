@@ -285,8 +285,11 @@ async def transition(db: AsyncSession, run: ConversationRun) -> None:
         if run.interrupt_id:
             await wait_for(db, req, "approval", str(run.id), run.interrupt_id, run.id)
     elif run.status in {"canceled", "failed", "stale", "completed"}:
+        from app.team.lifecycle import close_request
+
         from .operations import cancel_plans
 
+        await close_request(db, req.request_id, run.status)
         await cancel_plans(db, req.request_id)
         req.state = {"completed": "succeeded", "stale": "failed"}.get(run.status, run.status)
 

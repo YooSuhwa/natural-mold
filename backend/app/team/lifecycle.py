@@ -1,0 +1,122 @@
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.execution_access import utc
+from app.models.execution_contract import Effect, Reservation
+from app.models.team import Delivery, Message, Task, Team
+from app.services.execution_contract.budget import release
+from app.team.access import clock
+
+
+async def close_delivery(db: AsyncSession, row: Message, reason: str) -> None:
+    if row.read_at:
+        return
+    receipt = await db.scalar(
+        select(Delivery)
+        .filter_by(team_id=row.team_id, message_id=row.id, active=True)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if receipt:
+        receipt.active = False
+        if receipt.state == "reserved":
+            effect = await db.get_one(
+                Effect, receipt.effect_id, with_for_update=True, populate_existing=True
+            )
+            hold = await db.get_one(
+                Reservation, receipt.reservation_id, with_for_update=True, populate_existing=True
+            )
+            if effect.state == "planned" and hold.state == "reserved":
+                await release(db, hold)
+                effect.state = "canceled"
+        receipt.state = "review" if receipt.state == "dispatched" else reason
+    row.state = reason
+    row.version += 1
+
+
+async def settle(
+    db: AsyncSession, team: Team, *, stop: UUID | None = None, terminal: str | None = None
+) -> None:
+    """Caller holds the team lock. Posted replies use their own deadline."""
+    tasks = {
+        t.id: t
+        for t in await db.scalars(
+            select(Task).filter_by(team_id=team.id).execution_options(populate_existing=True)
+        )
+    }
+    now = await clock(db)
+    if terminal or now >= utc(team.closes_at):
+        team.closed = True
+    stopped = {
+        t.id
+        for t in tasks.values()
+        if team.closed
+        or t.id == stop
+        or now >= utc(t.deadline)
+        or t.state in ("expired", "canceled", "failed", "completed", "stale")
+    }
+    rows = (
+        await db.scalars(
+            select(Message)
+            .filter_by(team_id=team.id)
+            .order_by(Message.sequence)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    replies = {r.question_id: r for r in rows if r.question_id}
+    questions = [q for q in rows if q.kind == "question"]
+    changed = True
+    while changed:
+        changed = False
+        for q in questions:
+            reply = replies.get(q.id)
+            if reply and (reply.read_at or reply.state in ("expired", "canceled")):
+                continue
+            if not reply and q.decision not in ("user", "open"):
+                continue
+            canceled = q.sender_id in stopped or q.recipient_id in stopped
+            limit = q.consume_before if reply else q.expires_at
+            if not canceled and limit and now < utc(limit):
+                continue
+            reason = "canceled" if canceled else "expired"
+            if reply:
+                await close_delivery(db, reply, reason)
+            else:
+                q.decision = reason
+                team.held_replies -= 1
+            q.version += 1
+            await close_delivery(db, q, reason)
+            sender = tasks[q.sender_id]
+            if sender.waiting_for == q.id:
+                sender.waiting_for = sender.interrupt = None
+            if q.required and sender.id not in stopped:
+                sender.state = reason
+                stopped.add(sender.id)
+                changed = True
+    for row in rows:
+        if row.state not in ("next", "start", "resume", "hold", "reserved", "dispatched"):
+            continue
+        if row.sender_id in stopped or row.recipient_id in stopped or utc(row.expires_at) <= now:
+            await close_delivery(
+                db, row, "history" if row.kind in ("share", "report") else "canceled"
+            )
+    for tid in stopped:
+        task = tasks[tid]
+        task.interrupt = task.waiting_for = None
+        if task.state not in ("expired", "canceled", "failed", "completed", "stale"):
+            task.state = terminal or ("canceled" if stop == tid else "expired")
+    await db.flush()
+
+
+async def close_request(db: AsyncSession, request_id: UUID, status: str) -> None:
+    team = await db.scalar(
+        select(Team)
+        .filter_by(request_id=request_id, closed=False)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if team:
+        await settle(db, team, terminal=status)
