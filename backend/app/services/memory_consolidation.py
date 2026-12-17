@@ -94,6 +94,15 @@ async def enabled_axes(
     settings = await peek_user_settings(db, context.user_id)
     if not tenant.consolidation_enabled or not settings.consolidation_enabled:
         return None
+    policy = await memory_service.resolve_effective_policy(
+        db, context=context, agent_id=agent_id, persist_defaults=False
+    )
+    if (
+        not policy.read_enabled
+        or policy.write_policy == "off"
+        or policy.allowed_scopes not in ("both", "agent" if agent_id else "user")
+    ):
+        return None
     _mode, axes, _tenant = await memory_writes.mode_for(db, context, agent_id, peek=True)
     if axes.get("consolidation") == "off" and axes.get("profile") == "off":
         return None
@@ -609,6 +618,21 @@ class StaleProposal(Exception):
 async def apply_proposal(db: AsyncSession, context: OrgContext, proposal: MemoryProposal) -> None:
     """Carry out a consolidation proposal (no commit). Sources must still be active."""
     now = _now()
+    if (proposal.profile_change or {}).get("kind") == "trigger_memo":
+        from app.services.memory_trigger_memo import proposal_axes
+
+        if proposal.agent_id is None:
+            raise StaleProposal
+        allowed = await proposal_axes(db, context, proposal.agent_id)
+        if allowed is None or (not allowed[1] and (proposal.profile_change or {}).get("tips")):
+            raise StaleProposal
+    else:
+        current = await enabled_axes(db, context, proposal.agent_id)
+        if (
+            current is None
+            or current["profile" if proposal.action == "profile" else "consolidation"] == "off"
+        ):
+            raise StaleProposal
     sources = await _records(db, context, proposal.source_ids or [])
     if len(sources) != len(proposal.source_ids or []):
         raise StaleProposal
@@ -721,9 +745,14 @@ async def run_consolidation(
             logger.warning("memory consolidation failed: %s", type(exc).__name__)
             result.outcome, result.error = "failed", type(exc).__name__[:80]
         else:
+            if await enabled_axes(db, context, agent_id) != axes:
+                result.outcome = "skipped"
+                return result
             changes, result.dropped = check(inputs, reply)
             for change in changes:
-                if await _rejected_before(db, context, change):
+                if axes[
+                    "profile" if change.action == "profile" else "consolidation"
+                ] == "off" or await _rejected_before(db, context, change):
                     result.dropped += 1
                     continue
                 proposal = _proposal(context, change, agent_id)
@@ -908,6 +937,8 @@ async def _run_job(job: JobContext) -> dict[str, Any]:
     async with job.session() as db:
         if await usage_limited(db, context):
             return {"outcome": "skipped", "reason": "usage_limit"}
+        if await enabled_axes(db, context, agent_id) is None:
+            return {"outcome": "skipped", "reason": "memory_disabled"}
         call = await system_model_call(context)
         job.check_canceled()
         outcome = await run_consolidation(db, context, agent_id=agent_id, model_call=call)

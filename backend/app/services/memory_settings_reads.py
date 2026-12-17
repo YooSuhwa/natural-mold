@@ -34,6 +34,8 @@ async def peek_user_settings(db: AsyncSession, user_id: uuid.UUID) -> UserMemory
     """Read-or-default without inserting or committing."""
 
     result = await db.execute(
-        select(UserMemorySettings).where(UserMemorySettings.user_id == user_id)
+        select(UserMemorySettings)
+        .execution_options(populate_existing=True)
+        .where(UserMemorySettings.user_id == user_id)
     )
     return result.scalar_one_or_none() or default_user_settings(user_id)

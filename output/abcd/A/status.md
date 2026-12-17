@@ -74,3 +74,7 @@
 ## A·B04·C01 경계 재검수
 - 개인 설정 뉴욕을 브라우저 서울로 덮어 쓰는 미리보기 실패를 확인하고 calendar_zone을 접수와 미리보기에 같이 적용. 검사 응답 200·401·429·유실, 비용 미동의·중지 시 무전송, 결과 재사용과 단가 변경 409, 무관한 회사 변경 후 전송 1회까지 13 passed. HTTP·검사 응답은 대역.
 - PostgreSQL 통합 27 passed 재실행. FE 번역·디자인·엄격 구조·접근성·타입 안전·E2E 위생·채팅 계약·tsc 통과. ESLint 변경 파일 오류 0, E2E 1파일 기본 제외 경고.
+
+## 29·99·109 기억 후속 작업
+- memory_trigger_memo, memory_consolidation, memory_settings_reads, memory_service, memory_writes. 모델 호출 전과 응답 후 정책 재조회, 읽기 금지 시 정리 제외, 예약 쓰기 기본 OFF에서 작업 생성 금지. 신규 예약 도구의 검토 제안에 출처 표시, 승인 직전 다시 검사. 직접 제안 API와 일괄 승인도 같은 경계 사용.
+- 기존 코드에서 금지 시 예약 작업·제안 생성과 승인, 모델 대기 중 철회 등 8건 실패 후 통과. 거절된 입력은 예약 쓰기 허용 시에도 제외하는지 설정 두 상태로 확장. 전용 테스트 memory*, agent_memory_settings, member_quota_auxiliary, trigger_refused_request 428 passed, 경고 3건. 시간대 수정 후 전체 주요 84개 경로 1634 passed(기억 보완 전 시작). 기존 출처 없는 제안은 현재 저장 정책을 확인하되 이미 소실된 원래 예약 여부는 복원하지 못함.

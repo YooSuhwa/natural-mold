@@ -66,6 +66,8 @@ async def maybe_schedule(db: AsyncSession, trigger: AgentTrigger, run: AgentTrig
         return
     try:
         async with db.begin_nested():
+            if await proposal_axes(db, _context(trigger), trigger.agent_id) is None:
+                return
             await jobs.enqueue(
                 db,
                 _context(trigger),
@@ -81,20 +83,22 @@ async def maybe_schedule(db: AsyncSession, trigger: AgentTrigger, run: AgentTrig
         logger.warning("trigger memo scheduling failed", exc_info=True)
 
 
-async def _axes(
+async def proposal_axes(
     db: AsyncSession, context: OrgContext, agent_id: uuid.UUID
 ) -> tuple[bool, bool] | None:
     """Whether "recent" and "tips" may be proposed (5.12: the new-memory and profile axes
-    of the approval mode), or ``None`` when a schedule of this agent reads no agent memory.
-
-    Not ``trigger_write_policy``: that governs the run's own write tools.
+    of the approval mode), subject to read and scheduled write permission.
     """
     from app.services import memory_writes
 
     policy = await memory_service.resolve_effective_policy(
         db, context=context, agent_id=agent_id, persist_defaults=False
     )
-    if not policy.read_enabled:
+    if (
+        not policy.read_enabled
+        or policy.trigger_write_policy == "off"
+        or policy.write_policy == "off"
+    ):
         return None
     if allowed_scopes_for("trigger", policy.allowed_scopes) not in ("agent", "both"):
         return None
@@ -160,7 +164,7 @@ async def propose(
 ) -> Outcome:
     """One run's proposal (commits)."""
     context = _context(trigger)
-    allowed = await _axes(db, context, trigger.agent_id)
+    allowed = await proposal_axes(db, context, trigger.agent_id)
     if allowed is None:
         return Outcome("skipped")
     memo = await memory_profile.view(db, context, "trigger_memo", trigger.agent_id, trigger.id)
@@ -188,6 +192,9 @@ async def propose(
         memory_profile.replace_recent(memo.lines, recent, tips)
     ):
         result.outcome = "nothing"
+        return result
+    if await proposal_axes(db, context, trigger.agent_id) != allowed:
+        result.outcome = "skipped"
         return result
     await _expire_older(db, context, trigger.id)
     db.add(await _proposal(db, context, trigger, run, recent, tips))
@@ -288,6 +295,8 @@ async def _run_job(job: JobContext) -> dict[str, Any]:
         context = _context(trigger)
         if await memory_consolidation.usage_limited(db, context):
             return {"outcome": "skipped", "reason": "usage_limit"}
+        if await proposal_axes(db, context, trigger.agent_id) is None:
+            return {"outcome": "skipped", "reason": "memory_disabled"}
         call = await memory_consolidation.system_model_call(context)
         job.check_canceled()
         outcome = await propose(db, trigger, run, model_call=call)
