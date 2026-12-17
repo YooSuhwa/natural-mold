@@ -100,3 +100,18 @@
 - 05·06·07. 혼합 도구 시험에서 드러나지 않았던 도식 단독 연결 실패를 alone-red.log 두 건으로 재현했다. marketplace/skill_execution_profiles에서 등록 규격과 실행 이미지 가용성을 대조하고 tools/saved_documents에서 문서·도식 노출을 분리했다. runtime_preparation에서 등록된 사진 실행기만 묶음 도구를 제공한다. 일반 샌드박스 유무와 무관하게 등록된 도식은 격리된 도식 엔진만 쓴다. 실행 전 세 스크립트가 검증한 트리에 있는지도 확인한다.
 - 도식 변경 후 diagram-final.log에서 단독·스튜디오 동시 연결과 일반 샌드박스 켜기·끄기 네 조합 모두 실제 Docker로 PNG 생성, 저장한 버전 재조회 및 이미지 검증에 성공했다. D 검사와 테스트 설치 경로를 대역으로 제공했다. 이름만 같은 항목과 다른 이미지의 노출을 막고, 소켓과 운영 설정은 미지원으로 차단했다. 운영 환경에 연결하지 않았다. diagram-target.log 관련 회귀 274개 통과. static7.log 백엔드 63개 Ruff 검사·포맷 및 Pyright 오류 0개, 문서 286개·ADR 36개와 주석 검사 통과.
 - 실연동 전에는 기본값을 유지한다. D 판정, A 연결 및 인증된 결제 제공자가 없으면 해당 실행을 차단한다. C 회신·혼합 워커·실계정·실결제·원격 CI·배포 검증은 포함하지 않았다.
+
+## 경고 3건의 원인과 변경 전후 비교
+
+2026-12-17에 기준 커밋 d7471e6d4의 backend와 scripts를 전용 임시 경로로 추출하고 B의 cee91bfa6과 비교했다. 두 소스에 같은 Python 3.12.13 환경, 전용 PostgreSQL 16과 서로 분리된 데이터 경로를 사용했다. DB 스키마는 b120까지 적용한 동일한 시험 DB다.
+
+|검증|기준 커밋|B 커밋|
+|---|---|---|
+|계측 없이 스킬 3개와 AG-UI 5개 순차 실행|8개 통과, 경고 3건|8개 통과, 경고 3건|
+|연결 생성·취소를 추적하며 관련 범위 확장|68개 통과, 경고 3건|68개 통과, 경고 3건|
+|감사와 사용량 기록을 모두 TestSession으로 연결한 대조 시험|8개 통과, 베타 안내 2건|8개 통과, 베타 안내 2건|
+
+- 비동기 취소 경고 1건. test_skill_builder_consent.py의 test_test_skill_draft_inherits_interpreter_allowlist에서 거부 감사를 기록하는 skill_executor_audit._write_sandbox_denial이 앱의 PostgreSQL 연결을 열었다. 해당 테스트의 이벤트 루프가 종료된 뒤 test_skill_executor_credential_audit.py의 test_execute_in_skill_records_credential_audit_without_secret_payload에서 skill_usage_service.record_chat_execution_nonfatal이 같은 연결을 재사용하려 했다. SQLAlchemy가 연결을 폐기할 때 asyncpg가 닫힌 루프에 Connection._cancel을 등록하지 못했다. 미실행 코루틴이 회수되는 시점에 따라 경고가 표시되는 테스트는 달라졌다. 두 버전 모두 같은 연결의 생성·무효화·취소 순서를 추적했다.
+- 재현 순서는 위 두 테스트와 test_execute_in_skill_blocks_undeclared_network_and_audits, tests/execution_contract/test_agui.py 전체다. RuntimeWarning과 PytestUnraisableExceptionWarning을 오류로 처리한 별도 대조 시험에서 두 기록 경로에 테스트 세션을 주입하자 PostgreSQL 연결과 취소 경고가 모두 사라졌다. 주입은 진단 프로세스에서만 했다.
+- LangGraph 베타 안내 2건. test_agui_trial[off]가 기존 langgraph_stream_ingestion.open_v3_stream에서 version="v3"를 요청할 때 LangGraph 1.2.24의 Pregel._apregel_stream_v3와 AsyncGraphRunStream 생성에서 각각 발생했다. 기준 커밋과 B의 호출부와 의존성 잠금 파일이 같다.
+- 세 건 모두 B 변경 전부터 재현됐다. B 제품 코드·기존 테스트·경고 필터는 유지했다. 이번 검증은 원인 비교에 필요한 범위로 진행했다. 로컬 근거는 warnings 아래 normal-*.log, first-*.log, detail-*.trace, isolated-*.log에 보관했다.
