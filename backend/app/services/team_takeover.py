@@ -197,7 +197,9 @@ async def prepare(db, run, ctx, user, worker, sessions, anchor):
 
     registry = get_prepared_run_registry()
     resolver = PreparedRunResolver(
-        PreparedRunRequest(ctx, chat_config_resolver(user, ctx), prepared_run_root())
+        PreparedRunRequest(
+            ctx, chat_config_resolver(user, ctx), prepared_run_root(), team_split=True
+        )
     )
     with credentials_as_stored(), recovery_prompt_time(run.started_at):
         inputs = await resolver(db, run)

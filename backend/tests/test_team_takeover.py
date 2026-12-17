@@ -66,6 +66,7 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
             chat_config_resolver(seed.user, ctx),
             tmp_path,
             messages_history=[{"role": "user", "content": "hi"}],
+            team_split=True,
         )
     )
     saver = checkpointer.get_checkpointer()
@@ -508,6 +509,7 @@ async def test_default_company_memory_requires_review_and_is_root_only(
             chat_config_resolver(seed.user, ctx),
             tmp_path,
             messages_history=[{"role": "user", "content": "hi"}],
+            team_split=True,
         )
     )
     scripts = {

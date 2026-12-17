@@ -121,6 +121,7 @@ class PreparedRunRequest:
     run_root_base: Path
     messages_history: Sequence[RuntimeMessage] = ()
     is_trigger_mode: bool = False
+    team_split: bool = False
 
 
 def _require_locked(
@@ -202,7 +203,8 @@ class PreparedRunResolver:
         trigger = request.is_trigger_mode
         write_policy = await self._memory.write_policy(cfg, db, is_trigger_mode=trigger)
         team_memory = bool(
-            write_policy in ("ask", "auto")
+            request.team_split
+            and write_policy in ("ask", "auto")
             and cfg.user_id == str(request.context.user_id)
             and cfg.agent_id == str(run.agent_id)
             and str(cfg.thread_id) == str(run.conversation_id)
@@ -297,28 +299,10 @@ class PreparedRunResolver:
             )
         cfg.secret_values |= resolved.secret_values
         requirements.record_skipped(run, cfg.connection_skipped)
-        cfg.memory_run_id = str(run.id)
-        memory_prompt, recalled = await self._memory.context(cfg, db)
-        read_scopes = cfg.memory_search_scopes
-        cfg.memory_search_scopes = None
-        from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
-
-        tiers = memory_tiers_prompt(
-            read_scopes=read_scopes,
-            write_scopes=None,
-            recall=cfg.memory_recall_block is not None,
-            search=False,
-            shared_memo="read" if "<shared_agent_notes>" in memory_prompt else None,
-        )
-        if tiers:
-            memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
         allow_past = cfg.past_conversations
         cfg.past_conversations = False
         cfg.async_subagents = ()
         cfg.conversation_messages = False
-        cfg.recalled_memories = recalled or None
-        names = {child.runtime_name: child.display_name for child in resolved.children}
-        self.execution_cfg = _execution_metadata(cfg, names)
         refs = [f"llm_credential:{cfg.llm_credential_id}"] if cfg.llm_credential_id else []
         track_child_tasks = False
         if resolved.children and cfg.run_path == "chat" and not trigger and not room:
@@ -358,6 +342,24 @@ class PreparedRunResolver:
 
             if not team or await memo_proposals_enabled(cfg, db):
                 raise unsupported("memory_tools")
+        cfg.memory_run_id = str(run.id)
+        memory_prompt, recalled = await self._memory.context(cfg, db)
+        read_scopes = cfg.memory_search_scopes
+        cfg.memory_search_scopes = None
+        from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
+
+        tiers = memory_tiers_prompt(
+            read_scopes=read_scopes,
+            write_scopes=None,
+            recall=cfg.memory_recall_block is not None,
+            search=False,
+            shared_memo="read" if "<shared_agent_notes>" in memory_prompt else None,
+        )
+        if tiers:
+            memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
+        cfg.recalled_memories = recalled or None
+        names = {child.runtime_name: child.display_name for child in resolved.children}
+        self.execution_cfg = _execution_metadata(cfg, names)
         references = None
         if team and allow_past and not cfg.independent_job:
             from app.conversation_reference.queries import ReferenceScope, pin_references

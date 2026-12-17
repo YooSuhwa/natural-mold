@@ -260,6 +260,7 @@ async def _start_prepared(
             resolve_config=_resolve_config(inputs),
             run_root_base=prepared_run_root(),
             messages_history=history,
+            team_split=split,
         )
     )
     locked: list[ConversationRun] = []
