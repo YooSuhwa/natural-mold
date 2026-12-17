@@ -506,3 +506,147 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
         "pptx",
         "xlsx",
     ]
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
+@pytest.mark.parametrize("combined", [False, True])
+async def test_diagram_independent_engine(db, monkeypatch, tmp_path, sandbox, combined):
+    from app.storage import paths
+    from tests.test_skill_plan_contract import DIAGRAM
+
+    if not os.getenv("TEST_DIAGRAM_PACKAGE") or not os.getenv("TEST_DIAGRAM_IMAGE"):
+        pytest.skip("local isolated diagram engine and package required")
+    for key, value in {
+        "artifact_revisions": True,
+        "document_editor_enabled": True,
+        "document_engine_socket_dir": "",
+        "document_studio_image": "",
+        "document_diagram_image": os.environ["TEST_DIAGRAM_IMAGE"],
+        "app_env": "dev",
+        "data_root": str(tmp_path / "data"),
+        "artifact_storage_dir": str(tmp_path / "objects"),
+        "skill_internal_auto": True,
+        "skill_policy_mode": "enforce",
+        "skill_sandbox_enabled": sandbox,
+    }.items():
+        monkeypatch.setattr(settings, key, value)
+    if combined:
+        if not os.getenv("TEST_STUDIO_IMAGE") or not os.getenv("TEST_DOCUMENT_ENGINE_IMAGE"):
+            pytest.skip("local studio and document engines required")
+        monkeypatch.setattr(settings, "document_studio_image", os.environ["TEST_STUDIO_IMAGE"])
+        monkeypatch.setattr(
+            settings, "document_engine_image", os.environ["TEST_DOCUMENT_ENGINE_IMAGE"]
+        )
+        monkeypatch.setattr(settings, "document_sheet_charts_enabled", True)
+    run, _, fence = await enabled_chat(db)
+    run.run_source = "CHAT"
+    run.metadata_json = {"skill_policy_mode": "enforce"}
+    fence = replace(fence, skill_policy_mode="enforce")
+    assert run.tenant_id
+    ctx = SkillToolContext(
+        str(run.conversation_id),
+        tmp_path / "out",
+        tmp_path / "skills",
+        {},
+        user_id=run.user_id,
+        agent_id=run.agent_id,
+        tenant_id=run.tenant_id,
+        goal_sandbox_run_id=str(run.id),
+    )
+    ctx.output_dir.mkdir()
+    slug = "diagram-design"
+    verdicts = {}
+    await attach(db, run, ctx, None, verdicts, slug, "diagram", settings.document_diagram_image)
+    if combined:
+        await attach(
+            db, run, ctx, None, verdicts, "xlsx-studio", "studio", settings.document_studio_image
+        )
+    entries = []
+    for name, descriptor in ctx.descriptors.items():
+        skill = await db.get_one(Skill, descriptor.id)
+        skill.storage_path = "skills/" + name
+        entries.append({"slug": name, "id": str(skill.id)})
+    await db.commit()
+
+    async def read(db, fence, agent, skill):
+        return verdicts[skill.id]
+
+    monkeypatch.setattr(intake, "read_inspection", read)
+    monkeypatch.setattr(paths, "run_data_path_or_none", lambda path, _: tmp_path / path)
+    cfg = SimpleNamespace(agent_id=run.agent_id, agent_skills=entries)
+    with run_fence_scope(fence):
+        mounted = await intake.checked_mounts(cfg, fence, db)
+        assert len(mounted) == len(entries)
+        exposed = saved_documents.reference_tools(mounted)
+        assert [tool.name for tool in exposed] == (
+            ["read_studio_reference", "compose_studio_draft"]
+            if combined
+            else ["compose_studio_draft"]
+        )
+        compose = exposed[-1]
+        assert not saved_documents.reference_tools(entries)
+        with monkeypatch.context() as m:
+            m.setattr(settings, "document_diagram_image", "sha256:" + "0" * 64)
+            unavailable = await intake.checked_mounts(cfg, fence, db)
+            assert not saved_documents.reference_tools(
+                [s for s in unavailable if s["slug"] == slug]
+            )
+        args = {
+            "kind": "diagram",
+            "title": "운영절차",
+            "code": DIAGRAM.replace(
+                'aria-label="접수 후 확인하고 완료">',
+                'aria-labelledby="flow-title flow-desc"><title id="flow-title">운영 절차</title>'
+                '<desc id="flow-desc">접수 후 확인하고 완료</desc>',
+            ),
+        }
+        history: list[AIMessage | ToolMessage] = [
+            AIMessage(
+                id="compose",
+                content="",
+                tool_calls=[{"name": compose.name, "id": "draft", "args": args}],
+            )
+        ]
+        with drafts.chat(ctx.thread_id, history):
+            result = await compose.ainvoke(args)
+        history.append(ToolMessage(json.dumps(result), name=compose.name, tool_call_id="draft"))
+        tool = _create_skill_execute_tool(ctx)
+        call = {
+            "name": tool.name,
+            "args": {
+                "skill_directory": f"/runtime/{ctx.thread_id}/skills/{slug}/",
+                "command": result["command"],
+            },
+            "id": "png",
+            "type": "tool_call",
+        }
+        history.append(AIMessage(id="image", content="", tool_calls=[call]))
+        step = PrepareSkills([tool], None, None)
+        for mode, socket in [("dev", str(tmp_path / "engine")), ("prod", "")]:
+            with monkeypatch.context() as m:
+                m.setattr(settings, "app_env", mode)
+                m.setattr(settings, "document_engine_socket_dir", socket)
+                assert not saved_documents.reference_tools(mounted)
+                assert (await step.evaluate({"messages": history}, preflight=True))["messages"][
+                    0
+                ].status == "error"
+        with drafts.chat(ctx.thread_id, history):
+            state = await step.evaluate({"messages": history})
+            assert state["skill_plans"]
+
+            async def handler(req):
+                return await req.tool.ainvoke(req.tool_call)
+
+            reply = await skill_dispatch.invoke(
+                fence,
+                ToolDispatch(call["id"], tool.name, digest(call["args"]), False),
+                SimpleNamespace(tool_call=call, tool=tool, state=state),
+                handler,
+            )
+            assert reply.content == "OUTPUT_FILES: 운영절차.png"
+        file = await db.scalar(select(ConversationArtifact).filter_by(tool_call_id="png"))
+        assert file and file.sha256
+        version = await db.get_one(ArtifactVersion, file.current_version_id)
+        data = await read_verified_version(file, version, file.sha256)
+        with Image.open(io.BytesIO(data), formats=["PNG"]) as png:
+            png.verify()

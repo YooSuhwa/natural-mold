@@ -168,15 +168,39 @@ def draft_context(thread_id: str, messages):
 
 
 def reference_tools(skills: list[dict] | None):
-    if not document_engine.enabled("studio"):
-        return []
+    from app.chat_recovery.fence import current_run_fence
+    from app.services.document_studio import publish
+    from app.services.document_studio.chat_draft import composer
+
+    fence = current_run_fence()
+    planned = bool(fence and fence.contract_version == 1 and fence.skill_policy_mode == "enforce")
+    entries = [s for s in skills or [] if isinstance(s, dict)]
     allowed = {
         slug
-        for s in skills or []
-        if isinstance(s, dict) and isinstance(slug := s.get("slug"), str) and slug in SKILLS
+        for s in entries
+        if isinstance(slug := s.get("slug"), str)
+        and slug in SKILLS
+        and document_engine.enabled("studio")
+        and (
+            not planned
+            or (
+                s.get("_inspection")
+                and s.get("_execution_adapter") == "studio"
+                and publish.enabled(slug)
+            )
+        )
     }
+    diagram = document_engine.enabled("diagram") and any(
+        s.get("slug") == "diagram-design"
+        and (
+            (s.get("_inspection") and s.get("_execution_adapter") == "diagram")
+            if planned
+            else not settings.skill_sandbox_enabled
+        )
+        for s in entries
+    )
     if not allowed:
-        return []
+        return [composer({"diagram"})] if planned and diagram else []
 
     seen: set[tuple[str, str, int]] = set()
 
@@ -225,13 +249,7 @@ def reference_tools(skills: list[dict] | None):
                 pass
         return {"error": "연결된 스킬과 자료의 상대 경로를 확인하세요."}
 
-    from app.services.document_studio.chat_draft import composer
-
     kinds = {SKILLS[slug] for slug in allowed}
-    if (
-        not settings.skill_sandbox_enabled
-        and document_engine.enabled("diagram")
-        and any(isinstance(s, dict) and s.get("slug") == "diagram-design" for s in skills or [])
-    ):
+    if diagram:
         kinds.add("diagram")
     return [read_studio_reference, composer(kinds)]

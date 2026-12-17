@@ -210,6 +210,7 @@ async def registered(db: AsyncSession, skill: Skill, inspection: Inspection) -> 
 
 
 async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
+    from app.services.artifacts import document_engine
     from app.skills.runtime_dict import to_runtime_dict
     from app.storage.paths import run_data_path_or_none
 
@@ -229,11 +230,21 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
             if not path:
                 continue
             await asyncio.to_thread(verified_files, path, inspection.execution_tree_hash)
+            profile = await registered(db, skill, inspection)
+            spec = profile.spec if profile else {}
+            adapter = spec.get("adapter")
+            if adapter in ("studio", "diagram") and (
+                spec.get("adapter_version") != 1
+                or spec.get("image_digest") != document_engine.image(adapter)
+                or not await document_engine.available(adapter)
+            ):
+                adapter = None
             allowed.append(
                 {
                     **entry,
                     **to_runtime_dict(skill),
                     "_inspection": digest(inspection.evidence()),
+                    "_execution_adapter": adapter,
                 }
             )
         except (ContractError, ValueError, OSError, KeyError):

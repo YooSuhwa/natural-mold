@@ -91,3 +91,12 @@
 - 04·09·13. revoked-red.log에서 승인 결정 변경 후 실행을 재현했다. 실행 선점, 전송, 등록 전 원래 결정과 재개 실행, 만료 시각을 대조했다. rollback-red.log에서 취소를 롤백했을 때 검토 파일이 지워지는 문제를 확인해 최상위 커밋 후에만 정리하도록 수정했다. decision.log 18개, rollback.log 1개 통과. origin-red.log의 설정 출처 오분류도 수정해 대화 스냅샷으로 출처를 정하고 권한과 승인 규칙 해시를 분리했다.
 - 04·11·13. company-red.log 2개, off-red.log 3개 실패. 도구 조립 이후 회사가 금지한 실행이나 파일 쓰기, 정책 복귀와 전환 시점 변경을 사전 검사·계획 작성·실행·사진 사전 동의에 반영했다. final-target.log 183개 통과. consent-red.log에서 승인 대기 중 회사 차단, 두 번째 사진 전 첫 승인 기록 변경 두 건을 재현했다. 승인 저장 시 정책 해시를 대조하고 두 번째 사진에도 원래 결정·금액·항목·만료·첫 작업 완료 여부를 재확인한다.
 - 추가로 맞춰야 할 공용 파일은 agent_runtime/ag_ui_v1_interrupt_payload.py, services/artifacts/{document_output,conversions,chat_revisions,recorder}.py, tools/saved_documents.py와 approvals/service.py다. 비용 요청 표시와 마스킹, S0의 효과·예약·영수증, PDF 저장 시점, 이미 등록된 파일의 알림 중복을 통합할 때 다시 확인한다. B의 마이그레이션 순서는 i118 → b119_skill_plans → b120_image_transport다.
+
+## 재검수 후 인수 기록
+
+- 637501f10은 결과 등록과 비용·승인 복구, 82c2cc5e3은 설정과 승인 화면, 60eeb5354는 회사 정책·원래 결정·참조 편집·취소 처리를 수정했다. 이 절의 로그는 recheck 아래에 있다.
+- 01·08·09·10. consent.log에서 회사 차단 후 승인 저장 거부, 묶음과 사전 허용 3개가 통과했다. 첫 사진 저장 장애 때 결제를 반복하지 않고 같은 키로 한 번 조회했다. 원래 결정을 거절로 바꾼 상태에서 두 번째 사진을 차단하고 다시 복원한 후 정상 진행했다. remaining.log의 개별·강제 조건도 통과했다. 14건씩 4회 모두 완료하고 각 8개 버전과 해시, 두 PDF의 13쪽을 다시 확인했다. matrix-final.log, verified.log와 호출별 결정과 사유가 모두 일치한다. acceptance.json의 matrix는 60eeb5354의 기록이고 final_image_pair는 해당 묶음 결과다. 승인 횟수는 서버 기록 기준이다. 실모델·실결제·D 검사·재개 워커 스케줄링은 포함하지 않았다.
+- 60eeb5354 기준 final.log 676개 통과, final-pg.log 7개 통과. LangGraph v3 베타 경고 두 건과 비동기 Connection._cancel 경고 한 건이 남았다. 건수는 중복 합산하지 않는다.
+- 05·06·07. 혼합 도구 시험에서 드러나지 않았던 도식 단독 연결 실패를 alone-red.log 두 건으로 재현했다. marketplace/skill_execution_profiles에서 등록 규격과 실행 이미지 가용성을 대조하고 tools/saved_documents에서 문서·도식 노출을 분리했다. runtime_preparation에서 등록된 사진 실행기만 묶음 도구를 제공한다. 일반 샌드박스 유무와 무관하게 등록된 도식은 격리된 도식 엔진만 쓴다. 실행 전 세 스크립트가 검증한 트리에 있는지도 확인한다.
+- 도식 변경 후 diagram-final.log에서 단독·스튜디오 동시 연결과 일반 샌드박스 켜기·끄기 네 조합 모두 실제 Docker로 PNG 생성, 저장한 버전 재조회 및 이미지 검증에 성공했다. D 검사와 테스트 설치 경로를 대역으로 제공했다. 이름만 같은 항목과 다른 이미지의 노출을 막고, 소켓과 운영 설정은 미지원으로 차단했다. 운영 환경에 연결하지 않았다. diagram-target.log 관련 회귀 274개 통과. static7.log 백엔드 63개 Ruff 검사·포맷 및 Pyright 오류 0개, 문서 286개·ADR 36개와 주석 검사 통과.
+- 실연동 전에는 기본값을 유지한다. D 판정, A 연결 및 인증된 결제 제공자가 없으면 해당 실행을 차단한다. C 회신·혼합 워커·실계정·실결제·원격 CI·배포 검증은 포함하지 않았다.

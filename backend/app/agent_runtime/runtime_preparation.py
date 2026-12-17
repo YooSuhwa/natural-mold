@@ -399,6 +399,10 @@ async def prepare_runtime_components_impl(
                 planned
                 and settings.skill_image_consent
                 and "image-generation" in skill_ctx.descriptors
+                and any(
+                    s.get("slug") == "image-generation" and s.get("_execution_adapter") == "image"
+                    for s in cfg.agent_skills or []
+                )
             ):
                 from app.agent_runtime.skill_images import batch_tool, provider_for
 

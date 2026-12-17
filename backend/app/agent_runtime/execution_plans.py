@@ -278,7 +278,8 @@ async def resolve(
                 r"\$OUTPUTS_DIR/[가-힣A-Za-z0-9][가-힣A-Za-z0-9 _()-]{0,119}\.png", cmd[3]
             )
             and cmd[4] == "2"
-            and not settings.skill_sandbox_enabled
+            and {"scripts/export_png.py", "scripts/self_check.py", "scripts/verify-geometry.py"}
+            <= tree.keys()
             and await document_engine.available("diagram"),
             "engine_unavailable",
         )
