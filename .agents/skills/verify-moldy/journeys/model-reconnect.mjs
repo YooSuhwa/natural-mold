@@ -126,7 +126,7 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
   const chat = await api.post('/api/models', {
     provider: 'openai',
     model_name: 'fixture-' + Date.now(),
-    display_name: 'Chat Fixture ' + Date.now(),
+    display_name: '업무 대화 ' + Date.now(),
     output_modalities: ['text'],
   })
   const { composer } = await open()
@@ -148,13 +148,15 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
   await button(t.reconnect).click()
   await expect(page.getByRole('dialog')).toContainText(t.chat)
   await expect(page.getByRole('combobox', { name: t.select })).toContainText('e2e_scripted')
-  await step('chat-connect')
   const prior = await scriptedModelId()
+  const registered = (await api.get('/api/models')).find((m) => m.id === prior)
+  await expect(page.getByRole('combobox', { name: t.select })).toContainText(registered.display_name)
   await button(t.back).click()
   await button(t.reconnect).click()
   await page.getByRole('combobox', { name: t.select }).click()
   await page.getByRole('option', { name: new RegExp(chat.display_name) }).click()
   await expect(page.getByRole('combobox', { name: t.select })).toContainText(chat.display_name)
+  await step('chat-connect')
   await button(t.newKey).click()
   await page.locator('#cred-name').fill('Chat ' + Date.now())
   await page.locator('#field-api_key').fill('fixture-only')
