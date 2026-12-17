@@ -430,7 +430,7 @@ async def start_child(item: Launch, request: Any, execute: Any, child: Any) -> N
     token = child_scope.set(item)
     try:
         args = request.tool_call["args"]
-        if item.continuing:
+        if item.continuing and not item.listen:
             from app.team.split_wait import resume
 
             if not item.question:

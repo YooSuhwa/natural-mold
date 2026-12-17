@@ -169,9 +169,15 @@ async def blocked(db, root) -> bool:
 
 async def listen_for_question(item: Launch, permit) -> UUID:
     """Join before the first model step and leave the slot available to the asker."""
+    from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
     from app.async_tasks.slots import release
     from app.team.runtime import runtime_session
+    from app.team.split_checkpoint import paused_proof
 
+    lease = get_prepared_run_registry().acquire(
+        item.lease.binding, token=item.lease.token, digest=item.lease.digest
+    )
+    proof = await paused_proof(lease.checkpointer, item, None)
     ctx = item.fence.tenant
     async with permit(), open_run_session(item.fence) as db:
         session = await runtime_session(db, item.fence, create=True)
@@ -188,6 +194,7 @@ async def listen_for_question(item: Launch, permit) -> UUID:
         ):
             raise deny()
         row.state = "queued"
+        attempt.checkpoint = proof
         attempt.authority_digest = seal(row, attempt, item.lease.digest)
         await db.flush()
         await release(db, ctx, team.conversation_id)
@@ -223,8 +230,9 @@ async def listen_for_question(item: Launch, permit) -> UUID:
                     and await split_slot_available(db, ctx, team.conversation_id)
                 ):
                     row.state = "running"
+                    attempt.checkpoint = None
                     attempt.authority_digest = seal(row, attempt, item.lease.digest)
                     await db.commit()
-                    item.listen = False
+                    item.listen = item.continuing = False
                     return question_id
             await asyncio.sleep(0.5)

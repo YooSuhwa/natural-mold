@@ -114,7 +114,7 @@ async def remember(item: Launch, call_id: str) -> None:
         await db.commit()
 
 
-async def paused_proof(saver, item: Launch, qid: UUID) -> str:
+async def paused_proof(saver, item: Launch, qid: UUID | None) -> str:
     import json
 
     from langchain_core.messages import ToolMessage
@@ -148,6 +148,16 @@ async def paused_proof(saver, item: Launch, qid: UUID) -> str:
     ):
         raise deny()
     messages = await checkpoint_messages(saver, saved)
+    if qid is None:
+        from langchain_core.messages import HumanMessage
+
+        if len(messages) != 1 or not isinstance(messages[0], HumanMessage):
+            raise deny()
+        return recovery_digest(
+            fence.tenant.tenant_id,
+            "team-listening",
+            [str(item.key), cp, messages[0].model_dump(mode="json")],
+        )
     if (
         not messages
         or not isinstance(last := messages[-1], ToolMessage)

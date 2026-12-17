@@ -88,6 +88,7 @@ async def test_registered_and_temporary_compete_for_last_slot(engines, monkeypat
         "manual",
         "before",
         "ready",
+        "listening",
         "finished",
         "dispatched",
         "answer",
@@ -161,7 +162,7 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
     from app.team import split, split_wait
     from tests.authz.prepared_entry_testkit import enable
     from tests.feature_setting_helpers import enable_child_instructions
-    from tests.test_team_takeover import install_model
+    from tests.test_team_takeover import install_model, wait_for_listener
 
     ctx = seed.graph.context
     with pytest.MonkeyPatch.context() as patch:
@@ -205,6 +206,8 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
             original = split.authorize
 
             async def dispatch(item, child, description):
+                if boundary == "listening" and item.listen:
+                    return await original(item, child, description)
                 if boundary == "dispatched":
                     assert await original(item, child, description)
                 raise asyncio.CancelledError
@@ -219,6 +222,9 @@ async def _run(pipe, url, dsn, seed, dynamic, boundary, tmp_path):
                     if "answer" not in calls:
                         await progress(entry, workers)
                         return
+                elif boundary == "listening":
+                    async with tenant_session(ctx, maker=sessions) as observer:
+                        await wait_for_listener(observer, seed.run_id)
                 else:
                     await entry.ready.wait()
                 pipe.send(calls)

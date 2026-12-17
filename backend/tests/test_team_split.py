@@ -850,13 +850,11 @@ async def test_source_waits_without_model_or_slot(
 
 async def listening_peer(db, tmp_path, monkeypatch, *, registered):
     import asyncio
-    import re
 
     from sqlalchemy import select
 
     from app.feature_settings import ASYNC_MAX_CONCURRENT
     from app.models.team import Message, Split
-    from app.team.split import TEMP, child_scope
 
     registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch)
     org = await db.get_one(Organization, seed.graph.context.org_id)
@@ -865,66 +863,8 @@ async def listening_peer(db, tmp_path, monkeypatch, *, registered):
         "features": {**org.settings["features"], ASYNC_MAX_CONCURRENT: "1"},
     }
     await db.commit()
-    starts = []
     seen = []
-
-    def step(self, messages, *args, **kwargs):
-        item = child_scope.get()
-        content = str(messages[-1].content)
-        tools = [m for m in messages if isinstance(m, ToolMessage)]
-
-        def emit(m):
-            m.usage_metadata = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
-            return ChatResult(generations=[ChatGeneration(message=m)])
-
-        if item:
-            seen.append(item.tool_call_id)
-            if item.tool_call_id == "source":
-                if not tools:
-                    assert "sample count?" in content
-                    match = re.search(r"question_id[^0-9a-f]+([0-9a-f-]{36})", content)
-                    assert match
-                    return emit(
-                        call(
-                            "reply_team_message", "answer", question_id=match.group(1), text="seven"
-                        )
-                    )
-                return emit(AIMessage("answered", id="sent"))
-            if not tools:
-                return emit(call("list_teammates", "people"))
-            if tools[-1].name == "list_teammates":
-                targets = json.loads(content)
-                assert len(targets) == 2
-                return emit(
-                    call(
-                        "send_team_message",
-                        "ask",
-                        kind="question",
-                        text="sample count?",
-                        to=targets[1]["id"],
-                        required=True,
-                    )
-                )
-            assert "seven" in content
-            return emit(AIMessage("received", id="heard"))
-        if tools and tools[-1].name == "start_team_task":
-            starts.append(json.loads(content)["task_id"])
-        if len(starts) < 2:
-            first = not starts
-            return emit(
-                call(
-                    "start_team_task",
-                    "source" if first else "writer",
-                    description="answer" if first else "ask",
-                    subagent_type=seed.child_name if first == registered else TEMP,
-                    **({"await_question": True} if first else {}),
-                )
-            )
-        if len(tools) < 4:
-            return emit(
-                call("wait_team_task", f"collect-{len(tools)}", task_id=starts[3 - len(tools)])
-            )
-        return emit(AIMessage("finished"))
+    step = peer_model(seed, registered, seen)
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
     scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
@@ -939,7 +879,7 @@ async def listening_peer(db, tmp_path, monkeypatch, *, registered):
                 result = await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, lease.config, durability="sync"
                 )
-        assert seen[:3] == ["writer", "writer", "source"]
+        assert seen[:4] == ["parent", "writer", "writer", "source"]
         assert seen.count("source") == 2 and seen.count("writer") == 3
         assert [
             json.loads(str(m.content))["result"]
@@ -1044,3 +984,79 @@ async def test_listener_loses_permission_before_first_model(
         assert await db.scalar(select(Split.state).filter_by(run_id=run.id)) == "review"
     finally:
         await registry.terminalize(seed.run_id)
+
+
+def peer_model(seed, registered, seen):
+    import re
+
+    from app.team.split import TEMP, child_scope
+
+    def step(self, messages, *args, **kwargs):
+        item = child_scope.get()
+        content = str(messages[-1].content)
+        tools = [m for m in messages if isinstance(m, ToolMessage)]
+
+        def emit(m):
+            m.usage_metadata = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
+            return ChatResult(generations=[ChatGeneration(message=m)])
+
+        if item:
+            seen.append(item.tool_call_id)
+            if item.tool_call_id == "source":
+                if not tools:
+                    assert "sample count?" in content
+                    match = re.search(r"question_id[^0-9a-f]+([0-9a-f-]{36})", content)
+                    assert match
+                    return emit(
+                        call(
+                            "reply_team_message", "answer", question_id=match.group(1), text="seven"
+                        )
+                    )
+                return emit(AIMessage("answered", id="sent"))
+            if not tools:
+                return emit(call("list_teammates", "people"))
+            if tools[-1].name == "list_teammates":
+                targets = json.loads(content)
+                assert len(targets) == 2
+                return emit(
+                    call(
+                        "send_team_message",
+                        "ask",
+                        kind="question",
+                        text="sample count?",
+                        to=targets[1]["id"],
+                        required=True,
+                    )
+                )
+            assert "seven" in content
+            return emit(AIMessage("received", id="heard"))
+        starts = [
+            json.loads(str(tool.content))["task_id"]
+            for tool in tools
+            if tool.name == "start_team_task"
+        ]
+        if not starts:
+            seen.append("parent")
+        if len(starts) < 2:
+            first = not starts
+            return emit(
+                call(
+                    "start_team_task",
+                    "source" if first else "writer",
+                    description="answer" if first else "ask",
+                    subagent_type=seed.child_name if first == registered else TEMP,
+                    **({"await_question": True} if first else {}),
+                )
+            )
+        if len(tools) < 4:
+            return emit(
+                call("wait_team_task", f"collect-{len(tools)}", task_id=starts[3 - len(tools)])
+            )
+        assert [json.loads(str(m.content)).get("result") for m in tools[-2:]] == [
+            "received",
+            "answered",
+        ]
+        seen.append("finished")
+        return emit(AIMessage("finished"))
+
+    return step

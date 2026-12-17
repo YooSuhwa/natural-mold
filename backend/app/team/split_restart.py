@@ -3,6 +3,7 @@
 import asyncio
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from itertools import count
 from typing import Any
 
 from langchain_core.runnables.config import set_config_context
@@ -24,6 +25,8 @@ pending: ContextVar[Restart | None] = ContextVar("team_replacement", default=Non
 
 
 async def restore_workers(request, context: Dispatch, workers, execute):
+    from langgraph._internal._constants import CONFIG_KEY_SCRATCHPAD
+
     restart = pending.get()
     if not restart or not restart.launches:
         return
@@ -42,6 +45,10 @@ async def restore_workers(request, context: Dispatch, workers, execute):
         workers[item.key] = item
         config = request.runtime.config.copy()
         config["configurable"] = {**config["configurable"], "checkpoint_ns": item.namespace}
+        if scratchpad := config["configurable"].get(CONFIG_KEY_SCRATCHPAD):
+            config["configurable"][CONFIG_KEY_SCRATCHPAD] = replace(
+                scratchpad, subgraph_counter=count().__next__
+            )
         runtime = replace(request.runtime, tool_call_id=item.tool_call_id, config=config)
         original = replace(
             request,

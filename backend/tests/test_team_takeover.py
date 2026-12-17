@@ -25,6 +25,8 @@ from tests.test_team_split import call, prepare_team
     "state",
     [
         "ready",
+        "listening",
+        "listener_changed",
         "answer",
         "user",
         "finished",
@@ -56,6 +58,7 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
         chat_config_resolver,
     )
 
+    listening = state in {"listening", "listener_changed"}
     if state != "user":
         db.add(UserMemorySettings(user_id=seed.user.id, memory_write_policy="off"))
         await db.commit()
@@ -90,6 +93,8 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
         paused = asyncio.Event()
 
         async def stop_before_dispatch(item, child, description):
+            if listening and item.listen:
+                return await original(item, child, description)
             if state == "dispatched":
                 assert await original(item, child, description)
             raise asyncio.CancelledError
@@ -104,6 +109,8 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
                 if "answer" not in calls:
                     await progress(entry, workers)
                     return
+            elif listening:
+                await wait_for_listener(db, seed.run_id)
             else:
                 await entry.ready.wait()
             paused.set()
@@ -249,8 +256,26 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
         from app.config import settings
 
         monkeypatch.setattr(settings, "team_split_enabled", False)
+    if state == "listener_changed":
+        from app.team import split_checkpoint
+
+        proof = split_checkpoint.paused_proof
+
+        async def changed(saver, item, qid):
+            original = await proof(saver, item, qid)
+            return original if qid is not None else "0" * 64
+
+        monkeypatch.setattr(split_checkpoint, "paused_proof", changed)
     failed = await sweep()
-    if state in {"rejected", "partial", "changed", "tampered", "manifest", "off"}:
+    if state in {
+        "rejected",
+        "partial",
+        "changed",
+        "tampered",
+        "manifest",
+        "off",
+        "listener_changed",
+    }:
         assert failed == [seed.run_id]
         assert (
             not tasks.active_run_ids() and not replacement.active_run_ids() and calls == ["parent"]
@@ -278,6 +303,27 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
     assert task
     await asyncio.wait_for(task, 20)
     current = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
+    if state == "listening":
+        assert current.status == "completed", (current.error_code, calls)
+        assert calls[:4] == ["parent", "writer", "writer", "source"]
+        assert sorted(calls[4:-1]) == ["source", "writer"]
+        assert calls[-1] == "finished"
+        assert current.owner_generation == old.generation + 1
+        assert not replacement.active_run_ids()
+        for key in ("writer", "source"):
+            generations = (
+                await db.execute(
+                    select(SplitAttempt.generation, SplitAttempt.state)
+                    .join(Split, Split.id == SplitAttempt.invocation_id)
+                    .where(Split.run_id == seed.run_id, Split.call_id == key)
+                    .order_by(SplitAttempt.generation)
+                )
+            ).all()
+            assert generations == [
+                (old.generation, "revoked"),
+                (current.owner_generation, "finished"),
+            ]
+        return
     assert (current.status, current.error_code, calls) == (
         "completed",
         None,
@@ -436,6 +482,10 @@ def install_model(monkeypatch, calls, dynamic, seed, state):
         out.usage_metadata = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
         return ChatResult(generations=[ChatGeneration(message=out)])
 
+    if state in {"listening", "listener_changed"}:
+        from tests.test_team_split import peer_model
+
+        step = peer_model(seed, not dynamic, calls)
     monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
     return {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
 
@@ -538,3 +588,16 @@ async def test_default_company_memory_requires_review_and_is_root_only(
         assert len((await db.scalars(select(MemoryProposal))).all()) == 1
     finally:
         await registry.terminalize(seed.run_id)
+
+
+async def wait_for_listener(db, run_id):
+    while True:
+        pair = await db.execute(
+            select(Split.state, SplitAttempt.state)
+            .join(SplitAttempt, Split.id == SplitAttempt.invocation_id)
+            .where(Split.run_id == run_id, Split.call_id == "source")
+        )
+        await db.commit()
+        if pair.one_or_none() == ("queued", "executing"):
+            break
+        await asyncio.sleep(0.05)

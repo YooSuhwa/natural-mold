@@ -161,6 +161,16 @@ async def rotate(db, run, old, worker, built, anchor):
                 raise deny()
             item.question = q.id
             item.continuing = True
+        elif row.state == "queued" and prior.state == "executing":
+            from app.team.split_checkpoint import paused_proof
+
+            if (
+                args.get("await_question") is not True
+                or not prior.checkpoint
+                or await paused_proof(lease.checkpointer, item, None) != prior.checkpoint
+            ):
+                raise deny()
+            item.listen = item.continuing = True
         elif row.state != "queued" or prior.state != "ready" or prior.checkpoint:
             raise deny()
         changes.append((item, row, prior, args, digest([token, lease.digest, quote.rate_version])))
@@ -185,8 +195,8 @@ async def rotate(db, run, old, worker, built, anchor):
     restart = Restart(fence, lease.token, head.call_id, [])
     for item, row, prior, args, runtime in changes:
         row.runtime_digest = runtime
-        fresh = issue(row, fence, lease, prior.checkpoint)
-        if item.continuing:
+        fresh = issue(row, fence, lease, None if item.listen else prior.checkpoint)
+        if item.continuing and not item.listen:
             fresh.state = "waiting"
             fresh.authority_digest = seal(row, fresh, lease.digest)
         db.add(fresh)
@@ -234,11 +244,16 @@ async def prepare(db, run, ctx, user, worker, sessions, anchor):
         for row in await db.scalars(
             select(Split)
             .filter_by(**owner(ctx), run_id=run.id)
-            .where(Split.state.in_(("waiting", "done", "returned")))
+            .where(Split.state.in_(("queued", "waiting", "done", "returned")))
             .with_for_update()
         ):
             prior = await latest(db, row, run.runtime_materialization_sha256)
-            if prior.state not in ("waiting", "finished") or not prior.checkpoint:
+            if row.state == "queued":
+                if prior.state == "ready" and not prior.checkpoint:
+                    continue
+                if prior.state != "executing" or not prior.checkpoint:
+                    raise deny()
+            elif prior.state not in ("waiting", "finished") or not prior.checkpoint:
                 raise deny()
             paused.append(row.namespace)
         built = await materialize_prepared_lease(
