@@ -57,6 +57,7 @@ async def create_revision_for_skill(
     body = skill_service.get_file_bytes(skill, "SKILL.md").decode("utf-8", errors="replace")
     metadata_json = {
         **(metadata_json or {}),
+        "execution_tree_hash": snapshot.tree_hash,
         "quality": quality(body, (skill.package_metadata or {}).get("files", [])),
     }
     revision = SkillRevision(
@@ -153,9 +154,16 @@ async def rollback_to_revision(
     if snapshot_pruned(revision):
         raise SkillRevisionRollbackUnsupported("revision snapshot was pruned")
     parent_revision_id = skill.current_revision_id
+    from app.skills.intake.archive import protected_archive
+
+    checked = await protected_archive(db, context, skill, revision, restore=True)
     try:
-        zip_bytes = await run_sync(
-            _read_revision_bytes, company_storage_value(revision.object_key, skill.tenant_id)
+        zip_bytes = (
+            checked
+            if checked is not None
+            else await run_sync(
+                _read_revision_bytes, company_storage_value(revision.object_key, skill.tenant_id)
+            )
         )
     except FileNotFoundError as exc:
         raise SkillRevisionSnapshotMissing("revision snapshot file is missing") from exc
@@ -211,7 +219,9 @@ def snapshot_pruned(revision: SkillRevision) -> bool:
     return bool((revision.metadata_json or {}).get("snapshot_pruned"))
 
 
-async def list_revision_files(revision: SkillRevision) -> list[tuple[str, int, bool]] | None:
+async def list_revision_files(
+    revision: SkillRevision, *, checked: bytes | None = None
+) -> list[tuple[str, int, bool]] | None:
     """리비전 스냅샷 zip의 파일 목록 — (path, size, is_binary).
 
     디스크 추출 없이 central directory + head sniff만 랜덤 액세스로 읽는다
@@ -221,10 +231,14 @@ async def list_revision_files(revision: SkillRevision) -> list[tuple[str, int, b
     처리해 500 대신 명시 응답을 낸다).
     """
 
-    return await run_sync(_list_revision_files_sync, revision.object_key)
+    return await run_sync(
+        _list_revision_files_sync, checked if checked is not None else revision.object_key
+    )
 
 
-async def load_revision_file_content(revision: SkillRevision, relative_path: str) -> str | None:
+async def load_revision_file_content(
+    revision: SkillRevision, relative_path: str, *, checked: bytes | None = None
+) -> str | None:
     """리비전 스냅샷의 단일 파일 텍스트 — 열거 경로와 **정확 일치**할 때만.
 
     traversal은 매칭 실패(None→404)로 끝난다. 바이너리(널바이트)·상한 초과·
@@ -232,12 +246,20 @@ async def load_revision_file_content(revision: SkillRevision, relative_path: str
     상한 정본은 app.skills.display_limits).
     """
 
-    return await run_sync(_load_revision_file_content_sync, revision.object_key, relative_path)
+    return await run_sync(
+        _load_revision_file_content_sync,
+        checked if checked is not None else revision.object_key,
+        relative_path,
+    )
 
 
-def _list_revision_files_sync(object_key: str) -> list[tuple[str, int, bool]] | None:
+def _list_revision_files_sync(object_key: str | bytes) -> list[tuple[str, int, bool]] | None:
     try:
-        archive = zipfile.ZipFile(_revision_snapshot_path(object_key))
+        archive = zipfile.ZipFile(
+            BytesIO(object_key)
+            if isinstance(object_key, bytes)
+            else _revision_snapshot_path(object_key)
+        )
     except (FileNotFoundError, zipfile.BadZipFile):
         return None
     entries: list[tuple[str, int, bool]] = []
@@ -257,9 +279,13 @@ def _list_revision_files_sync(object_key: str) -> list[tuple[str, int, bool]] | 
     return entries
 
 
-def _load_revision_file_content_sync(object_key: str, relative_path: str) -> str | None:
+def _load_revision_file_content_sync(object_key: str | bytes, relative_path: str) -> str | None:
     try:
-        archive = zipfile.ZipFile(_revision_snapshot_path(object_key))
+        archive = zipfile.ZipFile(
+            BytesIO(object_key)
+            if isinstance(object_key, bytes)
+            else _revision_snapshot_path(object_key)
+        )
     except (FileNotFoundError, zipfile.BadZipFile):
         return None
     with archive:

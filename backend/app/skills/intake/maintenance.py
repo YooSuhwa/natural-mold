@@ -177,41 +177,13 @@ async def sweep_abandoned(platform):
 
 
 def _archive_record(revision, skill):
-    import hashlib
-
-    from app.config import settings
-    from app.exceptions import AppError
-    from app.skills.package_hash import PackageHashError, digest_package_files, manifest
-    from app.skills.packager import extract_package
-    from app.skills.staging import staging, validate
-    from app.storage.paths import resolve_company_data_path
+    from .archive import checked_archive
 
     result = {"version": 1, "checked_at": now().isoformat(), "state": "recovery_required"}
     try:
-        suffix = f"skill-revisions/{skill.id}/r{revision.revision_number}/skill.zip"
-        if (
-            revision.storage_provider != "local"
-            or not revision.content_hash
-            or revision.object_key not in (suffix, f"tenants/{skill.tenant_id}/{suffix}")
-            or (revision.metadata_json or {}).get("snapshot_pruned")
-        ):
-            return result
-        archive = resolve_company_data_path(revision.object_key, skill.tenant_id)
-        if archive.stat().st_size > settings.skill_max_package_bytes or archive.is_symlink():
-            return result
-        with staging(skill.tenant_id) as root:
-            extract_package(archive.read_bytes(), root)
-            validate(root)
-            entries = list(manifest(root, settings.skill_max_package_bytes))
-            tree = digest_package_files(entries)
-            if tree != revision.content_hash and not (
-                len(entries) == 1
-                and entries[0][0] == "SKILL.md"
-                and hashlib.sha256(entries[0][1]).hexdigest() == revision.content_hash
-            ):
-                return result
-            result.update(state="preserved", execution_tree_hash=tree)
-    except (ValueError, OSError, AppError, PackageHashError):
+        _, tree = checked_archive(revision, skill)
+        result.update(state="preserved", execution_tree_hash=tree)
+    except AppError:
         pass
     return result
 

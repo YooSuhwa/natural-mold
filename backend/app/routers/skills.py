@@ -429,13 +429,15 @@ async def export_package_skill(
     authz: AuthzService = Depends(get_authz),
 ) -> Response:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
-    from app.skills.intake.evidence import verify
+    from app.skills.intake.evidence import read_verified_files
 
-    await verify(db, context, skill, publish=True)
+    verified = await read_verified_files(db, context, skill, publish=True)
     if skill.kind != "package":
         raise invalid_skill_package("only package skills can be exported")
     try:
-        zip_bytes = build_installed_skill_zip_bytes(skill, include_evals=include_evals)
+        zip_bytes = build_installed_skill_zip_bytes(
+            skill, include_evals=include_evals, verified=verified
+        )
     except ValueError as exc:
         raise invalid_skill_package(str(exc)) from None
     filename = f"{skill_service.slugify(skill.slug or skill.name)}.skill"

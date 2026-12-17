@@ -76,6 +76,30 @@ def held() -> AppError:
     return AppError("skill_held", "스킬 검사 결과가 유효하지 않습니다. 다시 검사해 주세요.", 409)
 
 
+def matches_revision(revision: SkillRevision, entries: list[tuple[str, bytes]]) -> bool:
+    import hashlib
+
+    tree = digest_package_files(entries)
+    expected = (revision.metadata_json or {}).get("execution_tree_hash")
+    if expected is not None:
+        return tree == expected
+    return tree == revision.content_hash or (
+        len(entries) == 1
+        and entries[0][0] == "SKILL.md"
+        and hashlib.sha256(entries[0][1]).hexdigest() == revision.content_hash
+    )
+
+
+async def require_revision(db, skill, entries):
+    rev = await db.scalar(
+        select(SkillRevision)
+        .filter_by(id=skill.current_revision_id, skill_id=skill.id, user_id=skill.user_id)
+        .execution_options(populate_existing=True)
+    )
+    if not rev or rev.content_hash != skill.content_hash or not matches_revision(rev, entries):
+        raise held()
+
+
 async def inspection(db: AsyncSession, row: SkillIntake) -> SkillInspection:
     item = await db.scalar(
         select(SkillInspection)
@@ -190,6 +214,10 @@ async def verify(
     rules = await policy.current(db, ctx.tenant_id)
     if rules.execution_stopped:
         raise held()
+    if skill.tenant_id is not None and skill.tenant_id != ctx.tenant_id:
+        raise held()
+    if skill.org_id is not None and skill.org_id != ctx.org_id:
+        raise held()
     if not required and rules.mode != "enforce":
         existing = await db.scalar(
             select(SkillInstallation.id)
@@ -241,6 +269,17 @@ async def verify(
         if link.inspection_id != row.inspection_id or not link.confirmed_at:
             raise held()
         item = await inspection(db, row)
+    if not row.result or any(
+        row.result.get(k) != str(v)
+        for k, v in {
+            "skill_id": skill.id,
+            "revision_id": link.revision_id,
+            "installation_id": link.id,
+            "decision_digest": link.decision_digest,
+            "report_digest": item.report_digest,
+        }.items()
+    ):
+        raise held()
     result = decision(row, item, rules, link.decision_digest)
     if (
         result["decision"] != "allow"
@@ -260,7 +299,10 @@ async def verify(
     ):
         raise held()
     try:
-        actual = digest_package_files(files(skill))
+        entries = files(skill)
+        if not matches_revision(rev, entries):
+            raise held()
+        actual = digest_package_files(entries)
     except (OSError, ValueError, PackageHashError):
         raise held() from None
     if actual != item.content_hash:
@@ -278,8 +320,8 @@ async def verify(
     )
 
 
-async def read_verified_files(db, ctx, skill):
-    evidence = await verify(db, ctx, skill)
+async def read_verified_files(db, ctx, skill, *, publish=False):
+    evidence = await verify(db, ctx, skill, publish=publish)
     if not evidence:
         return None
     try:
@@ -327,7 +369,7 @@ async def guard_runtime(db, ctx, descriptors, mounted=None):
     for raw in descriptors:
         try:
             key = UUID(str(raw["id"]))
-        except (KeyError, ValueError):
+        except (KeyError, TypeError, ValueError):
             raise held() from None
         found = await db.scalar(
             select(Skill).where(Skill.id == key).execution_options(populate_existing=True)
@@ -341,8 +383,8 @@ async def guard_runtime(db, ctx, descriptors, mounted=None):
             continue
         if (
             raw.get("inspection") != evidence.plan()
-            or raw.get("storage_path") != found.storage_path
-            or raw.get("slug") != found.slug
+            or any(raw.get(k) != value for k, value in to_runtime_dict(found).items())
+            or (raw.get("approval_default") or {}) != (found.approval_default or {})
             or (raw.get("execution_profile") or {}) != (found.execution_profile or {})
         ):
             raise held()

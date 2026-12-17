@@ -65,7 +65,6 @@ from app.models.marketplace import (
 )
 from app.models.skill import Skill
 from app.storage.paths import (
-    resolve_company_data_path,
     resolve_data_path,
     tenant_relative,
 )
@@ -98,37 +97,28 @@ def _slugify(value: str) -> str:
     return cleaned or "item"
 
 
-async def _snapshot_skill(skill: Skill, *, dest: Path) -> tuple[Path, int, dict]:
-    """Copy the skill's on-disk state into ``dest``.
+async def _snapshot_skill(
+    skill: Skill, *, dest: Path, verified: dict[str, bytes] | None = None
+) -> tuple[Path, int, dict]:
+    """Write exactly the manifest used for publication admission."""
+    from app.skills.intake.evidence import files
+    from app.skills.package_hash import PackageHashError
 
-    Returns ``(snapshot_path, total_bytes, payload_metadata)``.
+    def write():
+        entries = verified if verified is not None else dict(files(skill))
+        dest.mkdir(parents=True)
+        for relative, body in entries.items():
+            target = dest / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as stream:
+                stream.write(body)
+        return sum(map(len, entries.values()))
 
-    * package-kind → ``copytree`` of the directory.
-    * text-kind   → copy the SKILL.md file into ``dest/SKILL.md``.
-
-    ``payload_metadata`` carries kind + name + version so install can
-    reconstruct the skill row without re-reading SKILL.md (Spec §6.2).
-    """
-
-    if not skill.storage_path:
-        raise marketplace_invalid_package(f"skill {skill.id} has no on-disk storage to publish")
-
-    src = resolve_company_data_path(skill.storage_path, skill.tenant_id)
-    exists, is_file = await asyncio.to_thread(_probe_path, src)
-    if not exists:
-        raise marketplace_invalid_package(f"skill storage missing on disk: {skill.storage_path}")
-
-    await asyncio.to_thread(dest.parent.mkdir, parents=True, exist_ok=True)
     try:
-        if is_file:
-            await asyncio.to_thread(_copy_text, src, dest)
-        else:
-            await asyncio.to_thread(shutil.copytree, src, dest, symlinks=False)
-    except (OSError, shutil.Error) as exc:
+        total_bytes = await asyncio.to_thread(write)
+    except (OSError, PackageHashError, ValueError) as exc:
         await asyncio.to_thread(shutil.rmtree, dest, ignore_errors=True)
-        raise marketplace_invalid_package(f"snapshot failed: {exc}") from exc
-
-    total_bytes = await asyncio.to_thread(_dir_size, dest)
+        raise marketplace_invalid_package("skill snapshot is unavailable") from exc
     payload_metadata = {
         "kind": skill.kind,
         "name": skill.name,
@@ -136,30 +126,6 @@ async def _snapshot_skill(skill: Skill, *, dest: Path) -> tuple[Path, int, dict]
         "version": skill.version,
     }
     return dest, total_bytes, payload_metadata
-
-
-def _probe_path(p: Path) -> tuple[bool, bool]:
-    if not p.exists():
-        return False, False
-    return True, p.is_file()
-
-
-def _copy_text(src: Path, dest: Path) -> None:
-    dest.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dest / "SKILL.md")
-
-
-def _dir_size(p: Path) -> int:
-    if p.is_file():
-        return p.stat().st_size
-    total = 0
-    for entry in p.rglob("*"):
-        if entry.is_file():
-            try:
-                total += entry.stat().st_size
-            except OSError:
-                continue
-    return total
 
 
 async def _next_version_number(db: AsyncSession, item_id: uuid.UUID) -> int:
@@ -255,9 +221,9 @@ async def publish_skill(
     )
     if skill is None or skill.user_id != user.id:
         raise skill_not_found()
-    from app.skills.intake.evidence import verify
+    from app.skills.intake.evidence import read_verified_files
 
-    await verify(db, context, skill, publish=True)
+    verified = await read_verified_files(db, context, skill, publish=True)
 
     if body.visibility not in ("private", "restricted", "public", "unlisted"):
         raise marketplace_invalid_visibility(f"unsupported publish visibility: {body.visibility}")
@@ -321,7 +287,9 @@ async def publish_skill(
     if await asyncio.to_thread(tmp_target.exists):
         await asyncio.to_thread(shutil.rmtree, tmp_target, ignore_errors=True)
 
-    snapshot_path, total_bytes, payload = await _snapshot_skill(skill, dest=tmp_target)
+    snapshot_path, total_bytes, payload = await _snapshot_skill(
+        skill, dest=tmp_target, verified=verified
+    )
     hash_obj = hashlib.sha256()
     if snapshot_path.is_file():
         hash_obj.update(snapshot_path.read_bytes())

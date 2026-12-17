@@ -178,7 +178,11 @@ async def submit(
                 )
             row.target_id = body.id
             row.revision_id = body.current_revision_id
-            for name, data in files(body):
+            from .evidence import require_revision
+
+            original = files(body)
+            await require_revision(db, body, original)
+            for name, data in original:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)

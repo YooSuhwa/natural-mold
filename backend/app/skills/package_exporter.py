@@ -9,20 +9,29 @@ from app.skills.package_builder import EXCLUDED_EXPORT_DIRS, normalize_draft_pat
 from app.skills.service import slugify
 
 
-def build_installed_skill_zip_bytes(skill: Skill, *, include_evals: bool = False) -> bytes:
+def build_installed_skill_zip_bytes(
+    skill: Skill, *, include_evals: bool = False, verified: dict[str, bytes] | None = None
+) -> bytes:
     if skill.kind != "package":
         raise ValueError("only package skills can be exported")
 
     folder = slugify(skill.slug or skill.name)
     by_path: dict[str, bytes] = {}
-    for file_entry in get_skill_files(skill):
-        if file_entry.is_dir:
-            continue
-        rel_path = normalize_draft_path(file_entry.path)
+    paths = (
+        verified.keys()
+        if verified is not None
+        else (entry.path for entry in get_skill_files(skill) if not entry.is_dir)
+    )
+    for name in paths:
+        rel_path = normalize_draft_path(name)
+        if verified is not None and name != rel_path:
+            raise ValueError("invalid export path")
         top_level = rel_path.split("/", 1)[0]
         if not include_evals and top_level in EXCLUDED_EXPORT_DIRS:
             continue
-        by_path[rel_path] = get_file_bytes(skill, rel_path)
+        by_path[rel_path] = (
+            verified[name] if verified is not None else get_file_bytes(skill, rel_path)
+        )
 
     if "SKILL.md" not in by_path:
         raise ValueError("package skill must include SKILL.md")

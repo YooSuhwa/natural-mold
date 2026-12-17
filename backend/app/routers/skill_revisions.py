@@ -87,12 +87,12 @@ async def list_skill_revision_files(
     파일을 제공할 수 없음을 명시 플래그로 반환한다.
     """
 
-    revision = await _load_revision_or_404(
+    revision, checked = await _load_revision_or_404(
         db, authz, skill_id=skill_id, revision_id=revision_id, user=user, context=context
     )
     if skill_revision_service.snapshot_pruned(revision):
         return SkillRevisionFilesResponse(snapshot_pruned=True, files=[])
-    entries = await skill_revision_service.list_revision_files(revision)
+    entries = await skill_revision_service.list_revision_files(revision, checked=checked)
     if entries is None:
         return SkillRevisionFilesResponse(snapshot_pruned=True, files=[])
     return SkillRevisionFilesResponse(
@@ -123,12 +123,14 @@ async def get_skill_revision_file_content(
     실패(404)로 끝난다. 바이너리·2MB 초과·pruned도 404(fail-closed).
     """
 
-    revision = await _load_revision_or_404(
+    revision, checked = await _load_revision_or_404(
         db, authz, skill_id=skill_id, revision_id=revision_id, user=user, context=context
     )
     if skill_revision_service.snapshot_pruned(revision):
         raise skill_file_not_found()
-    content = await skill_revision_service.load_revision_file_content(revision, path)
+    content = await skill_revision_service.load_revision_file_content(
+        revision, path, checked=checked
+    )
     if content is None:
         raise skill_file_not_found()
     return SkillRevisionFileContentResponse(path=path, content=content)
@@ -202,7 +204,7 @@ async def _load_revision_or_404(
     revision_id: uuid.UUID,
     user: CurrentUser,
     context: OrgContext,
-) -> SkillRevision:
+) -> tuple[SkillRevision, bytes | None]:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
     revision = await skill_revision_service.get_revision(
         db,
@@ -212,7 +214,14 @@ async def _load_revision_or_404(
     )
     if revision is None:
         raise skill_revision_not_found()
-    return revision
+    from app.skills.intake.archive import protected_archive
+
+    checked = (
+        None
+        if skill_revision_service.snapshot_pruned(revision)
+        else await protected_archive(db, context, skill, revision)
+    )
+    return revision, checked
 
 
 async def _record_revision_rollback_audit(
