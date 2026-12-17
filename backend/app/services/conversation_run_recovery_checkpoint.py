@@ -118,12 +118,21 @@ async def _recovery_head_and_cursor(
     )
     from app.chat_recovery.fence import fence_for_run
 
-    team_fence = (
-        fence_for_run(run).with_config(cfg) if run.execution_contract_version == 1 else None
-    )
-    if code := await blocking_receipt_code(
-        db, run.id, completed_call_ids=committed.completed, team_fence=team_fence
+    if (
+        run.execution_contract_version == 1
+        and run.owner_token
+        and run.worker_instance_id
+        and run.owner_generation > 0
     ):
+        code = await blocking_receipt_code(
+            db,
+            run.id,
+            completed_call_ids=committed.completed,
+            team_fence=fence_for_run(run).with_config(cfg),
+        )
+    else:
+        code = await blocking_receipt_code(db, run.id, completed_call_ids=committed.completed)
+    if code:
         raise RecoveryCheckpointBlocked(code)
     children = await verified_child_scopes(
         db, run, cfg, saver, messages[tools.original_anchor_index + 1 :], pending_tasks

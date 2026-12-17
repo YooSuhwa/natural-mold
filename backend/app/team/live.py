@@ -69,7 +69,9 @@ async def claim_next(fence: RunFence) -> dict[UUID, str]:
         return items
 
 
-async def observe_output(fence: RunFence, mids: set[UUID], output: str, physical: UUID) -> None:
+async def observe_output(
+    fence: RunFence, mids: set[UUID], output: str | None, physical: UUID | None
+) -> None:
     async with open_run_session(fence) as db:
         session = await runtime_session(db, fence)
         if not session:
@@ -92,6 +94,10 @@ async def observe_output(fence: RunFence, mids: set[UUID], output: str, physical
         if len(rows) != len(mids) or any(row.model_output_id for row in rows):
             raise deny()
         for row in rows:
+            if not physical or not output:
+                row.state = "review"
+                row.version += 1
+                continue
             row.model_output_id = output
             row.model_event_id = uuid5(physical, "moldy/spend/0")
         await db.commit()
@@ -193,12 +199,14 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
             expected,
             physical_runs=runs,
         )
-        if len(matched) == 1:
-            output = next(iter(matched))
-            async with self.permit():
-                await observe_output(
-                    fence, {UUID(i) for i in matched[output]}, output, runs[output]
-                )
+        output = next(iter(matched)) if len(matched) == 1 else None
+        physical = runs.get(output) if output else None
+        delivered = {UUID(i) for i in matched[output]} if output and physical else set()
+        async with self.permit():
+            if delivered:
+                await observe_output(fence, delivered, output, physical)
+            if unclear := set(items) - delivered:
+                await observe_output(fence, unclear, None, None)
         return response
 
     async def aafter_model(self, state: AgentState, runtime: Runtime) -> None:

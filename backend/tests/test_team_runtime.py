@@ -206,3 +206,36 @@ async def answer_in_active_graph(fence, question_id):
             },
             durability="sync",
         )
+
+
+async def test_ambiguous_provider_output_id_never_attaches_the_last_calls_cost(db):
+    from langchain.agents.middleware import AgentMiddleware
+
+    class Duplicate(AgentMiddleware):
+        async def awrap_model_call(self, request, handler):
+            await handler(request)
+            return await handler(request)
+
+    root, sender, _ = await setup(db)
+    report = await send(db, sender, "one", "report", "실적", to=root.task_id)
+    await db.commit()
+    fence = root.fence
+    model = FakeMessagesListChatModel(
+        responses=[AIMessage("첫 호출", id="reuse"), AIMessage("두 번째 호출", id="reuse")]
+    )
+    graph = create_agent(
+        model, middleware=[TeamModelMiddleware(), Duplicate()], checkpointer=InMemorySaver()
+    )
+    with run_fence_scope(fence):
+        await graph.ainvoke(
+            {"messages": [HumanMessage(content="정리")]},
+            {
+                "configurable": run_configurable(
+                    str(fence.conversation_id), fence.run_id, fence.tenant.tenant_id
+                )
+            },
+            durability="sync",
+        )
+    await db.refresh(report)
+    assert report.state == "review"
+    assert not report.model_event_id and not report.read_at and not report.consuming_checkpoint
