@@ -146,6 +146,7 @@ def preview_tool_manifest(
     *,
     tool_risk: ToolRiskPolicy | None = None,
     stored_policy: bool = False,
+    names: list[str] | None = None,
 ) -> str:
     """The block a root chat run with ``tool_configs`` and the left-out items ``skipped``
     would build (the settings preview, 4-4), without reaching an MCP server or pinning
@@ -186,6 +187,11 @@ def preview_tool_manifest(
         tools = [tool for tool in tools if tool.name not in STORED_RESERVED_TOOL_NAMES]
     tools.append(ask_user)
     tools.extend(free_substitutes(held, tools))
+    if names is not None:
+        from app.guardrails.tool_risk import blocked_names
+
+        blocked = blocked_names(tool_risk, tools) if tool_risk else set()
+        names.extend(dict.fromkeys(t.name for t in tools if t.name not in blocked))
     return build_tool_manifest_prompt(configs, tools, tool_risk=tool_risk)
 
 

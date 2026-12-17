@@ -70,7 +70,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
   const { data: skills } = useSkills()
   const { data: middlewares } = useMiddlewares()
   const { data: triggers } = useTriggers(agentId)
-  const updateAgent = useUpdateAgent(agentId)
+  const updateAgent = useUpdateAgent(agentId, agent?.updated_at)
   const deleteAgent = useDeleteAgent()
   const deleteTrigger = useDeleteTrigger(agentId)
   const { draft, actions: draftActions, isDirty, updateRequest } = useAgentSettingsDraft(agent)

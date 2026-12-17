@@ -38,3 +38,7 @@
 ## B03b 로컬 전환
 - 두 도구에서 hosted_api_key, 설정 예시, 조직 미설정 예외 제거. OFF·미지원 경로는 전송 차단. 배포·기존 운영 워커 정리·회사별 운영 키 등록은 하지 않음. tests/fixtures/search_dispatch는 전송 형식 단위 시험에서만 인증 범위를 공급. test_search_dispatch는 실제 S0 경로와 HTTP 대역 사용.
 - 68 passed. 3311/8311, 전용 moldy_e2e_scripted_research_cut_abcd_a. deep-research-upgrade-fallback.spec.ts가 회사 키를 실제 API로 등록하고 이전 설치본을 갱신. 첫 실행에서 전송 전 기간 거절이 recovery_effect_unconfirmed로 처리되는 결함 재현. 검색 거절과 전송 개시를 구분한 뒤 1 passed (19.9s). 실제 채팅·PG·회복 경로, 스크립트 모델과 루프백 Tavily 503, SearXNG 200, 원본 인용 복원, 미지원 기간·권한 해제 시 추가 전송 0. 실제 외부 호출 없음.
+
+## C01 및 C02 순환
+- routers/agents, services/prompt_preview, tool_manifest_preview, agent_update_service, dependency_graph, form-mode/draft-preview. 조회와 편집 분리, 생성·편집 시 저장 전 현재 채팅 기준 추정, If-Match 충돌 검사. 기존 승인된 링크를 투영한 뒤 저장본 실행 조립 재사용. 3개 에이전트 순환 MissingGreenlet 재현 후 저장 전·조직 잠금 안 재검사.
+- 미리보기 405 및 신설 에이전트 이름 규격 422 수정 후 71 passed, 위임 재확인 2건 실패 수정 후 48 passed. 실제 수동 생성 화면에서 1440/390px 초안별 본문 일치, 페이지 넘침 0. Next 언어·테마 전체 조합과 예약 실행·실행별 차이·토큰 정확도는 미확인. 신규 자식은 예상 상태.

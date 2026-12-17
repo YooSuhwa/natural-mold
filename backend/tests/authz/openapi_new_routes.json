@@ -1705,6 +1705,47 @@
         ]
       }
     },
+    "/api/agents/prompt-preview": {
+      "post": {
+        "operationId": "post_prompt_preview_api_agents_prompt_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Prompt Preview",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/readiness-summary": {
       "post": {
         "operationId": "readiness_summary_api_agents_readiness_summary_post",
@@ -61091,6 +61132,43 @@
       "title": "PreviewChange",
       "type": "object"
     },
+    "PreviewContext": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "default": "chat",
+          "enum": [
+            "chat",
+            "trigger"
+          ],
+          "title": "Entry",
+          "type": "string"
+        },
+        "research_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "standard",
+                "extended",
+                "deep"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Research Mode"
+        },
+        "timezone": {
+          "default": "UTC",
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "title": "PreviewContext",
+      "type": "object"
+    },
     "PreviewDecision": {
       "properties": {
         "decision": {
@@ -61121,6 +61199,109 @@
         "decision"
       ],
       "title": "PreviewDecision",
+      "type": "object"
+    },
+    "PreviewInput": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Id"
+        },
+        "context": {
+          "$ref": "#/components/schemas/PreviewContext",
+          "default": {
+            "entry": "chat",
+            "timezone": "UTC"
+          }
+        },
+        "draft": {
+          "$ref": "#/components/schemas/AgentUpdate"
+        }
+      },
+      "required": [
+        "draft"
+      ],
+      "title": "PreviewInput",
+      "type": "object"
+    },
+    "PreviewOutput": {
+      "properties": {
+        "blocks": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Blocks",
+          "type": "array"
+        },
+        "estimated": {
+          "default": true,
+          "title": "Estimated",
+          "type": "boolean"
+        },
+        "estimated_tokens": {
+          "title": "Estimated Tokens",
+          "type": "integer"
+        },
+        "excluded": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Excluded",
+          "type": "array"
+        },
+        "tools": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Tools",
+          "type": "array"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "version",
+        "blocks",
+        "tools",
+        "excluded",
+        "warnings",
+        "estimated_tokens"
+      ],
+      "title": "PreviewOutput",
       "type": "object"
     },
     "PreviewTestRequest": {

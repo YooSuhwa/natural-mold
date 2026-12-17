@@ -2412,6 +2412,18 @@
         "saved": "Saved successfully.",
         "saveFailed": "Operation failed.",
         "deleteFailed": "Operation failed."
+      },
+      "draftPreview": {
+        "title": "Compare draft instructions",
+        "loading": "Comparing…",
+        "estimate": "About {count} tokens for your chat. No model or external tools are called.",
+        "author": "Your instructions",
+        "calendar": "Date and time guidance",
+        "tools": "Automatic tool guidance",
+        "empty": "No instructions yet.",
+        "names": "Expected tool names · {names}",
+        "duplicate": "The instructions already include tool guidance. Check for duplication.",
+        "limited": "Unverified connections or execution conditions were excluded."
       }
     },
     "visualSettings": {

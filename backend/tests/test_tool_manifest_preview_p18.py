@@ -1128,3 +1128,55 @@ async def test_servers_at_one_url_give_the_preview_the_tools_a_new_chat_run_has(
             "고객관리",
             "문서함",
         ]
+
+
+async def test_draft_preview_does_not_mutate_saved_tools(
+    client: AsyncClient, manifest_on: None
+) -> None:
+    mine = await seed_agent(owner=TEST_USER_ID)
+    await _with_web_search(mine, TEST_USER_ID)
+    url = "/api/agents/prompt-preview"
+    payload = {
+        "agent_id": mine,
+        "draft": {"system_prompt": "draft only"},
+        "context": {"entry": "chat", "timezone": "Asia/Seoul"},
+    }
+    first = await client.post(url, json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["blocks"][0] == {"origin": "author", "text": "draft only"}
+    assert WEB_SEARCH in str(first.json()["blocks"])
+    empty = await client.post(url, json={**payload, "draft": {"tool_ids": []}})
+    assert WEB_SEARCH not in str(empty.json()["blocks"])
+    assert WEB_SEARCH in (await client.get(_preview_url(mine))).json()["prompt"]
+    assert (
+        await client.put(
+            f"/api/agents/{mine}",
+            json={"system_prompt": "saved"},
+            headers={"If-Match": '"' + first.json()["version"] + '"'},
+        )
+    ).status_code == 200
+    assert (
+        await client.put(
+            f"/api/agents/{mine}",
+            json={"system_prompt": "stale"},
+            headers={"If-Match": '"' + first.json()["version"] + '"'},
+        )
+    ).status_code == 409
+
+
+async def test_multihop_cycle_returns_client_error(client: AsyncClient) -> None:
+    a, b, c = [await seed_agent(owner=TEST_USER_ID) for _ in range(3)]
+    for parent, child in ((a, b), (b, c)):
+        response = await client.put(f"/api/agents/{parent}", json={"sub_agent_ids": [child]})
+        assert response.status_code == 200, response.text
+    result = await client.put(f"/api/agents/{c}", json={"sub_agent_ids": [a]})
+    assert result.status_code == 400
+
+
+async def test_new_agent_preview_is_an_estimate(client: AsyncClient, manifest_on: None) -> None:
+    result = await client.post(
+        "/api/agents/prompt-preview", json={"draft": {"system_prompt": "author"}}
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["estimated"] and "missing_model" in result.json()["warnings"]
+    assert result.json()["version"] is None

@@ -54,10 +54,18 @@ export function useCreateAgent() {
   })
 }
 
-export function useUpdateAgent(id: string) {
+export function usePromptEstimate(agentId: string) {
+  return useMutation({
+    gcTime: 0,
+    retry: false,
+    mutationFn: (draft: AgentUpdateRequest) =>
+      agentsApi.preview(agentId, draft, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
+  })
+}
+export function useUpdateAgent(id: string, version?: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (data: AgentUpdateRequest) => updateAgentConfirmingDelegation(id, data),
+    mutationFn: (data: AgentUpdateRequest) => updateAgentConfirmingDelegation(id, data, version),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: agentQueryKeys.all })
       qc.invalidateQueries({ queryKey: agentQueryKeys.detail(id) })

@@ -55,7 +55,12 @@ def _skill_tool_configs(
 
 
 async def tool_manifest_preview(
-    db: AsyncSession, agent: Agent, context: OrgContext, authz: AuthzService
+    db: AsyncSession,
+    agent: Agent,
+    context: OrgContext,
+    authz: AuthzService,
+    *,
+    names: list[str] | None = None,
 ) -> str:
     """The block for ``agent`` (loaded with its runtime links), ``""`` when the run would
     attach none (no tool of its own, or ``tool_manifest_prompt_enabled`` off). The caller
@@ -98,6 +103,7 @@ async def tool_manifest_preview(
         runtime.connection_skipped,
         tool_risk=company,
         stored_policy=policy.source == "stored",
+        names=names,
     )
 
 
