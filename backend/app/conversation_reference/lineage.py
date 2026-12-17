@@ -22,7 +22,26 @@ from app.services.execution_contract.identity import digest
 KEY = "team_sources_v1"
 
 
-async def capture(db: AsyncSession, scope: ReferenceScope) -> ReferenceScope:
+async def matches_object(tenant: UUID, key: str, expected: str) -> bool:
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.artifact_storage import (
+        ArtifactStorageBackendUnavailableError,
+        get_artifact_storage_backend,
+    )
+    from app.services.chat_resource_context_sources import _sha256_path
+
+    try:
+        storage = get_artifact_storage_backend()
+        path = await storage.local_path(object_key=key, tenant_id=tenant)
+        return await run_in_threadpool(_sha256_path, path) == expected
+    except (OSError, ValueError, ArtifactStorageBackendUnavailableError):
+        return False
+
+
+async def capture(
+    db: AsyncSession, scope: ReferenceScope, *, verify: frozenset[str] = frozenset()
+) -> ReferenceScope:
     chats = await db.execute(
         select(
             Conversation.id,
@@ -65,6 +84,8 @@ async def capture(db: AsyncSession, scope: ReferenceScope) -> ReferenceScope:
     ids = []
     for fid, cid, vid, sha, name, path, original, obj in files:
         key = "file/" + str(fid)
+        if key in verify and not await matches_object(scope.context.tenant_id, obj, sha):
+            continue
         proof = digest([str(cid), stamps[str(cid)], str(vid), sha, name, path, original, obj])
         if scope.pinned_files is None or before.get(key) == proof:
             approved[key] = proof
@@ -91,7 +112,7 @@ async def record(db: AsyncSession, scope: ReferenceScope, keys: list[str]) -> No
     if run.agent_id != scope.agent_id or run.cancel_requested_at:
         raise ReferenceUnavailable
     await _require_on(db, scope)
-    allowed = dict((await capture(db, scope)).stamps)
+    allowed = dict((await capture(db, scope, verify=frozenset(keys))).stamps)
     meta = run.metadata_json or {}
     sources = dict(meta.get(KEY, {}))
     for key in keys:
@@ -111,7 +132,7 @@ async def recheck(db: AsyncSession, scope: ReferenceScope, sources: object) -> b
         return False
     try:
         await _require_on(db, scope)
-        live = dict((await capture(db, scope)).stamps)
+        live = dict((await capture(db, scope, verify=frozenset(sources))).stamps)
     except ReferenceUnavailable:
         return False
     return all(isinstance(value, str) and live.get(key) == value for key, value in sources.items())

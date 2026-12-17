@@ -8,9 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
-from app.conversation_reference.lineage import KEY, recheck
+from app.conversation_reference.lineage import KEY, matches_object, recheck
 from app.conversation_reference.queries import ReferenceScope
 from app.exceptions import AppError
+from app.models.conversation_artifact import ArtifactVersion
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.schemas.chat_resource_context import (
@@ -54,8 +55,19 @@ async def rebuild(
             ValueError,
         ):
             continue
-        if fresh == item:
-            safe.append(fresh)
+        if fresh != item:
+            continue
+        if item.kind == "artifact":
+            key = await db.scalar(
+                select(ArtifactVersion.object_key).filter_by(
+                    id=fresh.version_id, artifact_id=item.id
+                )
+            )
+            if not key or not await matches_object(
+                scope.context.tenant_id, key, fresh.content_sha256
+            ):
+                continue
+        safe.append(fresh)
     return safe
 
 

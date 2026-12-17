@@ -382,6 +382,17 @@ async def test_private_reference_read_cannot_authorize_a_child_or_survive_replac
     await db.commit()
     with run_fence_scope(token):
         assert "allowed.html" in await tools["read_artifact"].ainvoke({"artifact_id": str(keep)})
+    from app.models.conversation_artifact import ArtifactVersion
+
+    artifact = await db.get_one(ConversationArtifact, keep)
+    version = await db.get_one(ArtifactVersion, artifact.current_version_id)
+    path = tmp_path / "objects" / version.object_key
+    original = path.read_bytes()
+    path.write_bytes(b"x" * len(original))
+    with pytest.raises(ExecutionPermissionChanged):
+        await authorize_boundary(db, token, "resume")
+    assert not await can_read_thread(db, token.tenant, conv.id)
+    path.write_bytes(original)
     (await db.get_one(ConversationArtifact, unused)).status = "deleted"
     await db.commit()
     await authorize_boundary(db, token, "model")

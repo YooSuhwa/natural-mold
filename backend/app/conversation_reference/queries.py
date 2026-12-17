@@ -318,7 +318,7 @@ async def read_artifact(
     db: AsyncSession, scope: ReferenceScope, artifact_id: uuid.UUID
 ) -> FrozenChatResource:
     """The current version of a file one of those conversations produced."""
-    from app.conversation_reference.lineage import current
+    from app.conversation_reference.lineage import capture, current
 
     await _require_on(db, scope)
     scope = await current(db, scope)
@@ -330,7 +330,11 @@ async def read_artifact(
     frozen = await _resolve(db, scope, ChatResourceReference(kind="artifact", id=artifact_id))
     if await db.scalar(permitted) is None or (
         scope.pinned_files is not None
-        and artifact_id not in ((await current(db, scope)).pinned_files or ())
+        and artifact_id
+        not in (
+            (await capture(db, scope, verify=frozenset({"file/" + str(artifact_id)}))).pinned_files
+            or ()
+        )
     ):
         raise ReferenceUnavailable
     return frozen
