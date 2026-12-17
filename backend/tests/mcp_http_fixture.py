@@ -20,16 +20,18 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import TextContent
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
 @dataclass
 class RequestLog:
     headers: list[dict[str, str]] = field(default_factory=list)
+    truncated: int = 0
 
 
 class _Recorder:
-    def __init__(self, app: ASGIApp, log: RequestLog) -> None:
+    def __init__(self, app: ASGIApp, log: RequestLog, truncate: bytes | None = None) -> None:
+        self.truncate = truncate
         self.app = app
         self.log = log
 
@@ -38,7 +40,19 @@ class _Recorder:
             self.log.headers.append(
                 {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
             )
-        await self.app(scope, receive, send)
+        if not self.truncate or scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def cut_response(message: Message) -> None:
+            if self.truncate and self.truncate in message.get("body", b""):
+                # Leave the declared Content-Length unsatisfied. Uvicorn closes the
+                # socket when the app returns before its final response body.
+                self.log.truncated += 1
+                message = {**message, "body": b"{", "more_body": True}
+            await send(message)
+
+        await self.app(scope, receive, cut_response)
 
 
 def weather_server() -> FastMCP:
@@ -144,10 +158,17 @@ def _run(app: Any) -> Iterator[str]:
 
 
 @contextmanager
-def serve(server: FastMCP, transport: str = "streamable-http") -> Iterator[tuple[str, RequestLog]]:
+def serve(
+    server: FastMCP, transport: str = "streamable-http", *, truncate: bytes | None = None
+) -> Iterator[tuple[str, RequestLog]]:
     """Yield the endpoint URL (``/mcp`` or ``/sse``) and the request log."""
     log = RequestLog()
     path = "/sse" if transport == "sse" else "/mcp"
-    app: Any = _Recorder(server.http_app(transport=transport, path=path), log)  # type: ignore[arg-type]
+    http = server.http_app(
+        transport=transport,  # type: ignore[arg-type]
+        path=path,
+        json_response=True if truncate else None,
+    )
+    app = _Recorder(http, log, truncate)
     with _run(app) as base:
         yield f"{base}{path}", log

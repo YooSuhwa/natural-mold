@@ -25,8 +25,9 @@ from tests.mcp_http_fixture import serve
 from tests.test_chat_recovery_tool_receipts import answer, request
 
 
-@pytest.mark.parametrize("lost", [False, True])
-async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, lost):
+@pytest.mark.parametrize("loss", ["none", "adapter", "socket"])
+async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, loss):
+    lost = loss != "none"
     if os.environ.get("MCP_RUNTIME_TEST_URL"):
         monkeypatch.setattr(settings, "mcp_gateway_enabled", True)
         monkeypatch.setattr(settings, "mcp_runtime_url", os.environ["MCP_RUNTIME_TEST_URL"])
@@ -37,6 +38,7 @@ async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, l
         monkeypatch.setattr(settings, "mcp_gateway_enabled", False)
     _, run, fence = await start(db)
     calls = []
+    responses = []
     remote = FastMCP("local-test")
 
     @remote.tool
@@ -44,7 +46,7 @@ async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, l
         calls.append(title)
         return "accepted"
 
-    with serve(remote) as (url, log):
+    with serve(remote, truncate=b"accepted" if loss == "socket" else None) as (url, log):
         server = McpServer(
             tenant_id=CTX.tenant_id,
             org_id=CTX.org_id,
@@ -72,8 +74,10 @@ async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, l
                 tool_name=tool.name,
                 arguments={"title": title},
             )
-            assert result["success"]
-            if lost:
+            responses.append(result["success"])
+            if not result["success"]:
+                raise RuntimeError(result["error"])
+            if loss == "adapter":
                 raise TimeoutError
             return result["content"][0]["text"]
 
@@ -96,6 +100,8 @@ async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, l
                 result = await dispatch(req, handler)
                 assert getattr(result, "content", None) == "accepted"
             assert calls == ["test"]
+            assert responses == [loss != "socket"]
+            assert log.truncated == int(loss == "socket")
             requests = len(log.headers)
             assert requests > 0
             # The checkpoint owns the response. A write receipt never replays tool content.
