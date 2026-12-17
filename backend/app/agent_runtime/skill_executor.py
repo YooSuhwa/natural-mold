@@ -203,13 +203,13 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 (예: /runtime/<thread_id>/skills/<slug>/).
             command: 실행할 명령어 (예: python scripts/mark_seat.py search 회의실)
         """
-        if ctx.audit_kind == "skill_evaluation":
-            return "Error: test_approval_required"
         requested_slug = Path(skill_directory.strip("/")).name
         descriptor = ctx.descriptors.get(requested_slug)
         if descriptor is None:
             return f"Error: skill not attached to this agent: {requested_slug}"
 
+        if ctx.audit_kind == "skill_evaluation":
+            return "Error: test_approval_required"
         if ctx.recheck:
             await ctx.recheck()
         resolved = descriptor.runtime_storage_path.resolve()
