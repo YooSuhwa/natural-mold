@@ -175,6 +175,7 @@ async def test_native_launch_first_owner_cancels_and_acknowledges(
         cfg = await run_fixture_config(accepted.run_id, fixture.sessions)
         registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="task9-owner")
         started = anyio.Event()
+        deliveries: list[OwnerTerminalDelivery] = []
 
         async def blocking_executor(
             _cfg: AgentConfig,
@@ -182,6 +183,7 @@ async def test_native_launch_first_owner_cancels_and_acknowledges(
             **_kwargs: Unpack[_ExecutorKeywordArgs],
         ) -> AsyncGenerator[str, None]:
             fixture.sentinel.provider_invocations += 1
+            deliveries.append(_kwargs["broker"])
             started.set()
             await anyio.sleep_forever()
             if False:
@@ -201,6 +203,7 @@ async def test_native_launch_first_owner_cancels_and_acknowledges(
         assert task is not None
         with anyio.fail_after(5):
             await started.wait()
+        prior_event = deliveries[0].last_event_id
         async with fixture.sessions() as db:
             mutation = await stage_agent_archive(
                 db,
@@ -210,6 +213,7 @@ async def test_native_launch_first_owner_cancels_and_acknowledges(
         assert any(notify_local_owner(intent, registry) for intent in mutation.cancel_intents)
         with contextlib.suppress(anyio.get_cancelled_exc_class()):
             await task
+        assert deliveries[0].last_event_id == prior_event
         async with fixture.sessions() as db:
             run = await db.get(ConversationRun, accepted.run_id)
             assert run is not None and run.status == "canceled" and not run.is_active
