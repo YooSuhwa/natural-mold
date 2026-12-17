@@ -15,12 +15,14 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.skill_builder.tools import build_skill_builder_tools
 from app.config import settings
 from app.dependencies import CurrentUser
+from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.skill_builder_session import SkillBuilderSession
 from app.routers.conversation_agent_protocol_consent import (
@@ -362,9 +364,11 @@ async def test_test_skill_draft_runs_draft_script_in_sandbox(
 
 async def test_test_skill_draft_inherits_interpreter_allowlist(
     db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """기존 subprocess 정책 무변경 상속 (§6-6) — 비허용 인터프리터 거부."""
 
+    monkeypatch.setattr("app.agent_runtime.skill_executor_audit.async_session", TestSession)
     session = await _make_session(db)
     tools = _sandbox_tools(session)
     tool = next(t for t in tools if t.name == "test_skill_draft")
@@ -372,6 +376,15 @@ async def test_test_skill_draft_inherits_interpreter_allowlist(
     result = await tool.ainvoke({"command": "rm -rf /"})
 
     assert result.startswith("Error")
+    event = (
+        await db.scalars(
+            select(AuditEvent).filter_by(
+                action="skill_security.sandbox_denied", run_id=str(session.id)
+            )
+        )
+    ).one()
+    assert event.reason_code == "unsupported_executable"
+    assert event.outcome == "denied"
 
 
 async def test_test_skill_draft_carries_code_execution_risk(db: AsyncSession) -> None:

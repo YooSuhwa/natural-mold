@@ -115,3 +115,9 @@
 - 재현 순서는 위 두 테스트와 test_execute_in_skill_blocks_undeclared_network_and_audits, tests/execution_contract/test_agui.py 전체다. RuntimeWarning과 PytestUnraisableExceptionWarning을 오류로 처리한 별도 대조 시험에서 두 기록 경로에 테스트 세션을 주입하자 PostgreSQL 연결과 취소 경고가 모두 사라졌다. 주입은 진단 프로세스에서만 했다.
 - LangGraph 베타 안내 2건. test_agui_trial[off]가 기존 langgraph_stream_ingestion.open_v3_stream에서 version="v3"를 요청할 때 LangGraph 1.2.24의 Pregel._apregel_stream_v3와 AsyncGraphRunStream 생성에서 각각 발생했다. 기준 커밋과 B의 호출부와 의존성 잠금 파일이 같다.
 - 세 건 모두 B 변경 전부터 재현됐다. B 제품 코드·기존 테스트·경고 필터는 유지했다. 이번 검증은 원인 비교에 필요한 범위로 진행했다. 로컬 근거는 warnings 아래 normal-*.log, first-*.log, detail-*.trace, isolated-*.log에 보관했다.
+
+## 테스트 DB 세션 분리 후 재검증
+
+- bdc771a77에서 앞서 확인한 8개 테스트를 같은 순서로 실행해 경고 3건을 재현했다. 스킬 초안 거부 감사와 정상 실행 사용량을 테스트 DB에서 한 건씩 확인하는 검사를 추가했을 때 두 경로 모두 기록이 없어 실패했다.
+- test_skill_builder_consent.py의 거부 감사와 test_skill_executor_credential_audit.py의 사용량 기록에 각 테스트 동안만 TestSession을 연결했다. 사용량 기록은 테스트에 등록한 에이전트와 스킬을 사용한다. 제품 코드와 저장소 경고 필터는 변경하지 않았다.
+- 수정 후 같은 8개 테스트에서 PostgreSQL 연결 0건을 확인했다. RuntimeWarning과 PytestUnraisableExceptionWarning을 오류로 처리한 백엔드 회귀 676개가 모두 통과했다. test_agui_trial[off]에서 LangGraph v3 베타 경고 2건만 남았다. 변경 파일의 Ruff 검사·포맷, Pyright와 주석 검사도 통과했다. 로컬 근거는 warning-fix 아래 before.log, before.trace, red.log, after.log, after.trace, suite.log, type.log에 보관했다.

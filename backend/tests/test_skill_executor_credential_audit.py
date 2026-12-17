@@ -16,9 +16,11 @@ from app.marketplace.skill_runtime import (
 )
 from app.models.audit_event import AuditEvent
 from app.models.credential_audit_log import CredentialAuditLog
+from app.models.skill import Skill
+from app.models.skill_usage_event import SkillUsageEvent
 from app.models.user import User
 from tests.authz.unit_scope_fixture import create_test_credential, unit_context
-from tests.conftest import TEST_USER_ID, TestSession
+from tests.conftest import TEST_USER_ID, TestSession, seed_agent
 
 pytestmark = pytest.mark.asyncio
 
@@ -28,14 +30,25 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("app.agent_runtime.skill_executor_audit.async_session", TestSession)
+    monkeypatch.setattr("app.services.skill_usage_service.async_session", TestSession)
     async with TestSession() as db:
-        db.add(User(id=TEST_USER_ID, email="skill-audit@test", name="Skill Audit"))
+        _, _, agent = await seed_agent(db)
+        scope = unit_context(TEST_USER_ID)
+        skill = Skill(
+            user_id=TEST_USER_ID,
+            tenant_id=scope.tenant_id,
+            org_id=scope.org_id,
+            slug="audited",
+            name="Audited",
+            kind="package",
+        )
+        db.add(skill)
         credential = await create_test_credential(
             db,
             CredentialCreation(
                 definition_key="openai", name="skill key", data={"api_key": "sk-runtime-secret"}
             ),
-            unit_context(TEST_USER_ID),
+            scope,
         )
         await db.commit()
         credential_id = credential.id
@@ -45,10 +58,10 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
     scripts_dir = skill_dir / "scripts"
     scripts_dir.mkdir(parents=True)
     (scripts_dir / "echo.py").write_text("import os\nprint(os.environ.get('OPENAI_API_KEY'))\n")
-    agent_id = uuid.uuid4()
+    agent_id = agent.id
     run_id = str(uuid.uuid4())
     descriptor = SkillRuntimeDescriptor(
-        id=uuid.uuid4(),
+        id=skill.id,
         slug="audited",
         name="Audited",
         description="uses a credential",
@@ -65,7 +78,7 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
     )
     ctx = SkillToolContext(
         thread_id="thread-audit",
-        tenant_id=uuid.uuid4(),
+        tenant_id=scope.tenant_id,
         output_dir=tmp_path / "outputs",
         runtime_root=runtime_root,
         descriptors={"audited": descriptor},
@@ -83,6 +96,7 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
     )
 
     async with TestSession() as db:
+        usage = (await db.scalars(select(SkillUsageEvent).filter_by(skill_id=descriptor.id))).one()
         rows = (
             (
                 await db.execute(
@@ -94,6 +108,10 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
         )
 
     assert "sk-runtime-secret" not in result
+    assert usage.source_kind == "chat_execution"
+    assert usage.user_id == TEST_USER_ID
+    assert usage.agent_id == agent_id
+    assert usage.execution_count == 1
     assert len(rows) == 1
     row = rows[0]
     assert row.credential_id == credential_id
