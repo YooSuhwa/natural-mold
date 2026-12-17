@@ -367,6 +367,8 @@ async def export_pdf(
 
         if (
             not plan
+            or not plan.publication
+            or plan.publication.db is not db
             or plan.name != "export_saved_pdf"
             or fence.run_id != run
             or fence.conversation_id != cid
@@ -390,7 +392,19 @@ async def export_pdf(
         await active(db, ctx, cid, run, lock=True)
         return run
 
-    published = await conversions.convert(db, ctx, body, verify_run=recheck)
+    if plan:
+        publication = plan.publication
+        if not fence or not publication or publication.db is not db:
+            raise ValueError("missing publication transaction")
+
+        async def authorize_publication():
+            await publication.authorize(fence)
+
+        published = await conversions.convert(
+            db, ctx, body, verify_run=recheck, authorize_publication=authorize_publication
+        )
+    else:
+        published = await conversions.convert(db, ctx, body, verify_run=recheck)
     name = conversions.result_name(filename, "pdf")
     if not describe:
         return name

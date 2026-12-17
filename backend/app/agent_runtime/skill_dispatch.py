@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import execution_plans as p
 from app.authz.execution_access import Pins, utc
@@ -16,6 +17,7 @@ from app.models.conversation_run import ConversationRunToolReceipt as Receipt
 from app.models.execution_contract import Attempt, Effect, ExecutionRequest, Participant
 from app.models.skill_execution import SkillPlan, SkillPlanRun
 from app.services.execution_contract.effects import (
+    Claim,
     Intent,
     _authorize_claim,
     _claim_locked,
@@ -24,8 +26,19 @@ from app.services.execution_contract.effects import (
 from app.services.execution_contract.identity import ContractError
 
 
+@dataclass
+class Publication:
+    db: AsyncSession
+    proof: tuple | None = None
+
+    async def authorize(self, fence):
+        actor, _, epoch = await p.authorize(self.db, fence, "publish")
+        self.proof = (self.db.sync_session.get_transaction(), actor, epoch)
+
+
 @dataclass(frozen=True)
 class Dispatch:
+    request_id: UUID
     plan_id: UUID
     call_id: str
     plan_digest: str
@@ -33,7 +46,9 @@ class Dispatch:
     args: dict
     ctx: object
     target: p.Target
-    payment: object | None = None
+    payment: tuple[UUID, Claim] | None = None
+    stage: p.Path | None = None
+    publication: Publication | None = None
 
 
 _current: ContextVar[Dispatch | None] = ContextVar("skill_dispatch", default=None)
@@ -90,7 +105,9 @@ async def claim(db, fence, call, args, ctx, lookup):
             **p.scope(fence), request_id=req.request_id, path_id=actor.path_id, call_id=call.call_id
         )
     )
-    p.require(plan and lookup == [str(plan.plan_id), plan.plan_digest] and plan.state == "approved")
+    p.require(plan and lookup == [str(plan.plan_id), plan.plan_digest])
+    recover = plan.state == "dispatching" and bool(plan.plan.get("quote"))
+    p.require(plan.state == "approved" or recover)
     if plan.decision == "ASK":
         p.require(await db.get(SkillPlanRun, (fence.run_id, plan.plan_id)))
     p.verify(plan, args, call.tool_name)
@@ -106,9 +123,37 @@ async def claim(db, fence, call, args, ctx, lookup):
     owner = await _authorize_claim(db, fence, pins, call)
     p.require(actor.participant_id == owner.participant_id)
     locked = await p.load(db, fence, owner, call.call_id)
-    p.require(locked and locked.state == "approved" and locked.plan_digest == pins.plan_digest)
+    p.require(
+        locked
+        and locked.state == ("dispatching" if recover else "approved")
+        and locked.plan_digest == pins.plan_digest
+    )
     target = await check(db, fence, owner, locked, call.tool_name, args, ctx)
     p.require(target.credentials == bound)
+    if recover:
+        from app.agent_runtime.skill_images import payment_for_recovery
+
+        receipt = await db.get(Receipt, (fence.run_id, call.storage_id))
+        p.require(
+            target.image
+            and receipt
+            and receipt.status == "started"
+            and receipt.owner_generation == fence.generation
+            and receipt.arguments_sha256 == call.arguments_sha256
+            and receipt.tool_name == call.tool_name
+        )
+        payment = await payment_for_recovery(db, fence, locked, target.image)
+        return Dispatch(
+            plan.request_id,
+            plan.plan_id,
+            call.call_id,
+            plan.plan_digest,
+            call.tool_name,
+            args,
+            ctx,
+            target,
+            payment,
+        )
     intent = Intent(
         call.call_id,
         plan.slot,
@@ -136,7 +181,15 @@ async def claim(db, fence, call, args, ctx, lookup):
         )
     locked.state = "dispatching"
     dispatch = Dispatch(
-        plan.plan_id, call.call_id, plan.plan_digest, call.tool_name, args, ctx, target, payment
+        plan.request_id,
+        plan.plan_id,
+        call.call_id,
+        plan.plan_digest,
+        call.tool_name,
+        args,
+        ctx,
+        target,
+        payment,
     )
     await db.commit()
     return dispatch
@@ -150,15 +203,19 @@ async def recheck():
     if not fence:
         raise ToolRecoveryBlocked("skill_plan_missing")
     async with open_run_session(fence) as db:
-        actor, _, epoch = await p.authorize(db, fence, "send", job.target.credentials)
-        plan = await p.load(db, fence, actor, job.call_id)
-        p.require(
-            plan
-            and plan.state == "dispatching"
-            and plan.plan_digest == job.plan_digest
-            and plan.plan["policy"][1] == epoch
-        )
-        await check(db, fence, actor, plan, job.name, job.args, job.ctx)
+        await recheck_locked(db, fence, job)
+
+
+async def recheck_locked(db, fence, job):
+    actor, _, epoch = await p.authorize(db, fence, "send", job.target.credentials)
+    plan = await p.load(db, fence, actor, job.call_id)
+    p.require(
+        plan
+        and plan.state == "dispatching"
+        and plan.plan_digest == job.plan_digest
+        and plan.plan["policy"][1] == epoch
+    )
+    await check(db, fence, actor, plan, job.name, job.args, job.ctx)
 
 
 def confirmed():
@@ -201,7 +258,7 @@ async def can_restore(db, run_id, call_id):
 
 
 async def invoke(fence, call, request, handler):
-    from app.agent_runtime.recovery_tool_middleware import _replayed, _stored_result
+    from app.agent_runtime.recovery_tool_middleware import _replayed
 
     args = request.tool_call["args"]
     ctx = getattr(request.tool, "_plan_context", None)
@@ -223,43 +280,96 @@ async def invoke(fence, call, request, handler):
                 if not receipt or not isinstance(receipt.result_json, dict):
                     raise ToolRecoveryBlocked("tool_result_unavailable")
                 return _replayed(replace(call, read_only=True), receipt.result_json)
-        async with open_run_session(fence) as db:
-            job = await claim(db, fence, call, args, ctx, lookup)
-        token = _current.set(job)
-        try:
-            await recheck()
-            result = await handler(request)
-            if getattr(result, "status", None) == "error":
-                raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
-            from app.chat_recovery.receipts import confirm_locked
-            from app.services.execution_contract.effects import complete_tool
+        from tempfile import TemporaryDirectory
 
+        from app.services.artifact_storage import ArtifactStorageBackendUnavailableError
+
+        for retry in (False, True):
             async with open_run_session(fence) as db:
-                actor, _, _ = await p.authorize(db, fence, "publish", job.target.credentials)
-                plan = await p.load(db, fence, actor, job.call_id)
-                p.require(
-                    plan and plan.state == "dispatching" and plan.plan_digest == job.plan_digest
-                )
-                plan.state = (
-                    "failed"
-                    if str(getattr(result, "content", "")).startswith(
-                        ("Error:", "PDF를 저장하지 못했습니다")
-                    )
-                    else "completed"
-                )
-                cached = (
-                    _stored_result(replace(call, read_only=True), result)
-                    if plan.state == "completed"
-                    else None
-                )
-                await confirm_locked(db, fence, call, cached, "completed")
-                await complete_tool(db, fence, call, "completed")
-                await db.commit()
-            return result
-        finally:
-            _current.reset(token)
+                job = await claim(db, fence, call, args, ctx, lookup)
+
+            if retry:
+                p.require(job.payment and not job.payment[1].send)
+            try:
+                with TemporaryDirectory() as stage:
+                    async with open_run_session(fence) as db:
+                        return await run_claimed(
+                            fence,
+                            call,
+                            request,
+                            handler,
+                            replace(
+                                job,
+                                stage=p.Path(stage),
+                                publication=Publication(db)
+                                if job.name == "export_saved_pdf"
+                                else None,
+                            ),
+                            db,
+                        )
+            except (OSError, ArtifactStorageBackendUnavailableError):
+                if retry or not job.payment or not job.payment[1].send:
+                    raise
+        raise ToolRecoveryBlocked("tool_result_unavailable")
     except (ContractError, OSError, ValueError, TypeError, KeyError) as exc:
         raise ToolRecoveryBlocked("skill_plan_changed") from exc
+
+
+async def run_claimed(fence, call, request, handler, job, db):
+    from app.agent_runtime.recovery_tool_middleware import _stored_result
+    from app.agent_runtime.skill_publication import publish
+
+    token = _current.set(job)
+    try:
+        await recheck()
+        if job.payment and not job.payment[1].send:
+            from langchain_core.messages import ToolMessage
+
+            from app.agent_runtime.skill_images import relay
+
+            name = await relay(fence, job, job.stage)
+            result = ToolMessage(
+                content="OUTPUT_FILES: " + name, name=job.name, tool_call_id=job.call_id
+            )
+        else:
+            result = await handler(request)
+        if getattr(result, "status", None) == "error":
+            raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
+        from app.chat_recovery.receipts import confirm_locked
+        from app.services.execution_contract.effects import complete_tool
+
+        failed = str(getattr(result, "content", "")).startswith(
+            ("Error:", "PDF를 저장하지 못했습니다")
+        )
+        if job.publication and not failed:
+            p.require(job.publication.proof)
+            txn, actor, epoch = job.publication.proof
+            p.require(txn and txn is db.sync_session.get_transaction() and txn.is_active)
+            from app.chat_recovery.fence import lock_run_fence
+
+            await lock_run_fence(db, fence)
+        else:
+            if job.publication:
+                await db.rollback()
+            actor, _, epoch = await p.authorize(db, fence, "publish", job.target.credentials)
+        plan = await p.load(db, fence, actor, job.call_id)
+        p.require(plan and plan.state == "dispatching" and plan.plan_digest == job.plan_digest)
+        plan.state = "failed" if failed else "completed"
+        if plan.state == "completed":
+            p.require(plan.plan["policy"][1] == epoch)
+            await check(db, fence, actor, plan, job.name, job.args, job.ctx)
+            await publish(db, fence, job, result.content)
+        cached = (
+            _stored_result(replace(call, read_only=True), result)
+            if plan.state == "completed"
+            else None
+        )
+        await confirm_locked(db, fence, call, cached, "completed")
+        await complete_tool(db, fence, call, "completed")
+        await db.commit()
+        return result
+    finally:
+        _current.reset(token)
 
 
 async def execute(ctx, directory, command):
@@ -273,8 +383,9 @@ async def execute(ctx, directory, command):
     target = job.target
     adapter = target.evidence["runner"][0]
     slug = p.Path(directory).name
-    root = ctx.output_dir
-    root.mkdir(parents=True, exist_ok=True)
+    root = job.stage
+    if root is None:
+        raise ToolRecoveryBlocked("skill_plan_missing")
     if adapter == "studio":
         import json
 
@@ -302,4 +413,4 @@ async def execute(ctx, directory, command):
         result = await relay(current_run_fence(), job, root)
     else:
         result = await isolated.run(current_run_fence(), target, root)
-    return "OUTPUT_FILES: " + result
+    return "OUTPUT_FILES: " + result if result else "스킬 실행을 마쳤습니다."

@@ -31,6 +31,7 @@ async def publish(
     build: Callable[[], Awaitable[bytes]],
     metadata: dict,
     generation_target: str | None = None,
+    authorize_publication: Callable[[], Awaitable[None]] | None = None,
     recheck: Callable[[], Awaitable[uuid.UUID | None]] | None = None,
 ) -> tuple[dict, bool]:
     digest = hashlib.sha256((operation + "\0" + body.model_dump_json()).encode()).hexdigest()
@@ -43,6 +44,8 @@ async def publish(
         await resolve_private_actor(
             db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
         )
+        if lock and authorize_publication:
+            await authorize_publication()
         target = await proposals.destination(db, context, target_id, lock=lock)
         if lock and recheck:
             chat_run_id = await recheck()
@@ -83,5 +86,8 @@ async def publish(
         )
     )
     result = working_copies.version_result(version)
-    await db.commit()
+    if authorize_publication is None:
+        await db.commit()
+    else:
+        await db.flush()
     return result, True

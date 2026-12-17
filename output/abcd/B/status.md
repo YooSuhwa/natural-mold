@@ -79,3 +79,9 @@
 - matrix5.log에서 4개 조건 모두 저장된 모든 버전을 다시 읽고 두 PDF의 모든 쪽을 렌더했다. 한글 검증 조건을 같은 의미로 정돈한 최종 로컬 이미지 c69bd8cdf2b8로 hangul-final.log 6개, newimage.log 묶음 14건과 중복 복구 2개 통과. 이전 이미지와 보고서 PDF SHA-256이 같았다.
 - noimage-red.log에서 이미지 미지정 시 단위 시험이 실패했다. finalgraph.log에서 컨테이너 호출과 전달 파일을 직접 검사하는 대역으로 11개, 실제 이미지가 있는 환경에서 요금·규격 포함 35개 통과. 이미지가 없는 시험을 Docker 실행으로 집계하지 않았다.
 - card7.log는 실제 ApprovalRequestCard·CompanyExecutionFields를 임시로 번들해 Chromium에서 390px·1440px로 확인한 결과다. 금액이 있으면 두 장 허용, 누락되면 승인 불가. 실제 관리자 저장이나 실결제는 하지 않았다. card-390-false.png 등은 로컬 전용이다. ui4.log 121개, 시간 표시 변경 후 ui5.log 관련 55개 통과. fs.log 마지막 7개, static-final.log 및 comment-final.log 통과.
+
+## 04b1fd416 이후 전체 변경 재검수
+
+- 03·06·09. recheck/red.log에서 완료 메시지 직후 엑셀 버전이 없음을 재현했다. 호출별 임시 폴더, 요청별 검토본, 등록한 버전의 재조회·해시 검증, S0 완료와 같은 트랜잭션을 적용했다. recorder는 이미 등록한 결과만 한 번 알린다. PDF의 별도 커밋과 권한 잠금 순서를 바로잡아 pdf3.log 27개 통과. 기존 PDF 호출 규격은 유지했다.
+- 02·04·11. approval-red.log에서 계획·결정자·개수·호출 위치·세션 허용·가격 표시·묶음 입력 7개 실패를 재현했다. skill_approval, approvals/service, ag_ui_v1_interrupt_payload, skill_images에 검증을 추가해 approval.log 32개 통과. 실행 중 보류도 완료되지 않음을 확인했다.
+- 05·10. charge-red.log의 두 실패를 수정해 charge.log 17개 통과. 상한을 넘긴 실제 금액도 S0 대사에 반영하고 해당 공급자 계정의 신규 전송을 막는다. b120_image_transport는 b119의 단독 자식이다. 운송 시작 여부와 이미지 해시만 추가한다. 이전 예약은 전송 권한으로 쓰지 않는다. 저장 실패 시 같은 소유 세대가 같은 키로 결과만 조회한다. PostgreSQL 16에서 b120 왕복과 pg.log 7개 통과. 제공자·D·모델은 대역이다.

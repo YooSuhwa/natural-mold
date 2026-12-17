@@ -224,9 +224,6 @@ async def resolve(
     spec = profile.spec if profile else {}
     adapter = spec.get("adapter", "isolated_script")
     require(not spec.get("hosts") and not spec.get("credential_bindings"))
-    if adapter == "image" and not proof.connection_revisions:
-        require(cmd[1] == "scripts/generate_image.py" and "--prompt" in cmd)
-        raise ContractError("connection_required")
     require(desc.runtime_storage_path == ctx.runtime_root / slug)
     if desc.original_storage_path != desc.runtime_storage_path:
         await asyncio.to_thread(
@@ -237,6 +234,8 @@ async def resolve(
     )
     require(cmd[1] in tree)
     connection = proof.connection_revisions
+    if adapter == "image":
+        require(spec.get("adapter_version") == 1 and spec.get("image_digest"))
     files = []
     image = None
     output = "new_file"
@@ -255,7 +254,9 @@ async def resolve(
         require(
             len(cmd) == 5
             and cmd[1] == "scripts/export_png.py"
-            and cmd[3].startswith("$OUTPUTS_DIR/")
+            and re.fullmatch(
+                r"\$OUTPUTS_DIR/[가-힣A-Za-z0-9][가-힣A-Za-z0-9 _()-]{0,119}\.png", cmd[3]
+            )
             and cmd[4] == "2"
             and not settings.skill_sandbox_enabled
             and await document_engine.available("diagram"),

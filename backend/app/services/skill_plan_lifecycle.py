@@ -1,11 +1,25 @@
 """Request terminal and retention hooks under the common request lock."""
 
+import asyncio
+import contextlib
+import shutil
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.skill_execution import ImageBatch, ImageItem, SkillAction, SkillPlan, SkillPlanRun
+
+
+def review_directory(request_id: UUID) -> Path:
+    return Path(settings.data_root) / "skill-reviews" / request_id.hex
+
+
+async def clear_reviews(request_id: UUID):
+    with contextlib.suppress(FileNotFoundError):
+        await asyncio.to_thread(shutil.rmtree, review_directory(request_id))
 
 
 async def cancel_pending(db: AsyncSession, request_id: UUID):
@@ -33,9 +47,11 @@ async def cancel_pending(db: AsyncSession, request_id: UUID):
         )
         .values(state="canceled")
     )
+    await clear_reviews(request_id)
 
 
 async def detach(db: AsyncSession, request_id: UUID):
+    await clear_reviews(request_id)
     plans = select(SkillPlan.plan_id).where(SkillPlan.request_id == request_id)
     for model in (SkillAction, SkillPlanRun):
         await db.execute(delete(model).where(model.plan_id.in_(plans)))

@@ -127,6 +127,19 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
         Stop on user rejection. Never retry automatically or use uploaded attachments.
         """
         try:
+            from app.agent_runtime.skill_dispatch import active
+
+            job = active()
+            if job and job.publication:
+                return await chat_revisions.export_pdf(
+                    job.publication.db,
+                    ctx,
+                    cid,
+                    run,
+                    filename,
+                    UUID(version_id),
+                    describe=True,
+                )
             async with tenant_session(ctx, maker=async_session) as db:
                 return await chat_revisions.export_pdf(
                     db, ctx, cid, run, filename, UUID(version_id), describe=True

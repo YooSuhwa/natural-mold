@@ -266,11 +266,18 @@ async def create(
         for n in names
     ):
         raise SourceError("같은 대화에서 만든 입력 파일의 이름과 확장자를 확인해 주세요.")
+    from app.agent_runtime.skill_dispatch import active
+
+    dispatch = active()
     work = root / ".moldy-work"
+    if dispatch and dispatch.stage == root:
+        from app.services.skill_plan_lifecycle import review_directory
+
+        work = review_directory(dispatch.request_id)
     if inline_code is not None:
         if work.is_symlink() or not 0 < len(inline_code) <= 512 * 1024:
             raise SourceError("문서 초안과 작업 폴더를 확인하세요.")
-        work.mkdir(exist_ok=True)
+        work.mkdir(mode=0o700, parents=True, exist_ok=True)
         code = inline_code
     else:
         code = await asyncio.to_thread(assemble, work, job)

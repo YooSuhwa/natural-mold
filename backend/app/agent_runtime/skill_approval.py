@@ -242,6 +242,7 @@ class PlannedApproval(GuardedApprovalMiddleware):
         )
         plan = state["_checked_skills"].get(tool_call["id"])
         if plan:
+            review["skill_call_id"] = tool_call["id"]
             review["skill_plan"] = [str(plan.plan_id), plan.plan_digest]
             action["description"] = "이 요청에 한해 작업을 실행합니다."
             if plan.plan["quote"]:
@@ -289,13 +290,38 @@ async def link_actions(db, row, payload):
     from app.approvals.service import ApprovalStale
 
     configs = payload.get("review_configs", [])
-    for index, action in enumerate(payload.get("action_requests", [])):
-        ref = configs[index].get("skill_plan") if index < len(configs) else None
-        if not ref:
+    actions = payload.get("action_requests", [])
+    linked = set()
+    for index, action in enumerate(actions):
+        config = configs[index] if isinstance(configs, list) and index < len(configs) else None
+        ref = config.get("skill_plan") if isinstance(config, dict) else None
+        if action.get("name") not in plans.MANAGED:
+            if ref:
+                raise ApprovalStale("stale")
             continue
-        plan = await db.get(SkillPlan, UUID(ref[0]), with_for_update=True)
+        if (
+            not isinstance(config, dict)
+            or not isinstance(ref, list)
+            or len(ref) != 2
+            or not all(isinstance(x, str) for x in ref)
+            or len(actions) != len(configs)
+            or len(actions) != len(row.actions)
+            or config.get("action_name") != action["name"]
+            or config.get("allowed_decisions") != ["approve", "reject"]
+            or config.get("session_consent_eligible")
+            or ref[0] in linked
+        ):
+            raise ApprovalStale("stale")
+        linked.add(ref[0])
+        try:
+            key = UUID(ref[0])
+        except ValueError as exc:
+            raise ApprovalStale("stale") from exc
+        plan = await db.get(SkillPlan, key, with_for_update=True)
         if (
             not plan
+            or plan.decision != "ASK"
+            or config.get("skill_call_id") != plan.call_id
             or not await db.get(SkillPlanRun, (row.run_id, plan.plan_id))
             or (
                 plan.tenant_id,
@@ -315,12 +341,23 @@ async def link_actions(db, row, payload):
             )
         ):
             raise ApprovalStale("stale")
-        plans.verify(plan, action["args"], action["name"])
+        try:
+            plans.verify(plan, action["args"], action["name"])
+        except (KeyError, ContractError) as exc:
+            raise ApprovalStale("stale") from exc
+        if bool(plan.plan["quote"]) != bool(
+            action.get("cost_required") or action.get("cost_preview")
+        ):
+            raise ApprovalStale("stale")
         if plan.plan["quote"]:
             from app.agent_runtime.skill_images import preview
 
             expected = await preview(db, plan.plan["quote"], plan.expires_at)
-            if action.get("cost_preview") != expected or not row.actions[index].get("cost_preview"):
+            if (
+                action.get("cost_required") is not True
+                or action.get("cost_preview") != expected
+                or row.actions[index].get("cost_preview") != {**expected, "action_index": index}
+            ):
                 raise ApprovalStale("stale")
         row.expires_at = min(utc(row.expires_at), utc(plan.expires_at))
         db.add(
@@ -347,7 +384,12 @@ async def decide_actions(db, row):
             SkillPlan, link.plan_id, with_for_update=True, populate_existing=True
         )
         if (
-            link.position >= len(row.decisions)
+            len(row.decisions) != len(row.actions)
+            or link.position >= len(row.decisions)
+            or (row.status in ("expired", "canceled") and row.decisions[link.position] != "reject")
+            or (row.status not in ("expired", "canceled") and row.decided_by != plan.user_id)
+            or row.decider_user_id != plan.user_id
+            or plan.decision != "ASK"
             or plan.state != "waiting"
             or plan.plan_digest != link.plan_digest
             or plans.digest(plan.plan) != link.plan_digest
@@ -362,6 +404,16 @@ async def decide_actions(db, row):
                 or settings.skill_policy_mode != "enforce"
             ):
                 raise ApprovalStale("stale")
+            if plan.plan["quote"]:
+                from app.agent_runtime.skill_images import preview
+
+                expected = await preview(db, plan.plan["quote"], plan.expires_at)
+                shown = row.actions[link.position]
+                if shown.get("cost_required") is not True or shown.get("cost_preview") != {
+                    **expected,
+                    "action_index": link.position,
+                }:
+                    raise ApprovalStale("stale")
             plan.state = "approved"
             db.add(
                 SkillPlanRun(

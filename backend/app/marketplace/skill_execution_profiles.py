@@ -135,9 +135,14 @@ def manifest(root: Path) -> dict[str, bytes]:
             ):
                 raise ContractError("unsafe_path")
             keys.add(rel.casefold())
+            entry = os.stat(raw, dir_fd=fd, follow_symlinks=False)
+            if not (stat.S_ISDIR(entry.st_mode) or stat.S_ISREG(entry.st_mode)):
+                raise ContractError("unsafe_path")
             child = os.open(raw, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=fd)
             try:
                 meta = os.fstat(child)
+                if not os.path.samestat(meta, entry):
+                    raise ContractError("tree_changed")
                 if stat.S_ISDIR(meta.st_mode):
                     visit(child, rel + "/")
                 elif stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1:

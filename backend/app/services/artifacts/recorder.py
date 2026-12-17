@@ -103,10 +103,29 @@ class ArtifactDeltaRecorder:
             recover_pending, snapshot, self.context.assistant_msg_id
         )
 
-    async def _chat_exports(self) -> list[dict[str, object]]:
+    async def _chat_exports(self, skill_call_id: str | None = None) -> list[dict[str, object]]:
         context = self.context
         async with self.session_factory() as db:
             await _validate_target(db, context, self._fence)
+            if skill_call_id:
+                from app.models.skill_execution import SkillPlan, SkillPlanRun
+
+                plan = await db.scalar(
+                    select(SkillPlan)
+                    .join(SkillPlanRun, SkillPlanRun.plan_id == SkillPlan.plan_id)
+                    .where(
+                        SkillPlanRun.run_id == uuid.UUID(context.assistant_msg_id),
+                        SkillPlanRun.call_id == skill_call_id,
+                        SkillPlan.call_id == skill_call_id,
+                        SkillPlan.state == "completed",
+                        SkillPlan.conversation_id == context.conversation_id,
+                        SkillPlan.tenant_id == context.org_context.tenant_id,
+                        SkillPlan.org_id == context.org_context.org_id,
+                        SkillPlan.user_id == context.org_context.user_id,
+                    )
+                )
+                if not plan:
+                    return []
             files = await db.scalars(
                 select(ConversationArtifact)
                 .where(
@@ -114,9 +133,12 @@ class ArtifactDeltaRecorder:
                     ConversationArtifact.conversation_id == context.conversation_id,
                     ConversationArtifact.assistant_msg_id == context.assistant_msg_id,
                     ConversationArtifact.agent_id == context.agent_id,
-                    ConversationArtifact.source_tool_name == "export_saved_pdf",
                     ConversationArtifact.status == "ready",
-                    ConversationArtifact.extension == "pdf",
+                    (ConversationArtifact.source_tool_name == "execute_in_skill")
+                    & (ConversationArtifact.tool_call_id == skill_call_id)
+                    if skill_call_id
+                    else (ConversationArtifact.source_tool_name == "export_saved_pdf")
+                    & (ConversationArtifact.extension == "pdf"),
                 )
                 .order_by(ConversationArtifact.created_at, ConversationArtifact.id)
             )
@@ -124,6 +146,15 @@ class ArtifactDeltaRecorder:
                 await _summary_from_artifact(db, item)
                 for item in files
                 if item.id not in self._announced
+                and (
+                    not skill_call_id
+                    or (
+                        (item.metadata_json or {}).get("skill_plan_digest") == plan.plan_digest
+                        and item.metadata_json.get("skill_version_id")
+                        == str(item.current_version_id)
+                        and item.metadata_json.get("skill_sha256") == item.sha256
+                    )
+                )
             ]
             events = [
                 _file_event_payload("created", item).model_dump(mode="json") for item in summaries
@@ -137,6 +168,14 @@ class ArtifactDeltaRecorder:
         tool_name: str,
         tool_call_id: str | None,
     ) -> list[dict[str, object]]:
+        fence = self._fence or current_run_fence()
+        if (
+            tool_name == "execute_in_skill"
+            and fence
+            and fence.contract_version == 1
+            and fence.skill_policy_mode == "enforce"
+        ):
+            return await self._chat_exports(tool_call_id) if tool_call_id else []
         if tool_name == "export_saved_pdf":
             return await self._chat_exports()
         if (

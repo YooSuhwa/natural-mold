@@ -1,5 +1,6 @@
 """One image, one S0 effect. Only a verified server provider may own transport."""
 
+import hashlib
 import io
 import json
 import re
@@ -22,7 +23,7 @@ from app.agent_runtime.skill_adapters import isolated
 from app.authz.execution_access import utc
 from app.chat_recovery.fence import current_run_fence, open_run_session
 from app.config import settings
-from app.models.execution_contract import Effect, Reservation
+from app.models.execution_contract import Attempt, Effect, Reservation
 from app.models.skill_execution import ImageBatch, ImageItem, SkillCost
 from app.security import cipher, key_provider
 from app.services.document_studio import sources
@@ -182,12 +183,7 @@ async def capture(service, tree, params, raw):
 
 
 async def quote_image(db, fence, proof, cmd, tree):
-    service = provider(fence)
-    p.require(
-        proof.connection_revisions == (service.binding,)
-        and cmd[1] == "scripts/generate_image.py"
-        and len(cmd) % 2 == 0
-    )
+    p.require(cmd[1] == "scripts/generate_image.py" and len(cmd) % 2 == 0)
     params = {"model": None, "image_size": "1K", "aspect_ratio": None}
     names = []
     seen = set()
@@ -209,8 +205,14 @@ async def quote_image(db, fence, proof, cmd, tree):
         if names
         else ({}, {})
     )
+    if not proof.connection_revisions:
+        raise ContractError("connection_required")
+    service = provider(fence)
+    p.require(proof.connection_revisions == (service.binding,))
     request = await capture(service, tree, params, {n: raw[n] for n in names})
-    request["references"] = [[n, str(refs[n].version), refs[n].sha256] for n in names]
+    request["references"] = [
+        [n, str(refs[n].version), refs[n].sha256, str(refs[n].artifact)] for n in names
+    ]
     p.require(
         request["url"]
         in {
@@ -221,7 +223,7 @@ async def quote_image(db, fence, proof, cmd, tree):
     )
     summary = redact_protocol_data("input", request["prompt"])
     p.require(summary == request["prompt"] and summary)
-    return Price(service, request, raw, summary, digest(proof.evidence()))
+    return Price(service, request, {n: raw[n] for n in names}, summary, digest(proof.evidence()))
 
 
 async def items(db, batch):
@@ -235,9 +237,23 @@ async def items(db, batch):
     ).all()
 
 
+async def ensure_available(db, service):
+    excess = await db.scalar(
+        select(SkillCost.item_id)
+        .join(Reservation, Reservation.reservation_id == SkillCost.reservation_id)
+        .where(
+            SkillCost.provider == digest([service.name, service.account]),
+            Reservation.actual_amount > Reservation.max_amount,
+        )
+        .limit(1)
+    )
+    p.require(not excess, "provider_suspended")
+
+
 async def create_batch(db, fence, actor, prices, expiry):
     first = prices[0]
     s = first.service
+    await ensure_available(db, s)
     p.require(
         1 <= len(prices) <= 2
         and all(
@@ -436,6 +452,7 @@ async def _reserve_authorized(db, fence, actor, plan, price, pins):
     )
 
     s = price.service
+    await ensure_available(db, s)
     quote = plan.plan["quote"]
     batch = await db.get_one(ImageBatch, UUID(quote["batch_id"]), with_for_update=True)
     group = await items(db, batch)
@@ -487,6 +504,7 @@ async def _reserve_authorized(db, fence, actor, plan, price, pins):
                     effect_id=hold.effect_id,
                     reservation_id=hold.reservation_id,
                     provider=digest([s.name, s.account]),
+                    transport_started=False,
                 )
             )
         await db.flush()
@@ -502,29 +520,28 @@ async def _reserve_authorized(db, fence, actor, plan, price, pins):
 
 async def settle(db, item_id, attempt_id, receipt):
     link = await db.get_one(SkillCost, item_id, with_for_update=True)
-    from app.models.execution_contract import Attempt
 
     attempt = await db.get_one(Attempt, attempt_id)
     p.require(attempt.effect_id == link.effect_id)
     if receipt is None:
         return await reconcile(db, attempt_id, Evidence("unknown", ""))
-    hold = await db.get_one(Reservation, link.reservation_id)
+    content = hashlib.sha256(receipt.data).hexdigest() if receipt.data else None
     ref = digest([link.provider, receipt.ref])
     p.require(
         receipt.ref
         and link.receipt in (None, ref)
         and receipt.amount.is_finite()
-        and 0 <= receipt.amount <= hold.max_amount
+        and link.image_sha256 in (None, content)
         and budget.money(receipt.amount) == receipt.amount
     )
     link.receipt = ref
+    link.image_sha256 = content
     line = Line(uuid5(item_id, ref), receipt.amount, receipt.day, source=ref, account=link.provider)
     return await reconcile(db, attempt_id, Evidence("charged", ref), (line,))
 
 
 async def recover_receipt(db, item_id, attempt_id, service: Provider):
     """Use a dedicated reconciliation session. A missing receipt never authorizes a retry."""
-    from app.models.execution_contract import Attempt
 
     link = await db.get_one(SkillCost, item_id)
     attempt = await db.get_one(Attempt, attempt_id)
@@ -544,21 +561,99 @@ async def recover_receipt(db, item_id, attempt_id, service: Provider):
     return result
 
 
+async def payment_for_recovery(db, fence, plan, price):
+    from app.services.execution_contract.effects import Claim
+
+    item_id = UUID(plan.plan["quote"]["item_id"])
+    item = await db.get_one(ImageItem, item_id)
+    link = await db.get_one(SkillCost, item_id)
+    effect = await db.get_one(Effect, link.effect_id)
+    attempt = await db.scalar(
+        select(Attempt).filter_by(
+            effect_id=effect.effect_id,
+            run_id=fence.run_id,
+            owner_generation=fence.generation,
+            request_id=plan.request_id,
+            path_id=plan.path_id,
+        )
+    )
+    p.require(
+        attempt
+        and item.plan_id == plan.plan_id
+        and item.state == "sent"
+        and item.fingerprint == digest(price.identity())
+        and link.transport_started
+        and effect.provider_ref
+        and effect.item_key == str(item_id)
+        and effect.args_digest == item.fingerprint
+        and effect.state in ("dispatching", "completed", "unknown")
+        and link.provider == digest([price.service.name, price.service.account])
+    )
+    return item_id, Claim(attempt.attempt_id, False, effect.provider_ref)
+
+
+async def begin_transport(db, fence, job):
+    item_id, claim = job.payment
+    price = job.target.image
+    link = await db.get_one(SkillCost, item_id, with_for_update=True, populate_existing=True)
+    attempt = await db.get_one(Attempt, claim.attempt_id)
+    effect = await db.get_one(Effect, link.effect_id)
+    item = await db.get_one(ImageItem, item_id)
+    p.require(
+        attempt.run_id == fence.run_id
+        and attempt.owner_generation == fence.generation
+        and attempt.effect_id == effect.effect_id
+        and effect.provider_ref == claim.provider_ref
+        and claim.provider_ref
+        and item.plan_id == job.plan_id
+        and item.state == "sent"
+        and link.provider == digest([price.service.name, price.service.account])
+        and item.fingerprint == digest(price.identity())
+    )
+    if link.transport_started:
+        return False
+    p.require(
+        claim.send and effect.state == "dispatching" and not attempt.ended_at and not link.receipt
+    )
+    await ensure_available(db, price.service)
+    link.transport_started = True
+    return True
+
+
 async def relay(fence, job, root):
-    from app.agent_runtime.skill_dispatch import recheck
+    from app.agent_runtime.skill_dispatch import recheck, recheck_locked
 
     price = job.target.image
     item_id, claim = job.payment
-    await recheck()
+    async with open_run_session(fence) as db:
+        await recheck_locked(db, fence, job)
+        send = await begin_transport(db, fence, job)
+        await db.commit()
     try:
-        receipt = await price.service.send(claim.provider_ref, price.request, price.references)
+        receipt = (
+            await price.service.send(claim.provider_ref, price.request, price.references)
+            if send
+            else await price.service.lookup(claim.provider_ref)
+        )
     except Exception:
+        receipt = None
+    if receipt is not None and (
+        not isinstance(receipt, Receipt)
+        or not isinstance(receipt.amount, Decimal)
+        or not receipt.amount.is_finite()
+        or not receipt.ref
+        or not isinstance(receipt.data, bytes)
+        or receipt.amount < 0
+        or receipt.amount >= Decimal("1e12")
+        or receipt.amount.quantize(Decimal(".00000001")) != receipt.amount
+    ):
         receipt = None
     async with open_run_session(fence) as db:
         await settle(db, item_id, claim.attempt_id, receipt)
         await db.commit()
     if not receipt:
         raise ContractError("provider_unknown")
+    p.require(receipt.amount <= price.service.maximum, "provider_suspended")
     await recheck()
     return save(root, item_id, receipt.data)
 
@@ -578,8 +673,13 @@ def save(root, item_id, data):
     return path.name
 
 
+class BatchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[Picture] = Field(min_length=2, max_length=2)
+
+
 def batch_tool(ctx):
-    @tool
+    @tool(args_schema=BatchInput)
     async def prepare_image_batch(items: list[Picture]) -> dict:
         """사진 두 장의 내용과 비용을 미리 확인합니다. 예약이나 전송은 하지 않습니다."""
         fence = current_run_fence()

@@ -245,6 +245,8 @@ class SkillCost(Org, Base):
     reservation_id: Mapped[UUID] = mapped_column(unique=True)
     provider: Mapped[str]
     receipt: Mapped[str | None]
+    transport_started: Mapped[bool] = mapped_column(server_default=text("true"))
+    image_sha256: Mapped[str | None]
     __table_args__ = (
         Unique("provider", "receipt"),
         Check("scope_kind='org'"),

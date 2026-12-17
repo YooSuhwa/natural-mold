@@ -139,11 +139,13 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
                 {
                     "args": {},
                     "cost_required": True,
-                    "cost_preview": {**shown["cost_preview"], "action_index": index},
+                    "cost_preview": {**shown["cost_preview"], "action_index": index}
+                    if isinstance(shown.get("cost_preview"), dict)
+                    else None,
                 }
                 if isinstance(shown, Mapping)
                 and shown.get("name") == "execute_in_skill"
-                and isinstance(shown.get("cost_preview"), dict)
+                and (shown.get("cost_required") or isinstance(shown.get("cost_preview"), dict))
                 else {}
             ),
         }

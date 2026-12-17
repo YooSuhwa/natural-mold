@@ -91,6 +91,7 @@ class Pictures(Fixture):
         return receipt
 
     async def lookup(self, key):
+        self.lookups.append(key)
         return self.sent.get(key)
 
 
@@ -197,6 +198,17 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
     ):
         pytest.skip("local isolated document engines and diagram package required")
     service = Pictures()
+    lost = []
+    if asks == 1:
+        put = LocalArtifactStorageBackend.put_file
+
+        async def lose_first_image(self, **kwargs):
+            if not lost and kwargs["display_name"].startswith("image-"):
+                lost.append(kwargs["display_name"])
+                raise OSError("storage unavailable after charge")
+            return await put(self, **kwargs)
+
+        monkeypatch.setattr(LocalArtifactStorageBackend, "put_file", lose_first_image)
     for key, value in {
         "artifact_revisions": True,
         "document_editor_enabled": True,
@@ -210,6 +222,7 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
         "document_diagram_image": os.environ["TEST_DIAGRAM_IMAGE"],
         "document_print_image": os.environ["TEST_PRINT_IMAGE"],
         "app_env": "dev",
+        "data_root": str(tmp_path / "data"),
         "artifact_storage_dir": str(tmp_path / "objects"),
         "skill_internal_auto": True,
         "skill_policy_mode": "enforce",
@@ -387,6 +400,7 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
                                 {
                                     "action_name": name,
                                     "allowed_decisions": ["approve", "reject"],
+                                    "skill_call_id": call_id,
                                     "skill_plan": state["skill_plans"][call_id],
                                 }
                             ],
@@ -427,11 +441,23 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
                     assert isinstance(raw, str)
                     print(raw[:270], flush=True)
                     assert not raw.startswith("Error:")
+                    if n in (2, 3, 4, 5, 10, 11, 13, 14):
+                        artifact = await db.scalar(
+                            select(ConversationArtifact).filter_by(
+                                conversation_id=cid, tool_call_id=call_id
+                            )
+                        )
+                        assert artifact and artifact.current_version_id
+                        assert artifact.metadata_json["skill_plan_digest"] == plan.plan_digest
+                        assert not (ctx.output_dir / artifact.display_name).exists()
                     events = await recorder.collect_after_tool_result(
                         tool_name=name, tool_call_id=call_id
                     )
-                    if n in (2, 3, 4, 5, 10, 13):
+                    if n in (2, 3, 4, 5, 10, 11, 13, 14):
                         assert len(events) == 1
+                        assert not await recorder.collect_after_tool_result(
+                            tool_name=name, tool_call_id=call_id
+                        )
                     if name == "export_saved_pdf":
                         response = {"file": args["filename"].split(".")[0] + ".pdf"}
                         assert response["file"] in raw
@@ -440,8 +466,16 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
                     else:
                         response = json.loads(raw.split("\n\nOUTPUT_FILES:")[0])
             messages.append(ToolMessage(content=raw, name=name, tool_call_id=call_id))
+    from app.services.skill_plan_lifecycle import cancel_pending, review_directory
+
+    assert not list(ctx.output_dir.iterdir())
+    assert review_directory(actor.request_id).exists()
+    await cancel_pending(db, actor.request_id)
+    assert not review_directory(actor.request_id).exists()
     assert len(set(approvals)) == asks
     assert len(service.sent) == 2
+    assert len(lost) == int(asks == 1)
+    assert service.lookups == ([next(iter(service.sent))] if asks == 1 else [])
     assert len((await db.scalars(select(ChargeLink))).all()) == 2
     assert len((await db.scalars(select(SkillPlan).filter_by(state="completed"))).all()) == 14
     outputs = (await db.scalars(select(ConversationArtifact).filter_by(conversation_id=cid))).all()

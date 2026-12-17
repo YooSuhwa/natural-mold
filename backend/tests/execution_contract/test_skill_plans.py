@@ -149,7 +149,22 @@ async def resume_worker(db, run, ctx):
 
 
 @pytest.mark.parametrize(
-    "action", ["approved", "held", "tamper", "changed", "reject", "expired", "off"]
+    "action",
+    [
+        "approved",
+        "held",
+        "tamper",
+        "changed",
+        "reject",
+        "expired",
+        "off",
+        "extra",
+        "missing",
+        "session",
+        "wrong_actor",
+        "call_swap",
+        "held_during",
+    ],
 )
 async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypatch, action):
     from app.agent_runtime.skill_adapters import isolated
@@ -163,6 +178,8 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
         assert argv == ["scripts/clean.py"]
         assert (root / "package" / argv[0]).read_bytes() == b'print("ok")'
         invocations.append(tuple(argv))
+        if action == "held_during":
+            current[0] = replace(current[0], hold_state="held")
         if os.getenv("TEST_STUDIO_IMAGE"):
             return await container(engine, root, argv)
         return b""
@@ -185,6 +202,22 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
         [interrupt] = [i for task in snapshot.tasks for i in task.interrupts]
         assert not await db.scalar(select(Effect))
         assert interrupt.value["review_configs"][0]["allowed_decisions"] == ["approve", "reject"]
+        if action in {"missing", "session", "call_swap"}:
+            config_row = interrupt.value["review_configs"][0]
+            if action == "missing":
+                del config_row["skill_plan"]
+            elif action == "session":
+                config_row["session_consent_eligible"] = True
+            else:
+                config_row["skill_call_id"] = "swapped"
+            with pytest.raises(service.ApprovalStale):
+                await service.record_pending(
+                    db,
+                    run,
+                    [service.PendingInterrupt(interrupt.id, interrupt.value)],
+                    origin=service.RunOrigin(agent_name="test"),
+                )
+            return
         rows = await service.record_pending(
             db,
             run,
@@ -200,7 +233,11 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
         choice = "reject" if action == "reject" else "approve"
         resumed, next_fence = await resume_worker(db, run, ctx)
         claim = service.Claim(run.id, {interrupt.id: [choice]}, "chat", run.user_id, resumed.id)
-        if action == "expired":
+        if action == "extra":
+            claim = replace(claim, decisions={interrupt.id: ["approve", "approve"]})
+        if action == "wrong_actor":
+            claim = replace(claim, decisions={interrupt.id: ["reject"]}, actor_id=uuid4())
+        if action in {"expired", "extra", "wrong_actor"}:
             with pytest.raises(service.ApprovalStale):
                 await service.claim(db, claim)
             return
@@ -232,7 +269,7 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
                     request,
                     lambda req: pytest.fail("modified command ran"),
                 )
-        elif action in {"held", "tamper", "off"}:
+        elif action in {"held", "tamper", "off", "held_during"}:
             with pytest.raises(ToolRecoveryBlocked):
                 await graph.ainvoke(resume, config)
         else:
@@ -256,6 +293,10 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
                 lambda req: pytest.fail("duplicate ran"),
             )
             assert prior.content == result["messages"][-2].content
+        if action == "held_during":
+            assert len(invocations) == 1
+            assert not await db.scalar(select(Effect).filter_by(state="completed"))
+            return
         assert len(invocations) == int(action == "approved")
         effects = (await db.scalars(select(Effect))).all()
         assert [e.state for e in effects] == (["completed"] if action == "approved" else [])

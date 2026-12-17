@@ -67,7 +67,9 @@ async def test_capture_original_script():
     }
 
 
-@pytest.mark.parametrize("path", ["both", "cancel", "lost", "insufficient", "changed"])
+@pytest.mark.parametrize(
+    "path", ["both", "cancel", "lost", "insufficient", "changed", "excess", "replacement"]
+)
 async def test_two_pictures(db, path):
     run, actor, fence = await owned(db)
     s = Fixture()
@@ -126,6 +128,26 @@ async def test_two_pictures(db, path):
             await images.reserve_and_claim(db, fence, actor, plan, q, Pins(fence.tenant))
         receipt = images.Receipt("invoice" + str(n), Decimal(".034"), datetime.now(UTC).date(), b"")
 
+        if path == "excess":
+            from dataclasses import replace
+
+            await images.settle(
+                db, item_id, claim.attempt_id, replace(receipt, amount=Decimal(".045"))
+            )
+            await db.commit()
+            assert await db.scalar(select(func.sum(ChargeLink.amount))) == Decimal(".045")
+            await images.cancel_unused(db, batch)
+            with pytest.raises(ContractError, match="provider_suspended"):
+                await images.create_batch(db, fence, actor, [price("again")], s.until)
+            return
+        if path == "replacement":
+            from dataclasses import replace
+
+            await images.settle(db, item_id, claim.attempt_id, replace(receipt, data=b"first"))
+            await db.commit()
+            with pytest.raises(ContractError):
+                await images.settle(db, item_id, claim.attempt_id, replace(receipt, data=b"second"))
+            return
         s.receipts[claim.provider_ref] = receipt
         for _ in range(2):
             await images.recover_receipt(db, item_id, claim.attempt_id, s)
@@ -191,3 +213,44 @@ async def test_limited_preapproval_and_transfer_binding(db, change, monkeypatch)
             await images.preview(db, {**quote, "max_total": "0.00000001"}, service.until)
     assert not await db.scalar(select(Reservation))
     assert not await db.scalar(select(Effect))
+
+
+def test_batch_rejects_top_level_price_and_wrong_length():
+    from pydantic import BaseModel, ValidationError
+
+    schema = images.batch_tool(None).get_input_schema()
+    assert issubclass(schema, BaseModel)
+    picture = {
+        "prompt": "거리",
+        "model": "gpt-image-2",
+        "aspect_ratio": "16:9",
+        "image_size": "1K",
+        "references": [],
+    }
+    schema.model_validate({"items": [picture, picture]})
+    for raw in (
+        {"items": [picture, picture], "price": 0},
+        {"items": [picture]},
+        {"items": [picture, picture, picture]},
+    ):
+        with pytest.raises(ValidationError):
+            schema.model_validate(raw)
+
+
+def test_missing_price_stays_required_on_all_approval_surfaces():
+    from app.agent_runtime.ag_ui_v1_interrupt_payload import _approvals
+    from app.approvals.service import _view
+
+    value = {
+        "action_requests": [
+            {"name": "execute_in_skill", "args": {"command": "private"}, "cost_required": True}
+        ],
+        "review_configs": [
+            {"action_name": "execute_in_skill", "allowed_decisions": ["approve", "reject"]}
+        ],
+    }
+    for item in (
+        _view(value, ())[0],
+        (_approvals(value) or {})["metadata"]["moldy"]["action_requests"][0],
+    ):
+        assert item["cost_required"] and item["args"] == {} and not item.get("cost_preview")
