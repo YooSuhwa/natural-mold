@@ -1,5 +1,6 @@
 'use client'
 
+import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
@@ -31,7 +32,12 @@ function Firing({ origin, owner }: { origin: Origin; owner: string }) {
   const format = useFormatter()
   const scope = currentOrgScope()
   const run = useQuery({
-    queryKey: ['triggers', origin.trigger_id, 'runs', origin.run_id, scope.generation, owner],
+    queryKey: conversationQueryKeys.firing(
+      origin.trigger_id,
+      origin.run_id,
+      owner,
+      scope.generation,
+    ),
     enabled: open,
     retry: false,
     gcTime: 0,
@@ -109,7 +115,7 @@ function VerifiedOrigin({
   const scope = currentOrgScope()
   const t = useTranslations('chat.inboxMessage')
   const query = useQuery({
-    queryKey: ['conversations', id, 'origins', owner, scope.generation],
+    queryKey: conversationQueryKeys.origins(id, owner, scope.generation),
     gcTime: 0,
     retry: false,
     refetchOnMount: 'always',

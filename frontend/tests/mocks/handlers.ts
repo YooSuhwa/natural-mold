@@ -57,6 +57,19 @@ export const handlers = [
     return HttpResponse.json(mockAgentList)
   }),
 
+  http.get(`${API_BASE}/api/agents/:agentId/team-policy`, () =>
+    HttpResponse.json({
+      revision: 0,
+      team_peer: null,
+      team_parent: null,
+      ceiling: { team_peer: false, team_parent: false },
+      effective: { team_peer: false, team_parent: false },
+    }),
+  ),
+  http.get(`${API_BASE}/api/conversations/:id/team-messages`, () =>
+    HttpResponse.json({ messages: [], before: null, cursor: 'empty' }),
+  ),
+  http.get(`${API_BASE}/api/conversations/:id/message-origins`, () => HttpResponse.json({})),
   http.get(`${API_BASE}/api/agents/summary`, () => {
     return HttpResponse.json(mockAgentSummaryList)
   }),

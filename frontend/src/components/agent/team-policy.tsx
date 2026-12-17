@@ -1,5 +1,6 @@
 'use client'
 
+import { agentQueryKeys } from '@/lib/query-keys/agents'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { apiFetch } from '@/lib/api/client'
@@ -17,7 +18,7 @@ export function TeamPolicy({ agentId }: { agentId: string }) {
   const t = useTranslations('featureSettings')
   const qc = useQueryClient()
   const scope = currentOrgScope()
-  const queryKey = ['agents', agentId, 'team-policy', scope.generation]
+  const queryKey = agentQueryKeys.teamPolicy(agentId, scope.generation)
   const path = `/api/agents/${agentId}/team-policy`
   const query = useQuery({ queryKey, queryFn: () => apiFetch<View>(path), gcTime: 0, retry: false })
   const change = useMutation({
