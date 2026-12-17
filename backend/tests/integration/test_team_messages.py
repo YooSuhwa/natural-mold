@@ -40,27 +40,7 @@ async def test_concurrent_questions_and_rls(engines, monkeypatch):
     async with AsyncSession(admin) as db:
         cid, _ = await seed_chat(db, ctx)
         await db.commit()
-    async with tenant_session(ctx, maker=sessions) as db:
-        await queue.enqueue_input(
-            db,
-            conversation_id=cid,
-            context=ctx,
-            client_request_id="first",
-            source="chat",
-            input_payload={"messages": [{"role": "user", "content": "team"}]},
-            attachment_ids=[],
-            checkpoint_id=None,
-            priority=0,
-        )
-        await db.commit()
-        start = await queue.claim_next_input(db, conversation_id=cid, context=ctx)
-        assert start
-        run = start.run
-        await transition_run(db, run, "running", worker_instance_id="worker")
-        token = fence.claim_run_owner(run, "worker")
-        await db.commit()
-        actor = (await db.scalars(select(Participant))).one()
-        root, *children = await members(db, run, actor, token, 7)
+    root, *children = await _start(sessions, ctx, cid, 7)
     limit = asyncio.Semaphore(2)
 
     async def submit(i):
@@ -147,3 +127,132 @@ async def _consume_batch(sessions, root, messages, monkeypatch):
         assert all(m.state == "consumed" and m.read_at and m.consuming_checkpoint for m in rows)
         assert all(m.model_output_id == "first" and m.model_event_id for m in rows)
         assert len({m.model_event_id for m in rows}) == 1
+
+
+async def _start(sessions, ctx, cid, count):
+    async with tenant_session(ctx, maker=sessions) as db:
+        await queue.enqueue_input(
+            db,
+            conversation_id=cid,
+            context=ctx,
+            client_request_id="first",
+            source="chat",
+            input_payload={"messages": [{"role": "user", "content": "team"}]},
+            attachment_ids=[],
+            checkpoint_id=None,
+            priority=0,
+        )
+        await db.commit()
+        start = await queue.claim_next_input(db, conversation_id=cid, context=ctx)
+        assert start
+        run = start.run
+        await transition_run(db, run, "running", worker_instance_id="worker")
+        token = fence.claim_run_owner(run, "worker")
+        await db.commit()
+        actor = (await db.scalars(select(Participant).filter_by(run_id=run.id))).one()
+        return await members(db, run, actor, token, count)
+
+
+@pytest.mark.parametrize("same_org", [True, False])
+async def test_team_race_releases_company_budget_only_after_cancellation(
+    engines, monkeypatch, same_org
+):
+    from datetime import UTC, datetime
+    from decimal import Decimal
+
+    from app.models.agent import Agent
+    from app.models.conversation import Conversation
+    from app.models.conversation_run import ConversationRun
+    from app.models.execution_contract import Reservation
+    from app.models.organization import Organization, OrganizationMember
+    from app.services.execution_contract.budget import Quote
+    from app.team.delivery import prepare
+
+    admin, app = engines
+    a = OrgContext(uuid4(), uuid4(), uuid4())
+    b = a if same_org else OrgContext(uuid4(), a.tenant_id, a.user_id)
+    monkeypatch.setattr(settings, "team_messaging_enabled", True)
+    monkeypatch.setattr(settings, "db_rls_enabled", True)
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {a.tenant_id: [a.org_id, b.org_id]})
+    sessions = async_sessionmaker(app, expire_on_commit=False)
+    async with AsyncSession(admin, expire_on_commit=False) as db:
+        ca, agent = await seed_chat(db, a)
+        if not same_org:
+            db.add(
+                Organization(id=b.org_id, tenant_id=b.tenant_id, name="second", slug=b.org_id.hex)
+            )
+            await db.flush()
+            db.add(OrganizationMember(org_id=b.org_id, tenant_id=b.tenant_id, user_id=b.user_id))
+            await db.flush()
+        source = await db.get_one(Agent, agent)
+        other = Agent(
+            tenant_id=b.tenant_id,
+            org_id=b.org_id,
+            user_id=b.user_id,
+            name="second",
+            model_id=source.model_id,
+            system_prompt="compare",
+        )
+        db.add(other)
+        await db.flush()
+        cb = Conversation(
+            agent_id=other.id,
+            tenant_id=b.tenant_id,
+            org_id=b.org_id,
+            user_id=b.user_id,
+            title="second",
+            agent_name_snapshot="second",
+            last_activity_at=datetime.now(UTC),
+        )
+        db.add(cb)
+        await db.commit()
+
+    requests = []
+    for ctx, cid in [(a, ca), (b, cb.id)]:
+        root, child = await _start(sessions, ctx, cid, 1)
+        async with tenant_session(ctx, maker=sessions) as db:
+            m = await send(db, child, "question", "question", "집계 기준?", to=root.task_id)
+            await db.commit()
+            requests.append((ctx, root, m.id))
+
+    barrier = asyncio.Barrier(2)
+    quote = Quote(Decimal(70), "v1", "fixture")
+
+    async def attempt(ctx, root, mid):
+        async with tenant_session(ctx, maker=sessions) as db:
+            await barrier.wait()
+            try:
+                hold = await prepare(db, root, mid, quote)
+                await db.commit()
+                return hold.reservation_id
+            except ContractError as exc:
+                assert exc.code == "budget_exceeded"
+                return None
+
+    won = await asyncio.wait_for(asyncio.gather(*(attempt(*r) for r in requests)), timeout=45)
+    assert won.count(None) == 1
+    winner = 1 - won.index(None)
+    ctx, root, _ = requests[winner]
+    async with tenant_session(ctx, maker=sessions) as db:
+        hold = await db.get_one(Reservation, won[winner])
+        assert hold.state == "reserved" and hold.max_amount == Decimal(70)
+        run = await db.get_one(ConversationRun, root.fence.run_id, with_for_update=True)
+        await transition_run(db, run, "canceling")
+        await transition_run(db, run, "canceled", cancellation_ack_worker_id="worker")
+        await db.commit()
+        await db.refresh(hold)
+        assert hold.state == "released"
+
+    ctx, root, mid = requests[1 - winner]
+    async with tenant_session(ctx, maker=sessions) as db:
+        replacement = await prepare(db, root, mid, quote)
+        await db.commit()
+        assert replacement.reservation_id != won[winner]
+    async with AsyncSession(admin) as db:
+        amounts = list(
+            await db.scalars(
+                select(Reservation.max_amount).filter_by(tenant_id=a.tenant_id, state="reserved")
+            )
+        )
+        assert amounts == [Decimal(70)]
