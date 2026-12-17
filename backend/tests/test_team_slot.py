@@ -41,6 +41,7 @@ def call(name, **args):
 @pytest.mark.parametrize(
     "scenario",
     [
+        "early",
         "repriced",
         "streak",
         "quota",
@@ -146,6 +147,17 @@ async def exercise_slot(
             )
         if isinstance(last, ToolMessage) and last.name == "send_team_message":
             qid = json.loads(str(last.content))["question_id"]
+            if scenario == "early":
+                import asyncio
+                from contextvars import Context
+                from uuid import UUID
+
+                from tests.test_team_runtime import answer_in_active_graph
+
+                # The parent answers after send committed, before this model emits its wait.
+                await asyncio.create_task(
+                    answer_in_active_graph(owner, UUID(qid)), context=Context()
+                )
             result.generations[0].message = call("wait_for_reply", question_id=qid)
         return result
 
@@ -196,6 +208,25 @@ async def exercise_slot(
                 result = await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
                 )
+                if scenario == "early":
+                    from app.models.conversation_run import ConversationRun
+                    from app.models.team import Delivery
+
+                    assert not result.get("__interrupt__")
+                    assert len(seen) == 4 and "가입 후만 포함" in seen[-1]
+                    answer = (await db.scalars(select(Message).filter_by(kind="reply"))).one()
+                    assert answer.read_at and answer.consuming_run_id == worker.id
+                    assert not await db.scalar(select(Continuation.continuation_id))
+                    assert not await db.scalar(
+                        select(ConversationRun.id).filter_by(parent_run_id=worker.id)
+                    )
+                    assert set(
+                        await db.scalars(select(Delivery.run_id).filter_by(state="consumed"))
+                    ) == {parent.run_id, worker.id}
+                    from app.team.parking import unfinished
+
+                    assert not await unfinished(db, worker)
+                    return
                 interrupts = result["__interrupt__"]
                 status = "interrupted"
                 interrupt_id = interrupts[0].id
