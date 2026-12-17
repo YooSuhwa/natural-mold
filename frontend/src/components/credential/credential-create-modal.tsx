@@ -1,4 +1,5 @@
 'use client'
+import { ImageModelPicker } from '@/components/model/image-model-picker'
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
@@ -228,6 +229,9 @@ export function CredentialCreateModal({
               </p>
             ) : null}
 
+            {definition.key === 'openai_compatible' && (
+              <ImageModelPicker value={data} onChange={setData} />
+            )}
             <DynamicFieldsForm
               fields={definition.properties as FieldDef[]}
               value={data}

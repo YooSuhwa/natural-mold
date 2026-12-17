@@ -6949,6 +6949,32 @@
     }
   },
   "model": {
+    "connection": {
+      "reconnect": "Reconnect",
+      "chat": "Connect a chat model",
+      "image": "Connect an image model",
+      "chatHelp": "Check the model and key for this agent. Save your changes, then retry in the chat.",
+      "imageHelp": "Choose a connection or register an image model. Review the cost limit and transfer when you retry.",
+      "addModel": "Register model",
+      "back": "Back to chat",
+      "select": "Select chat model",
+      "key": "Choose API key",
+      "automatic": "Use default connection",
+      "permission": "You can add a personal API key. Only editors can change this agent’s settings.",
+      "newKey": "Add API key",
+      "manage": "Manage connection",
+      "save": "Save to agent",
+      "saved": "Connection settings saved. Retry in the chat.",
+      "failed": "Unable to save. Check the model and your permissions.",
+      "selectImage": "Select registered image model",
+      "empty": "No image models available. Ask an administrator to register a model with image output.",
+      "loading": "Loading models…",
+      "reload": "Reload models",
+      "output": "Supports image output",
+      "blocked": "Check your image model connection and cost limit",
+      "expired": "Could not connect to the model. Check your key or sign in again, then retry.",
+      "retry": "Retry"
+    },
     "pageTitle": "Manage models",
     "addModel": "Add Model",
     "dialogTitle": {

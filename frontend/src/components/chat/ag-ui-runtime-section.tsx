@@ -420,6 +420,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
               state.snapshot &&
               failures.map((failure) => (
                 <LocalSendIssue
+                  agentId={agentId}
                   key={failure.id}
                   failure={failure}
                   showText={policyVersion === null}

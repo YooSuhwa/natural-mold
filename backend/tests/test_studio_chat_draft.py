@@ -99,6 +99,7 @@ def test_gateway_quota_and_timeout_have_safe_public_codes():
     for status, body, expected in [
         (400, {"type": "budget_exceeded"}, "provider_budget_exceeded"),
         (429, {"error": {"type": "budget_exceeded"}}, "provider_budget_exceeded"),
+        (401, {}, "llm_credential_required"),
         (504, {}, "provider_timeout"),
         (400, {"message": "budget_exceeded"}, "stream_error"),
     ]:

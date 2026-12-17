@@ -324,6 +324,11 @@ def auth_slot_requirements(
             for item in value.get("items") or ()
             if isinstance(item, Mapping)
         ]
+        if any(
+            item["resource"]["type"] == "skill" and item["resource"]["name"] == "image-generation"
+            for item in asked
+        ):
+            return None
         if not asked or not all(item["resource"]["id"] for item in asked):
             return None
         slots.append(

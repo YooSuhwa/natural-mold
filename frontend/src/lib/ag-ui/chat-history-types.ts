@@ -514,6 +514,7 @@ const standardErrors = new Set([
   'prepared_run_start_failed',
   'pending_input_unavailable',
   'provider_budget_exceeded',
+  'llm_credential_required',
   'provider_timeout',
   'partial_model_stream',
   'tenant_suspended',

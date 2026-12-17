@@ -8,6 +8,7 @@ import { Loader2, Zap } from 'lucide-react'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -99,6 +100,8 @@ function CustomIdForm({
   onSaved: () => void
 }) {
   const t = useTranslations('model.addDialog')
+  const connection = useTranslations('model.connection')
+  const [image, setImage] = useState(false)
   const create = useCreateModel()
   const { data: credentials } = useCredentials()
   const { data: definitions } = useCredentialTypes()
@@ -131,12 +134,13 @@ function CustomIdForm({
         model_name: modelName.trim(),
         display_name: displayName.trim() || modelName.trim(),
         ...modelKindPayload(kind, dimensions),
+        ...(kind === 'chat' && image ? { output_modalities: ['image'] } : {}),
         base_url: baseUrl.trim() || null,
         cost_per_input_token: perMillionToTokenPrice(inputPriceM),
         cost_per_output_token: perMillionToTokenPrice(outputPriceM),
         context_window: contextWindow ? Number(contextWindow) : null,
         source: 'manual',
-        default_credential_id: effectiveCredId || null,
+        default_credential_id: image ? null : effectiveCredId || null,
       })
       toast.success(t('toast.added'))
       onSaved()
@@ -151,6 +155,12 @@ function CustomIdForm({
         {t('customHint')}
       </p>
 
+      {kind === 'chat' && (
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={image} onCheckedChange={(v) => setImage(v === true)} />
+          {connection('output')}
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <label htmlFor="m-provider" className="text-xs font-medium">

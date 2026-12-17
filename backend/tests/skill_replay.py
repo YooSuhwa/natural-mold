@@ -17,6 +17,7 @@ import httpx
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from PIL import Image
+from sqlalchemy import select
 
 from app.agent_runtime.e2e_scripted_model import TOKEN_USAGE_METADATA, E2EScriptedChatModel
 from app.agent_runtime.skill_adapters import apimaster
@@ -30,6 +31,7 @@ from app.models.marketplace import SkillCredentialBinding
 from app.models.skill import AgentSkillLink, Skill
 from app.outbound.client import outbound_http_client
 from app.seed.default_marketplace_skills import IMAGE_SKILL_REQUIREMENTS
+from app.services import image_model_wire
 from app.services.execution_contract.identity import digest
 from tests.execution_contract.skill_packages import attach
 from tests.test_skill_plan_contract import PHOTO, image_command, sequence
@@ -56,6 +58,17 @@ def wire(request):
     path = root() / ("sent-" + digest(key))
     ids = {"X-Image-Submission-Id": digest(key), "X-Original-Request-Id": "request-" + key}
     if request.method == "POST":
+        if str(request.url) == "https://api.openai.com/v1/images/generations":
+            assert json.loads(request.content)["model"] == "gpt-image-2"
+            with (root() / ("attempts-" + digest(key))).open("ab") as attempts:
+                attempts.write(b"1")
+            with path.open("x") as f:
+                f.write("0")
+            result = io.BytesIO()
+            Image.new("RGB", (960, 540), (10, 90, 20)).save(result, "PNG")
+            return httpx.Response(
+                200, json={"data": [{"b64_json": base64.b64encode(result.getvalue()).decode()}]}
+            )
         assert str(request.url) == apimaster.BASE + "/images/generations"
         body = json.loads(request.content)
         assert body == {"model": apimaster.MODEL, "prompt": body["prompt"], "size": "1536x864"}
@@ -110,6 +123,19 @@ async def inspect(db, fence, agent_id, skill):
     row = data["skills"].get(str(skill.id))
     if not row:
         return None
+    connections = ()
+    if row["image"]:
+        current = await db.scalar(
+            select(Credential)
+            .join(SkillCredentialBinding, SkillCredentialBinding.credential_id == Credential.id)
+            .where(
+                SkillCredentialBinding.skill_id == skill.id,
+                SkillCredentialBinding.user_id == skill.user_id,
+                SkillCredentialBinding.requirement_key == "image_endpoint",
+            )
+        )
+        if current:
+            connections = ((current.id, current.connection_revision),)
     return intake.Inspection(
         UUID(row["installation"]),
         UUID(row["revision"]),
@@ -122,7 +148,7 @@ async def inspect(db, fence, agent_id, skill):
         "d" * 64,
         "allowed",
         datetime.fromisoformat(data["until"]),
-        (binding(data),) if row["image"] else (),
+        connections,
     )
 
 
@@ -297,7 +323,7 @@ def generate(self, messages, *args, **kwargs):
             ]
         )
 
-    if mode == "parallel":
+    if mode in ("parallel", "reconnect"):
         if results:
             return answer("스킬 재생 완료")
         return answer(
@@ -311,7 +337,7 @@ def generate(self, messages, *args, **kwargs):
                     },
                     "type": "tool_call",
                 }
-                for prompt in PHOTO
+                for prompt in (PHOTO if mode == "parallel" else PHOTO[:1])
             ]
         )
 
@@ -346,8 +372,9 @@ def generate(self, messages, *args, **kwargs):
 if __name__ == "__main__":
     root()
     intake.read_inspection = inspect
+    settings.image_model_contracts_file = str(root() / "image-rates.json")
     settings.skill_apimaster_contracts_file = str(root() / "contracts.json")
-    apimaster.outbound_http_client = endpoint
+    image_model_wire.outbound_http_client = endpoint
     E2EScriptedChatModel._generate = generate
     if sys.argv[1] == "seed":
         asyncio.run(seed(sys.argv[2]))

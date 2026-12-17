@@ -197,8 +197,8 @@ def picture(color="red"):
 
 @pytest.fixture
 def wire(monkeypatch):
-    from app.agent_runtime.skill_adapters import apimaster
     from app.outbound.client import outbound_http_client
+    from app.services import image_model_wire
 
     headers = {"X-Image-Submission-Id": "submission", "X-Original-Request-Id": "original"}
     w = SimpleNamespace(
@@ -242,7 +242,7 @@ def wire(monkeypatch):
         assert not kwargs["environment_proxies"] and not kwargs["follow_redirects"]
         return outbound_http_client(**kwargs, transport=httpx.MockTransport(handle))
 
-    monkeypatch.setattr(apimaster, "outbound_http_client", client)
+    monkeypatch.setattr(image_model_wire, "outbound_http_client", client)
     return w
 
 
@@ -612,3 +612,86 @@ async def test_config_with_duplicate_cap_or_unreviewed_results_is_rejected(db, e
     ]:
         ctx.config.write_text(invalid)
         assert not await images.provider_available(db, ctx.fence, ctx.actor.actor_agent_id)
+
+
+@pytest.mark.parametrize("provider", ["openai", "openrouter", "openai_compatible"])
+async def test_registered_image_model(db, endpoint, wire, monkeypatch, provider):
+    from app.models.model import Model
+
+    ctx = endpoint
+    chat = provider == "openrouter"
+    base = {
+        "openai": "https://api.openai.com/v1",
+        "openrouter": "https://openrouter.ai/api/v1",
+        "openai_compatible": "https://gateway.example/v1",
+    }[provider]
+    name = "openai/image" if chat else "gpt-image-1"
+    model = Model(
+        provider=provider,
+        model_name=name,
+        display_name="Pictures",
+        output_modalities=["image"],
+        base_url=base,
+        tenant_id=ctx.run.tenant_id,
+    )
+    db.add(model)
+    await seal(ctx.cred, {"base_url": base, "image_model": name, "api_key": "fixture-only"}, db=db)
+    await db.flush()
+    proof = ctx.verdicts[ctx.skill.id]
+    ctx.verdicts[ctx.skill.id] = replace(
+        proof, connection_revisions=((ctx.cred.id, ctx.cred.connection_revision),)
+    )
+    config = ctx.config.with_name("image-models.json")
+    rate = {
+        k: v for k, v in ctx.contract.items() if k not in ("credential_id", "revision", "account")
+    }
+    rate.update(
+        model_id=str(model.id),
+        base_url=base,
+        model=name,
+        provider=provider,
+        operations=["chat"] if chat else ["generations", "edits"],
+        fixed_usd="0.03",
+    )
+    config.write_text(json.dumps([rate]))
+    monkeypatch.setattr(settings, "image_model_contracts_file", str(config), raising=False)
+    service = await bound(db, ctx)
+    assert service.model == name and service.name == provider and service.maximum == Decimal("0.04")
+    req = generation()
+    req.update(model=name, url=base + ("/chat/completions" if chat else "/images/generations"))
+    req["payload"]["model"] = name
+    wire.inline = wire.body
+    if chat:
+        req["payload"] = {
+            "model": name,
+            "modalities": ["image", "text"],
+            "messages": [{"role": "user", "content": req["prompt"]}],
+        }
+        url = "data:image/png;base64," + base64.b64encode(picture()).decode()
+        wire.inline = {"choices": [{"message": {"images": [{"image_url": {"url": url}}]}}]}
+    assert service.accepts(req, {})
+    assert not service.accepts(req | {"url": ROOT + "/images/generations"}, {})
+    assert not service.accepts(req | {"model": "another"}, {})
+    receipt = await service.send(KEY, req, {})
+    assert receipt.data == picture() and receipt.amount == Decimal("0.03")
+    assert await service.lookup(KEY) is None and len(wire.history) == 1
+    wire.inline = {"data": [{"url": "https://example.org/image"}]}
+    with pytest.raises(ContractError, match="provider_unknown"):
+        await service.send(KEY, req, {})
+    assert len(wire.history) == 2
+    for attr, value in [
+        ("is_visible", False),
+        ("output_modalities", ["text"]),
+        ("base_url", ROOT),
+        ("provider", "other"),
+    ]:
+        original = getattr(model, attr)
+        setattr(model, attr, value)
+        await db.flush()
+        assert not await images.provider_available(db, ctx.fence, ctx.actor.actor_agent_id)
+        setattr(model, attr, original)
+    await db.flush()
+    assert await bound(db, ctx)
+    monkeypatch.setattr(settings, "skill_image_providers", frozenset({"apimaster"}))
+    assert not await images.provider_available(db, ctx.fence, ctx.actor.actor_agent_id)
+    assert len(wire.history) == 2

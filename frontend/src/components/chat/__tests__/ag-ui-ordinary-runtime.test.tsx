@@ -193,6 +193,13 @@ it.each(['llm_credential_required', 'SERVICE_UNAVAILABLE'])(
     expect(document.body).not.toHaveTextContent('synthetic-private-marker')
     const key = screen.queryByRole('link', { name: 'API 키 등록' })
     if (code === 'llm_credential_required') {
+      if (!problem) throw Error('Missing failed message')
+      const reconnect = within(problem).getByRole('button', { name: '다시 연결' })
+      await user.click(reconnect)
+      expect(await screen.findByRole('dialog')).toHaveTextContent('대화 모델 연결')
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(commands).toHaveLength(1)
       expect(key).toHaveAttribute('href', '/settings/credentials')
       expect(key).toHaveAttribute('target', '_blank')
     } else expect(key).toBeNull()

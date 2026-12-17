@@ -1,4 +1,5 @@
 'use client'
+import { ModelReconnect } from '@/components/model/model-reconnect'
 
 import { Suspense, useContext } from 'react'
 import { MessagePrimitive, useAuiState } from '@assistant-ui/react'
@@ -196,6 +197,7 @@ function AssistantMessage() {
       (s.message?.metadata as { custom?: { terminalNotice?: TerminalNoticeStatus } } | undefined)
         ?.custom?.terminalNotice,
   )
+  const connectionText = useTranslations('model.connection')
   const providerFailure = useAuiState((s) => s.message?.metadata?.custom?.providerFailure)
   const gateNotice = useAuiState(
     (s) => s.message?.metadata?.custom?.gateNotice as ConversationGateNotice | undefined,
@@ -251,7 +253,12 @@ function AssistantMessage() {
     <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 leading-normal">
       <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
       <div className="moldy-chat-failed-notice-content min-w-0 flex-1 space-y-2">
-        {hasMessageContent ? (
+        {providerFailure === 'llm_credential_required' ? (
+          <>
+            <p>{connectionText('expired')}</p>
+            {!readOnlyConversation && <ModelReconnect />}
+          </>
+        ) : hasMessageContent ? (
           <AssistantMessageParts />
         ) : (
           <p>

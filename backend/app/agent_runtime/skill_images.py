@@ -76,10 +76,10 @@ class Provider(Protocol):
 async def provider_for(db, fence, *, agent_id=None, recovery=None) -> Provider | None:
     from app.agent_runtime.skill_image_provider import resolve
 
-    if not settings.skill_apimaster_contracts_file:
+    if not (settings.skill_apimaster_contracts_file or settings.image_model_contracts_file):
         return None
     allowed = settings.skill_image_providers
-    if recovery is None and allowed is not None and "apimaster" not in allowed:
+    if recovery is None and allowed is not None and not allowed:
         return None
     return await resolve(db, fence, agent_id, recovery)
 

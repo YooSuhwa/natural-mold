@@ -4,6 +4,7 @@ import asyncio
 import re
 from uuid import UUID
 
+from fastapi import HTTPException
 from pydantic import SecretStr
 from sqlalchemy import select
 
@@ -12,6 +13,7 @@ from app.agent_runtime.skill_adapters import apimaster as api
 from app.authz.execution_access import utc
 from app.authz.org_context import active_memberships
 from app.config import settings
+from app.exceptions import AppError
 from app.marketplace import credential_requirements as keys
 from app.marketplace import skill_execution_profiles as profiles
 from app.models.credential import Credential
@@ -22,6 +24,7 @@ from app.models.skill_execution import ImageItem, SkillPlan
 from app.models.user import User
 from app.outbound.destination import CredentialDestination, OutboundBlockedError, check_destination
 from app.seed.default_marketplace_skills import IMAGE_SKILL_REQUIREMENTS
+from app.services import image_model_connection
 from app.services.execution_contract.identity import digest
 
 REQUIREMENT = keys.CredentialRequirement.from_json(IMAGE_SKILL_REQUIREMENTS[0])
@@ -100,8 +103,10 @@ async def _original(db, scope, link):
 
 async def resolve(db, fence, agent_id, recovery):
     try:
-        contracts = await asyncio.to_thread(api.contracts, settings.skill_apimaster_contracts_file)
-        if not contracts:
+        contracts = await asyncio.to_thread(
+            api.legacy_contracts, settings.skill_apimaster_contracts_file
+        )
+        if not contracts and (recovery or not settings.image_model_contracts_file):
             return None
         if recovery:
             link, attempt = recovery
@@ -124,7 +129,7 @@ async def resolve(db, fence, agent_id, recovery):
                 return None
         else:
             matches = [c for c in matches if not c.lookup_only]
-        if not matches:
+        if not matches and (recovery or not settings.image_model_contracts_file):
             return None
         cred = await db.scalar(
             select(Credential)
@@ -143,20 +148,24 @@ async def resolve(db, fence, agent_id, recovery):
         )
         if not cred or cred.connection_revision != binding[1]:
             return None
-        check_destination(
-            api.BASE, CredentialDestination(tuple(cred.allowed_hosts or ()), empty_ok=True)
-        )
         opened, _ = await keys.open_skill_credentials([(REQUIREMENT, cred)])
         if REQUIREMENT.key not in opened:
             return None
         fields = opened[REQUIREMENT.key].decrypted
         key = fields.get("api_key", "")
-        if (
-            fields.get("base_url") not in (api.BASE, api.BASE + "/")
-            or (fields.get("image_model", "").strip() or api.MODEL) != api.MODEL
-            or not re.fullmatch(r"[!-~]{1,4096}", key)
-        ):
+        base = fields.get("base_url", "").removesuffix("/")
+        model = fields.get("image_model", "").strip()
+        if not re.fullmatch(r"[!-~]{1,4096}", key):
             return None
+        check_destination(
+            base, CredentialDestination(tuple(cred.allowed_hosts or ()), empty_ok=True)
+        )
+        if base != api.BASE or (model or api.MODEL) != api.MODEL or not matches:
+            if recovery or matches or not model:
+                return None
+            return await image_model_connection.connect(
+                db, scope, binding, engine, base, model, SecretStr(key)
+            )
         if recovery:
             for contract in matches:
                 service = api.APIMaster(
@@ -170,6 +179,8 @@ async def resolve(db, fence, agent_id, recovery):
         if len(matches) == 1:
             return api.APIMaster(matches[0], engine, SecretStr(key))
     except (
+        AppError,
+        HTTPException,
         OSError,
         ValueError,
         TypeError,

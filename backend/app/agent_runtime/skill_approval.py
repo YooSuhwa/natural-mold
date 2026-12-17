@@ -7,12 +7,13 @@ from typing import Any, cast
 from uuid import UUID
 
 from fastapi import HTTPException
-from langchain.agents.middleware import AgentMiddleware, AgentState
+from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
 from langchain_core.messages import ToolMessage
 from sqlalchemy import select
 
 from app.agent_runtime import execution_plans as plans
 from app.agent_runtime.runtime.connection_guard import ConnectionGuardMiddleware, _last_step
+from app.agent_runtime.runtime.connection_guard_items import bundle, refusal
 from app.agent_runtime.runtime.connection_guard_order import (
     APPROVAL_NAME,
     HITL_SLOT,
@@ -20,6 +21,7 @@ from app.agent_runtime.runtime.connection_guard_order import (
     ProtectedApprovalMiddleware,
     _merged,
 )
+from app.agent_runtime.runtime.connection_guard_resume import ask, recorded_answers
 from app.approvals.tool_modes import Decision, ToolApprovalPlan
 from app.authz.execution_access import utc
 from app.chat_recovery.fence import current_run_fence, open_run_session
@@ -73,6 +75,18 @@ def mandatory(policy, tool, call, rules):
                 if value == "ask":
                     reasons.append(result.layer)
     return sorted(set(reasons))
+
+
+class ImageSetupRequired(Exception):
+    def __init__(self, skill_id):
+        super().__init__()
+        self.skill_id = skill_id
+
+
+def _image_call(call):
+    return call["name"] == "execute_in_skill" and str(
+        call["args"].get("skill_directory", "")
+    ).rstrip("/").endswith("/image-generation")
 
 
 class PrepareSkills(AgentMiddleware):
@@ -159,6 +173,20 @@ class PrepareSkills(AgentMiddleware):
                     HTTPException,
                 ) as exc:
                     code = exc.code if isinstance(exc, ContractError) else "invalid_input"
+                    if (
+                        not compare
+                        and self.ctx is not None
+                        and _image_call(call)
+                        and code in {"connection_required", "provider_unavailable", "quote_expired"}
+                        and settings.skill_image_consent
+                        and settings.skill_image_providers != frozenset()
+                        and settings.tool_connection_card_enabled
+                    ):
+                        if preflight:
+                            continue
+                        raise ImageSetupRequired(
+                            self.ctx.descriptors["image-generation"].id
+                        ) from None
                     if code == "connection_required" and preflight:
                         logger.info("skill decision=CONNECT reason=connection_required")
                         continue
@@ -181,6 +209,7 @@ class PrepareSkills(AgentMiddleware):
             return None
         return {"messages": refused, **({} if preflight else {"skill_plans": lookup})}
 
+    @hook_config(can_jump_to=["end"])
     async def aafter_model(self, state, runtime):
         if (fence := current_run_fence()) and fence.skill_policy_mode == "compare":
             try:
@@ -188,7 +217,47 @@ class PrepareSkills(AgentMiddleware):
             except Exception:
                 logger.warning("skill comparison unavailable")
             return None
-        return await self.evaluate(state)
+        ai, answered = _last_step(state["messages"])
+        done = {m.tool_call_id for m in answered}
+        pending = [c for c in ai.tool_calls if c["id"] not in done] if ai else []
+        images = [call for call in pending if _image_call(call)]
+        recorded = recorded_answers() if images else 0
+        attempt = 0
+        while True:
+            if attempt < recorded:
+                decision, attempt = ask({}, attempt, recorded)
+                if decision == "cancel":
+                    return {
+                        "messages": [refusal(call, "cancelled") for call in pending],
+                        "jump_to": "end",
+                    }
+                if decision == "skip":
+                    skipped = [refusal(call, "skipped") for call in images]
+                    rest = (
+                        await self.evaluate({**state, "messages": [*state["messages"], *skipped]})
+                        or {}
+                    )
+                    return {**rest, "messages": [*skipped, *rest.get("messages", [])]}
+            try:
+                return await self.evaluate(state)
+            except ImageSetupRequired as setup:
+                payload = bundle(
+                    [
+                        (
+                            "missing",
+                            {
+                                "resource_type": "skill",
+                                "resource_id": str(setup.skill_id),
+                                "resource_name": "image-generation",
+                                "tool_names": ["execute_in_skill"],
+                                "definition_key": "openai_compatible",
+                                "fixable_by": "me",
+                                "connect": {"kind": "api_key"},
+                            },
+                        )
+                    ]
+                )
+                ask(payload or {}, attempt, recorded)
 
 
 class PlannedApproval(GuardedApprovalMiddleware):

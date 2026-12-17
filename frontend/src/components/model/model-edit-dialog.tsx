@@ -64,6 +64,7 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
   const [outputPriceM, setOutputPriceM] = useState<string>('')
   const [contextWindow, setContextWindow] = useState<string>('')
   const [maxOutputTokens, setMaxOutputTokens] = useState<string>('')
+  const [image, setImage] = useState(false)
   const [supportsVision, setSupportsVision] = useState(false)
   const [supportsTools, setSupportsTools] = useState(false)
   const [supportsReasoning, setSupportsReasoning] = useState(false)
@@ -97,6 +98,7 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
     setOutputPriceM(op === '' ? '' : String(op))
     setContextWindow(model.context_window === null ? '' : String(model.context_window))
     setMaxOutputTokens(model.max_output_tokens === null ? '' : String(model.max_output_tokens))
+    setImage(Boolean(model.output_modalities?.includes('image')))
     setSupportsVision(Boolean(model.supports_vision))
     setSupportsTools(Boolean(model.supports_function_calling))
     setSupportsReasoning(Boolean(model.supports_reasoning))
@@ -123,6 +125,13 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
           cost_per_output_token: perMillionToTokenPrice(outputPriceM),
           context_window: contextWindow ? Number(contextWindow) : null,
           max_output_tokens: maxOutputTokens ? Number(maxOutputTokens) : null,
+          ...(image !== Boolean(model.output_modalities?.includes('image'))
+            ? {
+                output_modalities: image
+                  ? [...(model.output_modalities ?? []), 'image']
+                  : model.output_modalities?.filter((m) => m !== 'image'),
+              }
+            : {}),
           supports_vision: supportsVision,
           supports_function_calling: supportsTools,
           supports_reasoning: supportsReasoning,
@@ -318,6 +327,14 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
               </div>
 
               <div className="grid grid-cols-2 gap-3">
+                {!isEmbedding && (
+                  <Toggle
+                    id="e-image"
+                    label={t('connection.output')}
+                    checked={image}
+                    onChange={setImage}
+                  />
+                )}
                 <Toggle
                   id="e-vision"
                   label={te('fields.vision')}

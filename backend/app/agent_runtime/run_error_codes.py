@@ -61,6 +61,7 @@ _PROTECTED_RUN_CODES = (
         PartialModelStreamError.code,
         "provider_budget_exceeded",
         "provider_timeout",
+        "llm_credential_required",
         "recovery_output_started",
         "recovery_policy_changed",
         "recovery_checkpoint_unavailable",
@@ -163,6 +164,14 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     from openai import APIStatusError, APITimeoutError
 
     for item in _chain(error):
+        if _code(item) == "llm_credential_required" or (
+            (
+                isinstance(item, APIStatusError)
+                or type(item).__module__.split(".")[0] in {"anthropic", "google"}
+            )
+            and (getattr(item, "status_code", None) == 401 or getattr(item, "code", None) == 401)
+        ):
+            return "llm_credential_required"
         if isinstance(item, APITimeoutError):
             return "provider_timeout"
         if isinstance(item, APIStatusError):

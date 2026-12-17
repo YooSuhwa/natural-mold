@@ -362,6 +362,7 @@ export function buildAgUiChatRepository(
                 ...(connection && { connection }),
                 providerFailure:
                   snapshot.errorCode === 'provider_budget_exceeded' ||
+                  snapshot.errorCode === 'llm_credential_required' ||
                   snapshot.errorCode === 'provider_timeout'
                     ? snapshot.errorCode
                     : undefined,
