@@ -236,3 +236,45 @@ async def listen_for_question(item: Launch, permit) -> UUID:
                     item.listen = item.continuing = False
                     return question_id
             await asyncio.sleep(0.5)
+
+
+async def decision_wait(fence, request) -> bool:
+    """Bind only the step following a committed referral to its existing wait tool."""
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    from app.models.conversation_run import ConversationRunToolReceipt
+    from app.models.team import Split
+    from app.team.tools import TeamTool
+
+    if not request.messages or not isinstance(last := request.messages[-1], ToolMessage):
+        return False
+    if (
+        last.name != "request_user_decision"
+        or last.status != "success"
+        or not isinstance(last.content, str)
+        or not any(type(t) is TeamTool and t.name == "wait_team_task" for t in request.tools)
+    ):
+        return False
+    async with open_run_session(fence) as db:
+        receipt = await db.get(ConversationRunToolReceipt, (fence.run_id, last.tool_call_id))
+        if (
+            not receipt
+            or receipt.status != "completed"
+            or receipt.tool_name != last.name
+            or receipt.owner_generation != fence.generation
+            or receipt.tenant_id != fence.tenant.tenant_id
+            or receipt.org_id != fence.tenant.org_id
+            or not (data := receipt.result_json)
+            or not data.get("team_proof")
+            or data.get("content") != last.content
+        ):
+            return False
+        result = json.loads(last.content)
+        if result.get("next_tool") != "wait_team_task" or result.get("status") != "user_decision":
+            return False
+        item = await db.get(Split, UUID(result["task_id"]))
+        return bool(
+            item and item.run_id == fence.run_id and item.state in ("waiting", "running", "done")
+        )

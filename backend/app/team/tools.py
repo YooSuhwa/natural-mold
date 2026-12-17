@@ -318,6 +318,8 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
                     "Wait for the task result or a question. "
                     "Call alone. Copy the complete task_id from the accepted result exactly. "
                     "After answering, wait again with the same task_id. "
+                    "If the tool returns team_unavailable, do not retry the same ID. "
+                    "Report the missing result without guessing. "
                     "When the result includes a user decision, it is no longer pending. "
                     "Report its actual findings instead of asking for that decision again.",
                     WaitTask,

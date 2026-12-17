@@ -237,6 +237,14 @@ async def test_required_roundtrip(
     registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch, defaults=defaults)
     role = "temporary-researcher" if dynamic else seed.child_name
     seen = []
+    choices = {}
+    original_bind = kit.GuardedScriptedModel.bind_tools
+
+    def bind(self, tools, **kwargs):
+        choices[id(self)] = kwargs.get("tool_choice")
+        return original_bind(self, tools, **kwargs)
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "bind_tools", bind)
 
     def step(self, messages, *args, **kwargs):
         last = messages[-1]
@@ -286,6 +294,7 @@ async def test_required_roundtrip(
                 call("reply_team_message", "answer", question_id=qid.group(1), text="서울 조사")
             )
         if tools[-1].name == "request_user_decision":
+            assert choices[id(self)] == "wait_team_task"
             instruction = json.loads(str(tools[-1].content))
             assert instruction["task_id"] == key
             assert instruction["next_tool"] == "wait_team_task"
@@ -293,6 +302,7 @@ async def test_required_roundtrip(
             return respond(AIMessage("stopped"))
         assert "error" not in content, seen
         if "지역 확인 완료" in content:
+            assert choices[id(self)] is None
             return respond(AIMessage("done"))
         assert len(tools) < 5, seen
         return respond(call("wait_team_task", f"get-{len(tools)}", task_id=key))

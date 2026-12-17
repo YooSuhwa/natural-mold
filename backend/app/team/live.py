@@ -330,6 +330,11 @@ class TeamModelMiddleware(AgentMiddleware[Any, Any, Any]):
                 )
                 if expected_question and expected_question not in items:
                     raise deny()
+                if not split and not items and not questions and request.tool_choice is None:
+                    from app.team.split_wait import decision_wait
+
+                    if await decision_wait(fence, request):
+                        request = request.override(tool_choice="wait_team_task")
                 if not questions:
                     request = request.override(
                         tools=[
