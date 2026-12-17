@@ -221,3 +221,86 @@ async def _latest_audit_event(db: AsyncSession, action: str) -> AuditEvent | Non
         .limit(1)
     )
     return result.scalar_one_or_none()
+
+
+@pytest.mark.parametrize("malformed", [False, True])
+async def test_install_replay_pays_for_generation_once_even_if_parsing_fails(
+    client: AsyncClient, db: AsyncSession, tmp_path: Path, malformed: bool
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from langchain_core.messages import AIMessage
+
+    from app.agent_runtime.skill_builder.agent import SkillBuilderChatModel
+    from app.models.spend_event import SpendEvent
+    from app.models.token_usage import TokenUsage
+
+    await _ensure_test_user(db)
+    model = AsyncMock()
+    model.ainvoke.return_value = AIMessage(
+        content="bad"
+        if malformed
+        else json.dumps({"name": "test", "evals": [{"input": "What?", "expected": "ok"}]}),
+        usage_metadata={
+            "input_tokens": 825,
+            "output_tokens": 392,
+            "total_tokens": 1217,
+            "moldy_cost_usd_e8": 238275,
+        },
+        response_metadata={"token_usage": {"cost_usd": 0.00238275}},
+    )
+    with (
+        patch.object(skill_service.settings, "data_root", str(tmp_path)),
+        patch(
+            "app.marketplace.evaluation_preparation.build_skill_builder_chat_model",
+            return_value=SkillBuilderChatModel(model=model, model_name="fake-smoke-model"),
+        ),
+    ):
+        item = await _published_skill_item(db, tmp_path, include_evals=False)
+        await db.commit()
+        for _ in range(2):
+            response = await client.post(
+                f"/api/marketplace/items/{item.id}/install",
+                json={"install_mode": "reuse_or_update"},
+            )
+            assert response.status_code == 201, response.text
+        assert model.ainvoke.await_count == 1
+    [usage] = (await db.scalars(select(TokenUsage))).all()
+    [event] = (await db.scalars(select(SpendEvent))).all()
+    assert usage.total_tokens == 1217 and usage.run_source == "SKILL_INSTALL"
+    assert event.usage_id == usage.id and event.settled_at is not None
+    assert event.user_id == TEST_USER_ID and event.org_id == TEST_ORG_ID
+    assert str(event.cost_usd) == "0.00238275"
+
+
+async def test_install_lost_evaluation_response_stays_unmeasured_on_replay(
+    client: AsyncClient, db: AsyncSession, tmp_path: Path
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.skill_builder.agent import SkillBuilderChatModel
+    from app.models.spend_event import SpendEvent
+    from app.models.token_usage import TokenUsage
+
+    await _ensure_test_user(db)
+    model = AsyncMock()
+    model.ainvoke.side_effect = TimeoutError
+    with (
+        patch.object(skill_service.settings, "data_root", str(tmp_path)),
+        patch(
+            "app.marketplace.evaluation_preparation.build_skill_builder_chat_model",
+            return_value=SkillBuilderChatModel(model=model, model_name="fake-smoke-model"),
+        ),
+    ):
+        item = await _published_skill_item(db, tmp_path, include_evals=False)
+        await db.commit()
+        for _ in range(2):
+            response = await client.post(
+                f"/api/marketplace/items/{item.id}/install",
+                json={"install_mode": "reuse_or_update"},
+            )
+            assert response.status_code == 201, response.text
+        assert model.ainvoke.await_count == 1
+    [usage] = (await db.scalars(select(TokenUsage))).all()
+    assert usage.estimated_cost is None and usage.run_source == "INSTALL_UNMEASURED"
+    assert not (await db.scalars(select(SpendEvent))).all()

@@ -63,7 +63,8 @@ async def test_marketplace_install_generates_evals_without_open_transaction(
         item = await _published_skill_item(db, tmp_path, include_evals=False)
         await db.commit()
 
-        async def build_model(_db: AsyncSession) -> SkillBuilderChatModel:
+        async def build_model(_db: AsyncSession, *, single_send: bool) -> SkillBuilderChatModel:
+            assert single_send
             return SkillBuilderChatModel(
                 model=FakeListChatModel(responses=[]),
                 model_name="fake-smoke-model",

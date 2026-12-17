@@ -103,7 +103,7 @@ async def claim_suggestion(
     return won is not None
 
 
-def _usage(result: object, model: Model | None) -> UsageCandidate | None:
+def system_model_usage(result: object, model: Model | None) -> UsageCandidate | None:
     metadata = getattr(result, "response_metadata", None)
     for source in (
         getattr(result, "usage_metadata", None),
@@ -145,7 +145,7 @@ async def settle_suggestion(
     )
     if run is None or (run.metadata_json or {}).get(_KEY) != "pending":
         return
-    usage = _usage(result, model)
+    usage = system_model_usage(result, model)
     event_id = uuid5(run_id, _KEY)
     price = usage["estimated_cost"] if usage else None
     # A gateway can report a total even when the seed has placeholder zero rates.
