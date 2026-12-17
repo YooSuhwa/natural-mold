@@ -95,6 +95,14 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None):
         with staging(ctx.tenant_id) as root:
             await _copy_snapshot(version, root / "snapshot", ctx.tenant_id)
             entries = list(manifest(root / "snapshot"))
+    if item.is_system:
+        from app.skills.package_hash import digest_package_files
+
+        from .catalog import require_original
+
+        ref["platform_inspection"] = await require_original(
+            db, version.id, digest_package_files(entries)
+        )
     if not apply:
         return flow.pack(entries), candidate, ref
     if any(apply.source_ref.get(k) != v for k, v in ref.items()):

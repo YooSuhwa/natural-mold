@@ -666,6 +666,9 @@ async def orphan_attachment_gc_run() -> int:
             await purge(db)
             await sweep_abandoned(db)
             await backfill(db, async_session)
+            from app.skills.intake.catalog import inspect_next
+
+            await inspect_next(db)
         except Exception:
             await db.rollback()
             logger.exception("Skill intake GC failed; will retry next run")

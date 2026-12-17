@@ -9,7 +9,13 @@ revision = "i119d_skill_intake"
 down_revision = "i118_execution_contract"
 branch_labels = None
 depends_on = None
-TABLES = ("skill_intakes", "skill_inspections", "skill_installations")
+TABLES = (
+    "skill_intakes",
+    "skill_inspections",
+    "skill_installations",
+    "platform_skill_inspections",
+    "skill_catalog_verdicts",
+)
 
 
 def upgrade() -> None:
@@ -131,6 +137,21 @@ skill_intakes(id) ON DELETE CASCADE,
         ADD CONSTRAINT ck_intake_link CHECK ((kind='skill_intake_review' AND
 source='skill_intake' AND skill_intake_id IS NOT NULL AND resource_id=skill_intake_id)
         OR (kind<>'skill_intake_review' AND source<>'skill_intake' AND skill_intake_id IS NULL))""")
+    op.execute("""
+CREATE TABLE platform_skill_inspections (
+    id UUID PRIMARY KEY, version_id UUID NOT NULL, fingerprint VARCHAR(64) NOT NULL,
+    content_hash VARCHAR(64) NOT NULL, report JSON NOT NULL, report_digest VARCHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL, updated_at TIMESTAMPTZ DEFAULT now() NOT NULL
+)
+""")
+    op.execute("""
+CREATE TABLE skill_catalog_verdicts (
+    version_id UUID PRIMARY KEY,
+    inspection_id UUID NOT NULL REFERENCES platform_skill_inspections(id),
+    content_hash VARCHAR(64) NOT NULL, profile_digest VARCHAR(64) NOT NULL,
+    fingerprint VARCHAR(64) NOT NULL, status VARCHAR(16) NOT NULL, expires_at TIMESTAMPTZ NOT NULL
+)
+""")
     quote = op.get_bind().dialect.identifier_preparer.quote
     for name in TABLES:
         for sql in create_policy_sql(quote, table_policy(quote, name)):
@@ -140,7 +161,12 @@ source='skill_intake' AND skill_intake_id IS NOT NULL AND resource_id=skill_inta
 
 
 def downgrade() -> None:
-    if op.get_bind().scalar(text("SELECT EXISTS (SELECT 1 FROM skill_intakes)")):
+    if op.get_bind().scalar(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM skill_intakes) "
+            "OR EXISTS (SELECT 1 FROM platform_skill_inspections)"
+        )
+    ):
         raise RuntimeError("keep referenced inspection evidence")
     op.drop_index("uq_intake_pending", table_name="approval_requests")
     op.drop_column("approval_requests", "skill_intake_id")

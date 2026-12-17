@@ -23,6 +23,7 @@ from app.migrations.org_authz_v1.rls_manifest import (
     IDENTITY_DIRECTORY,
     PLATFORM_CATALOG,
     PLATFORM_ONLY,
+    SEPARATE_READ_TABLES,
     SpecialTable,
 )
 
@@ -101,6 +102,14 @@ def _skill_usage(quote: Quote, name: str) -> str:
 
 def _special(quote: Quote, name: str) -> TablePolicy:
     match SpecialTable(name):
+        case SpecialTable.SKILL_VERDICTS:
+            visible = (
+                "EXISTS (SELECT 1 FROM marketplace_versions v JOIN marketplace_items i "  # noqa: S608
+                "ON v.item_id=i.id WHERE v.id=skill_catalog_verdicts.version_id "
+                "AND i.is_system AND i.tenant_id IS NULL AND i.org_id IS NULL "
+                "AND i.status='published' AND i.visibility='system')"
+            )
+            read, write = f"({PLATFORM}) OR ({TENANT} IS NOT NULL AND {visible})", PLATFORM
         case SpecialTable.TENANTS:
             read, write = _scoped(f"id = {TENANT}", f"id = {TENANT}")
         case SpecialTable.TEMPLATES:
@@ -232,7 +241,7 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
 
 def create_policy_sql(quote: Quote, policy: TablePolicy) -> tuple[str, ...]:
     table = quote(policy.table)
-    if policy.table in ACCOUNTING_READ_TABLES:
+    if policy.table in SEPARATE_READ_TABLES:
         return (
             f"DROP POLICY IF EXISTS {POLICY}_read ON {table}",
             f"DROP POLICY IF EXISTS {POLICY} ON {table}",
@@ -273,7 +282,11 @@ def drop_policy_sql(quote: Quote, tables: Iterable[str]) -> tuple[str, ...]:
     return tuple(
         f"DROP POLICY IF EXISTS {policy} ON {quote(name)}"
         for name in tables
-        for policy in ((POLICY, f"{POLICY}_read") if name.startswith("execution_") else (POLICY,))
+        for policy in (
+            (POLICY, f"{POLICY}_read")
+            if name.startswith("execution_") or name == SpecialTable.SKILL_VERDICTS
+            else (POLICY,)
+        )
     )
 
 

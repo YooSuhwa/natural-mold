@@ -23,8 +23,8 @@ from sqlalchemy.pool import NullPool
 from app.config import Settings
 from app.database import platform_session
 from app.migrations.org_authz_v1.rls_manifest import (
-    ACCOUNTING_READ_TABLES,
     CLASSIFIED,
+    SEPARATE_READ_TABLES,
     protected_tables,
 )
 
@@ -48,8 +48,8 @@ _TABLES = text(
     "AND p.polpermissive AND p.polroles = ARRAY[0::oid] "
     "AND p.polqual IS NOT NULL AND p.polwithcheck IS NOT NULL) "
     "AND (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) = "
-    "CASE WHEN c.relname IN :accounting THEN 2 ELSE 1 END "
-    "AND (c.relname NOT IN :accounting OR EXISTS (SELECT 1 FROM pg_policy p "
+    "CASE WHEN c.relname IN :separate_read THEN 2 ELSE 1 END "
+    "AND (c.relname NOT IN :separate_read OR EXISTS (SELECT 1 FROM pg_policy p "
     "WHERE p.polrelid = c.oid AND p.polname = 'tenant_boundary_read' AND p.polcmd='r' "
     "AND p.polpermissive AND p.polroles = ARRAY[0::oid] "
     "AND p.polqual IS NOT NULL AND p.polwithcheck IS NULL)) AS policed, "
@@ -58,7 +58,7 @@ _TABLES = text(
     "has_table_privilege(c.oid, 'UPDATE') AS updatable "
     "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
     "WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')"
-).bindparams(bindparam("accounting", value=sorted(ACCOUNTING_READ_TABLES), expanding=True))
+).bindparams(bindparam("separate_read", value=sorted(SEPARATE_READ_TABLES), expanding=True))
 
 
 @dataclass(frozen=True, slots=True)

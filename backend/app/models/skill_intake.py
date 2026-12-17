@@ -92,3 +92,23 @@ class SkillInstallation(Owner, Base):
     decision_digest: Mapped[str | None] = mapped_column(String(64))
     hold_state: Mapped[str] = mapped_column(String(16))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PlatformSkillInspection(Identity, Timestamps, Base):
+    __tablename__ = "platform_skill_inspections"
+    version_id: Mapped[UUID]
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    report: Mapped[dict] = mapped_column(JSON)
+    report_digest: Mapped[str] = mapped_column(String(64))
+
+
+class SkillCatalogVerdict(Base):
+    __tablename__ = "skill_catalog_verdicts"
+    version_id: Mapped[UUID] = mapped_column(primary_key=True)
+    inspection_id: Mapped[UUID] = mapped_column(ForeignKey("platform_skill_inspections.id"))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    profile_digest: Mapped[str] = mapped_column(String(64))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

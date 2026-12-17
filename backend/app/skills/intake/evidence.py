@@ -184,6 +184,10 @@ async def verify(
         await resolve_tool_risk(db, ctx.tenant_id, "standard"), [to_runtime_dict(skill)]
     ):
         raise held()
+    if skill.is_system:
+        from .catalog import require_original
+
+        await require_original(db, skill.source_marketplace_version_id)
     link = await db.scalar(
         select(SkillInstallation)
         .filter_by(**owner(skill), skill_id=skill.id, revision_id=skill.current_revision_id)

@@ -241,3 +241,45 @@ async def test_sweep_only_abandoned_directories(client, db, tmp_path, monkeypatc
     assert await maintenance.sweep_abandoned(db) == 1
     assert not stale.exists()
     assert active.exists() and fresh.exists() and unexpected.exists()
+
+
+async def test_platform_source_and_tenant_policy_are_independent(client, db, tmp_path, monkeypatch):
+    from app.skills.intake import catalog
+    from app.skills.package_hash import compute_package_tree_hash
+    from tests.test_marketplace_install import _make_published_skill_item
+
+    await setup(db, client, monkeypatch, tmp_path)
+    monkeypatch.setattr(scanner, "scan", safe)
+    monkeypatch.setattr(settings, "skill_inspector_image", "sha256:" + "d" * 64)
+    root = tmp_path / "marketplace-versions" / "platform"
+    item, version = await _make_published_skill_item(db, storage_path=root)
+    version.content_hash = compute_package_tree_hash(root)
+    item.is_system = True
+    item.source_kind = "system_seed"
+    item.visibility = "system"
+    item.org_id = item.tenant_id = None
+    await db.commit()
+    data = {"item_id": str(item.id), "version_id": str(version.id)}
+    assert (await client.post(ROOT + "/marketplace", headers=KEY, json=data)).status_code == 409
+    assert await catalog.inspect_next(db)
+    assert not await catalog.inspect_next(db)
+    response = await client.post(ROOT + "/marketplace", headers=KEY, json=data)
+    assert response.status_code == 202, response.text
+    url = ROOT + "/" + response.json()["id"]
+    await run_job()
+    view = (await client.get(url)).json()
+    assert view["state"] == "ready"
+    (root / "extra.md").write_text("different")
+    proof = {k: view[k] for k in ("report_digest", "decision_digest")}
+    assert (await client.post(url + "/commit", headers=KEY, json=proof)).status_code == 409
+    (root / "extra.md").unlink()
+    result = await client.post(url + "/commit", headers=KEY, json=proof)
+    assert result.status_code == 201, result.text
+    skill = await db.get(Skill, UUID(result.json()["skill_id"]))
+    ctx = unit_context(TEST_USER_ID)
+    assert await verify(db, ctx, skill, required=True)
+    record = await db.get(catalog.SkillCatalogVerdict, version.id)
+    record.status = "held"
+    await db.commit()
+    with pytest.raises(AppError):
+        await verify(db, ctx, skill, required=True)
