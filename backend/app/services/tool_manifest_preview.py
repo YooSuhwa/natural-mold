@@ -60,26 +60,36 @@ async def tool_manifest_preview(
     context: OrgContext,
     authz: AuthzService,
     *,
-    names: list[str] | None = None,
+    projected: list[dict[str, str]] | None = None,
+    excluded: list[dict[str, str]] | None = None,
+    trigger: bool = False,
 ) -> str:
     """The block for ``agent`` (loaded with its runtime links), ``""`` when the run would
     attach none (no tool of its own, or ``tool_manifest_prompt_enabled`` off). The caller
     has already checked that the viewer may read the agent's settings. As a new chat's run
     does, it leaves out the skills the company switched off and follows the runtime policy
     the new conversation would take (``company_resolved_policy``)."""
-    if not settings.tool_manifest_prompt_enabled:
+    if not settings.tool_manifest_prompt_enabled and projected is None:
         return ""
-    identity = resolve_agent_run_identity(
-        agent_id=agent.id,
-        agent_owner_user_id=agent.user_id,
-        runtime_name=agent.runtime_name,
-        identity_mode=agent.identity_mode,
-        source=AgentRunSource.CHAT,
-        caller_user_id=context.user_id,
+    if trigger and agent.user_id != context.user_id:
+        if excluded is not None:
+            excluded.append({"reason": "identity_changed"})
+        return ""
+    identity = (
+        None
+        if trigger
+        else resolve_agent_run_identity(
+            agent_id=agent.id,
+            agent_owner_user_id=agent.user_id,
+            runtime_name=agent.runtime_name,
+            identity_mode=agent.identity_mode,
+            source=AgentRunSource.CHAT,
+            caller_user_id=context.user_id,
+        )
     )
     runtime = await prepare_authorized_runtime(
         agent,
-        path="chat",
+        path="trigger" if trigger else "chat",
         context=context,
         db=db,
         identity=identity,
@@ -98,13 +108,42 @@ async def tool_manifest_preview(
     ]
     tenant = await db.get_one(Tenant, context.tenant_id)
     policy = company_resolved_policy(agent.runtime_policy, company_runtime_settings(tenant))
-    return preview_tool_manifest(
+    if excluded is not None:
+        excluded.extend(item.as_dict() for item in runtime.plan.excluded)
+        if runtime.connection_skipped:
+            excluded.append({"reason": "connection_unavailable"})
+    if trigger:
+        from app.guardrails.tool_risk import config_blocked
+        from app.tools.risk import trigger_blocked_tools
+
+        considered = [c for c in tools_config if not config_blocked(company, c)]
+        if trigger_blocked_tools(considered, has_agent_skills=bool(runtime.agent_skills)):
+            if excluded is not None:
+                excluded.append({"reason": "trigger_unsafe"})
+            return ""
+    block = preview_tool_manifest(
         tools_config,
-        runtime.connection_skipped,
+        [] if trigger else runtime.connection_skipped,
         tool_risk=company,
         stored_policy=policy.source == "stored",
-        names=names,
+        projected=projected,
+        excluded=excluded,
+        trigger=trigger,
     )
+    if projected is not None and runtime.plan.sub_agent_links and policy.source != "stored":
+        from app.guardrails.tool_risk import level_of
+        from app.tools.keys import ref_of
+
+        if not company or not company.blocks(ref_of("task"), level_of("task")):
+            projected.append(
+                {
+                    "key": "builtin:task",
+                    "name": "task",
+                    "origin": "delegation",
+                    "exposure": "estimated",
+                }
+            )
+    return block if settings.tool_manifest_prompt_enabled else ""
 
 
 __all__ = ["tool_manifest_preview"]

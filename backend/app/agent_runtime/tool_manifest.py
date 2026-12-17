@@ -153,7 +153,9 @@ def preview_tool_manifest(
     *,
     tool_risk: ToolRiskPolicy | None = None,
     stored_policy: bool = False,
-    names: list[str] | None = None,
+    projected: list[dict[str, str]] | None = None,
+    trigger: bool = False,
+    excluded: list[dict[str, str]] | None = None,
 ) -> str:
     """The block a root chat run with ``tool_configs`` and the left-out items ``skipped``
     would build (the settings preview, 4-4), without reaching an MCP server or pinning
@@ -177,28 +179,57 @@ def preview_tool_manifest(
 
     configs = [dict(config) for config in tool_configs]
     tools: list[BaseTool] = []
+    origins: dict[int, str] = {}
     mcp_configs: list[dict[str, Any]] = []
     for config in configs:
         if config.get("mcp_server_url"):
             mcp_configs.append(config)
         elif (tool := create_tool_for_runtime(config)) is not None:
             tools.append(tool)
+            origins[id(tool)] = (
+                "builtin"
+                if str(config.get("definition_key")).startswith("builtin:")
+                else "registered"
+            )
     mcp_configs.extend(substitute_configs([dict(item) for item in skipped], company=tool_risk))
     held: list[BaseTool] = []
     for tool in planned_mcp_tools(mcp_configs):
+        origins[id(tool)] = "mcp"
         (held if isinstance(tool, ConnectionSubstituteTool) else tools).append(tool)
     append_builtin_tools_impl(
         tools, keys=TEMPORAL_BUILTIN_KEYS, create_builtin_tool=create_builtin_tool
     )
     if stored_policy:
         tools = [tool for tool in tools if tool.name not in STORED_RESERVED_TOOL_NAMES]
-    tools.append(ask_user)
-    tools.extend(free_substitutes(held, tools))
-    if names is not None:
+    if not trigger:
+        tools.append(ask_user)
+        tools.extend(free_substitutes(held, tools))
+    if projected is not None:
         from app.guardrails.tool_risk import blocked_names
 
         blocked = blocked_names(tool_risk, tools) if tool_risk else set()
-        names.extend(dict.fromkeys(t.name for t in tools if t.name not in blocked))
+        seen: set[str] = set()
+        for tool in tools:
+            if tool.name in seen:
+                continue
+            seen.add(tool.name)
+            if tool.name in blocked:
+                if excluded is not None:
+                    excluded.append({"reason": "policy"})
+                continue
+            origin = origins.get(id(tool), "platform")
+            projected.append(
+                {
+                    "key": f"builtin:{tool.name}"
+                    if origin in {"platform", "builtin"}
+                    else tool.name,
+                    "name": tool.name,
+                    "origin": origin,
+                    "exposure": "connect"
+                    if isinstance(tool, ConnectionSubstituteTool)
+                    else "direct",
+                }
+            )
     return build_tool_manifest_prompt(configs, tools, tool_risk=tool_risk)
 
 

@@ -1200,3 +1200,94 @@ async def test_preview_uses_saved_timezone_before_browser(
     assert preview.status_code == 200, preview.text
     calendar = next(b["text"] for b in preview.json()["blocks"] if b["origin"] == "calendar")
     assert "America/New_York" in calendar
+
+
+async def test_draft_uses_actual_calendar_version_and_tool_sources(
+    client, monkeypatch, manifest_on
+):
+    monkeypatch.setattr(settings, "basic_tools_v2", True)
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    mine = await seed_agent(owner=TEST_USER_ID)
+    await _with_web_search(mine, TEST_USER_ID)
+    payload = {"agent_id": mine, "draft": {}}
+
+    async def snapshot():
+        response = await client.post("/api/agents/prompt-preview", json=payload)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    result = await snapshot()
+    tools = {t["name"]: t for t in result["tools"]}
+    assert tools["calculator"]["key"] == "builtin:calculator"
+    assert tools["calculator"]["origin"] == "platform"
+    assert tools["web_search"]["origin"] == "builtin"
+    assert tools["ask_user"]["origin"] == "platform"
+    monkeypatch.setattr(settings, "calculator_disabled", True)
+    assert "calculator" not in str((await snapshot())["tools"])
+    monkeypatch.setattr(settings, "calculator_disabled", False)
+    for mode in ("off", "observe"):
+        monkeypatch.setattr(settings, "execution_contract_mode", mode)
+        result = await snapshot()
+        assert "calculator" not in str(result["tools"])
+        assert "calendar" not in [b["origin"] for b in result["blocks"]]
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {})
+    assert "calculator" not in str((await snapshot())["tools"])
+    monkeypatch.setattr(settings, "tool_manifest_prompt_enabled", False)
+    result = await snapshot()
+    assert "web_search" in str(result["tools"])
+    assert "tools" not in [b["origin"] for b in result["blocks"]]
+
+
+async def test_draft_only_offers_connection_for_missing_mcp(
+    db, monkeypatch, manifest_on, connection_flags
+):
+    from app.schemas.prompt_preview import PreviewInput
+    from app.services.prompt_preview import preview
+
+    await seed(db)
+    agent = await shared_agent(db)
+    wiki = await _server(db, agent, "wiki", required=False)
+    _no_refresh(monkeypatch)
+    result = await preview(
+        db,
+        _allowed(agent, wiki),
+        unit_context(CALLER),
+        PreviewInput.model_validate({"draft": {}}),
+        await loaded(db, agent),
+    )
+    [tool] = [t for t in result.tools if t["key"] == "wiki-tool"]
+    assert tool == {"key": "wiki-tool", "name": "wiki-tool", "exposure": "connect", "origin": "mcp"}
+    assert str(wiki[0].id) not in result.model_dump_json()
+
+
+async def test_unsaved_delegation_never_exposes_the_childs_tools(client, manifest_on):
+    owner, child = [await seed_agent(owner=TEST_USER_ID) for _ in range(2)]
+    await _with_web_search(child, TEST_USER_ID)
+    payload = {"agent_id": owner, "draft": {"sub_agent_ids": [child]}}
+    response = await client.post("/api/agents/prompt-preview", json=payload)
+    assert response.status_code == 200, response.text
+    assert "web_search" not in response.text and child not in response.text
+    assert [
+        tool["name"] for tool in response.json()["tools"] if tool["origin"] == "delegation"
+    ] == ["task"]
+    original = await client.post(
+        "/api/agents/prompt-preview", json={"agent_id": owner, "draft": {}}
+    )
+    assert "delegation" not in original.text
+
+
+async def test_trigger_preview_omits_interactive_tools_and_uses_schedule_zone(
+    client, monkeypatch, manifest_on
+):
+    monkeypatch.setattr(settings, "basic_tools_v2", True)
+    owner = await seed_agent(owner=TEST_USER_ID)
+    payload = {
+        "agent_id": owner,
+        "draft": {},
+        "context": {"entry": "trigger", "timezone": "Europe/Paris"},
+    }
+    response = await client.post("/api/agents/prompt-preview", json=payload)
+    assert response.status_code == 200, response.text
+    assert "Europe/Paris" in response.text and "회차 예정" in response.text
+    assert "ask_user" not in response.text and "calculator" in response.text

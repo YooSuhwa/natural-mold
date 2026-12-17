@@ -1,12 +1,14 @@
 """Read-only editor projection. No run, grant, token refresh or remote MCP discovery."""
 
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import attributes, joinedload
 
-from app.agent_runtime.basic_tools import calendar_prompt
+from app.agent_runtime.basic_tools import basic_tools_scope, calendar_prompt
 from app.agent_runtime.identity import make_agent_runtime_name
+from app.authz.execution_mode import available, enroll_new_chat
 from app.authz.org_context import OrgContext
 from app.authz.service import AuthzService
 from app.config import settings
@@ -92,11 +94,32 @@ async def preview(
             attributes.set_committed_value(link, kind, resource)
             links.append(link)
         attributes.set_committed_value(agent, attr, links)
-    children = saved.sub_agent_links if saved else []
-    if draft.sub_agent_ids is not None:
-        children = [link for link in children if link.sub_agent_id in draft.sub_agent_ids]
-        if len(children) != len(draft.sub_agent_ids):
-            warnings.append("delegation_estimated")
+    from app.models.agent_subagent import AgentSubAgentLink
+    from app.services.chat.run_agents import get_run_agent_with_tools
+
+    previous_children = {link.sub_agent_id: link for link in saved.sub_agent_links} if saved else {}
+    children = []
+    ids = draft.sub_agent_ids
+    for rid in dict.fromkeys(ids if ids is not None else previous_children):
+        prior = previous_children.get(rid)
+        child = prior.sub_agent if prior else await get_run_agent_with_tools(db, rid, ctx)
+        if not child or (prior and prior.link_status != "active"):
+            excluded.append({"reason": "connection_unavailable"})
+            continue
+        child_link = AgentSubAgentLink(
+            parent_agent_id=agent.id,
+            sub_agent_id=rid,
+            position=len(children),
+            link_status="active",
+            delegated_by=prior.delegated_by if prior else ctx.user_id,
+            required=rid in draft.required_link_ids
+            if draft.required_link_ids is not None
+            else bool(prior and prior.required),
+        )
+        attributes.set_committed_value(child_link, "sub_agent", child)
+        children.append(child_link)
+    if children:
+        warnings.append("delegation_estimated")
     attributes.set_committed_value(agent, "sub_agent_links", children)
     if not agent.model_id:
         warnings.append("missing_model")
@@ -107,7 +130,11 @@ async def preview(
     if "## Tool Guidelines" in author:
         warnings.append("saved_guidance")
     blocks = [{"origin": "author", "text": author}]
-    if settings.basic_tools_v2 and body.context.entry == "chat":
+    trigger = body.context.entry == "trigger"
+    calendar = None
+    if settings.basic_tools_v2 and (
+        trigger or (available(ctx.tenant_id, ctx.org_id) and await enroll_new_chat(db, ctx))
+    ):
         from app.models.organization import Tenant
         from app.services.tool_request_plan import calendar_zone
         from app.tenancy.limit_usage import company_timezone
@@ -118,21 +145,40 @@ async def preview(
         browser = (
             zone if "timezone" in context.model_fields_set else db.info.get("browser_timezone")
         )
-        zone = await calendar_zone(
-            db, ctx.user_id, ctx.org_id, browser, company_timezone(tenant.settings).key
-        )
+        if trigger:
+            zone = zone if "timezone" in context.model_fields_set else "Asia/Seoul"
+        else:
+            zone = await calendar_zone(
+                db, ctx.user_id, ctx.org_id, browser, company_timezone(tenant.settings).key
+            )
+        calendar = {
+            "basic_tools_v2": [
+                str(target_id),
+                datetime.now(UTC).isoformat(),
+                zone,
+                not settings.calculator_disabled,
+            ]
+        }
         blocks.append(
-            {"origin": "calendar", "text": calendar_prompt(zone, not settings.calculator_disabled)}
+            {
+                "origin": "calendar",
+                "text": calendar_prompt(zone, not settings.calculator_disabled, scheduled=trigger),
+            }
         )
-    names: list[str] = []
-    block = await tool_manifest_preview(db, agent, ctx, authz, names=names)
+    projected: list[dict[str, str]] = []
+    with basic_tools_scope(calendar):
+        block = await tool_manifest_preview(
+            db, agent, ctx, authz, projected=projected, excluded=excluded, trigger=trigger
+        )
     if block:
         blocks.append({"origin": "tools", "text": block})
-    estimate = sum(len(row["text"].encode("utf-8")) for row in blocks) + sum(len(n) for n in names)
+    estimate = sum(len(row["text"].encode("utf-8")) for row in blocks) + sum(
+        len(t["name"]) for t in projected
+    )
     return PreviewOutput(
         version=version,
         blocks=blocks,
-        tools=[{"key": n, "exposure": "direct"} for n in names],
+        tools=projected,
         excluded=excluded,
         warnings=warnings,
         estimated_tokens=(estimate + 2) // 3,

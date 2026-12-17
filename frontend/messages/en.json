@@ -2421,7 +2421,17 @@
         "calendar": "Date and time guidance",
         "tools": "Automatic tool guidance",
         "empty": "No instructions yet.",
-        "names": "Expected tool names · {names}",
+        "names": "Expected tool names",
+        "platform": "Platform tools",
+        "builtin": "Built-in tools",
+        "registered": "Registered tools",
+        "mcp": "MCP",
+        "connect": "MCP connection requests only",
+        "delegation": "Delegation targets are checked at runtime",
+        "other": "Other tools",
+        "missingModel": "Select a model for a more accurate estimate.",
+        "policy": "Company policy excludes some tools.",
+        "connection": "Unverified connections will be checked at runtime.",
         "duplicate": "The instructions already include tool guidance. Check for duplication.",
         "limited": "Unverified connections or execution conditions were excluded."
       }

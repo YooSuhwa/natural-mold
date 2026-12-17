@@ -5,6 +5,16 @@ import { ApiErrorState } from '@/components/shared/api-error-state'
 import { usePromptEstimate } from '@/lib/hooks/use-agents'
 import type { AgentUpdateRequest } from '@/lib/types'
 
+const groups = [
+  'platform',
+  'builtin',
+  'registered',
+  'mcp',
+  'connect',
+  'delegation',
+  'other',
+] as const
+
 export function DraftPreview({ agentId, draft }: { agentId: string; draft: AgentUpdateRequest }) {
   const t = useTranslations('agent.settings.draftPreview')
   const preview = usePromptEstimate(agentId, draft)
@@ -38,14 +48,39 @@ export function DraftPreview({ agentId, draft }: { agentId: string; draft: Agent
             </div>
           ))}
           {result.tools.length > 0 && (
-            <p className="break-words text-xs">
-              {t('names', { names: result.tools.map((tool) => tool.key).join(', ') })}
-            </p>
+            <div className="space-y-1">
+              <p className="font-medium">{t('names')}</p>
+              <dl className="space-y-1 text-xs">
+                {groups.map((group) => {
+                  const names = result.tools
+                    .filter(
+                      (tool) =>
+                        (tool.exposure === 'connect' ? 'connect' : (tool.origin ?? 'other')) ===
+                        group,
+                    )
+                    .map((tool) => tool.name ?? tool.key)
+                  return names.length > 0 ? (
+                    <div key={group}>
+                      <dt className="text-muted-foreground">{t(group)}</dt>
+                      <dd className="break-all">{names.join(', ')}</dd>
+                    </div>
+                  ) : null
+                })}
+              </dl>
+            </div>
           )}
           {result.warnings.includes('saved_guidance') && <p>{t('duplicate')}</p>}
-          {(result.excluded.length > 0 || result.warnings.some((w) => w !== 'saved_guidance')) && (
-            <p>{t('limited')}</p>
+          {result.warnings.includes('missing_model') && <p>{t('missingModel')}</p>}
+          {result.excluded.some((item) => item.reason === 'policy') && <p>{t('policy')}</p>}
+          {result.excluded.some((item) => item.reason === 'connection_unavailable') && (
+            <p>{t('connection')}</p>
           )}
+          {(result.excluded.some(
+            (item) => !['policy', 'connection_unavailable'].includes(item.reason),
+          ) ||
+            result.warnings.some(
+              (w) => !['saved_guidance', 'missing_model', 'delegation_estimated'].includes(w),
+            )) && <p>{t('limited')}</p>}
         </div>
       )}
     </div>

@@ -11,7 +11,12 @@ export interface PromptEstimate {
   version: string | null
   estimated_tokens: number
   blocks: { origin: 'author' | 'tools' | 'calendar'; text: string }[]
-  tools: { key: string; exposure: string }[]
+  tools: {
+    key: string
+    name?: string
+    origin?: 'platform' | 'registered' | 'mcp' | 'builtin' | 'delegation'
+    exposure: string
+  }[]
   warnings: string[]
   excluded: { reason: string }[]
 }
