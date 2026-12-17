@@ -184,3 +184,26 @@ async def test_observe_preserves_legacy_and_does_not_hold(client, db, monkeypatc
     assert row.state == "ready" and str(row.target_id) == result.json()["id"]
     assert not await db.scalar(select(SkillInstallation))
     assert (await client.get(ROOT + "/" + str(row.id))).json()["allowed_actions"] == ["cancel"]
+
+
+async def test_retry_retires_outdated_pending_review(client, db, monkeypatch, tmp_path):
+    await setup(db, client, monkeypatch, tmp_path)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    tenant.settings = {**tenant.settings, "skill_intake": {"mode": "enforce", "review_all": True}}
+    await db.commit()
+    monkeypatch.setattr(scanner, "scan", safe)
+    url = ROOT + "/" + (await client.post(ROOT + "/text", headers=KEY, json=TEXT)).json()["id"]
+
+    async def review_id():
+        await run_job()
+        view = (await client.get(url)).json()
+        proof = {k: view[k] for k in ("report_digest", "decision_digest")}
+        reply = await client.post(url + "/review-request", headers=KEY, json=proof)
+        assert reply.status_code == 202, reply.text
+        return UUID(reply.json()["approval_request_id"])
+
+    first = await review_id()
+    monkeypatch.setattr(scanner, "fingerprint", lambda: "c" * 64)
+    assert (await client.post(url + "/retry", headers=KEY)).status_code == 202
+    assert (await db.get(ApprovalRequest, first, populate_existing=True)).status == "expired"
+    assert await review_id() != first

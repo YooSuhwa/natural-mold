@@ -35,6 +35,14 @@ async def mine(db, ctx, state, cursor, limit):
     return [await flow.view(db, row) for row in rows]
 
 
+async def retire_review(db, row):
+    if row.approval_id:
+        approval = await db.get(ApprovalRequest, row.approval_id, with_for_update=True)
+        if approval and approval.status == "pending":
+            approval.status = "expired"
+        row.approval_id = None
+
+
 async def cancel(db, ctx, intake_id):
     row = await flow.load(db, ctx, intake_id, lock=True)
     if row.state in flow.CLOSED or utc(row.expires_at) <= now():

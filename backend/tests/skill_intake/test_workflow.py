@@ -283,3 +283,26 @@ async def test_platform_source_and_tenant_policy_are_independent(client, db, tmp
     await db.commit()
     with pytest.raises(AppError):
         await verify(db, ctx, skill, required=True)
+
+
+async def test_retry_key_does_not_start_another_generation(client, db, tmp_path, monkeypatch):
+    from app.models.skill_intake import SkillIntake
+
+    await setup(db, client, monkeypatch, tmp_path)
+    result = await client.post(ROOT + "/text", headers=KEY, json=TEXT)
+    uid = UUID(result.json()["id"])
+    url = f"{ROOT}/{uid}/retry"
+    await run_job()
+    before = await db.get(SkillIntake, uid)
+    expires = before.expires_at
+    headers = {"Idempotency-Key": "first-retry"}
+    assert (await client.post(url, headers=headers)).status_code == 202
+    assert (await client.post(url, headers=headers)).status_code == 202
+    await run_job()
+    replay = await client.post(url, headers=headers)
+    assert replay.status_code == 202 and replay.json()["state"] == "retry_required"
+    await db.refresh(before)
+    assert before.generation == 2 and before.expires_at == expires
+    assert (await client.post(url, headers={"Idempotency-Key": "second-retry"})).status_code == 202
+    await db.refresh(before)
+    assert before.generation == 3 and before.expires_at == expires
