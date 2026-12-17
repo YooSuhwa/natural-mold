@@ -13,6 +13,7 @@ from app.models.conversation import Conversation
 from app.models.team import Message, Team
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, clock, deny, lock_team, owner, pair, resolve, screen, stored_pins
+from app.team.context import dependencies
 from app.team.delivery import checked_body
 from app.team.lifecycle import settle
 from app.team.messages import display, question, record
@@ -78,10 +79,17 @@ async def history(
         rows = await db.scalars(
             select(Message).filter_by(team_id=team.id, **owner(ctx)).order_by(Message.sequence)
         )
-        for row in rows:
+        ordered = list(rows)
+        if len(ordered) != team.sequence or any(
+            r.sequence != i for i, r in enumerate(ordered, start=1)
+        ):
+            continue
+        for row in ordered:
             if row.question_id and row.question_id not in seen:
                 continue
             try:
+                if not dependencies(ordered, row.sender_id, row).issubset(seen):
+                    continue
                 for key in (row.sender_id, row.recipient_id):
                     if key not in bindings:
                         bindings[key] = await resolve(

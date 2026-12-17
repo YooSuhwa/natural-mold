@@ -241,3 +241,7 @@ async def authorize_boundary(
         raise ExecutionAuthorityUnavailable("Execution authority temporarily unavailable")
     if not decision.allowed:
         raise ExecutionPermissionChanged("Execution permission changed")
+    if action in ("model", "send", "resume", "prepare", "child", "publish"):
+        from app.team.context import require_current_context
+
+        await require_current_context(db, fence)

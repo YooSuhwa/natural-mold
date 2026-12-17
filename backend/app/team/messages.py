@@ -141,6 +141,9 @@ async def record(
     required: bool,
     q: Message | None,
 ) -> Message:
+    from app.team.context import check_context
+
+    await check_context(db, sender.pins.context, team, sender=sender.task.id)
     safe, outgoing, incoming = await screen(db, sender, target, text)
     validate_text(kind, safe, required)
     fingerprint = digest(

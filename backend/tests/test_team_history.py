@@ -102,3 +102,61 @@ async def test_credential_revision_is_rechecked_on_history_and_decision(db):
             q.id,
             Choice(action="answer", version=q.version, text="네"),
         )
+
+
+async def test_revoking_a_source_also_blocks_derived_summary_and_next_model(db):
+    from app.chat_recovery.fence import ExecutionPermissionChanged, authorize_boundary
+    from app.models.organization import Organization
+    from app.team.access import clock
+
+    root, a, b = await setup(db)
+    ctx = root.fence.tenant
+    conv = await db.get_one(Conversation, root.fence.conversation_id)
+    original = await send(db, a, "raw", "share", "비공개 표식", to=b.task_id)
+    original.read_at = await clock(db)
+    original.state = "consumed"
+    original.consuming_run_id = root.fence.run_id
+    original.consuming_checkpoint = "first"
+    await db.commit()
+    summary = await send(db, b, "summary", "report", "표식의 요약", to=root.task_id)
+    summary.read_at = await clock(db)
+    summary.state = "consumed"
+    summary.consuming_run_id = root.fence.run_id
+    summary.consuming_checkpoint = "second"
+    await db.commit()
+    assert len((await history(db, ctx, conv))["messages"]) == 2
+    await authorize_boundary(db, root.fence, "model")
+    org = await db.get_one(Organization, ctx.org_id)
+    org.settings = {"features": {"agents.team_parent": True, "agents.team_peer": False}}
+    await db.commit()
+    assert not (await history(db, ctx, conv))["messages"]
+    with pytest.raises(ContractError):
+        await send(db, b, "forward", "report", "재전달", to=root.task_id)
+    with pytest.raises(ExecutionPermissionChanged):
+        await authorize_boundary(db, root.fence, "model")
+
+
+async def test_missing_source_record_prevents_inherited_context_reuse(db):
+    from app.chat_recovery.fence import ExecutionPermissionChanged, authorize_boundary
+    from app.team.access import clock
+
+    root, a, b = await setup(db)
+    ctx = root.fence.tenant
+    conv = await db.get_one(Conversation, root.fence.conversation_id)
+    source = await send(db, a, "input", "share", "대상", to=b.task_id)
+    source.read_at = await clock(db)
+    source.state = "consumed"
+    source.consuming_run_id = root.fence.run_id
+    source.consuming_checkpoint = "prior"
+    await db.commit()
+    result = await send(db, b, "output", "report", "요약", to=root.task_id)
+    result.read_at = await clock(db)
+    result.state = "consumed"
+    result.consuming_run_id = root.fence.run_id
+    result.consuming_checkpoint = "summary"
+    await db.commit()
+    await db.delete(source)
+    await db.commit()
+    assert not (await history(db, ctx, conv))["messages"]
+    with pytest.raises(ExecutionPermissionChanged):
+        await authorize_boundary(db, root.fence, "model")

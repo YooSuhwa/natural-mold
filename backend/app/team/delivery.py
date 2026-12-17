@@ -55,6 +55,9 @@ async def pending(
         "send",
         accepted=row.kind in ("share", "report", "reply", "decision", "skip"),
     )
+    from app.team.context import check_context
+
+    await check_context(db, s.fence.tenant, team, sender=row.sender_id, before=row)
     safe = await checked_body(db, row, sender, target)
     now = await clock(db)
     blocked, until = await blockers(db, target)
