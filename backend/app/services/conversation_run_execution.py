@@ -184,6 +184,9 @@ async def _run_conversation(
         protected = protect_chat_observability(cfg, source=moldy_source)
         run, started = start.run, start.started
         if started and run is not None and run.owner_generation > 0:
+            from app.agent_runtime.basic_tools import basic_tools_scope
+
+            owner_context.enter_context(basic_tools_scope(run.metadata_json))
             fence = fence_for_run(run)
             if fence.contract_version is not None:
                 fence = fence.with_config(cfg)

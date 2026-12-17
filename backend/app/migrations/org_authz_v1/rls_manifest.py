@@ -102,6 +102,7 @@ DIRECT_TENANT: Final = frozenset(
         "resource_credential_bindings",
         "resource_grants",
         "research_search_usage",
+        "tool_request_plans",
         "resource_policies",
         "rooms",
         "room_agents",

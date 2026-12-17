@@ -156,6 +156,10 @@ async def enqueue(
         )
     except ContractError as exc:
         raise HTTPException(409, "이미 접수한 요청과 내용이 다릅니다.") from exc
+    if result.created:
+        from app.services.tool_request_plan import pin_tools
+
+        await pin_tools(db, result.request)
     item.execution_request_id = result.request_id
     await db.flush()
 
@@ -262,6 +266,10 @@ async def bind_chat(db: AsyncSession, run: ConversationRun, ctx: OrgContext) -> 
         fingerprints([run.source, run.input_preview, metadata.get("checkpoint_id")]),
         config_digest=run.runtime_policy_hash or digest(run.runtime_policy_version),
     )
+    if result.created:
+        from app.services.tool_request_plan import pin_tools
+
+        await pin_tools(db, result.request)
     await bind_participant(db, result.request_id, run)
 
 

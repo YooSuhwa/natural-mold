@@ -625,6 +625,18 @@ _BUILTIN_BUILDERS: dict[str, Callable[[], BaseTool]] = {
 def create_builtin_tool(definition_key: str) -> BaseTool | None:
     """Return a built-in helper tool if ``definition_key`` matches one."""
 
+    from app.agent_runtime.basic_tools import basis_now, build_basic
+
+    basis = basis_now()
+    if basis and definition_key in {
+        "builtin:current_datetime",
+        "builtin:resolve_relative_date",
+        "builtin:calculator",
+    }:
+        tool = attach_tool_risk(
+            build_basic(definition_key.split(":")[1], basis), builtin_tool_risk(definition_key)
+        )
+        return attach_tool_ref(tool, ToolRef(definition_key, tool.name))
     builder = _BUILTIN_BUILDERS.get(definition_key)
     if builder is None:
         return None

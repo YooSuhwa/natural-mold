@@ -29,7 +29,14 @@ def _system_prompt_with_temporal_context(system_prompt: str) -> str:
     reference = fence.started_at if fence else _assembly_time.get()
     if reference is not None and reference.tzinfo is None:
         reference = reference.replace(tzinfo=UTC)
-    block = build_temporal_context_prompt(now=reference).strip()
+    from app.agent_runtime.basic_tools import basis_now, calendar_prompt
+
+    basis = basis_now()
+    block = (
+        calendar_prompt(basis.zone)
+        if basis
+        else build_temporal_context_prompt(now=reference).strip()
+    )
     prompt = system_prompt.strip()
     return f"{prompt}\n\n{block}" if prompt else block
 

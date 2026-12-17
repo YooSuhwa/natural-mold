@@ -261,6 +261,9 @@ async def bind_participant(
             root = person
     if root is None:
         raise ContractError("scope_mismatch")
+    from app.services.tool_request_plan import apply_tools
+
+    await apply_tools(db, req, target)
     target.execution_contract_version = 1
     await db.flush()
     return root

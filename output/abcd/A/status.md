@@ -10,3 +10,10 @@
 - 87·96·107 / G01·02·04·05·06·10 / T01·09·10. 서버 체크포인트 대기는 ag_ui_server_submission → execution_contract/chat에서 lease·대상·조직·사용자를 검증하고 connection으로 소비. input·retry는 기존 S0 유지.
 - 46·48·62·80·110. services/chat/runtime_context → authz/tool_definitions, execution_pins, execution_access → execution_contract/effects. 계정 없는 MCP도 등록·승인·연결·목적지·차단 상태를 재확인하고 계획에 연결 버전과 필수 여부를 포함. chat_recovery/identity의 이전 해시 입력에서 추가 필드 제외.
 - tests/execution_contract/test_tool_plans.py 신규 2건 미구현 실패 후 통과. 기존 회귀 375건 중 연결 수 호환 실패 2건 확인 후 ResourcePin에 정의를 결합. 변경 파일 pyright 오류 0. 재실행 중.
+
+00 재실행 375 passed, pyright 0. 393586273.
+
+## A · B01
+- 27·28·49·108 basic_tools.py 계산기와 기간 계산, 프롬프트 및 일반·준비 조립, 재개·복구. basic_tools_v2 기본 OFF. a_db34_tool_plans가 i118 다음으로 버전을 보관하며 마감과 접수 시각은 S0 사용. 전용 PG upgrade 성공.
+- 29·99·109 기존 memory_paths, memory_context 정책과 memory_write_boundary/writes/policy 회귀. 10~15 B01 기존 검색 전환 전 정책과 HTTP 대역. tests/execution_contract 포함 합계 161 passed. ruff, 변경 pyright 0.
+- 사용자·브라우저 시간대, 예약 지연 실행, 메모리 후속 작업 철회는 추가 검증 필요. 실모델·실서비스 검증 전.
