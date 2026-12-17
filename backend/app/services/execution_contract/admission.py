@@ -281,8 +281,13 @@ async def transition(db: AsyncSession, run: ConversationRun) -> None:
     if not req or req.state not in ("running", "waiting"):
         return
     if run.status == "interrupted":
+        from app.team.parking import bind_interrupt
+
+        parked = await bind_interrupt(db, run, req)
         req.state = "waiting"
-        if run.interrupt_id:
+        if parked and run.interrupt_id:
+            await wait_for(db, req, "team_reply", str(run.id), run.interrupt_id, run.id)
+        elif run.interrupt_id:
             await wait_for(db, req, "approval", str(run.id), run.interrupt_id, run.id)
     elif run.status in {"canceled", "failed", "stale", "completed"}:
         from app.team.lifecycle import close_request

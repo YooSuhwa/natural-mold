@@ -79,7 +79,9 @@ async def project_job_terminal(
     if current is None or current.id != run.id or current.status != run.status:
         return
     if run.status == "interrupted":
-        job.pending_approval_run_id = run.id
+        job.pending_approval_run_id = (
+            None if (run.metadata_json or {}).get("team_reply_wait") else run.id
+        )
         return
 
     from app.services.chat_notification_outbox import enqueue_independent_completion

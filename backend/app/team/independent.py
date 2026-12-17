@@ -114,6 +114,7 @@ async def register_job(
         parent_actor.participant_id,
         delegation=None,
         pins=Pins(ctx, fence.pins_for(None)),
+        budget=settings.team_messaging_budget,
     )
 
 

@@ -41,6 +41,25 @@ async def claim_next(fence: RunFence) -> dict[UUID, str]:
             return {}
         await db.commit()
         team, receiver = await session.begin(db)
+        if (
+            receiver.task.mode == "independent"
+            and receiver.task.state == "waiting"
+            and receiver.task.waiting_for
+        ):
+            from langgraph.types import interrupt
+
+            from app.team.continuation import waiting
+            from app.team.messages import blockers, question
+
+            q = await question(db, team, receiver.task.waiting_for)
+            if not receiver.task.interrupt:
+                if not q.accepted_at or (await blockers(db, receiver))[0]:
+                    await db.commit()
+                    interrupt(waiting(q.id))
+                    raise deny()
+                receiver.task.state = "running"
+                receiver.task.waiting_for = None
+                await db.flush()
         if receiver.task.state != "running":
             raise deny()
         ids = await db.scalars(

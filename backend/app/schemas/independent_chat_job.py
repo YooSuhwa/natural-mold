@@ -23,6 +23,7 @@ JobStatus = Literal[
     "queued",
     "running",
     "waiting_for_approval",
+    "waiting_for_reply",
     "canceling",
     "canceled",
     "completed",

@@ -235,10 +235,23 @@ async def record(
 async def wait_for_reply(
     db: AsyncSession, s: TeamSession, qid: UUID, *, checkpoint: str, interrupt: str
 ) -> str:
+    if not checkpoint or not interrupt:
+        raise deny()
+    return await register_wait(db, s, qid, checkpoint=checkpoint, interrupt=interrupt)
+
+
+async def register_wait(
+    db: AsyncSession,
+    s: TeamSession,
+    qid: UUID,
+    *,
+    checkpoint: str | None = None,
+    interrupt: str | None = None,
+) -> str:
     team, sender = await s.begin(db)
     q = await question(db, team, qid)
     task = sender.task
-    if not checkpoint or not interrupt or q.sender_id != task.id or not q.required:
+    if q.sender_id != task.id or not q.required or (not checkpoint and task.mode != "independent"):
         raise deny()
     peer = await s.bind(db, team, q.recipient_id, "read")
     pair(sender, peer)
@@ -249,7 +262,9 @@ async def wait_for_reply(
     if q.decision not in ("open", "user") or utc(q.expires_at) <= await clock(db):
         raise deny()
     if task.waiting_for:
-        if (task.waiting_for, task.checkpoint, task.interrupt) != (qid, checkpoint, interrupt):
+        if task.waiting_for != qid or (
+            checkpoint and (task.checkpoint, task.interrupt) != (checkpoint, interrupt)
+        ):
             raise deny()
         return "waiting"
     seen = {task.id}
@@ -271,7 +286,8 @@ async def wait_for_reply(
         cursor = (await s.bind(db, team, edge.recipient_id, "read")).task
     task.state = "waiting"
     task.waiting_for = q.id
-    task.checkpoint = checkpoint
+    if checkpoint:
+        task.checkpoint = checkpoint
     task.interrupt = interrupt
     await db.flush()
     return "waiting"

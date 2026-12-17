@@ -31,6 +31,10 @@ class Send(Members):
     required: StrictBool = False
 
 
+class Wait(Members):
+    question_id: UUID
+
+
 class Answer(Members):
     question_id: UUID
     text: str
@@ -88,13 +92,23 @@ async def _execute(name: str, **args: Any) -> str:
             result: object
             if name == "list_teammates":
                 result = await teammates(db, s)
+            elif name == "wait_for_reply":
+                from app.team.messages import register_wait
+
+                state = await register_wait(db, s, args["question_id"])
+                result = {"question_id": str(args["question_id"]), "status": state}
             elif name == "request_user_decision":
                 q = await request_user_decision(db, s, args["question_id"], args["reason"])
                 result = {"question_id": str(q.id), "status": "user_decision"}
             else:
                 if name == "send_team_message":
                     if args.get("required"):
-                        raise ContractError("wait_unavailable")
+                        from app.team.parking import price
+
+                        team, source = await s.begin(db)
+                        if source.task.mode != "independent":
+                            raise ContractError("wait_unavailable")
+                        await price(db, team, source.run)
                     row = await send(db, s, call.call_id, **args)
                 elif name == "reply_team_message":
                     row = await send(db, s, call.call_id, "reply", **args)
@@ -133,7 +147,7 @@ async def _execute(name: str, **args: Any) -> str:
         return content
 
 
-def tools(*, child: bool) -> list[TeamTool]:
+def tools(*, child: bool, independent: bool = False) -> list[TeamTool]:
     def make(name: str, description: str, schema: type[BaseModel]) -> TeamTool:
         async def invoke(**args: Any) -> str:
             return await _execute(name, **args)
@@ -166,5 +180,17 @@ def tools(*, child: bool) -> list[TeamTool]:
                     Send,
                 ),
             ]
+        )
+    if independent:
+        common[-1].description = (
+            "Send a report, share or question. For a required answer use required=true "
+            "and call wait_for_reply with the returned question_id before finishing."
+        )
+        common.append(
+            make(
+                "wait_for_reply",
+                "Wait for a required answer by question_id. Call alone when no other work remains.",
+                Wait,
+            )
         )
     return common

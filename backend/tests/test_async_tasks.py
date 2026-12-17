@@ -833,44 +833,20 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
     owned: bool,
     tmp_path,
 ) -> None:
-    from app.models.organization import Organization
-    from app.services.execution_contract.admission import request_for_run
-    from app.team.settings import Policy, save_policy
-
-    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
-    monkeypatch.setattr(settings, "execution_contract_trials", {OWNER.tenant_id: [OWNER.org_id]})
-    monkeypatch.setattr(settings, "team_messaging_enabled", enabled)
-    root, child, conversation = await _seed_execution_tree(db)
-    model = await db.get_one(Model, child.model_id)
-    model.provider = "openai_compatible"
-    child.runtime_policy = {"version": 1}
-    db.add(AgentMemorySettings(agent_id=child.id, memory_policy_override="off"))
-    org = await db.get_one(Organization, OWNER.org_id)
-    prior_features = (org.settings or {}).get("features", {})
-    assert isinstance(prior_features, dict)
-    org.settings = {
-        **(org.settings or {}),
-        "features": {**prior_features, "agents.team_parent": True},
-    }
-    await db.flush()
-    for agent in (root, child):
-        await save_policy(
-            db, OWNER, agent.id, Policy(revision=0, team_parent=True, team_peer=False)
-        )
-    await db.commit()
-    run = await _parent_run(db, conversation)
-    parent = Parent(
-        TaskScope(OWNER, conversation.id, run.id),
-        AsyncSubagentTarget(str(child.id), "child", "Compare"),
-        run.id,
-    )
     from app.chat_recovery.fence import claim_run_owner, run_fence_scope
+    from app.services.execution_contract.admission import request_for_run
 
-    original = await request_for_run(db, run.id)
-    assert original
-    run.recovery_runtime_digest = "a" * 64 if pinned else None
-    parent_fence = claim_run_owner(run, "parent")
-    await db.commit()
+    (
+        root,
+        child,
+        conversation,
+        model,
+        org,
+        run,
+        parent,
+        original,
+        parent_fence,
+    ) = await messaging_parent(db, monkeypatch, enabled, pinned)
     with run_fence_scope(parent_fence if owned else None):
         first = await _start(db, parent)
         duplicate = await _start(db, parent)
@@ -1100,3 +1076,45 @@ async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_f
         assert str(root.id) in receipt.result_json["content"]
     finally:
         await registry.terminalize(seeded.run_id)
+
+
+async def messaging_parent(db, monkeypatch, enabled=True, pinned=True):
+    from app.models.organization import Organization
+    from app.services.execution_contract.admission import request_for_run
+    from app.team.settings import Policy, save_policy
+
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {OWNER.tenant_id: [OWNER.org_id]})
+    monkeypatch.setattr(settings, "team_messaging_enabled", enabled)
+    root, child, conversation = await _seed_execution_tree(db)
+    model = await db.get_one(Model, child.model_id)
+    model.provider = "openai_compatible"
+    child.runtime_policy = {"version": 1}
+    db.add(AgentMemorySettings(agent_id=child.id, memory_policy_override="off"))
+    org = await db.get_one(Organization, OWNER.org_id)
+    prior_features = (org.settings or {}).get("features", {})
+    assert isinstance(prior_features, dict)
+    org.settings = {
+        **(org.settings or {}),
+        "features": {**prior_features, "agents.team_parent": True},
+    }
+    await db.flush()
+    for agent in (root, child):
+        await save_policy(
+            db, OWNER, agent.id, Policy(revision=0, team_parent=True, team_peer=False)
+        )
+    await db.commit()
+    run = await _parent_run(db, conversation)
+    parent = Parent(
+        TaskScope(OWNER, conversation.id, run.id),
+        AsyncSubagentTarget(str(child.id), "child", "Compare"),
+        run.id,
+    )
+    from app.chat_recovery.fence import claim_run_owner
+
+    original = await request_for_run(db, run.id)
+    assert original
+    run.recovery_runtime_digest = "a" * 64 if pinned else None
+    parent_fence = claim_run_owner(run, "parent")
+    await db.commit()
+    return root, child, conversation, model, org, run, parent, original, parent_fence

@@ -1,0 +1,117 @@
+from decimal import Decimal
+
+from langchain_core.messages import AIMessage
+from sqlalchemy import select
+
+from app.agent_runtime.runtime_hydration_guard import post_marker_execution
+from app.async_tasks import service, slots
+from app.chat_recovery.fence import fence_for_run, run_fence_scope
+from app.config import settings
+from app.dependencies import CurrentUser
+from app.feature_settings import ASYNC_MAX_CONCURRENT
+from app.models.execution_contract import Continuation
+from app.models.team import Message, Task
+from app.services.agent_execution_runtime import RuntimeOwnershipRequest
+from app.services.conversation_run_state import transition_run
+from app.services.independent_job_notifications import project_job_terminal
+from tests.authz import prepared_adapter_testkit as adapter
+from tests.authz import prepared_materialization_testkit as kit
+from tests.authz.execution_gateway_testkit import GatewayGraph
+from tests.test_async_task_turns import _limit, _working
+from tests.test_async_tasks import OWNER, _run, _start, messaging_parent
+from tests.test_async_tasks import background_work_on as background_work_on
+
+
+def seed(job, run_id, name):
+    return adapter.Seeded(
+        GatewayGraph(OWNER, job.child_agent_id, (job.child_conversation_id,)),
+        run_id,
+        RuntimeOwnershipRequest(run_id, job.child_conversation_id, job.child_agent_id, OWNER),
+        CurrentUser(id=OWNER.user_id, email="owner@task6.test", name="owner", is_super_user=False),
+        name,
+        "",
+        "",
+        job.child_agent_id,
+    )
+
+
+def call(name, **args):
+    return AIMessage(content="", tool_calls=[{"id": name, "name": name, "args": args}])
+
+
+async def test_one_worker_parks_before_sibling_and_resumes_once(db, monkeypatch, tmp_path):
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    _limit(monkeypatch, ASYNC_MAX_CONCURRENT, 1)
+    monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
+    _, _, conv, model, _, _, parent, _, owner = await messaging_parent(db, monkeypatch)
+    model.context_window, model.max_output_tokens = 1000, 100
+    model.cost_per_input_token = model.cost_per_output_token = Decimal("0.01")
+    await db.commit()
+    with run_fence_scope(owner):
+        first = await _start(db, parent)
+        second = await _start(db, parent, call="second")
+    assert await _working(db, parent) == {first.child_run_id}
+    await db.commit()
+    registry = kit.fresh_registry(monkeypatch)
+    adapter.patch_keys(monkeypatch)
+    name = model.model_name
+    initial = seed(first, first.child_run_id, name)
+    prepare = adapter.resolver(initial, tmp_path)
+    generate = kit.GuardedScriptedModel._agenerate
+    seen = []
+
+    async def step(self, messages, *args, **kwargs):
+        seen.append(str(messages[-1].content))
+        result = await generate(self, messages, *args, **kwargs)
+        last = messages[-1]
+        if isinstance(last, ToolMessage) and last.name == "list_teammates":
+            to = json.loads(last.content)[0]["id"]
+            result.generations[0].message = call(
+                "send_team_message", to=to, kind="question", text="어느 지역?", required=True
+            )
+        if isinstance(last, ToolMessage) and last.name == "send_team_message":
+            qid = json.loads(last.content)["question_id"]
+            result.generations[0].message = call("wait_for_reply", question_id=qid)
+        return result
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", step)
+    lease, _ = await adapter.materialize(
+        initial,
+        prepare,
+        {
+            name: [
+                call("list_teammates"),
+                AIMessage("ask"),
+                AIMessage("wait"),
+                AIMessage("unexpected"),
+            ]
+        },
+    )
+    try:
+        assert prepare.execution_cfg
+        worker = await _run(db, first.child_run_id)
+        fence = fence_for_run(worker).with_config(prepare.execution_cfg)
+        await db.commit()
+        with run_fence_scope(fence), post_marker_execution(str(worker.id)):
+            result = await lease.runnable.ainvoke(
+                {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
+            )
+        assert len(seen) == 3 and len(result["__interrupt__"]) == 1
+        saved = result["__interrupt__"][0]
+        q = (await db.scalars(select(Message))).one()
+        assert saved.value == {"type": "team_reply_wait", "question_id": str(q.id)}
+        await transition_run(db, worker, "interrupted", interrupt_id=saved.id)
+        await project_job_terminal(db, worker)
+        await db.commit()
+    finally:
+        await registry.terminalize(first.child_run_id)
+    await slots.release_after_run(first.child_run_id, OWNER)
+    assert await _working(db, parent) == {second.child_run_id}
+    assert first.pending_approval_run_id is None
+    assert (await db.scalars(select(Continuation.wait_kind))).all() == ["team_reply"]
+    assert (await service.get_task(db, parent.scope, first.id)).out.status == "waiting_for_reply"
+    task = (await db.scalars(select(Task).filter_by(delegation_id=first.id))).one()
+    assert task.interrupt == saved.id and task.waiting_for == q.id

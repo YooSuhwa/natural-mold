@@ -97,7 +97,9 @@ def prepared_tool_set(
     if team:
         from app.team.tools import tools as team_tools
 
-        for item in team_tools(child=bool(subject) or background_member):
+        for item in team_tools(
+            child=bool(subject) or background_member, independent=background_member
+        ):
             if item.name in {t.name for t in tools}:
                 raise unsupported("team_tool_conflict")
             tools.append(item)

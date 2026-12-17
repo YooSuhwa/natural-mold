@@ -314,7 +314,15 @@ def _job_view(job: IndependentChatJob, run: ConversationRun, child_name: str) ->
         ):
             status = "canceled"
         case "interrupted":
-            status = "canceled" if job.cancel_requested_at else "waiting_for_approval"
+            status = (
+                "canceled"
+                if job.cancel_requested_at
+                else (
+                    "waiting_for_reply"
+                    if (run.metadata_json or {}).get("team_reply_wait")
+                    else "waiting_for_approval"
+                )
+            )
         case "failed" if run.error_code == "prepared_run_lease_missing":
             status = "needs_review"
         case "stale":

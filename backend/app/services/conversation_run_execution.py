@@ -404,9 +404,10 @@ async def _run_conversation(
                 )
 
         terminal_status_committed = False
+        team_wait = False
 
         async def _finalize_run_status() -> TerminalRunState:
-            nonlocal has_goal_attempt, terminal_status_committed
+            nonlocal has_goal_attempt, terminal_status_committed, team_wait
             sealed_fork = (
                 moldy_source in {"edit", "regenerate"}
                 and start is not None
@@ -469,6 +470,9 @@ async def _run_conversation(
                     else None,
                 )
                 terminal_status_committed = final_run is not None
+                team_wait = bool(
+                    final_run is not None and (final_run.metadata_json or {}).get("team_reply_wait")
+                )
                 has_goal_attempt = final_run is not None and bool(
                     (final_run.metadata_json or {}).get("goal_attempt_id")
                 )
@@ -511,7 +515,7 @@ async def _run_conversation(
                         await notify_terminal(
                             _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
                         )
-                    if effective_status == "interrupted":
+                    if effective_status == "interrupted" and not team_wait:
                         await record_interrupted_run_best_effort(
                             run_id, cfg.org_context, secret_values=cfg.secret_values
                         )
