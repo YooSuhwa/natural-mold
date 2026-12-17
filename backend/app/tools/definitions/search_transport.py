@@ -22,6 +22,29 @@ class ResearchSearchError(ValueError):
         self.http_status = http_status
 
 
+# Neither approved legacy connector can guarantee an exact calendar range.
+# A silently dropped field would turn the call into a broader, billable search.
+CALENDAR_FIELDS = frozenset(
+    {
+        "period_id",
+        "start_date",
+        "end_date",
+        "start_inclusive",
+        "end_exclusive",
+        "date_from",
+        "date_to",
+        "from_date",
+        "to_date",
+        "date_range",
+    }
+)
+
+
+def reject_calendar_fields(params: dict[str, Any]) -> None:
+    if CALENDAR_FIELDS.intersection(params):
+        raise ResearchSearchError("capability_unsupported")
+
+
 class SearchUnavailable(ResearchSearchError):
     """A transient failure for which one approved alternate may be tried."""
 

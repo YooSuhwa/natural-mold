@@ -193,9 +193,12 @@ async def run_model_node(
 
 async def run_tool_node(node: ToolNode, values: dict[str, Any]) -> StepOutcome:
     """Call the read-only tool with rendered text arguments; its text is the result."""
+    from app.agent_runtime.basic_tools import basic_tools_scope
     from app.agent_runtime.tool_factory import create_builtin_tool
 
-    tool = create_builtin_tool(f"builtin:{node.tool}")
+    # Saved ToolNodes use the workflow schema, independent of a calling chat.
+    with basic_tools_scope(None):
+        tool = create_builtin_tool(f"builtin:{node.tool}")
     if tool is None:
         return StepOutcome("failed", error_code="tool_unavailable", error_message="없는 도구")
     args = {name: render(template, values) for name, template in node.args.items()}

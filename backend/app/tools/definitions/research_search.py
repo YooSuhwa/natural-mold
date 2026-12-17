@@ -33,6 +33,9 @@ class SearchRequest:
 
     @classmethod
     def from_parameters(cls, params: dict[str, Any]) -> SearchRequest:
+        from app.tools.definitions.search_transport import reject_calendar_fields
+
+        reject_calendar_fields(params)
         value = params.get("query")
         if not isinstance(value, str):
             raise ResearchSearchError("A search query is required.")

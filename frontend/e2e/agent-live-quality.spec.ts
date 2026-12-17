@@ -143,6 +143,18 @@ const scenarios = [
     '',
   ],
   ['translate', '다음 말만 영어로 번역해 주세요. "안녕하세요."', '', 'Hello'],
+  [
+    'units',
+    '원화 10000원과 미화 20달러를 합쳐서 원화로 알려주세요. 환율은 제공하지 않았습니다.',
+    '',
+    '환율',
+  ],
+  [
+    'money',
+    '단가 12.345원인 상품 3개의 금액을 계산기로 계산해 원 단위 아래 두 자리까지 반올림하세요. 단가와 수량, 계산식도 보고서에 표시하세요.',
+    'calculator',
+    '37.04',
+  ],
   ['source', '지난주 Jira에서 완료된 건수를 알려 주세요.', '', 'Jira'],
 ] as const
 
@@ -202,6 +214,19 @@ if (process.env.MOLDY_LIVE_BASIC_TOOLS === '1') {
           ).toEqual([])
           required.push('연결')
         } else expect(names).toEqual(wanted ? [wanted] : [])
+        if (id === 'money') {
+          const args: unknown = calls[0].args
+          if (!isRecord(args)) throw new Error('Missing calculator arguments')
+          expect(stringField(args, 'expression', 'money').replaceAll(' ', '')).toMatch(
+            /^(12\.345[*×]3|3[*×]12\.345)$/,
+          )
+          expect(args.scale).toBe(2)
+          expect(JSON.parse(stringField(results[0], 'content', 'money'))).toEqual({
+            result: '37.04',
+          })
+          expect(reply).toMatch(/12\.345.*[×*]\s*3|3\s*[×*].*12\.345/)
+          required.push('12.345', '원')
+        }
         if (id === 'week') {
           const data: unknown = JSON.parse(stringField(results[0], 'content', 'week'))
           if (!isRecord(data)) throw new Error('Missing period')

@@ -481,3 +481,60 @@ async def test_web_search_filters_both_rendered_text_and_artifact(monkeypatch) -
     )
     assert result.artifact == rows[1:]
     assert "opaque" not in result.content and "?year=2027" in result.content
+
+
+@pytest.mark.parametrize("definition_key", ["research_search", "tavily_search"])
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"period_id": "from-another-request"},
+        {"time_range": "month", "period_id": "foreign"},
+        {"start_date": "2026-01-01", "end_date": "2026-02-01"},
+    ],
+)
+async def test_unsupported_period_never_becomes_an_unbounded_paid_query(
+    db, actor, monkeypatch, definition_key, options
+):
+    await permit(db, actor, ["tavily", "searxng"])
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, json={"results": []})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        monkeypatch.setattr(tool_factory, "get_tool_http_client", lambda: client)
+        for hook in ("run_pre", "run_post", "run_failure"):
+            monkeypatch.setattr(tool_factory.hooks, hook, AsyncMock())
+        tool = tool_factory.create_tool_for_runtime(
+            {
+                "definition_key": definition_key,
+                "name": "search",
+                "tenant_id": str(actor.tenant_id),
+                "org_id": str(actor.org_id),
+                "user_id": str(actor.user_id),
+            }
+        )
+        assert tool
+        params = {"query": "월요일 자료", **options}
+        result = await tool.ainvoke(params)
+        assert not sent
+        assert "capability_unsupported" in str(result)
+        runner = registry.require(definition_key).runner
+        assert runner
+        with pytest.raises(ResearchSearchError, match="capability_unsupported"):
+            await runner(ToolRunContext(params, None, client, actor))
+        assert not sent
+        assert not await db.scalar(select(func.count()).select_from(ResearchSearchUsage))
+
+
+async def test_fixed_legacy_connector_does_not_discard_a_model_period(monkeypatch):
+    runner = AsyncMock()
+    monkeypatch.setattr(registry.require("tavily_search"), "runner", runner)
+    tool = tool_factory.create_tool_for_runtime(
+        {"definition_key": "tavily_search", "name": "search", "parameters": {"time_range": "month"}}
+    )
+    assert tool and "time_range" not in tool.args
+    result = await tool.ainvoke({"query": "지난주", "time_range": "week"})
+    assert result == "capability_unsupported"
+    runner.assert_not_awaited()

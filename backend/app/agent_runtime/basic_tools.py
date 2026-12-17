@@ -90,7 +90,14 @@ def calendar_range(basis: Basis, expression: str) -> dict:
         compact,
     ):
         return error
-    if compact.endswith("달"):
+    rolling_edges = None
+    if compact == "최근7일":
+        upper = basis.accepted.astimezone(UTC)
+        lower = upper - timedelta(days=7)
+        rolling_edges = [lower.isoformat(), upper.isoformat()]
+        start = lower.astimezone(zone).date()
+        end = (upper - timedelta(microseconds=1)).astimezone(zone).date()
+    elif compact.endswith("달"):
         i = day.year * 12 + day.month - 1 + {"이번달": 0, "다음달": 1, "지난달": -1}[compact]
         start = date(i // 12, i % 12 + 1, 1)
         end = date((i + 1) // 12, (i + 1) % 12 + 1, 1) - timedelta(days=1)
@@ -108,12 +115,13 @@ def calendar_range(basis: Basis, expression: str) -> dict:
     from app.agent_runtime.temporal import _date_payload
 
     result = _date_payload(label=expression, start=start, end=end, now=now, timezone=basis.zone)
-    edges = []
-    for d in (start, end + timedelta(days=1)):
-        local = datetime.combine(d, time.min, tzinfo=zone)
-        if local.utcoffset() != local.replace(fold=1).utcoffset():
-            return error
-        edges.append(local.astimezone(UTC).isoformat())
+    edges = rolling_edges or []
+    if not edges:
+        for d in (start, end + timedelta(days=1)):
+            local = datetime.combine(d, time.min, tzinfo=zone)
+            if local.utcoffset() != local.replace(fold=1).utcoffset():
+                return error
+            edges.append(local.astimezone(UTC).isoformat())
     return dict(
         result,
         start_inclusive=edges[0],

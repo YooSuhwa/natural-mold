@@ -104,3 +104,62 @@ async def test_calendar_survives_calculator_rollback(db, monkeypatch):
         assert not create_builtin_tool("builtin:calculator")
         date_tool = create_builtin_tool("builtin:resolve_relative_date")
         assert date_tool and set(date_tool.args) == {"expression"}
+
+
+async def test_saved_workflow_clock_keeps_original_schema_and_zone_inside_new_chat():
+    from app.workflows.definition import ToolNode
+    from app.workflows.node_steps import run_tool_node
+
+    node = ToolNode.model_validate({"id": "now", "type": "tool", "tool": "current_datetime"})
+    original = node.model_dump_json()
+    with basic_tools_scope(
+        {"basic_tools_v2": [str(uuid4()), "2026-12-01T00:00:00+00:00", "Pacific/Auckland"]}
+    ):
+        result = await run_tool_node(node, {})
+        assert result.output
+        assert json.loads(result.output["result"])["timezone"] == "Asia/Seoul"
+        direct = create_builtin_tool("builtin:current_datetime")
+        assert direct and json.loads(await direct.ainvoke({}))["timezone"] == "Pacific/Auckland"
+    assert node.model_dump_json() == original
+
+
+def test_rolling_week_and_previous_calendar_week_differ_over_dst():
+    basis = Basis(uuid4(), datetime(2024, 3, 13, 13, 15, tzinfo=UTC), "America/New_York")
+    rolling = calendar_range(basis, "최근 7일")
+    assert rolling["start_inclusive"] == "2024-03-06T13:15:00+00:00"
+    assert rolling["end_exclusive"] == basis.accepted.isoformat()
+    previous = calendar_range(basis, "지난주")
+    assert previous["start_inclusive"] == "2024-03-04T05:00:00+00:00"
+    assert previous["end_exclusive"] == "2024-03-11T04:00:00+00:00"
+    assert previous["period_id"] != rolling["period_id"]
+    assert (
+        calendar_range(Basis(uuid4(), basis.accepted, basis.zone), "지난주")["period_id"]
+        != previous["period_id"]
+    )
+
+
+async def test_previous_date_approval_survives_new_tool_registration():
+    from app.approvals.service import args_digest, digest
+
+    arguments = {
+        "expression": "내일",
+        "reference_date": "2024-02-28",
+        "timezone": "America/New_York",
+    }
+    approval = {"action_requests": [{"name": "resolve_relative_date", "args": arguments}]}
+    original = digest([["resolve_relative_date", arguments]])
+    assert args_digest(approval) == original
+    legacy = create_builtin_tool("builtin:resolve_relative_date")
+    with basic_tools_scope(
+        {"basic_tools_v2": [str(uuid4()), "2026-12-17T00:00:00+00:00", "Asia/Seoul"]}
+    ):
+        current = create_builtin_tool("builtin:resolve_relative_date")
+        assert current and legacy
+        for key in ("reference_date", "timezone", "period_id"):
+            with pytest.raises(ValidationError):
+                await current.ainvoke({"expression": "내일", key: "2024-02-28"})
+        resumed = json.loads(await legacy.ainvoke(arguments))
+        assert resumed["start_date"] == "2024-02-29"
+        assert resumed["timezone"] == "America/New_York"
+        assert "period_id" not in resumed
+        assert args_digest(approval) == original

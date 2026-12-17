@@ -128,6 +128,25 @@ def _build_runtime_args_schema(
             )
 
     model_name = "".join(ch if ch.isalnum() else "_" for ch in f"{definition.key}_args")
+    if definition.key in RESEARCH_SEARCH_KEYS:
+        from pydantic import model_validator
+
+        from app.tools.definitions.search_transport import CALENDAR_FIELDS
+
+        # Validate before Pydantic can discard extra fields. Keep the published
+        # schema and old approval inputs identical for supported calls.
+        class SearchArguments(BaseModel):
+            @model_validator(mode="before")
+            @classmethod
+            def check_period(cls, value: Any) -> Any:
+                if isinstance(value, dict) and (
+                    CALENDAR_FIELDS.intersection(value)
+                    or ("time_range" in value and "time_range" not in cls.model_fields)
+                ):
+                    raise ToolException("capability_unsupported")
+                return value
+
+        return create_model(model_name, __base__=SearchArguments, **field_specs)
     return create_model(model_name, **field_specs)
 
 

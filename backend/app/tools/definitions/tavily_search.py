@@ -37,6 +37,9 @@ def _int_param(value: Any, default: int, minimum: int, maximum: int) -> int:
 
 async def _run_tavily_search(ctx: ToolRunContext) -> dict[str, Any]:
     from app.services.search_credentials import send_search
+    from app.tools.definitions.search_transport import reject_calendar_fields
+
+    reject_calendar_fields(ctx.parameters)
 
     if ctx.credentials is not None or {
         "api_key",
