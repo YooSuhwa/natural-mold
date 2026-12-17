@@ -27,6 +27,7 @@ class State(TypedDict):
     phase: str
 
 
+@pytest.mark.usefixtures("quoted_team_budget")
 async def test_native_child_wait_binds_reply_to_one_interrupt(db):
     saver = InMemorySaver()
     run, actor, fence = await owned(db)

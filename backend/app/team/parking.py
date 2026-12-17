@@ -17,7 +17,7 @@ from app.models.model import Model
 from app.models.team import Message, Task, Team
 from app.services.execution_contract.budget import Quote, money
 from app.services.execution_contract.identity import ContractError, digest
-from app.team.access import clock, deny
+from app.team.access import clock, deny, require_budget
 
 WAIT = "team_reply_wait"
 RESUME = "team_reply_resume"
@@ -27,8 +27,8 @@ permitted_parent: ContextVar[UUID | None] = ContextVar("team_reply_parent", defa
 async def price(
     db: AsyncSession, team: Team, run: ConversationRun, *, delegated_agent: UUID | None = None
 ) -> Quote:
-    cap = settings.team_messaging_budget
-    if not cap or not team.budget or team.budget > cap or not settings.team_messaging_enabled:
+    cap = require_budget(team)
+    if not settings.team_messaging_enabled:
         raise ContractError("budget_required")
     row = (
         await db.execute(
@@ -63,7 +63,7 @@ async def price(
         model.cost_per_input_token * model.context_window
         + model.cost_per_output_token * model.max_output_tokens
     )
-    if maximum <= 0 or maximum > min(cap, team.budget):
+    if maximum <= 0 or maximum > cap:
         raise ContractError("budget_exceeded")
     return Quote(maximum, rate_version(model), model.provider)
 

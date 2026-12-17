@@ -134,6 +134,10 @@ async def send(
             raise deny()
     elif not to or question_id:
         raise deny()
+    from app.config import settings
+
+    if not settings.team_messaging_budget:
+        raise ContractError("budget_required")
     validate_text(kind, text, required)
     team, sender = await s.begin(db)
     q = await question(db, team, question_id) if question_id else None

@@ -15,7 +15,7 @@ from app.models.team import Delivery, Message, Team
 from app.services.execution_contract.budget import Lifetime, Quote, reserve
 from app.services.execution_contract.effects import Intent, claim_effect, plan_effect
 from app.services.execution_contract.identity import ContractError, digest
-from app.team.access import Bound, clock, deny, owner, pair, resolve, screen
+from app.team.access import Bound, clock, deny, owner, pair, require_budget, resolve, screen
 from app.team.contract import action
 from app.team.messages import TeamSession, blockers, display, question
 from app.tenancy.limit_capacity import require_run_capacity
@@ -174,8 +174,7 @@ async def reserve_input(
 ) -> Delivery:
     task = target.task
     mid = row.id
-    if not team.budget or team.budget <= 0:
-        raise ContractError("budget_required")
+    budget = require_budget(team)
     old = await db.scalar(select(Delivery).filter_by(team_id=team.id, task_id=task.id, active=True))
     if old and (old.message_id != mid or old.generation != generation or old.run_id != run_id):
         raise deny()
@@ -189,7 +188,7 @@ async def reserve_input(
     )
     effect = await plan_effect(db, target.participant, intent)
     hold = await reserve(
-        db, effect, quote, (Lifetime("collaboration", team.id, utc(team.created_at), team.budget),)
+        db, effect, quote, (Lifetime("collaboration", team.id, utc(team.created_at), budget),)
     )
     if old:
         if old.effect_id != effect.effect_id or old.reservation_id != hold.reservation_id:
@@ -305,6 +304,7 @@ async def dispatch(db: AsyncSession, s: TeamSession, mid: UUID) -> Input:
 
 async def _dispatch(db: AsyncSession, s: TeamSession, mid: UUID, *, sealed: bool) -> Input:
     team, target, row, plan, body = await pending(db, s, mid)
+    require_budget(team)
     task = target.task
     receipt = await db.scalar(
         select(Delivery)

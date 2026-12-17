@@ -29,6 +29,13 @@ from app.team.contract import Direction, Grants, allowed
 from app.team.settings import read_policy
 
 
+def require_budget(team: Team) -> Decimal:
+    cap = settings.team_messaging_budget
+    if not cap or not team.budget or team.budget <= 0 or team.budget > cap:
+        raise ContractError("budget_required")
+    return team.budget
+
+
 def owner(ctx: OrgContext) -> dict[str, UUID]:
     return {"tenant_id": ctx.tenant_id, "org_id": ctx.org_id, "user_id": ctx.user_id}
 

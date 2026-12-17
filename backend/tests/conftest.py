@@ -568,6 +568,15 @@ async def register_session(
 
 
 @pytest.fixture
+def quoted_team_budget(monkeypatch):
+    from decimal import Decimal
+
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
+
+
+@pytest.fixture
 def enable_team_messaging(monkeypatch):
     from app.config import settings
 

@@ -20,6 +20,7 @@ pytestmark = pytest.mark.usefixtures("enable_team_messaging")
 QUOTE = Quote(Decimal(8), "v1", "fixture")
 
 
+@pytest.mark.usefixtures("quoted_team_budget")
 async def test_only_committed_claim_can_be_consumed(db):
     root, a, b = await setup(db)
     m = await send(db, a, "one", "question", "어느 나라?", to=root.task_id, required=True)
@@ -49,6 +50,7 @@ async def test_only_committed_claim_can_be_consumed(db):
     assert len((await db.scalars(select(ChargeLink))).all()) == 1
 
 
+@pytest.mark.usefixtures("quoted_team_budget")
 async def test_budget_required_and_insufficient_balance(db):
     root, a, b = await setup(db)
     m = await send(db, a, "one", "question", "어느 나라?", to=root.task_id)
@@ -62,6 +64,7 @@ async def test_budget_required_and_insufficient_balance(db):
 
 
 @pytest.mark.parametrize("sent", [True, False])
+@pytest.mark.usefixtures("quoted_team_budget")
 async def test_cancel_fences_unsent_and_keeps_uncertain_cost(db, sent):
     from app.models.conversation_run import ConversationRun
     from app.services.conversation_run_state import transition_run
@@ -115,6 +118,7 @@ async def test_expire_accepted_and_unanswered_questions_separately(db):
 
 
 @pytest.mark.parametrize("first", ["connection", "approval"])
+@pytest.mark.usefixtures("quoted_team_budget")
 async def test_reply_cannot_clear_approval_connection_or_queue_pause(db, first):
     from app.models.conversation import Conversation
     from app.models.execution_contract import Continuation, ExecutionRequest
@@ -158,6 +162,7 @@ async def test_reply_cannot_clear_approval_connection_or_queue_pause(db, first):
     assert team.automatic == 1
 
 
+@pytest.mark.usefixtures("quoted_team_budget")
 async def test_scheduler_expires_open_wait_before_repeated_sweep(db, monkeypatch):
     from datetime import timedelta
 
@@ -236,3 +241,53 @@ async def test_default_budget_is_only_a_ceiling(db, axis, amount):
     await db.rollback()
     held = (await db.scalars(select(Reservation))).all()
     assert [r.max_amount for r in held] == ([Decimal(1) - amount] if axis == "reserved" else [])
+
+
+@pytest.mark.parametrize("kind", ["approval", "connection"])
+async def test_default_budget_cannot_supply_consent(db, kind):
+    from app.config import settings
+    from app.models.execution_contract import Attempt, Continuation, ExecutionRequest
+    from app.services.execution_contract.admission import wait_for
+
+    root, child, _ = await setup(db)
+    team = await db.get_one(Team, root.team_id)
+    team.budget = settings.team_messaging_budget
+    assert team.budget == Decimal(1)
+    report = await send(db, child, "r", "report", "검토 요청", to=root.task_id)
+    await db.commit()
+    request = await db.get_one(ExecutionRequest, team.request_id)
+    await wait_for(db, request, kind, "pending", "original", root.fence.run_id)
+    await db.commit()
+    with pytest.raises(ContractError):
+        await prepare(db, root, report.id, Quote(Decimal("0.01"), "v1", "fixture"))
+    assert (await db.scalars(select(Continuation))).one().consumed_at is None
+    assert not report.read_at
+    assert not await db.scalar(select(Reservation))
+    assert not await db.scalar(select(Attempt))
+
+
+@pytest.mark.parametrize("cap", [None, Decimal(0)])
+async def test_budget_stop_blocks_active_sends_and_prepaid_dispatch_until_restored(
+    db, monkeypatch, cap
+):
+    from app.config import settings
+    from app.models.execution_contract import Attempt
+
+    root, child, _ = await setup(db)
+    team = await db.get_one(Team, root.team_id)
+    team.budget = settings.team_messaging_budget
+    report = await send(db, child, "r", "report", "첫 번째", to=root.task_id)
+    await db.commit()
+    delivery = await prepare(db, root, report.id, Quote(Decimal("0.01"), "v1", "fixture"))
+    await db.commit()
+    with monkeypatch.context() as patch:
+        patch.setattr(settings, "team_messaging_budget", cap)
+        with pytest.raises(ContractError, match="budget_required"):
+            await send(db, child, "r2", "report", "두 번째", to=root.task_id)
+        with pytest.raises(ContractError, match="budget_required"):
+            await dispatch(db, root, report.id)
+        assert not await db.scalar(select(Attempt))
+        assert not report.read_at and delivery.state == "reserved"
+    await dispatch(db, root, report.id)
+    assert len((await db.scalars(select(Attempt))).all()) == 1
+    assert len((await db.scalars(select(Reservation))).all()) == 1
