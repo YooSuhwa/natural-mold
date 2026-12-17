@@ -38,6 +38,7 @@ const APPROVED_REGISTRATION = {
 export const handlers = [
   ...backgroundReads(API_BASE),
   http.get(`${API_BASE}/api/approvals/pending-count`, () => HttpResponse.json({ count: 0 })),
+  http.get(`${API_BASE}/api/me/execution-timezone`, () => HttpResponse.json({ timezone: null })),
   http.get(`${API_BASE}/api/me/settings`, () => HttpResponse.json({ settings: [] })),
   http.get(`${API_BASE}/api/me/organizations`, () => {
     return HttpResponse.json([])

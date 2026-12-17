@@ -3,6 +3,7 @@
 from app.authz import audit_actions
 from app.authz.org_control import OrgControlContext, OrgControlTarget, load_org_write_control
 from app.models.organization import Organization
+from app.schemas.execution_timezone import OrganizationTimezone, TimezoneChoice
 from app.schemas.research_search import (
     RESEARCH_SEARCH_POLICY_KEY,
     ResearchSearchPolicy,
@@ -46,12 +47,24 @@ async def update_web(
     return view
 
 
+async def update_timezone(
+    mutation: OrgMutationRequest, context: OrgControlContext, payload: TimezoneChoice
+) -> OrganizationTimezone:
+    org = await _save(mutation, context, payload)
+    view = OrganizationTimezone(timezone=payload.timezone, updated_at=utc_timestamp(org.updated_at))
+    await mutation.db.commit()
+    return view
+
+
 async def _save(
     mutation: OrgMutationRequest,
     context: OrgControlContext,
-    payload: WebPolicy | ResearchSearchPolicy,
+    payload: WebPolicy | ResearchSearchPolicy | TimezoneChoice,
 ) -> Organization:
-    key = "research_web" if isinstance(payload, WebPolicy) else RESEARCH_SEARCH_POLICY_KEY
+    if isinstance(payload, TimezoneChoice):
+        key = "default_timezone"
+    else:
+        key = "research_web" if isinstance(payload, WebPolicy) else RESEARCH_SEARCH_POLICY_KEY
     context = await load_org_write_control(
         mutation.db,
         context.actor,
@@ -60,7 +73,9 @@ async def _save(
     )
     organization = context.organization
     require_current_version(organization, mutation.expected_version)
-    settings = payload.model_dump(mode="json")
+    settings = (
+        payload.timezone if isinstance(payload, TimezoneChoice) else payload.model_dump(mode="json")
+    )
     if organization.settings.get(key) == settings:
         return organization
     organization.settings = {**organization.settings, key: settings}
@@ -87,7 +102,7 @@ async def _save(
                     "monthly_attempt_limit": payload.monthly_attempt_limit,
                 }
                 if isinstance(payload, ResearchSearchPolicy)
-                else {"max_mode": payload.max_mode}
+                else ({"max_mode": payload.max_mode} if isinstance(payload, WebPolicy) else {})
             ),
             "authz_epoch": organization.authz_epoch,
         },

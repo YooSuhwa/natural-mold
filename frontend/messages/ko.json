@@ -8598,6 +8598,18 @@
         "metadata": "Metadata",
         "none": "없음"
       }
+    },
+    "executionTimezone": {
+      "organization": "조직 기본 시간대",
+      "personal": "채팅 시간대",
+      "orgHint": "개인 설정과 브라우저 시간대가 없을 때 새 채팅에 적용합니다. 비워 두면 회사 시간대를 따릅니다.",
+      "hint": "새 요청에서 오늘과 내일을 계산할 기준입니다. 비워 두면 브라우저, 조직, 회사 순으로 적용합니다.",
+      "name": "시간대 이름",
+      "placeholder": "자동 선택 (예시 Asia/Seoul)",
+      "reset": "자동 선택",
+      "save": "저장",
+      "saved": "시간대를 저장했습니다.",
+      "failed": "시간대 이름과 최신 설정을 확인해 주세요."
     }
   },
   "nav": {

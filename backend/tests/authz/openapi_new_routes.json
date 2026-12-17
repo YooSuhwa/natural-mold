@@ -14809,6 +14809,66 @@
         ]
       }
     },
+    "/api/me/execution-timezone": {
+      "get": {
+        "operationId": "read_my_timezone_api_me_execution_timezone_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimezoneChoice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read My Timezone",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "save_my_timezone_api_me_execution_timezone_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimezoneChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimezoneChoice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save My Timezone",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/me/installation": {
       "get": {
         "operationId": "get_installation_api_me_installation_get",
@@ -18033,6 +18093,116 @@
         "summary": "Get Catalog Policy Impact",
         "tags": [
           "organization catalog"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/execution-timezone": {
+      "get": {
+        "operationId": "read_execution_timezone_api_orgs__org_id__execution_timezone_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTimezone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Execution Timezone",
+        "tags": [
+          "organization administration"
+        ]
+      },
+      "put": {
+        "operationId": "set_execution_timezone_api_orgs__org_id__execution_timezone_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimezoneChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTimezone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Execution Timezone",
+        "tags": [
+          "organization administration"
         ]
       }
     },
@@ -60617,6 +60787,35 @@
       "title": "OrganizationSummary",
       "type": "object"
     },
+    "OrganizationTimezone": {
+      "additionalProperties": false,
+      "properties": {
+        "timezone": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Timezone"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timezone",
+        "updated_at"
+      ],
+      "title": "OrganizationTimezone",
+      "type": "object"
+    },
     "OrganizationView": {
       "properties": {
         "id": {
@@ -76163,6 +76362,29 @@
         "text"
       ],
       "title": "TextPart",
+      "type": "object"
+    },
+    "TimezoneChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "timezone": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Timezone"
+        }
+      },
+      "required": [
+        "timezone"
+      ],
+      "title": "TimezoneChoice",
       "type": "object"
     },
     "TodoPolicyV1": {

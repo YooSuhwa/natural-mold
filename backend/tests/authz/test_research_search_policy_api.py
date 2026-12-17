@@ -175,3 +175,29 @@ async def test_web_policy_shares_version_and_readiness_hides_destinations(
         and ENDPOINT not in ready.text
         and "credential" not in ready.text
     )
+
+
+async def test_user_and_org_timezones_are_separate_and_versioned(
+    db: AsyncSession, raw_client: AsyncClient, org_fixture: OrgFixture
+):
+    headers = org_fixture.session.headers()
+    mine = "/api/me/execution-timezone"
+    org = f"/api/orgs/{org_fixture.first}/execution-timezone"
+    assert (await raw_client.get(mine)).json()["timezone"] is None
+    assert (
+        await raw_client.put(mine, json={"timezone": "../UTC"}, headers=headers)
+    ).status_code == 422
+    own = await raw_client.put(mine, json={"timezone": "America/New_York"}, headers=headers)
+    assert own.status_code == 200 and own.json()["timezone"] == "America/New_York"
+    assert (await raw_client.get(org)).status_code in (403, 404)
+    await grant_admin(db, org_fixture)
+    old = await raw_client.get(org)
+    assert old.status_code == 200 and old.json()["timezone"] is None
+    headers = {**headers, "If-Match": old.headers["etag"]}
+    result = await raw_client.put(org, json={"timezone": "Asia/Seoul"}, headers=headers)
+    assert result.status_code == 200, result.text
+    assert (await raw_client.put(org, json={"timezone": None}, headers=headers)).status_code == 409
+    assert (await raw_client.get(mine)).json()["timezone"] == "America/New_York"
+    assert (await raw_client.put(mine, json={"timezone": None}, headers=headers)).json()[
+        "timezone"
+    ] is None

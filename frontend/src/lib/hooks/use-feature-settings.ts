@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { featureSettingsApi } from '@/lib/api/feature-settings'
+import { featureSettingsApi, timezoneApi, type TimezoneView } from '@/lib/api/feature-settings'
 import { organizationQueryKeys } from '@/lib/query-keys/organizations'
 import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
 import type { MySetting, MySettings, SettingValue } from '@/lib/types/feature-settings'
@@ -19,6 +19,8 @@ export const AGENTS_ASYNC_SUBAGENTS = 'agents.async_subagents'
 export const CHAT_GOALS = 'chat.goals'
 
 export const featureSettingKeys = {
+  timezone: (orgId?: string) =>
+    [...(orgId ? organizationQueryKeys.orgAll(orgId) : ['me']), 'execution-timezone'] as const,
   mine: ['me', 'settings'] as const,
   company: (tenantId: string) => [...tenantAdminKeys.all(tenantId), 'features'] as const,
   organization: (orgId: string) => [...organizationQueryKeys.orgAll(orgId), 'features'] as const,
@@ -125,4 +127,19 @@ export function useSaveOrganizationFeature(orgId: string) {
         queryClient.invalidateQueries({ queryKey: featureSettingKeys.mine }),
       ]),
   })
+}
+
+export function useExecutionTimezone(orgId?: string) {
+  const client = useQueryClient()
+  const queryKey = featureSettingKeys.timezone(orgId)
+  const query = useQuery({ queryKey, queryFn: () => timezoneApi.get(orgId), retry: false })
+  const save = useMutation({
+    mutationFn: (data: TimezoneView) => timezoneApi.save(data, orgId),
+    onSuccess: (result) => client.setQueryData(queryKey, result),
+    onSettled: () =>
+      client.invalidateQueries({
+        queryKey: orgId ? organizationQueryKeys.orgAll(orgId) : queryKey,
+      }),
+  })
+  return { query, save }
 }

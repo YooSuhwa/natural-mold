@@ -89,6 +89,15 @@ async def post_ag_ui_run(
 
     from app.conversation_gate.tool_tickets import HEADER, capture_turn
 
+    if not run_input.resume and (zone := request.headers.get("X-Moldy-Timezone")) is not None:
+        from fastapi import HTTPException
+
+        from app.schemas.execution_timezone import TimezoneChoice
+
+        try:
+            db.info["browser_timezone"] = TimezoneChoice(timezone=zone).timezone
+        except ValueError:
+            raise HTTPException(422, "올바른 시간대를 선택해 주세요.") from None
     capture = request.headers.get(HEADER) == "1" and not run_input.resume
     with capture_turn(context, conversation_id) if capture else nullcontext([]) as issued:
         binding = await submit_ag_ui_run(

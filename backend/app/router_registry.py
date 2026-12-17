@@ -141,6 +141,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(me_installation.router)
     app.include_router(me_orgs.router)
     app.include_router(me_settings.router)
+    app.include_router(me_settings.timezone_router)
     app.include_router(mcp.router)
     app.include_router(mcp.catalog_router)
     app.include_router(mcp_apps.router)

@@ -54,3 +54,7 @@
 ## C02 재검수
 - 잘못된 D 해시, 같은 노드의 여러 경로 시험에서 2건 실패 확인. 두 해시 형식·고정 행 전체를 대조하고 필수 연결과 추가 동의를 분리. 게시 시 v2 모델 주소 제외. 사라진 도구를 명시적으로 해제할 수 있게 보완. 자동 연결은 금지. 계정별 실제 동의와 설치 완료는 D 검사 이후 통합 필요.
 - 333건 중 새 리비전 인자 오류 1건을 고친 뒤 설치·리비전 50 passed, pyright·ruff 통과. 전체 재실행 예정.
+
+## A 시간대
+- me_settings, org_research_search, tool_request_plan, conversation_ag_ui_commands, execution-timezone-section. 사용자 preferences → AG-UI 브라우저 → 조직 → 회사 → 서울. 조직 If-Match, 개인 null 자동·잘못된 이름 거절. 채팅 기본 도구 v2일 때만 고정. CORS에 시험 멱등 키와 브라우저 시간대 허용. 스케줄러의 예정 시각 전달은 S0 일반 채팅 밖.
+- API와 접수 기준 실패 2건 확인 후 75 passed. 개인 설정 누락 대역 및 번역 범위 수정 후 FE 19개 파일 244 passed. 실제 모바일 390 개인 뉴욕, 데스크톱 1440 조직 런던 저장 후 새로고침 200, 넘침 0. ruff·pyright, tsc·ESLint 변경 파일 통과.

@@ -8598,6 +8598,18 @@
         "metadata": "Metadata",
         "none": "None"
       }
+    },
+    "executionTimezone": {
+      "organization": "Organization time zone",
+      "personal": "Chat time zone",
+      "orgHint": "Used for new requests without a personal or browser time zone. Leave blank to use the company setting.",
+      "hint": "New requests use this time zone for relative dates. Leave blank to use the browser, organization or company time zone in that order.",
+      "name": "Time zone name",
+      "placeholder": "Automatic (e.g. Asia/Seoul)",
+      "reset": "Automatic",
+      "save": "Save",
+      "saved": "Time zone saved.",
+      "failed": "Check the time zone name and current settings."
     }
   },
   "nav": {

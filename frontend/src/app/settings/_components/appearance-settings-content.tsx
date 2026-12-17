@@ -1,5 +1,6 @@
 'use client'
 
+import { ExecutionTimezoneSection } from '@/features/feature-settings/components/execution-timezone-section'
 import { useId, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
@@ -80,6 +81,7 @@ export function AppearanceSettingsContent() {
       <div className="grid gap-4 md:grid-cols-2">
         <ThemeCard />
         <LanguageCard />
+        <ExecutionTimezoneSection />
         <ChatInputCard />
         <WorkNoticesCard />
         <PastConversationsCard />

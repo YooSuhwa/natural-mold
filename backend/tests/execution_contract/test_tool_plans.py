@@ -108,3 +108,17 @@ async def test_uncredentialed_mcp_destination_change_before_dispatch(db):
     await db.commit()
     with pytest.raises(ToolRecoveryBlocked):
         await reserve_dispatch(fence, ToolDispatch("two", "lookup", "b" * 64, True))
+
+
+async def test_browser_zone_is_pinned_on_acceptance(db, monkeypatch):
+    from app.config import settings
+    from app.models.execution_contract import ExecutionRequest
+
+    monkeypatch.setattr(settings, "basic_tools_v2", True)
+    db.info["browser_timezone"] = "America/New_York"
+    item, run, _ = await start(db)
+    db.info["browser_timezone"] = "Asia/Tokyo"
+    request = await db.get_one(ExecutionRequest, item.execution_request_id)
+    assert request.timezone == "America/New_York"
+    assert run.metadata_json
+    assert run.metadata_json["basic_tools_v2"][2] == request.timezone

@@ -16,7 +16,14 @@ async def pin_tools(db: AsyncSession, req: ExecutionRequest) -> None:
         raise ContractError("scope_mismatch")
     if settings.basic_tools_v2:
         org = await db.get_one(Organization, req.org_id)
-        if name := org.settings.get("default_timezone"):
+        from app.models.user import User
+
+        user = await db.get_one(User, req.caller_user_id)
+        if name := (
+            (user.preferences or {}).get("execution_timezone")
+            or db.info.get("browser_timezone")
+            or org.settings.get("default_timezone")
+        ):
             req.timezone = ZoneInfo(str(name)).key
     version = None
     if settings.research_company_keys:
