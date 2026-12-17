@@ -189,3 +189,44 @@ def test_t03_malformed_locked_proof_is_not_an_approval():
     )
     with pytest.raises(AppError):
         verify_locked(row, proof, now)
+
+
+async def test_keep_current_does_not_advance_uninspected_version(client, db, tmp_path, monkeypatch):
+    from app.config import settings
+    from app.models.marketplace import MarketplaceVersion
+
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    await _ensure_test_user(db)
+    item, old = await _make_published_skill_item(db, storage_path=tmp_path / "one")
+    await db.commit()
+    source = f"/api/marketplace/items/{item.id}"
+    first = await client.post(source + "/install", json={})
+    assert first.status_code == 201, first.text
+    installed = await db.get_one(MarketplaceInstallation, UUID(first.json()["id"]))
+    installed.is_dirty = True
+    new = MarketplaceVersion(
+        id=uuid4(),
+        item_id=item.id,
+        version_label="0.2.0",
+        version_number=2,
+        resource_type="skill",
+        payload_kind="skill_package",
+        payload={**old.payload, "manifest_version": 2},
+        storage_path=str(tmp_path / "two"),
+        content_hash="a" * 64,
+        size_bytes=512,
+    )
+    db.add(new)
+    await db.flush()
+    item.latest_version_id = new.id
+    await db.commit()
+    path = f"/api/marketplace/installations/{installed.id}/update"
+    response = await client.post(path, json={"strategy": "keep_current"})
+    assert response.status_code == 200, response.text
+    await db.refresh(installed)
+    assert installed.version_id == old.id and installed.is_dirty
+    for strategy in ("overwrite", "install_new_copy"):
+        result = await client.post(path, json={"strategy": strategy})
+        assert result.status_code == 409, result.text
+    await db.refresh(installed)
+    assert installed.version_id == old.id and installed.is_dirty

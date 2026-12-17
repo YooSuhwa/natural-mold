@@ -49,7 +49,7 @@ from app.error_codes import (
 )
 from app.exceptions import AppError
 from app.marketplace.access import ItemAuthorizer, can_install_item
-from app.marketplace.dependency_plans import require_evidence
+from app.marketplace.dependency_plans import needs_evidence, require_evidence
 from app.marketplace.install.agent_blueprint import (
     _install_agent_blueprint_item,
     _overwrite_agent_blueprint_installation,
@@ -124,8 +124,9 @@ async def install_item(
             )
             raise marketplace_item_not_found()
 
-    version = await _resolve_version(db, item=item, version_id=body.version_id)
     await lock_marketplace_item_install(db, item_id=item.id)
+    await db.refresh(item, ["latest_version_id"])
+    version = await _resolve_version(db, item=item, version_id=body.version_id)
     await require_evidence(db, context, version, body)
 
     if item.resource_type == "mcp":
@@ -217,6 +218,8 @@ async def update_installation(
     if item.latest_version_id is None:
         raise marketplace_item_not_found()
 
+    await lock_marketplace_item_install(db, item_id=item.id)
+    await db.refresh(item, ["latest_version_id"])
     latest = await _resolve_version(db, item=item, version_id=None)
     if body.strategy != "keep_current":
         await require_evidence(db, context, latest, body, installation.id)
@@ -252,6 +255,8 @@ async def update_installation(
         raise marketplace_dirty_installation()
 
     if body.strategy == "keep_current":
+        if needs_evidence(latest.payload):
+            return installation
         installation.version_id = latest.id
         installation.is_dirty = False
         installation.updated_at = _now()

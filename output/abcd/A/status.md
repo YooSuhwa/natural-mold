@@ -66,3 +66,7 @@
 ## C01 재검수
 - Assistant attach_guard 경로에서 반대 연결 저장 성공, 동명 도구 일괄 처리, 본문 자동 삭제 지시, 문서 도구 OFF 때 미지원 read_document 안내를 각각 재현. 조직 잠금 아래 순환 검증, 도구·MCP ID 지정, 기존 이름 요청은 유일한 대상만 처리. 안내를 최종 전달 도구 집합에 맞춤. prompt.md 지침 보존은 양쪽 설정에서 적용.
 - Assistant·Builder·문서·미리보기·권한 회귀 262 passed. 이전 84개 경로 1624 passed, 권한·OpenAPI·자격 경계 114 passed. 실모델 지침 품질은 미확인.
+
+## C02 갱신과 롤백
+- keep_current가 파일은 유지해도 검사 전 v2로 설치 버전을 바꾸고 수정 표시를 지우는 사례를 재현. 해당 버전은 두 필드 모두 유지하고, 신규 설치·갱신에서 항목 잠금 후 대상 버전 확인. 검사 전 덮어쓰기·사본 추가 차단 포함 334 passed. 메모리·인증정보·MCP 261 passed.
+- 비어 있는 전용 moldy_abcd_a에서 a_db34_install → i118_execution_contract → a_db34_install 왕복 성공. 기존 기록이 있는 운영 DB에서 데이터 삭제 실험은 하지 않음.
