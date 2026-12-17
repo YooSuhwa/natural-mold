@@ -60,6 +60,9 @@ async def test_concurrent_questions_and_rls(engines, monkeypatch):
     assert len(set(ids)) == 40 and ids[0] == ids[1]
 
     await _consume_batch(sessions, root, ids, monkeypatch)
+    async with admin.connect() as connection:
+        await connection.run_sync(_check_downgrade)
+        await connection.rollback()
 
     async def reply(key):
         async with tenant_session(ctx, maker=sessions) as db:
@@ -256,3 +259,23 @@ async def test_team_race_releases_company_budget_only_after_cancellation(
             )
         )
         assert amounts == [Decimal(70)]
+
+
+def _check_downgrade(db):
+    from pathlib import Path
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import update
+
+    scripts = ScriptDirectory(str(Path(__file__).resolve().parents[2] / "alembic"))
+    revision = scripts.get_revision("c7118_team_receipts")
+    assert revision
+    with Operations.context(MigrationContext.configure(db)):
+        with pytest.raises(RuntimeError, match="credential references must be retained"):
+            revision.module.downgrade()
+        db.execute(update(Task).values(credential_refs=None))
+        with pytest.raises(RuntimeError, match="consumption receipts must be retained"):
+            revision.module.downgrade()
+        assert db.scalar(select(func.count(Message.model_event_id))) == 40
