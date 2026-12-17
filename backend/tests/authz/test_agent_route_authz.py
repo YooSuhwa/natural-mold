@@ -52,6 +52,7 @@ async def test_enforce_owner_gets_config_and_my_permissions(client: AsyncClient,
     )
     with authz_override(test_app, service):
         body = (await client.get(f"/api/agents/{agent_id}")).json()
+    assert body["can_manage_model_connection"] is True
     assert body["system_prompt"] == "secret prompt"
     assert body["my_permissions"] == ["can_run", "can_view_config", "can_edit"]
 
@@ -146,3 +147,20 @@ async def test_enforce_create_then_get_reads_its_own_write(
     }
     assert created.json()["my_permissions"][0] == "can_run"
     assert detail.status_code == 200 and detail.json()["name"] == "fresh"
+
+
+async def test_shared_editor_cannot_replace_owners_model_connection(
+    client: AsyncClient, test_app: FastAPI
+):
+    agent_id = await seed_agent(owner=OTHER_USER_ID, grant_to_me=True)
+    agent = uuid.UUID(agent_id)
+    service = enforce(
+        (ME, "can_run", agent), (ME, "can_view_config", agent), (ME, "can_edit", agent)
+    )
+    with authz_override(test_app, service):
+        body = (await client.get(f"/api/agents/{agent_id}")).json()
+        response = await client.put(f"/api/agents/{agent_id}", json={"llm_credential_id": None})
+    assert body["can_manage_model_connection"] is False
+    assert body["llm_credential_id"] is None
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "AGENT_NOT_FOUND"

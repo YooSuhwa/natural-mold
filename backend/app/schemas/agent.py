@@ -197,6 +197,7 @@ class AgentResponse(BaseModel):
     system_prompt: str
     model: ModelBrief | None = None
     llm_credential_id: uuid.UUID | None = None
+    can_manage_model_connection: bool = False
     tools: list[ToolBrief]
     mcp_tools: list[McpToolBrief] = Field(default_factory=list)
     skills: list[SkillBrief] = []

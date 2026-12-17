@@ -185,7 +185,9 @@ async def test_per_user_identity_resolves_provider_match_for_caller_subject(
     )
     await db.commit()
 
-    agent = await _make_agent_with_model(db, provider="openai_compatible")
+    agent = await _make_agent_with_model(
+        db, provider="openai_compatible", base_url="https://caller/v1"
+    )
     identity = resolve_agent_run_identity(
         agent_id=agent.id,
         agent_owner_user_id=agent.user_id,
@@ -219,7 +221,9 @@ async def test_explicit_agent_llm_credential_must_belong_to_identity_subject(
     db.add(User(id=other_user_uuid, email="other@test.com", name="Other User"))
     await db.commit()
 
-    agent = await _make_agent_with_model(db, provider="openai_compatible")
+    agent = await _make_agent_with_model(
+        db, provider="openai_compatible", base_url="https://owner/v1"
+    )
     agent.llm_credential_id = owner_cred.id
     await db.commit()
     await db.refresh(agent, attribute_names=["model", "llm_credential"])
@@ -254,7 +258,9 @@ async def test_fixed_identity_keeps_owner_subject_for_explicit_credential(
     )
     await db.commit()
 
-    agent = await _make_agent_with_model(db, provider="openai_compatible")
+    agent = await _make_agent_with_model(
+        db, provider="openai_compatible", base_url="https://owner/v1"
+    )
     agent.llm_credential_id = owner_cred.id
     await db.commit()
     await db.refresh(agent, attribute_names=["model", "llm_credential"])
@@ -291,7 +297,34 @@ async def test_auto_match_skips_system_credentials(db: AsyncSession) -> None:
     )
     await db.commit()
 
-    agent = await _make_agent_with_model(db, provider="openai_compatible")
+    agent = await _make_agent_with_model(
+        db, provider="openai_compatible", base_url="https://shared/v1"
+    )
 
+    with pytest.raises(LLMCredentialRequiredError):
+        await resolve_llm_api_key_for_agent(db, agent, _fixed_access(agent))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("endpoint", [None, "https://elsewhere/v1", "https://owner/v2"])
+async def test_compatible_key_requires_exact_model_endpoint(
+    db: AsyncSession, explicit: bool, endpoint: str | None
+) -> None:
+    credential = await create_test_credential(
+        db,
+        CredentialCreation(
+            definition_key="openai_compatible",
+            name="owner-key",
+            data={"base_url": "https://owner/v1", "api_key": "sk-owner"},
+        ),
+        unit_context(TEST_USER_ID),
+    )
+    await db.commit()
+    agent = await _make_agent_with_model(db, provider="openai_compatible", base_url=endpoint)
+    if explicit:
+        agent.llm_credential_id = credential.id
+        await db.commit()
+        await db.refresh(agent, attribute_names=["model", "llm_credential"])
     with pytest.raises(LLMCredentialRequiredError):
         await resolve_llm_api_key_for_agent(db, agent, _fixed_access(agent))

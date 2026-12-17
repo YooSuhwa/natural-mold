@@ -114,7 +114,7 @@ function ChatConnection({ agentId, close }: { agentId: string; close: () => void
   const model = choices.find((m) => m.id === (selected ?? agent?.model?.id))
   const credential = key === undefined ? agent?.llm_credential_id : key
   const definition = model && credentialDefinition(model.provider)
-  const edit = !!agent && agentCan(agent, 'can_edit')
+  const edit = agent?.can_manage_model_connection === true && agentCan(agent, 'can_edit')
   async function save() {
     if (!model || !edit || update.isPending) return
     try {
@@ -140,7 +140,9 @@ function ChatConnection({ agentId, close }: { agentId: string; close: () => void
             disabled={update.isPending}
           >
             <SelectTrigger className="w-full" aria-label={t('select')}>
-              <SelectValue placeholder={t('select')} />
+              <SelectValue placeholder={t('select')}>
+                {model ? `${model.display_name} · ${model.provider}` : t('select')}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {choices.map((m) => (
@@ -188,6 +190,7 @@ function ChatConnection({ agentId, close }: { agentId: string; close: () => void
         <CredentialCreateModal
           open
           onOpenChange={setCreate}
+          chatOnly
           presetDefinitionKey={
             definition &&
             [

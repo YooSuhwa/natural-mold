@@ -62,7 +62,9 @@ export function ImageModelPicker({
       }}
     >
       <SelectTrigger className="w-full" aria-label={t('selectImage')}>
-        <SelectValue placeholder={t('selectImage')} />
+        <SelectValue placeholder={t('selectImage')}>
+          {current ? `${current.display_name} · ${current.provider}` : t('selectImage')}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         {choices.map((m) => (
