@@ -123,6 +123,22 @@ async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monk
         assert not await can_read_thread(db, ctx, fence.conversation_id, public=True)
         await require_conversation_thread(db, str(fence.conversation_id), ctx)
         await db.commit()
+        from app.agent_runtime.conversation_checkpointer import loaded_conversation_checkpointer
+        from app.models.conversation import Conversation
+        from app.services.conversation_pinned_summary_service import (
+            PinSummaryTarget,
+            SummarySource,
+            get_summary,
+            pin_summary,
+        )
+
+        row = await db.get_one(Conversation, fence.conversation_id, populate_existing=True)
+        source = SummarySource("child-derived", "assistant", "조사 결과 123", "team-checkpoint")
+        target = PinSummaryTarget(row.id, ctx, source.message_id, (source,))
+        await pin_summary(db, target)
+        await db.commit()
+        assert await get_summary(db, row.id, ctx)
+        await db.commit()
         agent = seed.graph.agent_id if dynamic else seed.child_agent_id
         await save_policy(db, ctx, agent, Policy(revision=1, team_parent=False, team_peer=True))
         await db.commit()
@@ -131,6 +147,20 @@ async def test_split_returns_once(concurrent_sqlite_sessions, db, tmp_path, monk
         with pytest.raises(AppError):
             await require_conversation_thread(db, str(fence.conversation_id), ctx)
         assert not await recovery_results(db, fence)
+        with pytest.raises(AppError):
+            await get_summary(db, row.id, ctx)
+        with pytest.raises(AppError):
+            await pin_summary(db, target)
+        with pytest.raises(AppError):
+            await loaded_conversation_checkpointer(row, ctx, db=None, saver=lambda: object())
+        from app.services.ag_ui_snapshot import load_ag_ui_snapshot
+        from app.services.conversation_history_content import read_purged_history_content
+
+        with pytest.raises(AppError) as snapshot_error:
+            await load_ag_ui_snapshot(db, row, ctx)
+        with pytest.raises(AppError) as history_error:
+            await read_purged_history_content(db, row)
+        assert snapshot_error.value.status == history_error.value.status == 404
     finally:
         await registry.terminalize(seed.run_id)
 

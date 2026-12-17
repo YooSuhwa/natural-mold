@@ -70,6 +70,7 @@ from app.services.partial_model_output import (
     read_partial_output,
 )
 from app.services.tool_connection_waits import snapshot_item, snapshot_waits
+from app.team.context import require_derived_read
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,6 +404,7 @@ async def load_ag_ui_snapshot(
         raise snapshot_required()
     with db.no_autoflush, projection_memo():
         conversation = await require_private_conversation(db, conversation.id, context)
+        await require_derived_read(db, conversation)
         policy = await conversation_output_policy(db, conversation, context)
         continuations = ContinuationCache(snapshot_prefixes={})
         target = (
@@ -725,6 +727,7 @@ async def load_ag_ui_snapshot(
         async def verify_read_scope() -> dict[UUID, frozenset[tuple[str, str]]]:
             continuations.snapshot_prefixes = {}
             current = await require_private_conversation(db, conversation.id, context)
+            await require_derived_read(db, current)
             if await collect_conversation_secret_values(db, current, context) != secrets:
                 raise snapshot_required()
             if current.active_branch_checkpoint_id != selection:

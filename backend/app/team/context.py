@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.chat_recovery.fence import ExecutionPermissionChanged, RunFence
 from app.conversation_gate.decisions import GateRejected
+from app.models.conversation import Conversation
 from app.models.team import Message, Split, Task, Team
 from app.services.execution_contract.identity import ContractError, digest
 from app.team.access import Bound, deny, owner, pair, resolve, screen, stored_pins
@@ -93,7 +94,6 @@ async def authorize_conversations(db: AsyncSession, ctx: OrgContext, teams: list
     if not teams:
         return
     from app.authz.organization_execution_gateway import acquire_execution_proof
-    from app.models.conversation import Conversation
 
     children = set(
         await db.scalars(
@@ -225,3 +225,14 @@ async def can_read_thread(
         return True
     except (ContractError, GateRejected, ExecutionProofError):
         return False
+
+
+async def require_derived_read(db: AsyncSession, row: Conversation) -> None:
+    if row.memory_external_content_at is None:
+        return
+    from app.error_codes import conversation_not_found
+
+    if not row.org_id or not await can_read_thread(
+        db, OrgContext(org_id=row.org_id, tenant_id=row.tenant_id, user_id=row.user_id), row.id
+    ):
+        raise conversation_not_found()

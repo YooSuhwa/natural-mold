@@ -139,4 +139,6 @@ async def loaded_conversation_checkpointer[S](
     if db is not None:
         return await conversation_checkpointer(str(conversation.id), ctx, db=db, saver=saver)
     require_row_scope((conversation.tenant_id, conversation.org_id, conversation.user_id), ctx)
+    if conversation.memory_external_content_at is not None:
+        raise conversation_not_found()
     return saver()
