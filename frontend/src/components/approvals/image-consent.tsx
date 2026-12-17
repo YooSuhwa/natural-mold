@@ -4,15 +4,16 @@ import { useFormatter, useTranslations } from 'next-intl'
 import { z } from 'zod'
 
 const money = z.string().regex(/^\d{1,12}\.\d{8}$/)
-const names = z.array(z.string().min(1)).max(8)
+const text = z.string().refine((value) => value.trim().length > 0)
+const names = z.array(text).max(8)
 const schema = z.object({
   action_index: z.number().int().nonnegative(),
-  provider: z.string().min(1),
-  model: z.string().min(1),
+  provider: text,
+  model: text,
   items: z
     .array(
       z.object({
-        summary: z.string().min(1),
+        summary: text,
         max: money,
         reference_files: names.optional(),
       }),
@@ -33,6 +34,13 @@ export function readCost(raw: unknown, index?: number) {
   const parsed = schema.safeParse(raw)
   if (!parsed.success) return null
   const data = parsed.data
+  const listed = data.items.flatMap((item) => item.reference_files ?? [])
+  if (
+    data.items.some((item) => item.reference_files !== undefined) &&
+    (listed.length !== data.reference_files.length ||
+      listed.some((name, i) => data.reference_files[i] !== name))
+  )
+    return null
   if (
     data.action_index !== index ||
     !data.items.every((i) => units(i.max) > BigInt(0)) ||

@@ -61,6 +61,10 @@ function changes({ base, next }: Draft) {
 }
 
 export function ToolApprovalSettings({ agentId }: { agentId: string }) {
+  return <AgentApprovalSettings key={agentId} agentId={agentId} />
+}
+
+function AgentApprovalSettings({ agentId }: { agentId: string }) {
   const t = useTranslations('toolApproval')
   const view = useToolApproval(agentId)
   const qc = useQueryClient()

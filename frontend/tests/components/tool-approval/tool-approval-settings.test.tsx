@@ -67,6 +67,15 @@ describe('ToolApprovalSettings', () => {
     ]
   })
 
+  it('does not carry the previous agent draft into the next agent', async () => {
+    const { rerender } = render(<ToolApprovalSettings agentId="agent-1" />)
+    await userEvent.selectOptions(screen.getByLabelText('send_mail 승인 설정'), 'never')
+    expect(screen.getByRole('button', { name: '승인 설정 저장' })).toBeEnabled()
+    rerender(<ToolApprovalSettings agentId="agent-2" />)
+    expect(screen.getByLabelText('send_mail 승인 설정')).toHaveValue('default')
+    expect(screen.getByRole('button', { name: '승인 설정 저장' })).toBeDisabled()
+  })
+
   it('writes the path mode and a per-tool setting into the approval draft', async () => {
     const onChange = vi.fn()
     render(<ToolApprovalFields agentId="agent-1" value={null} onValueChange={onChange} />)

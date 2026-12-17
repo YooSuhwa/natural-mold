@@ -35,6 +35,8 @@ it('keeps the preview outside editable arguments for the original action', () =>
 it('fails closed for missing, mismatched or unbounded cost', () => {
   for (const raw of [
     undefined,
+    { ...pair, reference_files: ['다른사진.png'] },
+    { ...pair, provider: '   ' },
     { ...pair, currency: 'KRW' },
     { ...pair, action_index: 1 },
     { ...pair, max_total: '0.07000000' },

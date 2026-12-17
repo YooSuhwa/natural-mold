@@ -256,7 +256,13 @@ function ApprovalFields({
   const approvalId = args?.approval_id ?? `approval-${fallbackId}`
 
   const isPending = status.type !== 'complete' && status.type !== 'running' && result == null
+  const paid = args?.cost_required === true || args?.cost_preview != null
   const cost = readCost(args?.cost_preview, args?.hitl_action_index)
+  const validPayment =
+    !!cost &&
+    args?.allowed_decisions?.length === 2 &&
+    args.allowed_decisions.includes('approve') &&
+    args.allowed_decisions.includes('reject')
   const deadline = hitl?.deadlineFor?.(args?.hitl_interrupt_id, args?.hitl_action_index)
   const expiresAt =
     cost &&
@@ -333,7 +339,7 @@ function ApprovalFields({
   )
 
   const canEdit =
-    !!args?.allowed_decisions?.includes('edit') && fields.some((field) => field.editable)
+    !paid && !!args?.allowed_decisions?.includes('edit') && fields.some((field) => field.editable)
   const rejecting = decision === 'rejected'
   const reviewing = showEdit || rejecting
   const [restoreFocus, setRestoreFocus] = useState<'edit' | 'reject' | null>(null)
@@ -360,7 +366,8 @@ function ApprovalFields({
       if (!canRespond || !isPending || submitting || localResult !== null) return false
       if (locked.current || (expiresAt !== undefined && !(parseDeadline(expiresAt) > Date.now())))
         return false
-      if (d !== 'rejected' && recipientBlocked) return false
+      if (d !== 'rejected' && (recipientBlocked || (paid && (!validPayment || d !== 'approved'))))
+        return false
       if (d === 'modified' && !draft) return false
       locked.current = true
       setResumeError(null)
@@ -382,7 +389,7 @@ function ApprovalFields({
       }
 
       const standardDecision = toDecision(d, resumeResponse, args?.tool_name, {
-        sessionScope: args?.session_consent_eligible === true && consentSession,
+        sessionScope: !paid && args?.session_consent_eligible === true && consentSession,
       })
       try {
         await resumeDecision(standardDecision, styles[d].label)
@@ -421,6 +428,8 @@ function ApprovalFields({
       args,
       resumeDecision,
       consentSession,
+      paid,
+      validPayment,
     ],
   )
 
@@ -445,7 +454,7 @@ function ApprovalFields({
   )
   const noReviewConfig = Array.isArray(args?.allowed_decisions) && allowedDecisions.size === 0
   const canApprove =
-    (!args?.cost_required || (!!cost && !expired)) &&
+    (!paid || (validPayment && !expired)) &&
     !recipientBlocked &&
     !noReviewConfig &&
     (allowedDecisions.size === 0 || allowedDecisions.has('approve'))
@@ -585,7 +594,7 @@ function ApprovalFields({
       {...escapeWithin(reviewing && !submitting ? cancelReview : undefined)}
     >
       {destination}
-      {args?.cost_required && <ImageConsent cost={cost} />}
+      {paid && <ImageConsent cost={cost} />}
       {!grouped && permitted && args?.tool_name === 'send_to_conversation' && (
         <ConversationRecipient id={toolArgs.conversation_id} />
       )}
@@ -619,33 +628,32 @@ function ApprovalFields({
         </p>
       )}
 
-      {args?.session_consent_eligible === true && canApprove && !reviewing && !submitting && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <input
-            id={`${approvalId}-session-consent`}
-            type="checkbox"
-            aria-label={t('allowForSession')}
-            checked={consentSession}
-            disabled={!canRespond}
-            onChange={(e) => {
-              setConsentSession(e.target.checked)
-              onInteract()
-            }}
-            data-testid="approval-session-consent"
-            className="size-3.5 accent-primary"
-          />
-          <label htmlFor={`${approvalId}-session-consent`} className="cursor-pointer">
-            {t('allowForSession')}
-          </label>
-        </div>
-      )}
+      {!paid &&
+        args?.session_consent_eligible === true &&
+        canApprove &&
+        !reviewing &&
+        !submitting && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <input
+              id={`${approvalId}-session-consent`}
+              type="checkbox"
+              aria-label={t('allowForSession')}
+              checked={consentSession}
+              disabled={!canRespond}
+              onChange={(e) => {
+                setConsentSession(e.target.checked)
+                onInteract()
+              }}
+              data-testid="approval-session-consent"
+              className="size-3.5 accent-primary"
+            />
+            <label htmlFor={`${approvalId}-session-consent`} className="cursor-pointer">
+              {t('allowForSession')}
+            </label>
+          </div>
+        )}
 
-      {!args?.cost_required &&
-      showConversationGrant &&
-      canRespond &&
-      canApprove &&
-      !reviewing &&
-      !submitting ? (
+      {!paid && showConversationGrant && canRespond && canApprove && !reviewing && !submitting ? (
         <ConversationGrantButton tool={args?.tool_name} />
       ) : null}
 
