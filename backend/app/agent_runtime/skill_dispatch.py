@@ -1,7 +1,7 @@
 """Consume one plan in the worker generation which actually dispatches the tool."""
 
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -12,7 +12,8 @@ from app.authz.execution_access import Pins, utc
 from app.chat_recovery.fence import current_run_fence, open_run_session
 from app.chat_recovery.receipts import ToolRecoveryBlocked
 from app.config import settings
-from app.models.execution_contract import ExecutionRequest, Participant
+from app.models.conversation_run import ConversationRunToolReceipt as Receipt
+from app.models.execution_contract import Attempt, Effect, ExecutionRequest, Participant
 from app.models.skill_execution import SkillPlan, SkillPlanRun
 from app.services.execution_contract.effects import Intent, claim_effect, plan_effect
 from app.services.execution_contract.identity import ContractError
@@ -138,7 +139,7 @@ async def recheck():
     if not fence:
         raise ToolRecoveryBlocked("skill_plan_missing")
     async with open_run_session(fence) as db:
-        actor, _, epoch = await p.authorize(db, fence, "send")
+        actor, _, epoch = await p.authorize(db, fence, "send", job.target.credentials)
         plan = await p.load(db, fence, actor, job.call_id)
         p.require(
             plan
@@ -149,16 +150,70 @@ async def recheck():
         await check(db, fence, actor, plan, job.name, job.args, job.ctx)
 
 
+def confirmed():
+    """Only the original, completed effect may supply a result. No new send."""
+    return (
+        select(Receipt)
+        .join(
+            Attempt,
+            (Attempt.run_id == Receipt.run_id) & (Attempt.storage_id == Receipt.tool_call_id),
+        )
+        .join(Effect, Effect.effect_id == Attempt.effect_id)
+        .join(
+            SkillPlan,
+            (SkillPlan.request_id == Effect.request_id)
+            & (SkillPlan.path_id == Effect.path_id)
+            & (SkillPlan.slot == Effect.slot_key)
+            & (SkillPlan.call_id == Effect.call_id)
+            & (SkillPlan.plan_digest == Effect.plan_digest),
+        )
+        .where(
+            Attempt.outcome == "completed",
+            Attempt.ended_at.is_not(None),
+            Attempt.owner_generation == Receipt.owner_generation,
+            Receipt.status == "completed",
+            SkillPlan.state == "completed",
+            Effect.state == "completed",
+            Receipt.tool_name.in_(p.MANAGED),
+            Effect.call_id == Receipt.tool_call_id,
+            Effect.tenant_id == SkillPlan.tenant_id,
+            Effect.org_id == SkillPlan.org_id,
+        )
+    )
+
+
+async def can_restore(db, run_id, call_id):
+    receipt = await db.scalar(
+        confirmed().where(Receipt.run_id == run_id, Receipt.tool_call_id == call_id)
+    )
+    return bool(receipt and isinstance(receipt.result_json, dict))
+
+
 async def invoke(fence, call, request, handler):
+    from app.agent_runtime.recovery_tool_middleware import _replayed, _stored_result
+
     args = request.tool_call["args"]
     ctx = getattr(request.tool, "_plan_context", None)
     try:
         async with open_run_session(fence) as db:
-            await p.authorize(db, fence, "read")
+            actor, _, _ = await p.authorize(db, fence, "read")
+            plan = await p.load(db, fence, actor, call.call_id)
+            lookup = request.state.get("skill_plans", {}).get(call.call_id)
+            p.require(plan and lookup == [str(plan.plan_id), plan.plan_digest])
+            p.verify(plan, args, call.tool_name)
+            if plan.state == "completed":
+                receipt = await db.scalar(
+                    confirmed().where(
+                        SkillPlan.plan_id == plan.plan_id,
+                        Receipt.tool_name == call.tool_name,
+                        Effect.args_digest == (call.logical_digest or call.arguments_sha256),
+                    )
+                )
+                if not receipt or not isinstance(receipt.result_json, dict):
+                    raise ToolRecoveryBlocked("tool_result_unavailable")
+                return _replayed(replace(call, read_only=True), receipt.result_json)
         async with open_run_session(fence) as db:
-            job = await claim(
-                db, fence, call, args, ctx, request.state.get("skill_plans", {}).get(call.call_id)
-            )
+            job = await claim(db, fence, call, args, ctx, lookup)
         token = _current.set(job)
         try:
             await recheck()
@@ -169,17 +224,24 @@ async def invoke(fence, call, request, handler):
             from app.services.execution_contract.effects import complete_tool
 
             async with open_run_session(fence) as db:
-                actor, _, _ = await p.authorize(db, fence, "publish")
+                actor, _, _ = await p.authorize(db, fence, "publish", job.target.credentials)
                 plan = await p.load(db, fence, actor, job.call_id)
                 p.require(
                     plan and plan.state == "dispatching" and plan.plan_digest == job.plan_digest
                 )
                 plan.state = (
                     "failed"
-                    if str(getattr(result, "content", "")).startswith("Error:")
+                    if str(getattr(result, "content", "")).startswith(
+                        ("Error:", "PDF를 저장하지 못했습니다")
+                    )
                     else "completed"
                 )
-                await confirm_locked(db, fence, call, None, "completed")
+                cached = (
+                    _stored_result(replace(call, read_only=True), result)
+                    if plan.state == "completed"
+                    else None
+                )
+                await confirm_locked(db, fence, call, cached, "completed")
                 await complete_tool(db, fence, call, "completed")
                 await db.commit()
             return result
@@ -193,9 +255,9 @@ async def execute(ctx, directory, command):
     from app.agent_runtime.skill_adapters import isolated
 
     job = active()
-    p.require(
-        job and job.ctx is ctx and job.args == {"command": command, "skill_directory": directory}
-    )
+    if not job:
+        raise ToolRecoveryBlocked("skill_plan_missing")
+    p.require(job.ctx is ctx and job.args == {"command": command, "skill_directory": directory})
     await recheck()
     target = job.target
     adapter = target.evidence["runner"][0]
@@ -216,6 +278,8 @@ async def execute(ctx, directory, command):
         from app.marketplace.diagram_export import export_png
 
         with TemporaryDirectory() as tmp:
+            if not target.files:
+                raise ContractError("tree_changed")
             isolated.stage(p.Path(tmp), target.files)
             args = [target.argv[2], str(root / p.Path(target.argv[3]).name), "2"]
             result = await export_png(p.Path(tmp), root, args)

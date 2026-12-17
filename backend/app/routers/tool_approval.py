@@ -71,7 +71,13 @@ async def _approval_table(db, context, agent_id):
     row = await overrides.read(db, context, agent_id)
     settings = overrides.overlay(tool_grants.settings_of(agent), row)
 
-    def availability(mine, skill):
+    from typing import TypedDict
+
+    class Availability(TypedDict, total=False):
+        available: bool
+        restriction: str
+
+    def availability(mine, skill) -> Availability:
         if any(cell.kind == "hidden" for cell in mine):
             return {"available": False, "restriction": "company"}
         if skill and agent.runtime_policy is not None:

@@ -391,7 +391,16 @@ class ToolApprovalPlan:
     @property
     def acts(self) -> bool:
         """``False`` when applying the plan would change nothing (the run skips it)."""
-        return self.relaxes or self.defaults or bool(self.company and self.company.tools)
+        from app.chat_recovery.fence import current_run_fence
+
+        fence = current_run_fence()
+        skills = bool(
+            self.path == "chat"
+            and fence
+            and fence.contract_version == 1
+            and fence.skill_policy_mode == "enforce"
+        )
+        return skills or self.relaxes or self.defaults or bool(self.company and self.company.tools)
 
     def decide(
         self, tool: BaseTool | str, *, ambiguous: bool = False, root: bool = True

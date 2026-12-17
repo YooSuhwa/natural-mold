@@ -2,8 +2,10 @@
 
 import logging
 from datetime import UTC, datetime
+from typing import Any, cast
 from uuid import UUID
 
+from fastapi import HTTPException
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain_core.messages import ToolMessage
 from sqlalchemy import select
@@ -22,6 +24,7 @@ from app.authz.execution_access import utc
 from app.chat_recovery.fence import current_run_fence, open_run_session
 from app.chat_recovery.receipts import ToolRecoveryBlocked
 from app.config import settings
+from app.exceptions import AppError
 from app.guardrails.approval import approval_entities
 from app.models.skill_execution import SkillAction, SkillPlan, SkillPlanRun
 from app.services.document_studio import chat_draft
@@ -46,7 +49,7 @@ def mandatory(policy, tool, call, rules):
         reasons.append("sensitive")
     if policy:
         keys = [name, "builtin:" + name]
-        part = parts_of(tool).get(part_named(name, args)) if tool else None
+        part = parts_of(tool).get(part_named(name, args) or "") if tool else None
         if part:
             keys.append(part.key)
         if any(key in policy.legacy_always for key in keys):
@@ -115,7 +118,12 @@ class PrepareSkills(AgentMiddleware):
                         logger.info(
                             "skill comparison tool=%s candidate=%s",
                             name,
-                            "ASK" if reasons or not target.trusted or target.image else "AUTO",
+                            "ASK"
+                            if reasons
+                            or not settings.skill_internal_auto
+                            or not target.trusted
+                            or target.image
+                            else "AUTO",
                         )
                         continue
                     if preflight:
@@ -134,13 +142,29 @@ class PrepareSkills(AgentMiddleware):
                             parallel=len(calls) > 1,
                         )
                         lookup[call["id"]] = [str(plan.plan_id), plan.plan_digest]
-                except (ContractError, ValueError, TypeError, KeyError, OSError) as exc:
+                except (
+                    ContractError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    OSError,
+                    AppError,
+                    HTTPException,
+                ) as exc:
                     code = exc.code if isinstance(exc, ContractError) else "invalid_input"
                     logger.info("skill decision=BLOCK reason=%s", code)
                     if not compare:
+                        message = {
+                            "engine_unavailable": "이 환경에서는 파일을 안전하게 변환할 수 없어요.",
+                            "provider_unavailable": "전송 조건과 요금 한도를 확인할 수 없어요.",
+                            "version_conflict": "문서가 바뀌었어요. 최신 버전을 확인해 주세요.",
+                            "inspection_missing": "스킬 검사 결과를 확인할 수 없어요.",
+                            "inspection_held": "스킬 검사가 끝날 때까지 실행할 수 없어요.",
+                            "isolation_failed": "격리된 실행 환경을 준비할 수 없어요.",
+                        }.get(code, "실행할 수 없어요. 요청과 권한을 확인해 주세요.")
                         refused.append(
                             ToolMessage(
-                                content="실행할 수 없어요. 요청과 권한을 확인해 주세요.",
+                                content=message,
                                 status="error",
                                 name=call["name"],
                                 tool_call_id=call["id"],
@@ -153,6 +177,12 @@ class PrepareSkills(AgentMiddleware):
         return {"messages": refused, **({} if preflight else {"skill_plans": lookup})}
 
     async def aafter_model(self, state, runtime):
+        if (fence := current_run_fence()) and fence.skill_policy_mode == "compare":
+            try:
+                await self.evaluate(state)
+            except Exception:
+                logger.warning("skill comparison unavailable")
+            return None
         return await self.evaluate(state)
 
 
@@ -175,7 +205,7 @@ class PlannedApproval(GuardedApprovalMiddleware):
         ai, answered = _last_step(state["messages"])
         done = {m.tool_call_id for m in answered}
         checked = {}
-        if ai and enforced(fence):
+        if ai and fence and enforced(fence):
             for call in ai.tool_calls:
                 if call["name"] not in plans.MANAGED or call["id"] in done:
                     continue
@@ -194,7 +224,7 @@ class PlannedApproval(GuardedApprovalMiddleware):
                         plan.cost_preview = await preview(db, plan.plan["quote"], plan.expires_at)
                     checked[call["id"]] = plan
                     db.expunge(plan)
-        return self.after_model({**state, "_checked_skills": checked}, runtime)
+        return self.after_model(cast(PlanState, {**state, "_checked_skills": checked}), runtime)
 
     def _should_interrupt(self, tool_call, config, state, runtime):
         if tool_call["name"] in plans.MANAGED:
@@ -202,8 +232,10 @@ class PlannedApproval(GuardedApprovalMiddleware):
             return bool(plan and plan.decision == "ASK")
         return super()._should_interrupt(tool_call, config, state, runtime)
 
-    def _create_action_and_config(self, tool_call, config, state, runtime):
-        action, review = super()._create_action_and_config(tool_call, config, state, runtime)
+    def _create_action_and_config(self, tool_call, config, state: Any, runtime):
+        action, review = cast(
+            tuple[dict, dict], super()._create_action_and_config(tool_call, config, state, runtime)
+        )
         plan = state["_checked_skills"].get(tool_call["id"])
         if plan:
             review["skill_plan"] = [str(plan.plan_id), plan.plan_digest]
@@ -211,7 +243,7 @@ class PlannedApproval(GuardedApprovalMiddleware):
             if plan.plan["quote"]:
                 action["cost_required"] = True
                 action["cost_preview"] = plan.cost_preview
-        return action, review
+        return cast(Any, (action, review))
 
 
 def install(stack, tools, policy, guard, interrupt_on, permissions):

@@ -174,6 +174,11 @@ async def blocking_receipt_code(
     missing = False
     for call_id, effect, status, missing_result in rows:
         if effect != "read" and status != AUTH_REJECTED:
+            if status == "completed" and not missing_result:
+                from app.agent_runtime.skill_dispatch import can_restore
+
+                if await can_restore(db, run_id, call_id):
+                    continue
             return "recovery_effect_unconfirmed"
         if status in ("completed", AUTH_REJECTED) and missing_result and call_id not in confirmed:
             missing = True

@@ -6,6 +6,7 @@ import shlex
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import select
@@ -47,7 +48,7 @@ def fingerprint(value: object) -> str:
 
 
 async def authorize(
-    db: AsyncSession, fence: RunFence, action: str
+    db: AsyncSession, fence: RunFence, action: str, extra: tuple = ()
 ) -> tuple[Participant, ExecutionRequest, int]:
     from app.authz.execution_mode import available
 
@@ -64,7 +65,7 @@ async def authorize(
     ).one()
     require(actor.credential_subject_user_id == fence.tenant.user_id and actor.actor_agent_id)
     decision = await check_access(
-        db, actor.participant_id, action, Pins(fence.tenant, fence.credentials)
+        db, actor.participant_id, action, Pins(fence.tenant, (*fence.credentials, *extra))
     )
     require(decision.allowed and decision.epoch is not None, "access_revoked")
     run = await lock_run_fence(db, fence)
@@ -79,7 +80,11 @@ async def policy_key(db: AsyncSession, fence: RunFence) -> str:
 
     tenant = await db.get_one(Tenant, fence.tenant.tenant_id)
     values = tenant.settings or {}
-    marker = [values.get("skill_verified_since"), (values.get("guardrails") or {}).get("tool_risk")]
+    guardrails = values.get("guardrails")
+    marker = [
+        values.get("skill_verified_since"),
+        guardrails if isinstance(guardrails, dict) else None,
+    ]
     if company is None:
         return digest(marker)
     return digest(
@@ -143,8 +148,16 @@ async def resolve(
             ext in {"hwpx", "xlsx", "pptx", "docx"} and "pdf" in conversions.targets(ext),
             "engine_unavailable",
         )
+        engines = ("print", "pdf") if ext in conversions.PRINTABLE else (ext,)
+        for engine in engines:
+            require(await document_engine.available(engine), "engine_unavailable")
         row = await chat_revisions.find_one(
-            db, fence.tenant, fence.conversation_id, refs, ext, filename
+            db,
+            fence.tenant,
+            fence.conversation_id,
+            refs,
+            cast(chat_revisions.Format, ext),
+            filename,
         )
         require(
             row.current_version_id == UUID(args["version_id"])
@@ -180,7 +193,13 @@ async def resolve(
         and ctx.agent_id == actor.actor_agent_id
     )
     desc = ctx.descriptors.get(slug)
-    require(desc and desc.inspection_digest and not desc.credential_bindings, "inspection_missing")
+    comparing = fence.skill_policy_mode == "compare"
+    require(
+        desc and (comparing or desc.inspection_digest) and not desc.credential_bindings,
+        "inspection_missing",
+    )
+    if not actor.actor_agent_id:
+        raise ContractError("scope_changed")
     skill, proof = await profiles.inspect_link(db, fence, actor.actor_agent_id, desc.id)
     require(
         (
@@ -197,7 +216,7 @@ async def resolve(
             desc.source_version_id,
             desc.installed_sha256,
         )
-        and digest(proof.evidence()) == desc.inspection_digest,
+        and (comparing or digest(proof.evidence()) == desc.inspection_digest),
         "inspection_changed",
     )
     profile = await profiles.registered(db, skill, proof)
@@ -206,6 +225,10 @@ async def resolve(
     adapter = spec.get("adapter", "isolated_script")
     require(not spec.get("hosts") and not spec.get("credential_bindings"))
     require(desc.runtime_storage_path == ctx.runtime_root / slug)
+    if desc.original_storage_path != desc.runtime_storage_path:
+        await asyncio.to_thread(
+            profiles.verified_files, desc.original_storage_path, proof.execution_tree_hash
+        )
     tree = await asyncio.to_thread(
         profiles.verified_files, desc.runtime_storage_path, proof.execution_tree_hash
     )

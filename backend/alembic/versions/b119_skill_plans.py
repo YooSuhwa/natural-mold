@@ -75,8 +75,9 @@ def upgrade() -> None:
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
         PRIMARY KEY (tenant_id, org_id, agent_id),
         CHECK (revision>0),
-        FOREIGN KEY(org_id, tenant_id) REFERENCES organizations (id, tenant_id),
-        FOREIGN KEY(agent_id) REFERENCES agents (id) ON DELETE CASCADE
+        FOREIGN KEY(agent_id, org_id, tenant_id) REFERENCES agents (id, org_id, tenant_id) ON
+        DELETE CASCADE,
+        FOREIGN KEY(org_id, tenant_id) REFERENCES organizations (id, tenant_id)
         )
     """)
     op.execute("""

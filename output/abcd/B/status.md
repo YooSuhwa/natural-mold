@@ -31,3 +31,10 @@
 
 - fd459339e admin1.log 20 passed. 20261217-135808-23341 로그인·스트림 성공. 승인·거부 재개에서 기존 S0 소유 워커가 Command를 신규 입력으로 처리해 RecoveryCheckpointBlocked, 설정에서 동일 React 키와 라벨 선택 오류 확인. 해당 스택 정리. parent·run·conversation·계약 버전을 확인한 재개만 허용. 별도 재개·승인함 회귀 resume1.log.
 - 실제 파일 등록 중 첫 이미지 시도에서 같은 거래에서 S0 권한 잠금을 재획득해 거절됨(seq1.log), 이미 선점한 실행 잠금에서 비용 선점을 이어가도록 수정. seq3.log 두 장 전송 후 도식 원본 검사에서 SVG 접근성 누락으로 차단 확인. 기획서 그대로의 기준선을 보존하고 통합 시험에 제목과 설명을 추가.
+
+## 06·08 파일 등록과 복구
+
+- bb0c3eda5 후속 격리 브라우저 20261217-140352-11480. 3312·8312, 전용 moldy_abcd_b, Portless HTTPS, doctor, 로그인과 일반 채팅, 1440·390 설정 변경 및 새로고침, 승인함 DOCX 저장 및 거부 후 파일 0개 확인. journey.log, inbox2.log, down-browser2.log. 승인함 선택자가 여러 보조 패널에 일치해 제목 기준으로 한정. 응답은 스크립트, D와 결제 미연결. 브라우저는 기존 대기 호환과 설정 검증용. 증거는 .verify-moldy/runs/20261217-140352-11480/evidence 아래 보관하고 실행기 종료.
+- profiles-red.log 판정 해시 교체 후 허용 결함 수정, profiles2.log 19 passed. 배포 버전과 실행본을 둘 다 검증. 설치 폴더와 마운트 재확인, 파일 내용을 설정에 넣지 않음. 독립 컨테이너에서 CSV 빈 행만 제거, 입력·출력·형제 작업 격리 검증.
+- seq5.log와 header-red.log에서 첫 쪽 머리말을 중복 본문으로 판정. scripts/document-engines/hangul/hangul_pdf.py에서 첫 위치와 전체 본문 일치를 확인. 원본 04ee347c 기반 로컬 이미지 2ac441da 사용, 배포 없음. seq6.log 4 passed. 실제 14건, DB 파일 8개 등록, 최초 시험에서 승인 상태 직접 주입. matrix1~3에서 재개 run의 기록기·소유권·CHAT 출처를 실제 경로와 맞추고 승인 서비스로 교체 중.
+- replay-red.log에서 완료된 실행 재개 차단 재현. replay2.log 35 passed. 결과는 S0 선점과 일치하는 완료된 계획 및 마스킹 검사 통과 결과만 복구. 명령 변경, 패키지 변경, 보류, 만료, 거절, 중지 시 추가 효과 없음. 문서 명령 안내 갱신 및 시드 버전 2.1.1. PG4(pg4.log) 6 passed, 에이전트 범위 복합 FK 적용. ui3.log 121 passed. fs.log에서 접근성 포함 최종 일곱 항목 통과.

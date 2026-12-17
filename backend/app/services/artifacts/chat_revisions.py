@@ -359,6 +359,22 @@ async def export_pdf(
     from app.agent_runtime.skill_dispatch import active as active_plan
 
     plan = active_plan()
+    from app.chat_recovery.fence import current_run_fence
+
+    fence = current_run_fence()
+    if fence and fence.skill_policy_mode == "enforce":
+        from app.agent_runtime.skill_dispatch import recheck as check_plan
+
+        if (
+            not plan
+            or plan.name != "export_saved_pdf"
+            or fence.run_id != run
+            or fence.conversation_id != cid
+            or fence.tenant != ctx
+            or plan.args != {"filename": filename, "version_id": str(version)}
+        ):
+            raise ValueError("approval required")
+        await check_plan()
     body = conversions.Conversion(
         target_conversation_id=cid,
         request_id=uuid.uuid5(plan.plan_id if plan else run, f"pdf:{version}"),

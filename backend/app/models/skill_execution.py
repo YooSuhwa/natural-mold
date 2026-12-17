@@ -50,13 +50,16 @@ class ApprovalOverride(Org, Base):
     __tablename__ = "agent_approval_overrides"
     tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
     org_id: Mapped[UUID] = mapped_column(primary_key=True)
-    agent_id: Mapped[UUID] = mapped_column(
-        ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True
-    )
+    agent_id: Mapped[UUID] = mapped_column(primary_key=True)
     revision: Mapped[int]
     changes: Mapped[dict] = mapped_column(JSON)
     __table_args__ = (
         Check("revision>0"),
+        Fk(
+            ["agent_id", "org_id", "tenant_id"],
+            ["agents.id", "agents.org_id", "agents.tenant_id"],
+            ondelete="CASCADE",
+        ),
         Fk(["org_id", "tenant_id"], ["organizations.id", "organizations.tenant_id"]),
     )
 

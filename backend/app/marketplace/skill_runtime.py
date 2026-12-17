@@ -307,7 +307,12 @@ def build_skill_runtime_context(
                 if target.exists():
                     shutil.rmtree(target)
                 target.mkdir()
-                for name, data in raw.pop("_verified_files").items():
+                from app.marketplace.skill_execution_profiles import verified_files
+
+                files = verified_files(
+                    descriptor.original_storage_path, descriptor.installed_sha256 or ""
+                )
+                for name, data in files.items():
                     path = target / name
                     path.parent.mkdir(parents=True, exist_ok=True)
                     with path.open("xb") as stream:

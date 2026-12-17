@@ -116,9 +116,9 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
     async def export_saved_pdf(filename: str, version_id: str) -> str:
         """Only on explicit request to export a document generated in this chat to PDF.
         With pdf=true from inspect_saved_document, submit the exact filename and
-        version_id once for approval, including when the user asks again after a
+        version_id once, including when the user asks again after a
         previous technical failure. Don't infer clipping or rewrite the original.
-        Approval saves a separate PDF in chat files, outside the tool
+        Wait for any required approval. Export saves a separate PDF in chat files, outside the tool
         workspace. Report only checks in the receipt from reopening the actual PDF.
         For a confirmed slide-by-slide text match, use inspect_saved_document on
         the same source version to quote specific titles if needed. Don't use glob,

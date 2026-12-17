@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.execution_access import utc
 from app.chat_recovery.fence import RunFence
 from app.config import settings
+from app.models.marketplace import MarketplaceVersion
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_execution import SkillProfile
 from app.services.execution_contract.identity import ContractError, digest
@@ -63,6 +64,10 @@ class Inspection:
 
     def evidence(self) -> dict:
         return {
+            "installation_id": str(self.installation_id),
+            "source_version": self.source_version,
+            "execution_tree_hash": self.execution_tree_hash,
+            "connections": [[str(key), rev] for key, rev in self.connection_revisions],
             "skill_revision_id": str(self.skill_revision_id),
             "inspection_id": str(self.inspection_id),
             "scanner_fingerprint": self.scanner_fingerprint,
@@ -164,6 +169,7 @@ def verified_files(root: Path, expected: str) -> dict[str, bytes]:
 async def registered(db: AsyncSession, skill: Skill, inspection: Inspection) -> SkillProfile | None:
     if not skill.source_marketplace_item_id or not skill.source_marketplace_version_id:
         return None
+    inspection.validate(skill)
     profile = await db.scalar(
         select(SkillProfile)
         .filter_by(
@@ -174,8 +180,19 @@ async def registered(db: AsyncSession, skill: Skill, inspection: Inspection) -> 
         )
         .execution_options(populate_existing=True)
     )
-    if profile and profile.state != "active":
-        raise ContractError("profile_retired")
+    if profile:
+        source = await db.get(MarketplaceVersion, profile.source_version_id, populate_existing=True)
+        if (
+            not source
+            or source.item_id != profile.source_item_id
+            or source.resource_type != "skill"
+            or source.payload_kind != "skill_package"
+            or source.content_hash != profile.distribution_sha256
+            or not profile.spec
+            or digest(profile.spec) != inspection.profile_digest
+            or profile.state != "active"
+        ):
+            raise ContractError("profile_changed")
     return profile
 
 
@@ -198,12 +215,11 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
             path = run_data_path_or_none(skill.storage_path, fence.tenant.tenant_id)
             if not path:
                 continue
-            files = await asyncio.to_thread(verified_files, path, inspection.execution_tree_hash)
+            await asyncio.to_thread(verified_files, path, inspection.execution_tree_hash)
             allowed.append(
                 {
                     **entry,
                     **to_runtime_dict(skill),
-                    "_verified_files": files,
                     "_inspection": digest(inspection.evidence()),
                 }
             )

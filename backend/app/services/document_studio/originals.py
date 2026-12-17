@@ -156,11 +156,13 @@ SKILL_DIR은 읽기 전용 원본 폴더, OUTPUT은 결과 파일의 절대 경�
 python scripts/prepare.py --input .moldy-work/plan.json 방식과 review 필드를 유지합니다.
 3. 표지나 공통부 같은 중간 단계에는 complete=false를 주고 실행하지 마세요.
 모든 쪽과 최종 OUTPUT 저장 코드를 갖춘 마지막 호출만 complete=true로 검토를 준비하세요.
-command가 없으면 직전 draft를 base로 이어 씁니다. 반환된 command 그대로 실행 승인을 받습니다.
+command가 없으면 직전 draft를 base로 이어 씁니다.
+반환된 command 그대로 실행하고 승인을 요청받으면 결정을 기다립니다.
 오류가 있으면 해당 초안을 고치고 다시 검사합니다. 거절된 작업을 다시 요청하지 마세요.
 한글은 rendered_pages와 check_sparse, 페이지별 시작과 끝을 확인하세요. 표지에 기관과 날짜를
 사진보다 먼저 넣고 표가 나뉘거나 본문이 잘렸다면 레이아웃을 고치세요.
-4. 검토본은 최종본이 아닙니다. 검토가 끝나면 next에 나온 명령을 그대로 실행해 저장 승인을 받습니다.
+4. 검토본은 최종본이 아닙니다. 검토가 끝나면 next에 나온 명령을 그대로 실행합니다.
+승인이 필요하면 결정을 기다립니다.
 published가 true인 뒤 inspect_saved_document(metadata_only=true)로 새 파일과 버전을 확인합니다.
 승인 대기, 검토본, 실패 상태를 저장 완료와 구분하고 실제 파일이 없으면 완료를 주장하지 마세요.
 검사하지 못한 레이아웃이나 수식 재계산을 완료했다고 말하지 않습니다.

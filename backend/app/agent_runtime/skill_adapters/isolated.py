@@ -103,7 +103,8 @@ async def container(
     )
     try:
         async with asyncio.timeout(45):
-            require(proc.stdout)
+            if not proc.stdout:
+                raise OSError("missing sandbox output")
             data = bytearray()
             while chunk := await proc.stdout.read(65536):
                 data.extend(chunk)

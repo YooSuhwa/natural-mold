@@ -105,7 +105,51 @@ async def fixture(db, tmp_path, monkeypatch):
     return run, fence, ctx, call, current
 
 
-@pytest.mark.parametrize("action", ["approved", "held", "tamper", "reject", "expired", "off"])
+async def resume_worker(db, run, ctx):
+    from app.chat_recovery.fence import claim_run_owner
+    from app.models.conversation_run import ConversationRun
+    from app.models.execution_contract import Participant
+
+    run.status = "interrupted"
+    run.is_active = False
+    await db.flush()
+    resumed = ConversationRun(
+        conversation_id=run.conversation_id,
+        agent_id=run.agent_id,
+        user_id=run.user_id,
+        tenant_id=run.tenant_id,
+        org_id=run.org_id,
+        status="running",
+        is_active=True,
+        source="resume",
+        run_source=run.run_source,
+        parent_run_id=run.id,
+        runtime_policy_version=1,
+        execution_contract_version=1,
+        metadata_json=run.metadata_json,
+    )
+    db.add(resumed)
+    await db.flush()
+    prior = await db.scalar(select(Participant).filter_by(run_id=run.id))
+    db.add(
+        Participant(
+            **{
+                col.name: getattr(prior, col.name)
+                for col in Participant.__table__.columns
+                if col.name not in {"run_id", "participant_id"}
+            },
+            run_id=resumed.id,
+        )
+    )
+    next_fence = claim_run_owner(resumed, "worker2")
+    ctx.goal_sandbox_run_id = str(resumed.id)
+    await db.flush()
+    return resumed, next_fence
+
+
+@pytest.mark.parametrize(
+    "action", ["approved", "held", "tamper", "changed", "reject", "expired", "off"]
+)
 async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypatch, action):
     run, fence, ctx, call, current = await fixture(db, tmp_path, monkeypatch)
     model = ScriptedModel(
@@ -138,43 +182,7 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
             rows[0].expires_at = datetime.now(UTC) - timedelta(seconds=1)
             await db.flush()
         choice = "reject" if action == "reject" else "approve"
-        from app.chat_recovery.fence import claim_run_owner
-        from app.models.conversation_run import ConversationRun
-        from app.models.execution_contract import Participant
-
-        run.status = "interrupted"
-        run.is_active = False
-        await db.flush()
-        resumed = ConversationRun(
-            conversation_id=run.conversation_id,
-            agent_id=run.agent_id,
-            user_id=run.user_id,
-            tenant_id=run.tenant_id,
-            org_id=run.org_id,
-            status="running",
-            is_active=True,
-            source="resume",
-            parent_run_id=run.id,
-            runtime_policy_version=1,
-            execution_contract_version=1,
-            metadata_json=run.metadata_json,
-        )
-        db.add(resumed)
-        await db.flush()
-        prior = await db.scalar(select(Participant).filter_by(run_id=run.id))
-        db.add(
-            Participant(
-                **{
-                    col.name: getattr(prior, col.name)
-                    for col in Participant.__table__.columns
-                    if col.name not in {"run_id", "participant_id"}
-                },
-                run_id=resumed.id,
-            )
-        )
-        next_fence = claim_run_owner(resumed, "worker2")
-        ctx.goal_sandbox_run_id = str(resumed.id)
-        await db.flush()
+        resumed, next_fence = await resume_worker(db, run, ctx)
         claim = service.Claim(run.id, {interrupt.id: [choice]}, "chat", run.user_id, resumed.id)
         if action == "expired":
             with pytest.raises(service.ApprovalStale):
@@ -190,12 +198,48 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
             monkeypatch.setattr(settings, "skill_policy_mode", "legacy")
     with run_fence_scope(next_fence):
         resume = Command(resume={"decisions": [{"type": choice}]})
-        if action in {"held", "tamper", "off"}:
+        if action == "changed":
+            from types import SimpleNamespace
+
+            from app.agent_runtime import skill_dispatch
+
+            different = {**call["args"], "command": "python scripts/other.py"}
+            request = SimpleNamespace(
+                tool_call={**call, "args": different},
+                state=snapshot.values,
+                tool=_create_skill_execute_tool(ctx),
+            )
+            with pytest.raises(ToolRecoveryBlocked):
+                await skill_dispatch.invoke(
+                    next_fence,
+                    ToolDispatch("call", "execute_in_skill", digest(different), False),
+                    request,
+                    lambda req: pytest.fail("modified command ran"),
+                )
+        elif action in {"held", "tamper", "off"}:
             with pytest.raises(ToolRecoveryBlocked):
                 await graph.ainvoke(resume, config)
         else:
             result = await graph.ainvoke(resume, config)
             assert result["messages"][-1].content == "done"
+        if action == "approved":
+            from types import SimpleNamespace
+
+            from app.agent_runtime import skill_dispatch
+            from app.chat_recovery.receipts import blocking_receipt_code
+
+            assert await blocking_receipt_code(db, resumed.id) is None
+            effect = await db.scalar(select(Effect))
+            request = SimpleNamespace(
+                tool_call=call, state=snapshot.values, tool=_create_skill_execute_tool(ctx)
+            )
+            prior = await skill_dispatch.invoke(
+                next_fence,
+                ToolDispatch("call", "execute_in_skill", effect.args_digest, False),
+                request,
+                lambda req: pytest.fail("duplicate ran"),
+            )
+            assert prior.content == result["messages"][-2].content
         effects = (await db.scalars(select(Effect))).all()
         assert [e.state for e in effects] == (["completed"] if action == "approved" else [])
 

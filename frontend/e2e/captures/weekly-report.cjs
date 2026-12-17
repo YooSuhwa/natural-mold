@@ -120,7 +120,9 @@ module.exports = async function ({
   await expect(
     page.getByRole('complementary').getByText(example.reportTitle, { exact: true }).first(),
   ).toBeVisible({ timeout: 30_000 })
-  const panel = page.getByRole('complementary')
+  const panel = page.getByRole('complementary').filter({
+    has: page.getByRole('heading', { name: filename, exact: true }),
+  })
   const resize = panel.getByRole('separator')
   await resize.press('End')
   await expect.poll(async () => (await panel.boundingBox())?.width ?? 0).toBeGreaterThan(680)

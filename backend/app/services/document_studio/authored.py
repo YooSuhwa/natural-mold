@@ -332,7 +332,7 @@ async def create(
 
             token = Draft(job, code).key(str(cid))
             next_step = (
-                "검토 후 저장 승인 요청 명령은 "
+                "검토 후 저장 명령은 "
                 f"python scripts/prepare.py --input draft-{token}-{encode_id(key)}"
             )
         return json.dumps(

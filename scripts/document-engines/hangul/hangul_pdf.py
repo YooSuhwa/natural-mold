@@ -201,7 +201,15 @@ def compare_source(pages, pictures, geometry=None):
         if rich:
             figures.match_pages(root, pages)
         elif not source or "".join(pages) != source:
-            raise ValueError("Lost text")
+            # A BOTH header can also render on page one when there is no cover.
+            # Remove exactly one leading header and require the entire body to match.
+            if not (
+                headers
+                and source
+                and pages[0].startswith(title)
+                and pages[0][len(title) :] + "".join(pages[1:]) == source
+            ):
+                raise ValueError("Lost text")
 
 
 def render(index, font, pictures, fallback=None, geometry=None):

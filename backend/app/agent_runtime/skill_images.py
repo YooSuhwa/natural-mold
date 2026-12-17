@@ -306,6 +306,43 @@ async def opened(db, fence, actor):
     )
 
 
+async def preauthorize(db, fence, batch_id: UUID, subject: UUID, expected_digest: str):
+    """Consume an authenticated user's exact prior choice. Never exposed as a model tool."""
+    p.require(subject == fence.tenant.user_id and settings.skill_policy_mode == "enforce")
+    actor, _, _ = await p.authorize(db, fence, "prepare")
+    batch = await opened(db, fence, actor)
+    p.require(
+        batch
+        and batch.batch_id == batch_id
+        and batch.state == "prepared"
+        and utc(batch.expires_at) > datetime.now(UTC)
+    )
+    group = await items(db, batch)
+    p.require(
+        group
+        and all(i.state == "unused" for i in group)
+        and expected_digest == consent_digest(batch, group)
+    )
+    batch.consent = expected_digest
+    batch.state = "approved"
+    await db.flush()
+
+
+def consent_digest(batch, group):
+    return digest(
+        [
+            str(batch.batch_id),
+            str(batch.user_id),
+            str(batch.request_id),
+            str(batch.path_id),
+            [i.fingerprint for i in group],
+            format(batch.maximum, ".8f"),
+            batch.currency,
+            utc(batch.expires_at).isoformat(),
+        ]
+    )
+
+
 async def bind_item(db, fence, actor, price, expiry, separate):
     batch = await opened(db, fence, actor)
     if batch:
@@ -504,7 +541,8 @@ async def relay(fence, job, root):
     async with open_run_session(fence) as db:
         await settle(db, item_id, claim.attempt_id, receipt)
         await db.commit()
-    p.require(receipt, "provider_unknown")
+    if not receipt:
+        raise ContractError("provider_unknown")
     await recheck()
     return save(root, item_id, receipt.data)
 
@@ -513,7 +551,7 @@ def save(root, item_id, data):
     p.require(0 < len(data) <= 20 * 1024**2)
     with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as im:
         p.require(im.width * im.height <= 20000000)
-        ext = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}[im.format]
+        ext = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}[im.format or ""]
         im.verify()
     path = root / f"image-{item_id.hex}.{ext}"
     try:
@@ -529,9 +567,10 @@ def batch_tool(ctx):
     async def prepare_image_batch(items: list[Picture]) -> dict:
         """사진 두 장의 내용과 비용을 미리 확인합니다. 예약이나 전송은 하지 않습니다."""
         fence = current_run_fence()
+        if not fence:
+            raise ContractError("scope_changed")
         p.require(
-            fence
-            and fence.skill_policy_mode == "enforce"
+            fence.skill_policy_mode == "enforce"
             and len(items) == 2
             and settings.skill_policy_mode == "enforce"
         )
@@ -568,6 +607,8 @@ def batch_tool(ctx):
                     ctx,
                 )
                 price = target.image
+                if not isinstance(price, Price) or not target.expires:
+                    raise ContractError("scope_changed")
                 p.require(
                     price
                     and [str(ref.version_id) for ref in picture.references]
