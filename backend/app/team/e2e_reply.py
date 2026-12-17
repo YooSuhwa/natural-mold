@@ -52,7 +52,12 @@ async def before_reply(fence: RunFence, question: UUID) -> None:
                 if not path.exists():
                     raise ToolRecoveryBlocked("team_control_missing")
                 await asyncio.sleep(0.05)
-            (path / "armed").rename(path / f"{key}.ack")
+            armed = path / "armed"
+            if armed.read_text() != str(nonce) or any(
+                (path / f"{key}.{suffix}").exists() for suffix in ("ack", "release", "done")
+            ):
+                raise ToolRecoveryBlocked("team_control_stale")
+            armed.rename(path / f"{key}.ack")
             while not (path / f"{key}.release").is_file():
                 if not path.exists():
                     raise ToolRecoveryBlocked("team_control_missing")

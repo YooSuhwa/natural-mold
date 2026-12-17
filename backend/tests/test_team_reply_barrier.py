@@ -45,6 +45,12 @@ async def test_reply_barrier_is_consumed_once_by_the_bound_live_worker(tmp_path,
             await asyncio.wait_for(before_reply(other, question), 0.01)
         assert (directory / "armed").exists()
         assert not (directory / f"{key}.ack").exists()
+    stale = directory / f"{key}.release"
+    stale.touch()
+    with pytest.raises(ToolRecoveryBlocked):
+        await before_reply(fence, q)
+    assert (directory / "armed").exists()
+    stale.unlink()
     task = asyncio.create_task(before_reply(fence, q))
     await asyncio.sleep(0)
     assert (directory / f"{key}.ack").exists()
@@ -55,6 +61,20 @@ async def test_reply_barrier_is_consumed_once_by_the_bound_live_worker(tmp_path,
     await task
     assert (directory / f"{key}.done").is_file()
     assert not (directory / "armed").exists()
+    (directory / "armed").write_text(str(nonce))
+    with pytest.raises(ToolRecoveryBlocked):
+        await before_reply(fence, q)
+    next_nonce = uuid4()
+    (directory / "armed").write_text(str(next_nonce))
+    following = f"{next_nonce}-{fence.run_id}-{q}"
+    (directory / f"{following}.pause").touch()
+    real_timeout = asyncio.timeout
+    with monkeypatch.context() as patch:
+        patch.setattr(asyncio, "timeout", lambda _: real_timeout(0.01))
+        with pytest.raises(ToolRecoveryBlocked):
+            await before_reply(fence, q)
+    assert (directory / f"{following}.ack").is_file()
+    assert not (directory / f"{following}.done").exists()
 
 
 async def cancel_when_acknowledged(db, fence, tmp_path, monkeypatch, gate):
