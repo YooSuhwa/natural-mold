@@ -1,0 +1,153 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import Link from 'next/link'
+import { useQuery } from '@tanstack/react-query'
+import { useFormatter, useTranslations } from 'next-intl'
+import { Button } from '@/components/ui/button'
+import { DialogShell } from '@/components/shared/dialog-shell'
+import { ScheduleRunList } from '@/features/schedules/components/schedule-run-list'
+import { apiFetch } from '@/lib/api/client'
+import type { TriggerRun } from '@/lib/types'
+import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
+import { redactSensitiveText } from '@/lib/chat/sensitive-display'
+import { useChatConversationId } from './conversation-context'
+
+interface Origin {
+  source: string
+  title: string | null
+  sender: string | null
+  recipient: string | null
+  conversation_id: string | null
+  agent_id: string | null
+  trigger_id: string | null
+  run_id: string | null
+}
+
+function Firing({ origin, owner }: { origin: Origin; owner: string }) {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const t = useTranslations('scheduleCenter.history')
+  const format = useFormatter()
+  const scope = currentOrgScope()
+  const run = useQuery({
+    queryKey: ['triggers', origin.trigger_id, 'runs', origin.run_id, scope.generation, owner],
+    enabled: open,
+    retry: false,
+    gcTime: 0,
+    queryFn: () => apiFetch<TriggerRun>(`/api/triggers/${origin.trigger_id}/runs/${origin.run_id}`),
+  })
+  const valid =
+    run.isSuccess && !run.isFetching && run.data.id === origin.run_id && isOrgScopeCurrent(scope)
+  return (
+    <>
+      <Button
+        ref={button}
+        variant="link"
+        size="sm"
+        className="h-auto max-w-full whitespace-normal break-all p-0 text-xs"
+        onClick={() => setOpen(true)}
+      >
+        {redactSensitiveText(origin.title ?? '')}
+      </Button>
+      <DialogShell
+        open={open}
+        height="auto"
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (!next) requestAnimationFrame(() => button.current?.focus())
+        }}
+      >
+        <DialogShell.Header title={t('title')} />
+        <DialogShell.Body>
+          <ScheduleRunList
+            runs={valid && run.data ? [run.data] : []}
+            loading={run.isFetching}
+            formatDate={(value) =>
+              value
+                ? format.dateTime(new Date(value), {
+                    dateStyle: 'medium',
+                    timeStyle: 'medium',
+                    timeZone: 'Asia/Seoul',
+                  })
+                : ''
+            }
+            labels={{
+              runNow: t('runNow'),
+              scheduled: t('scheduled'),
+              openConversation: t('openConversation'),
+              empty: t('empty'),
+            }}
+          />
+        </DialogShell.Body>
+      </DialogShell>
+    </>
+  )
+}
+
+function VerifiedOrigin({
+  id,
+  owner,
+  ids,
+}: {
+  id: string
+  owner: string
+  ids: (string | undefined)[]
+}) {
+  const scope = currentOrgScope()
+  const t = useTranslations('chat.inboxMessage')
+  const query = useQuery({
+    queryKey: ['conversations', id, 'origins', owner, scope.generation],
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    queryFn: () => apiFetch<Record<string, Origin>>(`/api/conversations/${id}/message-origins`),
+  })
+  if (
+    !query.isFetchedAfterMount ||
+    query.isFetching ||
+    !query.isSuccess ||
+    !isOrgScopeCurrent(scope)
+  )
+    return null
+  const origin = ids.flatMap((key) =>
+    key && Object.hasOwn(query.data, key) ? [query.data[key]] : [],
+  )[0]
+  if (!origin) return null
+  const schedule = origin.source === 'scheduled' || origin.source === 'run_now'
+  const label = schedule
+    ? origin.source === 'scheduled'
+      ? t('scheduled')
+      : t('manual')
+    : origin.sender && origin.recipient
+      ? redactSensitiveText(`${origin.sender} → ${origin.recipient}`)
+      : t('agentInput')
+  return (
+    <div
+      data-moldy-origin={origin.source}
+      className="mb-1 flex max-w-full flex-wrap items-center gap-1 break-all text-xs text-muted-foreground"
+    >
+      <span>{label}</span>
+      {origin.title && schedule && origin.trigger_id && origin.run_id && (
+        <Firing origin={origin} owner={owner} />
+      )}
+      {origin.title && origin.agent_id && origin.conversation_id && (
+        <Link
+          prefetch={false}
+          className="min-w-0 text-primary-strong-text hover:underline"
+          href={`/agents/${origin.agent_id}/conversations/${origin.conversation_id}`}
+        >
+          {t('origin', { title: redactSensitiveText(origin.title) })}
+        </Link>
+      )}
+    </div>
+  )
+}
+
+export function MessageOrigin({ owner, ids }: { owner?: string; ids: (string | undefined)[] }) {
+  const id = useChatConversationId()
+  return id && owner && ids.some(Boolean) ? (
+    <VerifiedOrigin key={id} id={id} owner={owner} ids={ids} />
+  ) : null
+}

@@ -3733,6 +3733,8 @@
       "cancel": "지금 반영 취소"
     },
     "inboxMessage": {
+      "scheduled": "예약된 작업으로 전송됨",
+      "manual": "직접 실행한 작업",
       "agentInput": "에이전트가 보낸 메시지",
       "source": {
         "subagent_result": "하위 에이전트 결과",

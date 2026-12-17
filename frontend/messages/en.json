@@ -3733,6 +3733,8 @@
       "cancel": "Cancel apply now"
     },
     "inboxMessage": {
+      "scheduled": "Sent by a scheduled task",
+      "manual": "Run manually",
       "agentInput": "Message from an agent",
       "source": {
         "subagent_result": "Subagent result",
