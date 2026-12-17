@@ -60,7 +60,7 @@ async def setup(db, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "outcome", ["ok", "lost", "revoked", "changed", "stop", "wrong_org", "no_dispatch"]
+    "outcome", ["ok", "unrelated", "lost", "revoked", "changed", "stop", "wrong_org", "no_dispatch"]
 )
 async def test_dispatch_once(db, monkeypatch, outcome):
     actor, fence, key = await setup(db, monkeypatch)
@@ -69,6 +69,9 @@ async def test_dispatch_once(db, monkeypatch, outcome):
     elif outcome == "revoked":
         tenant = await db.get_one(Tenant, actor.tenant_id)
         tenant.settings = {**tenant.settings, "credential_orgs": {}}
+    elif outcome == "unrelated":
+        tenant = await db.get_one(Tenant, actor.tenant_id)
+        tenant.settings = {**tenant.settings, "unrelated": True}
     elif outcome == "stop":
         monkeypatch.setattr(settings, "research_tavily_enabled", False)
     elif outcome == "wrong_org":
@@ -95,17 +98,17 @@ async def test_dispatch_once(db, monkeypatch, outcome):
                 async def send():
                     return await send_search(actor, "tavily", {"query": "fixture"}, client)
 
-                if i == 0 and outcome == "ok":
+                if i == 0 and outcome in ("ok", "unrelated"):
                     assert await send() == {"results": []}
                 else:
                     with pytest.raises(SearchPolicyError):
                         await send()
-    sends = int(outcome in ("ok", "lost"))
+    sends = int(outcome in ("ok", "lost", "unrelated"))
     assert calls == ["api.tavily.com"] * sends
     assert await attempt_count(db) == sends
     assert len((await db.scalars(select(ResearchAttempt))).all()) == sends
     assert (await db.scalars(select(CompanyCharge.amount_usd))).all() == (
-        [Decimal("0.01")] if outcome == "ok" else []
+        [Decimal("0.01")] if outcome in ("ok", "unrelated") else []
     )
     if outcome == "lost":
         assert await db.scalar(select(Reservation.state)) == "unknown"

@@ -1169,3 +1169,27 @@ def test_assistant_disconnect_keeps_user_instructions(monkeypatch):
     prompt = _compiled_assistant_prompt(monkeypatch)
     assert "Remove/rewrite each found reference" not in prompt
     assert "Preserve the author's instructions" in prompt
+
+
+async def test_preview_uses_saved_timezone_before_browser(
+    client: AsyncClient, db: AsyncSession, monkeypatch, manifest_on: None
+) -> None:
+    from app.config import settings
+    from app.models.user import User
+
+    monkeypatch.setattr(settings, "basic_tools_v2", True)
+    mine = await seed_agent(owner=TEST_USER_ID)
+    user = await db.get_one(User, TEST_USER_ID)
+    user.preferences = {"execution_timezone": "America/New_York"}
+    await db.commit()
+    preview = await client.post(
+        "/api/agents/prompt-preview",
+        json={
+            "agent_id": mine,
+            "draft": {},
+            "context": {"entry": "chat", "timezone": "Asia/Seoul"},
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    calendar = next(b["text"] for b in preview.json()["blocks"] if b["origin"] == "calendar")
+    assert "America/New_York" in calendar

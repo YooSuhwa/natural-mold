@@ -146,12 +146,17 @@ async def test_search_selection_version_and_scope(client: AsyncClient, db: Async
     ).status_code == 422
 
 
-async def test_paid_probe_one_send(client: AsyncClient, db: AsyncSession, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("status", "outcome"), [(200, "success"), (401, "failed"), (429, "failed"), (None, "unknown")]
+)
+async def test_paid_probe_one_send(
+    client: AsyncClient, db: AsyncSession, monkeypatch, status, outcome
+) -> None:
     from sqlalchemy import select
 
     from app.config import settings
     from app.credentials.tester import CredentialTester, TestResult
-    from app.models.execution_contract import CompanyCharge
+    from app.models.execution_contract import CompanyCharge, Reservation
 
     await make_admin(db)
     monkeypatch.setattr(settings, "research_company_keys", True)
@@ -162,7 +167,7 @@ async def test_paid_probe_one_send(client: AsyncClient, db: AsyncSession, monkey
 
     async def fake(self, definition, decrypted_data):
         calls.append(definition.key)
-        return TestResult(True, 200, SECRET, {})
+        return TestResult(status == 200, status, SECRET, {})
 
     monkeypatch.setattr(CredentialTester, "run", fake)
     created = await client.post(
@@ -178,9 +183,27 @@ async def test_paid_probe_one_send(client: AsyncClient, db: AsyncSession, monkey
     assert saved.status_code == 200
     headers = {"Idempotency-Key": "test-only"}
     body = {"credential_id": key, "confirm_cost": True}
+    assert (
+        await client.post(SEARCH + "/probe", headers=headers, json={**body, "confirm_cost": False})
+    ).status_code == 422
+    monkeypatch.setattr(settings, "research_tavily_enabled", False)
+    assert (await client.post(SEARCH + "/probe", headers=headers, json=body)).is_error
+    assert not calls
+    monkeypatch.setattr(settings, "research_tavily_enabled", True)
     for _ in range(2):
         response = await client.post(SEARCH + "/probe", headers=headers, json=body)
         assert response.status_code == 200, response.text
-        assert response.json()["outcome"] == "success" and SECRET not in response.text
+        assert response.json()["outcome"] == outcome and SECRET not in response.text
     assert calls == ["tavily"]
-    assert len((await db.scalars(select(CompanyCharge))).all()) == 1
+    assert len((await db.scalars(select(CompanyCharge))).all()) == int(status == 200)
+    if status != 200:
+        assert await db.scalar(select(Reservation.state)) == "unknown"
+    current = await client.get(SEARCH)
+    updated = await client.put(
+        SEARCH,
+        headers={"If-Match": current.headers["etag"]},
+        json={"mode": "disabled", "unit_price": {"currency": "USD", "amount": "0.02"}},
+    )
+    assert updated.status_code == 200
+    assert (await client.post(SEARCH + "/probe", headers=headers, json=body)).status_code == 409
+    assert calls == ["tavily"]

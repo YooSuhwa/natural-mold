@@ -1,3 +1,4 @@
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,20 +12,29 @@ from app.models.tool_request_plan import ToolRequestPlan
 from app.services.execution_contract.identity import ContractError
 
 
+async def calendar_zone(
+    db: AsyncSession, user_id: UUID, org_id: UUID, browser: str | None, fallback: str
+) -> str:
+    from app.models.user import User
+
+    user = await db.get_one(User, user_id)
+    org = await db.get_one(Organization, org_id)
+    name = (
+        (user.preferences or {}).get("execution_timezone")
+        or browser
+        or (org.settings or {}).get("default_timezone")
+        or fallback
+    )
+    return ZoneInfo(str(name)).key
+
+
 async def pin_tools(db: AsyncSession, req: ExecutionRequest) -> None:
     if not req.org_id:
         raise ContractError("scope_mismatch")
     if settings.basic_tools_v2:
-        org = await db.get_one(Organization, req.org_id)
-        from app.models.user import User
-
-        user = await db.get_one(User, req.caller_user_id)
-        if name := (
-            (user.preferences or {}).get("execution_timezone")
-            or db.info.get("browser_timezone")
-            or org.settings.get("default_timezone")
-        ):
-            req.timezone = ZoneInfo(str(name)).key
+        req.timezone = await calendar_zone(
+            db, req.caller_user_id, req.org_id, db.info.get("browser_timezone"), req.timezone
+        )
     version = None
     if settings.research_company_keys:
         from app.models.organization import Tenant
