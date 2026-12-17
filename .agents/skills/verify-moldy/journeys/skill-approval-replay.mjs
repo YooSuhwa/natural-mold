@@ -123,16 +123,16 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
       }
       await step('parallel-review')
       await send.click()
-      await expect
-        .poll(() => evidence(state, c.id).filter((row) => row.state === 'completed').length, {
-          timeout: 90000,
-        })
-        .toBe(2)
+      await expect(page.getByText('스킬 재생 완료', { exact: true }).last()).toBeVisible({
+        timeout: 90000,
+      })
+      await step('parallel-done')
       const rows = evidence(state, c.id)
       expect(rows).toHaveLength(2)
       for (const row of rows) {
         expect(row).toMatchObject({
           answer: 'approved',
+          state: 'completed',
           amount: 0.034,
           outbound: 1,
           charges: 1,

@@ -164,3 +164,17 @@ def test_manifest_only_allows_single_regular_file(tmp_path, kind):
         os.mkfifo(member)
     with pytest.raises(ContractError, match="unsafe_path"):
         profiles.manifest(root)
+
+
+async def test_isolation_requires_installed_engine_before_launch(monkeypatch, tmp_path):
+    from app.services import document_images
+
+    pin = "sha256:" + "f" * 64
+    monkeypatch.setattr(document_images, "local_image_available", lambda image: False)
+
+    async def unexpected_launch(*args, **kwargs):
+        pytest.fail("started without an installed engine")
+
+    monkeypatch.setattr(isolated.asyncio, "create_subprocess_exec", unexpected_launch)
+    with pytest.raises(ContractError, match="engine_unavailable"):
+        await isolated.container(pin, tmp_path, [])

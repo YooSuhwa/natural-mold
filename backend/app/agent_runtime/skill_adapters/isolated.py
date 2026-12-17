@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from app.agent_runtime.execution_plans import require
 from app.chat_recovery.fence import open_run_session
+from app.services import document_images
 from app.services.document_studio import sources
 
 LIMIT = 1048576
@@ -70,6 +71,11 @@ def verify(source: bytes, result: bytes):
 async def container(
     engine: str, root: Path, argv: list[str], *, launcher: str | None = None
 ) -> bytes:
+    require(
+        re.fullmatch(r"sha256:[a-f0-9]{64}", engine)
+        and await asyncio.to_thread(document_images.local_image_available, engine),
+        "engine_unavailable",
+    )
     name = "moldy-skill-" + uuid4().hex
     proc = await asyncio.create_subprocess_exec(
         "docker",
