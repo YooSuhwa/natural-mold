@@ -52,6 +52,19 @@ class RunFence:
 
     company_search: bool = False
     child_paths: tuple[tuple[str, uuid.UUID], ...] = ()
+    chat_resume: bool = False
+
+    def matches_chat_resume(self, cfg: AgentConfig, run_id: str | None) -> bool:
+        """Only the admitted continuation may deliver a decision to its existing thread."""
+        ctx = cfg.org_context
+        return (
+            self.chat_resume
+            and run_id == str(self.run_id)
+            and cfg.thread_id == str(self.conversation_id)
+            and ctx.tenant_id == self.tenant.tenant_id
+            and ctx.org_id == self.tenant.org_id
+            and ctx.user_id == self.tenant.user_id
+        )
 
     def with_config(self, cfg: AgentConfig) -> RunFence:
         from app.authz.execution_pins import credential_pins
@@ -119,6 +132,12 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         run.started_at,
         run.execution_contract_version,
         company_search=(run.metadata_json or {}).get("search_version") == 2,
+        chat_resume=(
+            run.execution_contract_version is not None
+            and run.source == "resume"
+            and run.parent_run_id is not None
+            and bool(run.interrupt_id)
+        ),
     )
 
 

@@ -3,6 +3,15 @@
 - 전용 db34, codex/a-tools-search-mcp-app. 2026-12-17 origin/main = FETCH_HEAD = d7471e6d4de409a0e4ba7143ef67b38e5bd205ea. S0-1 포함, enforce 유지.
 - 공용 환경/데이터 링크만 확인. MOLDY_DISABLE_ENV_FILE, 별도 DATA_ROOT와 db34-abcd-a 전용 PostgreSQL moldy_abcd_a. 빈 DB에서 i118_execution_contract 적용 후 SELECT 확인. 기준 tests/execution_contract 68 passed (12.67s).
 
+## 실모델 재검증 1 · 00·C01·46·87·96 · 2026-12-17
+
+기준 dc512bbe8. 처음 전용 서버를 준비할 때 체크포인트 기본 포트는 접속이 거절됐다. 이후 런타임과 체크포인트 모두 전용 PostgreSQL 54787 및 abcd_a 접미사 DB를 검사하고 실행했다. 임시 에이전트 이름이 규격에 맞지 않아 요청 전에 422가 나던 준비 데이터도 수정했다. 공유 DB에 쓰지 않았다.
+
+- 실모델 gpt-5.4-mini가 요청한 로컬 MCP 쓰기를 화면에서 승인하자 기존 채팅의 재개 Command가 신규 입력 검사에서 recovery_checkpoint_unavailable로 차단됐다. chat_recovery/fence.py와 agent_runtime/langgraph_stream_execution.py에서 공통 계약의 승인 부모와 중단 ID가 있는 실행만 동일 실행·대화·회사·조직·사용자 범위에서 재개한다. 기존 룸 및 특수 그래프 검사를 그대로 둔다. 허용 1건, 불일치 9건 중 허용 사례가 수정 전 실패했다.
+- 실제 FastMCP 도구가 쓰기 직후 오류를 내자 실행 시도 1건에 원격 쓰기가 2번 생겼다. 두 번째 발송은 mcp_cache.py 내부 재시도였다. 기존 직접 어댑터 검증에 런타임 래퍼를 넣어 실패를 재현했다. 실행 소유권이 고정된 호출은 1회만 보내며 불명확한 응답은 recovery_effect_unconfirmed로 종료한다. mcp_tool_loader.py에서도 읽기 전용임을 확인하지 못한 도구는 재시도를 금지한다. 인증 거절 및 명시적 사전 거절은 기존 별도 경로다.
+- 승인 전후 같은 메시지 ID가 이력에 두 번 나오던 문제는 thread_branch_service.py와 conversation_history_materializer.py에서 그래프와 같은 메시지 교체·제거 규칙을 적용해 수정했다. 게이트를 통과하는 금액은 범위를 검사한다. 소유자 채팅의 0 또는 누락된 표시 금액은 chat/usage.py에서 대화·호출자·조직·회사·에이전트, 실행별 연결 메시지와 토큰 수가 유일하게 맞는 정산 건만 복원한다. 공유·모델 입력에 원장 데이터를 추가하지 않는다. 기존 승인 대화 재조회에서 도구 요청 1건, 합계 0.00654765 USD를 확인했다. 과거 DB 행은 고치지 않았다.
+- 전용 브라우저의 실제 승인·취소·쓰기 직후 서버 오류 3건은 두 차례 통과했다. 최종 실행은 승인 대기까지 모델 3회, 정상 완료 뒤 1회였다. MCP 쓰기는 각각 1회였고, 새로고침 추가 전송 0회였다. 성공 영수증은 completed, 취소와 오류는 started로 보류했다. 오류는 로컬 서버가 접수 뒤 TimeoutError를 반환하는 방식이다. 전송 계층에서 응답을 유실시키는 검사는 별도 MCP 런타임·게이트웨이 7건에 포함한다.
+
 ## 재대조 3 · B01~04·C01·08·09·100·110
 
 기준 8f621a037. 전용 3311·8311, `abcd_a` 접미사 DB와 별도 데이터 경로에서 검증했다. 새 마이그레이션은 없다.

@@ -8,6 +8,7 @@ from fastmcp import FastMCP
 from langchain_core.tools import StructuredTool
 from sqlalchemy import select
 
+from app.agent_runtime.mcp_cache import MCPToolWithRetry
 from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
 from app.authz.execution_pins import DefinitionPin
 from app.chat_recovery.fence import run_fence_scope
@@ -79,16 +80,18 @@ async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, l
         adapter = StructuredTool.from_function(
             coroutine=send, name=tool.name, description="Submit ticket"
         )
-        req = request(adapter, title="test")
+        wrapped = MCPToolWithRetry(adapter, retry_delay=0)
+        req = request(wrapped, title="test")
 
         async def handler(value):
-            return answer(value, await adapter.ainvoke(value.tool_call["args"]))
+            return answer(value, await wrapped.ainvoke(value.tool_call["args"]))
 
         dispatch = RecoveryToolMiddleware().awrap_tool_call
         with run_fence_scope(fence):
             if lost:
-                with pytest.raises(ToolRecoveryBlocked):
+                with pytest.raises(ToolRecoveryBlocked) as lost_response:
                     await dispatch(req, handler)
+                assert lost_response.value.code == "recovery_effect_unconfirmed"
             else:
                 result = await dispatch(req, handler)
                 assert getattr(result, "content", None) == "accepted"
@@ -104,7 +107,7 @@ async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, l
             assert blocked.value.code == "recovery_effect_unconfirmed"
             server.url = url + "/changed"
             await db.commit()
-            other = request(adapter, title="another")
+            other = request(wrapped, title="another")
             other.tool_call["id"] = "next-call"
             with pytest.raises(ToolRecoveryBlocked):
                 await dispatch(other, handler)

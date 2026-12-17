@@ -291,3 +291,64 @@ async def test_resume_agent_stream_langgraph_passes_command_resume(monkeypatch) 
     assert chunks == ["protocol-chunk"]
     assert captured["messages_history"] == []
     assert captured["input"].resume == {"decisions": [{"type": "approve"}]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mismatch",
+    [None, "thread", "run", "tenant", "org", "caller", "parent", "interrupt", "source", "version"],
+)
+async def test_only_admitted_chat_resume_passes_decision_under_fence(monkeypatch, mismatch):
+    from dataclasses import replace
+
+    from app.agent_runtime import langgraph_agent_stream_runner as runner
+    from app.agent_runtime.run_recovery_checkpoint import RecoveryCheckpointBlocked
+    from app.chat_recovery.fence import fence_for_run, run_fence_scope
+    from app.models.conversation_run import ConversationRun
+
+    cfg = _cfg()
+    conversation_id = uuid.uuid4()
+    cfg.thread_id = str(conversation_id)
+    run = ConversationRun(
+        id=uuid.uuid4(),
+        conversation_id=conversation_id,
+        user_id=cfg.org_context.user_id,
+        tenant_id=cfg.org_context.tenant_id,
+        org_id=cfg.org_context.org_id,
+        worker_instance_id="worker",
+        owner_generation=1,
+        owner_token=uuid.uuid4(),
+        source="chat" if mismatch == "source" else "resume",
+        execution_contract_version=None if mismatch == "version" else 1,
+        parent_run_id=None if mismatch == "parent" else uuid.uuid4(),
+        interrupt_id=None if mismatch == "interrupt" else "approval",
+    )
+    if mismatch == "thread":
+        cfg.thread_id = str(uuid.uuid4())
+    if mismatch in {"tenant", "org", "caller"}:
+        key = "user_id" if mismatch == "caller" else f"{mismatch}_id"
+        cfg.org_context = replace(cfg.org_context, **{key: uuid.uuid4()})
+
+    async def prepare(*args, **kwargs):
+        return "agent", [], {"configurable": {"thread_id": cfg.thread_id}}
+
+    seen = []
+
+    async def stream(_agent, payload, _config, **kwargs):
+        seen.append(payload.resume)
+        yield "resumed"
+
+    monkeypatch.setattr(runner, "_prepare_agent", prepare)
+    monkeypatch.setattr(runner, "stream_agent_response_langgraph", stream)
+    decision = {"decisions": [{"type": "approve"}]}
+    with run_fence_scope(fence_for_run(run)):
+        chunks = runner.resume_agent_stream_langgraph(
+            cfg, decision, run_id=str(uuid.uuid4() if mismatch == "run" else run.id)
+        )
+        if mismatch:
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await anext(chunks)
+            assert not seen
+        else:
+            assert [chunk async for chunk in chunks] == ["resumed"]
+            assert seen == [decision]

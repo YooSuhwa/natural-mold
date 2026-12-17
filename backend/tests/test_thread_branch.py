@@ -658,3 +658,116 @@ async def test_conversation_file_preview_generates_cached_webp(
     assert original.status_code == 200
     assert original.headers["content-type"] == "image/png"
     assert original.content == source.read_bytes()
+
+
+@pytest.mark.asyncio
+async def test_approval_replaces_tool_request_in_checkpoint_instead_of_duplicating_it():
+    from langchain_core.messages import RemoveMessage, ToolMessage
+    from langgraph.types import Overwrite
+
+    request = AIMessage(
+        id="request",
+        content="",
+        tool_calls=[{"id": "call", "name": "submit_ticket", "args": {"title": "old"}}],
+    )
+    approved = AIMessage(
+        id="request",
+        content="",
+        tool_calls=[{"id": "call", "name": "submit_ticket", "args": {"title": "new"}}],
+    )
+    result = ToolMessage(id="receipt", content="ok", tool_call_id="call")
+    user = HumanMessage(id="u", content="test")
+
+    class Saver:
+        async def aget_delta_channel_history(self, **kwargs):
+            return {
+                "messages": {
+                    "seed": [request],
+                    "writes": [
+                        ("", "", Overwrite(value=[[user, request]])),
+                        ("", "", [_msg("ai", "removed", "hidden")]),
+                        ("", "", [[approved], RemoveMessage(id="removed")]),
+                        ("", "", [result]),
+                    ],
+                }
+            }
+
+    assert await materialize_messages_at_checkpoint(Saver(), "t", "c") == [user, approved, result]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["match", "different_tokens", "other_run", "duplicate", "pending"])
+async def test_history_uses_only_one_matching_settled_charge(client: AsyncClient, case: str):
+    from decimal import Decimal
+
+    from app.models.conversation_run import ConversationRun
+    from app.models.message_event import MessageEvent
+    from app.models.spend_event import SpendEvent
+    from app.models.token_usage import TokenUsage
+
+    agent_id, conv_id = await _seed_agent_and_conv()
+    scope = {"tenant_id": TEST_TENANT_ID, "org_id": TEST_ORG_ID, "agent_id": agent_id}
+    run_id, message_id, usage_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    async with TestSession() as db:
+        db.add(
+            ConversationRun(
+                **scope,
+                id=run_id,
+                conversation_id=conv_id,
+                user_id=TEST_USER_ID,
+                source="chat",
+                status="completed",
+            )
+        )
+        await db.flush()
+        db.add(
+            TokenUsage(
+                **scope,
+                id=usage_id,
+                caller_user_id=TEST_USER_ID,
+                conversation_id=conv_id,
+                run_id=run_id,
+                model_name="gpt-4o",
+                prompt_tokens=112,
+                completion_tokens=8,
+                total_tokens=120,
+            )
+        )
+        db.add(
+            MessageEvent(
+                conversation_id=conv_id,
+                assistant_msg_id=str(uuid.uuid4() if case == "other_run" else run_id),
+                linked_message_ids=[str(message_id)],
+                status="completed",
+            )
+        )
+        for _ in range(2 if case == "duplicate" else 1):
+            db.add(
+                SpendEvent(
+                    **scope,
+                    user_id=TEST_USER_ID,
+                    event_id=uuid.uuid4(),
+                    usage_id=usage_id,
+                    tokens_in=10 if case == "different_tokens" else 112,
+                    tokens_out=8,
+                    cost_usd=Decimal("0.00072990"),
+                    settled_at=None if case == "pending" else _fixture_datetime.now(_FIXTURE_UTC),
+                )
+            )
+        await db.commit()
+    ai = AIMessage(
+        id=str(message_id),
+        content="ok",
+        usage_metadata={"input_tokens": 112, "output_tokens": 8, "total_tokens": 120},
+    )
+    leaf = _CheckpointSlim(
+        checkpoint_id="ck", parent_checkpoint_id=None, messages=[_msg("user", "u", "test"), ai]
+    )
+    with patch(
+        "app.agent_runtime.checkpointer.get_checkpointer", return_value=_FakeCheckpointer([leaf])
+    ):
+        response = await client.get(f"/api/conversations/{conv_id}/messages")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_estimated_cost"] == (0.00072990 if case == "match" else 0)
+    assert len(data["messages"]) == 2

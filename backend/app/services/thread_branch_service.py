@@ -40,9 +40,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AnyMessage, BaseMessage
+from langgraph.channels.binop import _get_overwrite
+from langgraph.checkpoint.base import DeltaChannelHistory
+from langgraph.graph.message import _messages_delta_reducer
 
 from app.agent_runtime.message_utils import flatten_base_messages
 from app.guardrails.history import has_refusal_record
@@ -219,16 +222,11 @@ async def materialize_messages_at_checkpoint(
 ) -> list[BaseMessage]:
     """Reconstruct the `messages` list at `checkpoint_id` via DeltaChannel replay.
 
-    Mirrors `DeltaChannel.replay_writes`: start from the snapshot seed, walk
-    writes oldest-to-newest, and when an `Overwrite` is seen reset the
-    accumulator to its value (fork-edit emits these to truncate ancestor
-    writes). Non-`Overwrite` writes append.
+    Use the graph's ID replacement and removal rules for approval and edit writes.
 
     Falls back to `channel_values["messages"]` when the saver predates
     DeltaChannel (e.g. the test fake).
     """
-
-    from langgraph.types import Overwrite
 
     cfg = {"configurable": {"thread_id": thread_id, "checkpoint_id": checkpoint_id}}
     try:
@@ -250,25 +248,31 @@ async def materialize_messages_at_checkpoint(
     history = histories.get("messages")
     if history is None:
         return []
+    return replay_checkpoint_messages(history, checkpoint_id)
+
+
+def replay_checkpoint_messages(
+    history: DeltaChannelHistory, checkpoint_id: str
+) -> list[BaseMessage]:
+    """Replay the same message updates as the graph, including an edited approval."""
     seed = history.get("seed")
-    base = _normalize_checkpoint_messages(
-        seed,
-        source=f"checkpoint {checkpoint_id} DeltaChannel seed",
-    )
+    batches: list[list[AnyMessage]] = []
     for _, _, batch in history.get("writes", []):
-        if isinstance(batch, Overwrite):
-            base = _normalize_checkpoint_messages(
-                batch.value,
-                source=f"checkpoint {checkpoint_id} DeltaChannel overwrite",
-            )
+        overwrite, value = _get_overwrite(batch)
+        if overwrite:
+            seed = value
+            batches.clear()
         else:
-            base.extend(
-                _normalize_checkpoint_messages(
-                    batch,
-                    source=f"checkpoint {checkpoint_id} DeltaChannel write",
-                )
+            messages = _normalize_checkpoint_messages(
+                batch, source=f"checkpoint {checkpoint_id} DeltaChannel write"
             )
-    return base
+            batches.append(cast(list[AnyMessage], messages))
+    base = _normalize_checkpoint_messages(
+        seed, source=f"checkpoint {checkpoint_id} DeltaChannel seed"
+    )
+    if not batches:
+        return base
+    return list(_messages_delta_reducer(cast(list[AnyMessage], base), batches))
 
 
 async def build_fork_overwrite_input(

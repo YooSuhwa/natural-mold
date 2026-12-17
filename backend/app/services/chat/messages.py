@@ -32,7 +32,7 @@ from app.services.chat.secrets import (
     _redact_response_tool_calls,
     collect_conversation_secret_values,
 )
-from app.services.chat.usage import _resolve_agent_model_pricing
+from app.services.chat.usage import _resolve_agent_model_pricing, restore_settled_costs
 from app.services.conversation_steer_history import restore_legacy_steers
 
 logger = logging.getLogger(__name__)
@@ -129,6 +129,9 @@ async def list_messages_from_checkpointer(
         cost_per_input_token=cost_per_input,
         cost_per_output_token=cost_per_output,
     )
+
+    if audience == "owner" and user_id == context.user_id:
+        await restore_settled_costs(db, conversation, responses)
 
     raw_to_uuid: dict[str, uuid.UUID] = {}
     for idx, msg in enumerate(messages):

@@ -6,7 +6,6 @@ from typing import Protocol, TypeGuard, runtime_checkable
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple, DeltaChannelHistory
-from langgraph.types import Overwrite
 from psycopg import Error as PsycopgError
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -29,6 +28,7 @@ from app.services.conversation_history_types import (
 from app.services.conversation_protocol_projection import checkpoint_channel_values
 from app.services.thread_branch_service import (
     _normalize_checkpoint_messages,
+    replay_checkpoint_messages,
 )
 
 
@@ -145,23 +145,7 @@ async def _checkpoint_projections(
             history = histories.get("messages")
             if history is None:
                 raise HistorySourceIncompleteError("DeltaChannel messages are incomplete")
-            messages = _normalize_checkpoint_messages(
-                history.get("seed"),
-                source=f"checkpoint {checkpoint_id} DeltaChannel seed",
-            )
-            for _, _, batch in history.get("writes", []):
-                if isinstance(batch, Overwrite):
-                    messages = _normalize_checkpoint_messages(
-                        batch.value,
-                        source=f"checkpoint {checkpoint_id} DeltaChannel overwrite",
-                    )
-                else:
-                    messages.extend(
-                        _normalize_checkpoint_messages(
-                            batch,
-                            source=f"checkpoint {checkpoint_id} DeltaChannel write",
-                        )
-                    )
+            messages = replay_checkpoint_messages(history, checkpoint_id)
         else:
             messages = _normalize_checkpoint_messages(
                 direct_messages,

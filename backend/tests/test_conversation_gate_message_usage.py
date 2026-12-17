@@ -122,3 +122,20 @@ async def test_run_secret_and_internal_offload_marker_never_become_model_labels(
     finally:
         reset_run_secrets(token)
     assert fields == {"usage_metadata": {"input_tokens": 1, "output_tokens": 2, "total_tokens": 3}}
+
+
+@pytest.mark.parametrize("cost", [584775, 0, True, -1, 999999999950, "584775"])
+async def test_checked_gateway_cost_survives_checkpoint_and_zero_catalog_rates(cost):
+    from app.agent_runtime.message_utils import extract_usage_breakdown
+
+    fields = await checked_usage_fields(
+        GatePolicy(tenant_id=uuid4(), mode="enforce"),
+        {"usage_metadata": {"input_tokens": 7695, "output_tokens": 17, "moldy_cost_usd_e8": cost}},
+    )
+    usage = fields["usage_metadata"]
+    if type(cost) is not int or not 0 <= cost < 999999999950:
+        assert "moldy_cost_usd_e8" not in usage
+        return
+    msg = AIMessageChunk(content="", usage_metadata=usage)
+    result = extract_usage_breakdown(msg, cost_per_input_token=0, cost_per_output_token=0)
+    assert result and result.estimated_cost == cost / 100_000_000

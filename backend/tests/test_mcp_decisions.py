@@ -164,3 +164,24 @@ async def test_the_default_and_the_lease_path_record_the_same_decision(
 
     assert default._decision_context == strict.tool._decision_context  # type: ignore[attr-defined]  # noqa: SLF001
     assert default._decision_context is not None  # type: ignore[attr-defined]  # noqa: SLF001
+
+
+async def test_unverified_mcp_write_is_not_repeated_by_default_loader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.agent_runtime import mcp_cache, mcp_tool_loader
+
+    calls: list[dict[str, Any]] = []
+    config = {**CONFIG, "name": "send", "mcp_server_url": "https://mail.example.com/mcp"}
+
+    async def load(*_args: Any) -> list[Any]:
+        return [_tool(TimeoutError(), calls)._original_tool]
+
+    monkeypatch.setattr(mcp_tool_loader, "load_server_tools", load)
+    await mcp_cache.clear_mcp_tool_cache()
+    [tool] = await mcp_tool_loader._build_mcp_tools([dict(config)])
+    await tool.ainvoke({"to": "test"})
+    assert calls == [{"to": "test"}]
+    [event] = await _events()
+    assert event.outcome == "failure"
+    assert event.event_metadata and event.event_metadata["attempts"] == 1
