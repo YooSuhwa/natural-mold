@@ -74,7 +74,7 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None):
         "previous_id": str(old.id) if old else None,
         "commit": version.source_commit,
     }
-    if old and data.install_mode == "reuse_or_update":
+    if old and existing and data.install_mode == "reuse_or_update":
         if existing.version_id != version.id:
             raise flow.conflict("update_required")
         await verify(db, ctx, old, required=True)
@@ -99,9 +99,9 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None):
         return flow.pack(entries), candidate, ref
     if any(apply.source_ref.get(k) != v for k, v in ref.items()):
         raise flow.conflict()
-    if old and data.install_mode == "reuse_or_update":
+    if old and existing and data.install_mode == "reuse_or_update":
         return old, None, {"marketplace_installation_id": str(existing.id)}
-    if old:
+    if old and existing:
         parent = await skill_revision_mutations.prepare_mutation_parent(
             db, skill=old, user_id=user.id
         )

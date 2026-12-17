@@ -95,7 +95,7 @@ def validate_cases(cases: list, *, slug: str | None = None):
         if not isinstance(checks, list):
             raise ValueError("invalid_checks")
         for check in checks:
-            if not isinstance(check, dict):
+            if not isinstance(check, dict) or not isinstance(check.get("type"), str):
                 raise ValueError("invalid_check")
             required = {
                 "output_contains": "text",
@@ -103,7 +103,7 @@ def validate_cases(cases: list, *, slug: str | None = None):
                 "file_exists": "path",
                 "script_invoked": "script",
                 "command_succeeded": "script",
-            }.get(check.get("type"))
+            }.get(check["type"])
             if (
                 not required
                 or set(check) != {"type", required}

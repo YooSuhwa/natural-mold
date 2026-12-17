@@ -45,6 +45,14 @@ class Policy(BaseModel):
     rescan_auto_hold: bool = True
 
 
+async def require_company_org(db, tenant_id, org_id):
+    from app.models.organization import Organization
+
+    org = await db.get(Organization, org_id)
+    if not org or org.tenant_id != tenant_id or org.status != "active":
+        raise AppError("not_found", "조직을 찾을 수 없습니다.", 404)
+
+
 async def current(db: AsyncSession, tenant_id: UUID) -> Policy:
     tenant = await db.get(Tenant, tenant_id, populate_existing=True)
     if not tenant or tenant.status != "active":

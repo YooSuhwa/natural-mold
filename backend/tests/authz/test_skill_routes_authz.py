@@ -149,19 +149,20 @@ async def test_builder_target_needs_create_cap_or_source_edit():
         await authorize_builder_target(db, editor, context, source)
 
 
-def test_all_48_skill_family_routes_declare_a_reviewed_policy(test_app: FastAPI):
+def test_all_70_skill_family_routes_declare_a_reviewed_policy(test_app: FastAPI):
     routes = [
         route
         for route in test_app.routes
         if isinstance(route, APIRoute)
-        and route.path.startswith(("/api/skills", "/api/skill-builder"))
+        and route.path.startswith(("/api/skills", "/api/skill-builder", "/api/skill-intakes"))
     ]
     policies = [policy_of(route.endpoint) for route in routes]
-    assert len(routes) == 48
+    assert len(routes) == 70
     kinds = sorted(policy.kind for policy in policies if policy is not None)
-    assert len(kinds) == 48 and "LEGACY" not in kinds
+    assert len(kinds) == 70 and "LEGACY" not in kinds
     assert {k: kinds.count(k) for k in set(kinds)} == {
-        "RES": 37,
+        "RES": 43,
+        "SELF": 16,
         "CANDIDATES": 1,
         "CAP": 2,
         "PRIVATE": 8,

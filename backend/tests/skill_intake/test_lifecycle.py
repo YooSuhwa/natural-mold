@@ -44,13 +44,17 @@ async def test_review_is_not_install(client, db, monkeypatch, tmp_path):
     )
     await db.commit()
 
-    async def decide(db, row, ctx):
-        return ctx.user_id == uid
+    from app.models.organization import TenantRoleGrant
 
-    monkeypatch.setattr(review.registrations, "can_decide", decide)
+    with pytest.raises(AppError):
+        await review.decide(db, admin, row, [decision])
+    db.add(TenantRoleGrant(user_id=uid, tenant_id=admin.tenant_id, role="admin"))
+    await db.commit()
     with pytest.raises(AppError):
         await review.decide(db, admin, row, [{"type": "approve", "decision_digest": "x" * 64}])
     await review.decide(db, admin, row, [decision])
+    with pytest.raises(AppError):
+        await review.decide(db, admin, row, [decision])
     assert not await db.scalar(select(Skill))
     assert (await client.post(url + "/commit", headers=KEY, json=proof)).status_code == 201
 

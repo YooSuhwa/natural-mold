@@ -295,7 +295,14 @@ async def get_text_content(
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
     if skill.kind != "text":
         raise invalid_skill_package("only text skills expose plain content")
-    content = await skill_service.read_text_content(skill)
+    from app.skills.intake.evidence import read_verified_files
+
+    checked = await read_verified_files(db, context, skill)
+    content = (
+        checked["SKILL.md"].decode("utf-8")
+        if checked is not None
+        else await skill_service.read_text_content(skill)
+    )
     return SkillTextContentResponse(content=content)
 
 

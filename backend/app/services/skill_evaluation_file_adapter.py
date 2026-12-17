@@ -67,7 +67,9 @@ def _normalize_case(case: JsonObject, *, index: int) -> JsonObject:
     if EXTENDED.intersection(case):
         metadata.update({k: case[k] for k in EXTENDED | {"files", "id"} if k in case})
         metadata["source_schema"] = "skill_evaluator"
-        metadata["original_fields"] = sorted(case)
+        original: list[JsonValue] = []
+        original.extend(sorted(case))
+        metadata["original_fields"] = original
     result["metadata"] = metadata
     return result
 

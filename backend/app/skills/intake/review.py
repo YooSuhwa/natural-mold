@@ -16,9 +16,7 @@ KIND = "skill_intake_review"
 
 
 async def request_review(db, row, proof):
-    if row.state == "awaiting_review":
-        return
-    if row.state != "ready" or utc(row.expires_at) <= now():
+    if row.state not in ("ready", "awaiting_review") or utc(row.expires_at) <= now():
         raise workflow.conflict()
     item = await inspection(db, row)
     rules = await policy.current(db, row.tenant_id)
@@ -30,6 +28,15 @@ async def request_review(db, row, proof):
         or proof.report_digest != item.report_digest
         or proof.decision_digest != outcome["decision_digest"]
     ):
+        raise workflow.conflict()
+    if row.state == "awaiting_review":
+        previous = await db.get(ApprovalRequest, row.approval_id)
+        if (
+            previous
+            and previous.status == "pending"
+            and previous.args_digest == proof.decision_digest
+        ):
+            return
         raise workflow.conflict()
     row.state = "awaiting_review"
     row.expires_at = now() + timedelta(days=30)

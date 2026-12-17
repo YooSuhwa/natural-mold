@@ -366,6 +366,9 @@ async def prepare_runtime_components_impl(
                 await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills, skill_ctx)
 
         await check_mounted()
+        from app.agent_runtime.skill_evidence_guard import SkillEvidenceGuard
+
+        middleware.insert(0, SkillEvidenceGuard(check_mounted))
         skill_ctx.recheck = check_mounted
         if cfg.user_id and execute_skills:
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:

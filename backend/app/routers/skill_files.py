@@ -29,6 +29,7 @@ from app.schemas.skill import SkillFileEntry, SkillFileUpdate, SkillResponse
 from app.services import skill_revision_mutations
 from app.skills import service as skill_service
 from app.skills.inspector import SkillMetadataError
+from app.skills.intake.evidence import read_verified_files
 
 router = APIRouter(prefix="/api/skills/{skill_id}/files", tags=["skills"])
 
@@ -43,6 +44,12 @@ async def list_skill_files(
     authz: AuthzService = Depends(get_authz),
 ) -> list[SkillFileEntry]:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
+    checked = await read_verified_files(db, context, skill)
+    if checked is not None:
+        return [
+            SkillFileEntry(path=name, size=len(data), is_dir=False)
+            for name, data in checked.items()
+        ]
     return [
         SkillFileEntry(path=item.path, size=item.size, is_dir=item.is_dir)
         for item in skill_service.get_skill_files(skill)
@@ -61,7 +68,13 @@ async def get_skill_file(
 ) -> Response:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
     try:
-        data = skill_service.get_file_bytes(skill, file_path)
+        checked = await read_verified_files(db, context, skill)
+        if checked is not None:
+            if file_path not in checked:
+                raise FileNotFoundError
+            data = checked[file_path]
+        else:
+            data = skill_service.get_file_bytes(skill, file_path)
     except FileNotFoundError:
         raise skill_file_not_found() from None
     except ValueError:

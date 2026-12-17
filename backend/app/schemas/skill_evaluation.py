@@ -111,6 +111,7 @@ class SkillEvaluationRunCreateRequest(BaseModel):
     version: Literal[1, 2] = 1
     repeats: int = Field(1, ge=1, le=5, strict=True)
     trigger_enabled: StrictBool = False
+    generate_cases: StrictBool = False
     grader_model_id: Literal["text_primary", "text_fallback"] = "text_primary"
     paid_consent: StrictBool = False
     external_consent: StrictBool = False

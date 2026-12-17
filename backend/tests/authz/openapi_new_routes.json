@@ -70992,6 +70992,11 @@
           "title": "External Consent",
           "type": "boolean"
         },
+        "generate_cases": {
+          "default": false,
+          "title": "Generate Cases",
+          "type": "boolean"
+        },
         "grader_model_id": {
           "default": "text_primary",
           "enum": [

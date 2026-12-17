@@ -84,7 +84,11 @@ async def test_replay_tamper_and_rescan(client, db, tmp_path, monkeypatch):
     evidence = await verify(db, ctx, skill, required=True)
     assert evidence.plan()["inspection"]["decision_digest"] == proof["decision_digest"]
     assert files(skill) == [("SKILL.md", TEXT["content"].encode())]
+    content = f"/api/skills/{skill.id}/content"
+    assert (await client.get(content)).json()["content"] == TEXT["content"]
     (tmp_path / skill.storage_path).write_text("changed")
+    denied = await client.get(content)
+    assert denied.status_code == 409 and "changed" not in denied.text
     with pytest.raises(AppError, match="검사"):
         await verify(db, ctx, skill, required=True)
 
@@ -143,3 +147,47 @@ async def test_market_disallows_old_path_and_pins_version(client, db, tmp_path, 
     result = await client.post(url + "/commit", headers=KEY, json=proof)
     assert result.status_code == 201, result.text
     assert result.json()["marketplace_installation_id"] != result.json()["installation_id"]
+
+
+def test_cli_214_identifiers_and_locations_without_source_text():
+    import json
+
+    local = {"l2": [], "missing_checks": [], "scripts": 0, "shell": 0, "network": False}
+    doc = {
+        "metadata": {"skillspector_version": "2.14.0", "llm_requested": False},
+        "risk_assessment": {"score": 32, "recommendation": "CAUTION"},
+        "analysis_completeness": {"execution_successful": True, "is_complete": True},
+        "execution_successful": True,
+        "issues": [
+            {
+                "id": "AE1",
+                "location": {"file": "SKILL.md", "start_line": 32, "end_line": 32},
+                "severity": "HIGH",
+                "confidence": 1.0,
+                "code_snippet": "never retain",
+            }
+        ],
+    }
+    report = scanner.normalize(json.dumps(doc).encode(), 0, local)
+    finding = report["findings"][0]
+    assert (finding["rule_id"], finding["file"], finding["start_line"]) == ("AE1", "SKILL.md", 32)
+    assert "never retain" not in json.dumps(report)
+    assert policy.decide(policy.Policy(), report, {"source": "existing"})["decision"] == "confirm"
+
+
+async def test_read_and_model_refuse_changed_mount():
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.lease_middleware_policy import unsupported_middleware
+    from app.agent_runtime.skill_evidence_guard import SkillEvidenceGuard
+
+    verify_mount = AsyncMock(side_effect=[None, PermissionError, PermissionError])
+    guard = SkillEvidenceGuard(verify_mount)
+    assert unsupported_middleware([guard]) is None
+    handler = AsyncMock(return_value="read")
+    assert await guard.awrap_tool_call("read_file", handler) == "read"
+    with pytest.raises(PermissionError):
+        await guard.awrap_tool_call("read_file", handler)
+    with pytest.raises(PermissionError):
+        await guard.awrap_model_call("model", handler)
+    handler.assert_awaited_once_with("read_file")

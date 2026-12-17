@@ -422,13 +422,11 @@ async def add_intake_exception(
     _csrf: None = Depends(verify_csrf),
 ):
     from app.config import settings
-    from app.models.organization import Organization
     from app.skills.intake.evidence import now
+    from app.skills.intake.policy import require_company_org
 
     fresh, rules = await _intake_admin(db, context, if_match)
-    org = await db.get(Organization, payload.org_id)
-    if not org or org.tenant_id != fresh.tenant.id:
-        raise AppError("not_found", "조직을 찾을 수 없습니다.", 404)
+    await require_company_org(db, fresh.tenant.id, payload.org_id)
     if (
         settings.personal_docker
         or len(rules.exceptions) >= 200

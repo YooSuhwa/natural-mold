@@ -131,7 +131,9 @@ async def share(
         db, authz, ctx, kind, resource_id, "can_share", for_update=True, access="write"
     )
     require_credential_owner(kind, row, ctx)
-    if kind.name == "skill":
+    from app.models.skill import Skill
+
+    if isinstance(row, Skill):
         from app.skills.intake.evidence import verify
 
         await verify(db, ctx, row, publish=True)

@@ -21,7 +21,7 @@ def fingerprint() -> str:
         [
             settings.skill_inspector_image,
             VERSION,
-            "moldy/1",
+            "moldy/2",
             "nfc/1",
             "yaml/1",
             "offline",
@@ -128,6 +128,15 @@ def normalize(raw: bytes, code: int, local: dict) -> dict:
         raise ValueError("invalid_report")
     issues = []
     for issue in doc["issues"]:
+        location = issue["location"]
+        if not isinstance(location, dict):
+            raise ValueError("invalid_location")
+        issue = {
+            **issue,
+            "rule_id": issue["id"],
+            "start_line": location.get("start_line"),
+            "end_line": location.get("end_line"),
+        }
         if (
             not re.fullmatch(r"[a-zA-Z0-9_.-]{1,96}", issue["rule_id"])
             or issue["severity"] not in SEVERITY
@@ -146,7 +155,7 @@ def normalize(raw: bytes, code: int, local: dict) -> dict:
                 "match_fingerprint",
             )
         }
-        file = issue.get("file", "")
+        file = location.get("file") or ""
         item["file"] = (
             file
             if not Path(file).is_absolute() and ".." not in Path(file).parts and ":" not in file
@@ -154,6 +163,14 @@ def normalize(raw: bytes, code: int, local: dict) -> dict:
         )
         issues.append(item)
     success = doc["execution_successful"] is True and coverage["execution_successful"] is True
+    if coverage["is_complete"] is not True or not success:
+        local = {
+            **local,
+            "missing_checks": [
+                *local["missing_checks"],
+                "partial_coverage" if success else "analysis_failed",
+            ],
+        }
     complete = success and coverage["is_complete"] is True and not local["missing_checks"]
     return {
         **local,
@@ -173,6 +190,8 @@ def normalize(raw: bytes, code: int, local: dict) -> dict:
                 "entirely_uninspected_files",
             )
         },
+        "offline": True,
+        "llm_requested": False,
         "suppressed_count": doc.get("suppressed_count", 0),
     }
 

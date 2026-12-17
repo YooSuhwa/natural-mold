@@ -1,28 +1,22 @@
-import shutil
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response, UploadFile
 from pydantic import BaseModel, Field, StrictBool
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
-from app.authz.policies import SELF, authz_policy
+from app.authz.policies import RES, SELF, authz_policy
 from app.authz.resource_lifecycle import apply_lifecycle
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
-from app.authz.skill_access import authorize_skill, require_create_skill
+from app.authz.skill_access import SKILL_MIN_VISIBLE, authorize_skill, require_create_skill
 from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.exceptions import AppError
-from app.models.approval_request import ApprovalRequest
-from app.models.job import Job
-from app.models.skill_intake import SkillInstallation, SkillIntake
 from app.schemas.skill import SkillCreate
-from app.skills.intake import attachments, github, policy, review, sources
+from app.skills.intake import attachments, github, policy, requests, review, sources
 from app.skills.intake import workflow as flow
-from app.skills.intake.evidence import now, scope, stage, utc, verify
 
 router = APIRouter(tags=["skill-intakes"])
 path = "/api/skill-intakes"
@@ -70,18 +64,7 @@ async def mine(
     cursor: UUID | None = None,
     limit: int = Query(25, ge=1, le=100),
 ):
-    await flow.require_private_actor(db, ctx)
-    await flow.bind_org(db, ctx.tenant_id, ctx.org_id)
-    query = (
-        select(SkillIntake).filter_by(**scope(ctx)).where(SkillIntake.source != "attachment_file")
-    )
-    if cursor:
-        previous = await flow.load(db, ctx, cursor)
-        query = query.where(SkillIntake.created_at < previous.created_at)
-    if state:
-        query = query.filter_by(state=state)
-    rows = (await db.scalars(query.order_by(SkillIntake.created_at.desc()).limit(limit))).all()
-    return [await flow.view(db, row) for row in rows]
+    return await requests.mine(db, ctx, state, cursor, limit)
 
 
 @router.get(path + "/capabilities")
@@ -146,20 +129,7 @@ async def retry(intake_id: UUID, db: DB, ctx: Context, key: Key):
 @router.delete(path + "/{intake_id}", status_code=204, dependencies=csrf)
 @authz_policy(SELF)
 async def cancel(intake_id: UUID, db: DB, ctx: Context) -> Response:
-    row = await flow.load(db, ctx, intake_id, lock=True)
-    if row.state in flow.CLOSED or utc(row.expires_at) <= now():
-        raise flow.conflict()
-    row.state = "canceled"
-    if row.job_id:
-        job = await db.get(Job, row.job_id, with_for_update=True)
-        if job and not flow.jobs.is_finished(job.state):
-            await flow.jobs.request_cancel(db, job)
-    if row.approval_id:
-        approval = await db.get(ApprovalRequest, row.approval_id, with_for_update=True)
-        if approval and approval.status == "pending":
-            approval.status = "canceled"
-    await db.commit()
-    shutil.rmtree(stage(row).parent, ignore_errors=True)
+    await requests.cancel(db, ctx, intake_id)
     return Response(status_code=204)
 
 
@@ -167,32 +137,14 @@ installed = "/api/skills/{skill_id}/inspection"
 
 
 @router.get(installed)
-@authz_policy(SELF)
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def inspection(skill_id: UUID, db: DB, ctx: Context, authz: Authz):
     skill = await authorize_skill(db, authz, ctx, skill_id, "can_edit")
-    link = await db.scalar(
-        select(SkillInstallation).filter_by(
-            **scope(ctx), skill_id=skill.id, revision_id=skill.current_revision_id
-        )
-    )
-    try:
-        await verify(db, ctx, skill, required=True)
-        state = "active"
-    except AppError:
-        state = "held" if link else "pending"
-        if link and link.hold_state == "pending":
-            pending = await flow.load(db, ctx, link.intake_id)
-            if pending.state == "inspecting":
-                state = "pending"
-    return {
-        "revision_id": skill.current_revision_id,
-        "hold_state": state,
-        "intake_id": link.intake_id if link else None,
-    }
+    return await requests.inspection(db, ctx, skill)
 
 
 @router.post(installed + "/rescan", status_code=202, dependencies=csrf)
-@authz_policy(SELF)
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def rescan(skill_id: UUID, db: DB, ctx: Context, authz: Authz, key: Key):
     skill = await authorize_skill(db, authz, ctx, skill_id, "can_edit")
     return await flow.view(db, await flow.submit(db, ctx, key, "existing", skill))
@@ -288,7 +240,7 @@ async def current_intake(skill_id, db, ctx, authz):
 
 
 @router.post(installed + "/review-request", status_code=202, dependencies=csrf)
-@authz_policy(SELF)
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def installed_review(
     skill_id: UUID, proof: Proof, db: DB, ctx: Context, authz: Authz, key: Key
 ):
@@ -298,7 +250,7 @@ async def installed_review(
 
 
 @router.post(installed + "/confirm", dependencies=csrf)
-@authz_policy(SELF)
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def installed_confirm(
     skill_id: UUID, proof: Proof, db: DB, ctx: Context, authz: Authz, key: Key, user: User
 ):

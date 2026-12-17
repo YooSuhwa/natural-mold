@@ -44,8 +44,10 @@ def build(ctx, maker, authorize, *, builder=None, conversation=None):
                     row = await attachments.receive(
                         db, ctx, f"attachment/{attachment_id}/{purpose}", data
                     )
-                else:
+                elif intake_id:
                     row = await workflow.load(db, ctx, intake_id)
+                else:
+                    return {"error": "one_source_required"}
                 view = await workflow.view(db, row)
                 report = view.get("inspection", {})
                 return {
@@ -107,6 +109,9 @@ def build(ctx, maker, authorize, *, builder=None, conversation=None):
     ):
         """Create a separate draft after one approval. Never replaces or installs a skill."""
         from app.routers.skill_intakes import DraftProof
+
+        if not builder:
+            return {"error": "builder_required"}
 
         async with maker() as db:
             try:

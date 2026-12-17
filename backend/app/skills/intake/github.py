@@ -299,6 +299,8 @@ async def choose(db, ctx, row, data, key):
     if hashlib.sha256(raw).hexdigest() != ref["checksum"]:
         raise workflow.conflict()
     _, package = await asyncio.to_thread(archive, raw, ref["prefix"], data.path)
+    if package is None:
+        raise invalid()
     return await workflow.submit(
         db,
         ctx,

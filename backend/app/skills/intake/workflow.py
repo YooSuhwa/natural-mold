@@ -158,7 +158,7 @@ async def submit(
         expires_at=now() + timedelta(days=1),
     )
     if pending:
-        row.source_ref = {"archive_sha256": archive_hash, **ref}
+        row.source_ref = {"archive_sha256": archive_hash, **(ref or {})}
         row.expires_at = now() + timedelta(days=1)
     root = stage(row)
     root.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -294,7 +294,13 @@ async def view(db, row):
         try:
             item = await inspection(db, row)
             rules = await policy.current(db, row.tenant_id)
-            values = decision(row, item, rules)
+            values.update(decision(row, item, rules))
+            values["sandbox_status"] = "enabled" if settings.skill_sandbox_enabled else "disabled"
+            values["approval_expires_at"] = row.expires_at if row.approval_id else None
+            values["inspection_id"] = item.id
+            values["profile_digest"] = item.profile_digest
+            values["content_hash"] = item.content_hash
+            values["fingerprint"] = item.fingerprint
             issues = sorted(
                 item.report["findings"],
                 key=lambda f: (scanner.SEVERITY.index(f["severity"]), f["file"]),
@@ -332,6 +338,7 @@ async def view(db, row):
             if state not in CLOSED:
                 state = "retry_required"
     if state == "retry_required":
+        values["retryable"] = True
         actions.append("retry")
     if state not in CLOSED:
         actions.append("cancel")
@@ -442,6 +449,12 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
             source_kind="package_import",
             allow_llm_generation=False,
         )
+    from app.authz.resource_lifecycle import LifecycleChange
+
+    if not isinstance(skill, Skill) or (
+        created is not None and not isinstance(created, LifecycleChange)
+    ):
+        raise conflict()
     if (
         profile_hash(skill) != item.profile_digest
         or digest_package_files(files(skill)) != row.content_hash
@@ -544,7 +557,10 @@ async def inspected_existing(db, ctx, row, outcome, item):
 
 
 async def purge(db):
+    from sqlalchemy import or_
+
     from app.models.approval_request import ApprovalRequest
+    from app.models.skill_intake import SkillInspection
 
     cutoff = now()
     rows = list(
@@ -575,4 +591,29 @@ async def purge(db):
             row.expires_at = cutoff + timedelta(days=30)
         else:
             row.state = "expired"
+    await db.flush()
+    linked = (
+        select(SkillInstallation.id)
+        .where(SkillInstallation.inspection_id == SkillInspection.id)
+        .exists()
+    )
+    stale = (
+        select(SkillInspection)
+        .join(SkillIntake, SkillIntake.id == SkillInspection.intake_id)
+        .where(
+            ~linked,
+            SkillInspection.updated_at <= cutoff - timedelta(days=30),
+            or_(
+                SkillIntake.generation > SkillInspection.generation,
+                (SkillIntake.state.in_(CLOSED))
+                & (SkillIntake.expires_at <= cutoff - timedelta(days=30)),
+                (SkillIntake.state == "committed")
+                & (SkillInspection.expires_at <= cutoff - timedelta(days=30)),
+            ),
+        )
+        .limit(100)
+        .with_for_update(skip_locked=True)
+    )
+    for item in await db.scalars(stale):
+        await db.delete(item)
     await db.commit()

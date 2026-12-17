@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.config import settings
+from app.exceptions import AppError
 from app.models.execution_contract import Attempt, Reservation
 from app.models.model import Model
 from app.models.organization import Tenant
@@ -55,7 +56,7 @@ def test_metrics():
 
 
 @pytest.mark.parametrize(
-    "mode", ["measured", "lost", "tamper", "stopped", "repriced", "cancel", "restart"]
+    "mode", ["measured", "lost", "tamper", "stopped", "repriced", "cancel", "restart", "generate"]
 )
 async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     await setup(db, client, monkeypatch, tmp_path)
@@ -102,6 +103,8 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     await db.commit()
     path = f"/api/skills/{skill.id}/evaluations/{cases.id}"
     data = {"version": 2, "trigger_enabled": True}
+    if mode == "generate":
+        data.update(generate_cases=True, trigger_enabled=False, baseline_comparison=False)
     if mode == "repriced":
         rate = await db.scalar(select(Model).filter_by(model_name="local-fixture"))
         rate.provider = "anthropic"
@@ -112,7 +115,7 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
     resp = await client.post(path + "/estimate", json=data)
     assert resp.status_code == 200, resp.text
     quoted = resp.json()
-    assert quoted["max_model_calls"] == 12
+    assert quoted["max_model_calls"] == (1 if mode == "generate" else 12)
     data.update(
         quote_id=quoted["quote_id"],
         expires_at=quoted["expires_at"],
@@ -145,7 +148,9 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
                 raise WorkerCrash()
             if mode == "lost":
                 raise TimeoutError
-            if "Return only" in system:
+            if mode == "generate":
+                content = json.dumps([{"input": "질문", "expected": "요약", "negative": False}])
+            elif "Return only" in system:
                 content = "null"
             elif "Evaluate" in system:
                 assert "with_skill" not in body
@@ -166,6 +171,11 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         path + "/runs", json={**data, "paid_consent": True, "external_consent": True}
     )
     assert queued.status_code == 201, queued.text
+    if mode == "measured":
+        replay = await client.post(
+            path + "/runs", json={**data, "paid_consent": True, "external_consent": True}
+        )
+        assert replay.json()["id"] == queued.json()["id"]
     if mode == "tamper":
         (tmp_path / skill.storage_path).write_text("changed")
     if mode == "stopped":
@@ -186,6 +196,21 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         return
     run = await worker.run_once(db, UUID(queued.json()["id"]))
     await db.commit()
+    if mode == "generate":
+        assert run.status == "completed" and run.summary["status"] == "proposal"
+        assert run.case_results == [
+            {"input": "질문", "expected": "요약", "expected_skill": skill.slug}
+        ]
+        assert len(requested) == 1 and len(cases.evals) == 2
+        detail = await client.get(f"/api/skills/{skill.id}")
+        assert detail.status_code == 200 and "low_confidence" not in detail.text
+        assert (await client.get(path.rsplit("/", 1)[0] + "/version-stats")).json() == []
+        assert len(list(await db.scalars(select(Reservation)))) == 1
+        with pytest.raises(AppError):
+            paid.proposal_cases(
+                '[{"input":"x","expected":"ok","negative":false,"execute_in_skill":{}}]', skill.slug
+            )
+        return
     assert run.status == {"measured": "completed", "cancel": "cancelled"}.get(mode, "failed"), (
         run.error_message,
         requested,
@@ -211,6 +236,7 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         ).status_code == 204
         assert sum(h.state == "released" for h in holds) == 2
         assert run.usage["model_calls"] == 10
+        assert run.summary["pass_rate"] == 1 and run.summary["trigger_accuracy"] == 0.5
     if mode in ("lost", "cancel"):
         assert sum(h.state == "released" for h in holds) == 11
 

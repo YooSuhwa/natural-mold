@@ -737,6 +737,7 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
     mock_stream: MagicMock,
     mock_checkpointer: MagicMock,
     tmp_path: Path,
+    db,
 ) -> None:
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
     from app.agent_runtime.filesystem_permissions import build_filesystem_permissions
@@ -766,7 +767,29 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
         }
     ]
 
+    from app.dependencies import CurrentUser
+    from app.models.skill import Skill
+    from tests.authz.unit_scope_fixture import ensure_unit_scope
+    from tests.conftest import TestSession
+
+    ctx = await ensure_unit_scope(
+        db, CurrentUser(id=TEST_USER_ID, email="fs@example.test", name="Filesystem")
+    )
+    db.add(
+        Skill(
+            id=uuid.UUID(agent_skills[0]["id"]),
+            user_id=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            org_id=ctx.org_id,
+            slug="selected",
+            name="Selected",
+            kind="package",
+            storage_path=str(skill_src),
+        )
+    )
+    await db.commit()
     with (
+        patch("app.database.async_session", TestSession),
         patch("app.agent_runtime.runtime_component_builder._DATA_DIR", mock_data_dir),
         patch(
             "app.agent_runtime.runtime_component_builder.resolve_runtime_credentials",

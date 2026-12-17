@@ -374,7 +374,8 @@ async def version_stats(
     )
     groups: dict[tuple[str | None, str | None], list[SkillEvaluationRun]] = {}
     for run in rows:
-        groups.setdefault((run.skill_version, run.skill_content_hash), []).append(run)
+        if (run.summary or {}).get("status") != "proposal":
+            groups.setdefault((run.skill_version, run.skill_content_hash), []).append(run)
 
     stats = [
         _version_group_stats(version, content_hash, runs)

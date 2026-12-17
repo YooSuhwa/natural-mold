@@ -51,6 +51,8 @@ def files(skill: Skill) -> list[tuple[str, bytes]]:
         raise ValueError("revision_unavailable")
     path = resolve_company_data_path(skill.storage_path, skill.tenant_id)
     if skill.kind == "text":
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 5 * 1024**2:
+            raise ValueError("invalid_text_revision")
         return [("SKILL.md", path.read_bytes())]
     return list(manifest(path, settings.skill_max_package_bytes))
 
@@ -232,6 +234,19 @@ async def verify(
         result["decision_digest"],
         actual,
     )
+
+
+async def read_verified_files(db, ctx, skill):
+    evidence = await verify(db, ctx, skill)
+    if not evidence:
+        return None
+    try:
+        entries = files(skill)
+        if digest_package_files(entries) != evidence.execution_tree_hash:
+            raise held()
+        return dict(entries)
+    except (OSError, ValueError, PackageHashError):
+        raise held() from None
 
 
 async def check_skill_access(

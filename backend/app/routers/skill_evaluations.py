@@ -236,7 +236,15 @@ async def create_skill_evaluation_run(
     )
     config = None
     if data and data.version == 2:
+        await db.refresh(evaluation_set, with_for_update=True)
         config = await paid.consent(db, context, skill, evaluation_set, data)
+        existing = await db.scalar(
+            select(SkillEvaluationRun)
+            .filter_by(user_id=user.id, skill_id=skill.id, evaluation_set_id=evaluation_set.id)
+            .where(SkillEvaluationRun.run_config["quote"]["quote_id"].as_string() == data.quote_id)
+        )
+        if existing:
+            return SkillEvaluationRunResponse.model_validate(existing)
     elif (await policy.current(db, context.tenant_id)).mode == "enforce":
         raise AppError("quote_required", "실행 전에 비용과 전송 범위를 확인해 주세요.", 409)
     else:

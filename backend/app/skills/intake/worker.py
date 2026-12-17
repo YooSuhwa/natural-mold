@@ -96,7 +96,7 @@ async def inspect(job: JobContext) -> dict:
             fingerprint=fingerprint,
             report=report,
             report_digest=digest(report),
-            expires_at=now() + timedelta(days=7),
+            expires_at=now() + timedelta(days=38),
         )
         db.add(item)
         await db.flush()
@@ -110,4 +110,8 @@ async def inspect(job: JobContext) -> dict:
             state = row.state
         await workflow.audit(db, row, "blocked" if state == "blocked" else "inspected")
         await db.commit()
+    if state in {"committed", "expired", "blocked"}:
+        import shutil
+
+        await asyncio.to_thread(shutil.rmtree, root.parent, ignore_errors=True)
     return {"status": state}
