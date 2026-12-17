@@ -86,6 +86,7 @@ async def gateway(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Gateway]:
     for library in (httpx, httpx2):
         monkeypatch.setattr(library.AsyncHTTPTransport, "handle_async_request", reject_network)
         monkeypatch.setattr(library.HTTPTransport, "handle_request", reject_network)
+    monkeypatch.setattr("app.database.async_session", TestSession)
     monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
     wire = Gateway(lambda: _stream(_chunk(content="finished")))
     transport = httpx.MockTransport(wire.handle)
