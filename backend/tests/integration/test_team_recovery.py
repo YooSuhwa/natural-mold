@@ -254,18 +254,35 @@ def _cut_batch(pipe, url, root, child, boundary):
             await db.flush()
             if boundary != "before":
                 await db.commit()
-            if boundary == "output":
+            if boundary == "reserved":
+                from app.team import delivery
+
+                async def paused(*args, **kwargs):
+                    pipe.send(row.id)
+                    pipe.recv()
+                    raise AssertionError
+
+                with pytest.MonkeyPatch.context() as patch, fence.run_fence_scope(root.fence):
+                    patch.setattr(delivery, "claim_effect", paused)
+                    await claim_next(root.fence)
+                raise AssertionError
+            if boundary in ("dispatched", "output", "unproven"):
                 with fence.run_fence_scope(root.fence):
                     items = await claim_next(root.fence)
                     assert len(items) == 5
-                    await observe_output(root.fence, set(items), "unconfirmed", uuid4())
+                    if boundary == "output":
+                        await observe_output(root.fence, set(items), "unconfirmed", uuid4())
+                    elif boundary == "unproven":
+                        await observe_output(root.fence, set(items), None, None)
             pipe.send(row.id)
             pipe.recv()
 
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("boundary", ["before", "committed", "output"])
+@pytest.mark.parametrize(
+    "boundary", ["before", "committed", "reserved", "dispatched", "output", "unproven"]
+)
 async def test_takeover_preserves_35_consumed_and_5_unread(engines, monkeypatch, boundary):
     from dataclasses import replace
 
@@ -315,15 +332,38 @@ async def test_takeover_preserves_35_consumed_and_5_unread(engines, monkeypatch,
             )
             await db.commit()
             assert (saved.id == last) == (boundary != "before")
-        if boundary == "output":
+        started = boundary in ("dispatched", "unproven", "output")
+        if boundary == "reserved":
+            from app.models.team import Delivery
+
+            old_hold = await db.scalar(select(Delivery.reservation_id).filter_by(active=True))
+            assert old_hold
+            with fence.run_fence_scope(token):
+                assert list(await claim_next(token)) == [*ids[35:], saved.id]
+            assert (
+                await db.scalar(
+                    select(Delivery.reservation_id).filter_by(
+                        active=True, state="dispatched", generation=token.generation
+                    )
+                )
+                == old_hold
+            )
+            started = True
+        if started:
             with fence.run_fence_scope(token):
                 assert await claim_next(token) == {}
-        rows = list(await db.scalars(select(Message).order_by(Message.sequence)))
+        rows = list(
+            await db.scalars(
+                select(Message).order_by(Message.sequence).execution_options(populate_existing=True)
+            )
+        )
         assert [m.id for m in rows] == [*ids, saved.id]
         assert all(m.read_at and m.state == "consumed" for m in rows[:35])
         assert len({m.model_event_id for m in rows[:35]}) == 1
         assert all(not m.read_at and not m.consuming_checkpoint for m in rows[35:])
-        assert {m.state for m in rows[35:]} == ({"inflight"} if boundary == "output" else {"next"})
-        expected = 2 if boundary == "output" else 1
+        state = "review" if boundary == "unproven" else "inflight" if started else "next"
+        assert {m.state for m in rows[35:]} == {state}
+        assert all(bool(m.model_event_id) == (boundary == "output") for m in rows[35:])
+        expected = 2 if started else 1
         assert len((await db.scalars(select(Reservation))).all()) == expected
         assert len((await db.scalars(select(Attempt))).all()) == expected

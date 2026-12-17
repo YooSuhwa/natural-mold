@@ -274,14 +274,18 @@ async def dispatch_batch(
             task_id=receiver.task.id,
             message_id=rows[0].id,
             run_id=session.fence.run_id,
-            generation=session.fence.generation,
             active=True,
             state="reserved",
         )
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if not receipt or receipt.interrupt or receiver.task.state != "running":
+    if (
+        not receipt
+        or receipt.interrupt
+        or not 0 < receipt.generation <= session.fence.generation
+        or receiver.task.state != "running"
+    ):
         raise deny()
     hold = await db.get_one(Reservation, receipt.reservation_id, populate_existing=True)
     if (
@@ -290,6 +294,13 @@ async def dispatch_batch(
         or hold.max_amount != quote.maximum
     ):
         raise deny()
+    if receipt.generation != session.fence.generation:
+        if hold.state != "reserved" or await db.scalar(
+            select(Attempt.attempt_id).filter_by(effect_id=receipt.effect_id).limit(1)
+        ):
+            raise deny()
+        require_budget(team)
+        receipt.generation = session.fence.generation
     claim = await claim_effect(
         db, receipt.effect_id, session.fence, plan, pins=receiver.pins, paid=True
     )
