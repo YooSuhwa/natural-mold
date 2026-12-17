@@ -6287,6 +6287,8 @@
       "credentialBindingsDescription": "Choose the credential this skill should use when it runs. Changes apply from the next run.",
       "credentialPlaceholder": "Select a credential",
       "createCredential": "Register a new key",
+      "imageEndpoint": "Image model connection",
+      "imageEndpointHint": "Choose a registered image model and enter its provider’s API key.",
       "createCredentialFor": "Register a new key for {name}",
       "requiredCredential": "Required",
       "optionalCredential": "Optional",

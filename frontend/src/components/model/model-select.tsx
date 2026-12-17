@@ -14,6 +14,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { useModels } from '@/lib/hooks/use-models'
+import { credentialDefinition, hasChatOutput } from '@/lib/utils/credential-resolution'
 import { useCredentials, useCredentialTypes } from '@/lib/hooks/use-credentials'
 import { ModelConnectionTest } from './model-connection-test'
 import type { ModelPick, ModelTestResponse } from '@/lib/types/model'
@@ -48,19 +49,24 @@ export function ModelSelect({
 
   const sortedModels = useMemo(() => {
     if (!models) return []
-    return [...models].sort((a, b) => {
+    return models.filter(hasChatOutput).sort((a, b) => {
       if (a.is_default !== b.is_default) return a.is_default ? -1 : 1
       return a.display_name.localeCompare(b.display_name)
     })
   }, [models])
 
+  const definition = credentialDefinition(customProvider.trim())
   const llmCredentials = useMemo(() => {
     if (!credentials || !definitions) return []
     const llmKeys = new Set(definitions.filter((d) => d.category === 'llm').map((d) => d.key))
-    return credentials.filter((c) => llmKeys.has(c.definition_key))
-  }, [credentials, definitions])
+    return credentials.filter(
+      (c) => llmKeys.has(c.definition_key) && c.definition_key === definition,
+    )
+  }, [credentials, definitions, definition])
 
-  const effectiveCustomCredId = customTestCredId || llmCredentials[0]?.id || ''
+  const effectiveCustomCredId =
+    llmCredentials.find((c) => c.id === customTestCredId)?.id ??
+    (definition === 'openai_compatible' ? '' : (llmCredentials[0]?.id ?? ''))
 
   function emitList(id: string) {
     onValueChange?.(id)
@@ -78,7 +84,7 @@ export function ModelSelect({
 
   if (mode === 'custom') {
     const canTest =
-      customProvider.trim() !== '' && customModelName.trim() !== '' && effectiveCustomCredId !== ''
+      customProvider.trim() !== '' && customModelName.trim() !== '' && llmCredentials.length > 0
 
     return (
       <div className={className}>
@@ -86,7 +92,11 @@ export function ModelSelect({
         <div className="flex gap-2">
           <Input
             value={customProvider}
-            onChange={(e) => setCustomProvider(e.target.value)}
+            onChange={(e) => {
+              setShowTest(false)
+              setCustomTestCredId('')
+              setCustomProvider(e.target.value)
+            }}
             onBlur={() => emitCustom(customProvider, customModelName)}
             placeholder={t('providerPlaceholder')}
             className="w-32"
@@ -135,21 +145,23 @@ export function ModelSelect({
                 ))}
               </SelectContent>
             </Select>
-            <ModelConnectionTest
-              key={`${customProvider}-${customModelName}-${effectiveCustomCredId}`}
-              mode="preview"
-              provider={customProvider.trim()}
-              modelName={customModelName.trim()}
-              credentialId={effectiveCustomCredId}
-              modelLabel={customModelName.trim()}
-              autoStart
-              onComplete={(r) => {
-                setLastTestResult(r)
-                if (r.success) {
-                  emitCustom(customProvider, customModelName)
-                }
-              }}
-            />
+            {effectiveCustomCredId && (
+              <ModelConnectionTest
+                key={`${customProvider}-${customModelName}-${effectiveCustomCredId}`}
+                mode="preview"
+                provider={customProvider.trim()}
+                modelName={customModelName.trim()}
+                credentialId={effectiveCustomCredId}
+                modelLabel={customModelName.trim()}
+                autoStart
+                onComplete={(r) => {
+                  setLastTestResult(r)
+                  if (r.success) {
+                    emitCustom(customProvider, customModelName)
+                  }
+                }}
+              />
+            )}
             {lastTestResult && !lastTestResult.success && (
               <p className="text-xs text-destructive">{t('testFailed')}</p>
             )}

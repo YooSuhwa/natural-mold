@@ -90,7 +90,7 @@ export default async function ({ page, api, state, step, expect, scriptedModelId
         },
       ]),
     )
-    await page.getByRole('button', { name: /Image generation endpoint/ }).click()
+    await page.getByRole('button', { name: new RegExp(messages.skill.detailDialog.imageEndpoint) }).click()
     await page.getByRole('combobox', { name: t.selectImage }).click()
     await page.getByRole('option', { name: /Photo Fixture/ }).click()
     await expect(page.locator('#field-base_url')).toHaveValue('https://api.openai.com/v1')

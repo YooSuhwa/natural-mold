@@ -106,6 +106,21 @@ def _chain(error: BaseException | None) -> list[BaseException]:
     return seen
 
 
+def model_login_required(error: BaseException | None) -> bool:
+    from openai import APIStatusError
+
+    for item in _chain(error):
+        if _code(item) == "llm_credential_required" or (
+            (
+                isinstance(item, APIStatusError)
+                or type(item).__module__.split(".")[0] in {"anthropic", "google"}
+            )
+            and (getattr(item, "status_code", None) == 401 or getattr(item, "code", None) == 401)
+        ):
+            return True
+    return False
+
+
 def denial_error_code(error: BaseException | None) -> str | None:
     """The run code for a dispatch denial anywhere in ``error``'s chain."""
 
@@ -163,15 +178,9 @@ def run_error_code(error: BaseException | None, default: str) -> str:
         return PartialModelStreamError.code
     from openai import APIStatusError, APITimeoutError
 
+    if model_login_required(error):
+        return "llm_credential_required"
     for item in _chain(error):
-        if _code(item) == "llm_credential_required" or (
-            (
-                isinstance(item, APIStatusError)
-                or type(item).__module__.split(".")[0] in {"anthropic", "google"}
-            )
-            and (getattr(item, "status_code", None) == 401 or getattr(item, "code", None) == 401)
-        ):
-            return "llm_credential_required"
         if isinstance(item, APITimeoutError):
             return "provider_timeout"
         if isinstance(item, APIStatusError):
@@ -195,6 +204,7 @@ __all__ = [
     "PREPARED_START_FAILED",
     "denial_error_code",
     "inherited_envelope_code",
+    "model_login_required",
     "prestart_error_code",
     "protected_stream_error",
     "run_error_code",

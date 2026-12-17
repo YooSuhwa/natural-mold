@@ -18,14 +18,22 @@ export function filterLlmCredentials(
   return credentials.filter((c) => llm.has(c.definition_key))
 }
 
+export function credentialDefinition(provider: string) {
+  return provider === 'google' ? 'google_genai' : provider
+}
+
 export function resolveCredentialForModel(
   model: Pick<Model, 'default_credential_id' | 'provider'>,
   llmCredentials: readonly Credential[],
 ): string | undefined {
+  const definition = credentialDefinition(model.provider)
+  const matches = llmCredentials.filter((c) => c.definition_key === definition)
   if (model.default_credential_id) {
-    const stored = llmCredentials.find((c) => c.id === model.default_credential_id)
-    if (stored) return stored.id
+    return matches.find((c) => c.id === model.default_credential_id)?.id
   }
-  const exact = llmCredentials.find((c) => c.definition_key === model.provider)
-  return (exact ?? llmCredentials[0])?.id
+  return definition === 'openai_compatible' ? undefined : matches[0]?.id
+}
+
+export function hasChatOutput(model: Pick<Model, 'output_modalities'>) {
+  return !model.output_modalities?.length || model.output_modalities.includes('text')
 }

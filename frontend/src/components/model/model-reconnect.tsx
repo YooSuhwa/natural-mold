@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { DialogShell } from '@/components/shared/dialog-shell'
+import { credentialDefinition, hasChatOutput } from '@/lib/utils/credential-resolution'
 import { CredentialCreateModal } from '@/components/credential/credential-create-modal'
 import { CredentialDetailDialog } from '@/components/credential/credential-detail-dialog'
 import { CredentialPicker } from '@/components/credential/credential-picker'
@@ -109,13 +110,10 @@ function ChatConnection({ agentId, close }: { agentId: string; close: () => void
   const [key, setKey] = useState<string | null>()
   const [create, setCreate] = useState(false)
   const [detail, setDetail] = useState(false)
-  const choices =
-    models?.filter(
-      (m) => m.is_visible && (!m.output_modalities?.length || m.output_modalities.includes('text')),
-    ) ?? []
+  const choices = models?.filter((m) => m.is_visible && hasChatOutput(m)) ?? []
   const model = choices.find((m) => m.id === (selected ?? agent?.model?.id))
   const credential = key === undefined ? agent?.llm_credential_id : key
-  const definition = model?.provider === 'google' ? 'google_genai' : model?.provider
+  const definition = model && credentialDefinition(model.provider)
   const edit = !!agent && agentCan(agent, 'can_edit')
   async function save() {
     if (!model || !edit || update.isPending) return

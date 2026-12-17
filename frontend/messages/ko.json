@@ -6287,6 +6287,8 @@
       "credentialBindingsDescription": "이 스킬이 실행될 때 사용할 자격증명을 선택하세요. 변경사항은 다음 실행부터 적용됩니다.",
       "credentialPlaceholder": "자격증명 선택",
       "createCredential": "새로 등록",
+      "imageEndpoint": "이미지 모델 연결",
+      "imageEndpointHint": "등록한 이미지 모델을 선택하고 해당 서비스의 API 키를 입력해 주세요.",
       "createCredentialFor": "{name} 새로 등록",
       "requiredCredential": "필수",
       "optionalCredential": "선택",
