@@ -498,11 +498,12 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
     if row.source == "attachment":
         from . import attachments
 
-        raw = await attachments.read(
-            db, ctx, attachments.Attachment.model_validate(row.source_ref["attachment"])
+        await attachments.read(
+            db,
+            ctx,
+            attachments.Attachment.model_validate(row.source_ref["attachment"]),
+            staged_hash=row.source_ref["archive_sha256"],
         )
-        if hashlib.sha256(raw).hexdigest() != row.source_ref["archive_sha256"]:
-            raise conflict()
         if unpack:
             return await attachments.unpack(db, ctx, row, entries, proof)
     created = None
@@ -710,6 +711,16 @@ async def purge(db):
         root = stage(row).parent
         from contextlib import suppress
 
+        if row.state == "uploaded" and row.source == "attachment_file":
+            import asyncio
+
+            def matches(path, expected):
+                with path.open("rb") as stream:
+                    return hashlib.file_digest(stream, "sha256").hexdigest() == expected
+
+            with suppress(FileNotFoundError):
+                if await asyncio.to_thread(matches, root / "upload", row.content_hash):
+                    row.source_ref = {**row.source_ref, "auto_purged": True}
         with suppress(FileNotFoundError):
             shutil.rmtree(root)
         if row.state == "committed":

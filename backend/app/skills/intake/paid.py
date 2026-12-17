@@ -11,7 +11,7 @@ from uuid import UUID, uuid5
 
 from sqlalchemy import select
 
-from app.authz.execution_mode import available, bind_org
+from app.authz.execution_mode import bind_org
 from app.authz.scoping import private_scoped
 from app.config import settings
 from app.exceptions import AppError
@@ -109,9 +109,7 @@ def validate_materials(cases, tree):
 
 async def estimate(db, ctx, skill, cases, opts, *, expires=None) -> tuple[dict, ModelPricing]:
     rules = await policy.current(db, ctx.tenant_id)
-    if not settings.skill_evaluation_enabled or not available(ctx.tenant_id, ctx.org_id):
-        raise held()
-    if not rules.evaluation_enabled or rules.stopped or rules.mode != "enforce":
+    if not rules.can_evaluate(ctx.tenant_id, ctx.org_id):
         raise held()
     evidence = await verify(db, ctx, skill, required=True)
     if (

@@ -220,16 +220,22 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         assert sum(h.state == "released" for h in await db.scalars(select(Reservation))) == 11
         return
     run = await worker.run_once(db, UUID(queued.json()["id"]))
+    assert run is not None
     await db.commit()
     if mode in ("checks_only", "mixed"):
+        assert run.summary is not None
         assert run.status == "completed"
         assert len(requested) == quoted["model_call_count"]
         assert len(list(await db.scalars(select(Reservation)))) == quoted["max_model_calls"]
-        assert run.case_results[-1]["with_skill_checks"] == [[True]]
-        assert run.case_results[-1]["without_skill_checks"] == [[True]]
+        assert run.case_results
+        last = run.case_results[-1]
+        assert isinstance(last, dict)
+        assert last["with_skill_checks"] == [[True]]
+        assert last["without_skill_checks"] == [[True]]
         assert run.summary.get("pass_rate") == (None if mode == "checks_only" else 1)
         return
     if mode == "trigger":
+        assert run.summary is not None
         assert run.status == "completed" and "pass_rate" not in run.summary
         assert len(requested) == 6 and len(list(await db.scalars(select(Reservation)))) == 6
         assert run.summary["trigger_accuracy"] == 0.5 and run.summary["target_recall"] == 0
@@ -239,6 +245,7 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
         assert (await client.get(path.rsplit("/", 1)[0] + "/version-stats")).json() == []
         return
     if mode == "generate":
+        assert run.summary is not None
         assert run.status == "completed" and run.summary["status"] == "proposal"
         assert run.case_results == [
             {"input": "질문", "expected": "요약", "expected_skill": skill.slug}
@@ -282,6 +289,7 @@ async def test_consented_run(client, db, tmp_path, monkeypatch, mode):
             )
         ).status_code == 204
         assert sum(h.state == "released" for h in holds) == 2
+        assert run.usage and run.summary
         assert run.usage["model_calls"] == 10
         assert run.summary["pass_rate"] == 1 and run.summary["trigger_accuracy"] == 0.5
     if mode in ("lost", "cancel"):

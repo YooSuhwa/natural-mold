@@ -76,7 +76,7 @@ async def capabilities(db: DB, ctx: Context):
         "mode": rules.mode,
         "sources": rules.sources,
         "stopped": rules.stopped,
-        "evaluation_enabled": rules.evaluation_enabled and not rules.execution_stopped,
+        "evaluation_enabled": rules.can_evaluate(ctx.tenant_id, ctx.org_id),
     }
 
 

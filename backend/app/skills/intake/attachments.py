@@ -90,15 +90,21 @@ async def upload(db, ctx, key, file, conversation_id):
     return row
 
 
-async def read(db, ctx, data):
+async def read(db, ctx, data, *, staged_hash=None):
     await access(db, ctx, data.conversation_id)
     row = await workflow.load(db, ctx, data.upload_id, lock=True)
     if (
-        row.state != "uploaded"
-        or row.source != "attachment_file"
+        row.source != "attachment_file"
         or row.source_ref["conversation_id"] != data.model_dump(mode="json")["conversation_id"]
-        or utc(row.expires_at) <= now()
     ):
+        raise workflow.conflict()
+    expired = utc(row.expires_at) <= now()
+    if staged_hash is not None and staged_hash != row.content_hash:
+        raise workflow.conflict()
+    if expired and staged_hash and row.state == "expired" and row.source_ref.get("auto_purged"):
+        # Only a previously staged intake can use the receipt left by scheduled GC.
+        return None
+    if row.state != "uploaded" or (expired and staged_hash is None):
         raise workflow.conflict()
     path = stage(row).parent / "upload"
     try:
@@ -112,6 +118,8 @@ async def read(db, ctx, data):
 
 async def receive(db, ctx, key, data):
     raw = await read(db, ctx, data)
+    if raw is None:
+        raise workflow.conflict()
     ref = {"attachment": data.model_dump(mode="json"), "purpose": data.purpose}
     hashed = hashlib.sha256(raw).hexdigest()
     for old in await db.scalars(

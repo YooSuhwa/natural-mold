@@ -124,7 +124,8 @@ async def fetch(url, limit=1024**2):
                         continue
                     if (
                         response.status_code == 429
-                        or response.headers.get("x-ratelimit-remaining") == "0"
+                        or response.status_code == 403
+                        and response.headers.get("x-ratelimit-remaining") == "0"
                     ):
                         raise AppError(
                             "rate_limit",

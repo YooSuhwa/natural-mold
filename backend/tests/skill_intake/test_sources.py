@@ -188,3 +188,54 @@ async def test_pinned_redirects(monkeypatch):
     assert seen == [start, archive, start, archive]
     redirects.extend([archive, start, archive])
     assert await github.fetch(start) == b"test"
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_staged_attachment_outlives_upload_gc_but_not_deletion(
+    client, db, tmp_path, monkeypatch, cancel
+):
+    from app.models.skill_intake import SkillIntake
+
+    await prepare(db, client, monkeypatch, tmp_path)
+    raw = workflow.pack([("SKILL.md", TEXT["content"].encode())])
+    response = await client.post(
+        ROOT + "/attachment-files", headers=KEY, files={"file": ("memo.skill", raw)}
+    )
+    upload_id = response.json()["upload_id"]
+    data = {"upload_id": upload_id}
+    intake = await client.post(ROOT + "/attachment", headers=KEY, json=data)
+    url = ROOT + "/" + intake.json()["id"]
+    await run_job()
+    view = (await client.get(url)).json()
+    proof = {k: view[k] for k in ("report_digest", "decision_digest")}
+    if cancel:
+        assert (await client.delete(ROOT + "/" + upload_id)).status_code == 204
+    upload = await db.get(SkillIntake, UUID(upload_id))
+    upload.expires_at = workflow.now()
+    await db.commit()
+    await workflow.purge(db)
+    assert not workflow.stage(upload).parent.exists()
+    assert (await client.post(ROOT + "/attachment", headers=KEY, json=data)).status_code == 409
+    result = await client.post(url + "/commit", headers=KEY, json=proof)
+    assert result.status_code == (409 if cancel else 201), result.text
+
+
+async def test_last_permitted_github_response(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    import httpx
+
+    class Data(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"last"
+
+    def respond(req):
+        return httpx.Response(200, headers={"x-ratelimit-remaining": "0"}, stream=Data())
+
+    @asynccontextmanager
+    async def client(**kwargs):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as stub:
+            yield stub
+
+    monkeypatch.setattr(github, "outbound_http_client", client)
+    assert await github.fetch("https://api.github.com/repos/sample/memo") == b"last"

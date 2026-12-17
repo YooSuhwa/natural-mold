@@ -258,6 +258,8 @@ async def test_policy_change_requires_fresh_review(client, db, monkeypatch, tmp_
     stale = (await client.get(url)).json()
     assert stale["state"] == "retry_required"
     assert stale["allowed_actions"] == ["retry", "cancel"]
+    assert (await client.get(ROOT, params={"state": before["state"]})).json() == []
+    assert (await client.get(ROOT, params={"state": "retry_required"})).json() == [stale]
     assert (await client.post(url + "/retry", headers=KEY)).status_code == 202
     current = (await client.get(url)).json()
     assert current["expires_at"] == before["expires_at"]
@@ -272,3 +274,30 @@ async def test_policy_change_requires_fresh_review(client, db, monkeypatch, tmp_
     reply = await client.post(url + "/review-request", headers=KEY, json=updated)
     assert reply.status_code == 202
     assert UUID(reply.json()["approval_request_id"]) != first
+
+
+async def test_capabilities_follow_worker_and_rollout(client, db, monkeypatch, tmp_path):
+    await setup(db, client, monkeypatch, tmp_path)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    rules = {"mode": "enforce", "evaluation_enabled": True}
+    tenant.settings = {**tenant.settings, "skill_intake": rules}
+    await db.commit()
+    monkeypatch.setattr(settings, "execution_contract_trials", None)
+    monkeypatch.setattr(settings, "skill_evaluation_enabled", True)
+
+    async def enabled():
+        return (await client.get(ROOT + "/capabilities")).json()["evaluation_enabled"]
+
+    assert await enabled()
+    for key, value in (
+        ("execution_contract_trials", {}),
+        ("execution_contract_stopped", True),
+        ("skill_evaluation_enabled", False),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(settings, key, value)
+            assert not await enabled()
+    for override in ({"stopped": True}, {"execution_stopped": True}, {"mode": "observe"}):
+        tenant.settings = {**tenant.settings, "skill_intake": {**rules, **override}}
+        await db.commit()
+        assert not await enabled()

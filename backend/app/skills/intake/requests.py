@@ -26,14 +26,39 @@ async def mine(db, ctx, state, cursor, limit):
         query = query.where(
             tuple_(SkillIntake.created_at, SkillIntake.id) < (previous.created_at, previous.id)
         )
-    if state:
-        query = query.filter_by(state=state)
-    rows = (
-        await db.scalars(
-            query.order_by(SkillIntake.created_at.desc(), SkillIntake.id.desc()).limit(limit)
+    # Expiry, failed jobs and invalidated evidence can change the public state
+    # before the scheduler persists it. Apply the limit to matching cards.
+    if state == "expired":
+        query = query.where(
+            (SkillIntake.state == "expired")
+            | (SkillIntake.state.not_in(flow.CLOSED) & (SkillIntake.expires_at <= now()))
         )
-    ).all()
-    return [await flow.view(db, row) for row in rows]
+    elif state == "retry_required":
+        query = query.where(
+            SkillIntake.state.in_(
+                ("retry_required", "inspecting", "ready", "awaiting_review", "approved")
+            )
+        )
+    elif state:
+        query = query.filter_by(state=state)
+    query = query.order_by(SkillIntake.created_at.desc(), SkillIntake.id.desc())
+    result = []
+    batch_query = query
+    while len(result) < limit:
+        batch = limit if not state else max(limit, 25)
+        rows = (await db.scalars(batch_query.limit(batch))).all()
+        for row in rows:
+            card = await flow.view(db, row)
+            if not state or card["state"] == state:
+                result.append(card)
+                if len(result) == limit:
+                    return result
+        if len(rows) < batch:
+            break
+        batch_query = query.where(
+            tuple_(SkillIntake.created_at, SkillIntake.id) < (rows[-1].created_at, rows[-1].id)
+        )
+    return result
 
 
 async def retire_review(db, row):

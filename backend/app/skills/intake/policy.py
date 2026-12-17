@@ -44,6 +44,18 @@ class Policy(BaseModel):
     exceptions: list[ExceptionRule] = Field(default_factory=list, max_length=200)
     rescan_auto_hold: bool = True
 
+    def can_evaluate(self, tenant_id: UUID, org_id: UUID) -> bool:
+        from app.authz.execution_mode import available
+
+        return (
+            self.mode == "enforce"
+            and self.evaluation_enabled
+            and not self.stopped
+            and not self.execution_stopped
+            and settings.skill_evaluation_enabled
+            and available(tenant_id, org_id)
+        )
+
 
 async def require_company_org(db, tenant_id, org_id):
     from app.models.organization import Organization
