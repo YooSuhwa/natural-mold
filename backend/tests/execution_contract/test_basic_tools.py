@@ -76,3 +76,31 @@ async def test_queue_pins_version_at_acceptance(db, monkeypatch):
     assert bound and (bound.run.metadata_json or {})["basic_tools_v2"][0] == str(
         item.execution_request_id
     )
+
+
+async def test_calendar_survives_calculator_rollback(db, monkeypatch):
+    from app.agent_runtime.prepared_run_tool_inputs import prepared_tool_set
+    from app.agent_runtime.runtime_agent_preparation import _append_temporal_tools
+
+    cid = await seed_conversation_with_agent()
+    monkeypatch.setattr(settings, "basic_tools_v2", True)
+    monkeypatch.setattr(settings, "calculator_disabled", True)
+    await submit(db, cid)
+    await db.commit()
+    monkeypatch.setattr(settings, "calculator_disabled", False)
+    bound = await queue.claim_next_input(db, conversation_id=cid, context=CTX)
+    assert bound
+    with basic_tools_scope(bound.run.metadata_json):
+        tools = []
+        _append_temporal_tools(tools)
+        prepared = prepared_tool_set(
+            [], create_tool=lambda _: None, allow_mcp=False, stored_policy=False
+        )
+        assert (
+            {tool.name for tool in tools}
+            == prepared.names
+            == {"current_datetime", "resolve_relative_date"}
+        )
+        assert not create_builtin_tool("builtin:calculator")
+        date_tool = create_builtin_tool("builtin:resolve_relative_date")
+        assert date_tool and set(date_tool.args) == {"expression"}

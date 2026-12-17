@@ -78,3 +78,8 @@
 ## 29·99·109 기억 후속 작업
 - memory_trigger_memo, memory_consolidation, memory_settings_reads, memory_service, memory_writes. 모델 호출 전과 응답 후 정책 재조회, 읽기 금지 시 정리 제외, 예약 쓰기 기본 OFF에서 작업 생성 금지. 신규 예약 도구의 검토 제안에 출처 표시, 승인 직전 다시 검사. 직접 제안 API와 일괄 승인도 같은 경계 사용.
 - 기존 코드에서 금지 시 예약 작업·제안 생성과 승인, 모델 대기 중 철회 등 8건 실패 후 통과. 거절된 입력은 예약 쓰기 허용 시에도 제외하는지 설정 두 상태로 확장. 전용 테스트 memory*, agent_memory_settings, member_quota_auxiliary, trigger_refused_request 428 passed, 경고 3건. 시간대 수정 후 전체 주요 84개 경로 1634 passed(기억 보완 전 시작). 기존 출처 없는 제안은 현재 저장 정책을 확인하되 이미 소실된 원래 예약 여부는 복원하지 못함.
+
+## 08·27·28·47·58·108 독립 중지와 진단
+- CALCULATOR_DISABLED는 날짜 v2를 유지하고 새 채팅 요청에서만 계산기와 안내를 제외한다. basic_version 1 기존, 2 날짜와 계산기, 3 날짜만. 3을 모르는 워커는 실행 거부. 기존 3요소 basic_tools_v2 메타데이터 유지. 예약은 S0 우선 규격대로 기존 경로. 미리보기에서 예약에 채팅 전용 안내를 붙이지 않음.
+- 누락된 플래그 재현 중 pytest가 Settings를 출력해 상속된 두 공급자 키가 이 세션의 도구 출력에 노출됨. 해당 임시 로그 삭제, 이번 패치와 커밋 이력·전용 임시 파일에서 값 불검출, 이후 검증 환경에서 제외. 키 교체는 소유자 조치 필요. test_config 합성 표식 출력 실패 재현 후 app_env와 deployment_mode만 표시하도록 변경.
+- 최신 3311/8311 스크립트 채팅 E2E 1 passed (26.9s), PG tool_request_plans basic_version=2, search_version=2 확인. 묶음 회귀 중 앞선 실행의 memory_tools 3회가 누적된 공용 테스트 카운터 때문에 준비 실행 6건 실패. 검증 본문은 유지하고 테스트마다 독립 Counter를 사용하여 재실행 중.

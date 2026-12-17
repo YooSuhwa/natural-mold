@@ -628,6 +628,8 @@ def create_builtin_tool(definition_key: str) -> BaseTool | None:
     from app.agent_runtime.basic_tools import basis_now, build_basic
 
     basis = basis_now()
+    if basis and definition_key == "builtin:calculator" and not basis.calculator:
+        return None
     if basis and definition_key in {
         "builtin:current_datetime",
         "builtin:resolve_relative_date",

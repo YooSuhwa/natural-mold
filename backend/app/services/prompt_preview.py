@@ -107,7 +107,7 @@ async def preview(
     if "## Tool Guidelines" in author:
         warnings.append("saved_guidance")
     blocks = [{"origin": "author", "text": author}]
-    if settings.basic_tools_v2:
+    if settings.basic_tools_v2 and body.context.entry == "chat":
         from app.models.organization import Tenant
         from app.services.tool_request_plan import calendar_zone
         from app.tenancy.limit_usage import company_timezone
@@ -115,14 +115,15 @@ async def preview(
         tenant = await db.get_one(Tenant, ctx.tenant_id)
         context = body.context
         zone = context.timezone
-        if context.entry == "chat":
-            browser = (
-                zone if "timezone" in context.model_fields_set else db.info.get("browser_timezone")
-            )
-            zone = await calendar_zone(
-                db, ctx.user_id, ctx.org_id, browser, company_timezone(tenant.settings).key
-            )
-        blocks.append({"origin": "calendar", "text": calendar_prompt(zone)})
+        browser = (
+            zone if "timezone" in context.model_fields_set else db.info.get("browser_timezone")
+        )
+        zone = await calendar_zone(
+            db, ctx.user_id, ctx.org_id, browser, company_timezone(tenant.settings).key
+        )
+        blocks.append(
+            {"origin": "calendar", "text": calendar_prompt(zone, not settings.calculator_disabled)}
+        )
     names: list[str] = []
     block = await tool_manifest_preview(db, agent, ctx, authz, names=names)
     if block:

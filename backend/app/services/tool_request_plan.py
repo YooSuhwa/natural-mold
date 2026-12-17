@@ -1,3 +1,4 @@
+from enum import IntEnum
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -10,6 +11,12 @@ from app.models.execution_contract import ExecutionRequest
 from app.models.organization import Organization
 from app.models.tool_request_plan import ToolRequestPlan
 from app.services.execution_contract.identity import ContractError
+
+
+class BasicVersion(IntEnum):
+    LEGACY = 1
+    FULL = 2
+    CALENDAR_ONLY = 3
 
 
 async def calendar_zone(
@@ -31,7 +38,9 @@ async def calendar_zone(
 async def pin_tools(db: AsyncSession, req: ExecutionRequest) -> None:
     if not req.org_id:
         raise ContractError("scope_mismatch")
+    basic = BasicVersion.LEGACY
     if settings.basic_tools_v2:
+        basic = BasicVersion.CALENDAR_ONLY if settings.calculator_disabled else BasicVersion.FULL
         req.timezone = await calendar_zone(
             db, req.caller_user_id, req.org_id, db.info.get("browser_timezone"), req.timezone
         )
@@ -48,7 +57,7 @@ async def pin_tools(db: AsyncSession, req: ExecutionRequest) -> None:
             tenant_id=req.tenant_id,
             org_id=req.org_id,
             request_id=req.request_id,
-            basic_version=2 if settings.basic_tools_v2 else 1,
+            basic_version=basic,
             search_digest=version,
             search_version=2 if settings.research_company_keys else 1,
         )
@@ -62,16 +71,17 @@ async def apply_tools(db: AsyncSession, req: ExecutionRequest, run: Conversation
         return
     if (
         (plan.org_id, plan.tenant_id) != (run.org_id, run.tenant_id)
-        or plan.basic_version not in (1, 2)
+        or plan.basic_version not in tuple(BasicVersion)
         or plan.search_version not in (1, 2)
     ):
         raise ContractError("unsupported")
     metadata = dict(run.metadata_json or {})
-    if plan.basic_version == 2:
+    if plan.basic_version != BasicVersion.LEGACY:
         metadata["basic_tools_v2"] = [
             str(req.request_id),
             utc(req.accepted_at).isoformat(),
             req.timezone,
+            plan.basic_version == BasicVersion.FULL,
         ]
     if plan.search_version == 2:
         metadata["search_version"] = 2

@@ -34,6 +34,7 @@ class Basis:
     request: UUID
     accepted: datetime
     zone: str
+    calculator: bool = True
 
 
 _current = ContextVar[Basis | None]("calendar_basis", default=None)
@@ -43,7 +44,14 @@ _current = ContextVar[Basis | None]("calendar_basis", default=None)
 def basic_tools_scope(metadata: Mapping[str, Any] | None) -> Iterator[None]:
     raw = (metadata or {}).get("basic_tools_v2")
     basis = (
-        Basis(UUID(raw[0]), datetime.fromisoformat(raw[1]), ZoneInfo(raw[2]).key) if raw else None
+        Basis(
+            UUID(raw[0]),
+            datetime.fromisoformat(raw[1]),
+            ZoneInfo(raw[2]).key,
+            len(raw) == 3 or raw[3] is True,
+        )
+        if raw
+        else None
     )
     token = _current.set(basis)
     try:
@@ -56,12 +64,12 @@ def basis_now() -> Basis | None:
     return _current.get()
 
 
-def calendar_prompt(zone: str) -> str:
+def calendar_prompt(zone: str, calculator: bool = True) -> str:
     return (
         f"적용 시간대는 {zone}입니다. 현재 날짜와 시각은 current_datetime으로 확인하세요. "
         "상대 날짜는 resolve_relative_date로 요청 접수 시각을 기준으로 해석하세요. "
         "날짜가 필요 없는 작업에서는 두 도구를 호출하지 마세요. "
-        "계산 전에는 단위와 통화를 확인하세요."
+        + ("계산 전에는 단위와 통화를 확인하세요." if calculator else "")
     )
 
 
