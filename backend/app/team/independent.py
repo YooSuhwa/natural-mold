@@ -34,11 +34,19 @@ async def register_job(
     child: ConversationRun,
     item: ConversationRunInput,
 ) -> None:
+    fence = current_run_fence()
     if (
         not settings.team_messaging_enabled
         or not settings.inbox_agent_sources_enabled
         or job.origin != "agent"
         or parent.execution_contract_version != 1
+        or not fence
+        or fence.contract_version != 1
+        or fence.run_id != parent.id
+        or fence.conversation_id != parent.conversation_id
+        or fence.tenant != ctx
+        or not (parent.recovery_runtime_digest or parent.runtime_materialization_sha256)
+        or bool(parent.runtime_materialization_sha256) != bool(parent.runtime_materialized_at)
         or not await enroll_new_chat(db, ctx)
     ):
         return
@@ -93,22 +101,20 @@ async def register_job(
         raise deny()
     item.execution_request_id = result.request_id
     await db.flush()
-    fence = current_run_fence()
-    if fence and fence.run_id == parent.id:
-        parent_actor = await db.scalar(
-            select(Participant).filter_by(
-                request_id=request.request_id, run_id=parent.id, parent_path_id=None
-            )
+    parent_actor = await db.scalar(
+        select(Participant).filter_by(
+            request_id=request.request_id, run_id=parent.id, parent_path_id=None
         )
-        if not parent_actor:
-            raise deny()
-        await join(
-            db,
-            fence,
-            parent_actor.participant_id,
-            delegation=None,
-            pins=Pins(ctx, fence.pins_for(None)),
-        )
+    )
+    if not parent_actor:
+        raise deny()
+    await join(
+        db,
+        fence,
+        parent_actor.participant_id,
+        delegation=None,
+        pins=Pins(ctx, fence.pins_for(None)),
+    )
 
 
 async def registered(

@@ -821,9 +821,17 @@ async def test_delivered_result_links_only_the_matching_child_request(
     assert key not in await message_origins(db, conv, OWNER)
 
 
-@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize(
+    ("enabled", "pinned", "owned"),
+    [(False, True, True), (True, True, True), (True, False, True), (True, True, False)],
+)
 async def test_background_agent_uses_distinct_registered_execution_per_delegation(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, enabled: bool, tmp_path
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: bool,
+    pinned: bool,
+    owned: bool,
+    tmp_path,
 ) -> None:
     from app.models.organization import Organization
     from app.services.execution_contract.admission import request_for_run
@@ -860,18 +868,19 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
 
     original = await request_for_run(db, run.id)
     assert original
-    run.recovery_runtime_digest = "a" * 64
+    run.recovery_runtime_digest = "a" * 64 if pinned else None
     parent_fence = claim_run_owner(run, "parent")
     await db.commit()
-    with run_fence_scope(parent_fence):
+    with run_fence_scope(parent_fence if owned else None):
         first = await _start(db, parent)
         duplicate = await _start(db, parent)
         second = await _start(db, parent, call="call-2")
     assert first.id == duplicate.id != second.id
+    participating = enabled and pinned and owned
     seen = set()
     for job in [first, second]:
         req = await request_for_run(db, job.child_run_id)
-        if enabled:
+        if participating:
             assert req and req.origin_request_id == original.request_id
             assert req.conversation_id == job.child_conversation_id
             assert req.source_id == str(job.id)
@@ -879,7 +888,7 @@ async def test_background_agent_uses_distinct_registered_execution_per_delegatio
             seen.add(req.request_id)
         else:
             assert req is None
-    if enabled:
+    if participating:
         from app.authz.execution_access import Pins
         from app.chat_recovery.fence import RunOwnershipLost
         from app.models.team import Task
