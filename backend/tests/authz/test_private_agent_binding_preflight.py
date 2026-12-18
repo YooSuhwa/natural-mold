@@ -16,7 +16,9 @@ from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.skill import Skill
 from app.schemas.agent import AgentCreate, AgentUpdate
+from app.schemas.prompt_preview import PreviewInput
 from app.services import agent_service
+from app.services.prompt_preview import preview
 
 if TYPE_CHECKING:
     from tests.authz.private_scope_fixture import PrivateScopes
@@ -25,14 +27,14 @@ if TYPE_CHECKING:
 pytest_plugins = ["tests.authz.test_private_agent_api_scope"]
 
 
-@pytest.mark.parametrize("operation", ["create", "update"])
+@pytest.mark.parametrize("operation", ["create", "update", "preview"])
 @pytest.mark.parametrize("kind", ["skill", "mcp", "subagent", "mixed"])
 @pytest.mark.parametrize("missing", [False, True])
 async def test_agent_binding_denial_preserves_pending_sql(
     db: AsyncSession,
     private_scopes: PrivateScopes,
     api_case: ApiCase,
-    operation: Literal["create", "update"],
+    operation: Literal["create", "update", "preview"],
     kind: Literal["skill", "mcp", "subagent", "mixed"],
     missing: bool,
 ) -> None:
@@ -102,6 +104,19 @@ async def test_agent_binding_denial_preserves_pending_sql(
                         sub_agent_ids=sub_ids,
                     ),
                     own,
+                )
+            case "preview":
+                await preview(
+                    db,
+                    Mock(),
+                    own,
+                    PreviewInput(
+                        agent_id=parent.id,
+                        draft=AgentUpdate(
+                            skill_ids=skill_ids, mcp_tool_ids=mcp_ids, sub_agent_ids=sub_ids
+                        ),
+                    ),
+                    parent,
                 )
             case "update":
                 await agent_service.update_agent(

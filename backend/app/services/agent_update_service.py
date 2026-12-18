@@ -77,7 +77,8 @@ async def update_agent(
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
     if data.sub_agent_ids:
-        await check_children(db, context, agent.id, data.sub_agent_ids)
+        with db.no_autoflush:
+            await check_children(db, context, agent.id, data.sub_agent_ids)
     heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))
     await _validate_agent_binding_ids(
         db, _without_kept_broken(data, agent, heal), context, current=agent

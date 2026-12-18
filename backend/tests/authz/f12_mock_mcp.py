@@ -27,9 +27,11 @@ class MockMcpServer:
         *,
         discovery: CallReply | None = None,
         call: CallReply | None = None,
+        tool_name: str = "post_message",
     ) -> None:
         self.discovery = discovery
         self.call = call
+        self.tool_name = tool_name
         self.requests: list[tuple[str, dict[str, str]]] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -53,8 +55,8 @@ class MockMcpServer:
             return httpx.Response(202)
         if method == "tools/list":
             tool = {
-                "name": "post_message",
-                "description": "post",
+                "name": self.tool_name,
+                "description": "post" if self.tool_name == "post_message" else "read",
                 "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}},
             }
             return _result(body["id"], {"tools": [tool]})
