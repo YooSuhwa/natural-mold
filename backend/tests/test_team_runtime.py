@@ -59,6 +59,53 @@ async def test_unpriced_active_batch_never_leaves_database(db, priced, monkeypat
     assert not await db.scalar(select(Delivery.id))
 
 
+async def test_batch_changed_during_checkpoint_read_cannot_be_confirmed(db, priced, monkeypatch):
+    from app.team import live
+
+    root, a, b = priced
+    one = await send(db, a, "first", "report", "first", to=root.task_id)
+    two = await send(db, b, "second", "report", "second", to=root.task_id)
+    await db.commit()
+    read = live.checkpoint_messages
+
+    async def change(saver, saved):
+        messages = await read(saver, saved)
+        await db.refresh(two)
+        assert two.state == "inflight"
+        two.version += 1
+        await db.commit()
+        return messages
+
+    monkeypatch.setattr(live, "checkpoint_messages", change)
+
+    class Model(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    graph = create_agent(
+        Model(responses=[AIMessage("done", id="output")]),
+        middleware=[TeamModelMiddleware()],
+        checkpointer=InMemorySaver(),
+    )
+    fence = root.fence
+    with run_fence_scope(fence):
+        await graph.ainvoke(
+            {"messages": [HumanMessage("task")]},
+            {
+                "configurable": run_configurable(
+                    str(fence.conversation_id), fence.run_id, fence.tenant.tenant_id
+                )
+            },
+            durability="sync",
+        )
+    for row in (one, two):
+        await db.refresh(row)
+        assert row.model_output_id == "output"
+        assert row.state == "inflight" and not row.read_at and not row.consuming_checkpoint
+    delivery = (await db.scalars(select(Delivery))).one()
+    assert delivery.active and delivery.state == "dispatched"
+
+
 async def test_active_graph_receives_and_answers_once(db, priced):
     root, a, b = priced
     q = await send(db, a, "question", "question", "대상 지역?", to=root.task_id)

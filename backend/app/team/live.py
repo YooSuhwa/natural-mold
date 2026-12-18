@@ -270,6 +270,7 @@ async def observe_output(
 
 
 async def confirm_saved(fence: RunFence) -> None:
+    """Release the run lock before saver I/O, then fence and match the entire batch again."""
     from app.team.split import child_scope
 
     child = active_child() or child_scope.get()
@@ -281,53 +282,59 @@ async def confirm_saved(fence: RunFence) -> None:
         session = await runtime_session(db, fence)
         if not session:
             return
-        _, receiver = await session.begin(db)
-        rows = (
-            await db.scalars(
-                select(Message)
-                .filter_by(
-                    team_id=session.team_id,
-                    recipient_id=session.task_id,
-                    state="inflight",
-                    consuming_run_id=fence.run_id,
-                    consuming_generation=fence.generation,
-                )
-                .where(Message.model_output_id.is_not(None))
-            )
-        ).all()
-        if not rows:
-            return
-        if child:
-            saved = await saver.aget_tuple(
-                {
-                    "configurable": {
-                        "thread_id": str(fence.conversation_id),
-                        "checkpoint_ns": child.namespace,
-                        "moldy_run_id": str(fence.run_id),
-                        CHECKPOINT_TENANT_KEY: str(fence.tenant.tenant_id),
-                    }
-                }
-            )
-            if not saved or not checked_child_id(
-                saved,
-                fence.conversation_id,
-                fence.run_id,
-                fence.tenant.tenant_id,
-                child.namespace,
-                child.tool_call_id,
-            ):
-                return
-        else:
-            saved = await run_checkpoint(
-                fence.conversation_id, fence.run_id, saver=saver, tenant_id=fence.tenant.tenant_id
-            )
-            if not saved:
-                return
-        outputs = {
-            m.id for m in await checkpoint_messages(saver, saved) if isinstance(m, AIMessage)
+        await session.begin(db)
+        inflight = select(Message).filter_by(
+            team_id=session.team_id,
+            recipient_id=session.task_id,
+            state="inflight",
+            consuming_run_id=fence.run_id,
+            consuming_generation=fence.generation,
+        )
+        batch = {
+            row.id: (row.version, row.model_output_id, row.model_event_id)
+            for row in await db.scalars(inflight)
         }
-        if not all(row.model_output_id in outputs for row in rows):
+        if not batch or any(not output or not event for _, output, event in batch.values()):
             return
+    if child:
+        saved = await saver.aget_tuple(
+            {
+                "configurable": {
+                    "thread_id": str(fence.conversation_id),
+                    "checkpoint_ns": child.namespace,
+                    "moldy_run_id": str(fence.run_id),
+                    CHECKPOINT_TENANT_KEY: str(fence.tenant.tenant_id),
+                }
+            }
+        )
+        if not saved or not checked_child_id(
+            saved,
+            fence.conversation_id,
+            fence.run_id,
+            fence.tenant.tenant_id,
+            child.namespace,
+            child.tool_call_id,
+        ):
+            return
+    else:
+        saved = await run_checkpoint(
+            fence.conversation_id, fence.run_id, saver=saver, tenant_id=fence.tenant.tenant_id
+        )
+        if not saved:
+            return
+    outputs = {m.id for m in await checkpoint_messages(saver, saved) if isinstance(m, AIMessage)}
+    if not all(output in outputs for _, output, _ in batch.values()):
+        return
+    async with open_run_session(fence) as db:
+        current = await runtime_session(db, fence)
+        if not current or (current.team_id, current.task_id) != (session.team_id, session.task_id):
+            raise deny()
+        _, receiver = await current.begin(db)
+        rows = (await db.scalars(inflight.with_for_update())).all()
+        if batch != {
+            row.id: (row.version, row.model_output_id, row.model_event_id) for row in rows
+        }:
+            raise deny()
         receipt = await db.scalar(
             select(Delivery)
             .filter_by(

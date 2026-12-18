@@ -236,6 +236,41 @@ async def test_intermediate_lookup_preserves_consumed_answer(
     await required_roundtrip(db, tmp_path, monkeypatch, False, decision, "personal", lookup=True)
 
 
+async def test_checkpoint_reader_never_waits_holding_the_run_lock(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    from contextlib import asynccontextmanager
+    from contextvars import ContextVar
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.team import live
+
+    sessions = live.open_run_session
+    read = live.checkpoint_messages
+    current: ContextVar[AsyncSession | None] = ContextVar("current_session", default=None)
+    observations = []
+
+    @asynccontextmanager
+    async def track(fence):
+        async with sessions(fence) as transaction:
+            token = current.set(transaction)
+            try:
+                yield transaction
+            finally:
+                current.reset(token)
+
+    async def observe(saver, saved):
+        transaction = current.get()
+        observations.append(transaction is not None and transaction.in_transaction())
+        return await read(saver, saved)
+
+    monkeypatch.setattr(live, "open_run_session", track)
+    monkeypatch.setattr(live, "checkpoint_messages", observe)
+    await required_roundtrip(db, tmp_path, monkeypatch, False, None, "personal")
+    assert observations == [False, False]
+
+
 async def test_directory_and_glob_before_required_question(
     concurrent_sqlite_sessions, db, tmp_path, monkeypatch
 ):
