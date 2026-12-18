@@ -323,6 +323,9 @@ async def required_roundtrip(
                     )
                 )
             assert "서울 조사" in content, seen
+            receipt = json.loads(str(tools[-1].content))
+            assert receipt["message_id"] == receipt["question_id"]
+            assert "final text" in receipt["on_answer"]
             if lookup:
                 completed.append("verify")
                 return respond(call("list_teammates", "verify"))

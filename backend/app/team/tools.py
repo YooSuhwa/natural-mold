@@ -236,6 +236,12 @@ async def _execute(name: str, **args: Any) -> str:
                 }
                 if row.kind == "question":
                     result["question_id"] = str(row.id)
+                    if parked:
+                        result["on_answer"] = (
+                            "A reply or decision automatically resumes this assignment. "
+                            "Your final text is delivered to the parent as your report. "
+                            "Do not send the same result separately with send_team_message."
+                        )
             reference_task = s.task_id
         except (ContractError, GateRejected, ValueError) as exc:
             await db.rollback()
@@ -345,8 +351,10 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
     if child and split:
         common[-1].description = (
             "Send a report, share or question to an ID from a prior list_teammates "
-            "result. Never guess an ID. In collaborative assignments set "
-            "required=true for a question that pauses this assignment until answered. "
+            "result. A listed data source may be waiting silently for your question. "
+            "If your work needs facts from a teammate, ask them directly using "
+            "kind=question and required=true. This pauses your work until answered. "
+            "Never guess an ID or substitute hypothetical data. "
             "Call a required question alone. Select only the requested recipient, never "
             "contact another teammate to confirm a scope listed in the directory. "
             "A received reply or decision resolves the question immediately. "
