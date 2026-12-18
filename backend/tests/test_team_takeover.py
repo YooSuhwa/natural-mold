@@ -89,8 +89,8 @@ async def _restart(
     saver = checkpointer.get_checkpointer()
     calls = []
 
-    source_replied = asyncio.Event()
-    scripts = install_model(monkeypatch, calls, dynamic, seed, state, source_replied)
+    milestones = {key: asyncio.Event() for key in ("reply", "sent", "heard", "finished")}
+    scripts = install_model(monkeypatch, calls, dynamic, seed, state, milestones)
     if interrupt:
         calls.extend(await interrupt(seed))
         if state == "before":
@@ -336,8 +336,14 @@ async def _restart(
     assert task
     if state == "listening":
         try:
-            await asyncio.wait_for(source_replied.wait(), 20)
+            await asyncio.wait_for(milestones["reply"].wait(), 20)
             assert calls[:4] == ["parent", "writer", "writer", "source"], calls
+            async with asyncio.timeout(20):
+                await milestones["sent"].wait()
+                await milestones["heard"].wait()
+            assert sorted(calls[4:6]) == ["source", "writer"], calls
+            await asyncio.wait_for(milestones["finished"].wait(), 20)
+            assert calls[-1] == "finished", calls
             finished, _ = await asyncio.wait({task}, timeout=20)
             assert task in finished, calls
             await task
@@ -462,7 +468,7 @@ async def test_worker_admits_split_with_real_child_config(
         await release_unclaimed(start)
 
 
-def install_model(monkeypatch, calls, dynamic, seed, state, source_replied=None):
+def install_model(monkeypatch, calls, dynamic, seed, state, milestones=None):
     def step(self, messages, *args, **kwargs):
         last = messages[-1]
         tools = [m for m in messages if isinstance(m, ToolMessage)]
@@ -534,8 +540,15 @@ def install_model(monkeypatch, calls, dynamic, seed, state, source_replied=None)
 
         def peer_step(self, messages, *args, **kwargs):
             result = peer(self, messages, *args, **kwargs)
-            if source_replied and calls[-1] == "source":
-                source_replied.set()
+            if milestones is not None:
+                message = result.generations[0].message
+                assert isinstance(message, AIMessage)
+                if message.tool_calls and message.tool_calls[0]["name"] == "reply_team_message":
+                    milestones["reply"].set()
+                elif message.id in ("sent", "heard"):
+                    milestones[message.id].set()
+                elif message.content == "finished":
+                    milestones["finished"].set()
             return result
 
         step = peer_step
