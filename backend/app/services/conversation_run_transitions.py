@@ -92,6 +92,7 @@ async def _transition(
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
     require_unstarted: bool = False,
+    require_owned_cancel: bool = False,
     run_metrics: RunMetricsAccumulator,
     model_name: str,
     terminal_event_for_status: Callable[[TerminalRunState], dict[str, Any]] | None = None,
@@ -141,6 +142,15 @@ async def _transition(
             run = await session.get(ConversationRun, run_id, with_for_update=True)
             if run is not None and run.owner_generation > 0:
                 raise RunOwnershipLost("Missing terminal ownership")
+        if require_owned_cancel and (
+            fence is None
+            or run is None
+            or status != "canceled"
+            or run.status != "canceling"
+            or run.cancel_reason not in {"stop", "steer"}
+            or run.worker_instance_id != cancellation_ack_worker_id
+        ):
+            raise RunOwnershipLost("No pending cancellation for this worker")
         if require_unstarted and (run is None or run.status != "queued" or run.worker_instance_id):
             raise RunOwnershipLost("Run already claimed")
         if run is None:

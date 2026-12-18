@@ -140,3 +140,78 @@ async def test_only_committed_terminal_decision_can_finalize_fenced_output() -> 
     async with TestSession() as db:
         record = await trace_storage.get_trace_by_msg_id(db, run_id)
         assert record is not None and record.status == "failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["cancel", "steer", "replacement", "still_running", "shutdown"])
+async def test_rejected_checkpoint_only_acknowledges_own_pending_cancel(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    import asyncio
+    from collections.abc import AsyncGenerator
+
+    from app.dependencies import CurrentUser
+    from app.services import conversation_run_execution, conversation_run_worker
+    from app.services.conversation_run_fence import lock_run_fence
+    from app.services.prepared_conversation_start import PreparedRunStart
+    from tests.authz.run_fixture_config import run_fixture_config
+
+    owner = await _owned_run()
+    cfg = await run_fixture_config(owner.run_id, TestSession)
+    registry = conversation_run_worker.RunTaskRegistry(worker_instance_id=owner.worker_instance_id)
+
+    async def started(**kwargs: object):
+        async with TestSession() as db:
+            current = await db.get_one(ConversationRun, owner.run_id)
+            db.expunge(current)
+            return PreparedRunStart(current, True), cfg, kwargs["input_payload"]
+
+    async def pause_poll(*args: object) -> None:
+        await asyncio.Event().wait()
+
+    entered = False
+
+    async def checkpoint(*args: object, **kwargs: object) -> AsyncGenerator[str, None]:
+        nonlocal entered
+        entered = True
+        async with TestSession() as db:
+            run = await lock_run_fence(db, owner)
+            if mode == "replacement":
+                claim_run_owner(run, owner.worker_instance_id)
+            if mode == "still_running":
+                raise RunOwnershipLost()
+            reason = mode if mode in {"shutdown", "steer"} else "stop"
+            await conversation_run_service.request_cancel_run(db, run, reason=reason)
+            await db.commit()
+            await lock_run_fence(db, owner)
+        yield "unreachable"
+
+    monkeypatch.setattr(conversation_run_execution, "prepare_owned_start", started)
+    monkeypatch.setattr(conversation_run_worker, "_heartbeat_until_terminal", pause_poll)
+    ctx = await conversation_run_worker.start_conversation_run(
+        run_id=owner.run_id,
+        conversation_id=owner.conversation_id,
+        cfg=cfg,
+        user=CurrentUser(
+            id=TEST_USER_ID, email="test@example.com", name="Test", is_super_user=True
+        ),
+        input_payload={},
+        moldy_source="chat",
+        executor_fn=checkpoint,
+        registry=registry,
+        recovery_fence=owner,
+    )
+    task = registry.get(owner.run_id)
+    assert task is not None
+    await asyncio.wait_for(task, timeout=5)
+    assert entered
+    async with TestSession() as db:
+        durable = await db.get_one(ConversationRun, owner.run_id)
+        record = await trace_storage.get_trace_by_msg_id(db, str(owner.run_id))
+        if mode in {"cancel", "steer"}:
+            assert durable.status == "canceled" and not durable.is_active
+            assert ctx.broker.last_event_id == f"{owner.run_id}-canceled"
+            assert record and [event["id"] for event in record.events] == [ctx.broker.last_event_id]
+        else:
+            assert durable.status == ("running" if mode == "still_running" else "canceling")
+            assert durable.is_active and record is None and not ctx.broker.last_event_id

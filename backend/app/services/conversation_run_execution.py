@@ -151,7 +151,8 @@ async def _run_conversation(
         except (ExecutionPermissionChanged, ExecutionAuthorityUnavailable):
             private_callbacks = False
 
-    executor_exhausted_normally = False
+    defer_terminal_delivery = False
+    require_owned_cancel = False
     refused_input = RefusedTurnInputs()
     terminal_delivery = OwnerTerminalDelivery(
         run_id=ctx.run_id,
@@ -287,7 +288,7 @@ async def _run_conversation(
                     compat_seq = _publish_yielded_chunk_if_needed(
                         ctx, chunk, compat_seq, broker=terminal_delivery
                     )
-        executor_exhausted_normally = True
+        defer_terminal_delivery = True
 
         if ctx.has_stream_error():
             final_status = "failed"
@@ -320,7 +321,15 @@ async def _run_conversation(
             error_code = "authority_revoked"
             error_message = "실행 권한이 변경되어 작업을 중단했습니다."
     except RunOwnershipLost:
-        finalize_needed = False
+        # A stop can invalidate a checkpoint read before the heartbeat sees it.
+        # Only the locked terminal transition may distinguish this from takeover.
+        require_owned_cancel = (
+            fence is not None and registry.cancel_reason(run_id) != "ownership_lost"
+        )
+        finalize_needed = require_owned_cancel
+        if require_owned_cancel:
+            final_status = "canceled"
+            defer_terminal_delivery = True
     except asyncio.CancelledError:
         cancel_reason = registry.cancel_reason(run_id)
         if cancel_reason == "ownership_lost":
@@ -376,7 +385,7 @@ async def _run_conversation(
                     "run heartbeat ended unexpectedly run_id=%s", run_id, exc_info=not protected
                 )
 
-        if executor_exhausted_normally:
+        if defer_terminal_delivery:
             terminal_delivery.remove_staged_terminal_from_trace()
 
         async def _finalize_trace_for_status(
@@ -418,6 +427,7 @@ async def _run_conversation(
                     run_id,
                     final_status,
                     **({"require_unstarted": True} if rejected_before_start else {}),
+                    **({"require_owned_cancel": True} if require_owned_cancel else {}),
                     error_code=error_code,
                     error_message=error_message,
                     connection=connection,
@@ -466,7 +476,7 @@ async def _run_conversation(
                     terminal_event_for_status=(
                         lambda status: terminal_delivery.terminal_events_for_status(status)[1]
                     )
-                    if executor_exhausted_normally
+                    if defer_terminal_delivery
                     else None,
                 )
                 terminal_status_committed = final_run is not None
@@ -476,7 +486,7 @@ async def _run_conversation(
                 has_goal_attempt = final_run is not None and bool(
                     (final_run.metadata_json or {}).get("goal_attempt_id")
                 )
-                if final_run is not None and executor_exhausted_normally:
+                if final_run is not None and defer_terminal_delivery:
                     live_terminal, persisted_terminal = (
                         terminal_delivery.terminal_events_for_status(effective_status)
                     )
