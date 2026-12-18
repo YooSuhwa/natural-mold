@@ -85,25 +85,44 @@ async def test_two_warning_writers_send_one_per_threshold_and_period(
                 await db.commit()
             writers = 4
             async with AsyncExitStack() as stack:
-                for _ in range(writers):
-                    connection = await stack.enter_async_context(engine.connect())
-                    assert await connection.scalar(text("select 1")) == 1
+                prepared = [await stack.enter_async_context(sessions()) for _ in range(writers)]
+                readers = await asyncio.gather(
+                    *(limit_alerts.recipients(session, week, subject) for session in prepared)
+                )
+                assert all(ME.id in users for users in readers)
+                pids = [
+                    await session.scalar(text("select pg_backend_pid()")) for session in prepared
+                ]
+                assert None not in pids and len(set(pids)) == writers
+
+            logger = limit_alerts.logger
+            monkeypatch.setattr(logger, "handlers", [*logger.handlers, caplog.handler])
+
+            async def check_delivery() -> None:
+                warnings = [
+                    record
+                    for record in caplog.records
+                    if record.name == logger.name and record.levelname == "WARNING"
+                ]
+                assert not any(
+                    record.exc_info and isinstance(record.exc_info[1], TimeoutError)
+                    for record in warnings
+                )
+                assert not warnings
+                async with sessions() as db:
+                    rows = list(await db.scalars(select(Notification).filter_by(user_id=ME.id)))
+                    delivered = [(r.payload["period_kind"], r.payload["threshold"]) for r in rows]
+                    assert len(set(delivered)) == len(delivered)
+                    assert ("week", 100) in delivered
+                    assert ("month", 100) in delivered
+                    assert sorted(delivered) == [("month", 100), ("week", 100)]
+
             await asyncio.gather(
                 *(limit_alerts.send_alerts([week, month], subject) for _ in range(writers))
             )
+            await check_delivery()
             await limit_alerts.send_alerts([replace(week, used=Decimal(8))], subject)
-            failures = [
-                record.exc_info[0].__name__ if record.exc_info and record.exc_info[0] else "unknown"
-                for record in caplog.records
-                if record.name == limit_alerts.__name__ and record.levelname == "WARNING"
-            ]
-            assert not failures
-            async with sessions() as db:
-                rows = list(await db.scalars(select(Notification).filter_by(user_id=ME.id)))
-                assert sorted((r.payload["period_kind"], r.payload["threshold"]) for r in rows) == [
-                    ("month", 100),
-                    ("week", 100),
-                ]
+            await check_delivery()
         finally:
             await engine.dispose()
 
