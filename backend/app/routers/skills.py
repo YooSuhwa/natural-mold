@@ -85,6 +85,9 @@ async def create_text_skill(
     authz: AuthzService = Depends(get_authz),
 ):
     await require_create_skill(authz, context)
+    from app.skills.intake.workflow import legacy_submission
+
+    await legacy_submission(db, context, request, "text", data)
     try:
         skill = await skill_service.create_text_skill(
             db,
@@ -298,7 +301,14 @@ async def get_text_content(
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
     if skill.kind != "text":
         raise invalid_skill_package("only text skills expose plain content")
-    content = await skill_service.read_text_content(skill)
+    from app.skills.intake.evidence import read_verified_files
+
+    checked = await read_verified_files(db, context, skill)
+    content = (
+        checked["SKILL.md"].decode("utf-8")
+        if checked is not None
+        else await skill_service.read_text_content(skill)
+    )
     return SkillTextContentResponse(content=content)
 
 
@@ -425,10 +435,15 @@ async def export_package_skill(
     authz: AuthzService = Depends(get_authz),
 ) -> Response:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
+    from app.skills.intake.evidence import read_verified_files
+
+    verified = await read_verified_files(db, context, skill, publish=True)
     if skill.kind != "package":
         raise invalid_skill_package("only package skills can be exported")
     try:
-        zip_bytes = build_installed_skill_zip_bytes(skill, include_evals=include_evals)
+        zip_bytes = build_installed_skill_zip_bytes(
+            skill, include_evals=include_evals, verified=verified
+        )
     except ValueError as exc:
         raise invalid_skill_package(str(exc)) from None
     filename = f"{skill_service.slugify(skill.slug or skill.name)}.skill"

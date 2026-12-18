@@ -286,6 +286,7 @@ async def test_validate_persists_result(client: AsyncClient, db: AsyncSession) -
     assert body["compatibility_result"]["targets"]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_returns_skill_response(
     client: AsyncClient,
     db: AsyncSession,
@@ -308,6 +309,7 @@ async def test_confirm_returns_skill_response(
     assert body["slug"] == "notes"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_completed_session_is_idempotent(
     client: AsyncClient,
     db: AsyncSession,
@@ -335,6 +337,7 @@ async def test_confirm_completed_session_is_idempotent(
     assert len(result.scalars().all()) == 1
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_improve_conflict_returns_409(
     client: AsyncClient,
     db: AsyncSession,

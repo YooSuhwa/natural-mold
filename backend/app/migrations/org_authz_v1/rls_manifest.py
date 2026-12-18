@@ -28,6 +28,8 @@ ACCOUNTING_READ_TABLES: Final = frozenset(
     {"execution_reservations", "execution_reservation_scopes", "execution_charge_links"}
 )
 
+SEPARATE_READ_TABLES: Final = ACCOUNTING_READ_TABLES | {"skill_catalog_verdicts"}
+
 DIRECT_TENANT: Final = frozenset(
     {
         "execution_attempts",
@@ -38,6 +40,9 @@ DIRECT_TENANT: Final = frozenset(
         "execution_effects",
         "execution_participants",
         "execution_requests",
+        "skill_intakes",
+        "skill_inspections",
+        "skill_installations",
         "execution_reservation_scopes",
         "execution_reservations",
         "access_requests",
@@ -188,6 +193,8 @@ PLATFORM_ONLY: Final = frozenset(
         "account_signup_challenges",
         "account_mail_limits",
         "job_workers",
+        "platform_skill_inspections",
+        "skill_github_request_window",
         "_m11_dedup_connection_snapshot",
         "_m11_dedup_tool_remap",
         "_m11_tool_backfill_provenance",
@@ -227,6 +234,7 @@ RUNTIME_EXEMPT: Final = frozenset(
 
 
 class SpecialTable(StrEnum):
+    SKILL_VERDICTS = "skill_catalog_verdicts"
     TENANTS = "tenants"
     TEMPLATES = "templates"
     HEALTH_HISTORY = "health_check_history"

@@ -21,7 +21,7 @@ from app.services.skill_evaluation_worker_types import (
     SkillEvaluationResult,
 )
 from app.skills.creation import TextSkillCreation
-from tests.authz.unit_scope_fixture import create_test_text_skill, unit_context
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID, create_test_text_skill, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
 pytestmark = pytest.mark.asyncio
@@ -115,6 +115,7 @@ async def _wait_for_status(run_id: uuid.UUID, status: str) -> SkillEvaluationRun
     raise AssertionError(f"run did not reach status {status}")
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_preserves_running_cancellation_after_evaluator_returns(
     db: AsyncSession,
     tmp_path: Path,
@@ -128,7 +129,7 @@ async def test_worker_preserves_running_cancellation_after_evaluator_returns(
         await worker.start(TestSession)
         try:
             worker.reserve_slot()
-            worker.enqueue(run.id, tenant_id=uuid.uuid4(), user_id=uuid.uuid4(), reserved=True)
+            worker.enqueue(run.id, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID, reserved=True)
             started = await asyncio.wait_for(evaluator.started.get(), timeout=1)
             assert started == run.id
 
@@ -148,6 +149,7 @@ async def test_worker_preserves_running_cancellation_after_evaluator_returns(
     assert cancelled.completed_at is not None
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_commits_grading_state_before_evaluator_starts(
     db: AsyncSession,
     tmp_path: Path,
@@ -190,6 +192,7 @@ async def test_worker_commits_grading_state_before_evaluator_starts(
     assert evaluator_started_after_commit.is_set()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_stops_when_evaluator_checkpoint_sees_cancelled_run(
     db: AsyncSession,
     tmp_path: Path,
@@ -203,7 +206,7 @@ async def test_worker_stops_when_evaluator_checkpoint_sees_cancelled_run(
         await worker.start(TestSession)
         try:
             worker.reserve_slot()
-            worker.enqueue(run.id, tenant_id=uuid.uuid4(), user_id=uuid.uuid4(), reserved=True)
+            worker.enqueue(run.id, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID, reserved=True)
             started = await asyncio.wait_for(evaluator.started.get(), timeout=1)
             assert started == run.id
 

@@ -6,7 +6,7 @@ from alembic import op
 from app.migrations.org_authz_v1.rls_policies import create_policy_sql, enable_sql, table_policy
 
 revision = "a_db34_tool_plans"
-down_revision = "i118_execution_contract"
+down_revision = "i121d_github_window"
 branch_labels = None
 depends_on = None
 

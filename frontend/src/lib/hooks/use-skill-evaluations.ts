@@ -1,5 +1,6 @@
 'use client'
 
+import type { EvaluationOptions } from '@/lib/types/skill-evaluation'
 import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { skillEvaluationsApi } from '@/lib/api/skill-evaluations'
@@ -40,11 +41,19 @@ export const skillEvaluationKeys = {
   ) => ['skills', skillId, 'evaluations', evaluationSetId, 'runs', runId, 'case-feedback'] as const,
 }
 
-export function useSkillEvaluationSets(skillId: string | null | undefined) {
+export function useSkillEvaluationSets(skillId: string | null | undefined, archived = false) {
   return useQuery({
-    queryKey: skillEvaluationKeys.sets(skillId),
-    queryFn: () => skillEvaluationsApi.listSets(requireQueryId(skillId, 'skillId')),
+    queryKey: archived
+      ? skillEvaluationKeys.set(skillId, 'archive')
+      : skillEvaluationKeys.sets(skillId),
+    queryFn: () => skillEvaluationsApi.listSets(requireQueryId(skillId, 'skillId'), archived),
     enabled: !!skillId,
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (set) => set.latest_run && ACTIVE_EVALUATION_RUN_STATUSES.has(set.latest_run.status),
+      )
+        ? 2000
+        : false,
   })
 }
 
@@ -92,7 +101,7 @@ export function useCreateSkillEvaluationSet(skillId: string) {
 
 export function useEstimateSkillEvaluationRun(skillId: string, evaluationSetId: string) {
   return useMutation({
-    mutationFn: (baselineComparison: boolean) =>
+    mutationFn: (baselineComparison: boolean | EvaluationOptions) =>
       skillEvaluationsApi.estimateRun(skillId, evaluationSetId, baselineComparison),
   })
 }
@@ -100,7 +109,7 @@ export function useEstimateSkillEvaluationRun(skillId: string, evaluationSetId: 
 export function useCreateSkillEvaluationRun(skillId: string, evaluationSetId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (baselineComparison: boolean) =>
+    mutationFn: (baselineComparison: boolean | EvaluationOptions) =>
       skillEvaluationsApi.createRun(skillId, evaluationSetId, baselineComparison),
     onSuccess: () => {
       invalidateSkillEvaluationCaches(qc, skillId, evaluationSetId)
@@ -134,6 +143,8 @@ export function useInvalidateSkillMetricsOnRunCompletion(
 
   useEffect(() => {
     if (hadActiveRef.current && !hasActive && skillId) {
+      qc.invalidateQueries({ queryKey: skillEvaluationKeys.sets(skillId), exact: true })
+      qc.invalidateQueries({ queryKey: skillQueryKeys.detail(skillId), exact: true })
       qc.invalidateQueries({ queryKey: skillEvaluationKeys.versionStats(skillId) })
       qc.invalidateQueries({ queryKey: skillQueryKeys.feedback(skillId) })
       qc.invalidateQueries({ queryKey: skillQueryKeys.usageRoot(skillId) })

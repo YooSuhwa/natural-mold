@@ -715,6 +715,9 @@ documents:
   - path: output/abcd/A/status.md
     lifecycle: generated-evidence
     status: generated
+  - path: output/abcd/D/status.md
+    lifecycle: generated-evidence
+    status: generated
   - path: scripts/ag_ui_acceptance/README.md
     lifecycle: canonical-current
     status: current

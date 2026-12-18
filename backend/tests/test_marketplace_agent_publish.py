@@ -369,6 +369,7 @@ async def test_patch_agent_item_rejects_public_stdio_mcp_dependency(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_patch_agent_item_rejects_shared_skill_dependency(
     client: AsyncClient,
     db: AsyncSession,
@@ -488,6 +489,7 @@ async def test_publish_agent_preserves_fallback_model_descriptors(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_publish_agent_rejects_secret_like_payload(
     client: AsyncClient,
     db: AsyncSession,

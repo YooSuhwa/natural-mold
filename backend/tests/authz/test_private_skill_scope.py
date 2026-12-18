@@ -36,6 +36,12 @@ class SkillCase:
 
 @pytest.fixture
 async def skill_case(db: AsyncSession, private_scopes: PrivateScopes) -> SkillCase:
+    from app.models.organization import Tenant
+
+    for scope in (private_scopes.first, private_scopes.second):
+        tenant = await db.get_one(Tenant, scope.tenant_id)
+        tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
+    await db.flush()
     creation = TextSkillCreation(
         name="Scoped fixture",
         slug="scoped-fixture",

@@ -85,3 +85,6 @@ certs/
 /docker/document-engines/
 
 /.verify-moldy/
+
+/docker/skill-inspector/local-image.id
+/docker/skill-inspector/.build.*/

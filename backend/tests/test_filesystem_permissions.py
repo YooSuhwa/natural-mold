@@ -737,7 +737,10 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
     mock_stream: MagicMock,
     mock_checkpointer: MagicMock,
     tmp_path: Path,
+    db,
 ) -> None:
+    from decimal import Decimal
+
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
     from app.agent_runtime.filesystem_permissions import build_filesystem_permissions
 
@@ -766,20 +769,46 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
         }
     ]
 
+    from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware
+    from app.models.skill import Skill
+    from tests.conftest import TestSession, seed_agent
+
+    ctx = unit_context(TEST_USER_ID)
+    _, _, agent = await seed_agent(db, monthly_spend_limit=Decimal("1"))
+    db.add(
+        Skill(
+            id=uuid.UUID(agent_skills[0]["id"]),
+            user_id=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            org_id=ctx.org_id,
+            slug="selected",
+            name="Selected",
+            kind="package",
+            storage_path=str(skill_src),
+        )
+    )
+    await db.commit()
     with (
+        patch("app.database.async_session", TestSession),
+        patch("app.agent_runtime.runtime.usage_guard.async_session", TestSession),
         patch("app.agent_runtime.runtime_component_builder._DATA_DIR", mock_data_dir),
         patch(
             "app.agent_runtime.runtime_component_builder.resolve_runtime_credentials",
             new_callable=AsyncMock,
         ),
     ):
-        async for _ in execute_agent_stream(_cfg(agent_skills=agent_skills), []):
+        cfg = _cfg(agent_id=str(agent.id), agent_skills=agent_skills)
+        async for _ in execute_agent_stream(cfg, []):
             pass
 
     build_kwargs = mock_build.call_args[1]
+    guards = [
+        m for m in build_kwargs["middleware"] or [] if isinstance(m, UsageLimitGuardMiddleware)
+    ]
+    assert [guard.subject.agent_id for guard in guards] == [agent.id]
     assert build_kwargs["permissions"] == build_filesystem_permissions(
         thread_id="thread-a",
-        agent_id="agent-a",
+        agent_id=str(agent.id),
         user_id="00000000-0000-0000-0000-000000000001",
         selected_skill_slugs=["selected"],
     )

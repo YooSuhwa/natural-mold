@@ -15,6 +15,10 @@ def refresh_package_metadata(skill: Skill) -> None:
     skill.content_hash = compute_package_tree_hash(root)
     metadata = dict(skill.package_metadata or {})
     metadata["files"] = [file.path for file in files if not file.is_dir]
+    metadata["has_scripts"] = any(
+        path.lower().endswith((".py", ".js", ".mjs", ".cjs")) for path in metadata["files"]
+    )
+    metadata["has_shell"] = any(path.lower().endswith(".sh") for path in metadata["files"])
     skill.package_metadata = metadata
 
 

@@ -41,6 +41,7 @@ def _zip_with(files: dict[str, str]) -> bytes:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_create_generates_revision_changelog(
     db: AsyncSession,
     tmp_path: Path,
@@ -93,6 +94,7 @@ async def test_confirm_create_generates_revision_changelog(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_improve_generates_diff_changelog_items(
     db: AsyncSession,
     tmp_path: Path,

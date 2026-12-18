@@ -1,0 +1,223 @@
+{
+  "date": "2026-12-18",
+  "model": "gpt-4o-mini",
+  "source": "LiteLLM response headers and usage, not an invoice",
+  "all_trials": {
+    "calls": 26,
+    "input_tokens": 3025,
+    "output_tokens": 449,
+    "response_cost_usd": "0.00411960"
+  },
+  "final_trials": {
+    "calls": 9,
+    "input_tokens": 1046,
+    "output_tokens": 150,
+    "response_cost_usd": "0.00136230"
+  },
+  "trials": [
+    {
+      "phase": "token_price_mismatch",
+      "calls": 2,
+      "input_tokens": 260,
+      "output_tokens": 49,
+      "response_cost_usd": "0.00036840"
+    },
+    {
+      "phase": "first_receipt_check",
+      "calls": 4,
+      "input_tokens": 414,
+      "output_tokens": 51,
+      "response_cost_usd": "0.00060000"
+    },
+    {
+      "phase": "reused_completion_conflict",
+      "calls": 3,
+      "input_tokens": 337,
+      "output_tokens": 50,
+      "response_cost_usd": "0.00045000"
+    },
+    {
+      "phase": "sqlite_distinct_calls",
+      "calls": 6,
+      "input_tokens": 704,
+      "output_tokens": 100,
+      "response_cost_usd": "0.00096990"
+    },
+    {
+      "phase": "postgres_race",
+      "calls": 2,
+      "input_tokens": 264,
+      "output_tokens": 49,
+      "response_cost_usd": "0.00036900"
+    },
+    {
+      "phase": "postgres_race_cancel",
+      "calls": 3,
+      "input_tokens": 342,
+      "output_tokens": 50,
+      "response_cost_usd": "0.00046230"
+    },
+    {
+      "phase": "sqlite_recheck",
+      "calls": 6,
+      "input_tokens": 704,
+      "output_tokens": 100,
+      "response_cost_usd": "0.00090000"
+    }
+  ],
+  "verified_receipts": [
+    {
+      "phase": "sqlite_distinct_calls",
+      "scenario": "initial",
+      "completion_sha256_prefix": "57925640a5a5a8e1989a",
+      "call_sha256_prefix": "ccd77a956d25091a2f2a",
+      "input_tokens": 82,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00016290"
+    },
+    {
+      "phase": "sqlite_distinct_calls",
+      "scenario": "initial",
+      "completion_sha256_prefix": "f09191906073b91c87aa",
+      "call_sha256_prefix": "b86e2beaaaa6ba4f2bc7",
+      "input_tokens": 188,
+      "output_tokens": 48,
+      "response_cost_usd": "0.00020700"
+    },
+    {
+      "phase": "sqlite_distinct_calls",
+      "scenario": "new_quote",
+      "completion_sha256_prefix": "57925640a5a5a8e1989a",
+      "call_sha256_prefix": "7ec2e09acb91ffa320c6",
+      "input_tokens": 82,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "sqlite_distinct_calls",
+      "scenario": "new_quote",
+      "completion_sha256_prefix": "f09191906073b91c87aa",
+      "call_sha256_prefix": "5af0bf475e7469b80a27",
+      "input_tokens": 188,
+      "output_tokens": 48,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "sqlite_distinct_calls",
+      "scenario": "inflight_cancel",
+      "completion_sha256_prefix": "57925640a5a5a8e1989a",
+      "call_sha256_prefix": "757f75ee3a8558c371ac",
+      "input_tokens": 82,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "sqlite_distinct_calls",
+      "scenario": "lost_worker",
+      "completion_sha256_prefix": "57925640a5a5a8e1989a",
+      "call_sha256_prefix": "d3af75f570b83a8c6bfc",
+      "input_tokens": 82,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "postgres_race",
+      "scenario": "duplicate_race",
+      "completion_sha256_prefix": "104dad21067ec8d38380",
+      "call_sha256_prefix": "707a7e0ecfd5a311ae94",
+      "input_tokens": 79,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00016245"
+    },
+    {
+      "phase": "postgres_race",
+      "scenario": "duplicate_race",
+      "completion_sha256_prefix": "f37554fedf33b4973745",
+      "call_sha256_prefix": "5332b94b2be9ea5a3e64",
+      "input_tokens": 185,
+      "output_tokens": 48,
+      "response_cost_usd": "0.00020655"
+    },
+    {
+      "phase": "postgres_race_cancel",
+      "scenario": "duplicate_race",
+      "completion_sha256_prefix": "104dad21067ec8d38380",
+      "call_sha256_prefix": "485fc87530e8e6be1381",
+      "input_tokens": 79,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "postgres_race_cancel",
+      "scenario": "duplicate_race",
+      "completion_sha256_prefix": "f37554fedf33b4973745",
+      "call_sha256_prefix": "4e40db465ecf36ee3304",
+      "input_tokens": 185,
+      "output_tokens": 48,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "postgres_race_cancel",
+      "scenario": "cancel_after_send",
+      "completion_sha256_prefix": "d2bab03bb36519d895af",
+      "call_sha256_prefix": "4be5c96d9914ebd2269a",
+      "input_tokens": 78,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00016230"
+    },
+    {
+      "phase": "sqlite_recheck",
+      "scenario": "initial",
+      "completion_sha256_prefix": "57925640a5a5a8e1989a",
+      "call_sha256_prefix": "0c7303ee541172b4ae7a",
+      "input_tokens": 82,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "sqlite_recheck",
+      "scenario": "initial",
+      "completion_sha256_prefix": "f09191906073b91c87aa",
+      "call_sha256_prefix": "c6c8a0386479bc7d41b3",
+      "input_tokens": 188,
+      "output_tokens": 48,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "sqlite_recheck",
+      "scenario": "new_quote",
+      "completion_sha256_prefix": "57925640a5a5a8e1989a",
+      "call_sha256_prefix": "a4731604574054eea26b",
+      "input_tokens": 82,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "sqlite_recheck",
+      "scenario": "new_quote",
+      "completion_sha256_prefix": "f09191906073b91c87aa",
+      "call_sha256_prefix": "f16f78ec9cf8a7e9ce7f",
+      "input_tokens": 188,
+      "output_tokens": 48,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "sqlite_recheck",
+      "scenario": "inflight_cancel",
+      "completion_sha256_prefix": "57925640a5a5a8e1989a",
+      "call_sha256_prefix": "ea2b0c8791f0ade23c78",
+      "input_tokens": 82,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00015000"
+    },
+    {
+      "phase": "sqlite_recheck",
+      "scenario": "lost_worker",
+      "completion_sha256_prefix": "57925640a5a5a8e1989a",
+      "call_sha256_prefix": "466f90934fdbdabf2289",
+      "input_tokens": 82,
+      "output_tokens": 1,
+      "response_cost_usd": "0.00015000"
+    }
+  ]
+}

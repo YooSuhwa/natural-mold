@@ -24,6 +24,8 @@ from app.skills import service as skill_service
 from app.skills.creation import TextSkillCreation
 from tests.authz.unit_scope_fixture import create_test_text_skill, unit_context
 from tests.conftest import TEST_USER_ID, TestSession, make_user
+from tests.test_skill_sandbox import FakeSandbox
+from tests.test_skill_sandbox import fake as sandbox_runner  # noqa: F401
 
 pytestmark = pytest.mark.asyncio
 
@@ -235,6 +237,7 @@ async def test_executor_records_only_chat_executions(
     audit_kind: str,
     user_id,
     expect_recorded: bool,
+    request: pytest.FixtureRequest,
 ) -> None:
     from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
 
@@ -268,8 +271,15 @@ async def test_executor_records_only_chat_executions(
         _fake_record,
     )
 
+    sandbox: FakeSandbox = request.getfixturevalue("sandbox_runner")
+    sandbox.run_stdout = "ok"
     result = await _run_tool(ctx)
-
+    if audit_kind == "skill_evaluation":
+        assert result == "Error: test_approval_required"
+        assert not sandbox.commands_seen and not recorded
+        return
+    assert "scripts/ok.py" in sandbox.user_command[0]
+    assert sandbox.written["/workspace/skill/scripts/ok.py"] == b"print('ok')\n"
     assert "ok" in result
     assert bool(recorded) is expect_recorded
     if expect_recorded:

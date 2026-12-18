@@ -21,7 +21,7 @@ from tests.agent_runtime.runtime_contract_helpers import (
     assert_contract_matches,
 )
 from tests.authz.unit_scope_fixture import unit_context
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
 
 _FIXTURE_NAME = "runtime_facade_v1.json"
 _PATCH_POINTS = (
@@ -186,6 +186,7 @@ async def collect_runtime_facade_contract(
     async def memory_policy(*_args: Any, **_kwargs: Any) -> str:
         return "off"
 
+    monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
     monkeypatch.setattr(builder, "_build_model_candidates", lambda _cfg: [model])
     monkeypatch.setattr(builder, "_build_mcp_tools", no_mcp_tools)
     monkeypatch.setattr(builder, "_append_temporal_tools", lambda tools: None)

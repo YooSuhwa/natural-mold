@@ -136,6 +136,7 @@ async def _make_published_skill_item(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_install_creates_skill_and_installation(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -185,6 +186,7 @@ def _check_skill_files(p: Path) -> tuple[bool, bool]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_install_with_missing_required_binding_marks_needs_setup(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -209,6 +211,7 @@ async def test_install_with_missing_required_binding_marks_needs_setup(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_install_with_binding_supplied_is_active(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -252,6 +255,7 @@ async def test_install_with_binding_supplied_is_active(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_install_reuse_returns_existing_installation(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -277,6 +281,7 @@ async def test_install_reuse_returns_existing_installation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_install_reuse_applies_missing_credential_binding(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -326,6 +331,7 @@ async def test_install_reuse_applies_missing_credential_binding(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_delete_installation_soft_then_hard(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:

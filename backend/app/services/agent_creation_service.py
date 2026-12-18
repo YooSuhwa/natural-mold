@@ -107,6 +107,9 @@ async def _install_template_skills(
             logger.warning("template skill %r auto-install failed; skipping", slug, exc_info=True)
             continue
         except AppError as error:
+            if error.code in {"intake_required", "skill_held"}:
+                logger.info("template skill %r needs a separate inspection", slug)
+                continue
             if error.code != "capability_required":
                 raise
             logger.warning("template skill %r not installed: registration is restricted", slug)

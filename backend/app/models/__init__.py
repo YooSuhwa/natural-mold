@@ -150,6 +150,7 @@ from app.models.skill_evaluation import (
     SkillEvaluationSet,
 )
 from app.models.skill_feedback import SkillFeedback
+from app.models.skill_intake import SkillInspection, SkillInstallation, SkillIntake
 from app.models.skill_revision import SkillRevision
 from app.models.skill_usage_event import SkillUsageEvent
 from app.models.spend_event import SpendEvent
@@ -327,6 +328,9 @@ __all__ = [
     "SkillEvaluationCaseFeedback",
     "SkillEvaluationRun",
     "SkillEvaluationSet",
+    "SkillIntake",
+    "SkillInspection",
+    "SkillInstallation",
     "SkillFeedback",
     "SkillRevision",
     "SkillUsageEvent",

@@ -18,10 +18,11 @@ function shortHash(value?: string | null): string | null {
 function formatExecutionProfileValue(
   key: string,
   value: unknown,
-  t: (key: string) => string,
+  t: ReturnType<typeof useTranslations<'marketplace.detail'>>,
 ): string {
   if (key === 'support_level' && typeof value === 'string') {
-    return t(`executionProfile.supportLevel.${value}`)
+    const message = `executionProfile.supportLevel.${value}`
+    return t.has(message) ? t(message) : value
   }
   if (key === 'requires_network' && typeof value === 'boolean') {
     return value
@@ -106,9 +107,11 @@ export function MarketplaceDetailCards({
                   className="grid gap-1 rounded-md bg-muted/40 px-3 py-2 sm:grid-cols-[120px_1fr]"
                 >
                   <dt className="font-medium text-foreground">
-                    {t(`executionProfile.labels.${key}`) || key}
+                    {t.has(`executionProfile.labels.${key}`)
+                      ? t(`executionProfile.labels.${key}`)
+                      : key}
                   </dt>
-                  <dd>{formatExecutionProfileValue(key, value, t)}</dd>
+                  <dd className="wrap-anywhere">{formatExecutionProfileValue(key, value, t)}</dd>
                 </div>
               ))}
             </dl>

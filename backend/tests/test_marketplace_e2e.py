@@ -202,6 +202,7 @@ class TestScenario_10_1_BuiltInSkillInstall:
     선택."""
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_built_in_kskill_install_to_user_owned_skill(
         self, db_session: AsyncSession, tmp_path: Path
     ) -> None:
@@ -253,6 +254,7 @@ class TestScenario_10_2_CredentialRequiredFlow:
     """
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_install_with_missing_required_credential_marks_needs_setup(
         self, db_session: AsyncSession, tmp_path: Path
     ) -> None:
@@ -304,6 +306,7 @@ class TestScenario_10_3_PublishThenInstallByPeer:
     """PRD §10.3: 사용자 A가 자기 skill을 public publish → 사용자 B가 install."""
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_publisher_b_can_install_a_published_skill(
         self, db_session: AsyncSession, tmp_path: Path
     ) -> None:
@@ -361,6 +364,7 @@ class TestScenario_10_4_RestrictedACL:
     User B → install OK. User C (unrelated) → 404 (enumeration oracle)."""
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_restricted_acl_grants_and_denies(
         self, db_session: AsyncSession, tmp_path: Path
     ) -> None:
@@ -423,6 +427,7 @@ class TestScenario_10_5_UpdateStrategies:
     또는 ``install_new_copy``를 선택."""
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_update_strategy_overwrite_swaps_version(
         self, db_session: AsyncSession, tmp_path: Path
     ) -> None:
@@ -489,6 +494,7 @@ class TestScenario_10_6_PublicationStatusBadge:
     ``publication_summary.state`` 가 정확히 표시."""
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_publication_summary_reflects_visibility_change(
         self, db_session: AsyncSession, tmp_path: Path
     ) -> None:

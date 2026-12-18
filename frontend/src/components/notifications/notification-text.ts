@@ -104,6 +104,26 @@ export function notificationText(item: NotificationView, t: Translate): string {
       return t('kinds.emergencyStopApplied', values)
     case 'emergency_stop.released':
       return t('kinds.emergencyStopReleased', values)
+    case 'skill.inspection': {
+      const status = field(item, 'status') ?? ''
+      return t(
+        [
+          'retry_required',
+          'blocked',
+          'held',
+          'unassigned',
+          'invalid_policy',
+          'grace',
+          'hold_released',
+          'platform_held',
+          'platform_restored',
+          'expired',
+        ].includes(status)
+          ? 'kinds.inspection_' + status
+          : 'kinds.inspection',
+        values,
+      )
+    }
     case 'memory.consolidation_stopped':
       return t('kinds.memoryConsolidationStopped', values)
     case 'workflow.notify':

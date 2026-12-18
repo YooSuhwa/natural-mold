@@ -71,6 +71,14 @@ describe('skill evaluation hooks', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: skillEvaluationKeys.versionStats('skill-1'),
     })
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: skillEvaluationKeys.sets('skill-1'),
+      exact: true,
+    })
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: skillQueryKeys.detail('skill-1'),
+      exact: true,
+    })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: skillQueryKeys.feedback('skill-1') })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: skillQueryKeys.usageRoot('skill-1') })
   })

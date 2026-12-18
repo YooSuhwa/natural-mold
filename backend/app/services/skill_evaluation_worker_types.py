@@ -51,6 +51,8 @@ class SkillEvaluationContext:
     runtime_context: SkillToolContext
     cancellation: EvalCancellationProbe = field(default_factory=NoopEvalCancellationProbe)
     baseline_comparison: bool = True
+    organization: object | None = None
+    config: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True, init=False)

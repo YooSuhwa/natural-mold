@@ -1,7 +1,7 @@
 import { userMessageBubble } from './message-bubble'
 import { API_BASE, apiDeleteOk, expect, test } from './fixtures'
 import { savedMessages } from './helpers/ag-ui-cutover'
-import { sendMessage, setupLangGraphV3Agent, waitForActiveRun, waitForRunStatus } from './langgraph-v3-helpers'
+import { sendMessage, setupChatAgents, waitForActiveRun, waitForRunStatus } from './langgraph-v3-helpers'
 
 test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -11,7 +11,7 @@ test('reattaches one active AG-UI stream after reload and restores each message 
   request,
   errors,
 }) => {
-  const setup = await setupLangGraphV3Agent(request)
+  const setup = await setupChatAgents(request)
   const { conversationId, parentAgentId, csrfHeaders } = setup
   const prompt = 'E2E_SLOW_STREAM reconnect without duplicate messages'
   const answer = 'E2E slow stream completed after detached navigation.'
