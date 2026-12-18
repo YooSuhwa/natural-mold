@@ -1,7 +1,7 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +33,41 @@ async def test_catalog_is_read_only_and_snapshots_are_organization_scoped(pg_eng
         db.add(SkillProfile(**attrs, profile_id=profile_id))
         await db.commit()
     async with AsyncSession(app) as db:
+        assert not await db.scalar(
+            text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
+        )
+        assert await db.scalar(
+            text(
+                "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class "
+                "WHERE oid = 'skill_execution_profiles'::regclass"
+            )
+        )
+        definition = select(SkillProfile.spec).filter_by(profile_id=profile_id)
+        assert await db.scalar(definition) is None
+        await db.execute(text("SELECT set_config('app.scope', 'identity', true)"))
+        assert await db.scalar(definition) is None
+        await db.rollback()
+        await db.execute(text("SELECT set_config('app.scope', 'platform', true)"))
+        assert (
+            await db.scalar(
+                update(SkillProfile)
+                .where(SkillProfile.profile_id == profile_id)
+                .values(state="retired")
+                .returning(SkillProfile.profile_id)
+            )
+            == profile_id
+        )
+        await db.rollback()
+        await set_scope(db, Scope(uuid4(), uuid4()))
+        assert await db.scalar(definition) == attrs["spec"]
+        assert not await db.scalar(
+            update(SkillProfile)
+            .where(SkillProfile.profile_id == profile_id)
+            .values(state="retired")
+            .returning(SkillProfile.profile_id)
+        )
+        await db.rollback()
+        assert await db.scalar(definition) is None
         await set_scope(db, Scope(tenant, org))
         assert await db.get(SkillProfile, profile_id)
         assert not await db.scalar(

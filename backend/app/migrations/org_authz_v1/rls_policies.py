@@ -112,7 +112,7 @@ def _special(quote: Quote, name: str) -> TablePolicy:
             read, write = f"({PLATFORM}) OR ({TENANT} IS NOT NULL AND {visible})", PLATFORM
         case SpecialTable.TENANTS:
             read, write = _scoped(f"id = {TENANT}", f"id = {TENANT}")
-        case SpecialTable.TEMPLATES:
+        case SpecialTable.TEMPLATES | SpecialTable.SKILL_PROFILES:
             read, write = f"({PLATFORM}) OR ({TENANT} IS NOT NULL)", PLATFORM
         case SpecialTable.HEALTH_HISTORY:
             kinds = (("model", "models"), ("mcp_server", "mcp_servers"))
@@ -199,8 +199,6 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         return _independent_job_policy(quote, name)
     from .rls_manifest import SKILL_PLAN_TABLES
 
-    if name == "skill_execution_profiles":
-        return TablePolicy(name, f"({PLATFORM}) OR ({TENANT} IS NOT NULL)", PLATFORM)
     if name in SKILL_PLAN_TABLES:
         org = "nullif(current_setting('app.org_id', true), '')::uuid"
         own = f"tenant_id = {TENANT} AND org_id = {org}"
@@ -301,7 +299,7 @@ def drop_policy_sql(quote: Quote, tables: Iterable[str]) -> tuple[str, ...]:
         for name in tables
         for policy in (
             (POLICY, f"{POLICY}_read")
-            if name.startswith("execution_") or name == SpecialTable.SKILL_VERDICTS
+            if name.startswith("execution_") or name in SEPARATE_READ_TABLES
             else (POLICY,)
         )
     )

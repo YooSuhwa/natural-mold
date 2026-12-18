@@ -199,7 +199,6 @@ PLATFORM_CATALOG: Final = frozenset(
 )
 PLATFORM_ONLY: Final = frozenset(
     {
-        "skill_execution_profiles",
         "authz_model_versions",
         "authz_outbox",
         "authz_reconcile_runs",
@@ -251,6 +250,7 @@ RUNTIME_EXEMPT: Final = frozenset(
 
 
 class SpecialTable(StrEnum):
+    SKILL_PROFILES = "skill_execution_profiles"
     SKILL_VERDICTS = "skill_catalog_verdicts"
     TENANTS = "tenants"
     TEMPLATES = "templates"
