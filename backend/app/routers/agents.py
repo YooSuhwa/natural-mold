@@ -64,7 +64,7 @@ from app.services.conversation_run_worker import get_run_task_registry
 from app.services.image_preview import get_or_create_image_preview_async
 from app.services.prompt_preview import preview
 from app.services.tool_manifest_preview import tool_manifest_preview
-from app.team.settings import PolicyView, TeamPolicy, read_policy, save_policy
+from app.team.settings import TeamPolicy, TeamPolicyView, read_policy, save_policy
 from app.tools.registry import registry as tool_registry
 from app.workflows import chat_tool as workflow_chat_tool
 
@@ -565,7 +565,7 @@ async def get_team_policy(
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
-) -> PolicyView:
+) -> TeamPolicyView:
     agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
     _require_standard_profile(agent)
     if (
@@ -587,7 +587,7 @@ async def update_team_policy(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
-) -> PolicyView:
+) -> TeamPolicyView:
     agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
     _require_standard_profile(agent)
     result = await save_policy(db, context, agent_id, body)

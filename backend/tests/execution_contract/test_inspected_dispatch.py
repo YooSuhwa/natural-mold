@@ -222,7 +222,7 @@ async def connected_image(client, db, tmp_path, monkeypatch, *, reviewed=True):
     await db.commit()
     assert await catalog.inspect_next(db)
     await catalog.require_original(db, item.latest_version_id)
-    source = {"item_id": str(item.id), "version_id": str(item.latest_version_id)}
+    source: dict[str, object] = {"item_id": str(item.id), "version_id": str(item.latest_version_id)}
     if reviewed:
         version = await db.get_one(MarketplaceVersion, item.latest_version_id)
         source["review"] = await plan(client, item, version)

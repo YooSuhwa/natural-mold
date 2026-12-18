@@ -24,12 +24,16 @@ from app.migrations.org_authz_v1.rls_manifest import (
     PLATFORM_CATALOG,
     PLATFORM_ONLY,
     RUNTIME_EXEMPT,
+    SEPARATE_READ_TABLES,
+    SpecialTable,
     inventory_problems,
     protected_tables,
 )
 from app.migrations.org_authz_v1.rls_policies import (
+    PLATFORM,
     TENANT,
     create_policy_sql,
+    drop_policy_sql,
     enable_sql,
     grant_app_role_sql,
     table_policy,
@@ -99,6 +103,19 @@ def test_direct_and_child_policies_bind_writes_to_the_session_company() -> None:
     assert f"boundary_parent.tenant_id = {TENANT}" in events.write
     for name in PLATFORM_ONLY & set(TABLES):
         assert table_policy(QUOTE, name).read == "current_setting('app.scope', true) = 'platform'"
+
+
+def test_skill_profile_definitions_have_separate_platform_write_and_catalog_read_policies():
+    name = "skill_execution_profiles"
+    assert name == SpecialTable.SKILL_PROFILES
+    assert name in SEPARATE_READ_TABLES
+    policy = table_policy(QUOTE, name)
+    assert policy.read == f"({PLATFORM}) OR ({TENANT} IS NOT NULL)"
+    assert policy.write == PLATFORM
+    sql = create_policy_sql(QUOTE, policy)
+    assert f"FOR ALL USING ({PLATFORM}) WITH CHECK ({PLATFORM})" in sql[-2]
+    assert f"FOR SELECT USING ({policy.read})" in sql[-1]
+    assert set(drop_policy_sql(QUOTE, [name])) == set(sql[:2])
 
 
 def test_request_scopes_only_enqueue_into_the_authz_outbox() -> None:

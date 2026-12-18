@@ -21,7 +21,7 @@ class TeamPolicy(BaseModel):
     team_peer: StrictBool | None
 
 
-class PolicyView(TeamPolicy):
+class TeamPolicyView(TeamPolicy):
     budget_enabled: bool
     ceiling: Grants
     effective: Grants
@@ -29,7 +29,7 @@ class PolicyView(TeamPolicy):
 
 async def read_policy(
     db: AsyncSession, ctx: OrgContext, agent_id: UUID, *, history: bool = False
-) -> PolicyView:
+) -> TeamPolicyView:
     stored = await load_stored(db, ctx)
 
     def enabled(key: str) -> bool:
@@ -49,7 +49,7 @@ async def read_policy(
     )
     parent = row.team_parent if row else None
     peer = row.team_peer if row else None
-    return PolicyView(
+    return TeamPolicyView(
         revision=row.revision if row else 0,
         team_parent=parent,
         team_peer=peer,
@@ -63,7 +63,7 @@ async def read_policy(
 
 async def save_policy(
     db: AsyncSession, ctx: OrgContext, agent_id: UUID, patch: TeamPolicy
-) -> PolicyView:
+) -> TeamPolicyView:
     agent = await db.scalar(
         select(Agent)
         .filter_by(id=agent_id, user_id=ctx.user_id, org_id=ctx.org_id, tenant_id=ctx.tenant_id)
