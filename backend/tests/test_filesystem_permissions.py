@@ -738,11 +738,15 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
     mock_checkpointer: MagicMock,
     tmp_path: Path,
     db,
+    client,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from decimal import Decimal
 
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
     from app.agent_runtime.filesystem_permissions import build_filesystem_permissions
+    from app.agent_runtime.skill_evidence_guard import SkillEvidenceGuard
+    from app.exceptions import AppError
 
     mock_model_factory.return_value = MagicMock()
     mock_convert.return_value = []
@@ -755,41 +759,14 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
 
     mock_data_dir = tmp_path / "data"
     mock_data_dir.mkdir()
-    skill_src = tmp_path / "selected-skill"
-    skill_src.mkdir()
-    (skill_src / "SKILL.md").write_text("# selected\n")
-    agent_skills = [
-        {
-            "id": str(uuid.uuid4()),
-            "slug": "selected",
-            "name": "Selected",
-            "kind": "package",
-            "storage_path": str(skill_src),
-            "description": "",
-        }
-    ]
-
     from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware
-    from app.models.skill import Skill
     from tests.conftest import TestSession, seed_agent
+    from tests.test_executor import inspected_runtime_skill
 
-    ctx = unit_context(TEST_USER_ID)
     _, _, agent = await seed_agent(db, monthly_spend_limit=Decimal("1"))
-    db.add(
-        Skill(
-            id=uuid.UUID(agent_skills[0]["id"]),
-            user_id=ctx.user_id,
-            tenant_id=ctx.tenant_id,
-            org_id=ctx.org_id,
-            slug="selected",
-            name="Selected",
-            kind="package",
-            storage_path=str(skill_src),
-        )
-    )
+    agent_skills = [await inspected_runtime_skill(db, client, monkeypatch, tmp_path, "selected")]
     await db.commit()
     with (
-        patch("app.database.async_session", TestSession),
         patch("app.agent_runtime.runtime.usage_guard.async_session", TestSession),
         patch("app.agent_runtime.runtime_component_builder._DATA_DIR", mock_data_dir),
         patch(
@@ -812,6 +789,15 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
         user_id="00000000-0000-0000-0000-000000000001",
         selected_skill_slugs=["selected"],
     )
+
+    (guard,) = [m for m in build_kwargs["middleware"] if isinstance(m, SkillEvidenceGuard)]
+    await guard.verify()
+    mounted = mock_data_dir / "runtime/thread-a/skills/selected/SKILL.md"
+    assert mounted.is_file()
+    mounted.write_text("changed after preparation")
+    with pytest.raises(AppError) as denied:
+        await guard.verify()
+    assert denied.value.code == "skill_held"
 
 
 def test_agent_scoped_filesystem_permissions_require_user_identity() -> None:
