@@ -83,7 +83,6 @@ async def test_two_warning_writers_send_one_per_threshold_and_period(
             async with sessions() as db:
                 await ensure_unit_scope(db, ME)
                 await db.commit()
-            # Establish all four connections before the alert deadline starts.
             writers = 4
             async with AsyncExitStack() as stack:
                 for _ in range(writers):
