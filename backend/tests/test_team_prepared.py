@@ -19,7 +19,9 @@ pytestmark = pytest.mark.usefixtures("enable_team_messaging")
 
 
 @pytest.mark.parametrize(("enabled", "budget"), [(True, True), (False, True), (True, False)])
-async def test_active_prepared_team(db, tmp_path, monkeypatch, enabled, budget):
+async def test_active_prepared_team(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, enabled, budget
+):
     from app.config import settings
     from app.models.agent import Agent
     from app.models.model import Model

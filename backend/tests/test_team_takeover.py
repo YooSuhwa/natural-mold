@@ -48,6 +48,20 @@ async def test_replacement(concurrent_sqlite_sessions, db, tmp_path, monkeypatch
 
 
 async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=None, interrupt=None):
+    children = set()
+    try:
+        await _restart(
+            db, tmp_path, monkeypatch, dynamic, state, sessions, reader, interrupt, children
+        )
+    finally:
+        for task in children:
+            task.cancel()
+        await asyncio.gather(*children, return_exceptions=True)
+
+
+async def _restart(
+    db, tmp_path, monkeypatch, dynamic, state, sessions, reader, interrupt, children
+):
     registry, seed, prepare = await prepare_team(
         db, tmp_path, monkeypatch, defaults="company" if state == "user" else None
     )
@@ -104,12 +118,30 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
         async def hold(item, qid):
             await asyncio.Event().wait()
 
+        from contextlib import asynccontextmanager
+
+        open_session = split_wait.open_run_session
+        parked = asyncio.Event()
+
+        @asynccontextmanager
+        async def freeze_listener(fence):
+            # Keep the committed listener checkpoint intact while simulating
+            # process loss. A dead worker cannot poll or emit a cancellation.
+            async with open_session(fence) as transaction:
+                yield transaction
+            child = split.child_scope.get()
+            if child and child.listen:
+                parked.set()
+                await asyncio.Event().wait()
+
         async def pause(entry, workers):
+            children.update(item.worker for item in workers.values() if item.worker)
             if state in {"answer", "user"}:
                 if "answer" not in calls:
                     await progress(entry, workers)
                     return
             elif listening:
+                await parked.wait()
                 await wait_for_listener(db, seed.run_id)
             else:
                 await entry.ready.wait()
@@ -121,6 +153,8 @@ async def restart(db, tmp_path, monkeypatch, dynamic, state, sessions, reader=No
                 patch.setattr(split_wait, "try_resume", hold)
             elif state != "finished":
                 patch.setattr(split, "authorize", stop_before_dispatch)
+            if listening:
+                patch.setattr(split_wait, "open_run_session", freeze_listener)
             patch.setattr(split_wait, "wait_for_progress", pause)
             with run_fence_scope(old), post_marker_execution(str(run.id)):
                 running = asyncio.create_task(

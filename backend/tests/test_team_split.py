@@ -426,7 +426,13 @@ async def required_roundtrip(
                 ),
             )
             await db.commit()
-        return await original(self, messages, *args, **kwargs)
+        result = await original(self, messages, *args, **kwargs)
+        if lookup and completed == ["verify"] and child_scope.get():
+            # The reply has been read. Bound the extra tool roundtrip independently.
+            message = result.generations[0].message
+            assert isinstance(message, AIMessage) and message.tool_calls[0]["id"] == "verify"
+            deadline.reschedule(asyncio.get_running_loop().time() + 15)
+        return result
 
     monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", apply_decision)
     monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
@@ -438,7 +444,7 @@ async def required_roundtrip(
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
         with run_fence_scope(fence), post_marker_execution(str(run.id)):
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(15) as deadline:
                 await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
                 )

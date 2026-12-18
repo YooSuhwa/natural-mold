@@ -501,7 +501,7 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(
         await db.commit()
 
 
-async def test_decision_during_model_authorization_with_rls(engines, monkeypatch):
+async def test_decision_during_model_permission_check_with_rls(engines, monkeypatch):
     from tests.test_team_history import decision_during_authorization
 
     sessions, root, children = await _batch_team(engines, monkeypatch)
