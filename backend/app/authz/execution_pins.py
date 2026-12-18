@@ -43,6 +43,12 @@ def credential_pins(cfg: "AgentConfig") -> tuple[CredentialPin, ...]:
     result: list[CredentialPin] = [
         (UUID(str(key)), str(version or "")) for key, version in models if key
     ]
+    for skill in cfg.agent_skills or ():
+        if definition := skill.get("execution_definition"):
+            kind, resource_id, version, required = definition
+            if kind != "skill" or resource_id != skill.get("id"):
+                raise ValueError("invalid skill definition")
+            result.append(DefinitionPin(kind, UUID(resource_id), version, required))
     for tool in cfg.tools_config:
         pin = None
         if definition := tool.get("execution_definition"):

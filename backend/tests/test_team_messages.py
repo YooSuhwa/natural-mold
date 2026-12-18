@@ -26,7 +26,9 @@ async def setup(db, count=2, credentials=()):
     return await members(db, run, actor, fence, count, credentials)
 
 
-async def members(db, run, actor, fence, count, credentials=(), *, namespace="ns"):
+async def members(
+    db, run, actor, fence, count, credentials=(), *, namespace="ns", child_credentials=None
+):
     ctx = fence.tenant
     org = await db.get_one(Organization, ctx.org_id)
     org.settings = {
@@ -95,6 +97,7 @@ async def members(db, run, actor, fence, count, credentials=(), *, namespace="ns
     root = await join(
         db, fence, actor.participant_id, pins=proof, delegation=None, budget=Decimal("100")
     )
+    child_proof = Pins(ctx, child_credentials) if child_credentials is not None else proof
     tasks = [root]
     for i in range(count):
         key = f"delegate-{i}"
@@ -115,12 +118,12 @@ async def members(db, run, actor, fence, count, credentials=(), *, namespace="ns
                 db,
                 fence,
                 delegate.participant_id,
-                pins=proof,
+                pins=child_proof,
                 delegation=uuid5(uuid5(child.id, namespace), key),
             )
         )
     await db.commit()
-    proofs = {t.id: proof for t in tasks}
+    proofs = {t.id: proof if t is root else child_proof for t in tasks}
     return [TeamSession(root.team_id, t.id, fence, proofs) for t in tasks]
 
 

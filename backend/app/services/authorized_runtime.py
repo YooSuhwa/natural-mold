@@ -131,11 +131,22 @@ async def bind_authorized_runtime(
     from app.skills.intake.evidence import verify
 
     proofs = {}
+    definitions = {}
     for link in plan.skill_links:
         if link.skill is not None:
             evidence = await verify(db, plan.subject.context, link.skill)
             if evidence:
                 proofs[str(link.skill.id)] = evidence.plan()
+                if path in ("chat", "subagent") and not preview:
+                    from app.authz.skill_execution_pins import skill_definition
+
+                    definitions[str(link.skill.id)] = await skill_definition(
+                        db,
+                        plan.subject.context,
+                        plan.subject.account_user_id,
+                        link,
+                        evidence.plan(),
+                    )
     skipped: list[dict[str, Any]] = []
     tools_config = await chat_service.build_tools_config(
         plan.agent,
@@ -155,6 +166,8 @@ async def bind_authorized_runtime(
     for raw in descriptors:
         if raw.get("id") in proofs:
             raw["inspection"] = proofs[raw["id"]]
+            if pin := definitions.get(raw["id"]):
+                raw.update(pin.fields())
     return AuthorizedRuntime(path, plan, tools_config, descriptors)
 
 

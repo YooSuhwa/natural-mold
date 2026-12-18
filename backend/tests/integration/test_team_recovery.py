@@ -120,7 +120,7 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
 
     from alembic.config import Config
     from pydantic import JsonValue
-    from sqlalchemy import text
+    from sqlalchemy import insert, text
     from sqlalchemy.exc import ProgrammingError
 
     from alembic import command
@@ -166,15 +166,19 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
                 )
                 db.add(run)
                 await db.flush()
-                approval = ApprovalRequest(
-                    **common,
-                    subject_user_id=ctx.user_id,
-                    decider_user_id=ctx.user_id,
-                    run_id=run.id,
-                    interrupt_id="legacy",
-                    args_digest="b" * 64,
-                    source="chat",
-                    expires_at=datetime.now(UTC) + timedelta(minutes=10),
+                approval_id = uuid4()
+                await db.execute(
+                    insert(ApprovalRequest).values(
+                        id=approval_id,
+                        **common,
+                        subject_user_id=ctx.user_id,
+                        decider_user_id=ctx.user_id,
+                        run_id=run.id,
+                        interrupt_id="legacy",
+                        args_digest="b" * 64,
+                        source="chat",
+                        expires_at=datetime.now(UTC) + timedelta(minutes=10),
+                    )
                 )
                 wait = ToolConnectionWait(
                     **common,
@@ -184,14 +188,22 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
                     slots=[{"id": "legacy"}],
                     status="waiting",
                 )
-                db.add_all([approval, wait])
+                db.add(wait)
                 await db.execute(text("CREATE TABLE team_tasks (sentinel integer)"))
                 await db.commit()
 
             async def check_legacy():
                 async with sessions() as db:
                     old = await db.get_one(ConversationRun, run.id)
-                    decision = await db.get_one(ApprovalRequest, approval.id)
+                    decision = (
+                        await db.execute(
+                            select(
+                                ApprovalRequest.run_id,
+                                ApprovalRequest.status,
+                                ApprovalRequest.decider_user_id,
+                            ).filter_by(id=approval_id)
+                        )
+                    ).one()
                     connection = await db.get_one(ToolConnectionWait, wait.id)
                     assert old.status == "interrupted" and old.interrupt_id == "legacy"
                     assert decision.run_id == old.id and decision.status == "pending"
