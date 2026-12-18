@@ -1,0 +1,481 @@
+name: Frontend CI comparison
+on:
+  push:
+    branches: [feature/ci-frontend-study]
+permissions:
+  contents: read
+jobs:
+  authz-model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+      - name: Cache OpenFGA CLI 0.8.1
+        id: fga-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/openfga/fga_0.8.1_linux_amd64.tar.gz
+          key: openfga-cli-0.8.1-e0414ad70850f8070540ad1be7a1e2e861edd6d6e73f6ed2b959c3277f98a54c
+      - name: Download OpenFGA CLI 0.8.1
+        if: steps.fga-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.cache/openfga
+          curl --fail --silent --show-error --location \
+            --retry 6 --retry-all-errors --retry-delay 10 --connect-timeout 20 \
+            https://github.com/openfga/cli/releases/download/v0.8.1/fga_0.8.1_linux_amd64.tar.gz \
+            --output ~/.cache/openfga/fga_0.8.1_linux_amd64.tar.gz
+      - name: Install checksum-verified OpenFGA CLI 0.8.1
+        run: |
+          cp ~/.cache/openfga/fga_0.8.1_linux_amd64.tar.gz "$RUNNER_TEMP/fga.tar.gz"
+          printf '%s  %s\n' \
+            e0414ad70850f8070540ad1be7a1e2e861edd6d6e73f6ed2b959c3277f98a54c \
+            "$RUNNER_TEMP/fga.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "$RUNNER_TEMP/fga.tar.gz" --directory "$RUNNER_TEMP"
+          sudo install "$RUNNER_TEMP/fga" /usr/local/bin/fga
+      - name: Verify organization permission model
+        run: fga model test --tests backend/app/authz/model.fga.yaml
+      - name: Verify SDK model matches the canonical DSL
+        run: |
+          fga model transform --file backend/app/authz/model.fga > "$RUNNER_TEMP/model.json"
+          diff backend/app/authz/model.json "$RUNNER_TEMP/model.json"
+
+  backend-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - run: uv run ruff check .
+      - name: Model-check one-time trigger admission
+        run: uv run pytest -qs tests/test_trigger_admission_model.py
+      - name: Browser chat route contract
+        run: PYTHONPATH=. MOLDY_DISABLE_ENV_FILE=true uv run python ../scripts/ag_ui_acceptance/check_browser_routes.py
+      - name: Authorization ownership predicate ratchet
+        run: uv run python ../scripts/check_authz_predicates.py
+      - name: Resolve changed-file base
+        env:
+          QUALITY_EVENT_NAME: "${{ github.event_name }}"
+          QUALITY_PR_BASE_SHA: "${{ github.event.pull_request.base.sha }}"
+          QUALITY_PUSH_BEFORE_SHA: "543da842a69a723aebf87abe2a1d6d3bb20df882"
+          QUALITY_DEFAULT_BRANCH: "${{ github.event.repository.default_branch }}"
+        run: |
+          quality_base="$(uv run python scripts/resolve_quality_base.py)"
+          printf 'QUALITY_BASE_SHA=%s\n' "$quality_base" >> "$GITHUB_ENV"
+      - name: Install comment parsers for repository checks
+        run: uv pip install --python .venv/bin/python --requirement ../scripts/comment_audit/requirements.txt
+      - name: Changed Python type ratchet
+        continue-on-error: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 300 }}
+        run: uv run python scripts/check_changed_python_types.py --base "$QUALITY_BASE_SHA"
+      - name: Changed Python format ratchet
+        run: uv run python scripts/check_changed_python_format.py --base "$QUALITY_BASE_SHA"
+      - name: Check repository comment ratchet
+        working-directory: .
+        run: |
+          backend/.venv/bin/python -m unittest discover -s scripts/comment_audit
+          backend/.venv/bin/python scripts/comment_audit/lint.py --base "$QUALITY_BASE_SHA"
+
+  backend-unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+      - name: Measure the backend unit shard
+        id: unit_lane
+        env:
+          MOLDY_UNIT_TIMINGS: ${{ runner.temp }}/unit-private/timings.json
+          MOLDY_CLEANUP_MANIFEST: ${{ runner.temp }}/unit-private/cleanup.json
+        working-directory: .
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/unit-private"
+          bash scripts/run-isolated-command.sh --cwd backend -- \
+            uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
+              --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - name: Validate and anonymize unit timings
+        id: timings
+        if: ${{ !cancelled() && steps.unit_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          jq -e '.cleanup == "removed"' "$RUNNER_TEMP/unit-private/cleanup.json"
+          backend/.venv/bin/python scripts/ci_timings.py unit "${{ steps.unit_lane.outcome }}" \
+            "$RUNNER_TEMP/unit-private/timings.json" "$RUNNER_TEMP/unit-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: timings-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: backend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  backend:
+    needs: [backend-static, backend-unit]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require static checks and all unit shards
+        run: test "${{ needs.backend-static.result }}" = success && test "${{ needs.backend-unit.result }}" = success
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: backend-unit-*
+          path: ${{ runner.temp }}/unit-receipts
+      - name: Verify test execution and enforce merged backend coverage
+        working-directory: backend
+        run: uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
+
+  postgres-shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shard-1, shard-2, shard-3, shard-4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - name: Run disposable PostgreSQL integration lane
+        id: postgres_lane
+        working-directory: .
+        run: |
+          bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \
+            --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Validate PostgreSQL integration receipt
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            ../.omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Verify PostgreSQL integration cleanup
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            --discover ../.omo/evidence/project-restart-consolidated-roadmap
+      - name: Show failed PostgreSQL nodes and diagnostics
+        if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
+        working-directory: .
+        run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+
+      - name: Validate and anonymize postgres timings
+        id: timings
+        if: ${{ !cancelled() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py postgres "${{ steps.postgres_lane.outcome }}" \
+            ".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json" "$RUNNER_TEMP/pg-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: timings-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pg-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Export executed test IDs and full collection digest
+        working-directory: .
+        run: |
+          jq -e '.scenarios[0] | {collection_sha256, executed: .test_receipt.executed_node_ids}' \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: postgres-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.json
+          retention-days: 3
+
+  backend-postgres:
+    needs: postgres-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all PostgreSQL jobs
+        run: test "${{ needs.postgres-shard.result }}" = success
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: postgres-shard-*
+          merge-multiple: true
+          path: receipts
+      - name: Verify every collected test ran exactly once
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path("receipts")
+          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2, 3, 4)]
+          nodes = sorted(node for r in receipts for node in r["executed"])
+          digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+              raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
+          print(f"{len(nodes)} integration tests passed across four databases")
+          PYTHON
+
+  backend-typecheck:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - name: pyright
+        run: uv run pyright
+
+  external-services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MCP_RUNTIME_TEST_URL: http://127.0.0.1:8096
+      MCP_RUNTIME_TEST_SECRET: ci-only-runtime-secret-of-at-least-32-bytes
+      STORAGE_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+      STORAGE_TEST_S3_KEY: ci-access
+      STORAGE_TEST_S3_SECRET: ci-secret-key
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: mcp-runtime tests
+        working-directory: mcp-runtime
+        run: |
+          uv venv --python 3.12
+          uv pip install -e ".[dev]"
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+          .venv/bin/pyright
+          .venv/bin/python -m pytest -q
+      - name: Start mcp-runtime
+        working-directory: mcp-runtime
+        run: |
+          MCP_RUNTIME_TOKEN_SECRET="$MCP_RUNTIME_TEST_SECRET" nohup .venv/bin/python -m moldy_mcp_runtime > "$RUNNER_TEMP/runtime.log" 2>&1 &
+      - name: Start SeaweedFS
+        run: |
+          printf '{"identities":[{"name":"ci","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$STORAGE_TEST_S3_KEY" "$STORAGE_TEST_S3_SECRET" > "$RUNNER_TEMP/s3.json"
+          docker run -d --name ci-s3 -p 8333:8333 -v "$RUNNER_TEMP/s3.json:/etc/s3.json:ro" chrislusf/seaweedfs:4.48 server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/s3.json
+      - name: Wait for both services
+        run: |
+          for _ in $(seq 60); do
+            if curl -fsS http://127.0.0.1:8096/healthz >/dev/null && curl -fsS http://127.0.0.1:8333/healthz >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/runtime.log"; docker logs ci-s3; exit 1
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - name: Backend against the real services (no skips allowed)
+        working-directory: backend
+        run: |
+          set -o pipefail
+          bash ../scripts/with-test-sandbox.sh uv run pytest -q -rs tests/external | tee "$RUNNER_TEMP/external.txt"
+          ! grep -q "skipped" "$RUNNER_TEMP/external.txt"
+
+      - name: Verify PostgreSQL and OpenFGA TLS with the private CA
+        shell: bash
+        run: |
+          bash scripts/run-internal-tls-lane.sh | tee "$RUNNER_TEMP/tls.txt"
+          ! grep -q "skipped" "$RUNNER_TEMP/tls.txt"
+
+  office:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd office build
+      - run: bun run --cwd office test
+      - name: Build the Office gateway image
+        run: docker build -f office/gateway/Dockerfile .
+
+  frontend-static:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - run: bun run preflight
+      - run: bun run lint
+      - name: Detect dependencies left behind by deleted features
+        env:
+          QUALITY_EVENT_NAME: ${{ github.event_name }}
+          QUALITY_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUALITY_PUSH_BEFORE_SHA: 543da842a69a723aebf87abe2a1d6d3bb20df882
+          QUALITY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          base="$(python3 ../backend/scripts/resolve_quality_base.py)"
+          node scripts/check-removed-feature.mjs "$base"
+          node scripts/ds.mjs check "$base"
+      - run: bun run lint:i18n
+      - run: bun run lint:design-system
+      - run: bun run lint:frontend-architecture:strict
+      - run: bun run lint:a11y
+      - run: bun run lint:type-safety
+      - run: bun run lint:e2e-hygiene
+      - run: bun run lint:chat-contract
+
+  frontend-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - name: Enforce reviewed frontend coverage floor
+        id: vitest_lane
+        env:
+          MOLDY_VITEST_TIMINGS: ${{ runner.temp }}/vitest-private.json
+        run: python3 ../scripts/run_coverage_gate.py frontend
+      - name: Validate and anonymize frontend timings
+        id: timings
+        if: ${{ !cancelled() && steps.vitest_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py frontend "${{ steps.vitest_lane.outcome }}" \
+            "$RUNNER_TEMP/vitest-private.json" "$RUNNER_TEMP/frontend.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: timings-frontend
+          path: ${{ runner.temp }}/frontend.json
+          if-no-files-found: error
+          retention-days: 7
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - run: bun run build
+
+  frontend:
+    needs: [frontend-static, frontend-test, frontend-build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all frontend checks
+        run: |
+          test "${{ needs.frontend-static.result }}" = success
+          test "${{ needs.frontend-test.result }}" = success
+          test "${{ needs.frontend-build.result }}" = success
