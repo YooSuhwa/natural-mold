@@ -293,14 +293,25 @@ async def required_roundtrip(
     registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch, defaults=defaults)
     if lookup:
         from app.services.execution_contract.identity import ContractError
-        from app.team import live
+        from app.team import access, live
 
         restore = live.restore_answers
 
         async def check_revocation(db, session, team, history):
-            if "verify" in completed:
+            if completed == ["verify"] and child_scope.get():
+                consumer = asyncio.current_task()
+
+                class RevokedForConsumer:
+                    def __getattr__(self, name: str) -> object:
+                        if (
+                            name == "inbox_agent_sources_enabled"
+                            and asyncio.current_task() is consumer
+                        ):
+                            return False
+                        return getattr(settings, name)
+
                 with monkeypatch.context() as patch:
-                    patch.setattr(settings, "inbox_agent_sources_enabled", False)
+                    patch.setattr(access, "settings", RevokedForConsumer())
                     with pytest.raises(ContractError):
                         await restore(db, session, team, history)
                     assert not any(history.values())
@@ -403,6 +414,11 @@ async def required_roundtrip(
 
     original = kit.GuardedScriptedModel._agenerate
 
+    milestones = {
+        "ask": "send_team_message",
+        **({"escalate": "request_user_decision"} if decision else {"answer": "reply_team_message"}),
+    }
+
     async def apply_decision(self, messages, *args, **kwargs):
         from app.services.independent_job_runs import split_count
         from app.team.history import Choice, decide
@@ -427,9 +443,16 @@ async def required_roundtrip(
             )
             await db.commit()
         result = await original(self, messages, *args, **kwargs)
+        message = result.generations[0].message
+        assert isinstance(message, AIMessage)
+        for tool in message.tool_calls:
+            if tool["name"] in {"send_team_message", "request_user_decision", "reply_team_message"}:
+                assert tool["id"]
+                expected = milestones.pop(tool["id"])
+                assert expected == tool["name"]
+                deadline.reschedule(asyncio.get_running_loop().time() + 15)
         if lookup and completed == ["verify"] and child_scope.get():
-            message = result.generations[0].message
-            assert isinstance(message, AIMessage) and message.tool_calls[0]["id"] == "verify"
+            assert message.tool_calls[0]["id"] == "verify"
             deadline.reschedule(asyncio.get_running_loop().time() + 15)
         return result
 
@@ -447,6 +470,7 @@ async def required_roundtrip(
                 await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, dict(lease.config), durability="sync"
                 )
+        assert not milestones
         split = (await db.scalars(select(Split))).one()
         attempt = (await db.scalars(select(SplitAttempt))).one()
         if decision == "stop":
@@ -1014,7 +1038,20 @@ async def listening_peer(
         seed, registered, seen, rejected_peer=rejected_peer, intermediate=intermediate
     )
 
-    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
+    replies = []
+
+    def observe_reply(self, messages, *args, **kwargs):
+        result = step(self, messages, *args, **kwargs)
+        message = result.generations[0].message
+        assert isinstance(message, AIMessage)
+        for tool in message.tool_calls:
+            if tool["name"] == "reply_team_message":
+                assert not replies and tool["id"] == "answer" and tool["args"]["text"] == "seven"
+                replies.append(tool["id"])
+                deadline.reschedule(asyncio.get_running_loop().time() + 30)
+        return result
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", observe_reply)
     scripts = {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
     lease, _ = await adapter.materialize(seed, prepare, scripts)
     try:
@@ -1023,10 +1060,11 @@ async def listening_peer(
         fence = fence_for_run(run).with_config(prepare.execution_cfg)
         await db.commit()
         with run_fence_scope(fence), post_marker_execution(str(run.id)):
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(30) as deadline:
                 result = await lease.runnable.ainvoke(
                     {"messages": list(lease.messages)}, lease.config, durability="sync"
                 )
+        assert replies == ["answer"]
         assert seen[:4] == ["parent", "writer", "writer", "source"]
         assert seen.count("source") == (3 if intermediate else 2) and seen.count("writer") == 3
         assert [
