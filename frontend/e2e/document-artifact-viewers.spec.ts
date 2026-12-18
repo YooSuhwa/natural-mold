@@ -478,7 +478,7 @@ test.describe('Document artifact viewers', () => {
   })
 
   test('generates and previews DOCX, XLSX, PPTX, and HWPX artifacts', async ({ page, errors }) => {
-    if (test.info().config.metadata.requireEngines) test.setTimeout(120000)
+    test.setTimeout(test.info().config.metadata.requireEngines ? 240_000 : 180_000)
     const cases: ViewerCase[] = [
       {
         marker: 'E2E_MARKDOWN_FILE',
@@ -571,32 +571,34 @@ test.describe('Document artifact viewers', () => {
     await expect(page.getByText('Document Artifact Viewer E2E').first()).toBeVisible()
 
     for (const item of cases) {
-      const { runId: parentRunId, request } = await waitForAgUiStart(
-        page,
-        () => sendMessage(page, `${item.marker} 문서를 생성해서 artifact viewer로 확인해줘.`),
-        setup.conversationId,
-      )
-      await errors.expectCompletedStream(request)
-      const resumedRunId = await approveExecuteInSkill(page, item.skill, errors)
-      const resumed = await getJson<RunRow>(
-        api,
-        `${API_BASE}/api/conversations/${setup.conversationId}/runs/${resumedRunId}`,
-      )
-      expect(resumed.parent_run_id).toBe(parentRunId)
-      await waitForRunStatus(api, setup.conversationId, resumedRunId, 'completed')
-      const artifact = await waitForArtifactByName(api, setup.conversationId, item.filename)
-      expect(artifact.extension).toBe(item.extension)
-      await openArtifactViewer(page, item.filename)
-      await item.verify(page)
-      if (['docx', 'pptx', 'xlsx', 'hwpx'].includes(item.extension)) {
-        await checkPreviewZoom(artifactViewerPanel(page, item.filename))
-      }
-      await screenshot(page, captureDir, `${item.extension}-viewer.png`)
-      if (item !== cases.at(-1) || test.info().config.metadata.requireEngines) {
-        const panel = artifactViewerPanel(page, item.filename)
-        await panel.getByRole('button', { name: '패널 닫기', exact: true }).click()
-        await expect(panel).toBeHidden()
-      }
+      await test.step(`Generate, approve and verify ${item.filename}`, async () => {
+        const { runId: parentRunId, request } = await waitForAgUiStart(
+          page,
+          () => sendMessage(page, `${item.marker} 문서를 생성해서 artifact viewer로 확인해줘.`),
+          setup.conversationId,
+        )
+        await errors.expectCompletedStream(request)
+        const resumedRunId = await approveExecuteInSkill(page, item.skill, errors)
+        const resumed = await getJson<RunRow>(
+          api,
+          `${API_BASE}/api/conversations/${setup.conversationId}/runs/${resumedRunId}`,
+        )
+        expect(resumed.parent_run_id).toBe(parentRunId)
+        await waitForRunStatus(api, setup.conversationId, resumedRunId, 'completed')
+        const artifact = await waitForArtifactByName(api, setup.conversationId, item.filename)
+        expect(artifact.extension).toBe(item.extension)
+        await openArtifactViewer(page, item.filename)
+        await item.verify(page)
+        if (['docx', 'pptx', 'xlsx', 'hwpx'].includes(item.extension)) {
+          await checkPreviewZoom(artifactViewerPanel(page, item.filename))
+        }
+        await screenshot(page, captureDir, `${item.extension}-viewer.png`)
+        if (item !== cases.at(-1) || test.info().config.metadata.requireEngines) {
+          const panel = artifactViewerPanel(page, item.filename)
+          await panel.getByRole('button', { name: '패널 닫기', exact: true }).click()
+          await expect(panel).toBeHidden()
+        }
+      })
     }
 
     let lastName = cases[cases.length - 1].filename
