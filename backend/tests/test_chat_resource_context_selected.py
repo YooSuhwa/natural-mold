@@ -24,6 +24,7 @@ from tests.test_chat_resource_context_support import (
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_resolve_skill_requires_current_agent_selection(
     db: AsyncSession, tmp_path: Path
 ) -> None:

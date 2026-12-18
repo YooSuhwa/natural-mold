@@ -24,7 +24,7 @@ class ExceptionRule(BaseModel):
     expires_at: AwareDatetime
 
 
-class Policy(BaseModel):
+class PolicyFields(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     version: int = Field(default=1, ge=1)
     mode: Literal["off", "observe", "enforce"] = "enforce"
@@ -49,8 +49,15 @@ class Policy(BaseModel):
     repositories: list[str] = []
     github_scope: Literal["listed", "any_public"] = "any_public"
     always_block_rules: list[str] = []
-    exceptions: list[ExceptionRule] = Field(default_factory=list, max_length=200)
     rescan_auto_hold: bool = True
+
+
+class PolicyView(PolicyFields):
+    invalid: bool = False
+
+
+class Policy(PolicyFields):
+    exceptions: list[ExceptionRule] = Field(default_factory=list, max_length=200)
 
     @model_validator(mode="before")
     @classmethod

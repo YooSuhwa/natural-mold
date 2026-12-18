@@ -6,10 +6,12 @@ policies, and template writes check the template's own ``updated_at``. Templates
 until published; a published version never changes.
 """
 
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -48,7 +50,7 @@ from app.services import (
     tool_policies_admin,
 )
 from app.services.tenants.versioning import bump_timestamp, etag, parse_version, utc_timestamp
-from app.skills.intake.policy import ExceptionRule
+from app.skills.intake.policy import ExceptionRule, PolicyView
 from app.skills.intake.policy import Policy as IntakePolicy
 from app.tenancy.admin_context import (
     TenantAdminContext,
@@ -339,6 +341,25 @@ async def put_registration_settings(
     )
 
 
+class IntakeState(BaseModel):
+    id: UUID
+    state: str
+
+
+class FailedIntake(BaseModel):
+    id: UUID
+    source: str
+    created_at: datetime
+
+
+class IntakeOperations(BaseModel):
+    total: int
+    holds: int
+    failures: int
+    held: list[IntakeState]
+    failed: list[FailedIntake]
+
+
 def _intake_view(context):
     try:
         rules = IntakePolicy.model_validate((context.tenant.settings or {}).get("skill_intake", {}))
@@ -351,12 +372,12 @@ def _intake_view(context):
             "invalid": True,
         }
     return JSONResponse(
-        content=content,
+        content=PolicyView.model_validate(content).model_dump(mode="json", exclude_unset=True),
         headers={"ETag": etag(context.tenant.updated_at)},
     )
 
 
-@router.get("/skill-intake")
+@router.get("/skill-intake", response_model=PolicyView)
 @authz_policy(SELF)
 async def get_intake_policy(context: TenantAdminContext = Depends(company_context)):
     return _intake_view(context)
@@ -407,13 +428,13 @@ async def _save_intake(db, fresh, rules):
     await db.refresh(tenant)
 
 
-@router.put("/skill-intake")
+@router.put("/skill-intake", response_model=PolicyView)
 @authz_policy(GOVERNANCE)
 async def update_intake_policy(
     payload: IntakePolicy,
     db: AsyncSession = Depends(get_db),
     context: TenantAdminContext = Depends(company_context),
-    if_match: str | None = Header(None),
+    if_match: str | None = Header(default=None, alias="If-Match"),
     _csrf: None = Depends(verify_csrf),
 ):
     fresh, rules = await _intake_admin(db, context, if_match, repair=payload)
@@ -423,7 +444,7 @@ async def update_intake_policy(
     return _intake_view(fresh)
 
 
-@router.get("/skill-intake/exceptions")
+@router.get("/skill-intake/exceptions", response_model=list[ExceptionRule])
 @authz_policy(GOVERNANCE)
 async def list_intake_exceptions(
     db: AsyncSession = Depends(get_db), context: TenantAdminContext = Depends(company_context)
@@ -435,13 +456,13 @@ async def list_intake_exceptions(
     )
 
 
-@router.post("/skill-intake/exceptions", status_code=201)
+@router.post("/skill-intake/exceptions", status_code=201, response_model=ExceptionRule)
 @authz_policy(GOVERNANCE)
 async def add_intake_exception(
     payload: ExceptionRule,
     db: AsyncSession = Depends(get_db),
     context: TenantAdminContext = Depends(company_context),
-    if_match: str | None = Header(None),
+    if_match: str | None = Header(default=None, alias="If-Match"),
     _csrf: None = Depends(verify_csrf),
 ):
     from app.config import settings
@@ -472,7 +493,7 @@ async def delete_intake_exception(
     exception_id: UUID,
     db: AsyncSession = Depends(get_db),
     context: TenantAdminContext = Depends(company_context),
-    if_match: str | None = Header(None),
+    if_match: str | None = Header(default=None, alias="If-Match"),
     _csrf: None = Depends(verify_csrf),
 ) -> Response:
     fresh, rules = await _intake_admin(db, context, if_match)
@@ -481,7 +502,7 @@ async def delete_intake_exception(
     return Response(status_code=204)
 
 
-@router.get("/skill-intake/operations")
+@router.get("/skill-intake/operations", response_model=IntakeOperations)
 @authz_policy(GOVERNANCE)
 async def intake_operations(
     ctx: OrgContext = Depends(get_org_context),
@@ -496,7 +517,9 @@ async def intake_operations(
     return await operations(db, ctx)
 
 
-@router.post("/skill-intake/operations/{intake_id}/retry", status_code=202)
+@router.post(
+    "/skill-intake/operations/{intake_id}/retry", status_code=202, response_model=IntakeState
+)
 @authz_policy(GOVERNANCE)
 async def retry_intake_failure(
     intake_id: UUID,

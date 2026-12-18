@@ -639,7 +639,7 @@ ENTRIES = {
     "services.memory_index.register_jobs": ("personal", "job:INDEX_JOB/_run"),
     "jobs.builtin.register_builtin": (
         "dispatch",
-        "job:PROBE/_probe",
-        "The worker health probe accepts no room identifiers.",
+        "job:PROBE/_probe job:JOB/inspect",
+        "The health probe and tenant-scoped skill inspector accept no room identifiers.",
     ),
 }

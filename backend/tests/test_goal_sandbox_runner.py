@@ -482,6 +482,28 @@ async def test_task_delegates_to_general_purpose_without_root_workspace(skill: S
     assert await skill.workspace() is not None
 
 
+@pytest.fixture
+async def mount_config(db, client, monkeypatch, tmp_path, worker_run_id) -> AgentConfig:
+    from tests.conftest import TEST_USER_ID
+    from tests.test_executor import inspected_runtime_skill
+
+    monkeypatch.setattr(settings, "goal_sandbox_enabled", True)
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", True)
+    raw = await inspected_runtime_skill(db, client, monkeypatch, tmp_path, "demo")
+    return AgentConfig(
+        provider="test",
+        model_name="test",
+        api_key=None,
+        base_url=None,
+        system_prompt="",
+        tools_config=[],
+        thread_id=str(uuid4()),
+        org_context=unit_context(TEST_USER_ID),
+        agent_runtime_name="named-agent",
+        agent_skills=[raw],
+    )
+
+
 @pytest.mark.parametrize(
     ("run_path", "is_trigger", "child", "eligible"),
     [
@@ -494,38 +516,32 @@ async def test_task_delegates_to_general_purpose_without_root_workspace(skill: S
     ],
 )
 async def test_runtime_build_only_binds_workspace_to_ordinary_named_root(
-    skill: SkillRun, run_path: str, is_trigger: bool, child: bool, eligible: bool
+    mount_config: AgentConfig, run_path: str, is_trigger: bool, child: bool, eligible: bool
 ) -> None:
-    cfg = AgentConfig(
-        provider="test",
-        model_name="test",
-        api_key=None,
-        base_url=None,
-        system_prompt="",
-        tools_config=[],
-        thread_id=skill.ctx.thread_id,
-        org_context=unit_context(skill.scope.user_id),
-        agent_runtime_name="named-agent",
-        agent_skills=[{"slug": "demo"}],
-        run_path=run_path,
-        usage_root_agent_id=str(uuid4()) if child else None,
+    cfg = replace(
+        mount_config, run_path=run_path, usage_root_agent_id=str(uuid4()) if child else None
     )
+    original = _runtime_preparation_bindings()
+    mounted = original.build_skill_runtime_context(
+        cfg, data_dir=original.data_dir, output_root=original.conversation_output_dir
+    )
+    assert "demo" in mounted.descriptors
 
     class SkillBound(Exception):
         pass
 
     def capture(ctx):
-        assert ctx is skill.ctx
+        assert ctx is mounted
         raise SkillBound
 
-    skill.ctx.goal_sandbox_run_id = None
+    mounted.goal_sandbox_run_id = None
     model = FakeListChatModel(responses=["done"])
     bindings = replace(
-        _runtime_preparation_bindings(),
+        original,
         build_model_candidates=lambda cfg: [model],
         build_skill_dependency_tool_configs=lambda **kwargs: [],
         memory_write_policy_for_run=AsyncMock(return_value="off"),
-        build_skill_runtime_context=lambda *args, **kwargs: skill.ctx,
+        build_skill_runtime_context=lambda *args, **kwargs: mounted,
         create_skill_execute_tool=capture,
     )
     run_id = str(uuid4())
@@ -538,25 +554,17 @@ async def test_runtime_build_only_binds_workspace_to_ordinary_named_root(
             run_id=run_id,
             bindings=bindings,
         )
-    assert skill.ctx.goal_sandbox_run_id == (run_id if eligible else None)
+    assert mounted.goal_sandbox_run_id == (run_id if eligible else None)
 
 
 @pytest.mark.asyncio
-async def test_slow_skill_mount_keeps_chat_responsive_and_drains_on_cancel(skill: SkillRun):
+async def test_slow_skill_mount_keeps_chat_responsive_and_drains_on_cancel(
+    mount_config: AgentConfig,
+):
     import threading
 
-    cfg = AgentConfig(
-        provider="test",
-        model_name="test",
-        api_key=None,
-        base_url=None,
-        system_prompt="",
-        tools_config=[],
-        thread_id=skill.ctx.thread_id,
-        org_context=unit_context(skill.scope.user_id),
-        agent_runtime_name="named-agent",
-        agent_skills=[{"slug": "demo"}],
-    )
+    cfg = mount_config
+    original = _runtime_preparation_bindings()
     release = threading.Event()
     drained = threading.Event()
     started = asyncio.Event()
@@ -565,12 +573,14 @@ async def test_slow_skill_mount_keeps_chat_responsive_and_drains_on_cancel(skill
     def mount(*args, **kwargs):
         loop.call_soon_threadsafe(started.set)
         release.wait(timeout=2)
+        mounted = original.build_skill_runtime_context(*args, **kwargs)
+        assert "demo" in mounted.descriptors
         drained.set()
-        return skill.ctx
+        return mounted
 
     model = FakeListChatModel(responses=["done"])
     bindings = replace(
-        _runtime_preparation_bindings(),
+        original,
         build_model_candidates=lambda cfg: [model],
         build_skill_dependency_tool_configs=lambda **kwargs: [],
         memory_write_policy_for_run=AsyncMock(return_value="off"),
