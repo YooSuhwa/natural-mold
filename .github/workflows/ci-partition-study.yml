@@ -1,0 +1,1126 @@
+name: CI partition comparison
+on:
+  push:
+    branches: [feature/ci-shard-study]
+permissions:
+  contents: read
+jobs:
+  r1_unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+      - name: Measure the backend unit shard
+        id: unit_lane
+        env:
+          MOLDY_UNIT_TIMINGS: ${{ runner.temp }}/unit-private/timings.json
+          MOLDY_CLEANUP_MANIFEST: ${{ runner.temp }}/unit-private/cleanup.json
+        working-directory: .
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/unit-private"
+          bash scripts/run-isolated-command.sh --cwd backend -- \
+            uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
+              --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - name: Validate and anonymize unit timings
+        id: timings
+        if: ${{ !cancelled() && steps.unit_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          jq -e '.cleanup == "removed"' "$RUNNER_TEMP/unit-private/cleanup.json"
+          backend/.venv/bin/python scripts/ci_timings.py unit "${{ steps.unit_lane.outcome }}" \
+            "$RUNNER_TEMP/unit-private/timings.json" "$RUNNER_TEMP/unit-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r1-timings-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r1-backend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  r1_unit_gate:
+    needs: r1_unit
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require static checks and all unit shards
+        run: test "${{ needs.r1_unit.result }}" = success
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r1-backend-unit-*
+          path: ${{ runner.temp }}/unit-receipts
+      - name: Verify test execution and enforce merged backend coverage
+        working-directory: backend
+        run: |
+          cd "$RUNNER_TEMP/unit-receipts"
+          for i in 1 2 3 4; do mv "r1-backend-unit-$i" "backend-unit-$i"; done
+          cd "$GITHUB_WORKSPACE/backend"
+          uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
+
+  r1_pg:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shard-1, shard-2, shard-3, shard-4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - name: Run disposable PostgreSQL integration lane
+        id: postgres_lane
+        working-directory: .
+        run: |
+          bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \
+            --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Validate PostgreSQL integration receipt
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            ../.omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Verify PostgreSQL integration cleanup
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            --discover ../.omo/evidence/project-restart-consolidated-roadmap
+      - name: Show failed PostgreSQL nodes and diagnostics
+        if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
+        working-directory: .
+        run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+
+      - name: Validate and anonymize postgres timings
+        id: timings
+        if: ${{ !cancelled() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py postgres "${{ steps.postgres_lane.outcome }}" \
+            ".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json" "$RUNNER_TEMP/pg-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r1-timings-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pg-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Export executed test IDs and full collection digest
+        working-directory: .
+        run: |
+          jq -e '.scenarios[0] | {assignment_sha256, collection_sha256, executed: .test_receipt.executed_node_ids}' \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r1-postgres-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.json
+          retention-days: 3
+
+  r1_pg_gate:
+    needs: r1_pg
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all PostgreSQL jobs
+        run: test "${{ needs.r1_pg.result }}" = success
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r1-postgres-shard-*
+          merge-multiple: true
+          path: receipts
+      - name: Verify every collected test ran exactly once
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path("receipts")
+          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2, 3, 4)]
+          nodes = sorted(node for r in receipts for node in r["executed"])
+          digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+              raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
+          plans = {r["assignment_sha256"] for r in receipts}
+          if len(plans) != 1:
+              raise SystemExit("Mismatched PostgreSQL assignments")
+          print(f"collection={digest} plan={plans.pop()}")
+          print(f"{len(nodes)} integration tests passed across four databases")
+          PYTHON
+
+  r2_unit:
+    needs: [r1_unit_gate, r1_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: echo "MOLDY_COMPARE_BALANCED=1" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+      - name: Measure the backend unit shard
+        id: unit_lane
+        env:
+          MOLDY_UNIT_TIMINGS: ${{ runner.temp }}/unit-private/timings.json
+          MOLDY_CLEANUP_MANIFEST: ${{ runner.temp }}/unit-private/cleanup.json
+        working-directory: .
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/unit-private"
+          bash scripts/run-isolated-command.sh --cwd backend -- \
+            uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
+              --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - name: Validate and anonymize unit timings
+        id: timings
+        if: ${{ !cancelled() && steps.unit_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          jq -e '.cleanup == "removed"' "$RUNNER_TEMP/unit-private/cleanup.json"
+          backend/.venv/bin/python scripts/ci_timings.py unit "${{ steps.unit_lane.outcome }}" \
+            "$RUNNER_TEMP/unit-private/timings.json" "$RUNNER_TEMP/unit-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r2-timings-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r2-backend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  r2_unit_gate:
+    needs: r2_unit
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require static checks and all unit shards
+        run: test "${{ needs.r2_unit.result }}" = success
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r2-backend-unit-*
+          path: ${{ runner.temp }}/unit-receipts
+      - name: Verify test execution and enforce merged backend coverage
+        working-directory: backend
+        run: |
+          cd "$RUNNER_TEMP/unit-receipts"
+          for i in 1 2 3 4; do mv "r2-backend-unit-$i" "backend-unit-$i"; done
+          cd "$GITHUB_WORKSPACE/backend"
+          uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
+
+  r2_pg:
+    needs: [r1_unit_gate, r1_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shard-1, shard-2, shard-3, shard-4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: echo "MOLDY_COMPARE_BALANCED=1" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - name: Run disposable PostgreSQL integration lane
+        id: postgres_lane
+        working-directory: .
+        run: |
+          bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \
+            --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Validate PostgreSQL integration receipt
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            ../.omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Verify PostgreSQL integration cleanup
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            --discover ../.omo/evidence/project-restart-consolidated-roadmap
+      - name: Show failed PostgreSQL nodes and diagnostics
+        if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
+        working-directory: .
+        run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+
+      - name: Validate and anonymize postgres timings
+        id: timings
+        if: ${{ !cancelled() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py postgres "${{ steps.postgres_lane.outcome }}" \
+            ".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json" "$RUNNER_TEMP/pg-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r2-timings-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pg-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Export executed test IDs and full collection digest
+        working-directory: .
+        run: |
+          jq -e '.scenarios[0] | {assignment_sha256, collection_sha256, executed: .test_receipt.executed_node_ids}' \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r2-postgres-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.json
+          retention-days: 3
+
+  r2_pg_gate:
+    needs: r2_pg
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all PostgreSQL jobs
+        run: test "${{ needs.r2_pg.result }}" = success
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r2-postgres-shard-*
+          merge-multiple: true
+          path: receipts
+      - name: Verify every collected test ran exactly once
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path("receipts")
+          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2, 3, 4)]
+          nodes = sorted(node for r in receipts for node in r["executed"])
+          digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+              raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
+          plans = {r["assignment_sha256"] for r in receipts}
+          if len(plans) != 1:
+              raise SystemExit("Mismatched PostgreSQL assignments")
+          print(f"collection={digest} plan={plans.pop()}")
+          print(f"{len(nodes)} integration tests passed across four databases")
+          PYTHON
+
+  r3_unit:
+    needs: [r2_unit_gate, r2_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+      - name: Measure the backend unit shard
+        id: unit_lane
+        env:
+          MOLDY_UNIT_TIMINGS: ${{ runner.temp }}/unit-private/timings.json
+          MOLDY_CLEANUP_MANIFEST: ${{ runner.temp }}/unit-private/cleanup.json
+        working-directory: .
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/unit-private"
+          bash scripts/run-isolated-command.sh --cwd backend -- \
+            uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
+              --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - name: Validate and anonymize unit timings
+        id: timings
+        if: ${{ !cancelled() && steps.unit_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          jq -e '.cleanup == "removed"' "$RUNNER_TEMP/unit-private/cleanup.json"
+          backend/.venv/bin/python scripts/ci_timings.py unit "${{ steps.unit_lane.outcome }}" \
+            "$RUNNER_TEMP/unit-private/timings.json" "$RUNNER_TEMP/unit-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r3-timings-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r3-backend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  r3_unit_gate:
+    needs: r3_unit
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require static checks and all unit shards
+        run: test "${{ needs.r3_unit.result }}" = success
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r3-backend-unit-*
+          path: ${{ runner.temp }}/unit-receipts
+      - name: Verify test execution and enforce merged backend coverage
+        working-directory: backend
+        run: |
+          cd "$RUNNER_TEMP/unit-receipts"
+          for i in 1 2 3 4; do mv "r3-backend-unit-$i" "backend-unit-$i"; done
+          cd "$GITHUB_WORKSPACE/backend"
+          uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
+
+  r3_pg:
+    needs: [r2_unit_gate, r2_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shard-1, shard-2, shard-3, shard-4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - name: Run disposable PostgreSQL integration lane
+        id: postgres_lane
+        working-directory: .
+        run: |
+          bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \
+            --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Validate PostgreSQL integration receipt
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            ../.omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Verify PostgreSQL integration cleanup
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            --discover ../.omo/evidence/project-restart-consolidated-roadmap
+      - name: Show failed PostgreSQL nodes and diagnostics
+        if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
+        working-directory: .
+        run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+
+      - name: Validate and anonymize postgres timings
+        id: timings
+        if: ${{ !cancelled() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py postgres "${{ steps.postgres_lane.outcome }}" \
+            ".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json" "$RUNNER_TEMP/pg-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r3-timings-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pg-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Export executed test IDs and full collection digest
+        working-directory: .
+        run: |
+          jq -e '.scenarios[0] | {assignment_sha256, collection_sha256, executed: .test_receipt.executed_node_ids}' \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r3-postgres-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.json
+          retention-days: 3
+
+  r3_pg_gate:
+    needs: r3_pg
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all PostgreSQL jobs
+        run: test "${{ needs.r3_pg.result }}" = success
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r3-postgres-shard-*
+          merge-multiple: true
+          path: receipts
+      - name: Verify every collected test ran exactly once
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path("receipts")
+          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2, 3, 4)]
+          nodes = sorted(node for r in receipts for node in r["executed"])
+          digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+              raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
+          plans = {r["assignment_sha256"] for r in receipts}
+          if len(plans) != 1:
+              raise SystemExit("Mismatched PostgreSQL assignments")
+          print(f"collection={digest} plan={plans.pop()}")
+          print(f"{len(nodes)} integration tests passed across four databases")
+          PYTHON
+
+  r4_unit:
+    needs: [r3_unit_gate, r3_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: echo "MOLDY_COMPARE_BALANCED=1" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+      - name: Measure the backend unit shard
+        id: unit_lane
+        env:
+          MOLDY_UNIT_TIMINGS: ${{ runner.temp }}/unit-private/timings.json
+          MOLDY_CLEANUP_MANIFEST: ${{ runner.temp }}/unit-private/cleanup.json
+        working-directory: .
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/unit-private"
+          bash scripts/run-isolated-command.sh --cwd backend -- \
+            uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
+              --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - name: Validate and anonymize unit timings
+        id: timings
+        if: ${{ !cancelled() && steps.unit_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          jq -e '.cleanup == "removed"' "$RUNNER_TEMP/unit-private/cleanup.json"
+          backend/.venv/bin/python scripts/ci_timings.py unit "${{ steps.unit_lane.outcome }}" \
+            "$RUNNER_TEMP/unit-private/timings.json" "$RUNNER_TEMP/unit-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r4-timings-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r4-backend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  r4_unit_gate:
+    needs: r4_unit
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require static checks and all unit shards
+        run: test "${{ needs.r4_unit.result }}" = success
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r4-backend-unit-*
+          path: ${{ runner.temp }}/unit-receipts
+      - name: Verify test execution and enforce merged backend coverage
+        working-directory: backend
+        run: |
+          cd "$RUNNER_TEMP/unit-receipts"
+          for i in 1 2 3 4; do mv "r4-backend-unit-$i" "backend-unit-$i"; done
+          cd "$GITHUB_WORKSPACE/backend"
+          uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
+
+  r4_pg:
+    needs: [r3_unit_gate, r3_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shard-1, shard-2, shard-3, shard-4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: echo "MOLDY_COMPARE_BALANCED=1" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - name: Run disposable PostgreSQL integration lane
+        id: postgres_lane
+        working-directory: .
+        run: |
+          bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \
+            --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Validate PostgreSQL integration receipt
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            ../.omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Verify PostgreSQL integration cleanup
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            --discover ../.omo/evidence/project-restart-consolidated-roadmap
+      - name: Show failed PostgreSQL nodes and diagnostics
+        if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
+        working-directory: .
+        run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+
+      - name: Validate and anonymize postgres timings
+        id: timings
+        if: ${{ !cancelled() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py postgres "${{ steps.postgres_lane.outcome }}" \
+            ".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json" "$RUNNER_TEMP/pg-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r4-timings-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pg-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Export executed test IDs and full collection digest
+        working-directory: .
+        run: |
+          jq -e '.scenarios[0] | {assignment_sha256, collection_sha256, executed: .test_receipt.executed_node_ids}' \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r4-postgres-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.json
+          retention-days: 3
+
+  r4_pg_gate:
+    needs: r4_pg
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all PostgreSQL jobs
+        run: test "${{ needs.r4_pg.result }}" = success
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r4-postgres-shard-*
+          merge-multiple: true
+          path: receipts
+      - name: Verify every collected test ran exactly once
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path("receipts")
+          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2, 3, 4)]
+          nodes = sorted(node for r in receipts for node in r["executed"])
+          digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+              raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
+          plans = {r["assignment_sha256"] for r in receipts}
+          if len(plans) != 1:
+              raise SystemExit("Mismatched PostgreSQL assignments")
+          print(f"collection={digest} plan={plans.pop()}")
+          print(f"{len(nodes)} integration tests passed across four databases")
+          PYTHON
+
+  r5_unit:
+    needs: [r4_unit_gate, r4_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+      - name: Measure the backend unit shard
+        id: unit_lane
+        env:
+          MOLDY_UNIT_TIMINGS: ${{ runner.temp }}/unit-private/timings.json
+          MOLDY_CLEANUP_MANIFEST: ${{ runner.temp }}/unit-private/cleanup.json
+        working-directory: .
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/unit-private"
+          bash scripts/run-isolated-command.sh --cwd backend -- \
+            uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
+              --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - name: Validate and anonymize unit timings
+        id: timings
+        if: ${{ !cancelled() && steps.unit_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          jq -e '.cleanup == "removed"' "$RUNNER_TEMP/unit-private/cleanup.json"
+          backend/.venv/bin/python scripts/ci_timings.py unit "${{ steps.unit_lane.outcome }}" \
+            "$RUNNER_TEMP/unit-private/timings.json" "$RUNNER_TEMP/unit-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r5-timings-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r5-backend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  r5_unit_gate:
+    needs: r5_unit
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require static checks and all unit shards
+        run: test "${{ needs.r5_unit.result }}" = success
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r5-backend-unit-*
+          path: ${{ runner.temp }}/unit-receipts
+      - name: Verify test execution and enforce merged backend coverage
+        working-directory: backend
+        run: |
+          cd "$RUNNER_TEMP/unit-receipts"
+          for i in 1 2 3 4; do mv "r5-backend-unit-$i" "backend-unit-$i"; done
+          cd "$GITHUB_WORKSPACE/backend"
+          uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
+
+  r5_pg:
+    needs: [r4_unit_gate, r4_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shard-1, shard-2, shard-3, shard-4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - name: Run disposable PostgreSQL integration lane
+        id: postgres_lane
+        working-directory: .
+        run: |
+          bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \
+            --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Validate PostgreSQL integration receipt
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            ../.omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Verify PostgreSQL integration cleanup
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            --discover ../.omo/evidence/project-restart-consolidated-roadmap
+      - name: Show failed PostgreSQL nodes and diagnostics
+        if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
+        working-directory: .
+        run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+
+      - name: Validate and anonymize postgres timings
+        id: timings
+        if: ${{ !cancelled() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py postgres "${{ steps.postgres_lane.outcome }}" \
+            ".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json" "$RUNNER_TEMP/pg-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r5-timings-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pg-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Export executed test IDs and full collection digest
+        working-directory: .
+        run: |
+          jq -e '.scenarios[0] | {assignment_sha256, collection_sha256, executed: .test_receipt.executed_node_ids}' \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r5-postgres-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.json
+          retention-days: 3
+
+  r5_pg_gate:
+    needs: r5_pg
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all PostgreSQL jobs
+        run: test "${{ needs.r5_pg.result }}" = success
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r5-postgres-shard-*
+          merge-multiple: true
+          path: receipts
+      - name: Verify every collected test ran exactly once
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path("receipts")
+          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2, 3, 4)]
+          nodes = sorted(node for r in receipts for node in r["executed"])
+          digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+              raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
+          plans = {r["assignment_sha256"] for r in receipts}
+          if len(plans) != 1:
+              raise SystemExit("Mismatched PostgreSQL assignments")
+          print(f"collection={digest} plan={plans.pop()}")
+          print(f"{len(nodes)} integration tests passed across four databases")
+          PYTHON
+
+  r6_unit:
+    needs: [r5_unit_gate, r5_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: echo "MOLDY_COMPARE_BALANCED=1" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+      - name: Measure the backend unit shard
+        id: unit_lane
+        env:
+          MOLDY_UNIT_TIMINGS: ${{ runner.temp }}/unit-private/timings.json
+          MOLDY_CLEANUP_MANIFEST: ${{ runner.temp }}/unit-private/cleanup.json
+        working-directory: .
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/unit-private"
+          bash scripts/run-isolated-command.sh --cwd backend -- \
+            uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
+              --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - name: Validate and anonymize unit timings
+        id: timings
+        if: ${{ !cancelled() && steps.unit_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          jq -e '.cleanup == "removed"' "$RUNNER_TEMP/unit-private/cleanup.json"
+          backend/.venv/bin/python scripts/ci_timings.py unit "${{ steps.unit_lane.outcome }}" \
+            "$RUNNER_TEMP/unit-private/timings.json" "$RUNNER_TEMP/unit-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r6-timings-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r6-backend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  r6_unit_gate:
+    needs: r6_unit
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require static checks and all unit shards
+        run: test "${{ needs.r6_unit.result }}" = success
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r6-backend-unit-*
+          path: ${{ runner.temp }}/unit-receipts
+      - name: Verify test execution and enforce merged backend coverage
+        working-directory: backend
+        run: |
+          cd "$RUNNER_TEMP/unit-receipts"
+          for i in 1 2 3 4; do mv "r6-backend-unit-$i" "backend-unit-$i"; done
+          cd "$GITHUB_WORKSPACE/backend"
+          uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
+
+  r6_pg:
+    needs: [r5_unit_gate, r5_pg_gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shard-1, shard-2, shard-3, shard-4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: echo "MOLDY_COMPARE_BALANCED=1" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+      - name: Run disposable PostgreSQL integration lane
+        id: postgres_lane
+        working-directory: .
+        run: |
+          bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \
+            --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Validate PostgreSQL integration receipt
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            ../.omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+      - name: Verify PostgreSQL integration cleanup
+        if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: backend
+        run: |
+          uv run python ../scripts/check-isolation-cleanup.py \
+            --discover ../.omo/evidence/project-restart-consolidated-roadmap
+      - name: Show failed PostgreSQL nodes and diagnostics
+        if: ${{ failure() && steps.postgres_lane.outcome == 'failure' }}
+        working-directory: .
+        run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
+
+      - name: Validate and anonymize postgres timings
+        id: timings
+        if: ${{ !cancelled() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py postgres "${{ steps.postgres_lane.outcome }}" \
+            ".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json" "$RUNNER_TEMP/pg-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: r6-timings-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pg-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Export executed test IDs and full collection digest
+        working-directory: .
+        run: |
+          jq -e '.scenarios[0] | {assignment_sha256, collection_sha256, executed: .test_receipt.executed_node_ids}' \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: r6-postgres-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.json
+          retention-days: 3
+
+  r6_pg_gate:
+    needs: r6_pg
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all PostgreSQL jobs
+        run: test "${{ needs.r6_pg.result }}" = success
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: r6-postgres-shard-*
+          merge-multiple: true
+          path: receipts
+      - name: Verify every collected test ran exactly once
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path("receipts")
+          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2, 3, 4)]
+          nodes = sorted(node for r in receipts for node in r["executed"])
+          digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+              raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
+          plans = {r["assignment_sha256"] for r in receipts}
+          if len(plans) != 1:
+              raise SystemExit("Mismatched PostgreSQL assignments")
+          print(f"collection={digest} plan={plans.pop()}")
+          print(f"{len(nodes)} integration tests passed across four databases")
+          PYTHON

@@ -253,6 +253,7 @@ def _run_scenario(
             }
         )
         if kind in {"shard-1", "shard-2", "shard-3", "shard-4"} and exit_code == 0:
+            outcome["assignment_sha256"] = (run_root / "assignment.sha256").read_text().strip()
             outcome["collection_sha256"] = (run_root / "collection.sha256").read_text().strip()
         if kind == "agent-lifecycle":
             graph_receipt = run_root / "lifecycle-graph-receipt.json"

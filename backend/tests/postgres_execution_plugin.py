@@ -13,6 +13,8 @@ from typing import Literal, Protocol, TypedDict, runtime_checkable
 
 import pytest
 
+from tests.ci_assignment import load_plan, shard_index
+
 type ProgressPhase = Literal[
     "collection", "start", "setup", "call", "teardown", "finish", "session_finish"
 ]
@@ -153,12 +155,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         root = Path(os.environ["MOLDY_TEST_RUN_ROOT"])
         (root / "collection.sha256").write_text(hashlib.sha256(universe.encode()).hexdigest())
         index = shards.index(shard)
-        items[:] = [
-            item
-            for item in items
-            if hashlib.sha256(item.nodeid.split("::", 1)[0].encode()).digest()[3] % len(shards)
-            == index
-        ]
+        assignment, files = load_plan("postgres")
+        (root / "assignment.sha256").write_text(assignment)
+        items[:] = [item for item in items if shard_index(item.nodeid, files, 3) == index]
     _selected[:] = sorted(item.nodeid for item in items)
     _checkpoint("collection")
 

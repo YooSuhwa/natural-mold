@@ -433,7 +433,11 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
     timeout = {"all": 1800, "company-administration": 1200}.get(kind, 600)
     if kind in {"shard-1", "shard-2", "shard-3", "shard-4"}:
         command = commands["all"]
-        env = {**env, "MOLDY_PG_SHARD": kind}
+        env = {
+            **env,
+            "MOLDY_PG_SHARD": kind,
+            "MOLDY_COMPARE_BALANCED": os.getenv("MOLDY_COMPARE_BALANCED", "0"),
+        }
         timeout = 1800
     else:
         command = commands[kind]

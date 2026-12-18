@@ -53,10 +53,19 @@ def combine(artifacts: Path) -> None:
     provenance = resolve_provenance(baseline_source_commit(baseline, "backend"), repo)
     shards = [artifacts / f"backend-unit-{n}" for n in (1, 2, 3, 4)]
     count = verified_test_count(shards, provenance.head_sha)
+    plans = {
+        json.loads((shard / "receipt.json").read_text())["assignment_sha256"] for shard in shards
+    }
+    if len(plans) != 1:
+        raise CoverageContractError("inconsistent unit test assignments")
+    print(
+        f"collection={json.loads((shards[0] / 'receipt.json').read_text())['collection_sha256']} plan={plans.pop()}"
+    )
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"
         merge_coverage(shards, repo / "backend/quality/shard.coveragerc", report)
         metric = check_backend(baseline, report)["line"]
+        print(f"covered={metric.covered}/{metric.total}")
         verify_provenance(provenance, repo)
         print(f"{count} distinct tests accounted for; line coverage {metric.percent:.2f}%")
 

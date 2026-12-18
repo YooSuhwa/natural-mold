@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.ci_assignment import load_plan, shard_index
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--unit-shard", type=int, choices=(1, 2, 3, 4))
@@ -34,16 +36,14 @@ class UnitShard:
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
         universe = "\n".join(sorted(item.nodeid for item in items))
-        items[:] = [
-            item
-            for item in items
-            if hashlib.sha256(item.nodeid.split("::", 1)[0].encode()).digest()[-1] % 4 == self.index
-        ]
+        assignment, files = load_plan("unit")
+        items[:] = [item for item in items if shard_index(item.nodeid, files, -1) == self.index]
         if os.getenv("PYTEST_XDIST_WORKER", "master") in {"gw0", "master"}:
             self.collection.write_text(
                 json.dumps(
                     {
                         "collection_sha256": hashlib.sha256(universe.encode()).hexdigest(),
+                        "assignment_sha256": assignment,
                         "selected": sorted(item.nodeid for item in items),
                     }
                 )
@@ -84,6 +84,7 @@ class UnitShard:
             json.dumps(
                 {
                     "collection_sha256": expected["collection_sha256"],
+                    "assignment_sha256": expected["assignment_sha256"],
                     "executed": sorted(self.finished),
                 }
             )
