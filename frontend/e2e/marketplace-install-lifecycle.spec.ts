@@ -1,3 +1,8 @@
+import {
+  acceptInstallationPlan,
+  createInspectedSkill,
+  inspectFromDialog,
+} from './helpers/skill-intake'
 import { randomUUID } from 'node:crypto'
 import type { APIRequestContext } from '@playwright/test'
 import { z } from 'zod'
@@ -86,8 +91,14 @@ async function createSourceSkill(
     csrfHeaders,
     skillDraft(name, slug),
   )
-  return idSchema.parse(
-    await apiPostJson(request, `${API_BASE}/api/skill-builder/${session.id}/confirm`, csrfHeaders),
+  const { updated_at } = z
+    .object({ updated_at: z.string() })
+    .parse(await apiGetJson(request, API_BASE + '/api/skill-builder/' + session.id))
+  return (
+    await createInspectedSkill(request, csrfHeaders, 'builder', {
+      session_id: session.id,
+      version: updated_at.replace(/Z$/, '+00:00'),
+    })
   ).id
 }
 
@@ -141,29 +152,22 @@ test('configures a needs-setup install and safely overwrites a dirty update', as
     await page.getByRole('button', { name: '설치', exact: true }).click()
     let dialog = page.getByRole('dialog', { name: `${name} 설치` })
     await expect(dialog).toBeVisible()
+    await acceptInstallationPlan(page)
     await dialog.getByRole('button', { name: '다음', exact: true }).click()
-    await expect(dialog.getByRole('listitem').filter({ hasText: 'SRT 계정' })).toBeVisible()
-    await expect(dialog.getByText(/연결하지 않으면 설치 후/)).toBeVisible()
-    await dialog.getByRole('button', { name: '다음', exact: true }).click()
-    const needsSetupResponse = page.waitForResponse(
-      (response) =>
-        response.url().endsWith(`/api/marketplace/items/${itemId}/install`) &&
-        response.request().method() === 'POST',
-    )
-    await dialog.getByRole('button', { name: '설치', exact: true }).click()
-    const needsSetup = installationSchema.parse(
-      await apiJson(await needsSetupResponse, 'Install marketplace item without credential'),
-    )
-    expect(needsSetup.install_status).toBe('needs_setup')
+    const needsSetup = await inspectFromDialog(page, dialog, itemId, published.latest_version.id)
     installationId = needsSetup.id
     installedSkillId = needsSetup.installed_skill_id
-    await dialog.getByRole('button', { name: '닫기', exact: true }).last().click()
-
-    await page.reload()
+    expect(
+      await apiGetJson(page.request, API_BASE + '/api/marketplace/items/' + itemId),
+    ).toMatchObject({
+      installation: { status: 'needs_setup' },
+    })
     await page.getByRole('button', { name: '설정', exact: true }).click()
     dialog = page.getByRole('dialog', { name: `${name} 설치` })
+    await acceptInstallationPlan(page)
     const requirement = dialog.getByRole('listitem').filter({ hasText: 'SRT 계정' })
     await expect(requirement).toBeVisible()
+    await expect(dialog.getByText(/연결하지 않으면 설치 후/)).toBeVisible()
     await requirement.getByRole('combobox').click()
     await page.getByRole('option', { name: credentialName, exact: true }).click()
     await dialog.getByRole('button', { name: '다음', exact: true }).click()
@@ -214,6 +218,18 @@ test('configures a needs-setup install and safely overwrites a dirty update', as
       }),
       'Version source marketplace skill',
     )
+    await expect
+      .poll(
+        async () => {
+          const result = await apiGetJson(
+            request,
+            API_BASE + '/api/skills/' + sourceSkillId + '/inspection',
+          )
+          return z.object({ hold_state: z.string() }).parse(result).hold_state
+        },
+        { timeout: 30_000 },
+      )
+      .toBe('active')
     const updatedItem = marketplaceItemSchema.parse(
       await apiPostJson(
         request,
@@ -231,18 +247,15 @@ test('configures a needs-setup install and safely overwrites a dirty update', as
     const safeDefault = updateDialog.getByRole('radio', { name: '새 복사본으로 설치', exact: true })
     await expect(safeDefault).toBeChecked()
     await updateDialog.getByRole('radio', { name: '내 변경 사항 덮어쓰기', exact: true }).check()
-    const updateResponse = page.waitForResponse(
-      (response) =>
-        response.url().endsWith(`/api/marketplace/installations/${installationId}/update`) &&
-        response.request().method() === 'POST',
-    )
-    await updateDialog.getByRole('button', { name: '확인', exact: true }).click()
-    const overwritten = installationSchema.parse(
-      await apiJson(await updateResponse, 'Overwrite dirty marketplace installation'),
+    const overwritten = await inspectFromDialog(
+      page,
+      updateDialog,
+      itemId,
+      updatedItem.latest_version.id,
+      installationId,
+      true,
     )
     expect(overwritten.installed_skill_id).toBe(installedSkillId)
-    expect(overwritten.version_id).toBe(updatedItem.latest_version.id)
-    expect(overwritten.is_dirty).toBe(false)
 
     await page.reload()
     await expect(page.getByRole('button', { name: '열기', exact: true })).toBeVisible()

@@ -492,16 +492,22 @@ def _skill_builder_tool_calls(human_text: str) -> list[dict[str, Any]] | None:
     return None
 
 
-def _skill_builder_final_content(human_text: str) -> str | None:
+def _skill_builder_final_content(human_text: str, result: str) -> str | None:
     if SKILL_BUILDER_WRITE_MARKER in human_text:
         return SKILL_BUILDER_WRITE_FINAL
     if SKILL_BUILDER_VALIDATE_MARKER in human_text:
         return SKILL_BUILDER_VALIDATE_FINAL
     if SKILL_BUILDER_RETEST_MARKER in human_text or SKILL_BUILDER_TEST_MARKER in human_text:
+        if "test_approval_required" in result:
+            return "검사 전에는 초안을 시험 실행할 수 없습니다."
         return SKILL_BUILDER_TEST_FINAL
     if SKILL_BUILDER_FINALIZE_CONFLICT_MARKER in human_text:
+        if "SOURCE_SKILL_CHANGED" not in result:
+            return "원본 변경 충돌을 확인하지 못했습니다."
         return SKILL_BUILDER_FINALIZE_CONFLICT_FINAL
     if SKILL_BUILDER_FINALIZE_MARKER in human_text:
+        if '"intake_id"' in result:
+            return "저장 전 스킬 검사를 요청했습니다."
         return SKILL_BUILDER_FINALIZE_FINAL
     return None
 
@@ -1073,6 +1079,28 @@ class E2EScriptedChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        from app.chat_recovery.fence import current_run_fence
+
+        result = self._script(messages, stop, run_manager, **kwargs)
+        fence = current_run_fence()
+        if fence:
+            for generation in result.generations:
+                for call in getattr(generation.message, "tool_calls", ()):
+                    directory = call["args"].get("skill_directory", "")
+                    if call["name"] == "execute_in_skill" and directory.startswith("/skills/"):
+                        call["args"] = {
+                            **call["args"],
+                            "skill_directory": f"/runtime/{fence.conversation_id}{directory}",
+                        }
+        return result
+
+    def _script(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
         if any(
             isinstance(message, HumanMessage) and CHAT_REFUSAL_MARKER in _message_text(message)
             for message in messages
@@ -1287,7 +1315,7 @@ class E2EScriptedChatModel(BaseChatModel):
                     )
                 message = AIMessage(content=content)
                 return ChatResult(generations=[ChatGeneration(message=message)])
-            skill_builder_final = _skill_builder_final_content(human_text)
+            skill_builder_final = _skill_builder_final_content(human_text, messages[-1].text)
             if skill_builder_final is not None:
                 message = AIMessage(content=skill_builder_final)
                 return ChatResult(generations=[ChatGeneration(message=message)])

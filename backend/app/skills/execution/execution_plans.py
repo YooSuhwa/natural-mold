@@ -123,14 +123,21 @@ class Target:
     image: object | None = None
 
 
-def parse(command: str) -> tuple[str, ...]:
+def command_tokens(command: str) -> tuple[str, ...]:
     require(
         bool(command)
         and len(command) <= 8192
         and not re.search(r"[\0\r\n;&|`<>]|\$(?!OUTPUTS_DIR/)", command),
         "command_invalid",
     )
-    parts = shlex.split(command)
+    try:
+        return tuple(shlex.split(command))
+    except ValueError as exc:
+        raise ContractError("command_invalid") from exc
+
+
+def parse(command: str) -> tuple[str, ...]:
+    parts = command_tokens(command)
     require(
         len(parts) >= 2
         and parts[0] in ("python", "python3")
@@ -269,7 +276,10 @@ async def resolve(
         "inspection_changed",
     )
     profile = await profiles.registered(db, skill, proof)
-    cmd = parse(args["command"])
+    from app.skills.execution.skill_adapters import bundled_documents
+
+    bundled = None if profile else await bundled_documents.resolve(slug, args["command"], tree)
+    cmd = bundled or parse(args["command"])
     spec = profile.spec if profile else {}
     adapter = spec.get("adapter", "isolated_script")
     require(not spec.get("hosts") and not spec.get("credential_bindings"))
@@ -335,8 +345,12 @@ async def resolve(
             "isolation_failed",
         )
         engine = settings.skill_sandbox_image
-        names = isolated.validate(cmd, spec)
-        files = await inputs(db, fence, names)
+        if bundled:
+            adapter = "bundled_document"
+            output = list(bundled_documents.outputs(cmd))
+        else:
+            names = isolated.validate(cmd, spec)
+            files = await inputs(db, fence, names)
     if profile:
         require(spec.get("adapter_version") == 1 and spec.get("image_digest") == engine)
     require(not connection or image)

@@ -1,3 +1,4 @@
+import { installInspectedSkill } from './helpers/skill-intake'
 import JSZip from 'jszip'
 import sharp from 'sharp'
 import { isSeededScriptedModel } from './helpers/scripted-model'
@@ -40,10 +41,6 @@ interface MarketplaceItem {
   installation: {
     installed_resource_id?: string | null
   }
-}
-
-interface MarketplaceInstallation {
-  installed_skill_id?: string | null
 }
 
 interface ModelRow {
@@ -166,12 +163,7 @@ async function setupDocumentAgent(request: APIRequestContext): Promise<E2ESetup>
   for (const slug of skills) {
     const item = itemBySlug.get(slug)
     if (!item) throw new Error(`Missing marketplace item: ${slug}`)
-    const installation = await postJson<MarketplaceInstallation>(
-      request,
-      `${API_BASE}/api/marketplace/items/${item.id}/install`,
-      csrfHeaders,
-      { install_mode: 'reuse_or_update' },
-    )
+    const installation = await installInspectedSkill(request, csrfHeaders, item.id)
     const installedSkillId = installation.installed_skill_id
     if (!installedSkillId) throw new Error(`Marketplace install did not return a skill id: ${slug}`)
     installedSkillIds.push(installedSkillId)

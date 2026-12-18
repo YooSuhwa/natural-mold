@@ -56,7 +56,12 @@ const documentEditorEnv = e2eLane === 'scripted' && e2eProject === 'scripted-ful
   : undefined
 const args = process.argv.slice(2)
 const independentJobEnv = independentJobBackendEnvironment(e2eProject, args)
-const backendEnv = { ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args), ...documentEditorEnv }
+const sandboxImage = process.env.SKILL_SANDBOX_IMAGE
+const sandboxEnv: Record<string,string> = e2eLane === 'scripted' && process.env.MOLDY_TEST_RUN_ROOT &&
+  sandboxImage && /^sha256:[0-9a-f]{64}$/.test(sandboxImage)
+  ? { SKILL_SANDBOX_IMAGE: sandboxImage }
+  : {}
+const backendEnv = { ...sandboxEnv, ...independentJobEnv, ...attachmentSearchEnvironment(e2eProject, args), ...documentEditorEnv }
 const workerEnvironment = sanitizePlaywrightEnvironment(e2eLane, process.env, e2eProject)
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, workerEnvironment)
@@ -236,7 +241,7 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
-  metadata: { documentReadV2: protectedHttps || (backendEnv.DOCUMENT_READ_V2 ?? 'true') === 'true', officePrint: Boolean(printImage), requireEngines, hangulImport, hangulPdf, slides, word, sheetCharts },
+  metadata: { inspectCatalog: Boolean(sandboxEnv.SKILL_SANDBOX_IMAGE), documentReadV2: protectedHttps || (backendEnv.DOCUMENT_READ_V2 ?? 'true') === 'true', officePrint: Boolean(printImage), requireEngines, hangulImport, hangulPdf, slides, word, sheetCharts },
   outputDir: playwrightArtifactsDirectory,
   timeout: testTimeout,
   globalSetup: selectionOnly ? undefined : './e2e/global-setup.mjs',

@@ -40,6 +40,7 @@ from app.agent_runtime.temporal import (
 )
 from app.agent_runtime.ui_data_projection import DEMO_UI_DATA_TOOL_NAME, demo_ui_data_tool_name
 from app.agent_runtime.url_guard import BlockedUrlError, ensure_url_allowed
+from app.chat_recovery.review_dispatch import ReviewedDispatch, before_transport
 from app.config import settings
 from app.guardrails.public_sources import OMITTED, has_signed_link, public_text
 from app.hooks import HookContext, HookResult, hooks
@@ -203,7 +204,7 @@ def _build_web_search_tool() -> BaseTool:
             rows = super().results(query, max_results, source)
             return [row for row in rows if not has_signed_link(row)]
 
-    class ReviewedSearch(DuckDuckGoSearchResults):
+    class ReviewedSearch(ReviewedDispatch, DuckDuckGoSearchResults):
         async def _arun(self, query: str, **kwargs: Any) -> Any:
             import asyncio
 
@@ -213,6 +214,7 @@ def _build_web_search_tool() -> BaseTool:
             values = await authorize_arguments("DuckDuckGo · web_search", [self.backend], payload)
             if values is None:
                 return "Private search cancelled.", None
+            await before_transport()
             if not values:
                 return await super()._arun(query, **kwargs)
             try:
@@ -519,6 +521,10 @@ def _e2e_scripted_search_slice(query: str) -> list[dict[str, str]]:
     return results
 
 
+class ScriptedDirectoryTool(ReviewedDispatch, StructuredTool):
+    pass
+
+
 def _build_e2e_scripted_search_tool() -> BaseTool:
     async def tavily_search(query: str) -> str:
         """Deterministic E2E search: returns scripted multi-domain results."""
@@ -528,6 +534,7 @@ def _build_e2e_scripted_search_tool() -> BaseTool:
         values = await authorize_arguments("E2E Directory", ["scripted"], {"query": query})
         if values is None:
             return "cancelled"
+        await before_transport()
         if values:
             actual = restore({"query": query}, values)["query"]
             return "directory_match" if actual == "lookup-fixture@example.org" else "missing"
@@ -551,7 +558,7 @@ def _build_e2e_scripted_search_tool() -> BaseTool:
             payload["answer"] = answer
         return json.dumps(payload, ensure_ascii=False)
 
-    return StructuredTool.from_function(
+    return ScriptedDirectoryTool.from_function(
         coroutine=tavily_search,
         name=E2E_SCRIPTED_SEARCH_TOOL_NAME,
         description="E2E-only scripted web search returning deterministic multi-domain results.",
@@ -760,7 +767,7 @@ AuthRejection = Callable[[str, str | None], Awaitable[tuple[str, dict[str, Any]]
 provider's 401, or ``None`` to fail as before."""
 
 
-class RegistryTool(StructuredTool):
+class RegistryTool(ReviewedDispatch, StructuredTool):
     """A registry tool. In a run whose connection guard asks for connections (3-5) the
     guard arms it, and the provider's 401 becomes the same auth error result as an MCP
     tool's instead of an exception.
@@ -928,6 +935,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
             if not recipient:
                 return "Recipient not confirmed. No email sent."
             merged["to"] = recipient
+        await before_transport()
         hook_ctx = _build_tool_hook_context(
             user_uuid=user_uuid,
             tenant_uuid=tenant_uuid,

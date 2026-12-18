@@ -179,5 +179,11 @@ def build_lane_environment(
             "E2E_SCRIPTED_MODEL_ENABLED": "true" if lane == "scripted" else "false",
         }
     )
+    pin = REPO_ROOT / "docker/skill-sandbox/e2e-image.id"
+    if project in {"scripted-full", "scripted-protected-webkit"} and pin.is_file():
+        image = pin.read_text().strip()
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+            raise E2eContractError("invalid_skill_sandbox_image")
+        env["SKILL_SANDBOX_IMAGE"] = image
     env.update(_optional_frontend_controls(project))
     return env

@@ -55,13 +55,16 @@ class RunFence:
     skill_policy_mode: str = "legacy"
     resume_parent: uuid.UUID | None = None
     chat_resume: bool = False
+    fork_source: str | None = None
 
     def matches_chat_resume(self, cfg: AgentConfig, run_id: str | None) -> bool:
         """Only the admitted continuation may deliver a decision to its existing thread."""
+        return self.chat_resume and self.matches_thread(cfg, run_id)
+
+    def matches_thread(self, cfg: AgentConfig, run_id: str | None) -> bool:
         ctx = cfg.org_context
         return (
-            self.chat_resume
-            and run_id == str(self.run_id)
+            run_id == str(self.run_id)
             and cfg.thread_id == str(self.conversation_id)
             and ctx.tenant_id == self.tenant.tenant_id
             and ctx.org_id == self.tenant.org_id
@@ -116,6 +119,8 @@ def run_fence_scope(fence: RunFence | None) -> Iterator[None]:
 
 
 def fence_for_run(run: ConversationRun) -> RunFence:
+    from app.services.ag_ui_fork_branch import tracks_fork_branch
+
     if not (
         run.owner_token
         and run.worker_instance_id
@@ -136,6 +141,7 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         skill_policy_mode=(run.metadata_json or {}).get("skill_policy_mode", "legacy"),
         resume_parent=run.parent_run_id if run.source == "resume" else None,
         company_search=(run.metadata_json or {}).get("search_version") == 2,
+        fork_source=run.source if tracks_fork_branch(run) else None,
         chat_resume=(
             run.execution_contract_version is not None
             and run.source == "resume"

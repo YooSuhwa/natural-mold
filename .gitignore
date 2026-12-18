@@ -88,3 +88,5 @@ certs/
 
 /docker/skill-inspector/local-image.id
 /docker/skill-inspector/.build.*/
+
+/docker/skill-sandbox/e2e-image.id

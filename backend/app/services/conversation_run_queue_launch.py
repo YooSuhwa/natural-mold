@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from typing import Any
 
 from fastapi import HTTPException
@@ -19,6 +20,7 @@ from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.room_peer_sender import ROOM_HANDOFF, ROOM_PEER_QUESTION
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
+from app.chat_recovery.admitted_resume import admitted_resume
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_runs import commands
 from app.conversation_runs.jobs import enqueue_run
@@ -205,6 +207,7 @@ async def _launch_claimed_input(
             return None
         current_user = metadata.queue_current_user(user)
         input_payload: Any = queued.input_payload
+        admitted_parent = None
         command = None
         config_transform = None
         run_metadata = await db.scalar(
@@ -262,6 +265,13 @@ async def _launch_claimed_input(
                     prepared.input_payload,
                     prepared.config_transform,
                 )
+                if (
+                    command.source == "resume"
+                    and run.execution_contract_version == 1
+                    and command.parent is not None
+                    and resolved.room_execution is None
+                ):
+                    admitted_parent = command.parent.id
                 if config_transform is not None:
                     cfg = config_transform(resolved)
         except RoomBudgetExceeded as exc:
@@ -354,18 +364,23 @@ async def _launch_claimed_input(
     if local_task is not None and not local_task.done():
         return run
     try:
-        await facade_attr("start_conversation_run")(
-            run_id=run_id,
-            conversation_id=conversation_id,
-            cfg=cfg,
-            user=current_user,
-            input_payload=input_payload,
-            moldy_source=source,
-            executor_fn=facade_attr(executor),
-            registry=registry,
-            attachment_ids=attachment_ids,
-            **({"config_transform": config_transform} if config_transform else {}),
-        )
+        with (
+            admitted_resume(run_id, cfg, input_payload, parent=admitted_parent)
+            if admitted_parent is not None and source == "resume"
+            else nullcontext()
+        ):
+            await facade_attr("start_conversation_run")(
+                run_id=run_id,
+                conversation_id=conversation_id,
+                cfg=cfg,
+                user=current_user,
+                input_payload=input_payload,
+                moldy_source=source,
+                executor_fn=facade_attr(executor),
+                registry=registry,
+                attachment_ids=attachment_ids,
+                **({"config_transform": config_transform} if config_transform else {}),
+            )
     except RunTaskAlreadyRegisteredError:
         local_task = registry.get(run_id)
         if local_task is None or local_task.done():

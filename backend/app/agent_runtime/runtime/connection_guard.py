@@ -338,7 +338,9 @@ class ConnectionGuardMiddleware(AgentMiddleware):
                 else ("authz_unavailable" if allowed is None else "permission_required")
             )
         if code is not None:
-            return refusal(call, code)
+            from app.chat_recovery.review_dispatch import refused_before_dispatch
+
+            return refused_before_dispatch(refusal(call, code))
         return await handler(request)
 
 

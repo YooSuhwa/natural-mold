@@ -1,3 +1,4 @@
+import { installInspectedSkill } from './helpers/skill-intake'
 import { examples } from './captures/shareable.cjs'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { test, expect } from './fixtures'
@@ -145,13 +146,7 @@ test.describe('HITL tool approval — reject', () => {
     >(request, `${API}/api/marketplace/items?resource_type=skill&source_kind=system_seed&limit=200`)
     const docx = items.find((i) => i.slug === 'docx-document')
     if (!docx) throw new Error('docx-document skill should be seeded')
-    const install = (await (
-      await request.post(`${API}/api/marketplace/items/${docx.id}/install`, {
-        headers: csrf,
-        data: { install_mode: 'overwrite_existing' },
-      })
-    ).json()) as { installed_skill_id?: string | null }
-    const skillId = install.installed_skill_id ?? docx.installation.installed_resource_id
+    const { installed_skill_id: skillId } = await installInspectedSkill(request, csrf, docx.id)
     expect(skillId).toBeTruthy()
 
     const models = await getJson<{ id: string; provider: string; model_name: string }[]>(

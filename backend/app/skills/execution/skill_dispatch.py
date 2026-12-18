@@ -569,5 +569,10 @@ async def execute(ctx, directory, command):
 
         result = await relay(current_run_fence(), job, root)
     else:
-        result = await isolated.run(current_run_fence(), target, root)
+        if adapter == "bundled_document":
+            from app.skills.execution.skill_adapters import bundled_documents
+
+            result = await bundled_documents.run(target, root)
+        else:
+            result = await isolated.run(current_run_fence(), target, root)
     return "OUTPUT_FILES: " + result if result else "스킬 실행을 마쳤습니다."

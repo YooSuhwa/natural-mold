@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { request } from '@playwright/test'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -92,7 +93,7 @@ async function assertSkillNodeDependencies() {
   }
 }
 
-export default async function globalSetup() {
+export default async function globalSetup(config) {
   await fs.mkdir(path.dirname(authFile), { recursive: true })
 
   if (process.env.PW_SKIP_BACKEND === '1') {
@@ -101,6 +102,19 @@ export default async function globalSetup() {
   }
 
   await assertSkillNodeDependencies()
+  if (
+    e2eLane === 'scripted' &&
+    process.env.MOLDY_TEST_RUN_ROOT &&
+    ['scripted-full', 'scripted-protected-webkit'].includes(process.env.E2E_PROJECT) &&
+    config?.metadata?.inspectCatalog &&
+    !process.env.E2E_CHAT_GOAL_NOTIFICATIONS &&
+    !process.env.E2E_ORG_AUTHZ
+  ) {
+    execFileSync(process.env.MOLDY_GATE_PYTHON, ['-m', 'scripts.inspect_e2e_catalog'], {
+      cwd: process.env.MOLDY_BACKEND_SOURCE_ROOT,
+      stdio: 'inherit',
+    })
+  }
 
   const auth = { email, password }
   const api = await request.newContext({ baseURL: apiBase })

@@ -267,6 +267,41 @@ async def specs_for_agent(
     return specs
 
 
+class WorkflowChatTool(StructuredTool):
+    """A resumed workflow reads its terminal result without starting another run."""
+
+    workflow_id: uuid.UUID
+
+
+async def finished_chat_result(
+    db: AsyncSession,
+    context: OrgContext,
+    tool: WorkflowChatTool,
+    conversation_id: uuid.UUID,
+    parent: uuid.UUID,
+    call_id: str,
+    args: dict[str, Any],
+) -> str | None:
+    run = await db.scalar(
+        select(WorkflowRun).where(
+            WorkflowRun.parent_conversation_id == conversation_id,
+            WorkflowRun.parent_conversation_run_id == parent,
+            WorkflowRun.parent_tool_call_id == call_id,
+            WorkflowRun.workflow_id == tool.workflow_id,
+            WorkflowRun.tenant_id == context.tenant_id,
+            WorkflowRun.org_id == context.org_id,
+            WorkflowRun.user_id == context.user_id,
+            WorkflowRun.started_from == "chat_tool",
+            WorkflowRun.status.in_(RUN_TERMINAL),
+        )
+    )
+    if run is None or run.input != {key: value for key, value in args.items() if value is not None}:
+        return None
+    if await _runnable(db, context, tool.workflow_id) is None:
+        return None
+    return json.dumps(run_result(run), ensure_ascii=False)
+
+
 def build_tool(
     spec: WorkflowToolSpec,
     context: OrgContext,
@@ -321,7 +356,8 @@ def build_tool(
     )
     if spec.description:
         description += f"\n\n워크플로 설명: {spec.description}"
-    return StructuredTool.from_function(
+    return WorkflowChatTool.from_function(
+        workflow_id=spec.workflow_id,
         coroutine=call,
         name=tool_name(spec.workflow_id),
         description=description,

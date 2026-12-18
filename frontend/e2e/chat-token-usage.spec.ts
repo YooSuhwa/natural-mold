@@ -233,6 +233,12 @@ test.describe('Chat token usage hover', () => {
     await page.route(`**/api/conversations/${CONVERSATION_ID}/messages`, (route) =>
       route.fulfill({ json: FAKE_MESSAGES }),
     )
+    await page.route(`**/api/conversations/${CONVERSATION_ID}/team-messages**`, (route) =>
+      route.fulfill({ json: { messages: [], before: null } }),
+    )
+    await page.route(`**/api/conversations/${CONVERSATION_ID}/message-origins`, (route) =>
+      route.fulfill({ json: {} }),
+    )
     const historyApi = `**/api/conversations/${CONVERSATION_ID}/ag-ui`
     await page.route(`${historyApi}/snapshot**`, (route) => route.fulfill({ json: snapshot }))
     await page.route(`${historyApi}/history-page**`, (route) =>

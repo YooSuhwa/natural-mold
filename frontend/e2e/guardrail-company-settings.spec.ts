@@ -93,9 +93,9 @@ test.describe('Company guardrails (company admin)', () => {
     const secrets = locks.getByRole('checkbox', { name: '비밀값(API 키·토큰)', exact: true })
     await secrets.click()
     await expect(secrets).toBeChecked()
-    await expect(page.getByRole('button', { name: '정책 저장' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '정책 저장', exact: true })).toBeEnabled()
     await capture(page, '02-policy-enforced.png')
-    await page.getByRole('button', { name: '정책 저장' }).click()
+    await page.getByRole('button', { name: '정책 저장', exact: true }).click()
     await expect
       .poll(async () => apiGetJson(page.request, policyUrl), { timeout: 15_000 })
       .toMatchObject({

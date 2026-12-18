@@ -1,3 +1,5 @@
+import { readOwnedChatMessages, resultsForStoredToolCall } from './helpers/chat-history-evidence'
+import { createInspectedSkill } from './helpers/skill-intake'
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
@@ -113,6 +115,12 @@ test.describe('skill builder chat', () => {
     }
 
     await sendMessage(`E2E_SKILL_BUILDER_WRITE /skill-drafts/${sessionId}`)
+    const group = page.getByRole('group', { name: '도구 사용 승인이 필요합니다', exact: true })
+    await expect(group.getByText('파일 쓰기', { exact: true })).toHaveCount(2, { timeout: 45000 })
+    await expect(group.getByText('SKILL.md', { exact: true })).toBeVisible()
+    await group.getByRole('button', { name: '모두 승인', exact: true }).click()
+    await expect(group.getByText('hello.py', { exact: true })).toBeVisible()
+    await group.getByRole('button', { name: '결정 보내기', exact: true }).click()
     await expect(page.getByText('드래프트 파일을 작성했습니다').last()).toBeVisible({
       timeout: 45_000,
     })
@@ -145,23 +153,55 @@ test.describe('skill builder chat', () => {
     await expect(consent).toBeVisible()
     await consent.check()
     await approve()
-    await expect(page.getByText('드래프트 시험 실행이 끝났습니다').last()).toBeVisible({
+    await expect(page.getByText('검사 전에는 초안을 시험 실행할 수 없습니다.').last()).toBeVisible({
       timeout: 60_000,
     })
 
     await sendMessage('E2E_SKILL_BUILDER_RETEST run=2')
-    await expect(page.getByText('드래프트 시험 실행이 끝났습니다').nth(1)).toBeVisible({
+    await expect(group.getByText('스킬 초안 시험 실행', { exact: true })).toBeVisible({
+      timeout: 45000,
+    })
+    await approve()
+    await expect(page.getByText('검사 전에는 초안을 시험 실행할 수 없습니다.').nth(1)).toBeVisible({
       timeout: 60_000,
     })
     await expect(page.getByText('승인이 필요합니다')).toHaveCount(0)
 
+    const history = await readOwnedChatMessages(request, conversationId)
+    for (const id of ['call_e2e_sb_test', 'call_e2e_sb_retest']) {
+      expect(resultsForStoredToolCall(history, id).join(' ')).toContain('test_approval_required')
+    }
     await sendMessage('E2E_SKILL_BUILDER_FINALIZE')
     const approval = page.getByRole('group', { name: '도구 사용 승인이 필요합니다', exact: true })
     await expect(approval.getByText('스킬 저장', { exact: true })).toBeVisible({ timeout: 45_000 })
     await expect(page.getByTestId('approval-session-consent')).toHaveCount(0)
     await expect(page.getByText(/승인 대기 \d+건/)).toHaveCount(0)
     await approve()
-    await expect(page.getByText('스킬을 저장했습니다').last()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText('저장 전 스킬 검사를 요청했습니다.').last()).toBeVisible({
+      timeout: 60_000,
+    })
+    const submitted = resultsForStoredToolCall(
+      await readOwnedChatMessages(request, conversationId),
+      'call_e2e_sb_finalize',
+    )
+    const intake = JSON.parse(submitted[0]) as { intake_id: string }
+    expect(intake.intake_id).toBeTruthy()
+    await page.goto('/skills')
+    const section = page.locator('section').filter({ hasText: 'e2e-notes' }).last()
+    await expect(section.getByRole('status')).toContainText('검사 완료', { timeout: 45000 })
+    if (await section.getByRole('checkbox').count()) await section.getByRole('checkbox').check()
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.url().endsWith('/api/skill-intakes/' + intake.intake_id + '/commit') &&
+          r.request().method() === 'POST',
+      ),
+      section.getByRole('button', { name: /^(이 버전 설치|확인 후 설치)$/ }).click(),
+    ])
+    expect(saved.ok()).toBe(true)
+    const committed = (await saved.json()) as { skill_id: string }
+    expect(committed.skill_id).toBeTruthy()
+    await page.goto('/skills/builder/' + sessionId)
     await expect(page.getByTestId('builder-completed-banner')).toBeVisible({ timeout: 30_000 })
 
     const skills = (await (await request.get(`${API}/api/skills`)).json()) as {
@@ -174,7 +214,7 @@ test.describe('skill builder chat', () => {
       finalized_skill_id: string | null
     }
     expect(session.status).toBe('completed')
-    expect(session.finalized_skill_id).toBeTruthy()
+    expect(session.finalized_skill_id).toBe(committed.skill_id)
 
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByTestId('skill-builder-rail')).toBeVisible({ timeout: 60_000 })
@@ -184,8 +224,14 @@ test.describe('skill builder chat', () => {
     await expect(page.getByText('E2E_SKILL_BUILDER_VALIDATE').first()).toBeVisible({
       timeout: 30_000,
     })
-    await expect(page.getByText('스킬을 저장했습니다').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('저장 전 스킬 검사를 요청했습니다.').first()).toBeVisible({
+      timeout: 30_000,
+    })
+    const earlier = page.getByRole('button', { name: '이전 메시지 불러오기', exact: true })
+    if (await earlier.isVisible()) await earlier.click()
     await expect(autoSentBubble).toHaveCount(1)
+    const restored = await readOwnedChatMessages(request, conversationId)
+    expect(restored.filter((m) => m.content === automaticPrompt)).toHaveLength(1)
 
     const agents = (await (await request.get(`${API}/api/agents`)).json()) as { id: string }[]
     const conversations = (await (
@@ -203,23 +249,18 @@ test.describe('skill builder chat', () => {
   }) => {
     test.setTimeout(180_000)
     const csrfLocal = await login(request)
-    const skillRes = await request.post(`${API}/api/skills`, {
-      headers: csrfLocal,
-      data: {
-        name: `e2e-conflict-${Date.now()}`,
-        content:
-          '---\nname: e2e-conflict\ndescription: "Use when testing conflicts."\n---\n\noriginal\n',
-      },
+    const name = `e2e-conflict-${Date.now()}`
+    const skill = await createInspectedSkill(request, csrfLocal, 'text', {
+      name,
+      content: `---\nname: ${name}\ndescription: "Use when testing conflicts."\n---\n\noriginal\n`,
     })
-    expect(skillRes.ok(), `create skill → ${skillRes.status()}`).toBeTruthy()
-    const skill = (await skillRes.json()) as { id: string; version: string | null }
 
     const sessionRes = await request.post(`${API}/api/skill-builder`, {
       headers: csrfLocal,
       data: { mode: 'improve', user_request: '이 스킬 개선해줘', source_skill_id: skill.id },
     })
     expect(sessionRes.ok(), `improve start → ${sessionRes.status()}`).toBeTruthy()
-    const improveSession = (await sessionRes.json()) as { id: string }
+    const improveSession = (await sessionRes.json()) as { id: string; conversation_id: string }
 
     const putRes = await request.put(`${API}/api/skills/${skill.id}/content`, {
       headers: csrfLocal,
@@ -253,6 +294,10 @@ test.describe('skill builder chat', () => {
       timeout: 60_000,
     })
 
+    const conflict = await readOwnedChatMessages(request, improveSession.conversation_id)
+    expect(resultsForStoredToolCall(conflict, 'call_e2e_sb_finalize_conflict').join(' ')).toContain(
+      'SOURCE_SKILL_CHANGED',
+    )
     const after = (await (
       await request.get(`${API}/api/skill-builder/${improveSession.id}`)
     ).json()) as { status: string; finalized_skill_id: string | null }

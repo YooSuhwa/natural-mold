@@ -112,6 +112,17 @@ async def finalize_draft_session(
                 external=candidate,
             )
         except AppError as exc:
+            if exc.code == "SOURCE_SKILL_CHANGED":
+                session.error_message = exc.code
+                await _record_audit(
+                    db,
+                    actor=await _actor_for(db, context.user_id),
+                    action="skill_builder.apply_conflict",
+                    session=session,
+                    outcome="denied",
+                    metadata={"old_hash": session.base_content_hash},
+                )
+                await db.commit()
             return _error(exc.code, exc.message)
         return {"state": row.state, "intake_id": str(row.id), "deeplink": "/skills"}
     claimed = await skill_builder_service.claim_for_confirming(db, session.id, context)

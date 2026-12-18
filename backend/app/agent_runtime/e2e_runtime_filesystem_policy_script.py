@@ -34,21 +34,25 @@ def runtime_filesystem_policy_message(
         workspace = _conversation_workspace(messages)
         if workspace is None:
             return AIMessage(content="E2E goal file workspace unavailable.")
-        call_id = "call_e2e_approved_goal_write"
+        second = human_text.endswith(" SECOND")
+        name = "second-result.md" if second else RUNTIME_FILESYSTEM_ARTIFACT_NAME
+        call_id = "call_e2e_approved_goal_write" + ("_second" if second else "")
         if call_id in _tool_message_ids(messages):
             return AIMessage(content="The requested file is ready.")
         return _tool_call_message(
             call_id,
             "write_file",
             {
-                "file_path": f"{workspace}/{RUNTIME_FILESYSTEM_ARTIFACT_NAME}",
+                "file_path": f"{workspace}/{name}",
                 "content": RUNTIME_FILESYSTEM_ARTIFACT_FINAL_CONTENT,
             },
         )
     if RUNTIME_FILESYSTEM_INSPECT_MARKER in human_text:
         return _runtime_filesystem_inspect_message(messages)
     if RUNTIME_FILESYSTEM_ARTIFACT_WRITE_MARKER in human_text:
-        return _runtime_filesystem_artifact_write_message(messages)
+        return _runtime_filesystem_artifact_write_message(
+            messages, goal=human_text.endswith(" GOAL")
+        )
     return None
 
 
@@ -97,7 +101,9 @@ def _runtime_filesystem_inspect_message(messages: Sequence[BaseMessage]) -> AIMe
     return AIMessage(content=RUNTIME_FILESYSTEM_INSPECT_FINAL_CONTENT)
 
 
-def _runtime_filesystem_artifact_write_message(messages: Sequence[BaseMessage]) -> AIMessage:
+def _runtime_filesystem_artifact_write_message(
+    messages: Sequence[BaseMessage], *, goal: bool
+) -> AIMessage:
     workspace = _conversation_workspace(messages)
     if workspace is None:
         return AIMessage(content="E2E runtime artifact fixture setup was unavailable.")
@@ -131,6 +137,8 @@ def _runtime_filesystem_artifact_write_message(messages: Sequence[BaseMessage]) 
             "ls",
             {"path": workspace},
         )
+    if goal:
+        return AIMessage(content=RUNTIME_FILESYSTEM_ARTIFACT_FINAL_CONTENT)
     if "call_e2e_runtime_artifact_edit_escape" not in seen:
         return _tool_call_message(
             "call_e2e_runtime_artifact_edit_escape",

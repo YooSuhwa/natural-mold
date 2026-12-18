@@ -6,6 +6,7 @@ import {
   approveExecuteInSkill,
   expectFinalTextVisible,
   normalizeArtifactList,
+  sendMessage,
   sendMessageForRun,
   setupLangGraphV3Agent,
   waitForAcceptedRunStart,
@@ -14,7 +15,7 @@ import {
   type LangGraphV3Setup,
 } from './langgraph-v3-helpers'
 
-import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 } as const
 const TABLET_VIEWPORT = { width: 768, height: 900 } as const
@@ -136,13 +137,15 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`, {
         waitUntil: 'domcontentloaded',
       })
-      const artifactRunId = await sendMessageForRun(
+      const started = await waitForAgUiStart(
         page,
+        () => sendMessage(page, `E2E_LANGGRAPH_V3 subagent=${setup.childRuntimeName}`),
         setup.conversationId,
-        `E2E_LANGGRAPH_V3 subagent=${setup.childRuntimeName}`,
       )
+      const artifactRunId = started.runId
       await waitForRunStatus(request, setup.conversationId, artifactRunId, 'interrupted')
-      const resumedRunId = await approveExecuteInSkill(page)
+      await errors.expectCompletedStream(started.request)
+      const resumedRunId = await approveExecuteInSkill(page, undefined, errors)
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await waitForArtifact(request, setup.conversationId, NOTES_FILE)
       await expectFinalTextVisible(page)
@@ -151,7 +154,9 @@ test.describe('Task 8 recovery and discovery browser acceptance', () => {
 
       const { reportArtifactButton } = await normalizeArtifactList(page, REPORT_FILE, NOTES_FILE)
       await reportArtifactButton.click({ timeout: 15_000 })
-      const desktopRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
+      const desktopRail = page
+        .getByRole('complementary')
+        .and(page.locator('[data-slot="chat-right-rail"]'))
       await expect(desktopRail).toBeVisible()
       await expect(desktopRail.getByText('LangGraph v3 E2E Report')).toBeVisible()
       await capture(page, testInfo, '1440-artifact-rail-inline.png')

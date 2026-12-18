@@ -1,3 +1,5 @@
+import { acceptedPhysicalRun, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { installInspectedPackage } from './helpers/skill-intake'
 import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
 
@@ -70,6 +72,25 @@ function artifactRows(value: unknown): readonly ArtifactRow[] {
     displayName: stringField(artifact, 'display_name', 'artifact'),
     status: stringField(artifact, 'status', 'artifact'),
   }))
+}
+
+async function approveFile(
+  page: Page,
+  request: APIRequestContext,
+  conversationId: string,
+  runId: string,
+  filename: string,
+) {
+  await waitForRunStatus(request, conversationId, runId, 'interrupted')
+  const card = page.getByRole('group', { name: '도구 사용 승인이 필요합니다', exact: true })
+  await expect(card.getByText(filename, { exact: true })).toBeVisible()
+  const [reply] = await Promise.all([
+    page.waitForResponse((response) =>
+      Boolean(readAgUiRunInput(response.request(), conversationId)?.resume?.length),
+    ),
+    card.getByTestId('approval-approve-button').click(),
+  ])
+  return await acceptedPhysicalRun(request, reply)
 }
 
 async function expectTextVisible(page: Page, text: string): Promise<void> {
@@ -179,7 +200,9 @@ async function expectPermissionDeniedToolResult(
   toolCallId: string,
 ): Promise<void> {
   const messages = await readOwnedChatMessages(request, conversationId)
-  expect(resultsForStoredToolCall(messages, toolCallId)).toContain('Error: filesystem permission denied')
+  expect(resultsForStoredToolCall(messages, toolCallId)).toContain(
+    'Error: filesystem permission denied',
+  )
 }
 
 async function expectSafeUnavailableToolResult(
@@ -219,14 +242,14 @@ test.describe('stored runtime filesystem policy E2E', () => {
     let agentId: string | null = null
 
     try {
-      const skill = await apiPostJson(request, `${API_BASE}/api/skills`, csrfHeaders, {
-        name: `E2E Runtime Inspect Input ${unique}`,
-        slug: `e2e-runtime-inspect-${unique}`,
-        description: 'Deterministic scoped input for the stored inspect-policy E2E.',
-        content: `---\nname: e2e-runtime-inspect-${unique}\ndescription: ${INSPECT_MARKER}\n---\n\n${INSPECT_MARKER}\n`,
-      })
-      if (!isRecord(skill)) throw new Error('inspect skill create did not return an object')
-      skillId = stringField(skill, 'id', 'inspect skill')
+      const slug = `e2e-runtime-inspect-${unique}`
+      const skill = await installInspectedPackage(
+        request,
+        csrfHeaders,
+        slug,
+        `---\nname: ${slug}\ndescription: ${INSPECT_MARKER}\n---\n\n${INSPECT_MARKER}\n`,
+      )
+      skillId = skill.id
 
       const setup = await createRuntimePolicyAgent(
         request,
@@ -241,7 +264,18 @@ test.describe('stored runtime filesystem policy E2E', () => {
       const conversationId = await createConversation(request, setup, 'E2E stored inspect policy')
 
       await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-      const runId = await sendMessageForRun(page, conversationId, INSPECT_MARKER)
+      const initialRun = await sendMessageForRun(
+        page,
+        conversationId,
+        `${INSPECT_MARKER} /runtime/${conversationId}/skills/${slug}/SKILL.md`,
+      )
+      const runId = await approveFile(
+        page,
+        request,
+        conversationId,
+        initialRun,
+        'inspect-denied.md',
+      )
       await waitForRunStatus(request, conversationId, runId, 'completed')
       await expectTextVisible(page, INSPECT_FINAL)
       await expectStoredRunPolicy(request, conversationId, runId)
@@ -252,6 +286,10 @@ test.describe('stored runtime filesystem policy E2E', () => {
         'read_file',
         'write_file',
       ])
+      const stored = await readOwnedChatMessages(request, conversationId)
+      expect(resultsForStoredToolCall(stored, 'call_e2e_runtime_inspect_read').join(' ')).toContain(
+        INSPECT_MARKER,
+      )
       await expectSafeUnavailableToolResult(
         request,
         conversationId,
@@ -319,7 +357,10 @@ test.describe('stored runtime filesystem policy E2E', () => {
       )
 
       await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-      const runId = await sendMessageForRun(page, conversationId, ARTIFACT_WRITE_MARKER)
+      let runId = await sendMessageForRun(page, conversationId, ARTIFACT_WRITE_MARKER)
+      for (const filename of [ARTIFACT_NAME, ARTIFACT_NAME, 'foreign.md']) {
+        runId = await approveFile(page, request, conversationId, runId, filename)
+      }
       await waitForRunStatus(request, conversationId, runId, 'completed')
       await expectTextVisible(page, ARTIFACT_FINAL)
       await expectStoredRunPolicy(request, conversationId, runId)
@@ -339,7 +380,10 @@ test.describe('stored runtime filesystem policy E2E', () => {
         page.locator(`[data-testid="run-summary"][data-run-id="${runId}"]`).first(),
       ).toBeVisible()
       if (!(await closeArtifactPreview.isVisible())) {
-        await page.getByRole('button', { name: `${ARTIFACT_NAME} 파일 열기`, exact: true }).last().click()
+        await page
+          .getByRole('button', { name: `${ARTIFACT_NAME} 파일 열기`, exact: true })
+          .last()
+          .click()
       }
       await expect(closeArtifactPreview).toBeVisible()
       await closeArtifactPreview.click()

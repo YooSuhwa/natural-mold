@@ -1,3 +1,4 @@
+import { createInspectedSkill } from './helpers/skill-intake'
 import { test, expect } from './fixtures'
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test'
 import { purgeAgent } from './helpers/agent-purge'
@@ -129,16 +130,11 @@ test.describe('Agent settings — edit & attach', () => {
     ).json()) as { id: string }
     childId = child.id
 
-    skillName = `E2E Attach Skill ${Date.now()}`
-    const skill = (await (
-      await request.post(`${API}/api/skills`, {
-        headers: csrf,
-        data: {
-          name: skillName,
-          content: `---\nname: ${skillName}\ndescription: E2E attach skill.\n---\nDo the task.`,
-        },
-      })
-    ).json()) as { id: string }
+    skillName = `e2e-attach-${Date.now()}`
+    const skill = await createInspectedSkill(request, csrf, 'text', {
+      name: skillName,
+      content: `---\nname: ${skillName}\ndescription: E2E attach skill.\n---\nDo the task.`,
+    })
     skillId = skill.id
 
     toolName = `E2E Attach Tool ${Date.now()}`
@@ -314,7 +310,8 @@ test.describe('Agent settings — edit & attach', () => {
       const advanced = form.locator('details').filter({ hasText: '실행 동작 고급 설정' })
       const openAdvanced = async () => {
         await expect(advanced).toBeVisible()
-        if ((await advanced.getAttribute('open')) === null) await advanced.locator('summary').click()
+        if ((await advanced.getAttribute('open')) === null)
+          await advanced.locator('summary').click()
         await expect(advanced).toHaveJSProperty('open', true)
       }
       await openAdvanced()

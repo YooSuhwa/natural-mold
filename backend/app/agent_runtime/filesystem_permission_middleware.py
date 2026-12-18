@@ -20,6 +20,7 @@ from app.agent_runtime.filesystem_permissions import (
     validate_search_pattern,
 )
 from app.agent_runtime.offload_protocol_string_projection import supplied_result_path
+from app.chat_recovery.review_dispatch import refused_before_dispatch
 
 _PATH_ARGUMENTS: Final = {
     "ls": "path",
@@ -214,7 +215,7 @@ def _guard_tool(
         runtime = kwargs.get("runtime")
         guarded, allowed = _guarded_arguments(tool.name, backend, permissions, kwargs)
         if not allowed:
-            return _denial(tool.name, runtime)
+            return refused_before_dispatch(_denial(tool.name, runtime))
         try:
             result = original(*args, **guarded)
         except (OSError, RuntimeError, ValueError):
@@ -226,7 +227,7 @@ def _guard_tool(
         runtime = kwargs.get("runtime")
         guarded, allowed = _guarded_arguments(tool.name, backend, permissions, kwargs)
         if not allowed:
-            return _denial(tool.name, runtime)
+            return refused_before_dispatch(_denial(tool.name, runtime))
         try:
             result = await original_async(*args, **guarded)
         except (OSError, RuntimeError, ValueError):

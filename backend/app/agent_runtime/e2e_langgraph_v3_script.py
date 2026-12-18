@@ -113,7 +113,14 @@ def langgraph_v3_message(
                 {
                     "id": LANGGRAPH_V3_TODOS_TOOL_CALL_ID,
                     "name": "write_todos",
-                    "args": {"todos": [dict(todo) for todo in todos]},
+                    "args": {
+                        "todos": [dict(todo) for todo in todos],
+                        **(
+                            {"api_key": LANGGRAPH_V3_SECRET_TOOL_ARG_VALUE}
+                            if LANGGRAPH_V3_SECRET_TOOL_ARGS_REQUEST in human_text
+                            else {}
+                        ),
+                    },
                 }
             ],
         )
@@ -169,8 +176,6 @@ def langgraph_v3_message(
         "execute_in_skill",
     ):
         tool_args = dict(docx_tool_args)
-        if LANGGRAPH_V3_SECRET_TOOL_ARGS_REQUEST in human_text:
-            tool_args["api_key"] = LANGGRAPH_V3_SECRET_TOOL_ARG_VALUE
         return AIMessage(
             content="",
             tool_calls=[

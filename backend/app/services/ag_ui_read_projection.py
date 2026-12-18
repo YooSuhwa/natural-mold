@@ -14,6 +14,7 @@ from ag_ui.core import BaseEvent, SubagentErrorEvent, SubagentFinishedEvent
 
 from app.agent_runtime.ag_ui_v1 import AgUiV1Projector, ProjectionChildStateUnknown
 from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
+from app.approvals.service import approval_actions
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.publication import RecipientPublication
 from app.models.conversation_run import RUN_TERMINAL_STATUSES
@@ -213,6 +214,16 @@ class CommittedProjection:
         )
         return FrameBatch([frame], False, True)
 
+    def _finalization_timed_out(self, completed_at: datetime | None) -> bool:
+        if self._waiting_for_final is None:
+            self._waiting_for_final = time.monotonic()
+        age = (
+            (datetime.now(UTC) - completed_at.replace(tzinfo=UTC)).total_seconds()
+            if completed_at is not None
+            else 0
+        )
+        return max(age, time.monotonic() - self._waiting_for_final) >= 5
+
     async def fold(
         self,
         target: ReadTarget,
@@ -273,17 +284,19 @@ class CommittedProjection:
                 self._terminal_witness = entry.terminal_status
 
         terminal = target.run.status in RUN_TERMINAL_STATUSES and not page.has_more
+        if (
+            terminal
+            and target.run.status == "interrupted"
+            and pending.checkpoint_id is not None
+            and any(
+                slot["id"] not in pending.expires_at and approval_actions(slot["value"]) is not None
+                for slot in pending.interrupts
+            )
+        ):
+            terminal = self._finalization_timed_out(target.run.completed_at)
         if terminal and target.run.status == "completed" and self._terminal_witness != "completed":
             if page.trace_status == "streaming":
-                if self._waiting_for_final is None:
-                    self._waiting_for_final = time.monotonic()
-                completed_at = target.run.completed_at
-                age = (
-                    (datetime.now(UTC) - completed_at.replace(tzinfo=UTC)).total_seconds()
-                    if completed_at is not None
-                    else 0
-                )
-                terminal = max(age, time.monotonic() - self._waiting_for_final) >= 5
+                terminal = self._finalization_timed_out(target.run.completed_at)
             if terminal:
                 raise snapshot_required()
         if terminal:

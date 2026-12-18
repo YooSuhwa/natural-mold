@@ -209,12 +209,30 @@ async def test_a_call_starts_one_run_waits_and_resumes_with_its_result(
     assert metadata["started_from"] == "chat_tool"
     assert metadata["parent_conversation_id"] == str(conversation_id)
 
+    assert isinstance(tool, chat_tool.WorkflowChatTool)
+
+    async def read_result(parent: uuid.UUID, text: str) -> str | None:
+        return await chat_tool.finished_chat_result(
+            db,
+            unit_context(TEST_USER_ID),
+            tool,
+            conversation_id,
+            parent,
+            "call-1",
+            {"inquiry": text},
+        )
+
+    assert await read_result(chat_run_id, "환불해 주세요") is None
     early = await graph.ainvoke(Command(resume={"status": "completed"}), thread)
     assert json.loads(early["result"])["status"] == "queued"
 
     run.status, run.output = "completed", {"answer": "환불 처리했습니다"}
     run.finished_at = datetime.now(UTC).replace(tzinfo=None)
     await db.commit()
+    assert await read_result(uuid.uuid4(), "환불해 주세요") is None
+    assert await read_result(chat_run_id, "changed") is None
+    result = await read_result(chat_run_id, "환불해 주세요")
+    assert result and json.loads(result) == chat_tool.run_result(run)
     again = _graph(tool)
     done = await again.ainvoke({"result": ""}, {"configurable": {"thread_id": "t-2"}})
     assert json.loads(done["result"]) == {

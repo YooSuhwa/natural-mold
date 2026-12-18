@@ -1,3 +1,4 @@
+import { installInspectedSkill } from './helpers/skill-intake'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
@@ -21,7 +22,7 @@ const EMAIL = process.env.E2E_USER_EMAIL ?? process.env.E2E_EMAIL ?? 'playwright
 const PASSWORD =
   process.env.E2E_USER_PASSWORD ?? process.env.E2E_PASSWORD ?? 'correct horse battery staple 42'
 const SLOW = { timeout: 30_000 }
-const ASK = 'mcp 도구 사용 승인 HITL'
+const ASK = 'E2E_APPROVED_GOAL_FILE'
 
 async function login(request: APIRequestContext): Promise<Record<string, string>> {
   const res = await request.post(`${API}/api/auth/login`, {
@@ -37,7 +38,7 @@ async function getJson<T>(request: APIRequestContext, url: string): Promise<T> {
   return (await res.json()) as T
 }
 
-async function setCodeExecution(
+async function setRelaxableToolApprovals(
   request: APIRequestContext,
   csrf: Record<string, string>,
   action: 'approval_relaxable',
@@ -61,7 +62,7 @@ async function setCodeExecution(
       mode: current.mode,
       default_template: current.default_template,
       locked_rules: current.locked_rules,
-      tool_risk: { ...current.tool_risk, code_execution: action },
+      tool_risk: { ...current.tool_risk, code_execution: action, write_internal: action },
     },
   })
   expect(res.ok(), `PUT policy → ${res.status()} ${await res.text()}`).toBeTruthy()
@@ -99,24 +100,18 @@ test.describe('tool approval modes', () => {
   let agentId = ''
   let saved: SavedCompanyPolicy | undefined
 
-  usePublishedWebProtection()
+  let writerId = ''
 
   test.beforeAll(async ({ request }) => {
     saved = await saveCompanyPolicy(request)
     csrf = await login(request)
-    await setCodeExecution(request, csrf, 'approval_relaxable')
+    await setRelaxableToolApprovals(request, csrf, 'approval_relaxable')
     const items = await getJson<
       { id: string; slug: string; installation: { installed_resource_id?: string | null } }[]
     >(request, `${API}/api/marketplace/items?resource_type=skill&source_kind=system_seed&limit=200`)
     const docx = items.find((item) => item.slug === 'docx-document')
     if (!docx) throw new Error('docx-document skill should be seeded')
-    const install = (await (
-      await request.post(`${API}/api/marketplace/items/${docx.id}/install`, {
-        headers: csrf,
-        data: { install_mode: 'overwrite_existing' },
-      })
-    ).json()) as { installed_skill_id?: string | null }
-    const skillId = install.installed_skill_id ?? docx.installation.installed_resource_id
+    const { installed_skill_id: skillId } = await installInspectedSkill(request, csrf, docx.id)
     const models = await getJson<{ id: string; provider: string; model_name: string }[]>(
       request,
       `${API}/api/models`,
@@ -135,56 +130,77 @@ test.describe('tool approval modes', () => {
       })
     ).json()) as { id: string }
     agentId = agent.id
+    const writer = await request.post(API + '/api/agents', {
+      headers: csrf,
+      data: {
+        name: '대화 문서 작성 도우미',
+        model_id: scripted.id,
+        system_prompt: 'Write the requested conversation file.',
+        runtime_policy: {
+          version: 1,
+          filesystem: { mode: 'artifact_write' },
+          todo: { enabled: true },
+          summarization: { mode: 'auto' },
+          tool_approval: { paths: { chat: 'ask_all' } },
+        },
+      },
+    })
+    expect(writer.ok(), await writer.text()).toBe(true)
+    writerId = (await writer.json()).id
   })
 
   test.afterAll(async ({ request }) => {
     csrf = await login(request)
+    if (writerId) await request.delete(API + '/api/agents/' + writerId, { headers: csrf })
     if (agentId) await request.delete(`${API}/api/agents/${agentId}`, { headers: csrf })
     if (saved) await restoreCompanyPolicy(request, saved)
   })
 
-  test('uses a masked chat value only after approval without a second input', async ({
-    page,
-    request,
-  }) => {
-    csrf = await login(request)
-    const response = await request.post(`${API}/api/agents/${agentId}/conversations`, {
-      headers: csrf,
-      data: { title: '가린 정보 사용 확인' },
+  test.describe('private approval', () => {
+    usePublishedWebProtection()
+    test('uses a masked chat value only after approval without a second input', async ({
+      page,
+      request,
+    }) => {
+      csrf = await login(request)
+      const response = await request.post(`${API}/api/agents/${agentId}/conversations`, {
+        headers: csrf,
+        data: { title: '가린 정보 사용 확인' },
+      })
+      expect(response.ok()).toBeTruthy()
+      const { id } = (await response.json()) as { id: string }
+      const secret = 'lookup-fixture@example.org'
+      await page.goto(`/agents/${agentId}/conversations/${id}`)
+      const composer = page
+        .locator('form[data-moldy-thread-composer] textarea[data-moldy-composer-input="true"]')
+        .last()
+      await expect(composer).toBeVisible(SLOW)
+      await composer.fill(`E2E_PRIVATE_LOOKUP ${secret}`)
+      await composer.press('Enter')
+      await expect(page.getByText('E2E Directory').last()).toBeVisible(SLOW)
+      await expect(page.getByText('[이메일]#1', { exact: false }).last()).toBeVisible()
+      await expect(page.locator('body')).not.toContainText(secret)
+      expect(await toolResults(request, id)).toBe(0)
+      const resumed = page.waitForRequest(
+        (req) => new URL(req.url()).pathname.endsWith('/ag-ui/runs') && req.method() === 'POST',
+      )
+      await page.getByTestId('approval-approve-button').last().click()
+      const submitted = await resumed
+      expect(submitted.postData()).not.toContain(secret)
+      expect(submitted.headers()['x-moldy-private-inputs']).toBeTruthy()
+      await expect(page.getByText('Directory record found.').last()).toBeVisible(SLOW)
+      await activeRunIdle(request, id)
+      expect(await toolResults(request, id)).toBe(1)
+      const history = await request.get(`${API}/api/conversations/${id}/messages`)
+      expect(history.ok()).toBeTruthy()
+      expect(await history.text()).not.toContain(secret)
+      await page.reload()
+      await expect(page.getByText('Directory record found.').last()).toBeVisible(SLOW)
+      await expect(page.locator('body')).not.toContainText(secret)
     })
-    expect(response.ok()).toBeTruthy()
-    const { id } = (await response.json()) as { id: string }
-    const secret = 'lookup-fixture@example.org'
-    await page.goto(`/agents/${agentId}/conversations/${id}`)
-    const composer = page
-      .locator('form[data-moldy-thread-composer] textarea[data-moldy-composer-input="true"]')
-      .last()
-    await expect(composer).toBeVisible(SLOW)
-    await composer.fill(`E2E_PRIVATE_LOOKUP ${secret}`)
-    await composer.press('Enter')
-    await expect(page.getByText('E2E Directory').last()).toBeVisible(SLOW)
-    await expect(page.getByText('[이메일]#1', { exact: false }).last()).toBeVisible()
-    await expect(page.locator('body')).not.toContainText(secret)
-    expect(await toolResults(request, id)).toBe(0)
-    const resumed = page.waitForRequest(
-      (req) => new URL(req.url()).pathname.endsWith('/ag-ui/runs') && req.method() === 'POST',
-    )
-    await page.getByTestId('approval-approve-button').last().click()
-    const submitted = await resumed
-    expect(submitted.postData()).not.toContain(secret)
-    expect(submitted.headers()['x-moldy-private-inputs']).toBeTruthy()
-    await expect(page.getByText('Directory record found.').last()).toBeVisible(SLOW)
-    await activeRunIdle(request, id)
-    expect(await toolResults(request, id)).toBe(1)
-    const history = await request.get(`${API}/api/conversations/${id}/messages`)
-    expect(history.ok()).toBeTruthy()
-    expect(await history.text()).not.toContain(secret)
-    await page.reload()
-    await expect(page.getByText('Directory record found.').last()).toBeVisible(SLOW)
-    await expect(page.locator('body')).not.toContainText(secret)
   })
-
   test('a conversation grant lifts the card for later calls', async ({ page, request, errors }) => {
+    const agentId = writerId
     csrf = await login(request)
     const created = await request.post(`${API}/api/agents/${agentId}/conversations`, {
       headers: csrf,
@@ -196,7 +212,7 @@ test.describe('tool approval modes', () => {
       request,
       `${API}/api/agents/${agentId}/tool-approval`,
     )
-    expect(view.tools.find((tool) => tool.name === 'execute_in_skill')).toMatchObject({
+    expect(view.tools.find((tool) => tool.name === 'write_file')).toMatchObject({
       grantable: true,
     })
     const observer = observeApprovalCard(page, {
@@ -224,8 +240,8 @@ test.describe('tool approval modes', () => {
     }
     await grant.click()
     const chips = page.getByRole('region', { name: '이 대화에서 허용한 도구' })
-    await expect(chips).toContainText('스킬 실행', SLOW)
-    await expect(chips).not.toContainText('execute_in_skill')
+    await expect(chips).toContainText('파일 쓰기', SLOW)
+    await expect(chips).not.toContainText('write_file')
     const [resumed] = await Promise.all([
       page.waitForResponse((response) =>
         Boolean(readAgUiRunInput(response.request(), conversation.id)?.resume?.length),
@@ -239,14 +255,14 @@ test.describe('tool approval modes', () => {
     await activeRunIdle(request, conversation.id)
 
     const preview = page.locator('[data-slot="chat-right-rail"]').filter({
-      has: page.getByRole('heading', { name: 'moldy-docx-demo.docx', exact: true }),
+      has: page.getByRole('heading', { name: 'e2e-runtime-policy-artifact.md', exact: true }),
     })
     if (!(await preview.isVisible())) {
       await page.getByRole('button', { name: /파일 패널|Artifacts/ }).click()
       const document = page
         .locator('[data-slot="chat-right-rail"]')
         .getByRole('button')
-        .filter({ has: page.getByText('moldy-docx-demo.docx', { exact: true }) })
+        .filter({ has: page.getByText('e2e-runtime-policy-artifact.md', { exact: true }) })
         .last()
       await expect(document).toBeVisible(SLOW)
       await document.click()
@@ -254,7 +270,7 @@ test.describe('tool approval modes', () => {
     await expect(preview).toBeVisible(SLOW)
     await preview.getByRole('button', { name: '패널 닫기', exact: true }).click()
     await expect(preview).toBeHidden()
-    await composer.fill(ASK)
+    await composer.fill(ASK + ' SECOND')
     await expect(send).toBeEnabled(SLOW)
     const next = await waitForAgUiStart(page, () => composer.press('Enter'), conversation.id)
     expect(next.runId).not.toBe(resumedRunId)
@@ -276,9 +292,9 @@ test.describe('tool approval modes', () => {
       page.waitForResponse(
         (response) =>
           response.request().method() === 'DELETE' &&
-          response.url() === `${grantsUrl}/builtin%3Aexecute_in_skill`,
+          response.url() === `${grantsUrl}/builtin%3Awrite_file`,
       ),
-      chips.getByRole('button', { name: '스킬 실행 허용 철회' }).click(),
+      chips.getByRole('button', { name: '파일 쓰기 허용 철회' }).click(),
     ])
     expect(revoked.status()).toBe(204)
     await expect(chips).toHaveCount(0, SLOW)
@@ -298,7 +314,16 @@ test.describe('tool approval modes', () => {
     const effective = panel.getByRole('list', { name: '스킬 실행 실제 적용' })
     await expect(effective).toContainText('채팅 · 묻기', SLOW)
     await panel.getByLabel('채팅').selectOption('auto')
-    await page.getByRole('button', { name: '저장', exact: true }).first().click()
+    const form = page.locator('fieldset').filter({ has: panel })
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.request().method() === 'PATCH' &&
+          r.url() === API + '/api/agents/' + agentId + '/tool-approval',
+      ),
+      form.getByRole('button', { name: '저장', exact: true }).click(),
+    ])
+    expect(saved.ok()).toBe(true)
     await expect(effective).toContainText('채팅 · 자동', SLOW)
     await expect(effective).toContainText('워크플로 · 묻기')
 
