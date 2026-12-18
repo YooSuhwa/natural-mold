@@ -7096,7 +7096,13 @@
         "network": "A network error occurred. Please try again."
       },
       "plan": {
-        "pending": "This version requires inspection and connection review before installation.",
+        "pending": "Review the included items and accounts. Skills require inspection and confirmation before use.",
+        "disabled": "New installations are paused.",
+        "choose": "Choose a match for {path}",
+        "select": "Choose a connection",
+        "missing": "No matching version. Set up the same version first or exclude this optional item.",
+        "account": "Connected account · {name}",
+        "approve": "Agree to the selected items and permissions and continue",
         "error": "Check the selected version and your permissions.",
         "required": "Required",
         "optional": "Optional",
