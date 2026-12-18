@@ -58,6 +58,12 @@ export const LIVE_E2E_CASES = Object.freeze([
     spec: 'e2e/agent-live-quality.spec.ts',
     title: 'follows a bounded instruction through a live model chat',
   }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L01 · 메인에게 범위 확인' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L02 · 형제에게 직접 질문' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L03 · 같은 이름의 두 작업' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L04 · 사용자 판단과 재개' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L05 · 중지와 늦은 회신' }),
+  Object.freeze({ spec: 'e2e/team-messaging-live.spec.ts', title: 'L06 · 도구를 지정하지 않은 협업' }),
 ])
 
 export const LIVE_E2E_SPECS = Object.freeze([...new Set(LIVE_E2E_CASES.map(({ spec }) => spec))])
@@ -234,7 +240,7 @@ export function buildBackendWebServerCommand(
 export function buildJobWorkerCommand(lane, runWorker = false) {
   getLaneDefaultPorts(lane)
   const scriptedModelEnabled = lane === 'scripted' ? 'true' : 'false'
-  const types = runWorker ? ' --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run' : ''
+  const types = runWorker ? ' --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run' : ''
   return `E2E_SCRIPTED_MODEL_ENABLED=${scriptedModelEnabled} "\${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m app.jobs.worker${types}`
 }
 
@@ -309,6 +315,9 @@ export function buildE2ELauncherEnvironment(lane, project, inheritedEnvironment)
   validateCaptureTour(lane, e2eProject, inheritedEnvironment)
   validateOrgAuthzOptIn(lane, e2eProject, inheritedEnvironment)
   const environment = {}
+  for (const name of ['E2E_LOCAL_SLOT', 'E2E_DATABASE_SUFFIX']) {
+    if (inheritedEnvironment[name] !== undefined) environment[name] = inheritedEnvironment[name]
+  }
   for (const name of LAUNCHER_ENVIRONMENT_NAMES) {
     if (hasNonEmptyValue(inheritedEnvironment, name)) environment[name] = inheritedEnvironment[name]
   }
@@ -321,6 +330,13 @@ export function buildE2ELauncherEnvironment(lane, project, inheritedEnvironment)
       )
     }
     for (const name of REQUIRED_LIVE_LLM_VARIABLES) environment[name] = inheritedEnvironment[name]
+    const cap = inheritedEnvironment.E2E_LLM_MAX_CALLS
+    if (cap !== undefined) {
+      if (!/^[1-9][0-9]*$/.test(cap) || !Number.isSafeInteger(Number(cap))) {
+        throw new Error('Invalid E2E_LLM_MAX_CALLS')
+      }
+      environment.E2E_LLM_MAX_CALLS = cap
+    }
     if (inheritedEnvironment.E2E_EGRESS_ALLOW_OWNED_LOOPBACK === '1') {
       environment.E2E_EGRESS_ALLOW_OWNED_LOOPBACK = '1'
     }

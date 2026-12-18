@@ -225,6 +225,9 @@ async def _accept_authorized_job(
             sender=InputSender(parent.id, run.id, job_id) if started_by else None,
         ),
     )
+    from app.team.independent import register_job
+
+    await register_job(db, context, run, job, child_run, stored.queued)
     return AcceptedJob(job, stored.queued.id)
 
 

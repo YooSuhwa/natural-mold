@@ -59,7 +59,9 @@ async def _many(db: AsyncSession, parent: Parent, count: int) -> list[Independen
 
 async def _jobs(db: AsyncSession) -> dict[uuid.UUID, Job]:
     rows = await db.scalars(
-        select(Job).where(Job.type == site.RUN_JOB).execution_options(populate_existing=True)
+        select(Job)
+        .where(Job.type.in_((site.RUN_JOB, site.TEAM_RUN_JOB)))
+        .execution_options(populate_existing=True)
     )
     return {uuid.UUID(str(job.idempotency_key)): job for job in rows}
 

@@ -44,6 +44,8 @@ TASK_STATUS: Final = {
     "running": "running",
     "canceling": "running",
     "waiting_for_approval": "waiting",
+    "waiting_for_reply": "waiting_for_reply",
+    "waiting_for_decision": "waiting_for_decision",
     "completed": "success",
     "failed": "error",
     "needs_review": "error",

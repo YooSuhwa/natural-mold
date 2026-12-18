@@ -21,6 +21,7 @@ from app.authz.conversation_scope import require_private_conversation, resolve_c
 from app.authz.independent_job_execution import authorize_independent_job_execution
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
+from app.chat_recovery.admitted_resume import admitted_resume
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.private_inputs import PrivateInputs, delivery_scope, read_delivery
 from app.conversation_runs.jobs import enqueue_run
@@ -370,7 +371,14 @@ async def _start_delivery(
                 await db.commit()
             run = prepared.run
             try:
-                with delivery_scope(prepared.private_inputs):
+                with (
+                    delivery_scope(prepared.private_inputs),
+                    admitted_resume(
+                        run.id, prepared.cfg, prepared.input_payload, parent=run.parent_run_id
+                    )
+                    if run.source == "resume" and run.execution_contract_version == 1
+                    else nullcontext(),
+                ):
                     await queue_worker.start_conversation_run(
                         run_id=run.id,
                         conversation_id=run.conversation_id,

@@ -111,8 +111,14 @@ def check(app, enabled):
         "GET /api/approvals/runs/{run_id}/prepared-images",
         "POST /api/approvals/runs/{run_id}/prepared-images",
         "PATCH /api/agents/{agent_id}/tool-approval",
+        "GET /api/agents/{agent_id}/team-policy",
+        "PUT /api/agents/{agent_id}/team-policy",
+        "GET /api/conversations/{conversation_id}/message-origins",
+        "GET /api/conversations/{conversation_id}/team-messages",
+        "POST /api/conversations/{conversation_id}/team-messages/{team_id}/{question_id}/decision",
+        "GET /api/triggers/{trigger_id}/runs/{run_id}",
     } <= seen
-    assert len(seen) == (722 if enabled else 717)
+    assert len(seen) == (728 if enabled else 723)
     return seen
 
 
@@ -230,7 +236,7 @@ async def test_anonymous_requests(monkeypatch, db):
                 expected = 404 if policy_kind(route.endpoint) == "SHARE_TOKEN" else 401
                 if response.status_code != expected or (spy and spy.await_count != 1):
                     failures[key] = response.status_code
-    assert checked == 700
+    assert checked == 706
     assert not failures, str(failures)
     intake_denials = await db.scalars(
         select(AuditEvent).filter_by(

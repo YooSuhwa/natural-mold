@@ -120,7 +120,7 @@ async def fixture(db, tmp_path, monkeypatch):
     return run, fence, ctx, call, current
 
 
-async def resume_worker(db, run, ctx):
+async def resume_worker(db, run, ctx, *, actor_id=None):
     from app.chat_recovery.fence import claim_run_owner
     from app.models.conversation_run import ConversationRun
 
@@ -145,7 +145,10 @@ async def resume_worker(db, run, ctx):
     )
     db.add(resumed)
     await db.flush()
-    prior = await db.scalar(select(Participant).filter_by(run_id=run.id))
+    query = select(Participant).filter_by(run_id=run.id)
+    if actor_id is not None:
+        query = query.filter_by(participant_id=actor_id)
+    prior = (await db.scalars(query)).one()
     db.add(
         Participant(
             **{

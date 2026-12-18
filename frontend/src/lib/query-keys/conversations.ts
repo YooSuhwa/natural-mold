@@ -1,4 +1,10 @@
 export const conversationQueryKeys = {
+  origins: (id: string, user: string, generation: number) =>
+    ['conversations', id, 'origins', user, generation] as const,
+  firing: (id: string | null, run: string | null, user: string, generation: number) =>
+    ['triggers', id, 'runs', run, generation, user] as const,
+  team: (id: string, user: string | undefined, generation: number) =>
+    ['conversations', id, 'team', user, generation] as const,
   files: (conversationId: string | null | undefined) =>
     ['conversations', conversationId ?? 'none', 'files'] as const,
   transfer: (id: string, generation: number) =>

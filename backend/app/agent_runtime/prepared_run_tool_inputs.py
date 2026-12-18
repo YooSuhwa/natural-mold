@@ -22,6 +22,7 @@ from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_N
 from app.agent_runtime.tool_access_policy import ToolOrigin
 from app.agent_runtime.tool_factory import create_builtin_tool
 from app.config import settings
+from app.conversation_reference.queries import ReferenceScope
 
 TEMPORAL_BUILTIN_KEYS = (
     "builtin:current_datetime",
@@ -67,6 +68,11 @@ def prepared_tool_set(
     ask_user_tool: BaseTool | None = None,
     peer_tool: BaseTool | None = None,
     subject: str = "",
+    team: bool = False,
+    split: bool = False,
+    background_member: bool = False,
+    references: ReferenceScope | None = None,
+    memory_tools: Sequence[BaseTool] = (),
 ) -> PreparedToolSet:
     """Build the selected tool set once, before the marker, with closed origins."""
 
@@ -96,6 +102,61 @@ def prepared_tool_set(
     if stored_policy:
         kept = [i for i, tool in enumerate(tools) if tool.name not in STORED_RESERVED_TOOL_NAMES]
         tools, origins = [tools[i] for i in kept], [origins[i] for i in kept]
+    if team:
+        from app.team.tools import tools as team_tools
+
+        for item in team_tools(
+            child=bool(subject) or background_member, independent=background_member, split=split
+        ):
+            if item.name in {t.name for t in tools}:
+                raise unsupported("team_tool_conflict")
+            tools.append(item)
+            origins.append(
+                ToolOrigin(
+                    item.name,
+                    "app",
+                    item.name,
+                    access_class="live_application_resource",
+                    resource_arg="__team_conversation",
+                )
+            )
+    for tool in memory_tools:
+        if not split or subject or background_member or tool.name in {t.name for t in tools}:
+            raise unsupported("memory_tools")
+        tools.append(tool)
+        origins.append(
+            ToolOrigin(
+                tool.name,
+                "app",
+                tool.name,
+                access_class="live_application_resource",
+                resource_arg="__team_memory",
+            )
+        )
+    if references is not None:
+        from app.conversation_reference.tools import build_reference_tools
+
+        if (
+            not split
+            or subject
+            or background_member
+            or references.pinned_chats is None
+            or references.pinned_files is None
+        ):
+            raise unsupported("team_reference_scope")
+        for ref in build_reference_tools(references):
+            if ref.name in {t.name for t in tools}:
+                raise unsupported("team_tool_conflict")
+            tools.append(ref)
+            origins.append(
+                ToolOrigin(
+                    ref.name,
+                    "app",
+                    ref.name,
+                    access_class="live_application_resource",
+                    resource_arg="__team_reference_scope",
+                )
+            )
     if ask_user_tool is not None:
         tools.append(ask_user_tool)
         origins.append(

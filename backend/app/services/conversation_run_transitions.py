@@ -92,6 +92,7 @@ async def _transition(
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
     require_unstarted: bool = False,
+    require_owned_cancel: bool = False,
     run_metrics: RunMetricsAccumulator,
     model_name: str,
     terminal_event_for_status: Callable[[TerminalRunState], dict[str, Any]] | None = None,
@@ -141,6 +142,15 @@ async def _transition(
             run = await session.get(ConversationRun, run_id, with_for_update=True)
             if run is not None and run.owner_generation > 0:
                 raise RunOwnershipLost("Missing terminal ownership")
+        if require_owned_cancel and (
+            fence is None
+            or run is None
+            or status != "canceled"
+            or run.status != "canceling"
+            or run.cancel_reason not in {"stop", "steer"}
+            or run.worker_instance_id != cancellation_ack_worker_id
+        ):
+            raise RunOwnershipLost("No pending cancellation for this worker")
         if require_unstarted and (run is None or run.status != "queued" or run.worker_instance_id):
             raise RunOwnershipLost("Run already claimed")
         if run is None:
@@ -152,6 +162,17 @@ async def _transition(
             allow_workerless_cancellation_ack=allow_workerless_cancellation_ack,
         )
         try:
+            if effective_status == "completed" and job is not None:
+                from app.team.parking import hidden_interrupt, unfinished
+
+                private_wait = await hidden_interrupt(session, run)
+                if private_wait:
+                    effective_status = "interrupted"
+                    interrupt_id = private_wait
+                elif await unfinished(session, run):
+                    effective_status = "failed"
+                    error_code = "team_reply_closed"
+                    error_message = "필수 질문에 대한 답변을 반영하지 못했습니다."
             metrics_snapshot = run_metrics.finalize(effective_status)
             terminal_event = (
                 terminal_event_for_status(effective_status)

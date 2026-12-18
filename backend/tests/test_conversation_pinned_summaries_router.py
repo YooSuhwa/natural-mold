@@ -150,6 +150,7 @@ class _CheckpointSource:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("_client_audit_session")
 @pytest.mark.parametrize("retained", [False, True])
 @pytest.mark.parametrize("public", [False, True])
 async def test_pinned_summary_http_round_trip_survives_reload(

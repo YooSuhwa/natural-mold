@@ -377,7 +377,21 @@ async def test_trigger_executor_uses_chat_service_prefetch() -> None:
     assert cfg.provider == "openai"
     assert cfg.model_name == "gpt-4o"
     assert cfg.base_url == "https://trigger.example/v1"
-    assert messages == [{"role": "user", "content": "run me"}]
+    from uuid import uuid5
+
+    from sqlalchemy import select
+
+    from app.models.agent_trigger_run import AgentTriggerRun
+
+    async with TestSession() as db:
+        entry = (await db.scalars(select(AgentTriggerRun).filter_by(trigger_id=trigger_id))).one()
+    assert messages == [
+        {
+            "role": "user",
+            "content": "run me",
+            "id": str(uuid5(entry.id, "moldy.schedule.input.v1")),
+        }
+    ]
 
 
 @pytest.mark.asyncio

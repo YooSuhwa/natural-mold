@@ -98,6 +98,21 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
     def name(self) -> str:
         return f"LeaseBoundToolMiddleware[{self._census.participant}]"
 
+    def team_inputs(self) -> list[AgentMiddleware]:
+        from functools import partial
+
+        from app.team.lease import input_permit
+        from app.team.live import TeamModelMiddleware
+
+        desc = self._census.tool_descriptors.get("reply_team_message")
+        if not desc or desc.resource_arg != "__team_conversation":
+            return []
+        return [
+            TeamModelMiddleware(
+                partial(input_permit, self._lease, self._census, self._session_factory)
+            )
+        ]
+
     def _deny(self, request: ToolCallRequest, code: str) -> ToolMessage:
         call = request.tool_call
         name = str(call.get("name") or "")
@@ -131,6 +146,11 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
         descriptor = self._census.tool_descriptors.get(name)
         if descriptor is None:
             return self._deny(request, DESCRIPTOR_NOT_PREPARED)
+        from app.team.split import child_scope
+
+        item = child_scope.get()
+        if item and item.dynamic and descriptor.resource_arg != "__team_conversation":
+            return self._deny(request, DESCRIPTOR_NOT_PREPARED)
         if descriptor.operation_kind == ORCHESTRATION_ADMISSION:
             return self._deny(request, LIVE_RESOURCE_NOT_PREPARED)
         try:
@@ -142,6 +162,48 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                 session_factory=self._session_factory,
             ) as permit:
                 live = descriptor.access_class == "live_application_resource"
+                if live and descriptor.resource_arg in ("__team_reference_scope", "__team_memory"):
+                    from app.agent_runtime.delegated_child_control import active_child
+                    from app.agent_runtime.tools.memory import MEMORY_TOOL_NAMES, PreparedMemoryTool
+                    from app.chat_recovery.fence import current_run_fence
+                    from app.conversation_reference import ConversationReferenceTool
+                    from app.conversation_reference.tools import REFERENCE_TOOL_NAMES
+
+                    memory = descriptor.resource_arg == "__team_memory"
+                    binding = self._lease.binding
+                    fence = current_run_fence()
+                    if (
+                        permit.archived_bypass
+                        or item
+                        or active_child()
+                        or binding.room_context
+                        or binding.independent_job
+                        or self._census.participant != "root"
+                        or type(request.tool)
+                        is not (PreparedMemoryTool if memory else ConversationReferenceTool)
+                        or request.tool.name != name
+                        or name not in (MEMORY_TOOL_NAMES if memory else REFERENCE_TOOL_NAMES)
+                        or not fence
+                        or fence.contract_version != 1
+                        or (fence.tenant.tenant_id, fence.tenant.org_id, fence.tenant.user_id)
+                        != (binding.tenant_id, binding.org_id, binding.user_id)
+                        or fence.run_id != binding.run_id
+                        or fence.conversation_id != binding.conversation_id
+                        or self._census.preloaded_resources.get(name)
+                        != frozenset({str(binding.conversation_id)})
+                    ):
+                        return self._deny(request, LIVE_RESOURCE_NOT_PREPARED)
+                    if memory:
+                        return await RecoveryToolMiddleware().awrap_tool_call(request, handler)
+                    return await handler(request)
+                if live and descriptor.resource_arg == "__team_conversation":
+                    from app.team.lease import admitted
+                    from app.team.tools import TeamTool
+
+                    if type(request.tool) is not TeamTool or request.tool.name != name:
+                        return self._deny(request, DESCRIPTOR_NOT_PREPARED)
+                    with admitted(self._lease, self._census, descriptor, permit.archived_bypass):
+                        return await RecoveryToolMiddleware().awrap_tool_call(request, handler)
                 if live and not self._resources_prepared(descriptor, call.get("args")):
                     code = (
                         ORGANIZATION_ARCHIVED

@@ -473,6 +473,9 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(
 
 
 _INLINE_CONVERSATION_ACCESS = {
+    "list_message_origins",
+    "team_messages",
+    "decide_team_message",
     "get_conversation_detail",
     "delete_conversation",
     "revoke_share",

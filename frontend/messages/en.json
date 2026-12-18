@@ -3257,6 +3257,7 @@
       "stopJob": "Stop this job",
       "cancelFailed": "The job could not be stopped. Please try again.",
       "openParent": "Open original chat",
+      "jobNumber": "Task {number}",
       "originAgent": "Started by the agent",
       "needsApproval": "Needs your approval",
       "showProgress": "Show progress and result",
@@ -3268,6 +3269,8 @@
       "answer": "Final result",
       "summary": {
         "completed": "{count} done",
+        "reply": "{count} waiting for teammates",
+        "decision": "{count} waiting for you",
         "waiting": "{count} waiting for approval",
         "running": "{count} running",
         "queued": "{count} waiting for a turn",
@@ -3277,6 +3280,8 @@
       "status": {
         "queued": "Queued",
         "running": "Running",
+        "waiting_for_reply": "Waiting for a teammate’s reply",
+        "waiting_for_decision": "Waiting for your answer",
         "waiting_for_approval": "Waiting for input or approval",
         "canceling": "Stopping",
         "canceled": "Stopped",
@@ -3841,7 +3846,57 @@
       "restart": "Stop and start over",
       "cancel": "Cancel apply now"
     },
+    "teamMessages": {
+      "title": "Team messages",
+      "all": "All",
+      "pending": "Questions for you ({count})",
+      "reviewCount": "{count, plural, one {# item to review} other {# items to review}}",
+      "pendingName": "Answer the question from {name}",
+      "view": "View {count}",
+      "waiting": "Waiting for you",
+      "answer": "Send answer",
+      "placeholder": "Answer so the task can continue.",
+      "skip": "Continue without answering",
+      "stop": "Stop requesting task",
+      "back": "Back",
+      "confirm": "Stop the task requested by {name}?",
+      "failed": "Could not save. Check the current question status.",
+      "required": "An answer is required to continue.",
+      "optional": "Skipping marks this item as unconfirmed.",
+      "deadline": "Answer by {time}.",
+      "original": "View original question",
+      "older": "Older messages",
+      "kind": {
+        "share": "Shared information",
+        "report": "Progress report",
+        "question": "Question",
+        "reply": "Reply",
+        "decision": "Your answer",
+        "skip": "Skipped"
+      },
+      "status": {
+        "next": "Next step",
+        "start": "Scheduled",
+        "resume": "Resuming",
+        "reserved": "Queued",
+        "inflight": "Checking delivery",
+        "review": "Delivery needs review",
+        "dispatched": "Delivering",
+        "consumed": "Applied",
+        "hold": "On hold",
+        "canceled": "Canceled",
+        "history": "History only",
+        "closed": "Closed",
+        "expired": "Expired"
+      }
+    },
     "inboxMessage": {
+      "runTitle": "Scheduled task run",
+      "running": "In progress",
+      "ended": "Run ended",
+      "unavailable": "This run is unavailable.",
+      "scheduled": "Sent by a scheduled task",
+      "manual": "Run manually",
       "agentInput": "Message from an agent",
       "source": {
         "subagent_result": "Subagent result",
@@ -10519,6 +10574,18 @@
     }
   },
   "featureSettings": {
+    "team": {
+      "budgetStopped": "Sending and automatic resumption are paused because there is no collaboration budget. These permissions apply when the budget is restored.",
+      "title": "Agent messaging",
+      "timing": "Changes are saved immediately. New permissions apply to future delegations. Restrictions apply immediately. Both agents must allow messaging. Automatic resumption requires known model rates and available budget.",
+      "blocked": "Disabled by a higher-level setting.",
+      "on": "Allowed",
+      "off": "Blocked",
+      "reset": "Reset",
+      "resetField": "Reset {label}",
+      "failed": "Could not save. Review the current settings and try again.",
+      "default": "Default · On"
+    },
     "status": {
       "applied": "In effect · {value} · {layer}",
       "default": "Default",
@@ -10643,6 +10710,14 @@
         }
       },
       "agents": {
+        "team_parent": {
+          "label": "Message the main agent",
+          "description": "Subagents can ask the main agent questions and share updates."
+        },
+        "team_peer": {
+          "label": "Message other subagents",
+          "description": "Subagents on the same task can exchange questions and replies."
+        },
         "async_subagents": {
           "label": "Separate jobs for subagents",
           "description": "The agent runs a connected subagent apart from the conversation and gets its result.",

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import takewhile
 from uuid import UUID
 
@@ -616,7 +616,10 @@ async def list_steers(
 
 def _require_worker_ownership(run: ConversationRun) -> None:
     fence = current_run_fence()
-    if fence is not None and fence_for_run(run) != fence:
+    if fence is None:
+        return
+    owner = replace(fence, credentials=(), child_credentials=(), child_paths=())
+    if fence_for_run(run) != owner:
         raise RunOwnershipLost("Chat run ownership has changed")
 
 

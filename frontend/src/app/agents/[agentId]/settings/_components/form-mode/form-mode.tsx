@@ -8,6 +8,7 @@ import { SectionSubAgents } from './section-sub-agents'
 import { SectionModel } from './section-model'
 import { ToolsMiddlewaresGrid } from './tools-middlewares-grid'
 import { AgentLinkRequiredProvider } from '@/components/agent/link-required-context'
+import { TeamPolicy } from '@/components/agent/team-policy'
 import { RuntimePolicySettings } from '@/components/agent/runtime-policy-settings'
 import { useLinkedSubAgents } from '@/components/agent/use-linked-sub-agents'
 import type { RuntimePolicyV1 } from '@/lib/types'
@@ -118,6 +119,7 @@ export function FormMode({
         onToggleSubAgent={onToggleSubAgent}
         currentAgentId={currentAgentId}
       />
+      {currentAgentId && disabled === false && <TeamPolicy agentId={currentAgentId} />}
       <SectionModel
         modelId={modelId}
         onModelIdChange={onModelIdChange}

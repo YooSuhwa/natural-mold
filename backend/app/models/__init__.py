@@ -156,6 +156,7 @@ from app.models.skill_revision import SkillRevision
 from app.models.skill_usage_event import SkillUsageEvent
 from app.models.spend_event import SpendEvent
 from app.models.system_llm_setting import SystemLlmSetting
+from app.models.team import Team
 from app.models.template import Template
 from app.models.tenant_export import TenantExport
 from app.models.tenant_invitation import TenantInvitation
@@ -170,6 +171,7 @@ from app.models.workflow_start import WorkflowSchedule, WorkflowWebhook
 
 __all__ = [
     "ExecutionRequest",
+    "Team",
     "SkillPlan",
     "InstallationPlan",
     "InstallationDependency",

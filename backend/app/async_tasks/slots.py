@@ -41,7 +41,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
 from app.authz.organization_execution_locks import lock_run_capacity_last
 from app.authz.scoping import private_scope_predicate
-from app.conversation_runs.site import RUN_JOB
+from app.conversation_runs.site import RUN_JOB, TEAM_RUN_JOB
 from app.database import async_session, is_postgres, platform_session, tenant_session
 from app.feature_settings import ASYNC_MAX_CONCURRENT, effective_limit
 from app.jobs import service, wake
@@ -49,7 +49,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.job import Job
 from app.services.conversation_run_state import request_cancel_run
-from app.services.independent_job_runs import TaskRun, agent_task_runs
+from app.services.independent_job_runs import TaskRun, agent_task_runs, split_count
 
 logger = logging.getLogger(__name__)
 PARKED_UNTIL: Final = datetime(9999, 1, 1, tzinfo=UTC)
@@ -91,7 +91,7 @@ async def turn_taken_at(
         await db.execute(
             select(Job.state, Job.run_after).where(
                 Job.tenant_id == context.tenant_id,
-                Job.type == RUN_JOB,
+                Job.type.in_((RUN_JOB, TEAM_RUN_JOB)),
                 Job.idempotency_key == str(run_id),
             )
         )
@@ -107,7 +107,7 @@ async def turn_taken_at(
 def _waiting(context: OrgContext, run_ids: list[uuid.UUID]):
     return (
         Job.tenant_id == context.tenant_id,
-        Job.type == RUN_JOB,
+        Job.type.in_((RUN_JOB, TEAM_RUN_JOB)),
         Job.idempotency_key.in_([str(run_id) for run_id in run_ids]),
         Job.state == "queued",
         Job.run_after >= PARKED_UNTIL,
@@ -159,7 +159,7 @@ def waits_for_turn(db: AsyncSession) -> ColumnElement[bool]:
         select(Job.id)
         .where(
             Job.tenant_id == run.tenant_id,
-            Job.type == RUN_JOB,
+            Job.type.in_((RUN_JOB, TEAM_RUN_JOB)),
             same_run,
             Job.state == "queued",
             Job.run_after >= PARKED_UNTIL,
@@ -192,7 +192,9 @@ async def release(db: AsyncSession, context: OrgContext, parent_id: uuid.UUID) -
         ),
         key=_order,
     )
-    working = sum(run.run_id not in parked for run in active)
+    working = sum(run.run_id not in parked for run in active) + await split_count(
+        db, parent_id, context, working=True
+    )
     free = await effective_limit(db, ASYNC_MAX_CONCURRENT, context) - working
     started = waiting[: max(free, 0)]
     if not started:
@@ -208,6 +210,7 @@ async def release(db: AsyncSession, context: OrgContext, parent_id: uuid.UUID) -
         .execution_options(synchronize_session=False)
     )
     await wake.announce(db, wake.queue_key(RUN_JOB))
+    await wake.announce(db, wake.queue_key(TEAM_RUN_JOB))
     return [run.run_id for run in started]
 
 
@@ -239,7 +242,11 @@ async def recover_waiting() -> None:
     global _scan_after
     query = (
         select(Job.id, Job.tenant_id, Job.org_id, Job.actor_id, Job.idempotency_key)
-        .where(Job.type == RUN_JOB, Job.state == "queued", Job.run_after >= PARKED_UNTIL)
+        .where(
+            Job.type.in_((RUN_JOB, TEAM_RUN_JOB)),
+            Job.state == "queued",
+            Job.run_after >= PARKED_UNTIL,
+        )
         .order_by(Job.id)
         .limit(_SCAN)
     )
@@ -311,6 +318,7 @@ async def _recover_owner(context: OrgContext, jobs: dict[uuid.UUID, uuid.UUID]) 
                 .execution_options(synchronize_session=False)
             )
             await wake.announce(db, wake.queue_key(RUN_JOB))
+            await wake.announce(db, wake.queue_key(TEAM_RUN_JOB))
         for run_id in left:
             run = await lock_query(
                 db,
@@ -327,3 +335,18 @@ async def _recover_owner(context: OrgContext, jobs: dict[uuid.UUID, uuid.UUID]) 
     for parent_id in dict.fromkeys(waiting.values()):
         if parent_id is not None:
             await release_parent(parent_id, context)
+
+
+async def split_slot_available(db: AsyncSession, context: OrgContext, parent_id: uuid.UUID) -> bool:
+    if is_postgres(db):
+        await lock_run_capacity_last(db, context.tenant_id)
+    active = [
+        r.run_id
+        for r in await agent_task_runs(db, parent_id, context)
+        if r.status in ("queued", "running", "canceling")
+    ]
+    parked = await waiting_runs(db, context, active)
+    running = await split_count(db, parent_id, context, working=True)
+    return running + sum(key not in parked for key in active) < await effective_limit(
+        db, ASYNC_MAX_CONCURRENT, context
+    )

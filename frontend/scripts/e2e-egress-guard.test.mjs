@@ -61,6 +61,19 @@ afterEach(async () => {
 })
 
 describe('live E2E egress guard', () => {
+  it('charges a failed attempt against the live request cap before sending another', async () => {
+    let count = 0
+    const upstream = await listen((request, response) => {
+      count++
+      request.resume()
+      response.writeHead(503).end()
+    })
+    const guard = await startGuard(upstream, { maxCalls: 1 })
+    expect((await guardedFetch(guard, '/v1/chat/completions')).status).toBe(503)
+    expect((await guardedFetch(guard, '/v1/chat/completions')).status).toBe(403)
+    expect(count).toBe(1)
+  })
+
   it('pauses and resumes an upstream response for a slow downstream consumer', async () => {
     const backpressure = []
     const upstream = await listen((_request, response) => {
@@ -369,6 +382,73 @@ describe('live E2E egress guard', () => {
     await (await first).text()
 
     expect(rejected.status).toBe(429)
+  })
+
+  it('queues a bounded burst without exceeding the upstream concurrency limit', async () => {
+    const opened = Promise.withResolvers()
+    const queued = Promise.withResolvers()
+    const ready = Promise.withResolvers()
+    let calls = 0
+    const upstream = await listen((request, response) => {
+      calls++
+      request.resume()
+      if (calls === 1) {
+        opened.resolve()
+        ready.promise.then(() => response.end('{}'))
+      } else response.end('{}')
+    })
+    const guard = await startGuard(upstream, {
+      limits: { concurrency: 1, pending: 1 },
+      onBackpressure: (event) => {
+        if (event === 'request_queued') queued.resolve()
+      },
+    })
+    const first = guardedFetch(guard, '/v1/chat/completions')
+    await opened.promise
+    const second = guardedFetch(guard, '/v1/chat/completions')
+    try {
+      expect(
+        await Promise.race([queued.promise.then(() => 'queued'), second.then((r) => r.status)]),
+      ).toBe('queued')
+      expect((await guardedFetch(guard, '/v1/chat/completions')).status).toBe(429)
+      expect(calls).toBe(1)
+    } finally {
+      ready.resolve()
+      await (await first).text()
+    }
+    expect((await second).status).toBe(200)
+    expect(calls).toBe(2)
+  })
+
+  it('never forwards a cancelled pending model call', async () => {
+    const opened = Promise.withResolvers()
+    const queued = Promise.withResolvers()
+    const ready = Promise.withResolvers()
+    let calls = 0
+    const upstream = await listen((request, response) => {
+      request.resume()
+      calls++
+      opened.resolve()
+      ready.promise.then(() => response.end('{}'))
+    })
+    const guard = await startGuard(upstream, {
+      limits: { concurrency: 1, pending: 1 },
+      onBackpressure: (event) => {
+        if (event === 'request_queued') queued.resolve()
+      },
+    })
+    const first = guardedFetch(guard, '/v1/chat/completions')
+    await opened.promise
+    const controller = new AbortController()
+    const waiting = guardedFetch(guard, '/v1/chat/completions', { signal: controller.signal })
+    await queued.promise
+    controller.abort()
+    await expect(waiting).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    ready.resolve()
+    await (await first).text()
+    await (await guardedFetch(guard, '/v1/chat/completions')).text()
+    expect(calls).toBe(2)
   })
 
   it('closes held upstream requests when downstream clients disconnect before response headers', async () => {

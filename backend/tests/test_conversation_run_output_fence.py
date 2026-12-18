@@ -143,6 +143,151 @@ async def test_only_committed_terminal_decision_can_finalize_fenced_output() -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["cancel", "steer", "replacement", "still_running", "shutdown"])
+async def test_rejected_checkpoint_only_acknowledges_own_pending_cancel(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    import asyncio
+    from collections.abc import AsyncGenerator
+
+    from app.dependencies import CurrentUser
+    from app.services import conversation_run_execution, conversation_run_worker
+    from app.services.conversation_run_fence import lock_run_fence
+    from app.services.prepared_conversation_start import PreparedRunStart
+    from tests.authz.run_fixture_config import run_fixture_config
+
+    owner = await _owned_run()
+    cfg = await run_fixture_config(owner.run_id, TestSession)
+    registry = conversation_run_worker.RunTaskRegistry(worker_instance_id=owner.worker_instance_id)
+
+    async def started(**kwargs: object):
+        async with TestSession() as db:
+            current = await db.get_one(ConversationRun, owner.run_id)
+            db.expunge(current)
+            return PreparedRunStart(current, True), cfg, kwargs["input_payload"]
+
+    async def pause_poll(*args: object) -> None:
+        await asyncio.Event().wait()
+
+    entered = False
+
+    async def checkpoint(*args: object, **kwargs: object) -> AsyncGenerator[str, None]:
+        nonlocal entered
+        entered = True
+        async with TestSession() as db:
+            run = await lock_run_fence(db, owner)
+            if mode == "replacement":
+                claim_run_owner(run, owner.worker_instance_id)
+            if mode == "still_running":
+                raise RunOwnershipLost()
+            reason = mode if mode in {"shutdown", "steer"} else "stop"
+            await conversation_run_service.request_cancel_run(db, run, reason=reason)
+            await db.commit()
+            await lock_run_fence(db, owner)
+        yield "unreachable"
+
+    monkeypatch.setattr(conversation_run_execution, "prepare_owned_start", started)
+    monkeypatch.setattr(conversation_run_worker, "_heartbeat_until_terminal", pause_poll)
+    ctx = await conversation_run_worker.start_conversation_run(
+        run_id=owner.run_id,
+        conversation_id=owner.conversation_id,
+        cfg=cfg,
+        user=CurrentUser(
+            id=TEST_USER_ID, email="test@example.com", name="Test", is_super_user=True
+        ),
+        input_payload={},
+        moldy_source="chat",
+        executor_fn=checkpoint,
+        registry=registry,
+        recovery_fence=owner,
+    )
+    task = registry.get(owner.run_id)
+    assert task is not None
+    await asyncio.wait_for(task, timeout=5)
+    assert entered
+    async with TestSession() as db:
+        durable = await db.get_one(ConversationRun, owner.run_id)
+        record = await trace_storage.get_trace_by_msg_id(db, str(owner.run_id))
+        if mode in {"cancel", "steer"}:
+            assert durable.status == "canceled" and not durable.is_active
+            assert ctx.broker.last_event_id == f"{owner.run_id}-canceled"
+            assert record and [event["id"] for event in record.events] == [ctx.broker.last_event_id]
+        else:
+            assert durable.status == ("running" if mode == "still_running" else "canceling")
+            assert durable.is_active and record is None and not ctx.broker.last_event_id
+
+
+@pytest.mark.asyncio
+async def test_fenced_resume_requires_the_exact_approved_command(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from collections.abc import AsyncGenerator
+    from dataclasses import replace
+
+    from langgraph.types import Command
+
+    from app.agent_runtime import langgraph_stream_execution as stream
+    from app.agent_runtime.run_recovery_checkpoint import RecoveryCheckpointBlocked
+    from tests.authz.run_fixture_config import run_fixture_config
+
+    owner = replace(
+        await _owned_run(), contract_version=1, chat_resume=True, resume_parent=uuid.uuid4()
+    )
+    cfg = replace(await run_fixture_config(owner.run_id, TestSession), checkpoint_id="approved")
+    cfg.org_context = replace(cfg.org_context, is_super_user=True)
+    response = {"interrupt": {"decisions": [{"type": "approve"}]}}
+    command = Command(resume=response)
+
+    async def prepare(*args: object, **kwargs: object):
+        return object(), [], {}
+
+    async def capture(*args: object, **kwargs: object) -> AsyncGenerator[str, None]:
+        assert kwargs["actual_input"] is command
+        yield "resumed"
+
+    monkeypatch.setattr(stream, "langgraph_attr", lambda name: prepare)
+    monkeypatch.setattr(stream, "_stream_langgraph_body", capture)
+
+    async def invoke(value: Command, run: uuid.UUID = owner.run_id, source: str = "resume"):
+        return [
+            chunk
+            async for chunk in stream._stream_langgraph_with_secrets(
+                cfg, messages_history=[], stream_input=value, run_id=str(run), moldy_source=source
+            )
+        ]
+
+    with run_fence_scope(owner):
+        with pytest.raises(RecoveryCheckpointBlocked):
+            await invoke(command)
+        from app.chat_recovery.admitted_resume import admitted_resume
+
+        with admitted_resume(owner.run_id, cfg, response, parent=owner.resume_parent):
+            assert await invoke(command) == ["resumed"]
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command, uuid.uuid4())
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command, source="chat")
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(Command(resume=response, update={"messages": []}))
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(Command(resume=response, goto="other"))
+            foreign = replace(owner, tenant=replace(owner.tenant, org_id=uuid.uuid4()))
+            with run_fence_scope(foreign), pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command)
+            cfg.org_context = replace(cfg.org_context, is_super_user=False)
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command)
+            cfg.org_context = replace(cfg.org_context, is_super_user=True)
+            cfg.checkpoint_id = "other"
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command)
+            cfg.checkpoint_id = "approved"
+            response["interrupt"]["decisions"][0]["type"] = "reject"
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("replaced", [False, True])
 async def test_cancel_during_skill_resume_before_heartbeat(monkeypatch, replaced):
     from dataclasses import replace

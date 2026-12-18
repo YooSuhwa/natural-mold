@@ -113,11 +113,27 @@ function JobTime({ job }: { job: IndependentChatJob }) {
   )
 }
 
+function repeatedJobNumbers(jobs: IndependentChatJob[]) {
+  const groups = new Map<string, string[]>()
+  for (const job of jobs) {
+    const ids = groups.get(job.child_agent_name) ?? []
+    ids.push(job.id)
+    groups.set(job.child_agent_name, ids)
+  }
+  const numbers = new Map<string, number>()
+  for (const ids of groups.values()) {
+    if (ids.length > 1) ids.forEach((id, index) => numbers.set(id, ids.length - index))
+  }
+  return numbers
+}
+
 function JobRow({
   job,
+  number,
   onJob,
 }: {
   job: IndependentChatJob
+  number?: number
   onJob: (job: IndependentChatJob) => void
 }) {
   const t = useTranslations('chat.independentJobs')
@@ -131,6 +147,7 @@ function JobRow({
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1 text-sm">
       <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{job.child_agent_name}</span>
+      {number && <Badge variant="outline">{t('jobNumber', { number })}</Badge>}
       {job.task_title && <span className="min-w-0 [overflow-wrap:anywhere]">{job.task_title}</span>}
       {job.origin === 'agent' && <Badge variant="outline">{t('originAgent')}</Badge>}
       <JobTime job={job} />
@@ -163,6 +180,8 @@ function JobRow({
 const SUMMARY_GROUPS = [
   { key: 'completed', statuses: ['completed'] },
   { key: 'waiting', statuses: ['waiting_for_approval'] },
+  { key: 'reply', statuses: ['waiting_for_reply'] },
+  { key: 'decision', statuses: ['waiting_for_decision'] },
   { key: 'running', statuses: ['running', 'canceling'] },
   { key: 'queued', statuses: ['queued'] },
   { key: 'failed', statuses: ['failed', 'needs_review'] },
@@ -264,6 +283,7 @@ export function IndependentJobPanel({
     )
   }
   const jobs = list.jobs.filter((job) => job.parent_conversation_id === conversationId)
+  const numbers = repeatedJobNumbers(jobs)
   const canStart = list.enabled && runId !== null && list.targets.length > 0
   if (!canStart && !jobs.length) {
     return list.enabled && runId ? (
@@ -290,7 +310,7 @@ export function IndependentJobPanel({
             <JobSummary jobs={jobs} />
             <ul>
               {jobs.map((job) => (
-                <JobRow key={job.id} job={job} onJob={onJob} />
+                <JobRow key={job.id} job={job} number={numbers.get(job.id)} onJob={onJob} />
               ))}
             </ul>
           </>

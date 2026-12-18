@@ -87,6 +87,8 @@ WORKSPACE_RETENTION_SECONDS: Final = "chat.workspace.retention_seconds"
 LEGACY_WORKSPACE_KEY: Final = "goal_sandbox_enabled"
 CHAT_WORK_NOTIFICATIONS: Final = "chat.work_notifications"
 WORK_NOTICE_DELIVERY: Final = "chat.work_notifications.delivery"
+TEAM_PARENT: Final = "agents.team_parent"
+TEAM_PEER: Final = "agents.team_peer"
 AGENTS_ASYNC_SUBAGENTS: Final = "agents.async_subagents"
 ASYNC_USER_STARTED: Final = "agents.async_subagents.user_started"
 ASYNC_CHILD_INSTRUCTIONS: Final = "agents.async_subagents.child_instructions"
@@ -236,6 +238,20 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("company", "organization"),
             defaults={"personal": True, "company": True},
             stop_flag="chat_work_notifications_enabled",
+        ),
+        Setting(
+            TEAM_PARENT,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": True},
+            stop_flag="inbox_agent_sources_enabled",
+            prerequisite_flag="team_messaging_enabled",
+        ),
+        Setting(
+            TEAM_PEER,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": True},
+            stop_flag="inbox_agent_sources_enabled",
+            prerequisite_flag="team_messaging_enabled",
         ),
         Setting(
             AGENTS_ASYNC_SUBAGENTS,
@@ -487,6 +503,12 @@ def decide(
     key: str, stored: Stored, *, registry: Mapping[str, Setting] = REGISTRY, _depth: int = 0
 ) -> Effective:
     """The value that applies, the layer that decided it and, when off, what blocks it."""
+    if (
+        key == ASYNC_CHILD_INSTRUCTIONS
+        and stored.legacy_company
+        and settings.team_messaging_enabled
+    ):
+        stored = replace(stored, legacy_company=False)
     setting = registry[key]
     if setting.is_limit:
         ceiling = _parent_limit(setting, stored)

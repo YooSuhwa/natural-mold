@@ -75,14 +75,31 @@ def setup_case(monkeypatch):
     return cfg, run, saver, gate, receipts, persisted
 
 
-async def test_completed_effect_proof_requires_matching_call_in_committed_current_turn(monkeypatch):
+@pytest.mark.parametrize("owned", [False, True])
+async def test_completed_effect_proof_requires_matching_call_in_committed_current_turn(
+    monkeypatch: pytest.MonkeyPatch, owned: bool
+) -> None:
+    from app.chat_recovery.fence import fence_for_run
+
     cfg, run, saver, gate, receipts, _ = setup_case(monkeypatch)
     db = AsyncMock()
+    expected_fence = None
+    if owned:
+        run.execution_contract_version = 1
+        run.worker_instance_id = "worker-A"
+        run.owner_generation = 3
+        run.owner_token = uuid.uuid4()
+        expected_fence = fence_for_run(run).with_config(cfg)
     head = await recovery.resolve_recovery_checkpoint(db, run, cfg)
     assert head == saver.aget_tuple.return_value.checkpoint["id"]
     gate.assert_awaited_once_with(cfg.thread_id, cfg.org_context, db=db)
     receipts.assert_awaited_once_with(
-        db, run.id, completed_call_ids={"current"}, recovery_run=run, pending_call_ids=set()
+        db,
+        run.id,
+        completed_call_ids={"current"},
+        team_fence=expected_fence,
+        recovery_run=run,
+        pending_call_ids=set(),
     )
 
 
@@ -93,7 +110,12 @@ async def test_only_current_unanswered_call_is_a_candidate_for_transport_handoff
     db = AsyncMock()
     assert await recovery.resolve_recovery_checkpoint(db, run, cfg) == saved.checkpoint["id"]
     receipts.assert_awaited_once_with(
-        db, run.id, completed_call_ids={"current"}, recovery_run=run, pending_call_ids={"pending"}
+        db,
+        run.id,
+        completed_call_ids={"current"},
+        team_fence=None,
+        recovery_run=run,
+        pending_call_ids={"pending"},
     )
 
 

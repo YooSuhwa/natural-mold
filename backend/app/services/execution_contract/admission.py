@@ -33,6 +33,7 @@ class Resume:
     target_run_id: UUID
     decisions: tuple[str, ...]
     revision: int
+    wait_ref: str
 
 
 def validate_origin(db: AsyncSession, origin: Origin, proof: ExecutionTransactionProof) -> str:
@@ -123,6 +124,8 @@ async def consume(
                 **fields,
                 request_id=request.request_id,
                 wait_kind=resume.kind,
+                wait_ref=resume.wait_ref,
+                input_revision=resume.revision,
                 target_run_id=resume.target_run_id,
             )
             .with_for_update()
@@ -303,12 +306,24 @@ async def transition(db: AsyncSession, run: ConversationRun) -> None:
     if not req or req.state not in ("running", "waiting"):
         return
     if run.status == "interrupted":
+        from app.team.parking import bind_interrupt
+
+        parked = await bind_interrupt(db, run, req)
         req.state = "waiting"
-        if run.interrupt_id:
+        if parked and run.interrupt_id:
+            await wait_for(db, req, "team_reply", str(run.id), run.interrupt_id, run.id)
+        elif run.interrupt_id:
             await wait_for(db, req, "approval", str(run.id), run.interrupt_id, run.id)
     elif run.status in {"canceled", "failed", "stale", "completed"}:
+        from app.team.lifecycle import close_request
+
         from .operations import cancel_plans
 
+        if req.source_kind == "chat":
+            from app.team.activation import retire
+
+            await retire(db, run, req.request_id)
+        await close_request(db, req.request_id, run.status, origin=req.origin_request_id)
         await cancel_plans(db, req.request_id)
         req.state = {"completed": "succeeded", "stale": "failed"}.get(run.status, run.status)
 

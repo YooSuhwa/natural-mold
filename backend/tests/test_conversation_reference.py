@@ -33,6 +33,13 @@ from tests.test_chat_resource_context_support import SeededResourceContext, seed
 OWNER = unit_context(TEST_USER_ID)
 
 
+@pytest.fixture(autouse=True)
+def reference_storage(monkeypatch, tmp_path):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
+
+
 async def _allow(db: AsyncSession, *, company: bool | None = True, org: bool | None = None) -> None:
     tenant = await db.get(Tenant, TEST_TENANT_ID)
     organization = await db.get(Organization, TEST_ORG_ID)
@@ -651,3 +658,50 @@ async def test_origin_conversation_is_reauthorized_after_a_tool_was_bound(
     seeded.conversation.user_id = stranger.id
     await db.commit()
     assert (await tools["search_conversations"].ainvoke({})).startswith("찾을 수 없습니다")
+
+
+async def test_team_reference_scope_does_not_expand_after_preparation(db, seeded, tmp_path):
+    original = await _conversation(db, seeded.agent, "준비 전 기록")
+    await db.commit()
+    file_id = await _artifact(original.id, seeded.agent.id, tmp_path, "early.html")
+    scope = await queries.pin_references(db, _scope(seeded))
+    later = await _conversation(db, seeded.agent, "준비 후 기록")
+    await db.commit()
+    late_id = await _artifact(original.id, seeded.agent.id, tmp_path, "late.html")
+    assert [x.id for x in await queries.search_conversations(db, scope, "기록")] == [original.id]
+    assert file_id in {x.id for x in await queries.list_artifacts(db, scope)}
+    with pytest.raises(ReferenceUnavailable):
+        await queries.read_artifact(db, scope, late_id)
+    with pytest.raises(ReferenceUnavailable):
+        await queries.read_conversation(db, scope, later.id)
+    original.memory_external_content_at = datetime.now(UTC)
+    await db.commit()
+    assert not await queries.search_conversations(db, scope, "기록")
+    with pytest.raises(ReferenceUnavailable):
+        await queries.read_artifact(db, scope, file_id)
+    await _allow(db, org=False)
+    with pytest.raises(ReferenceUnavailable):
+        await queries.search_conversations(db, scope, "")
+
+
+async def test_team_reference_rebuild_excludes_only_replaced_sources(db, seeded, tmp_path):
+    from app.models.conversation_artifact import ConversationArtifact
+
+    earlier = await _conversation(db, seeded.agent, "승인된 파일")
+    await db.commit()
+    keep = await _artifact(earlier.id, seeded.agent.id, tmp_path, "allowed.html")
+    changed = await _artifact(earlier.id, seeded.agent.id, tmp_path, "revoked.html")
+    scope = await queries.pin_references(db, _scope(seeded))
+    assert {x.id for x in await queries.list_artifacts(db, scope)} == {keep, changed}
+    row = await db.get_one(ConversationArtifact, changed)
+    row.sha256 = "0" * 64
+    await db.commit()
+    assert [x.id for x in await queries.list_artifacts(db, scope)] == [keep]
+    with pytest.raises(ReferenceUnavailable):
+        await queries.read_artifact(db, scope, changed)
+    assert "allowed.html" in (await queries.read_artifact(db, scope, keep)).text
+    earlier.active_branch_checkpoint_id = "replacement"
+    await db.commit()
+    assert not await queries.search_conversations(db, scope, "")
+    with pytest.raises(ReferenceUnavailable):
+        await queries.read_artifact(db, scope, keep)

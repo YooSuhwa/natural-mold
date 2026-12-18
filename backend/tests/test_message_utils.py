@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_core.messages.ai import UsageMetadata
 
 from app.agent_runtime.message_utils import (
+    RuntimeMessage,
     content_to_text,
     convert_to_langchain_messages,
     extract_json_from_markdown,
@@ -363,3 +364,11 @@ def test_rest_messages_without_checkpoint_ids_keep_a_stable_runtime_identity() -
     responses = langchain_messages_to_response([AIMessage(content="Answer")], conversation_id)
     assert responses[0].id == uuid.uuid5(conversation_id, "0")
     assert responses[0].model_dump().get("runtime_message_id") == "synthetic-0"
+
+
+def test_only_scheduled_inputs_keep_the_firing_message_id():
+    messages: list[RuntimeMessage] = [
+        {"role": "user", "content": "same body", "id": "a67ea295-0786-434a-8e27-23aef8023cd6"}
+    ]
+    assert convert_to_langchain_messages(messages)[0].id is None
+    assert convert_to_langchain_messages(messages, schedule=True)[0].id == messages[0].get("id")

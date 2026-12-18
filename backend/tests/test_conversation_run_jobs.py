@@ -1026,3 +1026,35 @@ async def test_ag_ui_input_stays_pending_if_its_physical_run_job_cannot_be_issue
     assert same.id == stored.id and same.run_id is not None
     [job] = await _jobs()
     assert job.payload == {"run_id": str(same.run_id), "input_id": str(same.id)}
+
+
+@pytest.mark.parametrize("key", ["team_reply_resume", "team_question_start"])
+async def test_private_continuations_require_a_compatible_worker(db, key):
+    cid, iid = await _queued(db)
+    claimed = await conversation_run_queue_service.claim_next_input(
+        db, conversation_id=cid, context=OWNER
+    )
+    assert claimed
+    run = claimed.run
+    run.metadata_json = {
+        **(run.metadata_json or {}),
+        "team_worker_version": 4,
+        key: str(uuid.uuid4()),
+    }
+    await db.flush()
+    job = await enqueue_run(db, OWNER, run_id=run.id, input_id=iid)
+    await db.commit()
+    assert job.type == site.TEAM_RUN_JOB
+    old = Worker(
+        worker_id="older",
+        maker=TestSession,
+        types=tuple(t for t in site.CHAT_JOBS if t != site.TEAM_RUN_JOB),
+    )
+    new = Worker(worker_id="current", maker=TestSession, types=site.CHAT_JOBS)
+    await _alive(old)
+    assert await old.run_once() == 0
+    assert await site.runs_held_by_workers(db, [run.id], TestSession) == {run.id}
+    await _alive(new)
+    assert await old.run_once() == 0
+    claim = await service.claim(db, worker_id=new.worker_id, types=new.types, lease={})
+    assert claim and claim.job_id == job.id and claim.attempt == 1

@@ -461,6 +461,14 @@ documents:
     lifecycle: active-plan
     status: active
     index: active-plan
+  - path: docs/exec-plans/active/2026-12-14-subagent-messaging.html
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/2026-12-14-subagent-messaging.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
   - path: docs/exec-plans/active/agents-api-plan.md
     lifecycle: active-plan
     status: active
@@ -716,6 +724,9 @@ documents:
     lifecycle: generated-evidence
     status: generated
   - path: output/abcd/B/status.md
+    lifecycle: generated-evidence
+    status: generated
+  - path: output/abcd/C/status.md
     lifecycle: generated-evidence
     status: generated
   - path: output/abcd/D/status.md

@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import cast
 from unittest.mock import AsyncMock
 
@@ -81,6 +82,10 @@ class Parent:
 
 @pytest.fixture(autouse=True)
 def background_work_on(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    return enable_background_work(monkeypatch)
+
+
+def enable_background_work(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     for flag in (
         "inbox_agent_sources_enabled",
         "independent_chat_jobs_enabled",
@@ -794,3 +799,336 @@ async def test_a_company_allows_background_work_before_its_agents_use_it(
     assert decide(AGENTS_ASYNC_SUBAGENTS, Stored(kind="personal")).value is True
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", False)
     assert decide(AGENTS_ASYNC_SUBAGENTS, allowed).reason == "operator_stop"
+
+
+async def test_delivered_result_links_only_the_matching_child_request(
+    db: AsyncSession, parent: Parent
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.agent_runtime.chat_steer_model_delivery import steer_message_id
+    from app.services.message_origins import message_origins
+
+    job = await _start(db, parent)
+    await _end(db, job.child_run_id)
+    await results.deliver_job_result(job.id, OWNER)
+    _, (steer,) = await _inbox(db, parent.scope.conversation_id)
+    conv = await db.get_one(Conversation, parent.scope.conversation_id)
+    key = steer_message_id(steer.id)
+    assert key not in await message_origins(db, conv, OWNER)
+    steer.delivery_started_at = datetime.now(UTC)
+    await db.commit()
+    linked = (await message_origins(db, conv, OWNER))[key]
+    assert linked.conversation_id == job.child_conversation_id
+    assert linked.message_id == str(job.request_id)
+    steer.sender_run_id = parent.run_id
+    await db.commit()
+    assert key not in await message_origins(db, conv, OWNER)
+
+
+@pytest.mark.parametrize(
+    ("enabled", "pinned", "owned"),
+    [(False, True, True), (True, True, True), (True, False, True), (True, True, False)],
+)
+async def test_background_agent_uses_distinct_registered_execution_per_delegation(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: bool,
+    pinned: bool,
+    owned: bool,
+    tmp_path,
+) -> None:
+    from app.chat_recovery.fence import claim_run_owner, run_fence_scope
+    from app.services.execution_contract.admission import request_for_run
+
+    (
+        root,
+        child,
+        conversation,
+        model,
+        org,
+        run,
+        parent,
+        original,
+        parent_fence,
+    ) = await messaging_parent(db, monkeypatch, enabled, pinned)
+    with run_fence_scope(parent_fence if owned else None):
+        first = await _start(db, parent)
+        duplicate = await _start(db, parent)
+        second = await _start(db, parent, call="call-2")
+    assert first.id == duplicate.id != second.id
+    participating = enabled and pinned and owned
+    seen = set()
+    for job in [first, second]:
+        req = await request_for_run(db, job.child_run_id)
+        if participating:
+            assert req and req.origin_request_id == original.request_id
+            assert req.conversation_id == job.child_conversation_id
+            assert req.source_id == str(job.id)
+            assert req.request_id not in seen
+            seen.add(req.request_id)
+        else:
+            assert req is None
+    if participating:
+        from app.authz.execution_access import Pins
+        from app.chat_recovery.fence import RunOwnershipLost
+        from app.models.team import Task
+        from app.team.independent import join_job, prepared_members
+        from app.team.messages import TeamSession, send
+
+        await db.commit()
+        await _prepared_sibling(db, monkeypatch, tmp_path, second, model.model_name, parent_fence)
+        await db.commit()
+        worker = await _run(db, first.child_run_id)
+        await transition_run(db, worker, "running", worker_instance_id="job")
+        worker.recovery_runtime_digest = "b" * 64
+        fence = claim_run_owner(worker, "job")
+        await db.commit()
+        assert set(await prepared_members(db, OWNER, worker)) == {root.id, child.id}
+        group, member = await join_job(db, fence, create=True)
+        target = (await db.scalars(select(Task).filter_by(team_id=group.id, mode="root"))).one()
+        pins = {member: Pins(OWNER), target.id: Pins(OWNER)}
+        child_session = TeamSession(group.id, member, fence, pins)
+        parent_session = TeamSession(group.id, target.id, parent_fence, pins)
+        await db.commit()
+        q = await send(db, child_session, "question", "question", "어디까지?", to=target.id)
+        await db.commit()
+        answer = await send(db, parent_session, "answer", "reply", "국내", question_id=q.id)
+        assert answer.recipient_id == member and q.source_run_id == first.child_run_id
+        await db.commit()
+        from app.team.history import history
+        from app.team.runtime import runtime_session
+
+        runtime = await runtime_session(db, parent_fence)
+        assert runtime and member in runtime.pins
+        exchanges = await history(db, OWNER, conversation)
+        assert [entry["text"] for entry in exchanges["messages"]] == [
+            "조사 기준은?",
+            "가입 후만 포함",
+            "어디까지?",
+            "국내",
+        ]
+        from app.chat_recovery.fence import ExecutionPermissionChanged
+        from app.team.access import clock
+        from app.team.context import require_current_context
+
+        answer.read_at = await clock(db)
+        answer.state = "consumed"
+        answer.consuming_run_id = worker.id
+        answer.consuming_checkpoint = "worker-confirmed"
+        await db.commit()
+        await require_current_context(db, fence)
+        from app.team.history import Choice, decide
+        from app.team.messages import request_user_decision
+
+        another = await send(db, child_session, "clarify", "question", "일정은?", to=target.id)
+        await db.commit()
+        await request_user_decision(db, parent_session, another.id, "일정 확인")
+        await db.commit()
+        await decide(
+            db,
+            OWNER,
+            conversation.id,
+            group.id,
+            another.id,
+            Choice(action="stop", version=another.version),
+        )
+        await db.commit()
+        await db.refresh(first)
+        await db.refresh(second)
+        assert first.cancel_requested_at and second.cancel_requested_at is None
+        assert another.decision == "canceled"
+        sibling = (await db.scalars(select(Task).filter_by(delegation_id=second.id))).one()
+        assert sibling.state == "running"
+        runtime = await runtime_session(db, parent_fence)
+        assert runtime
+        from app.chat_recovery.fence import fence_for_run
+
+        sibling_fence = fence_for_run(await _run(db, second.child_run_id))
+        sibling_session = TeamSession(group.id, sibling.id, sibling_fence, runtime.pins)
+        pending = await send(db, sibling_session, "last", "question", "추가 자료?", to=target.id)
+        await db.commit()
+        await _end(db, second.child_run_id)
+        await db.refresh(sibling)
+        await db.refresh(pending)
+        await db.refresh(group)
+        assert sibling.state == "completed"
+        assert pending.decision == "canceled" and pending.state == "canceled"
+        assert not group.closed and group.held_replies == 0
+        assert not await prepared_members(db, OWNER, worker)
+        with pytest.raises(RunOwnershipLost):
+            await send(db, child_session, "late", "report", "늦음", to=target.id)
+        org.settings = {**(org.settings or {}), "features": {"agents.team_parent": False}}
+        await db.commit()
+        with pytest.raises(ExecutionPermissionChanged):
+            await require_current_context(db, fence)
+
+
+async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_fence):
+    import asyncio
+    import json
+
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    from app.agent_runtime.runtime_hydration_guard import post_marker_execution
+    from app.chat_recovery.fence import fence_for_run, run_fence_scope
+    from app.dependencies import CurrentUser
+    from app.models.conversation_run import ConversationRunToolReceipt
+    from app.models.team import Message, Task
+    from app.services.agent_execution_runtime import RuntimeOwnershipRequest
+    from tests.authz import prepared_adapter_testkit as adapter
+    from tests.authz import prepared_materialization_testkit as kit
+    from tests.authz.execution_gateway_testkit import GatewayGraph
+    from tests.test_team_runtime import answer_in_active_graph
+
+    registry = kit.fresh_registry(monkeypatch)
+    adapter.patch_keys(monkeypatch)
+    seeded = adapter.Seeded(
+        GatewayGraph(OWNER, job.child_agent_id, (job.child_conversation_id,)),
+        job.child_run_id,
+        RuntimeOwnershipRequest(
+            job.child_run_id, job.child_conversation_id, job.child_agent_id, OWNER
+        ),
+        CurrentUser(id=OWNER.user_id, email="owner@task6.test", name="owner", is_super_user=False),
+        model_name,
+        "",
+        "",
+        job.child_agent_id,
+    )
+    question_sent = asyncio.Event()
+    answer_sent = asyncio.Event()
+    observed = []
+    generate = kit.GuardedScriptedModel._agenerate
+
+    async def step(self, messages, *args, **kwargs):
+        observed.append(str(messages[-1].content))
+        result = await generate(self, messages, *args, **kwargs)
+        if isinstance(messages[-1], ToolMessage):
+            if messages[-1].name == "list_teammates":
+                recipient = json.loads(messages[-1].content)[0]["id"]
+                result.generations[0].message = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": "ask-2",
+                            "name": "send_team_message",
+                            "args": {"kind": "question", "to": recipient, "text": "조사 기준은?"},
+                        }
+                    ],
+                )
+            elif messages[-1].name == "send_team_message":
+                assert "question_id" in json.loads(messages[-1].content)
+                question_sent.set()
+                await asyncio.wait_for(answer_sent.wait(), 30)
+                result.generations[0].message = AIMessage(
+                    content="",
+                    tool_calls=[{"id": "next-step", "name": "list_teammates", "args": {}}],
+                )
+        return result
+
+    monkeypatch.setattr(kit.GuardedScriptedModel, "_agenerate", step)
+    prepare = adapter.resolver(seeded, tmp_path)
+    lease, _ = await adapter.materialize(
+        seeded,
+        prepare,
+        {
+            model_name: [
+                AIMessage(
+                    content="", tool_calls=[{"id": "list-2", "name": "list_teammates", "args": {}}]
+                ),
+                AIMessage("ask"),
+                AIMessage("continue"),
+                AIMessage("ready"),
+            ]
+        },
+    )
+    try:
+        assert lease.binding.independent_job
+        assert any("list_teammates" in i for i in lease.descriptor_ids)
+        assert prepare.execution_cfg
+        worker = await _run(db, job.child_run_id)
+        fence = fence_for_run(worker).with_config(prepare.execution_cfg)
+        await db.commit()
+
+        async def work():
+            with run_fence_scope(fence), post_marker_execution(str(worker.id)):
+                await lease.runnable.ainvoke({"messages": list(lease.messages)}, dict(lease.config))
+
+        async with asyncio.TaskGroup() as group:
+            group.create_task(work())
+            await asyncio.wait_for(question_sent.wait(), 30)
+            q = (await db.scalars(select(Message).filter_by(kind="question"))).one()
+            await db.commit()
+            await answer_in_active_graph(parent_fence, q.id)
+            answer = (await db.scalars(select(Message).filter_by(question_id=q.id))).one()
+            await db.commit()
+            answer_sent.set()
+        assert sum("가입 후만 포함" in text for text in observed) == 1
+        await db.refresh(q)
+        await db.refresh(answer)
+        assert q.state == answer.state == "consumed"
+        assert (
+            q.model_event_id and answer.model_event_id and q.model_event_id != answer.model_event_id
+        )
+        receipt = (
+            await db.scalars(
+                select(ConversationRunToolReceipt).filter_by(
+                    run_id=worker.id, tool_name="list_teammates", tool_call_id="list-2"
+                )
+            )
+        ).one()
+        root = (await db.scalars(select(Task).filter_by(mode="root"))).one()
+        assert str(root.id) in receipt.result_json["content"]
+    finally:
+        await registry.terminalize(seeded.run_id)
+
+
+async def messaging_parent(db, monkeypatch, enabled=True, pinned=True, *, peer=False):
+    from app.models.organization import Organization
+    from app.services.execution_contract.admission import request_for_run
+    from app.team.settings import TeamPolicy, save_policy
+
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {OWNER.tenant_id: [OWNER.org_id]})
+    monkeypatch.setattr(settings, "team_messaging_enabled", True)
+    monkeypatch.setattr(settings, "team_messaging_budget", Decimal("100"))
+    root, child, conversation = await _seed_execution_tree(db)
+    model = await db.get_one(Model, child.model_id)
+    model.context_window, model.max_output_tokens = 1000, 100
+    model.cost_per_input_token = model.cost_per_output_token = Decimal("0.01")
+    model.provider = "openai_compatible"
+    child.runtime_policy = {"version": 1}
+    db.add(AgentMemorySettings(agent_id=child.id, memory_policy_override="off"))
+    org = await db.get_one(Organization, OWNER.org_id)
+    prior_features = (org.settings or {}).get("features", {})
+    assert isinstance(prior_features, dict)
+    org.settings = {
+        **(org.settings or {}),
+        "features": {**prior_features, "agents.team_parent": True, "agents.team_peer": peer},
+    }
+    await db.flush()
+    for agent in (root, child):
+        await save_policy(
+            db, OWNER, agent.id, TeamPolicy(revision=0, team_parent=True, team_peer=peer)
+        )
+    await db.commit()
+    monkeypatch.setattr(settings, "team_messaging_enabled", enabled)
+    if not enabled:
+        from app.team.settings import read_policy
+
+        policy = await read_policy(db, OWNER, root.id)
+        assert policy.team_parent and not policy.effective.team_parent
+    run = await _parent_run(db, conversation)
+    parent = Parent(
+        TaskScope(OWNER, conversation.id, run.id),
+        AsyncSubagentTarget(str(child.id), "child", "Compare"),
+        run.id,
+    )
+    from app.chat_recovery.fence import claim_run_owner
+
+    original = await request_for_run(db, run.id)
+    assert original
+    run.recovery_runtime_digest = "a" * 64 if pinned else None
+    parent_fence = claim_run_owner(run, "parent")
+    await db.commit()
+    return root, child, conversation, model, org, run, parent, original, parent_fence

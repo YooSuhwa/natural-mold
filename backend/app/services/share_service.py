@@ -141,7 +141,11 @@ async def create_or_get_active_share(
     db: AsyncSession, conversation: Conversation, context: OrgContext
 ) -> ShareLink:
     conversation = await require_private_conversation(db, conversation.id, context)
-    if conversation.source in PRIVATE_CHAT_SOURCES:
+    from app.team.context import can_read_thread
+
+    if conversation.source in PRIVATE_CHAT_SOURCES or not await can_read_thread(
+        db, context, conversation.id, public=True
+    ):
         raise conversation_not_found()
     if not await public_links_allowed(db, context.org_id):
         raise public_share_links_disabled()
@@ -272,6 +276,10 @@ async def load_share_with_conversation_and_agent(
             owner_context = await resolve_conversation_actor(
                 db, conversation.id, conversation.user_id
             )
+            from app.team.context import can_read_thread
+
+            if not await can_read_thread(db, owner_context, conversation.id, public=True):
+                return None
             snapshot = await read_agent_tree(db, conversation.agent_id)
             assert_agent_tree_executable(snapshot, owner_context)
         except AppError:

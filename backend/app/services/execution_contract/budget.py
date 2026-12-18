@@ -204,7 +204,10 @@ async def _used(
     amount = limits.daily_cost(
         cast(limits.Scope, window.axis), window.subject, current, org_id=row.org_id
     )
-    total = amount + outstanding + pending.scalar_subquery()
+    from app.team.accounting import preposted
+
+    overlap = preposted(row.tenant_id, period.period_id, current.start, current.end, exclude)
+    total = amount + outstanding + pending.scalar_subquery() - overlap
     if window.axis == "tenant":
         total = total + company_sum(row.tenant_id, current.start, current.end)
     return Decimal(str(await db.scalar(select(total))))

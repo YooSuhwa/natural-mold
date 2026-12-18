@@ -54,6 +54,7 @@ from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
 from app.approvals.unattended import strip_builtin_defaults
+from app.conversation_reference.queries import ReferenceScope
 from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import interrupts_for
@@ -102,6 +103,9 @@ class PreparedRunSources:
     secret_reference_ids: tuple[str, ...] = ()
     versions: Mapping[str, str] | None = None
     run_id: str | None = None
+    team_agents: frozenset[UUID] = frozenset()
+    references: ReferenceScope | None = None
+    team_memory: str | None = None
 
 
 def _guardrails(sources: PreparedRunSources) -> PreparedGuardrails | None:
@@ -230,7 +234,7 @@ def _refuse_unattended_approvals(
 
 
 def _child_specs(
-    sources: PreparedRunSources, bindings: RuntimePreparationBindings
+    sources: PreparedRunSources, bindings: RuntimePreparationBindings, *, split: bool = False
 ) -> tuple[list[dict[str, Any]], dict[str, frozenset[str]], list[PreparedToolSet]]:
     cfg = sources.cfg
     specs: list[dict[str, Any]] = []
@@ -244,6 +248,8 @@ def _child_specs(
             allow_mcp=False,
             stored_policy=_stored(cfg),
             subject=subject,
+            team=child.agent_id in sources.team_agents,
+            split=split,
         )
         spec: dict[str, Any] = {
             "name": child.runtime_name,
@@ -265,6 +271,39 @@ def _child_specs(
         policy[f"root/{child.runtime_name}"] = tools.names
         sets.append(tools)
     return specs, policy, sets
+
+
+def _collaboration_inputs(sources: PreparedRunSources) -> str:
+    from app.authz.execution_pins import credential_pins
+    from app.chat_recovery.identity import recovery_digest
+
+    def model(spec: LeaseModelSpec) -> list[Any]:
+        return [spec.provider, spec.model_name, spec.base_url, dict(spec.params)]
+
+    cfg = sources.cfg
+    return recovery_digest(
+        cfg.org_context.tenant_id,
+        "team-config-v1",
+        [
+            str(cfg.model_id),
+            model(sources.model),
+            cfg.identity_mode,
+            cfg.credential_subject_user_id,
+            str(credential_pins(cfg)),
+            cfg.system_prompt,
+            sources.memory_prompt,
+            str(sources.references),
+            *([sources.team_memory] if sources.team_memory else []),
+            [
+                [child.runtime_name, child.base_prompt, model(child.model)]
+                for child in sources.children
+            ],
+            [
+                [name, str(info.model_id), str(info.credentials)]
+                for name, info in sorted(cfg.child_spend_models.items())
+            ],
+        ],
+    )
 
 
 def build_preparation_inputs(
@@ -323,18 +362,108 @@ def build_preparation_inputs(
     from app.agent_runtime.room_peer_tool import RoomPeerTool
 
     peer_tool = RoomPeerTool.for_config(cfg) if not trigger and not cfg.independent_job else None
+    from app.config import settings
+
+    split = bool(
+        settings.team_split_enabled
+        and sources.team_agents
+        and sources.track_child_tasks
+        and not cfg.independent_job
+        and not cfg.async_subagents
+        and not any(c.tool_configs or c.middleware_configs for c in sources.children)
+        and not cfg.model_fallback_chain
+        and not cfg.agent_skills
+        and not cfg.tools_config
+    )
+    if (
+        split
+        and sources.references
+        and (
+            sources.references.context != cfg.org_context
+            or str(sources.references.agent_id) != cfg.agent_id
+            or str(sources.references.conversation_id) != str(cfg.thread_id)
+        )
+    ):
+        raise unsupported("team_reference_scope")
+    memory_tools = []
+    if sources.team_memory:
+        from app.agent_runtime.tools.memory import build_memory_tools
+
+        if not split:
+            raise unsupported("memory_tools")
+        memory_tools = build_memory_tools(
+            context=cfg.org_context,
+            agent_id=cfg.agent_id,
+            conversation_id=cfg.thread_id,
+            is_trigger_mode=False,
+            prepared=True,
+        )
+        prompt += "\n\n" + bindings.memory_tool_instruction_prompt(user_scope=True)
     root_tools = prepared_tool_set(
         readable_goal_tool_configs(configs) if cfg.goal_followup else configs,
+        memory_tools=memory_tools,
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
         stored_policy=_stored(cfg),
         ask_user_tool=question_tool,
         peer_tool=peer_tool,
+        team=bool(sources.team_agents),
+        split=split,
+        background_member=cfg.independent_job,
+        references=sources.references if split else None,
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (
-        _child_specs(sources, bindings) if allow_children else ([], {}, [])
+        _child_specs(sources, bindings, split=split) if allow_children else ([], {}, [])
     )
+    if split:
+        from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
+        from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY
+        from app.team.split import TEMP
+
+        if any(c["name"] == TEMP for c in children):
+            raise unsupported("team_role_conflict")
+        temporary = prepared_tool_set(
+            [],
+            create_tool=bindings.create_tool_for_runtime,
+            allow_mcp=False,
+            stored_policy=True,
+            subject="temporary:",
+            split=True,
+            team=True,
+        )
+        children.append(
+            {
+                "name": TEMP,
+                "description": "Temporary researcher for start_team_task only.",
+                "system_prompt": "Research the assigned question. "
+                "Only use team messages. Do not use files or other tools.",
+                ACTOR_ID_KEY: GENERAL_PURPOSE_ACTOR,
+                "tools": list(temporary.tools),
+            }
+        )
+        child_sets.append(temporary)
+        child_tools[f"root/{TEMP}"] = temporary.names
+        prompt += (
+            "\nStart a collaborative assignment with start_team_task. "
+            "You are the parent and can answer your own subagents. "
+            "Copy subagent_type exactly from the registered task catalog, including any "
+            "agent_ prefix. A role label or a teammate ID is not a subagent_type. "
+            "Use only the requested roles. Never delegate your own role. "
+            "Use temporary-researcher only for a requested role without a registered agent. "
+            "Keep each task description to a short statement of the actual assignment. "
+            "Keep tool parameters out of it. Never invent missing evidence or ask a "
+            "subagent to fabricate it. Report any remaining gaps. "
+            "By default omit await_question. A single assignee should ask you directly. "
+            "Only when two different subagents must consult each other, "
+            "start their data source with await_question=true then immediately start "
+            "the asker with await_question=false. The asker should find its peer by public "
+            "scope and ask a required question directly. Do not relay peer data. "
+            "Wait by task_id, one tool call at a time. "
+            "For an incoming team question use reply_team_message if you know the answer. "
+            "If the user must decide, use request_user_decision, never ask_user for it. "
+            "Answer any question and wait again before finishing."
+        )
     if trigger or cfg.unattended_approval is not None:
         _refuse_unattended_approvals(sources, bindings, root_tools, child_sets)
     goal_middleware: list[AgentMiddleware[Any, Any, Any]] = []
@@ -375,7 +504,11 @@ def build_preparation_inputs(
         room_context=cfg.room_execution,
         thread_id=cfg.thread_id,
         system_prompt=prompt,
-        messages=tuple(convert_to_langchain_messages(sources.messages_history)),
+        messages=tuple(
+            convert_to_langchain_messages(
+                sources.messages_history, schedule=cfg.run_path == "trigger"
+            )
+        ),
         model=sources.model,
         snapshot_catalog=builder.build(),
         run_root=sources.run_root,
@@ -387,7 +520,13 @@ def build_preparation_inputs(
         else root_tools.tools,
         preloaded_resources={peer_tool.name: [p[0] for p in cfg.room_peer_targets]}
         if peer_tool
-        else {},
+        else {
+            item.name: [str(cfg.thread_id)]
+            for group in [root_tools, *child_sets]
+            for item in group.origins
+            if item.resource_arg
+            in ("__team_conversation", "__team_reference_scope", "__team_memory")
+        },
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,
         subagents=tuple(children),
@@ -419,7 +558,10 @@ def build_preparation_inputs(
         checkpoint_id=cfg.checkpoint_id,
         delta_channels=DELTA_CHANNELS,
         guardrails=_guardrails(sources),
-        versions=dict(sources.versions or {}),
+        versions={
+            **(sources.versions or {}),
+            **({"team_config_v1": _collaboration_inputs(sources)} if split else {}),
+        },
         secret_values=frozenset(cfg.secret_values),
         secret_reference_ids=tuple(
             sorted(

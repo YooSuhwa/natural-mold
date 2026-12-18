@@ -72,6 +72,7 @@ async def default_lease_checkpointer(
     run_id: str,
     child_node_names: tuple[str, ...],
     delta_channels: tuple[str, ...],
+    paused_namespaces: tuple[str, ...] = (),
 ) -> tuple[LeaseCheckpointSaver, CheckpointSeed]:
     """Capture the exact seed once (locks held) and bind a lineage-bound saver."""
 
@@ -82,6 +83,7 @@ async def default_lease_checkpointer(
         checkpoint_id=checkpoint_id,
         delta_channels=delta_channels,
         child_node_names=child_node_names,
+        paused_namespaces=paused_namespaces,
     )
     saver = LeaseCheckpointSaver(
         upstream,
@@ -176,3 +178,4 @@ class MaterializedRun:
     mcp_discovery_count: int
     tool_manifest: str | None = None
     """The tool information block built for this run to pin (``None``: none was built)."""
+    child_tokens: Mapping[str, str] = field(default_factory=dict, repr=False, kw_only=True)

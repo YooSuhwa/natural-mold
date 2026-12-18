@@ -40,6 +40,12 @@ LIVE_NODES: Final = (
     "live-manual::e2e/operator-screens.spec.ts::System LLM shows the seed-configured role slots",
     "live-manual::e2e/operator-screens.spec.ts::creates and deletes a system credential "
     "through the catalog modal",
+    "live-manual::e2e/team-messaging-live.spec.ts::L01 · 메인에게 범위 확인",
+    "live-manual::e2e/team-messaging-live.spec.ts::L02 · 형제에게 직접 질문",
+    "live-manual::e2e/team-messaging-live.spec.ts::L03 · 같은 이름의 두 작업",
+    "live-manual::e2e/team-messaging-live.spec.ts::L04 · 사용자 판단과 재개",
+    "live-manual::e2e/team-messaging-live.spec.ts::L05 · 중지와 늦은 회신",
+    "live-manual::e2e/team-messaging-live.spec.ts::L06 · 도구를 지정하지 않은 협업",
 )
 PROVISIONING_FAILURE_REASONS: Final = frozenset(
     {

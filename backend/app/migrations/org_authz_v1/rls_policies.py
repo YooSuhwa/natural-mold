@@ -203,7 +203,7 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         org = "nullif(current_setting('app.org_id', true), '')::uuid"
         own = f"tenant_id = {TENANT} AND org_id = {org}"
         return TablePolicy(name, *_scoped(own, own))
-    if name in {
+    if (name.startswith("team_") and name in DIRECT_TENANT) or name in {
         "skill_intakes",
         "skill_inspections",
         "skill_installations",

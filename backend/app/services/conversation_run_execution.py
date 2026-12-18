@@ -57,7 +57,6 @@ from app.services.conversation_run_fence import (
     RunOwnershipLost,
     fence_for_run,
     run_fence_scope,
-    run_fence_statement,
 )
 from app.services.conversation_run_owned_start import prepare_owned_start
 from app.services.conversation_run_steer_rollover import settle_terminal_steers
@@ -152,7 +151,8 @@ async def _run_conversation(
         except (ExecutionPermissionChanged, ExecutionAuthorityUnavailable):
             private_callbacks = False
 
-    executor_exhausted_normally = False
+    defer_terminal_delivery = False
+    require_owned_cancel = False
     refused_input = RefusedTurnInputs()
     terminal_delivery = OwnerTerminalDelivery(
         run_id=ctx.run_id,
@@ -292,7 +292,7 @@ async def _run_conversation(
                     compat_seq = _publish_yielded_chunk_if_needed(
                         ctx, chunk, compat_seq, broker=terminal_delivery
                     )
-        executor_exhausted_normally = True
+        defer_terminal_delivery = True
 
         if ctx.has_stream_error():
             final_status = "failed"
@@ -325,18 +325,13 @@ async def _run_conversation(
             error_code = "authority_revoked"
             error_message = "실행 권한이 변경되어 작업을 중단했습니다."
     except RunOwnershipLost:
-        finalize_needed = False
-        if (
-            fence is not None
-            and fence.skill_policy_mode == "enforce"
-            and registry.cancel_reason(run_id) != "ownership_lost"
-        ):
-            registry.mark_finishing(run_id)
-            async with _tenant_session(fence.tenant) as session:
-                owned = await session.scalar(run_fence_statement(fence, allow_canceling=True))
-                if owned is not None and owned.status == "canceling":
-                    final_status = "canceled"
-                    finalize_needed = True
+        require_owned_cancel = (
+            fence is not None and registry.cancel_reason(run_id) != "ownership_lost"
+        )
+        finalize_needed = require_owned_cancel
+        if require_owned_cancel:
+            final_status = "canceled"
+            defer_terminal_delivery = True
     except asyncio.CancelledError:
         cancel_reason = registry.cancel_reason(run_id)
         if cancel_reason == "ownership_lost":
@@ -392,7 +387,7 @@ async def _run_conversation(
                     "run heartbeat ended unexpectedly run_id=%s", run_id, exc_info=not protected
                 )
 
-        if executor_exhausted_normally:
+        if defer_terminal_delivery:
             terminal_delivery.remove_staged_terminal_from_trace()
 
         async def _finalize_trace_for_status(
@@ -420,9 +415,10 @@ async def _run_conversation(
                 )
 
         terminal_status_committed = False
+        team_wait = False
 
         async def _finalize_run_status() -> TerminalRunState:
-            nonlocal has_goal_attempt, terminal_status_committed
+            nonlocal has_goal_attempt, terminal_status_committed, team_wait
             sealed_fork = (
                 moldy_source in {"edit", "regenerate"}
                 and start is not None
@@ -433,6 +429,7 @@ async def _run_conversation(
                     run_id,
                     final_status,
                     **({"require_unstarted": True} if rejected_before_start else {}),
+                    **({"require_owned_cancel": True} if require_owned_cancel else {}),
                     error_code=error_code,
                     error_message=error_message,
                     connection=connection,
@@ -481,14 +478,17 @@ async def _run_conversation(
                     terminal_event_for_status=(
                         lambda status: terminal_delivery.terminal_events_for_status(status)[1]
                     )
-                    if executor_exhausted_normally
+                    if defer_terminal_delivery
                     else None,
                 )
                 terminal_status_committed = final_run is not None
+                team_wait = bool(
+                    final_run is not None and (final_run.metadata_json or {}).get("team_reply_wait")
+                )
                 has_goal_attempt = final_run is not None and bool(
                     (final_run.metadata_json or {}).get("goal_attempt_id")
                 )
-                if final_run is not None and executor_exhausted_normally:
+                if final_run is not None and defer_terminal_delivery:
                     live_terminal, persisted_terminal = (
                         terminal_delivery.terminal_events_for_status(effective_status)
                     )
@@ -527,7 +527,7 @@ async def _run_conversation(
                         await notify_terminal(
                             _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
                         )
-                    if effective_status == "interrupted":
+                    if effective_status == "interrupted" and not team_wait:
                         await record_interrupted_run_best_effort(
                             run_id, cfg.org_context, secret_values=cfg.secret_values
                         )

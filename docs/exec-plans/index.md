@@ -9,6 +9,8 @@ The active organization authorization program follows the supplied
 
 ## Active
 
+- [에이전트 간 메시지 구현 계획](active/2026-12-14-subagent-messaging.html) · [Markdown 원본](active/2026-12-14-subagent-messaging.md) — 작업 중 질문과 회신, 출처 표시, 실행 권한과 단계별 검수.
+
 - [몰디 API 접근 제어](active/2026-12-13-moldy-api-access-plan.html) — 파일 캐시, 회사 격리와 로그인 폐기의 단계별 구현 및 검증 기록.
 
 - [몰디 계정 보안·로그인](active/2026-12-10-account-security-resend-login.md) — 이메일 인증·복구, 3D 로그인, 운영 TLS의 구현 기록과 출시 조건.

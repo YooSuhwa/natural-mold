@@ -20,6 +20,7 @@ from app.schemas.conversation_history import (
     ConversationHistoryManifestResponse,
     JsonValue,
 )
+from app.team.context import require_derived_read
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +39,7 @@ async def read_purged_history_content(
     conversation: Conversation,
 ) -> ConversationHistoryContent:
     """Read the complete sanitized manifest without hydrating a deleted Agent."""
+    await require_derived_read(db, conversation)
     manifest = await db.scalar(
         select(ConversationHistoryManifest).where(
             ConversationHistoryManifest.conversation_id == conversation.id,

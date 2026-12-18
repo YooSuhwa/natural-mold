@@ -49,6 +49,8 @@ def start_live_proxy_at(run_root: Path, inherited: dict[str, str]) -> ProxyProce
     receipt = run_root / "proxy-receipt.json"
     token = secrets.token_urlsafe(32)
     env = {key: value for key, value in inherited.items() if key in {"PATH", "HOME"}}
+    if "E2E_LLM_MAX_CALLS" in inherited:
+        env["E2E_LLM_MAX_CALLS"] = inherited["E2E_LLM_MAX_CALLS"]
     if inherited.get("E2E_EGRESS_ALLOW_OWNED_LOOPBACK") == "1":
         env["E2E_EGRESS_ALLOW_OWNED_LOOPBACK"] = "1"
     env.update(

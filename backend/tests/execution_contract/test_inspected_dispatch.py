@@ -197,8 +197,7 @@ async def test_installation_never_implies_command_approval(
         assert len(calls) == int(action == "approve")
 
 
-@pytest.mark.parametrize("reviewed", [False, True])
-async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkeypatch, reviewed):
+async def connected_image(client, db, tmp_path, monkeypatch, *, reviewed=True):
     from app.authz.execution_access import Pins
     from app.credentials.tenant_encryption import seal
     from app.marketplace.credential_requirements import upsert_binding
@@ -275,6 +274,19 @@ async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkey
         engine,
     )
     assert "fixture-only" not in str(proof.evidence())
+    return run, actor, fence, skill, cred, proof, boundary
+
+
+@pytest.mark.parametrize("reviewed", [False, True])
+async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkeypatch, reviewed):
+    from app.authz.execution_access import Pins
+    from app.services.execution_contract.identity import ContractError
+    from app.skills.execution.skill_image_provider import _attached
+
+    run, actor, fence, skill, cred, proof, boundary = await connected_image(
+        client, db, tmp_path, monkeypatch, reviewed=reviewed
+    )
+    assert run.agent_id
     assert proof.proof
     expected = proof.proof
     pinned = Pins(fence.tenant, proof.connection_revisions)

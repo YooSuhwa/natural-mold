@@ -114,9 +114,13 @@ class SpendCallback(AsyncCallbackHandler):
         child = self.tasks.get(meta.get("lc_subagent_tool_call_id", "")) or self.children.get(
             meta.get("lc_agent_name", "")
         )
-        if child is not None:
-            from app.agent_runtime.delegated_child_control import current_delegation_id
+        from app.agent_runtime.delegated_child_control import current_delegation_id
+        from app.team.split import child_scope
 
+        item = child_scope.get()
+        if item and item.dynamic:
+            self.delegations[run_id] = item.delegation
+        elif child is not None:
             self.models[run_id] = child
             if delegation := current_delegation_id():
                 self.delegations[run_id] = delegation
@@ -168,7 +172,7 @@ class SpendCallback(AsyncCallbackHandler):
                 await self._record(run_id, index, None, output)
                 continue
             for call in getattr(generations[0].message, "tool_calls", ()):
-                if call["name"] == "task" and call.get("id"):
+                if call["name"] in ("task", "start_team_task") and call.get("id"):
                     name = call["args"].get("subagent_type")
                     if isinstance(name, str) and name in self.children:
                         self.tasks[call["id"]] = self.children[name]

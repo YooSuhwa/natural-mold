@@ -41,7 +41,9 @@ export function InboxMessageNote({
   message,
   className,
   fallbackText,
+  showOrigin = true,
 }: {
+  readonly showOrigin?: boolean
   readonly fallbackText?: string | null
   readonly message: InboxMessage | null
   readonly className?: string
@@ -64,7 +66,9 @@ export function InboxMessageNote({
       <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-muted-foreground">
         <Icon className="size-3.5 shrink-0" aria-hidden />
         <span className="min-w-0 break-words">{message ? header(message) : t('agentInput')}</span>
-        {privateThread && other && <VerifiedConversationTitle id={message?.fromConversationId} />}
+        {showOrigin && privateThread && other && (
+          <VerifiedConversationTitle id={message?.fromConversationId} />
+        )}
         {message?.superseded ? <Badge variant="secondary">{t('superseded')}</Badge> : null}
       </summary>
       <p className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words">

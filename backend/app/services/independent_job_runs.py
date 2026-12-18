@@ -202,7 +202,8 @@ async def agent_task_runs(
             ConversationRun.source,
             ConversationRun.created_at,
             IndependentChatJob.cancel_requested_at.is_not(None)
-            | IndependentChatJob.timed_out_at.is_not(None),
+            | IndependentChatJob.timed_out_at.is_not(None)
+            | ConversationRun.error_code.is_not_distinct_from("team_reply_closed"),
         )
         .join(IndependentChatJob, IndependentChatJob.id == ranked.c.job_id)
         .join(ConversationRun, ConversationRun.id == ranked.c.run_id)
@@ -231,7 +232,9 @@ async def open_agent_task_count(
     db: AsyncSession, conversation_id: UUID, context: OrgContext
 ) -> int:
     runs = await agent_task_runs(db, conversation_id, context)
-    opened = sum(run.open for run in runs)
+    opened = sum(run.open for run in runs) + await split_count(
+        db, conversation_id, context, working=False
+    )
     ended = [run.job_id for run in runs if not run.open and not run.stopped]
     if not ended:
         return opened
@@ -313,8 +316,24 @@ def _job_view(job: IndependentChatJob, run: ConversationRun, child_name: str) ->
             and run.completed_at <= job.cancel_requested_at.replace(tzinfo=None)
         ):
             status = "canceled"
+        case "interrupted" if run.error_code == "team_reply_closed" and not job.cancel_requested_at:
+            status = "failed"
+        case "interrupted" if (
+            not job.cancel_requested_at
+            and (run.metadata_json or {}).get("team_reply_wait")
+            and (run.metadata_json or {}).get("team_user_decision")
+        ):
+            status = "waiting_for_decision"
         case "interrupted":
-            status = "canceled" if job.cancel_requested_at else "waiting_for_approval"
+            status = (
+                "canceled"
+                if job.cancel_requested_at
+                else (
+                    "waiting_for_reply"
+                    if (run.metadata_json or {}).get("team_reply_wait")
+                    else "waiting_for_approval"
+                )
+            )
         case "failed" if run.error_code == "prepared_run_lease_missing":
             status = "needs_review"
         case "stale":
@@ -439,3 +458,23 @@ async def notification_job_is_visible(
     return job_id in await notification_jobs_visible(
         db, {job_id: (conversation_id, run_id)}, context
     )
+
+
+async def split_count(
+    db: AsyncSession, conversation_id: UUID, context: OrgContext, *, working: bool
+) -> int:
+    from app.models.team import Split, Team
+
+    states = ("running",) if working else ("queued", "running", "waiting")
+    count = await db.scalar(
+        select(func.count(Split.id))
+        .join(Team, Team.id == Split.team_id)
+        .where(
+            Team.conversation_id == conversation_id,
+            Team.closed.is_(False),
+            Split.state.in_(states),
+            private_scope_predicate(Split, context),
+            private_scope_predicate(Team, context),
+        )
+    )
+    return int(count or 0)

@@ -26,6 +26,7 @@ CALLERS = {
         "services/room_work_resume:admit_room_resume",
     },
     "admit_inbox_post": {
+        "team/activation:activate",
         "async_tasks/results:deliver_result",
         "async_tasks/service:update_task",
         "conversation_messages/service:send",
@@ -38,6 +39,7 @@ CALLERS = {
     },
     "seal_delivery": {"security/ag_ui_delivery_envelope:admit_private_delivery"},
     "open_delivery": {
+        "team/continuation:_claim_reply",
         "services/room_automations:fire",
         "services/room_peer_child:current_peer_question",
         "approvals/room_questions:read_sealed_room_answer",
@@ -56,6 +58,7 @@ CALLERS = {
         "services/room_metadata:prepare_room_metadata",
     },
     "admit_private_delivery": {
+        "team/continuation:reserve_reply",
         "services/room_automations:create",
         "services/room_peer_delegations:admit_peer_question",
         "services/room_peer_reply:record_child_reply",
@@ -70,12 +73,14 @@ CALLERS = {
         "services/ag_ui_fork:accept_fork",
     },
     "admit_chat_execution": {
+        "team/activation:activate",
         "services/ag_ui_accept_resume:accept_resume",
         "services/ag_ui_fork:accept_fork",
         "services/builder_legacy_history:record_legacy_builder_pause",
         "services/conversation_resume_execution:resume_conversation",
         "services/conversation_run_queue_claim:claim_next_input",
         "services/independent_jobs:_accept_authorized_job",
+        "team/wakeup:queue_reply",
     },
     "accept_owned_execution": {
         "services/agent_execution_acceptance:admit_chat_execution",

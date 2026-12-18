@@ -32,6 +32,7 @@ type RuntimeMessageContent = str | list[str | dict[str, JsonValue]]
 
 
 class RuntimeMessage(TypedDict, total=False):
+    id: str
     role: Required[str]
     content: Required[RuntimeMessageContent]
     additional_kwargs: dict[str, JsonValue]
@@ -261,7 +262,9 @@ def extract_usage_breakdown(
     )
 
 
-def convert_to_langchain_messages(messages: Sequence[RuntimeMessage]) -> list[BaseMessage]:
+def convert_to_langchain_messages(
+    messages: Sequence[RuntimeMessage], *, schedule: bool = False
+) -> list[BaseMessage]:
     lc_messages: list[BaseMessage] = []
     for msg in messages:
         role = msg.get("role", "")
@@ -270,7 +273,11 @@ def convert_to_langchain_messages(messages: Sequence[RuntimeMessage]) -> list[Ba
             lc_messages.append(SystemMessage(content=content))
         elif role == "user":
             lc_messages.append(
-                HumanMessage(content=content, additional_kwargs=msg.get("additional_kwargs") or {})
+                HumanMessage(
+                    content=content,
+                    id=msg.get("id") if schedule else None,
+                    additional_kwargs=msg.get("additional_kwargs") or {},
+                )
             )
         elif role == "assistant":
             lc_messages.append(AIMessage(content=content))

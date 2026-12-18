@@ -42,9 +42,16 @@ def continuing_connection(wait_id: UUID, lease: UUID) -> Iterator[None]:
 async def _resume(
     db: AsyncSession, request: ExecutionRequest, parent: UUID, decision: str
 ) -> Resume:
+    from app.team.parking import permitted_parent
+
     claim = _connection.get()
+    team_parent = permitted_parent.get()
+    if team_parent is not None:
+        if team_parent != parent or claim is not None:
+            raise ContractError("stale")
+        return Resume("team_reply", parent, (decision,), request.revision, str(parent))
     if claim is None:
-        return Resume("approval", parent, (decision,), request.revision)
+        return Resume("approval", parent, (decision,), request.revision, str(parent))
     wait_id, lease = claim
     wait = await db.scalar(
         select(ToolConnectionWait)
@@ -79,7 +86,7 @@ async def _resume(
     pending.wait_kind = "connection"
     pending.wait_ref = str(wait_id)
     await db.flush()
-    return Resume("connection", parent, (decision,), request.revision)
+    return Resume("connection", parent, (decision,), request.revision, str(wait_id))
 
 
 def _observe(db: AsyncSession, origin: Origin) -> None:
@@ -209,7 +216,9 @@ async def bind_chat(db: AsyncSession, run: ConversationRun, ctx: OrgContext) -> 
             )
             if not wait or not wait.source_run_id:
                 raise ContractError("scope_mismatch")
-            resume = Resume("connection", wait.source_run_id, (str(wait.id),), request.revision)
+            resume = Resume(
+                "connection", wait.source_run_id, (str(wait.id),), request.revision, str(wait.id)
+            )
         await bind_participant(db, ref, run, resume_ref=resume)
         return
     if run.source == "resume":

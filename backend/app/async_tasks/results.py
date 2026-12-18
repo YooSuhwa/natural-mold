@@ -95,7 +95,13 @@ async def _next_result(
     query = (
         select(run, or_(history.c.later.is_not(None), queued.exists(), held.exists()))
         .join(history, history.c.id == run.id)
-        .where(run.is_active.is_(False), run.status.in_(_ENDED))
+        .where(
+            run.is_active.is_(False),
+            or_(
+                run.status.in_(_ENDED),
+                (run.status == "interrupted") & (run.error_code == "team_reply_closed"),
+            ),
+        )
         .order_by(*order)
         .limit(1)
     )
@@ -151,9 +157,17 @@ async def deliver_result(
     receipt: InboxReceipt | None = None
     if can_post:
         timed_out = job.timed_out_at is not None and run.status == "canceled" and not follow_up
-        status = "timeout" if timed_out else _ENDED[run.status]
+        status = (
+            "error"
+            if run.error_code == "team_reply_closed"
+            else "timeout"
+            if timed_out
+            else _ENDED[run.status]
+        )
         if status == "success":
             text = await task_answer(db, job, context, run_id=run.id)
+        elif run.error_code == "team_reply_closed":
+            text = "필수 질문에 대한 답변을 반영하지 못해 작업을 종료했습니다."
         elif status == "timeout":
             text = "The task ran longer than allowed and was stopped."
         elif status == "cancelled":

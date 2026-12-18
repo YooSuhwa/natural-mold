@@ -255,7 +255,9 @@ async def authorize_boundary(
 
         target = dict(fence.child_paths).get(participant_path)
         if not target and participant_path != f"root/{GENERAL_PURPOSE_NAME}":
-            raise ExecutionPermissionChanged("Unbound prepared participant")
+            from app.team.split import check_dynamic_boundary
+
+            await check_dynamic_boundary(db, fence, participant_path)
         agent_id = target
     pid = await db.scalar(
         select(Participant.participant_id).where(
@@ -269,6 +271,16 @@ async def authorize_boundary(
     )
     if not pid:
         raise ExecutionPermissionChanged("Missing execution participant")
+    if action in ("model", "send", "resume", "prepare", "child", "publish"):
+        from app.team.context import require_current_context
+
+        await require_current_context(
+            db,
+            fence,
+            child=bool(
+                action == "child" or child or (participant_path and participant_path != "root")
+            ),
+        )
     decision = await check_access(db, pid, action, Pins(ctx, fence.pins_for(agent_id)))
     if decision.code == "held":
         raise ExecutionAuthorityUnavailable("Execution authority temporarily unavailable")

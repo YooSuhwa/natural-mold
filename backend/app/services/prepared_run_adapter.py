@@ -121,6 +121,7 @@ class PreparedRunRequest:
     run_root_base: Path
     messages_history: Sequence[RuntimeMessage] = ()
     is_trigger_mode: bool = False
+    team_split: bool = False
 
 
 def _require_locked(
@@ -200,11 +201,26 @@ class PreparedRunResolver:
             raise agent_not_found()
         bindings = self._bindings()
         trigger = request.is_trigger_mode
+        write_policy = await self._memory.write_policy(cfg, db, is_trigger_mode=trigger)
+        team_memory = bool(
+            request.team_split
+            and write_policy in ("ask", "auto")
+            and cfg.user_id == str(request.context.user_id)
+            and cfg.agent_id == str(run.agent_id)
+            and str(cfg.thread_id) == str(run.conversation_id)
+            and cfg.org_context == request.context
+            and cfg.run_path == "chat"
+            and not (trigger or room or cfg.independent_job)
+            and run.execution_contract_version == 1
+            and run.source == "chat"
+            and run.run_source == "CHAT"
+        )
         require_lease_supported(
             cfg,
             builtin_types=bindings.deepagent_builtin_types,
             provider_middleware=bindings.get_provider_middleware(cfg.provider),
-            memory_write_policy=await self._memory.write_policy(cfg, db, is_trigger_mode=trigger),
+            memory_write_policy=write_policy,
+            team_memory=team_memory,
         )
         if await conversation_has_attachments(
             db, conversation_id=run.conversation_id, context=request.context
@@ -283,6 +299,49 @@ class PreparedRunResolver:
             )
         cfg.secret_values |= resolved.secret_values
         requirements.record_skipped(run, cfg.connection_skipped)
+        allow_past = cfg.past_conversations
+        cfg.past_conversations = False
+        cfg.async_subagents = ()
+        cfg.conversation_messages = False
+        refs = [f"llm_credential:{cfg.llm_credential_id}"] if cfg.llm_credential_id else []
+        track_child_tasks = False
+        if resolved.children and cfg.run_path == "chat" and not trigger and not room:
+            track_child_tasks = await child_instructions_allowed(db, request.context) or (
+                run.source == "resume"
+                and run.parent_run_id is not None
+                and await has_open_child_tasks(
+                    db, context=request.context, conversation_id=run.conversation_id
+                )
+            )
+        from app.team.offers import prepared_agents
+
+        team = (
+            await prepared_agents(
+                db, cfg, [child.agent_id for child in resolved.children if child.agent_id]
+            )
+            if track_child_tasks
+            and run.execution_contract_version == 1
+            and run.source == "chat"
+            and run.run_source == "CHAT"
+            else {}
+        )
+        if (
+            cfg.independent_job
+            and run.execution_contract_version == 1
+            and (run.source == "start" or "team_reply_resume" in (run.metadata_json or {}))
+        ):
+            from app.team.independent import prepared_members
+
+            team = await prepared_members(db, request.context, run)
+        if "team_reply_resume" in (run.metadata_json or {}) and not team:
+            from app.team.access import deny
+
+            raise deny()
+        if team_memory:
+            from app.agent_runtime.runtime.shared_memo import memo_proposals_enabled
+
+            if not team or await memo_proposals_enabled(cfg, db):
+                raise unsupported("memory_tools")
         cfg.memory_run_id = str(run.id)
         memory_prompt, recalled = await self._memory.context(cfg, db)
         read_scopes = cfg.memory_search_scopes
@@ -298,27 +357,23 @@ class PreparedRunResolver:
         )
         if tiers:
             memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
-        cfg.past_conversations = False
-        cfg.async_subagents = ()
-        cfg.conversation_messages = False
         cfg.recalled_memories = recalled or None
         names = {child.runtime_name: child.display_name for child in resolved.children}
         self.execution_cfg = _execution_metadata(cfg, names)
-        refs = [f"llm_credential:{cfg.llm_credential_id}"] if cfg.llm_credential_id else []
-        track_child_tasks = False
-        if resolved.children and cfg.run_path == "chat" and not trigger and not room:
-            track_child_tasks = await child_instructions_allowed(db, request.context) or (
-                run.source == "resume"
-                and run.parent_run_id is not None
-                and await has_open_child_tasks(
-                    db, context=request.context, conversation_id=run.conversation_id
-                )
+        references = None
+        if team and allow_past and not cfg.independent_job:
+            from app.conversation_reference.queries import ReferenceScope, pin_references
+
+            references = await pin_references(
+                db, ReferenceScope(request.context, agent.id, run.conversation_id, run_id=run.id)
             )
         from app.agent_runtime.basic_tools import basic_tools_scope
 
         with basic_tools_scope(run.metadata_json):
             return build_preparation_inputs(
                 PreparedRunSources(
+                    references=references,
+                    team_memory=write_policy if team_memory else None,
                     cfg=cfg,
                     model=model,
                     messages_history=request.messages_history,
@@ -328,6 +383,7 @@ class PreparedRunResolver:
                     memory_prompt=memory_prompt,
                     is_trigger_mode=trigger,
                     track_child_tasks=track_child_tasks,
+                    team_agents=frozenset(team),
                     secret_reference_ids=(*refs, *resolved.reference_ids),
                     versions={
                         "agent_updated_at": agent.updated_at.isoformat()
@@ -341,6 +397,7 @@ class PreparedRunResolver:
                             else {}
                         ),
                         **resolved.versions,
+                        **{f"team:{k}": str(v) for k, v in team.items()},
                     },
                     run_id=str(run.id),
                 ),

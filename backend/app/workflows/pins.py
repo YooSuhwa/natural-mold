@@ -62,6 +62,7 @@ UNPINNED_TABLES: Final = frozenset(
         "memory_profile_docs",
         "memory_proposals",
         "memory_records",
+        "team_settings",
     }
 )
 

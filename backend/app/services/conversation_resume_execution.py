@@ -18,6 +18,7 @@ from app.approvals.service import ApprovalStale
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import prepare_delivery_key
+from app.chat_recovery.admitted_resume import admitted_resume
 from app.conversation_runs.commands import store_respond
 from app.conversation_runs.jobs import enqueue_stored_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
@@ -278,13 +279,14 @@ async def resume_conversation(
     await db.commit()
 
     if not handed:
-        await (start_run or conversation_run_worker.start_conversation_run)(
-            run_id=run_id,
-            conversation_id=conversation.id,
-            cfg=cfg,
-            user=user,
-            input_payload=input_payload,
-            moldy_source="resume",
-            executor_fn=executor_fn,
-        )
+        with admitted_resume(run_id, cfg, input_payload, parent=parent_run.id):
+            await (start_run or conversation_run_worker.start_conversation_run)(
+                run_id=run_id,
+                conversation_id=conversation.id,
+                cfg=cfg,
+                user=user,
+                input_payload=input_payload,
+                moldy_source="resume",
+                executor_fn=executor_fn,
+            )
     return run_id

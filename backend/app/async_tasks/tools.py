@@ -93,10 +93,22 @@ class _Cancel(BaseModel):
 
 class _List(BaseModel):
     status_filter: (
-        Literal["running", "pending", "waiting", "success", "error", "cancelled", "all"] | None
+        Literal[
+            "running",
+            "pending",
+            "waiting",
+            "waiting_for_reply",
+            "waiting_for_decision",
+            "success",
+            "error",
+            "cancelled",
+            "all",
+        ]
+        | None
     ) = Field(
         default=None,
         description="Filter tasks by status. One of: 'running', 'pending', 'waiting', "
+        "'waiting_for_reply', 'waiting_for_decision', "
         "'success', 'error', 'cancelled', 'all'. Defaults to 'all'.",
     )
 
@@ -166,6 +178,10 @@ def build_async_task_tools(
                 result["result"] = await task_answer(
                     db, view.job, scope.context, run_id=view.out.child_run_id
                 )
+            elif view.status == "waiting_for_reply":
+                result["note"] = "Waiting for a teammate reply. Do not submit an approval."
+            elif view.status == "waiting_for_decision":
+                result["note"] = "Waiting for the user to answer a team question."
             elif view.status == "waiting":
                 result["note"] = f"The subagent is waiting for approval. {_APPROVAL_GUIDANCE}"
             elif view.status in ("error", "timeout"):

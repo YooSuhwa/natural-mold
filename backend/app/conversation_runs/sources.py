@@ -8,6 +8,7 @@ the user's approval of anything.
 from __future__ import annotations
 
 from typing import Final, Literal
+from uuid import UUID, uuid5
 
 from app.models.conversation import ROOM_SOURCE
 
@@ -34,3 +35,7 @@ AGENT_SOURCES: Final[frozenset[str]] = frozenset(
     {SUBAGENT_RESULT, PARENT_INSTRUCTION, CONVERSATION_MESSAGE, CONVERSATION_REPLY}
 )
 INBOX_DELIVERY: Final = "chat.inbox_delivery"
+
+
+def schedule_input_id(run: UUID) -> str:
+    return str(uuid5(run, "moldy.schedule.input.v1"))

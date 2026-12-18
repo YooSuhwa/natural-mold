@@ -55,6 +55,7 @@ import type { TerminalNoticeStatus } from '@/lib/chat/run-terminal-notice'
 import { blocksInputRetry, type RecoveryErrorCode } from '@/lib/chat-runs/recovery-error'
 import { quotedResourcesFromText } from '@/lib/chat/context/quoted-resource-message'
 import { QuotedResourceMessage } from '@/components/chat/side-chat/quoted-resource-message'
+import { MessageOrigin } from './message-origin'
 import { InboxMessageNote } from '@/components/chat/inbox-message-note'
 import { parseInboxMessage } from '@/lib/chat/inbox-message'
 
@@ -106,16 +107,25 @@ function VisibleUserMessage() {
     )
   const isInboxMessage =
     fromInbox || (wireId && inboxIds.has(wireId)) || (messageId && inboxIds.has(messageId))
+  const origin =
+    !isBuilder && !readOnlyConversation && user?.id ? (
+      <MessageOrigin owner={user.id} ids={[wireId, messageId]} />
+    ) : null
   if (isInboxMessage) {
     return (
       <div
-        className="flex"
+        className="flex min-w-0 flex-col"
         data-moldy-message-id={messageId}
         data-moldy-wire-message-id={wireId !== messageId ? wireId : undefined}
         data-moldy-message-role="user"
         tabIndex={-1}
       >
-        <InboxMessageNote message={parseInboxMessage(text)} fallbackText={text} />
+        {origin}
+        <InboxMessageNote
+          message={parseInboxMessage(text)}
+          fallbackText={text}
+          showOrigin={!origin}
+        />
       </div>
     )
   }
@@ -134,7 +144,13 @@ function VisibleUserMessage() {
       </Suspense>
     )
   }
-  if (quotedResources) return <QuotedResourceMessage quotes={quotedResources} />
+  if (quotedResources)
+    return (
+      <>
+        {origin}
+        <QuotedResourceMessage quotes={quotedResources} />
+      </>
+    )
   return (
     <div
       className="group relative flex justify-end gap-3"
@@ -144,6 +160,7 @@ function VisibleUserMessage() {
       tabIndex={-1}
     >
       <div className="flex w-full max-w-[80%] flex-col items-end">
+        {origin}
         {isSteer && <span className="text-xs text-muted-foreground">{t('bubbleLabel')}</span>}
         <div
           className="moldy-chat-bubble-user px-4 py-2.5 text-sm leading-relaxed"

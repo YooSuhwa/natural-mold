@@ -47,6 +47,13 @@ SEPARATE_READ_TABLES: Final = ACCOUNTING_READ_TABLES | {
 
 DIRECT_TENANT: Final = frozenset(
     {
+        "team_settings",
+        "team_sessions",
+        "team_tasks",
+        "team_messages",
+        "team_deliveries",
+        "team_invocations",
+        "team_invocation_attempts",
         *SKILL_PLAN_TABLES,
         "execution_attempts",
         "execution_budget_periods",

@@ -126,7 +126,14 @@ async def check_access(
 
     definitions = definition_pins(pins.credentials)
     for definition in sorted(definitions, key=lambda p: (p.kind, p.resource_id.bytes)):
-        if not await current_definition(db, ctx, actor.actor_agent_id, definition):
+        if definition.kind == "skill":
+            from app.authz.skill_execution_pins import current_skill
+
+            if not await current_skill(
+                db, ctx, actor.credential_subject_user_id, actor.actor_agent_id, definition
+            ):
+                return Decision("stale")
+        elif not await current_definition(db, ctx, actor.actor_agent_id, definition):
             return Decision("stale")
     credentials = set()
     resources = [p for p in pins.credentials if isinstance(p, ResourcePin)]

@@ -104,6 +104,7 @@ async def capture_checkpoint_seed(
     checkpoint_id: str | None,
     delta_channels: Sequence[str],
     child_node_names: Iterable[str] = (),
+    paused_namespaces: tuple[str, ...] = (),
 ) -> CheckpointSeed:
     root_config: dict[str, Any] = {"thread_id": thread_id, "checkpoint_ns": ""}
     if checkpoint_id:
@@ -128,4 +129,14 @@ async def capture_checkpoint_seed(
                 if child is not None:
                     entries[namespace] = child
                     frontier.append((namespace, child, depth + 1))
+    for namespace in paused_namespaces:
+        node, sep, task_id = namespace.partition(":")
+        if not sep or node not in names or not task_id or "|" in namespace or namespace in entries:
+            raise ValueError("invalid paused namespace")
+        child = await _capture(
+            upstream, {"thread_id": thread_id, "checkpoint_ns": namespace}, delta_channels
+        )
+        if not child:
+            raise ValueError("missing paused child")
+        entries[namespace] = child
     return CheckpointSeed(thread_id, entries)

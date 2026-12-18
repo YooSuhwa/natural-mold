@@ -676,6 +676,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_run_creation:create_run_from_locked_proof"
     },
     "DeliveryIdentity": {
+        "team/continuation:binding",
         "services/room_automation_grants:instruction_identity",
         "services/room_peer_child:current_peer_question",
         "services/room_peer_delegations:admit_peer_question",
@@ -686,6 +687,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/ag_ui_deferred_delivery:seal_ag_ui_delivery",
     },
     "open_delivery": {
+        "team/continuation:_claim_reply",
         "services/room_automations:fire",
         "services/room_peer_child:current_peer_question",
         "approvals/room_questions:read_sealed_room_answer",

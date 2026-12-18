@@ -14,7 +14,7 @@ import hmac
 import json
 import stat
 import uuid
-from dataclasses import fields
+from dataclasses import asdict, fields
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
@@ -140,6 +140,28 @@ def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
     return pinned
 
 
+def _skills_bound(cfg: AgentConfig) -> bool:
+    skills = cfg.agent_skills or []
+    links = cfg.access_plan.skill_links if cfg.access_plan else ()
+    if not skills:
+        return not links
+    if cfg.room_execution or not links or len(links) != len(skills):
+        return False
+    expected = {str(link.skill_id) for link in links}
+    for raw in skills:
+        match raw.get("execution_definition"):
+            case ["skill", str(key), str(version), bool()] if (
+                raw.get("inspection")
+                and key == raw.get("id")
+                and len(version) == 64
+                and key in expected
+            ):
+                expected.remove(key)
+            case _:
+                return False
+    return not expected
+
+
 def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
     """Pin the trusted one-hop child at assembly, before discarding its authorized config."""
     plan = cfg.access_plan
@@ -147,10 +169,10 @@ def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
         not cfg.api_key
         or not cfg.resolved_model_credential_id
         or not cfg.model_id
-        or cfg.agent_skills
+        or not _skills_bound(cfg)
         or cfg.model_fallback_chain
         or cfg.workflow_tools
-        or (plan and (plan.skill_links or plan.mcp_tool_links or plan.sub_agent_links))
+        or (plan and (plan.mcp_tool_links or plan.sub_agent_links))
         or any(
             t.get("definition_key") == "mcp" or t.get("mcp_server_url") for t in cfg.tools_config
         )
@@ -255,7 +277,8 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
         or not cfg.resolved_model_credential_id
         or not cfg.api_key
         or (attachments is not None and (attachments.files or attachments.load is None))
-        or cfg.agent_skills
+        or not _skills_bound(cfg)
+        or (version != 2 and cfg.agent_skills)
         or cfg.workflow_tools
         or cfg.past_conversations
         or cfg.conversation_messages
@@ -267,8 +290,7 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
     ):
         return None
     if cfg.access_plan and (
-        cfg.access_plan.skill_links
-        or (cfg.access_plan.sub_agent_links and not cfg.subagents_config)
+        (cfg.access_plan.sub_agent_links and not cfg.subagents_config)
         or cfg.access_plan.mcp_tool_links
     ):
         return None
@@ -283,10 +305,34 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
         for entry in cfg.tools_config:
             if entry.get(CONNECTION_REVISION) is not None:
                 redaction -= collect_secret_values(entry.get("credentials"))
+    if cfg.async_subagents and not cfg.subagents_config:
+        return None
     if cfg.subagents_config:
         children = _managed_children(cfg)
-        if not children or cfg.room_execution or cfg.async_subagents:
+        if not children or cfg.room_execution:
             return None
+        if cfg.async_subagents:
+            if (
+                version != 2
+                or not settings.team_messaging_enabled
+                or not settings.inbox_agent_sources_enabled
+                or cfg.run_path != "chat"
+                or cfg.independent_job
+                or cfg.goal_context
+                or cfg.goal_followup
+            ):
+                return None
+            roles = {(c["id"], c["role"]) for c in children}
+            seen: set[str] = set()
+            for target in cfg.async_subagents:
+                if (
+                    (target.agent_id, target.name) not in roles
+                    or target.agent_id in seen
+                    or target.update_strategy not in ("enqueue", "interrupt")
+                ):
+                    return None
+                seen.add(target.agent_id)
+            values["async_subagents"] = [asdict(t) for t in cfg.async_subagents]
         values["subagents_config"] = children
         values["resolved_model_credential_version"] = cfg.resolved_model_credential_version
     if cfg.room_instructions is not None:

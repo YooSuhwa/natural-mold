@@ -130,6 +130,72 @@ Edit `backend/app/seed/e2e_examples.json` for the shared names and example promp
 Use `E2E_CAPTURE_TOUR=1` on its own for the broader Korean tour. Its scripted model
 resolves natural requests to the internal scenarios without adding markers to chat history.
 
+## Team messaging live selection, 2026-12-17
+
+The fixed live lane selects eleven tests. The original five remain in the lane.
+The six cases in `team-messaging-live.spec.ts` each start three fresh conversations
+with synthetic data. Listing them runs no models. A full run needs a separate
+allowance for the original tests and all eighteen messaging rounds, including
+failed calls. Check the allowance before launching the lane.
+
+Set `E2E_LLM_MAX_CALLS` to a positive integer to cap upstream attempts in one
+live run. The proxy counts failed calls too. Reserve a separate allowance for
+each run and include prior attempts when applying a cumulative limit.
+The live runner permits two simultaneous upstream requests. Up to six
+additional requests can wait within their original 30-second deadline.
+Cancelled requests leave the queue without forwarding their bodies.
+For a dedicated local Portless pair, `E2E_LOCAL_SLOT=13` selects 3313 and
+8313 while retaining the per-run HTTPS listener. Keep the same two-digit
+slot in the environment when checking its cleanup manifest separately.
+`E2E_DATABASE_SUFFIX=abcd_c` appends a label to the random database name.
+Use up to 16 lowercase letters, digits or underscores, starting with a letter.
+
+The isolated live seed uses a 32,768 token context and at most 1,024 output
+tokens for `claude-sonnet-4-6`. The [public reference rates](https://platform.claude.com/docs/en/about-claude/pricing)
+are USD 3 per million input tokens and USD 15 per million output tokens. Verify
+the actual gateway tariff separately. A zero or unknown price cannot authorize
+a paid team wakeup.
+
+In L03, only a first description line beginning with `공개 업무 범위 · ` declares
+the public assignment shown to peers. Keep private data in the assigned
+agent's instructions. L05 uses a one-time barrier under the owned run directory.
+A reply must acknowledge the conversation, nonce, run and question before
+cancellation. The worker rechecks permissions and cancellation after release.
+The browser tests check UI and persisted history. Review model events,
+checkpoint identities, delegation IDs and charges separately before accepting a run.
+
+### Local candidate review, 2026-12-18
+
+The product candidate was `f7f7e769464a26743e1530f6d501ef4f0ac83ad0`.
+The final isolated run passed all 11 browser tests with one worker and no
+retries. Cleanup passed. All 18 new conversations on `claude-sonnet-4-6`
+had matching consumption, checkpoint and settlement records. An earlier run
+passed the browser checks but only 17 conversations met the evidence check.
+A report after the recipient's last model call remained in history. The
+repeat used 18 fresh conversations and kept the earlier failure record.
+
+The messaging cases accounted for 190 measured calls and an estimated
+USD 4.575744 at the test rates. Across the full lane, the proxy counted 194
+requests and the database recorded 193 spend events. The aggregate receipt
+cannot identify the unmatched request. Provider billing remains unverified.
+
+Q35 matched 41 functional cases, 12 regression cases and 18 model rounds.
+Q36 used simulated failure signals and a manual stop. A late answer returned
+HTTP 409, all 40 messages remained readable, and cancelling one child left
+six running. Separate service tests verified the disabled control organization,
+release of an undispatched reservation and retention of an uncertain charge
+after dispatch. The final local index covers 43 functional cases, 12 regression
+cases and 18 model rounds. It records automated evidence and local review.
+Independent approval, cross-branch integration and remote CI remain separate.
+
+Local evidence lives under `output/e2e-captures/20261218-agent-messages/<candidate>/`.
+The index files have these SHA-256 digests.
+
+| File | SHA-256 |
+| --- | --- |
+| `Q35.json` | `8bad5493fb3c4f157111dfc433871358a76be749371da7eb4b266c150bdbf2c2` |
+| `index.json` | `8b0723293894be33f8f7af4ea497dde3b945544350b96abfa2e094b7cb0ea9f6` |
+
 ## Member spending limits, 2026-12-04
 
 The personal usage page now reports the current organization's billing month. Its cost,

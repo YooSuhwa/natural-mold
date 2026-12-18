@@ -314,7 +314,7 @@ describe('E2E lane contract', () => {
       'E2E_SCRIPTED_MODEL_ENABLED=true "${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m app.jobs.worker',
     )
     expect(buildJobWorkerCommand('scripted', true)).toBe(
-      scripted + ' --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run',
+      scripted + ' --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.run@v4,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,conversation.room.run@v6,trigger.run,agent_api.run',
     )
     expect(buildJobWorkerCommand('live')).toContain('E2E_SCRIPTED_MODEL_ENABLED=false ')
     expect(() => buildJobWorkerCommand('other')).toThrow()
@@ -505,6 +505,29 @@ describe('E2E lane contract', () => {
     )
 
     expect(environment.E2E_CAPTURE_TOUR).toBe('1')
+  })
+
+  it('sends a validated attempt cap only to the live launcher', () => {
+    const settings = {
+      E2E_LLM_BASE_URL: 'https://litellm.example.test/v1',
+      E2E_LLM_API_KEY: 'live-connection-key',
+      E2E_LLM_MODEL: 'gpt-test',
+      E2E_LOCAL_SLOT: '13',
+      E2E_DATABASE_SUFFIX: 'abcd_c',
+      E2E_LLM_MAX_CALLS: '12',
+    }
+    expect(buildE2ELauncherEnvironment('live', 'live-manual', settings)).toMatchObject(settings)
+    expect(buildE2ELauncherEnvironment('scripted', 'scripted-full', settings)).not.toHaveProperty(
+      'E2E_LLM_MAX_CALLS',
+    )
+    for (const value of ['', ' ', '0', '-1', '2.5', '1e3', '9007199254740992']) {
+      expect(() =>
+        buildE2ELauncherEnvironment('live', 'live-manual', {
+          ...settings,
+          E2E_LLM_MAX_CALLS: value,
+        }),
+      ).toThrow('Invalid E2E_LLM_MAX_CALLS')
+    }
   })
 
   it('passes an exact owned-loopback opt-in for a live launcher', () => {
@@ -701,7 +724,7 @@ describe('E2E lane contract', () => {
     )
   })
 
-  it('contains only the five explicitly selected live scenarios', () => {
+  it('contains only the eleven explicitly selected live scenarios', () => {
 
     expect(LIVE_E2E_CASES).toEqual([
       {
@@ -724,18 +747,26 @@ describe('E2E lane contract', () => {
         spec: 'e2e/agent-live-quality.spec.ts',
         title: 'follows a bounded instruction through a live model chat',
       },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L01 · 메인에게 범위 확인' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L02 · 형제에게 직접 질문' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L03 · 같은 이름의 두 작업' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L04 · 사용자 판단과 재개' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L05 · 중지와 늦은 회신' },
+      { spec: 'e2e/team-messaging-live.spec.ts', title: 'L06 · 도구를 지정하지 않은 협업' },
     ])
     expect(LIVE_E2E_SPECS).toEqual([
       'e2e/builder.spec.ts',
       'e2e/operator-screens.spec.ts',
       'e2e/agent-triggers.spec.ts',
       'e2e/agent-live-quality.spec.ts',
+      'e2e/team-messaging-live.spec.ts',
     ])
     expect(LIVE_E2E_SPEC_GLOBS).toEqual([
       '**/builder.spec.ts',
       '**/operator-screens.spec.ts',
       '**/agent-triggers.spec.ts',
       '**/agent-live-quality.spec.ts',
+      '**/team-messaging-live.spec.ts',
     ])
   })
 

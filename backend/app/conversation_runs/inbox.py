@@ -319,6 +319,11 @@ async def _record_post(db: AsyncSession, post: InboxPost, admitted: Admitted) ->
         )
         return InboxReceipt("next_run", stored.created, input=stored.input)
     if isinstance(post, StartedInput):
+        if post.source == "team_message" or "team_question_start" in (post.run.metadata_json or {}):
+            from app.team.activation import posting
+
+            if post.source != "team_message" or posting.get() != post.run.id:
+                raise GateRejected(GateReason.INVALID_ADMISSION)
         bound = await persist_direct_input(
             db,
             run=post.run,

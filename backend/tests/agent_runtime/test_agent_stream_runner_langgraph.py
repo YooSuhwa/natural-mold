@@ -327,8 +327,15 @@ async def test_v1_approval_resumes_only_parent_bound_conversation(monkeypatch):
     monkeypatch.setattr(runner, "_prepare_agent", prepared)
     monkeypatch.setattr(runner, "stream_agent_response_langgraph", stream)
 
+    from app.chat_recovery.admitted_resume import admitted_resume
+
     async def resume(f):
-        with run_fence_scope(f):
+        with (
+            admitted_resume(
+                fence.run_id, cfg, {"decisions": [{"type": "reject"}]}, parent=fence.resume_parent
+            ),
+            run_fence_scope(f),
+        ):
             return [
                 s
                 async for s in runner.resume_agent_stream_langgraph(
@@ -340,6 +347,7 @@ async def test_v1_approval_resumes_only_parent_bound_conversation(monkeypatch):
     for other in [
         replace(fence, run_id=uuid.uuid4()),
         replace(fence, resume_parent=None),
+        replace(fence, resume_parent=uuid.uuid4()),
         replace(fence, chat_resume=False),
         replace(fence, conversation_id=uuid.uuid4()),
     ]:
@@ -395,7 +403,12 @@ async def test_only_admitted_chat_resume_passes_decision_under_fence(monkeypatch
     monkeypatch.setattr(runner, "_prepare_agent", prepare)
     monkeypatch.setattr(runner, "stream_agent_response_langgraph", stream)
     decision = {"decisions": [{"type": "approve"}]}
-    with run_fence_scope(fence_for_run(run)):
+    from app.chat_recovery.admitted_resume import admitted_resume
+
+    with (
+        admitted_resume(run.id, cfg, decision, parent=run.parent_run_id),
+        run_fence_scope(fence_for_run(run)),
+    ):
         chunks = runner.resume_agent_stream_langgraph(
             cfg, decision, run_id=str(uuid.uuid4() if mismatch == "run" else run.id)
         )

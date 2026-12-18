@@ -79,7 +79,10 @@ async def reserve_locked(
     receipt = await db.get(ConversationRunToolReceipt, (fence.run_id, call.storage_id))
     if receipt is None:
         if fence.generation > 1 and not call.read_only:
-            raise ToolRecoveryBlocked("recovery_tool_not_allowed")
+            from app.team.tools import local_recovery_call
+
+            if not local_recovery_call(fence, call):
+                raise ToolRecoveryBlocked("recovery_tool_not_allowed")
         db.add(
             ConversationRunToolReceipt(
                 tenant_id=fence.tenant.tenant_id,
@@ -161,6 +164,7 @@ async def blocking_receipt_code(
     run_id: UUID,
     *,
     completed_call_ids: Collection[str] = (),
+    team_fence: RunFence | None = None,
     recovery_run: ConversationRun | None = None,
     pending_call_ids: Collection[str] = (),
 ) -> str | None:
@@ -175,10 +179,22 @@ async def blocking_receipt_code(
             receipt.tool_call_id, receipt.effect_kind, receipt.status, receipt.result_json.is_(None)
         ).where(receipt.run_id == run_id)
     )
+    local = frozenset()
+    if team_fence and team_fence.run_id == run_id:
+        from app.team.replay import recovery_results
+
+        local = await recovery_results(db, team_fence)
     images = None
     confirmed = set(completed_call_ids)
     missing = False
     for call_id, effect, status, missing_result in rows:
+        if (
+            call_id in local
+            and effect == "external_write"
+            and status == "completed"
+            and not missing_result
+        ):
+            continue
         if effect != "read" and status != AUTH_REJECTED:
             if (
                 status == "started"
