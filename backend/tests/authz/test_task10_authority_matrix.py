@@ -78,7 +78,12 @@ def _assert_no_hydration(harness: ekit.Harness, factory: Barriers) -> None:
 @pytest.mark.parametrize("mutation", list(MUTATIONS))
 @pytest.mark.parametrize("dispatch", ["tool", "child", "provider"])
 async def test_revocation_beats_archived_lease_at_next_dispatch(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str, dispatch: str
+    concurrent_sqlite_sessions: None,
+    db: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mutation: str,
+    dispatch: str,
 ) -> None:
     harness = await ekit.setup(db, tmp_path, monkeypatch, [], admit_chat=True)
     seeded = harness.seeded
@@ -107,7 +112,11 @@ async def test_revocation_beats_archived_lease_at_next_dispatch(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("dispatch", ["tool", "child", "provider"])
 async def test_archive_alone_is_bypassed_by_the_exact_lease(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dispatch: str
+    concurrent_sqlite_sessions: None,
+    db: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dispatch: str,
 ) -> None:
     harness = await ekit.setup(db, tmp_path, monkeypatch, [], admit_chat=True)
     root, child = harness.seeded.root_model, harness.seeded.child_model

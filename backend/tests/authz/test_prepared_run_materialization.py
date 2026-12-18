@@ -104,7 +104,16 @@ async def test_complete_lease_activates_after_commit_with_exact_trace(
     )
 
     assert trace == EXPECTED_TRACE and locked == [True]
-    [timing] = [r.getMessage() for r in caplog.records if "prepared_lease_timing" in r.getMessage()]
+    records = [
+        (r.levelno, r.getMessage())
+        for r in caplog.records
+        if "prepared_lease_timing" in r.getMessage()
+    ]
+    [timing] = [message for level, message in records if level == logging.DEBUG]
+    expected = [(logging.DEBUG, timing)]
+    if int(timing.rsplit(" total_ms=", 1)[1]) >= 250:
+        expected.append((logging.INFO, timing))
+    assert records == expected
     assert f"run_id={queued.run_id}" in timing
     for phase in EXPECTED_TRACE:
         assert f" {phase}_ms=" in timing
