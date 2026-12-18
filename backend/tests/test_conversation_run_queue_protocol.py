@@ -347,6 +347,8 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
         executor_fn=predecessor_executor,
         registry=registry,
     )
+    predecessor_task = registry.get(predecessor_id)
+    assert predecessor_task is not None
     with anyio.fail_after(15):
         await predecessor_entered.wait()
     payload = queued_turn(conversation_id, "retry-interrupt", "correction", "interrupt")
@@ -356,8 +358,16 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
         json=payload,
     )
     assert first.status_code == 200, first.text
+    with anyio.fail_after(15):
+        await predecessor_task
     with anyio.fail_after(3):
         await correction_entered.wait()
+    active_ids = registry.active_run_ids()
+    assert len(active_ids) == 1
+    successor_id = next(iter(active_ids))
+    assert successor_id != predecessor_id
+    successor_task = registry.get(successor_id)
+    assert successor_task is not None and not successor_task.done()
     second = await client.post(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=payload,
@@ -365,14 +375,17 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
 
     assert first.status_code == 200 and second.status_code == 200
     assert detached_reader == ["retry-interrupt", "retry-interrupt"]
-    active_ids = registry.active_run_ids()
-    assert len(active_ids) == 1
-    successor_id = next(iter(active_ids))
-    successor_task = registry.get(successor_id)
-    assert successor_task is not None and not successor_task.done()
+    assert registry.active_run_ids() == {successor_id}
+    assert registry.get(successor_id) is successor_task
+    assert not successor_task.done() and not successor_task.cancelling()
     async with TestSession() as db:
+        acknowledged = await db.get(ConversationRun, predecessor_id)
+        assert acknowledged is not None and acknowledged.status == "canceled"
+        assert acknowledged.cancellation_acknowledged_at is not None
         queued = await input_for_command(db, conversation_id, "retry-interrupt")
         assert queued.run_id == successor_id
+        assert queued.claimed_at is not None
+        assert queued.claimed_at >= acknowledged.cancellation_acknowledged_at
         successor = await db.get(ConversationRun, successor_id, with_for_update=True)
         assert successor is not None
         assert successor.status == "running"
