@@ -9,6 +9,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/authz/test_ag_ui_command_receipt_integration.py",
     "tests/authz/test_conversation_gate_postgres_replay.py",
     "tests/integration/test_execution_contract.py",
+    "tests/integration/test_search_dispatch_pg.py",
     "tests/integration/test_conversation_gate_detector_setting.py",
     "tests/integration/test_conversation_gate_migration.py",
     "tests/integration/test_tenant_role_audit_migration.py",
