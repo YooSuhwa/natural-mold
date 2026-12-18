@@ -64,6 +64,27 @@ async def test_signed_tool_source_is_not_replayed_or_streamed(name):
     assert value == result.content
 
 
+@pytest.mark.parametrize("project", [model_copy, viewer_copy])
+def test_file_history_preserves_plain_text_but_not_signed_artifacts_or_blocked_results(project):
+    from app.guardrails.history import BLOCKED_RESULT
+
+    value = "https://docs.example.org/file?X-Amz-Signature=temporary-value"
+    raw = tool("read_file", value)
+    attachment = ToolMessage(
+        "description", name="read_file", tool_call_id="file", artifact={"url": value}
+    )
+    blocked = ToolMessage(
+        "filtered", tool_call_id=raw.tool_call_id, response_metadata={BLOCKED_RESULT: True}
+    )
+    assert project([raw])[0] is raw
+    for original, records in ((raw, [blocked]), (attachment, [])):
+        restored = project([original], branch_records=records)[0]
+        assert isinstance(restored, ToolMessage)
+        assert restored.tool_call_id == original.tool_call_id
+        assert "temporary-value" not in str(restored)
+    assert raw.content == value and attachment.artifact == {"url": value}
+
+
 async def test_signed_links_in_tool_events_and_across_chunks():
     from app.guardrails.stream import GuardrailStreamTransformer
 

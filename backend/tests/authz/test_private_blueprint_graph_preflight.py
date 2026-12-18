@@ -49,8 +49,6 @@ async def test_tool_graph_preflight_when_late_dependency_resolves(
     capabilities: dict[str, JsonValue] = {"tools": new_tool()}
     match kind:
         case "skill":
-            tenant = await db.get_one(Tenant, own.tenant_id)
-            tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
             db.add(
                 Skill(
                     user_id=target.user_id,

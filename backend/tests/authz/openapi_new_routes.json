@@ -54481,6 +54481,16 @@
           "title": "Item Id",
           "type": "string"
         },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReviewedPaths"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "version_id": {
           "format": "uuid",
           "title": "Version Id",
@@ -63473,6 +63483,15 @@
     "PlanRequest": {
       "additionalProperties": false,
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
         "client_request_id": {
           "format": "uuid",
           "title": "Client Request Id",
@@ -63516,12 +63535,40 @@
     },
     "PlanView": {
       "properties": {
+        "accounts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Accounts",
+          "type": "object"
+        },
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Bindings",
+          "type": "object"
+        },
         "bindings_required": {
           "items": {
             "$ref": "#/components/schemas/BindingGroup"
           },
           "title": "Bindings Required",
           "type": "array"
+        },
+        "choices": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object"
+          },
+          "title": "Choices",
+          "type": "object"
         },
         "client_request_id": {
           "format": "uuid",
@@ -63538,6 +63585,10 @@
         "digest": {
           "title": "Digest",
           "type": "string"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
         },
         "expires_at": {
           "format": "date-time",
@@ -63556,7 +63607,11 @@
         "digest",
         "expires_at",
         "dependencies",
-        "bindings_required"
+        "bindings_required",
+        "enabled",
+        "choices",
+        "accounts",
+        "bindings"
       ],
       "title": "PlanView",
       "type": "object"
@@ -66916,6 +66971,73 @@
         "purges_last_24h"
       ],
       "title": "RetentionStats",
+      "type": "object"
+    },
+    "ReviewedPaths": {
+      "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
+        }
+      },
+      "title": "ReviewedPaths",
       "type": "object"
     },
     "RevocationStats": {
