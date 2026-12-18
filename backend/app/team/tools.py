@@ -318,6 +318,8 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
                 make(
                     "start_team_task",
                     "Start a collaborative task by subagent_type and description. "
+                    "Describe peers by role and scope only. Never put agent_* labels or "
+                    "task IDs in the brief. They cannot be used to address messages. "
                     "Only for questions between two distinct subagents, start the answering "
                     "source with await_question=true first, then start the asker immediately. "
                     "The source waits for a question before doing any work. "
@@ -333,6 +335,8 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
                     "After answering, wait again with the same task_id. "
                     "If the tool returns team_unavailable, do not retry the same ID. "
                     "Report the missing result without guessing. "
+                    "Report the returned findings, including relevant totals, units and "
+                    "scope, even when the task is already marked complete. "
                     "When the result includes a user decision, it is no longer pending. "
                     "Report its actual findings instead of asking for that decision again.",
                     WaitTask,
@@ -345,7 +349,9 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
                 make(
                     "list_teammates",
                     "List current recipients. Call alone and read the result before sending. "
-                    "Match the public scope and copy the exact ID.",
+                    "Catalog labels like agent_* and task_id values are never recipient IDs. "
+                    "Identify the requested role by name and public scope. If the match is "
+                    "unique, copy its exact ID. Never guess between multiple matches.",
                     Members,
                 ),
                 make(
