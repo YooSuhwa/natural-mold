@@ -189,3 +189,15 @@ def test_company_failure_survives_cleanup_failure_without_message_text(
     assert diagnostics["records"] == ["app/conversation_gate/ingress.py:303:GateRejected"]
     assert outcome["failure_before_cleanup"] == "child_exit"
     assert "private-canary" not in json.dumps(outcome)
+
+
+def test_recovery_timings_accept_only_known_phases_and_bounded_milliseconds() -> None:
+    valid = ["recovery timing: members 60ms", "recovery timing: leader 317ms"]
+    rejected = [
+        "recovery timing: tenant 2ms",
+        "recovery timing: connected 12345678ms",
+        valid[0] + " private",
+        "recovery timing: api -2ms",
+    ]
+    output = "\n".join(f"E     {record}" for record in valid + rejected)
+    assert build_child_failure_diagnostics(output)["records"] == valid

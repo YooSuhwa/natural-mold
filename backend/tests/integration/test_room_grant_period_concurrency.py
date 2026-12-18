@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.authz import room_share_confirmation
 from app.authz.client import CheckQuery
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.grants import GrantRequest, GrantService, GrantTarget
@@ -26,12 +27,14 @@ from app.models.authz import AuthzOutbox, AuthzRevocation, ResourceGrant
 from app.models.organization import Tenant
 from app.models.organization_group import Group, GroupMember
 from app.models.room import Room, RoomMemberPeriod
+from app.services import room_membership
 from app.services.room_membership import confirm_room_members
 from tests.authz.d04_support import OTHER_USER_ID, OwnerStore, Unavailable, seed_scope
 from tests.authz.grant_testkit import Clock
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.integration.recovery_timing import RecoveryTiming
 from tests.rooms.member_period_fixture import Projection
 from tests.rooms.member_room_http import get_member_room
 
@@ -149,7 +152,7 @@ class MemberStore(OwnerStore):
     "condition", ["ready", "outbox-busy", "room-busy", "room-released", "fga-down"]
 )
 async def test_room_share_confirmation_bounds_lock_wait_and_opens_the_first_member_get(
-    sessions: async_sessionmaker[AsyncSession], condition: str
+    sessions: async_sessionmaker[AsyncSession], condition: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = MemberStore()
     authz = await bind_request_authz(AuthzService(store, mode="enforce"))
@@ -203,11 +206,42 @@ async def test_room_share_confirmation_bounds_lock_wait_and_opens_the_first_memb
             elif condition == "room-busy":
                 lock_room = select(Room.id).where(Room.id == target.resource_id)
                 assert await holder.scalar(lock_room.with_for_update()) is not None
+            await holder.connection()
+            async with workers() as ready:
+                assert await ready.scalar(text("select 1")) == 1
+
+            unavailable = Unavailable()
             checker = (
-                AuthzService(Unavailable(), mode="enforce") if condition == "fga-down" else authz
+                AuthzService(unavailable, mode="enforce") if condition == "fga-down" else authz
             )
-            async with asyncio.timeout(1):
-                assert not await confirm_share(0.1, checker)
+            with monkeypatch.context() as patch, RecoveryTiming() as timing:
+                patch.setattr(
+                    room_share_confirmation,
+                    "_current",
+                    timing.observe("lock_attempt", room_share_confirmation._current),
+                )
+                patch.setattr(
+                    room_membership,
+                    "_coverage",
+                    timing.observe("members", room_membership._coverage),
+                )
+                patch.setattr(
+                    unavailable,
+                    "batch_check",
+                    timing.observe("unavailable", unavailable.batch_check),
+                )
+
+                @asynccontextmanager
+                async def timed_sessions() -> AsyncIterator[AsyncSession]:
+                    async with workers() as session:
+                        await session.connection()
+                        timing.mark("connected")
+                        yield session
+
+                async with asyncio.timeout(1):
+                    assert not await confirm_share(0.1, checker, timed_sessions)
+                if condition == "fga-down":
+                    assert "unavailable" in timing.points
             assert await member_periods(holder, target.resource_id) == []
             due = await holder.scalar(
                 select(Room.membership_check_at).where(Room.id == target.resource_id)
