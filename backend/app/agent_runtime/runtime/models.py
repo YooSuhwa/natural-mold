@@ -315,11 +315,13 @@ def _build_model_with_fallback(cfg: AgentConfig) -> BaseChatModel:
 
 def _is_retryable_model_error(exc: Exception) -> bool:
     from app.agent_runtime.model_factory import _is_fallback_recoverable
+    from app.agent_runtime.run_error_codes import model_login_required
     from app.agent_runtime.runtime.model_refusal import classify_refusal, resending_refused_request
     from app.agent_runtime.stream_retry_policy import room_dispatch_denied
 
     if (
         room_dispatch_denied(exc)
+        or model_login_required(exc)
         or resending_refused_request.get()
         or classify_refusal(exc) is not None
     ):

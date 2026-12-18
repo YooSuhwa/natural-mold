@@ -111,6 +111,7 @@ class OwnedRunInputs:
     executor_fn: Any
     config_transform: ConfigTransform | None = None
     checkpoint_recovery: bool = False
+    moldy_source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +253,10 @@ async def _start_prepared(
     conversation = target.conversation
     history, stream_input = stream_shape(runner, inputs.input_payload)
     metrics = await worker_attr("_prepare_run_metrics")(
-        conversation_id=conversation.conversation_id, cfg=inputs.cfg, started_at=started_at
+        conversation_id=conversation.conversation_id,
+        cfg=inputs.cfg,
+        started_at=started_at,
+        moldy_source=inputs.moldy_source,
     )
     resolver = PreparedRunResolver(
         PreparedRunRequest(

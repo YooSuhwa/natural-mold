@@ -144,7 +144,7 @@ async def resolve_llm_api_key_for_agent(
         if _credential_owned_by_subject(cred, subject) or await llm_credential_delegated(
             cred, agent, access
         ):
-            key = await _decrypt_api_key(cred)
+            key = await usable_chat_key(cred, model)
             if key is not None:
                 _used(cred)
                 logger.info(
@@ -182,7 +182,7 @@ async def resolve_llm_api_key_for_agent(
             ):
                 fallback_cred = company_default
         if fallback_cred is not None:
-            key = await _decrypt_api_key(fallback_cred)
+            key = await usable_chat_key(fallback_cred, model)
             if key is not None:
                 _used(fallback_cred)
                 logger.info(
@@ -206,7 +206,7 @@ async def resolve_llm_api_key_for_agent(
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
         allowed = access.allowed_connections
-        matches = (
+        candidates = (
             await db.execute(
                 private_scoped(select(Credential), Credential, subject)
                 .where(
@@ -216,11 +216,11 @@ async def resolve_llm_api_key_for_agent(
                     *((Credential.id.in_(allowed),) if allowed is not None else ()),
                 )
                 .order_by(Credential.created_at.desc())
-                .limit(1)
+                .limit(None if definition_key == "openai_compatible" else 1)
             )
-        ).scalar_one_or_none()
-        if matches is not None:
-            key = await _decrypt_api_key(matches)
+        ).scalars()
+        for matches in candidates:
+            key = await usable_chat_key(matches, model, automatic=True)
             if key is not None:
                 _used(matches)
                 logger.info(
@@ -239,7 +239,7 @@ async def resolve_llm_api_key_for_agent(
                 db, company_cred, agent, access
             ):
                 continue
-            key = await _decrypt_api_key(company_cred)
+            key = await usable_chat_key(company_cred, model)
             if key is not None:
                 _used(company_cred)
                 logger.info(
@@ -333,13 +333,29 @@ async def _company_usable(
     )
 
 
-async def _decrypt_api_key(cred: Credential) -> str | None:
+async def usable_chat_key(cred, model, *, automatic=False):
+    if cred.definition_key == "openai_compatible":
+        if not model or model.provider != "openai_compatible" or not model.base_url:
+            return None
+        return await _decrypt_api_key(cred, endpoint=model.base_url, automatic=automatic)
+    return await _decrypt_api_key(cred)
+
+
+async def _decrypt_api_key(
+    cred: Credential, *, endpoint: str | None = None, automatic=False
+) -> str | None:
     """Decrypt and pluck out the conventional ``api_key`` / ``token`` field."""
 
     try:
         payload = await open_values(cred, "run")
     except Exception:
         logger.exception("LLM credential %s decryption failed", cred.id)
+        return None
+    if automatic and payload.get("image_model"):
+        return None
+    if endpoint and str(payload.get("base_url", "")).removesuffix("/") != endpoint.removesuffix(
+        "/"
+    ):
         return None
     api_key = payload.get("api_key") or payload.get("token")
     return str(api_key) if api_key else None

@@ -28,6 +28,23 @@ ACCOUNTING_READ_TABLES: Final = frozenset(
     {"execution_reservations", "execution_reservation_scopes", "execution_charge_links"}
 )
 
+SKILL_PLAN_TABLES: Final = frozenset(
+    {
+        "agent_approval_overrides",
+        "skill_execution_plans",
+        "skill_plan_runs",
+        "skill_policy_snapshots",
+        "skill_image_batches",
+        "skill_image_items",
+        "skill_approval_actions",
+        "skill_cost_reservations",
+    }
+)
+SEPARATE_READ_TABLES: Final = ACCOUNTING_READ_TABLES | {
+    "skill_catalog_verdicts",
+    "skill_execution_profiles",
+}
+
 DIRECT_TENANT: Final = frozenset(
     {
         "team_settings",
@@ -37,6 +54,7 @@ DIRECT_TENANT: Final = frozenset(
         "team_deliveries",
         "team_invocations",
         "team_invocation_attempts",
+        *SKILL_PLAN_TABLES,
         "execution_attempts",
         "execution_budget_periods",
         "execution_charge_links",
@@ -45,6 +63,9 @@ DIRECT_TENANT: Final = frozenset(
         "execution_effects",
         "execution_participants",
         "execution_requests",
+        "skill_intakes",
+        "skill_inspections",
+        "skill_installations",
         "execution_reservation_scopes",
         "execution_reservations",
         "access_requests",
@@ -109,6 +130,13 @@ DIRECT_TENANT: Final = frozenset(
         "resource_credential_bindings",
         "resource_grants",
         "research_search_usage",
+        "research_runs",
+        "research_attempts",
+        "installation_plans",
+        "installation_dependencies",
+        "skill_tool_requirements",
+        "research_probes",
+        "tool_request_plans",
         "resource_policies",
         "rooms",
         "room_agents",
@@ -178,6 +206,7 @@ PLATFORM_CATALOG: Final = frozenset(
 )
 PLATFORM_ONLY: Final = frozenset(
     {
+        "skill_execution_profiles",
         "authz_model_versions",
         "authz_outbox",
         "authz_reconcile_runs",
@@ -188,6 +217,8 @@ PLATFORM_ONLY: Final = frozenset(
         "account_signup_challenges",
         "account_mail_limits",
         "job_workers",
+        "platform_skill_inspections",
+        "skill_github_request_window",
         "_m11_dedup_connection_snapshot",
         "_m11_dedup_tool_remap",
         "_m11_tool_backfill_provenance",
@@ -227,6 +258,7 @@ RUNTIME_EXEMPT: Final = frozenset(
 
 
 class SpecialTable(StrEnum):
+    SKILL_VERDICTS = "skill_catalog_verdicts"
     TENANTS = "tenants"
     TEMPLATES = "templates"
     HEALTH_HISTORY = "health_check_history"

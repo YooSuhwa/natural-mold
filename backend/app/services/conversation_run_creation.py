@@ -303,6 +303,11 @@ async def create_run_from_locked_proof(
             ):
                 raise _conflict("Resume does not match the pending decision")
             interrupted_parent = latest
+            if latest.metadata_json and "basic_tools_v2" in latest.metadata_json:
+                metadata = {
+                    **(metadata or {}),
+                    "basic_tools_v2": latest.metadata_json["basic_tools_v2"],
+                }
             if inherited := inherited_manifest(latest.metadata_json):
                 metadata = {**(metadata or {}), **inherited}
             try:

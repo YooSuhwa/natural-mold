@@ -37,7 +37,11 @@ class Claim:
 
 
 async def plan_effect(db: AsyncSession, actor: Participant, intent: Intent) -> Effect:
-    Scope(actor.tenant_id, actor.org_id).require_active()
+    Scope(actor.tenant_id, actor.org_id).require_effect(intent.kind)
+    if not actor.org_id and (
+        actor.run_source != "search_probe" or not actor.job_id or actor.billing_scope != "company"
+    ):
+        raise ContractError("unsupported")
     if not intent.slot or not intent.item or not intent.kind:
         raise ContractError("unsupported")
     identity = {
@@ -164,16 +168,27 @@ async def _authorize_claim(
     return actor
 
 
+@dataclass(frozen=True)
+class ProbePins:
+    plan_digest: str
+    approved_digest: None = None
+    approval_until: None = None
+
+
 async def _claim_locked(
     db: AsyncSession,
     actor: Participant,
     effect_id: UUID,
     fence: RunFence | None,
     plan_digest: str,
-    pins: Pins,
+    pins: Pins | ProbePins,
     call: ToolDispatch | None,
     paid: bool,
 ) -> Claim:
+    if isinstance(pins, ProbePins) and (
+        actor.org_id or actor.run_source != "search_probe" or fence is not None
+    ):
+        raise ContractError("unsupported")
     if fence is None and (not actor.job_id or actor.run_id or call or not paid):
         raise ContractError("unsupported")
     row = await db.scalar(
@@ -281,19 +296,37 @@ async def dispatch_tool(
 ) -> dict[str, Any] | None:
     try:
         from app.agent_runtime.delegated_child_control import current_delegation_id
+        from app.agent_runtime.skill_dispatch import guarded
 
+        if guarded(fence, call):
+            raise ContractError("skill_plan_missing")
         if call.delegation_id != current_delegation_id():
             raise ContractError("scope_mismatch")
         actor = await _authorize_claim(db, fence, None, call)
         pins = Pins(
             fence.tenant, fence.pins_for(actor.actor_agent_id if actor.parent_path_id else None)
         )
+        from app.authz.execution_pins import ResourcePin, definition_pins
+        from app.authz.tool_definitions import DefinitionPin
+
+        versions = sorted(
+            (p.kind, str(p.resource_id), p.version, str(p.required), "direct")
+            if isinstance(p, DefinitionPin)
+            else (p.kind, str(p.resource_id), str(p.credential_id), p.revision, p.mode)
+            for p in [
+                *definition_pins(pins.credentials),
+                *(item for item in pins.credentials if isinstance(item, ResourcePin)),
+            ]
+        )
+        plan: list[object] = [call.tool_name, call.effect_kind, actor.policy_version]
+        if versions:
+            plan.append(versions)
         intent = Intent(
             call.call_id,
             call.slot or call.storage_id,
             "tool",
             call.logical_digest or call.arguments_sha256,
-            digest([call.tool_name, call.effect_kind, actor.policy_version]),
+            digest(plan),
             "read" if call.read_only else "none",
             str(call.invocation_id or "single"),
         )
@@ -364,4 +397,10 @@ async def _mark_uncertain(db: AsyncSession, *scope: Any) -> None:
             select(Reservation).where(Reservation.effect_id == row.effect_id).with_for_update()
         )
         if hold and hold.state == "dispatching":
+            if row.effect_kind == "paid":
+                from app.services.skill_plan_lifecycle import release_unstarted_image
+
+                if await release_unstarted_image(db, row, hold):
+                    row.state = attempt.outcome = "canceled"
+                    continue
             hold.state = "unknown"

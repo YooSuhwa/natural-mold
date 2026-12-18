@@ -261,6 +261,7 @@ async def prepare_owned_start(
                 executor_fn,
                 config_transform,
                 checkpoint_recovery=checkpoint_recovery,
+                moldy_source=moldy_source,
             ),
             worker_instance_id=worker_instance_id,
             started_at=started_at,

@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.basic_tools import basic_tools_scope
 from app.agent_runtime.run_error_codes import ROOM_BUDGET_RUN_CODES, run_error_code
 from app.agent_runtime.runtime.prompts import recovery_prompt_time
 from app.authz.conversation_run_scope import (
@@ -291,6 +292,7 @@ async def _recover(
                     else credentials_as_stored()
                 ),
                 recovery_prompt_time(run.started_at),
+                basic_tools_scope(run.metadata_json),
             ):
                 cfg = await resolve_agent_context(
                     db,
@@ -393,7 +395,9 @@ async def _recover(
             return False
         if run.execution_contract_version:
             from app.services.execution_contract.effects import mark_uncertain
+            from app.services.skill_handoff import transfer_images
 
+            await transfer_images(db, run)
             await mark_uncertain(db, run.id, run.owner_generation)
         fence = claim_run_owner(run, registry.worker_instance_id)
         run.recovery_attempts += 1

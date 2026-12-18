@@ -42,8 +42,8 @@ interface SupportBadgeProps {
 function SupportBadgeInner({ profile, className }: SupportBadgeProps) {
   const t = useTranslations('marketplace.filters.support')
   const level = profile?.support_level
-  if (!level) return null
-  const spec = SPECS[level] ?? SPECS.manual_only
+  if (!level || !Object.hasOwn(SPECS, level)) return null
+  const spec = SPECS[level]
   const labelKey = {
     one_click: 'oneClick',
     ready_python: 'readyPython',

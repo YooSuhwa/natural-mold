@@ -107,7 +107,18 @@ def check(app, enabled):
             if method not in {"GET", "HEAD", "OPTIONS"}:
                 assert verify_csrf in graph, key
     assert public.keys() | manual.keys() | operators.keys() <= seen
-    assert len(seen) == (682 if enabled else 677)
+    assert {
+        "GET /api/approvals/runs/{run_id}/prepared-images",
+        "POST /api/approvals/runs/{run_id}/prepared-images",
+        "PATCH /api/agents/{agent_id}/tool-approval",
+        "GET /api/agents/{agent_id}/team-policy",
+        "PUT /api/agents/{agent_id}/team-policy",
+        "GET /api/conversations/{conversation_id}/message-origins",
+        "GET /api/conversations/{conversation_id}/team-messages",
+        "POST /api/conversations/{conversation_id}/team-messages/{team_id}/{question_id}/decision",
+        "GET /api/triggers/{trigger_id}/runs/{run_id}",
+    } <= seen
+    assert len(seen) == (728 if enabled else 723)
     return seen
 
 
@@ -158,14 +169,17 @@ def test_production_hides_docs_and_blocks_helpers(monkeypatch):
         enforce_production_safety(settings)
 
 
-async def test_anonymous_requests(monkeypatch):
+@pytest.mark.usefixtures("_client_audit_session")
+async def test_anonymous_requests(monkeypatch, db):
     import re
     from unittest.mock import AsyncMock
 
     from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import select
 
     from app import database
     from app.dependencies import get_db
+    from app.models.audit_event import AuditEvent
     from app.routers import conversation_ag_ui_v1_read, room_timeline, shares
     from app.services import room_automations
     from app.workflows import starts
@@ -222,8 +236,16 @@ async def test_anonymous_requests(monkeypatch):
                 expected = 404 if policy_kind(route.endpoint) == "SHARE_TOKEN" else 401
                 if response.status_code != expected or (spy and spy.await_count != 1):
                     failures[key] = response.status_code
-    assert checked == 660
+    assert checked == 706
     assert not failures, str(failures)
+    intake_denials = await db.scalars(
+        select(AuditEvent).filter_by(
+            action="auth.access_denied",
+            target_id="/api/skill-intakes",
+            reason_code="not_authenticated",
+        )
+    )
+    assert {(row.event_metadata or {}).get("method") for row in intake_denials} == {"GET", "POST"}
 
 
 @pytest.mark.parametrize("target", ["session", "csrf", "super", "manual", "key"])

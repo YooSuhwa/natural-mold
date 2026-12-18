@@ -90,6 +90,15 @@ async def agent_tools(
         ref = ToolRef(builtin_key("execute_in_skill"), "execute_in_skill")
         found[ref.key] = (ref, execute_in_skill_risk().risk_level)
     policy = resolve_runtime_policy(agent.runtime_policy).effective
+    from app.config import settings
+
+    if (
+        settings.artifact_revisions
+        and settings.document_editor_enabled
+        and (agent.runtime_policy is None or policy.filesystem.mode == "artifact_write")
+    ):
+        pdf = ToolRef(builtin_key("export_saved_pdf"), "export_saved_pdf")
+        found[pdf.key] = (pdf, ToolRiskLevel.WRITE_INTERNAL)
     if policy.filesystem.mode == "artifact_write":
         for name in FILESYSTEM_WRITE_TOOLS:
             found.setdefault(builtin_key(name), (ToolRef(builtin_key(name), name), level_of(name)))
@@ -189,10 +198,12 @@ async def grant(
     levels = {ref.key: level for ref, level in tools}
     refs = [ref for ref, _ in tools]
     ref = resolve(refs, tool)
+    from app.approvals.overrides import overlay, read
+
     if ref is None or not grantable(
         ref,
         levels[ref.key],
-        settings=settings_of(agent),
+        settings=overlay(settings_of(agent), await read(db, context, agent.id)),
         company=company,
         ambiguous=ref.name in ambiguous_names(refs),
     ):

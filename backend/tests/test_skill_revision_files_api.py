@@ -80,6 +80,7 @@ def _rewrite_snapshot(revision: SkillRevision, entries: dict[str, bytes]) -> Non
             archive.writestr(name, content)
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_files_lists_snapshot_entries(
     client: AsyncClient,
     db: AsyncSession,
@@ -96,6 +97,7 @@ async def test_files_lists_snapshot_entries(
     assert body["files"][0]["size"] > 0
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_file_content_exact_match_only(
     client: AsyncClient,
     db: AsyncSession,
@@ -113,6 +115,7 @@ async def test_file_content_exact_match_only(
         assert missing.status_code == 404, bad_path
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_binary_entry_marked_and_content_blocked(
     client: AsyncClient,
     db: AsyncSession,
@@ -139,6 +142,7 @@ async def test_binary_entry_marked_and_content_blocked(
     assert blocked.status_code == 404
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_oversize_entry_content_blocked(
     client: AsyncClient,
     db: AsyncSession,
@@ -156,6 +160,7 @@ async def test_oversize_entry_content_blocked(
     assert blocked.status_code == 404
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_missing_snapshot_zip_treated_as_pruned_not_500(
     client: AsyncClient,
     db: AsyncSession,
@@ -195,6 +200,7 @@ async def test_pruned_snapshot_explicit_and_content_404(
     assert content.status_code == 404
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_binary_sniff_boundary_contract(
     client: AsyncClient,
     db: AsyncSession,
@@ -220,6 +226,7 @@ async def test_binary_sniff_boundary_contract(
     assert content.status_code == 404
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_exact_display_cap_is_served(
     client: AsyncClient,
     db: AsyncSession,
@@ -259,6 +266,7 @@ async def test_rollback_pruned_snapshot_conflict_not_500(
     assert missing.status_code == 409, missing.text
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_corrupt_snapshot_zip_treated_as_unavailable_not_500(
     client: AsyncClient,
     db: AsyncSession,
@@ -294,6 +302,7 @@ def _corrupt_member_bytes(path: Path) -> None:
     path.write_bytes(bytes(data))
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_member_level_corruption_treated_as_unavailable_not_500(
     client: AsyncClient,
     db: AsyncSession,
@@ -318,6 +327,7 @@ async def test_member_level_corruption_treated_as_unavailable_not_500(
     assert rollback.json()["error"]["code"] == "SKILL_REVISION_SNAPSHOT_UNAVAILABLE"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_snapshot_invalid_frontmatter_rollback_conflict_not_500(
     client: AsyncClient,
     db: AsyncSession,
@@ -333,6 +343,7 @@ async def test_snapshot_invalid_frontmatter_rollback_conflict_not_500(
     assert rollback.json()["error"]["code"] == "SKILL_REVISION_SNAPSHOT_UNAVAILABLE"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_snapshot_malformed_yaml_rollback_conflict_not_500(
     client: AsyncClient,
     db: AsyncSession,
@@ -348,6 +359,7 @@ async def test_snapshot_malformed_yaml_rollback_conflict_not_500(
     assert rollback.json()["error"]["code"] == "SKILL_REVISION_SNAPSHOT_UNAVAILABLE"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_snapshot_non_string_yaml_key_rollback_conflict_not_500(
     client: AsyncClient,
     db: AsyncSession,
@@ -367,6 +379,7 @@ async def test_snapshot_non_string_yaml_key_rollback_conflict_not_500(
     assert rollback.json()["error"]["code"] == "SKILL_REVISION_SNAPSHOT_UNAVAILABLE"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_snapshot_non_utf8_rollback_conflict_not_500(
     client: AsyncClient,
     db: AsyncSession,
@@ -382,6 +395,7 @@ async def test_snapshot_non_utf8_rollback_conflict_not_500(
     assert rollback.json()["error"]["code"] == "SKILL_REVISION_SNAPSHOT_UNAVAILABLE"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_overlong_entry_path_excluded_from_files_list(
     client: AsyncClient,
     db: AsyncSession,
@@ -399,6 +413,7 @@ async def test_overlong_entry_path_excluded_from_files_list(
     assert [entry["path"] for entry in files.json()["files"]] == ["SKILL.md"]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_snapshot_without_skill_md_rollback_conflict_not_500(
     client: AsyncClient,
     db: AsyncSession,
@@ -413,6 +428,7 @@ async def test_snapshot_without_skill_md_rollback_conflict_not_500(
     assert rollback.json()["error"]["code"] == "SKILL_REVISION_SNAPSHOT_UNAVAILABLE"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_long_entry_path_content_served(
     client: AsyncClient,
     db: AsyncSession,

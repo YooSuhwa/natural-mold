@@ -127,3 +127,24 @@ describe('connection fields on restored history (1-A26)', () => {
     }
   })
 })
+
+describe('historical search recovery', () => {
+  it('keeps an unconfirmed effect on the linked answer after the latest run changes', () => {
+    const { messages } = repository({
+      ...answered({ unconfirmedEffect: true }),
+      latestPhysicalRunId: 'later',
+      runStatus: 'completed',
+    })
+    expect(messages).toHaveLength(2)
+    expect(messages[0].message.metadata.custom).not.toHaveProperty('unconfirmedEffect')
+    expect(messages[1].message.metadata.custom.unconfirmedEffect).toBe(true)
+  })
+
+  it.each([{}, { unconfirmedEffect: 'true' }, { physicalRunId: null, unconfirmedEffect: true }])(
+    'ignores absent, malformed or unbound markers %o',
+    (link) => {
+      const { messages } = repository(answered(link))
+      expect(messages[1].message.metadata.custom).not.toHaveProperty('unconfirmedEffect')
+    },
+  )
+})

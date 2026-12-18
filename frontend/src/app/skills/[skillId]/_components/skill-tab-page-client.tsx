@@ -1,4 +1,5 @@
 'use client'
+import { InstalledInspection } from '@/components/skill/skill-intake-panel'
 
 import { PermissionsLoadError } from '@/components/shared/permissions-load-error'
 import Link from 'next/link'
@@ -15,6 +16,7 @@ import { SkillEvaluationTab } from '@/components/skill/skill-evaluation-tab'
 import { SkillHistoryTab } from '@/components/skill/skill-history-tab'
 import { ApiError } from '@/lib/api/client'
 import { useResourceAccess } from '@/lib/authz/use-resource-access'
+import { useIntakeOptions, useInspection } from '@/lib/hooks/use-skill-intakes'
 import { useSkill } from '@/lib/hooks/use-skills'
 import { cn } from '@/lib/utils'
 import type { Skill } from '@/lib/types/skill'
@@ -81,6 +83,7 @@ export function SkillTabPageClient({
     <div className="moldy-app-surface flex min-h-0 flex-1 overflow-hidden p-3">
       <div className="moldy-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <h1 className="sr-only">{skill.name}</h1>
+        <InstalledInspection skillId={skill.id} />
         <SkillTabBody skill={skill} tab={tab} revisionId={revisionId} />
       </div>
     </div>
@@ -97,6 +100,9 @@ function SkillTabBody({
   readonly revisionId: string | null
 }) {
   const router = useRouter()
+  const intake = useIntakeOptions()
+  const inspection = useInspection(skill.id)
+  const t = useTranslations('skill.intake')
   const access = useResourceAccess('skill', [skill])
   const canEdit = access.can(skill, 'can_edit')
   const shell = canEdit ? renderSkillStudioTabShell : renderSkillReadOnlyTabShell
@@ -109,9 +115,32 @@ function SkillTabBody({
   }
 
   if (tab === 'evaluation') {
+    if (intake.isLoading || (intake.enforced && inspection.isLoading))
+      return <Skeleton className="m-4 h-24" />
+    if (
+      intake.isError ||
+      (intake.enforced &&
+        (inspection.isError || !['active', 'grace'].includes(inspection.data?.hold_state ?? '')))
+    ) {
+      return shell({
+        body: (
+          <p role="status" className="p-4 text-body">
+            {t('evaluationHeld')}
+          </p>
+        ),
+        footer: null,
+      })
+    }
     return shell({
       body: (
         <SkillEvaluationTab
+          canEdit={canEdit}
+          slug={skill.slug}
+          evaluationMode={
+            canEdit && intake.enforced && intake.data?.evaluation_enabled && !intake.data.stopped
+              ? 'quoted'
+              : 'disabled'
+          }
           skillId={skill.id}
           skillContentHash={skill.content_hash}
           needsCredentialSetup={skill.health?.state === 'needs_credentials'}

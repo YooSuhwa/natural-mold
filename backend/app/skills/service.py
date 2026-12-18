@@ -39,8 +39,8 @@ from app.skills.file_service import (
 from app.skills.inspector import parse_skill_md
 from app.skills.package_hash import compute_package_tree_hash
 from app.skills.package_metadata import sync_frontmatter
-from app.skills.packager import PackageError, extract_package
 from app.skills.runtime_dict import to_runtime_dict as to_runtime_dict
+from app.skills.staging import check_text, install_package, promote, replace_files, staging
 from app.storage.paths import (
     ensure_relative,
     resolve_company_data_path,
@@ -117,10 +117,11 @@ async def create_text_skill(
     final_slug = slugify(slug or name)
     skill_id = uuid.uuid4()
     relative, root = _skill_root(skill_id, context)
-    await asyncio.to_thread(root.mkdir, parents=True, exist_ok=True)
-    file_path = root / "SKILL.md"
-    body_bytes = content.encode("utf-8")
-    await asyncio.to_thread(file_path.write_bytes, body_bytes)
+    body_bytes = check_text(content)
+    check_text(name + " " + (description or ""))
+    with staging(context.tenant_id) as candidate:
+        (candidate / "SKILL.md").write_bytes(body_bytes)
+        promote(db, candidate, root)
 
     skill = Skill(
         id=skill_id,
@@ -160,12 +161,9 @@ async def create_package_skill(
     )
     skill_id = uuid.uuid4()
     relative, root = _skill_root(skill_id, context)
-    try:
-        info = await asyncio.to_thread(extract_package, zip_bytes, root)
-    except PackageError:
-        await asyncio.to_thread(shutil.rmtree, root, ignore_errors=True)
-        raise
-
+    skill = Skill(id=skill_id, tenant_id=context.tenant_id)
+    info = await asyncio.to_thread(install_package, db, skill, zip_bytes, root)
+    check_text((name_override or info.name) + " " + info.description)
     final_name = name_override or info.name
     final_slug = slugify(slug_override or final_name)
 
@@ -174,6 +172,8 @@ async def create_package_skill(
         user_id=context.user_id,
         org_id=context.org_id,
         tenant_id=context.tenant_id,
+        execution_profile=skill.execution_profile,
+        credential_requirements=skill.credential_requirements,
         name=final_name,
         slug=final_slug,
         description=info.description,
@@ -212,6 +212,7 @@ async def update_metadata(
     if scoped is None:
         raise skill_not_found()
     skill = scoped
+    check_text((name or "") + " " + (description or "") + " " + (version or ""))
     if name is not None and name != skill.name:
         skill.name = name
     if description is not None:
@@ -236,9 +237,8 @@ async def update_text_content(
     if not skill.storage_path:
         raise ValueError("text skill missing storage_path")
     parse_skill_md(content, require_metadata=True)
-    body_bytes = content.encode("utf-8")
-    path = resolve_company_data_path(skill.storage_path, skill.tenant_id)
-    await asyncio.to_thread(path.write_bytes, body_bytes)
+    body_bytes = check_text(content)
+    await asyncio.to_thread(replace_files, db, skill, data=body_bytes)
     skill.content_hash = hashlib.sha256(body_bytes).hexdigest()
     skill.size_bytes = len(body_bytes)
     skill.is_dirty = True

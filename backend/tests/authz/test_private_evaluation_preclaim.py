@@ -54,6 +54,11 @@ async def test_evaluation_validates_authority_before_start_commit(
     condition: Literal["active", "revoked", "foreign_set", "cached_foreign_set"],
 ) -> None:
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    from app.models.organization import Tenant
+
+    owner = await db.get_one(Tenant, private_scopes.first.tenant_id)
+    owner.settings = {**(owner.settings or {}), "skill_intake": {"mode": "off"}}
+    await db.flush()
     skill = await skill_service.create_text_skill(
         db,
         TextSkillCreation(

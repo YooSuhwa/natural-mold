@@ -355,6 +355,7 @@ async def convert(
     body: Conversion,
     *,
     verify_run: Callable[[], Awaitable[uuid.UUID]] | None = None,
+    authorize_publication: Callable[[], Awaitable[None]] | None = None,
 ):
     target = body.target_format
     metadata = {
@@ -427,6 +428,7 @@ async def convert(
         build=lambda: build_with_deadline(ext, data, resources, target, body.sheet_name),
         metadata=metadata,
         recheck=check,
+        authorize_publication=authorize_publication,
     )
 
 

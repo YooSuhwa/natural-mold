@@ -1,17 +1,29 @@
 import { http, HttpResponse } from 'msw'
 import { DEFAULT_TOOL_RISK } from '@/features/guardrails/lib/labels'
+import type { Policy } from '@/lib/hooks/use-intake-policy'
 import type { User } from '@/lib/types/user'
 import type { ToolApprovalView } from '@/lib/types/tool-approval'
 import type { AgentGuardrails } from '@/lib/types/guardrails'
 import type { MemoryVectorStatus } from '@/lib/types/memory'
 import type { FeatureSettingsView } from '@/lib/types/feature-settings'
 import type { IndependentJobList } from '@/lib/types/independent-chat-job'
+import type { SkillRequirements } from '@/lib/types/skill'
 
 export function backgroundReads(base: string) {
   const api = base + '/api/'
   return [
+    http.get(api + 'skills/:id/tool-requirements', () =>
+      HttpResponse.json({
+        revision_id: null,
+        etag: '"1"',
+        requirements: [],
+        unresolved: {},
+        affected_links: 0,
+      } satisfies SkillRequirements),
+    ),
     ...[
       'credential-types',
+      'mcp-servers/all-tools',
       'agents/:id/workflow-tools',
       'workflows/using-agent/:id',
       'workflows',
@@ -23,6 +35,30 @@ export function backgroundReads(base: string) {
       'conversations/:id/files',
       'conversations/:id/tool-grants',
     ].map((path) => http.get(api + path, () => HttpResponse.json([]))),
+    http.get(api + 'tenants/:tenant/guardrails/skill-intake', () =>
+      HttpResponse.json({
+        mode: 'enforce', version: 1,
+        sources: ['text', 'upload', 'builder', 'marketplace', 'existing', 'attachment', 'github'],
+        repositories: [], domains: [], stopped: false, execution_stopped: false,
+        evaluation_enabled: true, review_all: false, rescan_auto_hold: true,
+        always_block_rules: [], scripts: 'allow', network: 'allow', caution: 'confirm',
+        do_not_install: 'review', github_scope: 'any_public',
+      } satisfies Policy, { headers: { ETag: '"1"' } }),
+    ),
+    http.get(api + 'tenants/:tenant/guardrails/skill-intake/exceptions', () =>
+      HttpResponse.json([]),
+    ),
+    http.get(api + 'tenants/:tenant/guardrails/skill-intake/operations', () =>
+      HttpResponse.json({ total: 0, holds: 0, held: [], failures: 0, failed: [] }),
+    ),
+    http.get(api + 'skill-intakes/capabilities', () =>
+      HttpResponse.json({
+        mode: 'off',
+        sources: ['text', 'upload', 'builder', 'marketplace', 'existing'],
+        stopped: false,
+        evaluation_enabled: false,
+      }),
+    ),
     http.get(api + 'auth/me', () =>
       HttpResponse.json({
         id: 'user-1',
@@ -34,6 +70,8 @@ export function backgroundReads(base: string) {
     ),
     http.get(api + 'agents/:id/tool-approval', () =>
       HttpResponse.json({
+        revision: 0,
+        source: 'legacy_compat',
         settings: null,
         company_actions: {},
         company_always_ask: [],
@@ -62,8 +100,12 @@ export function backgroundReads(base: string) {
     http.get(api + 'documents/attachments', () =>
       HttpResponse.json({ items: [], next_cursor: null }),
     ),
-    http.get(api + 'conversations/:id/runs/:runId/documents', () => HttpResponse.json({ items: [] })),
-    http.get(api + 'conversations/:id/messages/:messageId/evidence', () => HttpResponse.json({ items: [] })),
+    http.get(api + 'conversations/:id/runs/:runId/documents', () =>
+      HttpResponse.json({ items: [] }),
+    ),
+    http.get(api + 'conversations/:id/messages/:messageId/evidence', () =>
+      HttpResponse.json({ items: [] }),
+    ),
     http.get(api + 'artifacts', () =>
       HttpResponse.json({ items: [], next_cursor: null, has_more: false }),
     ),

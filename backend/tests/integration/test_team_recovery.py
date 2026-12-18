@@ -111,8 +111,10 @@ async def test_restart_from_durable_interrupt(engines, monkeypatch, tmp_path):
             await control.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(name))
 
 
+@pytest.mark.parametrize("base", ["i118_execution_contract", "b120_image_transport"])
 async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_settings(
     monkeypatch,
+    base,
 ):
     from datetime import UTC, datetime, timedelta
 
@@ -129,13 +131,12 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
     from app.models.conversation_run import ConversationRun
     from app.models.organization import Organization
     from app.models.tool_connection_wait import ToolConnectionWait
-    from app.team.settings import Policy, read_policy, save_policy
+    from app.team.settings import TeamPolicy, read_policy, save_policy
     from tests.authz.i06_rls_lab import BACKEND, async_url, rls_lab
     from tests.integration.test_execution_contract import seed_chat
 
     monkeypatch.setattr(settings, "team_messaging_enabled", False)
     monkeypatch.setattr(settings, "team_split_enabled", False)
-    base = "i118_execution_contract"
     with rls_lab(revision=base) as lab:
         config = Config(str(BACKEND / "alembic.ini"))
         config.set_main_option("script_location", str(BACKEND / "alembic"))
@@ -218,7 +219,7 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
             async with sessions() as db:
                 assert (await read_policy(db, ctx, aid)).revision == 0
                 await save_policy(
-                    db, ctx, aid, Policy(revision=0, team_parent=False, team_peer=False)
+                    db, ctx, aid, TeamPolicy(revision=0, team_parent=False, team_peer=False)
                 )
                 await db.commit()
             with pytest.raises(RuntimeError, match="team evidence must be retained"):

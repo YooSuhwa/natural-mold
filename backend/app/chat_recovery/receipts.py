@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat_recovery.fence import RunFence, lock_run_fence, open_run_session
-from app.models.conversation_run import ConversationRunToolReceipt
+from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 
 AUTH_REJECTED: Final = "auth_rejected"
 """A write the provider refused for authentication (3-7): it had no effect, and its
@@ -165,6 +165,8 @@ async def blocking_receipt_code(
     *,
     completed_call_ids: Collection[str] = (),
     team_fence: RunFence | None = None,
+    recovery_run: ConversationRun | None = None,
+    pending_call_ids: Collection[str] = (),
 ) -> str | None:
     """Run inside the scoped takeover transaction with the run row locked.
 
@@ -182,6 +184,7 @@ async def blocking_receipt_code(
         from app.team.replay import recovery_results
 
         local = await recovery_results(db, team_fence)
+    images = None
     confirmed = set(completed_call_ids)
     missing = False
     for call_id, effect, status, missing_result in rows:
@@ -193,6 +196,24 @@ async def blocking_receipt_code(
         ):
             continue
         if effect != "read" and status != AUTH_REJECTED:
+            if (
+                status == "started"
+                and recovery_run is not None
+                and recovery_run.id == run_id
+                and call_id in pending_call_ids
+                and call_id not in confirmed
+            ):
+                from app.services.skill_handoff import pending_images
+
+                if images is None:
+                    images = await pending_images(db, recovery_run)
+                if call_id in images:
+                    continue
+            if status == "completed" and not missing_result:
+                from app.agent_runtime.skill_dispatch import can_restore
+
+                if await can_restore(db, run_id, call_id):
+                    continue
             return "recovery_effect_unconfirmed"
         if status in ("completed", AUTH_REJECTED) and missing_result and call_id not in confirmed:
             missing = True

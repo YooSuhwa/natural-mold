@@ -8,6 +8,7 @@ import { Loader2, Zap } from 'lucide-react'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -27,6 +28,7 @@ import {
 } from './model-kind-fields'
 import { perMillionToTokenPrice } from './model-format'
 import { useCreateModel } from '@/lib/hooks/use-models'
+import { credentialDefinition } from '@/lib/utils/credential-resolution'
 import { useCredentials, useCredentialTypes } from '@/lib/hooks/use-credentials'
 import type { ModelKind } from '@/lib/types/model'
 
@@ -99,6 +101,8 @@ function CustomIdForm({
   onSaved: () => void
 }) {
   const t = useTranslations('model.addDialog')
+  const connection = useTranslations('model.connection')
+  const [image, setImage] = useState(false)
   const create = useCreateModel()
   const { data: credentials } = useCredentials()
   const { data: definitions } = useCredentialTypes()
@@ -115,13 +119,18 @@ function CustomIdForm({
   const canSubmit =
     provider.trim() !== '' && modelName.trim() !== '' && modelKindValid(kind, dimensions)
 
+  const definition = credentialDefinition(provider)
   const llmCredentials = useMemo(() => {
     if (!credentials || !definitions) return []
     const llmKeys = new Set(definitions.filter((d) => d.category === 'llm').map((d) => d.key))
-    return credentials.filter((c) => llmKeys.has(c.definition_key))
-  }, [credentials, definitions])
+    return credentials.filter(
+      (c) => llmKeys.has(c.definition_key) && c.definition_key === definition,
+    )
+  }, [credentials, definitions, definition])
 
-  const effectiveCredId = testCredId || llmCredentials[0]?.id || ''
+  const effectiveCredId =
+    llmCredentials.find((c) => c.id === testCredId)?.id ??
+    (definition === 'openai_compatible' ? '' : (llmCredentials[0]?.id ?? ''))
 
   async function handleSave() {
     if (!canSubmit) return
@@ -131,12 +140,14 @@ function CustomIdForm({
         model_name: modelName.trim(),
         display_name: displayName.trim() || modelName.trim(),
         ...modelKindPayload(kind, dimensions),
+        ...(kind === 'chat' && image ? { output_modalities: ['image'] } : {}),
         base_url: baseUrl.trim() || null,
         cost_per_input_token: perMillionToTokenPrice(inputPriceM),
         cost_per_output_token: perMillionToTokenPrice(outputPriceM),
         context_window: contextWindow ? Number(contextWindow) : null,
         source: 'manual',
-        default_credential_id: effectiveCredId || null,
+        default_credential_id:
+          (kind !== 'chat' || !image) && testOpen ? effectiveCredId || null : null,
       })
       toast.success(t('toast.added'))
       onSaved()
@@ -151,13 +162,28 @@ function CustomIdForm({
         {t('customHint')}
       </p>
 
+      {kind === 'chat' && (
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={image} onCheckedChange={(v) => setImage(v === true)} />
+          {connection('output')}
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <label htmlFor="m-provider" className="text-xs font-medium">
             {t('fields.provider')}
             <span className="ml-0.5 text-destructive">*</span>
           </label>
-          <Select value={provider} onValueChange={(v) => v && setProvider(v)}>
+          <Select
+            value={provider}
+            onValueChange={(v) => {
+              if (v) {
+                setProvider(v)
+                setTestCredId('')
+                setTestOpen(false)
+              }
+            }}
+          >
             <SelectTrigger id="m-provider" className="w-full">
               <SelectValue>
                 {t(
@@ -257,7 +283,7 @@ function CustomIdForm({
         </div>
       </div>
 
-      {testOpen && effectiveCredId && (
+      {testOpen && (kind !== 'chat' || !image) && llmCredentials.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <label className="text-xs font-medium" htmlFor="custom-test-cred">
@@ -282,18 +308,20 @@ function CustomIdForm({
               ))}
             </SelectContent>
           </Select>
-          <ModelConnectionTest
-            key={`${provider}-${modelName}-${effectiveCredId}`}
-            mode="preview"
-            provider={provider.trim()}
-            modelName={modelName.trim()}
-            baseUrl={baseUrl.trim() || null}
-            kind={kind}
-            embeddingDimensions={parseEmbeddingDimensions(dimensions)}
-            credentialId={effectiveCredId}
-            modelLabel={displayName.trim() || modelName.trim()}
-            autoStart
-          />
+          {effectiveCredId && (
+            <ModelConnectionTest
+              key={`${provider}-${modelName}-${effectiveCredId}`}
+              mode="preview"
+              provider={provider.trim()}
+              modelName={modelName.trim()}
+              baseUrl={baseUrl.trim() || null}
+              kind={kind}
+              embeddingDimensions={parseEmbeddingDimensions(dimensions)}
+              credentialId={effectiveCredId}
+              modelLabel={displayName.trim() || modelName.trim()}
+              autoStart
+            />
+          )}
         </div>
       )}
 
@@ -301,7 +329,7 @@ function CustomIdForm({
         <Button
           variant="outline"
           onClick={() => setTestOpen(true)}
-          disabled={!canSubmit || llmCredentials.length === 0}
+          disabled={!canSubmit || (kind === 'chat' && image) || llmCredentials.length === 0}
           data-testid="custom-test-button"
         >
           <Zap className="size-3.5" />

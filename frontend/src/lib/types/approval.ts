@@ -7,10 +7,13 @@ export type ApprovalSource =
   | 'subagent'
   | 'workflow'
   | 'registration'
-export type ApprovalKind = 'tool' | 'business' | 'registration'
+  | 'skill_intake'
+export type ApprovalKind = 'tool' | 'business' | 'registration' | 'skill_intake_review'
 export type ApprovalDecisionType = 'approve' | 'edit' | 'reject'
 
 export interface ApprovalAction {
+  cost_required?: boolean
+  cost_preview?: unknown
   name: string
   args: unknown
   description: string | null
@@ -64,6 +67,7 @@ export interface ApprovalPage {
 }
 
 export interface InboxDecision {
+  decision_digest?: string
   type: ApprovalDecisionType
   edited_action?: { args: Record<string, unknown> }
   message?: string

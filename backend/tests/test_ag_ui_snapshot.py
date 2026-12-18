@@ -645,3 +645,25 @@ async def test_current_run_does_not_restart_an_older_unfinished_plan(
     history.checkpoint_run_ids["answer-cp"] = previous
     case.selection.public_ids[previous] = "public-r"
     assert [todo.content for todo in (await case.load()).todos] == ["Earlier document"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "code", "marked"),
+    [
+        ("failed", "recovery_effect_unconfirmed", True),
+        ("failed", "provider_timeout", False),
+        ("completed", "recovery_effect_unconfirmed", False),
+    ],
+)
+async def test_only_unconfirmed_assistant_links_carry_a_recovery_warning(
+    case: Case, status: str, code: str, marked: bool
+) -> None:
+    case.run.status, case.run.is_active, case.run.error_code = status, False, code
+    view = await case.load()
+    question, answer = view.model_dump(mode="json", by_alias=True)["messageLinks"]
+    assert "unconfirmedEffect" not in question
+    if marked:
+        assert answer["unconfirmedEffect"] is True
+    else:
+        assert "unconfirmedEffect" not in answer

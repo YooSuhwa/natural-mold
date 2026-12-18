@@ -44,4 +44,4 @@ Each feature file has an H1, one paragraph of user-visible behavior, then exactl
 - [Login](./auth-login.md) — email/password login, wrong-password error, landing dashboard.
 - [Create an agent](./agent-create.md) — manual creation form; template and conversational builder entry points listed.
 - [Chat send and stream](./chat-send.md) — composer send, streamed assistant reply, persistence after reload.
-- [Tool approval (HITL)](./hitl-approval.md) — approval card for `execute_in_skill`, inbox approval, DOCX preview, chat rejection and decision history.
+- [Tool approval (HITL)](./hitl-approval.md) — approval card for `execute_in_skill`, inbox approval, DOCX preview, chat rejection, decision history, approval settings, paid image replay, workflow restart and rollout checks.

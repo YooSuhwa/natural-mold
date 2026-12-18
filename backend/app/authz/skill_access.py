@@ -72,6 +72,10 @@ async def authorize_skill(
             not_found=skill_not_found(),
         )
         assert skill is not None  # noqa: S101 - require raised for a missing row
+        if skill.user_id != context.user_id or permission in ("can_use", "can_share"):
+            from app.skills.intake.evidence import verify
+
+            await verify(db, context, skill)
         return skill
     owned = await skill_service.get_skill(db, skill_id, context)
     found = owned
@@ -87,6 +91,10 @@ async def authorize_skill(
         not_found=skill_not_found(),
     )
     assert owned is not None  # noqa: S101 - require raised for NOT_FOUND
+    if permission in ("can_use", "can_share"):
+        from app.skills.intake.evidence import verify
+
+        await verify(db, context, owned)
     return owned
 
 
@@ -112,7 +120,14 @@ async def visible_skills(
         legacy=[f"skill:{skill.id}" for skill in legacy],
     )
     allowed = set(kept)
-    return [skill for skill in rows if f"skill:{skill.id}" in allowed]
+    from app.skills.intake.evidence import usable
+
+    return [
+        skill
+        for skill in rows
+        if f"skill:{skill.id}" in allowed
+        and (skill.user_id == context.user_id or await usable(db, context, skill))
+    ]
 
 
 async def _legacy_list(

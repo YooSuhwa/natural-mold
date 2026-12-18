@@ -17,7 +17,7 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.config import settings
 from app.database import SessionTenant
 from tests.authz.unit_scope_fixture import unit_context
-from tests.conftest import TEST_USER_ID
+from tests.conftest import TEST_USER_ID, TestSession
 
 
 def test_preparation_legacy_wrappers_keep_exact_signatures() -> None:
@@ -50,6 +50,8 @@ async def test_preparation_bindings_are_resolved_at_call_time(
     card_enabled: bool,
 ) -> None:
     monkeypatch.setattr(settings, "tool_connection_card_enabled", card_enabled)
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
     calls: list[str] = []
     first_model = MagicMock(name="first-model")
     second_model = MagicMock(name="second-model")

@@ -193,6 +193,13 @@ it.each(['llm_credential_required', 'SERVICE_UNAVAILABLE'])(
     expect(document.body).not.toHaveTextContent('synthetic-private-marker')
     const key = screen.queryByRole('link', { name: 'API 키 등록' })
     if (code === 'llm_credential_required') {
+      if (!problem) throw Error('Missing failed message')
+      const reconnect = within(problem).getByRole('button', { name: '다시 연결' })
+      await user.click(reconnect)
+      expect(await screen.findByRole('dialog')).toHaveTextContent('대화 모델 연결')
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(commands).toHaveLength(1)
       expect(key).toHaveAttribute('href', '/settings/credentials')
       expect(key).toHaveAttribute('target', '_blank')
     } else expect(key).toBeNull()
@@ -261,6 +268,54 @@ it('shows the stale notice for an empty transcript only when its failed run is s
   await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
   expect(screen.queryByText(/응답이 끊어져 일부가 누락/)).not.toBeInTheDocument()
   expect(screen.getByText('대화를 시작하세요')).toBeVisible()
+})
+
+it('warns before repeating an unconfirmed external action and keeps other runs independent', async () => {
+  installChatApi()
+  const fetchFixture = globalThis.fetch
+  const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
+  const earlier = '80dc9daa-96b0-4d45-9810-13163c2cf715'
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetchFixture(input, init)
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (!url.pathname.endsWith('/ag-ui/snapshot')) return response
+    const messages = [
+      { id: 'first', role: 'user', content: '첫 질문' },
+      { id: 'answer', role: 'assistant', content: '이전 답변' },
+      { id: 'last', role: 'user', content: '검색해 줘' },
+      { id: 'pending', role: 'assistant', content: '결과 미확정' },
+    ]
+    return Response.json({
+      ...(await response.json()),
+      runId: failedRun,
+      runStatus: 'failed',
+      errorCode: 'recovery_effect_unconfirmed',
+      failedPhysicalRunId: failedRun,
+      latestPhysicalRunId: failedRun,
+      selectedPhysicalRunId: failedRun,
+      checkpointId: 'checkpoint',
+      activeTipMessageId: 'pending',
+      messages,
+      messageLinks: messages.map(({ id }, i) => ({
+        messageId: id,
+        uiMessageId: id,
+        parentMessageId: messages[i - 1]?.id ?? null,
+        physicalRunId: i < 2 ? earlier : failedRun,
+        checkpointId: 'checkpoint',
+        parentCheckpointId: 'before-' + id,
+      })),
+    })
+  })
+  openChat()
+  expect(await screen.findByText('결과 미확정')).toBeVisible()
+  expect(screen.queryByText(/요청을 처리하지 못했어요. 다시 시도해 주세요/)).not.toBeInTheDocument()
+  expect(
+    screen.getByText(/같은 요청을 다시 보내기 전에 해당 서비스에서 처리 결과를 확인/),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
+  const [regenerate] = screen.getAllByRole('button', { name: '재생성' })
+  expect(screen.getAllByRole('button', { name: '재생성' })).toHaveLength(1)
+  expect(regenerate.closest('[data-moldy-message-role]')).toHaveTextContent('이전 답변')
 })
 
 it.each([

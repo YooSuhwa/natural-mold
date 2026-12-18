@@ -79,6 +79,7 @@ async def _audit_events(db: AsyncSession) -> list[AuditEvent]:
     ]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_complete_audit_has_summary_metrics_without_prompts(
     db: AsyncSession,
     tmp_path: Path,
@@ -103,6 +104,7 @@ async def test_worker_complete_audit_has_summary_metrics_without_prompts(
     assert "output-secret" not in str(complete.event_metadata)
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_failure_audit_uses_reason_code_without_raw_error(
     db: AsyncSession,
     tmp_path: Path,

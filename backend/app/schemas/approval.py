@@ -10,6 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ApprovalAction(BaseModel):
+    cost_required: bool = Field(default=False, exclude_if=lambda value: not value)
+    cost_preview: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     name: str
     args: Any = None
     description: str | None = None
@@ -63,6 +67,7 @@ class InboxDecision(BaseModel):
 
     type: Literal["approve", "edit", "reject"]
     edited_action: EditedAction | None = None
+    decision_digest: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     message: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")

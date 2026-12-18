@@ -26,7 +26,7 @@ port_owned_by_group() {
 seed_ready() {
   [[ -f "$WORK/pgpass" && ! -L "$WORK/pgpass" ]] || return 1
   env -i "PATH=$PATH" "PYTHONPATH=$VERIFY_REPO/backend" MOLDY_DISABLE_ENV_FILE=true \
-    "PGPASSFILE=$WORK/pgpass" "PGPORT=$PG_PORT" "PG_DATA=$PG_DATA" \
+    "PGPASSFILE=$WORK/pgpass" "PGPORT=$PG_PORT" "PGDATABASE=${PG_DB:-moldy}" "PG_DATA=$PG_DATA" \
     "USER_EMAIL=$USER_EMAIL" "USER_PASSWORD=$USER_PASSWORD" \
     "$VERIFY_REPO/backend/.venv/bin/python" - <<'PYTHON'
 import os
@@ -34,7 +34,7 @@ import psycopg
 from app.auth.password import verify_password
 
 with psycopg.connect(
-    host="127.0.0.1", user="moldy", dbname="moldy", connect_timeout=5,
+    host="127.0.0.1", user="moldy", dbname=os.environ["PGDATABASE"], connect_timeout=5,
     options="-c default_transaction_read_only=on",
 ) as db:
     if db.execute("SHOW data_directory").fetchone()[0] != os.environ["PG_DATA"]:
@@ -59,7 +59,7 @@ if [[ -f "$RUN_DIR/CLEANED" ]]; then
   exit 1
 fi
 check "postgres cluster $PG_DATA running" "$PG_BIN/pg_ctl" -D "$PG_DATA" status
-check "postgres accepting on 127.0.0.1:$PG_PORT" "$PG_BIN/pg_isready" -h 127.0.0.1 -p "$PG_PORT" -U moldy -d moldy
+check "postgres accepting on 127.0.0.1:$PG_PORT" "$PG_BIN/pg_isready" -h 127.0.0.1 -p "$PG_PORT" -U moldy -d "${PG_DB:-moldy}"
 check "Portless process group" owned_group "$PROXY_PGID" "${PROXY_STARTED:-}"
 check "Portless listener owned by this run" port_owned_by_group "$PROXY_PORT" "$PROXY_PGID"
 check "general worker" owned_group "$WORKER_PGID" "${WORKER_STARTED:-}"

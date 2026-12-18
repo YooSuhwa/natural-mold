@@ -18,6 +18,7 @@ export function CompanyExecutionFields({
   readOnly: boolean
 }) {
   const t = useTranslations('orgAdmin.companySettings.policies.execution')
+  const skillApprovals = value.runtime.skill_approvals ?? 'verified'
   return (
     <>
       <FormFieldShell id="company-timezone" label={t('timezone')} description={t('zoneHint')}>
@@ -63,6 +64,30 @@ export function CompanyExecutionFields({
               {t(item)}
             </option>
           ))}
+        </select>
+      </FormFieldShell>
+      <FormFieldShell
+        id="company-skill-approvals"
+        label={t('skills')}
+        description={t(skillApprovals === 'verified' ? 'verifiedHint' : 'legacyHint')}
+      >
+        <select
+          id="company-skill-approvals"
+          className={selectClass}
+          disabled={readOnly}
+          value={skillApprovals}
+          onChange={(e) =>
+            onChange({
+              ...value,
+              runtime: {
+                ...value.runtime,
+                skill_approvals: e.target.value === 'verified' ? 'verified' : 'legacy',
+              },
+            })
+          }
+        >
+          <option value="legacy">{t('keep')}</option>
+          <option value="verified">{t('verified')}</option>
         </select>
       </FormFieldShell>
       {(['artifact_write', 'todo'] as const).map((key) => (

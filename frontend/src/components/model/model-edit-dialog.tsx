@@ -38,7 +38,11 @@ import { perMillionToTokenPrice, tokenPriceToPerMillion } from './model-format'
 import { useDeleteModel, useUpdateModel } from '@/lib/hooks/use-models'
 import { useCredentials, useCredentialTypes } from '@/lib/hooks/use-credentials'
 import { useModelHealth, useRunHealthCheck } from '@/lib/hooks/use-health'
-import { filterLlmCredentials, resolveCredentialForModel } from '@/lib/utils/credential-resolution'
+import {
+  credentialDefinition,
+  filterLlmCredentials,
+  resolveCredentialForModel,
+} from '@/lib/utils/credential-resolution'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import { ApiError } from '@/lib/api/client'
 import type { Model, ModelKind } from '@/lib/types/model'
@@ -64,6 +68,7 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
   const [outputPriceM, setOutputPriceM] = useState<string>('')
   const [contextWindow, setContextWindow] = useState<string>('')
   const [maxOutputTokens, setMaxOutputTokens] = useState<string>('')
+  const [image, setImage] = useState(false)
   const [supportsVision, setSupportsVision] = useState(false)
   const [supportsTools, setSupportsTools] = useState(false)
   const [supportsReasoning, setSupportsReasoning] = useState(false)
@@ -73,13 +78,18 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
   const [testCredId, setTestCredId] = useState<string>('')
   const [testOpen, setTestOpen] = useState(false)
 
+  const definition = credentialDefinition(model?.provider ?? '')
   const llmCredentials = useMemo(() => {
     if (!credentials || !definitions) return []
     const llmKeys = new Set(definitions.filter((d) => d.category === 'llm').map((d) => d.key))
-    return credentials.filter((c) => llmKeys.has(c.definition_key))
-  }, [credentials, definitions])
+    return credentials.filter(
+      (c) => llmKeys.has(c.definition_key) && c.definition_key === definition,
+    )
+  }, [credentials, definitions, definition])
 
-  const effectiveTestCredId = testCredId || llmCredentials[0]?.id || ''
+  const effectiveTestCredId =
+    llmCredentials.find((c) => c.id === testCredId)?.id ??
+    (definition === 'openai_compatible' ? '' : (llmCredentials[0]?.id ?? ''))
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -97,6 +107,7 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
     setOutputPriceM(op === '' ? '' : String(op))
     setContextWindow(model.context_window === null ? '' : String(model.context_window))
     setMaxOutputTokens(model.max_output_tokens === null ? '' : String(model.max_output_tokens))
+    setImage(Boolean(model.output_modalities?.includes('image')))
     setSupportsVision(Boolean(model.supports_vision))
     setSupportsTools(Boolean(model.supports_function_calling))
     setSupportsReasoning(Boolean(model.supports_reasoning))
@@ -123,6 +134,13 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
           cost_per_output_token: perMillionToTokenPrice(outputPriceM),
           context_window: contextWindow ? Number(contextWindow) : null,
           max_output_tokens: maxOutputTokens ? Number(maxOutputTokens) : null,
+          ...(image !== Boolean(model.output_modalities?.includes('image'))
+            ? {
+                output_modalities: image
+                  ? [...(model.output_modalities ?? []), 'image']
+                  : model.output_modalities?.filter((m) => m !== 'image'),
+              }
+            : {}),
           supports_vision: supportsVision,
           supports_function_calling: supportsTools,
           supports_reasoning: supportsReasoning,
@@ -209,7 +227,7 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
                 )}
               </div>
 
-              {testOpen && effectiveTestCredId && (
+              {testOpen && llmCredentials.length > 0 && (
                 <div className="space-y-2">
                   <Select value={effectiveTestCredId} onValueChange={(v) => v && setTestCredId(v)}>
                     <SelectTrigger className="w-full">
@@ -228,14 +246,16 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
                       ))}
                     </SelectContent>
                   </Select>
-                  <ModelConnectionTest
-                    key={`${model.id}-${effectiveTestCredId}`}
-                    mode="registered"
-                    modelId={model.id}
-                    credentialId={effectiveTestCredId}
-                    modelLabel={model.display_name}
-                    autoStart
-                  />
+                  {effectiveTestCredId && (
+                    <ModelConnectionTest
+                      key={`${model.id}-${effectiveTestCredId}`}
+                      mode="registered"
+                      modelId={model.id}
+                      credentialId={effectiveTestCredId}
+                      modelLabel={model.display_name}
+                      autoStart
+                    />
+                  )}
                 </div>
               )}
             </>
@@ -318,6 +338,14 @@ export function ModelEditDialog({ model, open, onOpenChange }: ModelEditDialogPr
               </div>
 
               <div className="grid grid-cols-2 gap-3">
+                {!isEmbedding && (
+                  <Toggle
+                    id="e-image"
+                    label={t('connection.output')}
+                    checked={image}
+                    onChange={setImage}
+                  />
+                )}
                 <Toggle
                   id="e-vision"
                   label={te('fields.vision')}
@@ -428,7 +456,13 @@ function ModelHealthPanel({
   const { data: credentials } = useCredentials()
   const runHealthCheck = useRunHealthCheck()
 
-  const llmCredentials = useMemo(() => filterLlmCredentials(credentials), [credentials])
+  const llmCredentials = useMemo(
+    () =>
+      filterLlmCredentials(credentials).filter(
+        (c) => c.definition_key === credentialDefinition(provider),
+      ),
+    [credentials, provider],
+  )
   const matchedDefault = useMemo(
     () =>
       resolveCredentialForModel(
@@ -438,7 +472,7 @@ function ModelHealthPanel({
     [llmCredentials, provider, defaultCredentialId],
   )
   const [override, setOverride] = useState<string>('')
-  const credentialId = override || matchedDefault
+  const credentialId = llmCredentials.find((c) => c.id === override)?.id ?? matchedDefault
 
   const latest = useMemo(
     () => (healthEntries ?? []).find((h) => h.target_id === modelId),

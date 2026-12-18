@@ -30,6 +30,7 @@ from app.authz.org_context import OrgContext
 from app.exceptions import AppError
 
 _REFUSED = {
+    "delegation_cycle": "이 연결은 순환 위임이 되므로 추가할 수 없습니다.",
     "confirm_required": "공유된 에이전트에 계정 자원을 연결하려면 에이전트 설정 화면에서 "
     "저장하면서 위임 계정을 확인해야 합니다: {names}",
     "personal_account_shared": "공유된 에이전트에는 개인 계정 자격 증명을 쓰는 항목을 "
@@ -56,6 +57,12 @@ async def commit_links(
     """Commit appended links, or roll back and return the D17 refusal message."""
     try:
         await lock_delegations(session, ctx)
+        from app.models.agent_subagent import AgentSubAgentLink
+        from app.services.dependency_graph import check_children
+
+        children = [row.sub_agent_id for row in session.new if isinstance(row, AgentSubAgentLink)]
+        with session.no_autoflush:
+            await check_children(session, ctx, agent_id, children)
         added = await claim_new_links(session, ctx.user_id)
         with session.no_autoflush:
             before = await attach_baseline(session, agent_id)

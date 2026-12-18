@@ -563,14 +563,14 @@ async def exercise_slot(
             await _end(db, competing.id)
             assert await active_run_count(db, OWNER.tenant_id) == ceiling - 1
         elif scenario == "revoked":
-            from app.team.settings import Policy, read_policy, save_policy
+            from app.team.settings import TeamPolicy, read_policy, save_policy
 
             current = await read_policy(db, OWNER, first.child_agent_id)
             await save_policy(
                 db,
                 OWNER,
                 first.child_agent_id,
-                Policy(revision=current.revision, team_parent=False, team_peer=False),
+                TeamPolicy(revision=current.revision, team_parent=False, team_peer=False),
             )
             child.queue_paused = False
         elif scenario == "expired_reply":

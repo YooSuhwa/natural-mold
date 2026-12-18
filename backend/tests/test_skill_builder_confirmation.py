@@ -43,6 +43,7 @@ def _skill_content(name: str = "notes") -> str:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_session_create_mode_creates_package_skill(
     db: AsyncSession,
     tmp_path: Path,
@@ -101,6 +102,7 @@ async def test_confirm_session_create_mode_creates_package_skill(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_session_rejects_invalid_draft(db: AsyncSession) -> None:
     await ensure_unit_scope(
         db, CurrentUser(id=TEST_USER_ID, email="test@test.com", name="Test User")
@@ -126,6 +128,7 @@ async def test_confirm_session_rejects_invalid_draft(db: AsyncSession) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_session_improve_mode_updates_existing_skill(
     db: AsyncSession,
     tmp_path: Path,
@@ -190,7 +193,10 @@ async def test_confirm_session_improve_mode_updates_existing_skill(
 
         assert updated.id == skill.id
         assert updated.kind == "package"
-        assert updated.storage_path == f"tenants/{skill.tenant_id}/skills/{skill.id}"
+        assert updated.storage_path is not None
+        assert updated.storage_path.startswith(
+            f"tenants/{skill.tenant_id}/skill-versions/{skill.id}/"
+        )
         assert updated.execution_profile == {"requires_network": False}
         assert b"Return concise bullet points" in skill_service.get_file_bytes(
             updated,
@@ -203,6 +209,7 @@ async def test_confirm_session_improve_mode_updates_existing_skill(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_session_improve_package_preserves_unchanged_files(
     db: AsyncSession,
     tmp_path: Path,
@@ -260,6 +267,7 @@ async def test_confirm_session_improve_package_preserves_unchanged_files(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_session_improve_mode_rejects_stale_base_hash(
     db: AsyncSession,
     tmp_path: Path,

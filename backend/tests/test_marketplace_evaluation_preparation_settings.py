@@ -12,6 +12,7 @@ from tests.test_marketplace_install import _ensure_test_user, _make_published_sk
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_marketplace_install_skips_llm_generation_when_evaluation_disabled(
     client: AsyncClient,
     db: AsyncSession,

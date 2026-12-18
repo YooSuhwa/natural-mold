@@ -385,6 +385,18 @@ bun run --cwd office dev
 
 Open `/office/studio` on the local address printed by Vite. See the [Office guide](office/README.md) to connect the dev server to your Moldy web app and API.
 
+### Skill inspection and evaluation
+
+Personal and company installations require inspection by default. For local development, run Docker and use `bash docker/skill-inspector/install.sh /path/to/wheels` with a cached `python:3.12-slim` image and the [pinned Linux ARM64 wheels](docker/skill-inspector/SHA256SUMS). Restart the API and job worker, then retry inspection in Skills. Both processes must see the same files and image ID. This setup uses a host worker with Docker CLI access. The standard Compose worker has no Docker access. Missing dependencies block inspection.
+
+For packages with dependency manifests, prepare offline OSV archives in `PyPI/all.zip` and `npm/all.zip` under the source directory. From `backend/`, run `uv run --no-sync python -m app.skills.intake.osv "$SOURCE" "$DEST" "$COLLECTED_AT" "$PYPI_SHA256" "$NPM_SHA256"` with a timezone-aware ISO 8601 timestamp less than seven days old and verified hashes. Set `SKILL_OSV_ROOT` to the absolute path of `$DEST/current` and restart the API and worker.
+
+To fetch the public PyPI and npm archives directly, run `uv run --no-sync python -m scripts.refresh_skill_osv --download "$DEST"` in `backend/` on a host with the pinned inspector image. The command checks transport checksums and archive structure, then runs two offline samples before switching `$DEST/current`. A failure leaves the current snapshot in place. Refresh before seven days have elapsed since the older upstream modification time. Previous bundles remain available for recovery. The command does not schedule updates.
+
+Private chat imports and the evaluation worker default to enabled. Use `SKILL_INTAKE_CHAT_ENABLED=false` or `SKILL_EVALUATION_ENABLED=false` to disable them. Paid evaluations require a priced model, cost approval and separate consent for external transfer. Installation grants no command execution privileges.
+
+For paid evaluations through LiteLLM, set `SKILL_EVALUATION_LITELLM_ORIGIN` to a trusted HTTPS origin and use its `/v1` endpoint for the OpenAI-compatible system model. Set `SKILL_EVALUATION_LITELLM_CALL_MAX_USD` to the gateway’s guaranteed per-call ceiling including fees. It must cover the maximum token cost. The gateway must return a unique `x-litellm-call-id` per request, `x-litellm-response-cost` in USD and input/output token counts. Missing evidence leaves the charge pending without automatic retry. A reported overage is recorded and stops subsequent calls.
+
 ### Skill sandbox
 
 On personal local Docker installations, eligible offline skills reuse their own

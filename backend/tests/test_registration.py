@@ -142,6 +142,7 @@ async def _agent_body(db: AsyncSession) -> dict[str, Any]:
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_member")
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_with_nothing_saved_every_member_creates(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -344,6 +345,7 @@ def test_every_module_that_makes_a_governed_row_asks_the_registration_rule() -> 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_member")
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_private_keeps_what_a_member_registered_to_themselves(
     client: AsyncClient, db: AsyncSession
 ) -> None:

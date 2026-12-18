@@ -11,7 +11,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.message_utils import parse_msg_id
+from app.agent_runtime.message_utils import parse_msg_id, project_tool_sources
 from app.authz.message_feedback_scope import owned_feedback_predicate
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
@@ -201,6 +201,7 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
                 response.artifacts = artifacts[key]
         responses.append(response)
         previous_id = message_id
+    project_tool_sources(responses)
     return responses
 
 

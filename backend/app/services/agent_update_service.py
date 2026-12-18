@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.credential_resolution import usable_chat_key
 from app.agent_runtime.identity import validate_identity_mode
 from app.agent_runtime.middleware_registry import (
     reject_invalid_params,
@@ -25,8 +26,11 @@ from app.authz.attach_rules import (
     require_shared_attach,
 )
 from app.authz.broken_links import assert_no_runtime_view
+from app.authz.model_access import load_owned_credential
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_prefix import mark_org_writer
+from app.authz.runtime import runtime_authz
+from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
 from app.error_codes import agent_not_found
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
@@ -37,6 +41,9 @@ from app.schemas.agent import AgentUpdate
 from app.services.agent_binding_service import Reattach, _validate_agent_binding_ids, relink
 from app.services.agent_query_service import get_agent
 from app.services.company_execution_settings import validate_agent_capabilities
+from app.services.dependency_graph import check_children
+from app.services.model_connections import connection_model
+from app.services.tenants.versioning import bump_timestamp, require_current_version
 
 
 async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -> Agent:
@@ -53,11 +60,43 @@ async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -
     return agent
 
 
+async def _validated_connection(db, agent, data, context):
+    if (
+        agent.user_id != context.user_id
+        or agent.org_id != context.org_id
+        or agent.tenant_id != context.tenant_id
+    ):
+        raise HTTPException(status_code=403, detail="Only the owner can change a model connection")
+    model_id = data.model_id or agent.model_id
+    authz = runtime_authz()
+
+    model = await connection_model(db, context, [model_id], "text")
+    key = data.llm_credential_id
+    if key is not None:
+        cred = await load_owned_credential(db, key, context, authz)
+        if (
+            cred.scope != "personal"
+            or cred.status != "active"
+            or cred.definition_key != PROVIDER_TO_DEFINITION_KEY.get(model.provider)
+            or not await usable_chat_key(cred, model)
+        ):
+            raise HTTPException(
+                status_code=422, detail="Select an active credential for this provider"
+            )
+    return key
+
+
 async def update_agent(
-    db: AsyncSession, agent: Agent, data: AgentUpdate, *, context: OrgContext
+    db: AsyncSession,
+    agent: Agent,
+    data: AgentUpdate,
+    *,
+    context: OrgContext,
+    expected_version: str | None = None,
 ) -> Agent:
     assert_no_runtime_view(db)
-    if any(
+    connection = "llm_credential_id" in data.model_fields_set
+    if connection or any(
         v is not None
         for v in (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
     ):
@@ -69,22 +108,45 @@ async def update_agent(
     agent = scoped
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
+    if data.sub_agent_ids:
+        await check_children(db, context, agent.id, data.sub_agent_ids)
     heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))
     await _validate_agent_binding_ids(
         db, _without_kept_broken(data, agent, heal), context, current=agent
     )
+    if connection:
+        await _validated_connection(db, agent, data, context)
+    binding_changed = connection and agent.llm_credential_id != data.llm_credential_id
+    added_credentials = (
+        [data.llm_credential_id] if binding_changed and data.llm_credential_id else []
+    )
+    if data.sub_agent_ids:
+        await db.refresh(agent, ["tool_links", "mcp_tool_links", "skill_links", "sub_agent_links"])
     await require_attachable(
         db,
         context,
+        credential_ids=added_credentials,
         tool_ids=_added(data.tool_ids, _linked(agent.tool_links, "tool_id", heal)),
         mcp_tool_ids=_added(data.mcp_tool_ids, _linked(agent.mcp_tool_links, "mcp_tool_id", heal)),
     )
     relinks = (data.tool_ids, data.mcp_tool_ids, data.skill_ids, data.sub_agent_ids)
-    before = await attach_baseline(db, agent.id) if any(v is not None for v in relinks) else None
+    before = (
+        await attach_baseline(db, agent.id)
+        if binding_changed or any(v is not None for v in relinks)
+        else None
+    )
     if before is not None:
         await lock_delegations(db, context)
+    if data.sub_agent_ids:
+        await check_children(db, context, agent.id, data.sub_agent_ids)
+    if expected_version is not None:
+        await db.refresh(agent, ["updated_at"], with_for_update=True)
+        require_current_version(agent.updated_at, expected_version)
+    if before is not None or data.required_link_ids is not None:
+        agent.updated_at = bump_timestamp(agent.updated_at).replace(tzinfo=None)
     added = await added_keys(
         db,
+        credential_ids=added_credentials,
         tool_ids=_added(data.tool_ids, _linked(agent.tool_links, "tool_id", heal)),
         mcp_tool_ids=_added(data.mcp_tool_ids, _linked(agent.mcp_tool_links, "mcp_tool_id", heal)),
         skill_ids=_added(data.skill_ids, _linked(agent.skill_links, "skill_id", heal)),
@@ -105,6 +167,9 @@ async def update_agent(
         agent.description = data.description
     if data.system_prompt is not None:
         agent.system_prompt = data.system_prompt
+    if binding_changed:
+        agent.llm_credential_id = data.llm_credential_id
+        agent.llm_credential_delegated_by = actor if data.llm_credential_id else None
     if data.model_id is not None:
         agent.model_id = data.model_id
     if data.is_favorite is not None:
@@ -134,6 +199,9 @@ async def update_agent(
         )
         after = _tool_approval_json(agent.runtime_policy)
         if before != after:
+            from app.approvals.overrides import sync
+
+            await sync(db, context, agent.id, before, after)
             await _tool_approval_changed(db, agent, context, before, after)
     if data.opener_questions is not None:
         agent.opener_questions = data.opener_questions

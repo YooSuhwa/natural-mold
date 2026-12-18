@@ -112,8 +112,12 @@ describe('assistant-ui toolkit registration', () => {
   it('restores a failed research call even when its old tool message has no error flag', async () => {
     const error = 'Research search is temporarily unavailable. Retry later.'
     render(<Harness toolName="research_search" toolkit={ALL_TOOLKIT} result={error} />)
-    expect(await screen.findByText(error)).toBeInTheDocument()
+    expect(
+      await screen.findByText('지금은 검색할 수 없습니다. 잠시 후 다시 시도해 주세요.'),
+    ).toBeVisible()
+    expect(screen.queryByText(error)).not.toBeInTheDocument()
     expect(screen.queryByText('1건')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('keeps the responding provider for a successful search with no sources', async () => {

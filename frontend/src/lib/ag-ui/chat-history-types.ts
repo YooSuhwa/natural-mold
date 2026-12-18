@@ -33,6 +33,7 @@ export const quotaStop = z
 
 const messageLink = z.object({
   messageId: id,
+  unconfirmedEffect: z.literal(true).optional().catch(undefined),
   quotaStop: quotaStop.nullish().catch(undefined),
   connectionSkipped: connectionRequirementListSchema.optional().catch(undefined),
   uiMessageId: nullableId,
@@ -324,7 +325,13 @@ const ask = z.object({
 })
 const approvals = z.object({
   action_requests: z.array(
-    z.object({ name: id, args: object, description: z.string().optional() }),
+    z.object({
+      name: id,
+      args: object,
+      description: z.string().optional(),
+      cost_required: z.boolean().optional(),
+      cost_preview: z.unknown().optional(),
+    }),
   ),
   review_configs: z.array(
     z.object({
@@ -508,6 +515,7 @@ const standardErrors = new Set([
   'prepared_run_start_failed',
   'pending_input_unavailable',
   'provider_budget_exceeded',
+  'llm_credential_required',
   'provider_timeout',
   'partial_model_stream',
   'tenant_suspended',

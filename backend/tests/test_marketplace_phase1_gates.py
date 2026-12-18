@@ -33,6 +33,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.marketplace.access import can_install_item, can_view_item
@@ -46,6 +47,7 @@ from app.marketplace.skill_runtime import (
     build_skill_runtime_context,
     cleanup_stale_runtime_roots,
 )
+from app.models.audit_event import AuditEvent
 from app.models.marketplace import MarketplaceItem, MarketplaceItemACL
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID
@@ -394,6 +396,7 @@ class TestGate8AuthCsrf:
         assert "require_super_user" in src
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("_client_audit_session")
     async def test_admin_endpoint_requires_super_user(self, db: AsyncSession) -> None:
         """Phase 1 admin endpoint (k-skill sync status) must reject a
         non-super-user. Exercises the dependency wiring end-to-end."""
@@ -433,6 +436,14 @@ class TestGate8AuthCsrf:
         assert r.status_code == 403, (
             f"non-super-user admin call must 403, got {r.status_code} ({r.text[:120]})"
         )
+        denial = (
+            await db.scalars(
+                select(AuditEvent).filter_by(
+                    action="auth.access_denied", target_id="/api/marketplace/admin/k-skill/sync"
+                )
+            )
+        ).one()
+        assert denial.outcome == "denied"
 
 
 def test_phase1_gate_classes_present() -> None:

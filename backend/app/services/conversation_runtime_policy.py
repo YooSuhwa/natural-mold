@@ -132,6 +132,9 @@ async def ensure_conversation_runtime_policy_from_locked_proof(
             if not isinstance(tenant, Tenant):
                 raise conversation_not_found()
             resolved = company_resolved_policy(agent_policy, company_runtime_settings(tenant))
+            from app.approvals.overrides import snapshot
+
+            resolved = await snapshot(db, target.context, agent.id, resolved)
         except PydanticValidationError:
             from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
 

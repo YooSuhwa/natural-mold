@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_openai import ChatOpenAI
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI
 
+from app.agent_runtime.gateway_cost import GatewayChatOpenAI
 from app.agent_runtime.lease_provider_retry_policy import is_retryable_provider_error
 from app.agent_runtime.runtime.direct_stream_retry import _OutputBoundary
 from app.agent_runtime.runtime.model_refusal import (
@@ -59,7 +60,9 @@ def _after_research(request: ModelRequest) -> bool:
 
 def _single_attempt(request: ModelRequest):
     model = getattr(request, "model", None)
-    if type(model) is not ChatOpenAI or provider_of(model) != "openai_compatible":
+    if (type(model) is not ChatOpenAI and type(model) is not GatewayChatOpenAI) or provider_of(
+        model
+    ) != "openai_compatible":
         return None
     if not _authoring(request) and not _after_research(request):
         return None

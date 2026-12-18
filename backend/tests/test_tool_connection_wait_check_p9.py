@@ -766,6 +766,7 @@ async def test_a_failed_check_request_keeps_the_credential_response(
     assert binding is not None
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_a_skill_credential_binding_save_asks_for_a_check(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -977,6 +978,7 @@ def _skill_missing(skill: Skill) -> dict[str, Any]:
     )
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_a_skill_wait_is_released_only_with_its_credential_binding(
     client: AsyncClient, db: AsyncSession, woken: list[UUID]
 ) -> None:

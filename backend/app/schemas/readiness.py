@@ -41,6 +41,9 @@ class ReadinessItemResponse(BaseModel):
     credential: ReadinessCredential | None = None
     action: ReadinessAction | None = None
     missing_tools: list[str] | None = None
+    search_accounts: (
+        dict[Literal["tavily", "searxng", "owner", "caller", "company", "operator"], bool] | None
+    ) = None
 
 
 class AgentReadinessResponse(BaseModel):

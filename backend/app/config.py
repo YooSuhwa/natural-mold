@@ -17,6 +17,17 @@ _COMPOSE_IMAGE = Path("/run/moldy-sandbox/image-id")
 _BUNDLED_EVIDENCE = Path("/etc/moldy/workspace/approved.json")
 
 
+def _local_inspector_image(data: dict) -> str:
+    if data.get("app_env") != "dev":
+        return ""
+    pin = Path(__file__).resolve().parents[2] / "docker/skill-inspector/local-image.id"
+    try:
+        image = pin.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return ""
+    return image if re.fullmatch(r"sha256:[a-f0-9]{64}", image) else ""
+
+
 def _local_text_editor(frontend: Path) -> bool:
     try:
         pin = json.loads((frontend / "src/lib/api/text-engine.json").read_bytes())
@@ -35,6 +46,9 @@ class Settings(AuthzSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
     )
 
+    def __repr_args__(self):
+        return (("app_env", self.app_env), ("deployment_mode", self.deployment_mode))
+
     app_env: Literal["dev", "production"] = "dev"
 
     database_url: str = "postgresql+asyncpg://moldy:moldy@localhost:5432/moldy"
@@ -49,6 +63,13 @@ class Settings(AuthzSettings):
     execution_contract_mode: Literal["off", "observe", "enforce"] = "enforce"
     execution_contract_trials: dict[UUID, list[UUID]] | None = None
     execution_contract_worker_version: int = 1
+    skill_policy_mode: Literal["legacy", "compare", "enforce"] = "enforce"
+    skill_internal_auto: bool = True
+    skill_image_consent: bool = True
+    image_model_contracts_file: str = ""
+    image_model_results_file: str = ""
+    skill_apimaster_contracts_file: str = ""
+    skill_image_providers: frozenset[str] | None = None
     execution_contract_stopped: bool = False
     openai_api_key: str = ""
     openai_prompt_cache_org_ids: frozenset[UUID] = frozenset()
@@ -64,7 +85,11 @@ class Settings(AuthzSettings):
 
     google_cse_id: str = ""
 
-    tavily_api_key: str = ""
+    basic_tools_v2: bool = True
+    calculator_disabled: bool = False
+    tool_installation_v2: bool = False
+    research_company_keys: bool = True
+    research_tavily_enabled: bool = True
 
     google_chat_webhook_url: str = ""
 
@@ -119,7 +144,12 @@ class Settings(AuthzSettings):
     skill_max_package_files: int = 1000
     skill_node_binary: str = "node"
     skill_node_modules_dir: str = "./skill-node/node_modules"
-    skill_sandbox_enabled: bool = False
+    skill_sandbox_enabled: bool = Field(
+        default_factory=lambda data: data.get("app_env") == "production"
+    )
+    skill_inspector_image: str = Field(default_factory=_local_inspector_image)
+    skill_osv_root: str = ""
+    skill_intake_chat_enabled: bool = True
     skill_sandbox_domain: str = "127.0.0.1:18080"
     skill_sandbox_api_key: str = ""
     skill_sandbox_use_server_proxy: bool = False
@@ -159,6 +189,10 @@ class Settings(AuthzSettings):
     jobs_poll_seconds: float = 2.0
 
     skill_evaluation_enabled: bool = True
+    skill_evaluation_litellm_origin: HttpOrigin | None = None
+    skill_evaluation_litellm_call_max_usd: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=8
+    )
     skill_evaluation_max_concurrent: int = 1
     skill_evaluation_queue_max_size: int = 20
     skill_evaluation_run_timeout_seconds: int = 180
@@ -388,33 +422,59 @@ class Settings(AuthzSettings):
             and self._local_profile()
         )
 
+    @property
+    def planned_sandbox_enabled(self) -> bool:
+        return (
+            (self.skill_sandbox_enabled or "skill_sandbox_enabled" not in self.model_fields_set)
+            and self.app_env == "dev"
+            and not self.personal_docker
+            and bool(re.fullmatch(r"sha256:[a-f0-9]{64}", self.skill_sandbox_image))
+        )
+
     @model_validator(mode="after")
     def _document_defaults(self) -> "Settings":
         if self.document_editor_build == "off":
             self.document_editor_enabled = False
             return self
-        bundled = self.document_editor_build == "on" and all(
-            re.fullmatch(r"sha256:[a-f0-9]{64}", image)
-            for image in (
-                self.document_engine_image,
-                self.document_hangul_image,
-                self.document_print_image,
-            )
+        local = self.app_env == "dev" and not self.document_engine_socket_dir
+
+        def pinned(image: str) -> bool:
+            return bool(re.fullmatch(r"sha256:[a-f0-9]{64}", image))
+
+        office = pinned(self.document_engine_image)
+        hangul = pinned(self.document_hangul_image)
+        bundled = (
+            self.document_editor_build == "on"
+            and office
+            and hangul
+            and pinned(self.document_print_image)
         )
         if "document_editor_enabled" not in self.model_fields_set:
-            self.document_editor_enabled = bundled or (
-                self.app_env == "dev"
-                and _local_text_editor(Path(__file__).resolve().parents[2] / "frontend")
+            self.document_editor_enabled = (
+                bundled
+                or (
+                    local
+                    and (
+                        office
+                        or hangul
+                        or pinned(self.document_studio_image)
+                        or pinned(self.document_diagram_image)
+                    )
+                )
+                or (
+                    self.app_env == "dev"
+                    and _local_text_editor(Path(__file__).resolve().parents[2] / "frontend")
+                )
             )
-        if bundled:
-            for field in (
-                "document_slide_charts_enabled",
-                "document_sheet_charts_enabled",
-                "document_word_import_enabled",
-                "document_hangul_import_enabled",
-                "document_hangul_pdf_enabled",
+        if self.document_editor_enabled:
+            for field, ready in (
+                ("document_slide_charts_enabled", local and office),
+                ("document_sheet_charts_enabled", local and office),
+                ("document_hangul_pdf_enabled", local and hangul),
+                ("document_word_import_enabled", False),
+                ("document_hangul_import_enabled", False),
             ):
-                if field not in self.model_fields_set:
+                if (bundled or ready) and field not in self.model_fields_set:
                     setattr(self, field, True)
         return self
 

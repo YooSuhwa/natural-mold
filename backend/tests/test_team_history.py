@@ -600,3 +600,34 @@ async def decision_during_authorization(db, root, child, readers, monkeypatch, f
                 await context.require_current_context(reader, fence)
         else:
             await context.require_current_context(reader, fence)
+
+
+async def test_team_restore_keeps_tool_definitions_with_and_without_credentials(db):
+    from app.authz.execution_access import Pins
+    from app.authz.execution_pins import ResourcePin
+    from app.authz.tool_definitions import DefinitionPin
+    from app.models.team import Team
+    from app.team.access import encode_pins, stored_pins
+
+    root, child = await setup(db, count=1)
+    ctx = root.fence.tenant
+    team = await db.get_one(Team, child.team_id)
+    task = await db.get_one(Task, child.task_id)
+    pin = DefinitionPin("mcp", uuid4(), "server-tool-v1", True)
+    old = ResourcePin(uuid4(), "before", "tool", uuid4(), "shared")
+    pins = Pins(
+        ctx,
+        (
+            (uuid4(), "v1"),
+            old,
+            DefinitionPin("tool", uuid4(), "free", False),
+            ResourcePin(uuid4(), "v2", "mcp_server", uuid4(), "per_user", pin),
+        ),
+    )
+    task.credential_refs = encode_pins(pins)
+    await db.commit()
+    assert await stored_pins(db, ctx, team, task.id) == pins
+    task.credential_refs = task.credential_refs.replace('"required": true', '"required": null')
+    await db.commit()
+    with pytest.raises(ContractError):
+        await stored_pins(db, ctx, team, task.id)

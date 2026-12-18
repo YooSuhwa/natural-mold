@@ -10,6 +10,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.gateway_cost import GatewayChatOpenAI
 from app.agent_runtime.model_client_cache import clear_model_cache
 from app.agent_runtime.openai_prompt_cache import ConversationCacheChatOpenAI
 from app.config import settings
@@ -22,7 +23,7 @@ PROVIDER_MAP: dict[str, type[BaseChatModel]] = {
     "google": ChatGoogleGenerativeAI,
     "custom": ChatOpenAI,
     "openrouter": ChatOpenAI,
-    "openai_compatible": ChatOpenAI,
+    "openai_compatible": GatewayChatOpenAI,
 }
 
 if settings.e2e_scripted_model_enabled:

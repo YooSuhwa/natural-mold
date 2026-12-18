@@ -201,6 +201,11 @@ async def build_tools_config(
         "credential_subject_user_id": str(subject.account_user_id),
     }
 
+    from app.authz.execution_mode import available
+    from app.authz.tool_definitions import DefinitionPin
+
+    pin_tools = available(context.tenant_id, context.org_id) and not preview
+
     def execution_fields(resolved: Any) -> dict[str, str]:
         from app.authz.execution_mode import available
 
@@ -226,6 +231,11 @@ async def build_tools_config(
             continue
         configs.append(
             {
+                **(
+                    DefinitionPin.function(context.tenant_id, tool, link.required).fields()
+                    if pin_tools
+                    else {}
+                ),
                 "tool_id": str(tool.id),
                 "definition_key": tool.definition_key,
                 "name": tool.name,
@@ -276,6 +286,7 @@ async def build_tools_config(
             "mcp_tool", mcp_link.mcp_tool_id, mcp_link.required
         )
         usable.append(mcp_tool)
+    required_links = {link.mcp_tool_id: link.required for link in mcp_links}
     for mcp_tool in usable:
         server = mcp_tool.server
         resolution = await resolver.mcp(
@@ -287,6 +298,13 @@ async def build_tools_config(
             continue
         configs.append(
             {
+                **(
+                    DefinitionPin.mcp(
+                        context.tenant_id, mcp_tool, server, required_links[mcp_tool.id]
+                    ).fields()
+                    if pin_tools
+                    else {}
+                ),
                 "tool_id": f"mcp:{mcp_tool.id}",
                 "definition_key": "mcp",
                 "name": mcp_tool.name,

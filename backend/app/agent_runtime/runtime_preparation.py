@@ -127,7 +127,34 @@ async def prepare_runtime_components_impl(
     """Build standard or trigger components before Deep Agents graph creation."""
     assert_pre_marker("prepare_runtime_components_impl")
     cfg.agent_skills = [] if cfg.goal_followup else skills_on(cfg.tool_risk, cfg.agent_skills)
+    from app.skills.intake.evidence import guard_runtime
 
+    if cfg.agent_skills:
+        async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+            await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills)
+
+    from app.chat_recovery.fence import current_run_fence
+
+    fence = current_run_fence()
+    planned = bool(
+        fence
+        and fence.contract_version == 1
+        and fence.skill_policy_mode == "enforce"
+        and cfg.run_path == "chat"
+        and cfg.room_execution is None
+        and not cfg.usage_root_agent_id
+    )
+    withheld_skills = False
+    if planned and fence and cfg.agent_skills:
+        from app.marketplace.skill_execution_profiles import checked_mounts
+
+        async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+            from app.agent_runtime.execution_plans import authorize
+
+            await authorize(runtime_db, fence, "read")
+            checked = await checked_mounts(cfg, fence, runtime_db)
+            withheld_skills = len(checked) < len(cfg.agent_skills)
+            cfg.agent_skills = checked
     last_mark = bindings.perf_counter()
 
     def mark_timing(name: str) -> None:
@@ -139,6 +166,11 @@ async def prepare_runtime_components_impl(
         last_mark = now
 
     system_prompt = bindings.system_prompt_with_temporal_context(cfg.system_prompt)
+    if withheld_skills:
+        system_prompt += (
+            "\n일부 스킬의 설치 상태나 검사 결과를 확인할 수 없습니다. "
+            "해당 스킬이 필요한 경우 사용자에게 설치와 검사 상태를 확인하도록 안내하세요."
+        )
     stored_policy = cfg.runtime_policy.source == "stored"
     filesystem_mode = cfg.runtime_policy.effective.filesystem.mode
     if not cfg.room_text_only and (not stored_policy or filesystem_mode == "artifact_write"):
@@ -355,7 +387,17 @@ async def prepare_runtime_components_impl(
             and cfg.usage_root_agent_id is None
         ):
             skill_ctx.goal_sandbox_run_id = run_id
-        if cfg.user_id and execute_skills:
+
+        async def check_mounted():
+            async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+                await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills, skill_ctx)
+
+        await check_mounted()
+        from app.agent_runtime.skill_evidence_guard import SkillEvidenceGuard
+
+        middleware.insert(0, SkillEvidenceGuard(check_mounted))
+        skill_ctx.recheck = check_mounted
+        if cfg.user_id and execute_skills and not planned:
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await bindings.resolve_runtime_credentials(skill_ctx, db=runtime_db, cfg=cfg)
             bindings.add_skill_secrets_to_run(skill_ctx, cfg)
@@ -376,6 +418,20 @@ async def prepare_runtime_components_impl(
             )
         else:
             langchain_tools.append(bindings.create_skill_execute_tool(skill_ctx))
+            if (
+                planned
+                and settings.skill_image_consent
+                and "image-generation" in skill_ctx.descriptors
+                and any(
+                    s.get("slug") == "image-generation" and s.get("_execution_adapter") == "image"
+                    for s in cfg.agent_skills or []
+                )
+            ):
+                from app.agent_runtime.skill_images import batch_tool, provider_available
+
+                async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+                    if await provider_available(runtime_db, fence, skill_ctx.agent_id):
+                        langchain_tools.append(batch_tool(skill_ctx))
             system_prompt += (
                 "\n\n## 스킬 사용 규칙\n"
                 "스킬을 사용할 때는 반드시 read_file 도구로 SKILL.md를 먼저 읽고 "

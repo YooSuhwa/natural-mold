@@ -1,5 +1,7 @@
 """Real m83 transactions deduplicate installs per company under row-lock contention."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -13,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.cookies import ACTIVE_ORG_COOKIE
 from app.authz.org_context import OrgContext
 from app.config import settings
-from app.marketplace import install_service
+from app.marketplace import dependency_plans, install_service
 from app.models.agent_blueprint import AgentBlueprint
+from app.models.installation_plan import InstallationPlan
 from app.models.marketplace import MarketplaceInstallation, MarketplaceItem
 from app.models.model import Model
 from app.models.organization import Organization
@@ -41,9 +44,10 @@ def _cookie_header(stack: SignupApp, context: OrgContext) -> str:
     return "; ".join(parts)
 
 
-async def test_real_concurrent_installers_reuse_only_their_exact_company(
+@asynccontextmanager
+async def published_template(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+) -> AsyncIterator[tuple[SignupApp, dict[str, str], UUID, OrgContext, OrgContext]]:
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
     async with signup_app(monkeypatch) as stack:
@@ -93,6 +97,55 @@ async def test_real_concurrent_installers_reuse_only_their_exact_company(
             item.owner_user_id = item.org_id = item.tenant_id = None
             await db.commit()
         second = await select_second_company(stack, csrf, "native-concurrent-install@example.com")
+        yield stack, csrf, item_id, first, second
+
+
+@pytest.mark.parametrize("path", ["install-plan", "install"])
+async def test_withdrawn_publication_during_item_lock(monkeypatch, tmp_path, path):
+    async with published_template(monkeypatch, tmp_path) as (stack, csrf, key, first, second):
+        waiting = anyio.Event()
+        responses: list[Response] = []
+        module = dependency_plans if path == "install-plan" else install_service
+        lock = module.lock_marketplace_item_install
+
+        async def observe(db: AsyncSession, *, item_id: UUID):
+            waiting.set()
+            await lock(db, item_id=item_id)
+
+        monkeypatch.setattr(module, "lock_marketplace_item_install", observe)
+
+        async def request():
+            responses.append(
+                await stack.client.post(
+                    f"/api/marketplace/items/{key}/{path}",
+                    json={},
+                    headers={**csrf, "Cookie": _cookie_header(stack, second)},
+                )
+            )
+
+        async with stack.sessions() as holder:
+            item = await holder.get_one(MarketplaceItem, key, with_for_update=True)
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(request)
+                with anyio.fail_after(20):
+                    await waiting.wait()
+                item.is_system, item.visibility = False, "private"
+                item.tenant_id, item.org_id, item.owner_user_id = (
+                    first.tenant_id,
+                    first.org_id,
+                    first.user_id,
+                )
+                await holder.commit()
+        assert responses[0].status_code == 404
+        async with stack.sessions() as db:
+            assert await db.scalar(select(InstallationPlan)) is None
+            assert await db.scalar(select(MarketplaceInstallation)) is None
+
+
+async def test_real_concurrent_installers_reuse_only_their_exact_company(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async with published_template(monkeypatch, tmp_path) as (stack, csrf, item_id, first, second):
         contexts = (first, first, second, second)
         replies: list[InstallReply] = []
         entered: list[UUID] = []

@@ -93,6 +93,7 @@ class ConnectionGuardMiddleware(AgentMiddleware):
     def __init__(self, policy: ConnectionGuardPolicy) -> None:
         super().__init__()
         self.policy = policy
+        self.skill_preflight: Any = None
         self._name = GUARD_NAME
 
     @property
@@ -113,12 +114,18 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         ai, answered = _last_step(state["messages"])
         if ai is None or not ai.tool_calls:
             return None
-        done = {message.tool_call_id for message in answered}
+        early = (
+            await self.skill_preflight.evaluate(state, preflight=True)
+            if self.skill_preflight
+            else None
+        )
+        blocked = early["messages"] if early else []
+        done = {message.tool_call_id for message in [*answered, *blocked]}
         pending = [call for call in ai.tool_calls if call["id"] not in done]
         refused = [refusal(c, code) for c in pending if (code := self.policy.denied.get(c["name"]))]
         skip = {message.tool_call_id for message in refused}
         pending = [call for call in pending if call["id"] not in skip]
-        messages: list[ToolMessage] = list(refused)
+        messages: list[ToolMessage] = [*blocked, *refused]
         jump: str | None = None
         problems, attempt, recorded = await self._problems(pending), 0, recorded_answers()
         while problems or attempt < recorded:

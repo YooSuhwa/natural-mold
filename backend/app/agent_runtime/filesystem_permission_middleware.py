@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import wraps
 from typing import Any, Final
 
@@ -114,6 +115,29 @@ def _exact_result(backend: BackendProtocol, path: str, runtime: Any) -> str:
     return path
 
 
+def _skill_entry_path(path: str, permissions: list[FilesystemPermission]) -> str:
+    """A gateway may mask the numeric middle of the mounted thread UUID as a phone."""
+    match = re.fullmatch(
+        r"/runtime/([a-f0-9]{8}-[a-f0-9])\[PHONE_MASKED\](-[a-f0-9]{12})"
+        r"((?:/agents/agent_[a-f0-9]{8})?/skills/[a-zA-Z0-9_-]+)/SKILL\.md",
+        path,
+    )
+    if not match:
+        return path
+    prefix, suffix, skill = match.groups()
+    pattern = re.compile(
+        rf"/runtime/{prefix}[0-9]{{3}}-[0-9]{{4}}-[0-9]{{4}}{suffix}{re.escape(skill)}"
+    )
+    roots = {
+        root
+        for rule in permissions
+        if rule.mode == "allow" and "read" in rule.operations
+        for root in rule.paths
+        if pattern.fullmatch(root)
+    }
+    return f"{roots.pop()}/SKILL.md" if len(roots) == 1 else path
+
+
 def _guarded_arguments(
     tool_name: str,
     backend: BackendProtocol,
@@ -128,6 +152,8 @@ def _guarded_arguments(
         raw_path = "/"
     if not isinstance(raw_path, str):
         return kwargs, False
+    if tool_name == "read_file" and "[PHONE_MASKED]" in raw_path:
+        raw_path = _skill_entry_path(raw_path, permissions)
     if tool_name == "grep" and kwargs.get("glob") is None:
         raw_path = _exact_result(backend, raw_path, kwargs.get("runtime"))
     operation = "write" if tool_name in {"write_file", "edit_file"} else "read"

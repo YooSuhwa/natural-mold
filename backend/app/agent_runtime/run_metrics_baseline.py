@@ -28,10 +28,16 @@ def baseline_completed_tool_call_source_identities(
     messages: Iterable[BaseMessage],
 ) -> frozenset[ToolCallSourceIdentity]:
     """Return completed root calls keyed by their originating assistant message."""
-    materialized = tuple(messages)
+    return baseline_tool_call_source_identities(messages, new_turn=False)
+
+
+def baseline_tool_call_source_identities(
+    messages: Iterable[BaseMessage], *, new_turn: bool
+) -> frozenset[ToolCallSourceIdentity]:
+    """Exclude earlier calls from values replay, preserving pending calls on resume."""
     identities: set[ToolCallSourceIdentity] = set()
     pending_sources: dict[str, deque[ToolCallSourceIdentity]] = defaultdict(deque)
-    for message in materialized:
+    for message in messages:
         if message.type == "tool":
             tool_call_id = getattr(message, "tool_call_id", None)
             if not isinstance(tool_call_id, str) or not pending_sources[tool_call_id]:
@@ -49,4 +55,7 @@ def baseline_completed_tool_call_source_identities(
             tool_call_id = tool_call.get("id")
             if isinstance(tool_call_id, str) and tool_call_id:
                 pending_sources[tool_call_id].append(((), message.id, tool_call_id))
+    if new_turn:
+        for pending in pending_sources.values():
+            identities.update(pending)
     return frozenset(identities)

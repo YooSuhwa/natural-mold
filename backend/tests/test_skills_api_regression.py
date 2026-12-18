@@ -183,6 +183,7 @@ class TestRuntimeDictContract:
 
 class TestLegacyRoutersStillWork:
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_legacy_text_skill_create_still_works(self, client: AsyncClient) -> None:
         resp = await client.post(
             "/api/skills",
@@ -214,6 +215,7 @@ class TestLegacyRoutersStillWork:
         assert body["kind"] == "text"
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_legacy_upload_package_still_works(self, client: AsyncClient) -> None:
         """Package upload via multipart must succeed after m41 columns added.
 
@@ -331,6 +333,7 @@ class TestResponseEmbedsAfterSliceA:
     the frontend can render badges unconditionally."""
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_text_skill_create_returns_origin_publication_installation_keys(
         self, client: AsyncClient
     ) -> None:
@@ -423,6 +426,7 @@ class TestUploadOriginKindForNewUploads:
     """
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_text_skill_create_sets_origin_kind_created_by_me(
         self, client: AsyncClient, db: AsyncSession
     ) -> None:
@@ -440,6 +444,7 @@ class TestUploadOriginKindForNewUploads:
         assert skill.is_system is False
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_legacy_upload_package_sets_origin_kind_imported_by_me(
         self, client: AsyncClient, db: AsyncSession
     ) -> None:

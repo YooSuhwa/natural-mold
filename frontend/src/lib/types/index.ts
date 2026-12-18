@@ -88,6 +88,7 @@ export interface Agent {
   last_used_at?: string | null
   image_url: string | null
   opener_questions: string[] | null
+  can_manage_model_connection?: boolean
   llm_credential_id?: string | null
   unread_count: number
   model_fallback_ids?: string[] | null
@@ -340,6 +341,7 @@ export interface Message {
   content: string
   tool_calls: ToolCallInfo[] | null
   tool_call_id: string | null
+  tool_name?: string | null
   created_at: string
   feedback?: MessageFeedbackBrief | null
   attachments?: MessageAttachmentBrief[] | null
@@ -456,6 +458,8 @@ export type SSEEventType =
   | 'moldy.excluded_capabilities'
 
 export interface ActionRequest {
+  cost_required?: boolean
+  cost_preview?: unknown
   name: string
   args: Record<string, unknown>
   description?: string

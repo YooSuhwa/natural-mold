@@ -62,26 +62,6 @@ _TOOL_GUIDELINES = (
     "- When: [specific trigger conditions, 2-4 items]\n"
     "- Caution: [what to avoid, 2-4 items]\n\n"
 )
-_PROMPT_SYNC = (
-    (
-        "5. SYNC prompt: Update system prompt when adding/removing resources\n",
-        "5. SYNC prompt: Update system prompt when removing resources or adding a "
-        "middleware, subagent or skill; never write an added tool's name or usage into it\n",
-    ),
-    (
-        "4. update_system_prompt → Add usage guidelines (skills only when explicit "
-        "behavioral changes are needed)\n",
-        "4. update_system_prompt → Add usage guidelines for a middleware or subagent (skills "
-        "only when explicit behavioral changes are needed). Skip this step for a tool: Moldy "
-        "adds the tools of each run after the prompt, so do not write its name or usage\n",
-    ),
-    (
-        "- ALWAYS update system prompt after adding/removing resources\n",
-        "- ALWAYS update system prompt after removing resources or adding a middleware, "
-        "subagent or skill\n"
-        "- NEVER write an added tool's name or usage into the system prompt\n",
-    ),
-)
 
 
 def _system_prompt() -> str:
@@ -91,15 +71,16 @@ def _system_prompt() -> str:
     prompt = _load_system_prompt()
     if not settings.tool_manifest_prompt_enabled:
         return prompt
-    prompt = prompt.replace(_TOOL_GUIDELINES, "").replace(_TEMPLATE_INTRO, _PROCEDURE_INTRO)
-    for old, new in _PROMPT_SYNC:
-        prompt = prompt.replace(old, new)
-    return prompt
+    return prompt.replace(_TOOL_GUIDELINES, "").replace(_TEMPLATE_INTRO, _PROCEDURE_INTRO)
 
 
 def _assistant_write_interrupt_on(write_tools: list[Any]) -> dict[str, Any]:
     return {
-        tool.name: {"allowed_decisions": ["approve", "edit", "reject"]}
+        tool.name: {
+            "allowed_decisions": ["approve", "reject"]
+            if tool.name == "install_inspected_skill"
+            else ["approve", "edit", "reject"]
+        }
         for tool in write_tools
         if isinstance(getattr(tool, "name", None), str) and tool.name
     }
@@ -153,6 +134,22 @@ def compile_assistant(
         if conversation_id is None
         else build_write_tools(db, agent_id, context, conversation_id=conversation_id)
     )
+    if settings.skill_intake_chat_enabled and conversation_id is not None:
+        from app.authz.conversation_scope import load_private_conversation
+        from app.database import tenant_sessions
+        from app.skills.intake.tools import build
+
+        async def check(session):
+            if not await load_private_conversation(
+                session, conversation_id, context
+            ) or not await get_agent_with_eager_load(session, agent_id, context, permission=WRITE):
+                raise agent_not_found()
+
+        inspect, install = build(
+            context, tenant_sessions(context), check, conversation=conversation_id
+        )
+        read_tools.append(inspect)
+        write_tools.extend(install)
     clarify_tools = build_clarify_tools()
     tools = read_tools + write_tools + clarify_tools
 

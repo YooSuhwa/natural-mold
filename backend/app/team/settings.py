@@ -14,14 +14,14 @@ from app.models.team import TeamSetting
 from app.team.contract import Grants
 
 
-class Policy(BaseModel):
+class TeamPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=0, strict=True)
     team_parent: StrictBool | None
     team_peer: StrictBool | None
 
 
-class PolicyView(Policy):
+class PolicyView(TeamPolicy):
     budget_enabled: bool
     ceiling: Grants
     effective: Grants
@@ -62,7 +62,7 @@ async def read_policy(
 
 
 async def save_policy(
-    db: AsyncSession, ctx: OrgContext, agent_id: UUID, patch: Policy
+    db: AsyncSession, ctx: OrgContext, agent_id: UUID, patch: TeamPolicy
 ) -> PolicyView:
     agent = await db.scalar(
         select(Agent)

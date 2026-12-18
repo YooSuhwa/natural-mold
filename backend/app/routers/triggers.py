@@ -215,19 +215,23 @@ async def run_trigger_now(
         raise trigger_not_found()
     await require_agent_run(context, trigger.agent_id, authz=authz)
 
+    from datetime import UTC, datetime
+
+    from app.agent_runtime.trigger_calendar import capture, firing_scope
     from app.agent_runtime.trigger_executor import execute_trigger
     from app.conversation_runs import triggers as trigger_jobs
 
     try:
-        handled, run = await trigger_jobs.run_now(db, context, trigger_id)
-        if not handled:
-            await db.commit()
-            executed = await execute_trigger(str(trigger_id), force=True)
-            run = (
-                await get_trigger_run(db, trigger_id, user.id, executed.id)
-                if executed is not None
-                else None
-            )
+        with firing_scope(capture(datetime.now(UTC), trigger.schedule_config, manual=True)):
+            handled, run = await trigger_jobs.run_now(db, context, trigger_id)
+            if not handled:
+                await db.commit()
+                executed = await execute_trigger(str(trigger_id), force=True)
+                run = (
+                    await get_trigger_run(db, trigger_id, user.id, executed.id)
+                    if executed is not None
+                    else None
+                )
     except trigger_service.TriggerRunInFlightError:
         raise trigger_already_running() from None
     if run is None:

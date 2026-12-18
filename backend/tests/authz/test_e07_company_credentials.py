@@ -117,3 +117,119 @@ async def test_enforced_designation_grants_and_revokes(
         assert not any(t[2] == obj and t[1] in ("allowed_org", "consumer") for t in stored(store))
         assert (await client.delete(f"{CREDENTIALS}/{body['id']}")).status_code == 204
         assert not any(t[2] == obj for t in stored(store))
+
+
+SEARCH = f"{TENANT}/search-settings/tavily"
+
+
+async def test_search_selection_version_and_scope(client: AsyncClient, db: AsyncSession) -> None:
+    assert (await client.get(SEARCH)).status_code == 403
+    await make_admin(db)
+    created = await client.post(
+        CREDENTIALS, json={**NEW, "definition_key": "tavily", "allowed_org_ids": [str(TEST_ORG_ID)]}
+    )
+    assert created.status_code == 201, created.text
+    key = created.json()["id"]
+    old = await client.get(SEARCH)
+    assert old.json()["mode"] is None
+    data = {"mode": "bound", "credential_id": key}
+    assert (await client.put(SEARCH, json=data)).status_code == 409
+    headers = {"If-Match": old.headers["etag"]}
+    saved = await client.put(SEARCH, json=data, headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["configured"] and saved.json()["designated_org_count"] == 1
+    assert SECRET not in saved.text
+    stale = await client.put(SEARCH, json=data, headers=headers)
+    assert stale.status_code == 409 and "stale_version" in stale.text
+    protected = await client.delete(f"{CREDENTIALS}/{key}")
+    assert protected.status_code == 409 and "credential_in_use" in protected.text
+    assert (
+        await client.post(SEARCH + "/probe", json={"credential_id": key, "confirm_cost": True})
+    ).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome"), [(200, "success"), (401, "failed"), (429, "failed"), (None, "unknown")]
+)
+async def test_paid_probe_one_send(
+    client: AsyncClient, db: AsyncSession, monkeypatch, status, outcome
+) -> None:
+    from sqlalchemy import select
+
+    from app.config import settings
+    from app.credentials.tester import CredentialTester, TestResult
+    from app.models.execution_contract import CompanyCharge, Reservation
+
+    await make_admin(db)
+    monkeypatch.setattr(settings, "research_company_keys", True)
+    monkeypatch.setattr(settings, "research_tavily_enabled", True)
+    monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
+    monkeypatch.setattr(settings, "execution_contract_trials", {TEST_TENANT_ID: [TEST_ORG_ID]})
+    calls = []
+
+    async def fake(self, definition, decrypted_data):
+        calls.append(definition.key)
+        return TestResult(status == 200, status, SECRET, {})
+
+    monkeypatch.setattr(CredentialTester, "run", fake)
+    created = await client.post(
+        CREDENTIALS, json={**NEW, "definition_key": "tavily", "allowed_org_ids": [str(TEST_ORG_ID)]}
+    )
+    key = created.json()["id"]
+    old = await client.get(SEARCH)
+    saved = await client.put(
+        SEARCH,
+        headers={"If-Match": old.headers["etag"]},
+        json={"mode": "disabled", "unit_price": {"currency": "USD", "amount": "0.01"}},
+    )
+    assert saved.status_code == 200
+    headers = {"Idempotency-Key": "test-only"}
+    body = {"credential_id": key, "confirm_cost": True}
+    assert (
+        await client.post(SEARCH + "/probe", headers=headers, json={**body, "confirm_cost": False})
+    ).status_code == 422
+    monkeypatch.setattr(settings, "research_tavily_enabled", False)
+    assert (await client.post(SEARCH + "/probe", headers=headers, json=body)).is_error
+    assert not calls
+    monkeypatch.setattr(settings, "research_tavily_enabled", True)
+    revision = created.json()["updated_at"]
+    consent = {
+        **body,
+        "expected_revision": revision,
+        "expected_price": {"currency": "USD", "amount": "0.01"},
+    }
+    for invalid in (
+        {"expected_revision": "2020-01-01T00:00:00"},
+        {"expected_price": {"currency": "USD", "amount": "0.02"}},
+    ):
+        stale = await client.post(SEARCH + "/probe", headers=headers, json={**consent, **invalid})
+        assert stale.status_code == 409
+        assert not calls
+    for request in (consent, body):
+        response = await client.post(SEARCH + "/probe", headers=headers, json=request)
+        assert response.status_code == 200, response.text
+        assert response.json()["outcome"] == outcome and SECRET not in response.text
+    assert calls == ["tavily"]
+    assert len((await db.scalars(select(CompanyCharge))).all()) == int(status == 200)
+    if status != 200:
+        assert await db.scalar(select(Reservation.state)) == "unknown"
+    current = await client.get(SEARCH)
+    updated = await client.put(
+        SEARCH,
+        headers={"If-Match": current.headers["etag"]},
+        json={"mode": "disabled", "unit_price": {"currency": "USD", "amount": "0.02"}},
+    )
+    assert updated.status_code == 200
+    assert (await client.post(SEARCH + "/probe", headers=headers, json=body)).status_code == 409
+    assert calls == ["tavily"]
+
+    tested = await db.get_one(Credential, UUID(key), populate_existing=True)
+    assert tested.last_tested_at and tested.last_test_result
+    assert tested.last_test_result["outcome"] == outcome
+    rotated = await client.patch(f"{CREDENTIALS}/{key}", json={"data": {"api_key": SECRET + "2"}})
+    assert rotated.status_code == 200
+    current_key = await db.get_one(Credential, UUID(key), populate_existing=True)
+    assert current_key.last_tested_at is None and current_key.last_test_result is None
+    assert (await client.post(SEARCH + "/probe", headers=headers, json=body)).status_code == 409
+    assert calls == ["tavily"]
+    assert len((await db.scalars(select(CompanyCharge))).all()) == int(status == 200)

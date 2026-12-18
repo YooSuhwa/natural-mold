@@ -269,6 +269,10 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 if not invocation.stored:
                     raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
                 return result
+        from app.agent_runtime import skill_dispatch
+
+        if skill_dispatch.guarded(fence, call):
+            return await skill_dispatch.invoke(fence, call, request, handler)
         cached = await reserve_dispatch(fence, call)
         if cached is not None:
             return _replayed(call, cached)
@@ -285,7 +289,12 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
         await _require_owner(fence)
         try:
-            with before_read_return(record_read if call.read_only else None):
+            from app.services.search_credentials import search_dispatch_scope
+
+            with (
+                before_read_return(record_read if call.read_only else None),
+                search_dispatch_scope(call) as search,
+            ):
                 response = await handler(request)
         except GraphBubbleUp:
             raise
@@ -294,6 +303,9 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 raise
             raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from exc
         if not call.read_only and isinstance(response, ToolMessage) and response.status == "error":
+            if search.rejected and not search.started and response.tool_call_id == call.call_id:
+                await _confirm(fence, call, response)
+                return response
             rejected = _rejected_result(call, response) if runtime_enabled() else None
             if rejected is None:
                 raise ToolRecoveryBlocked("recovery_effect_unconfirmed")

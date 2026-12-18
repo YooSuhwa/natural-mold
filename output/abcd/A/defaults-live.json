@@ -1,0 +1,277 @@
+{
+  "date": "2026-12-17",
+  "base": "8a72fffee6e93b22ddd2074e817411be9e49777d",
+  "model": "LiteLLM gpt-5.4-mini",
+  "effective_values_with_settings_omitted": {
+    "basic_tools_v2": true,
+    "calculator_disabled": false,
+    "research_company_keys": true,
+    "research_tavily_enabled": true,
+    "tool_installation_v2": false,
+    "execution_contract_mode": "enforce",
+    "chat_run_execution": "worker"
+  },
+  "model_totals": {
+    "http_200": 18,
+    "kinds": {
+      "skill_install": 1,
+      "chat": 16,
+      "followup": 1
+    },
+    "tokens": 142176,
+    "usd": "0.05236590",
+    "usage_rows": 8,
+    "input_tokens": 141318,
+    "output_tokens": 858
+  },
+  "http_checks": {
+    "unique_payloads": 18,
+    "unique_response_ids": 18,
+    "matched_settled_spend_events": 18,
+    "worker_chat_attempts": 16,
+    "completed_runs": 6,
+    "completed_tool_calls": 10,
+    "followup_posts": 3,
+    "followup_model_calls": 1
+  },
+  "by_case": {
+    "install": {
+      "http_200": 1,
+      "kinds": {
+        "skill_install": 1
+      },
+      "tokens": 1156,
+      "usd": "0.00272700"
+    },
+    "search_day": {
+      "http_200": 3,
+      "kinds": {
+        "chat": 3
+      },
+      "tokens": 27603,
+      "usd": "0.00912390"
+    },
+    "search_fallback": {
+      "http_200": 3,
+      "kinds": {
+        "chat": 3
+      },
+      "tokens": 27572,
+      "usd": "0.00909690"
+    },
+    "unsupported_period": {
+      "http_200": 3,
+      "kinds": {
+        "chat": 3
+      },
+      "tokens": 27564,
+      "usd": "0.00905340"
+    },
+    "org_denied": {
+      "http_200": 3,
+      "kinds": {
+        "chat": 3
+      },
+      "tokens": 27442,
+      "usd": "0.00894690"
+    },
+    "mobile_calendar_calculator": {
+      "http_200": 3,
+      "kinds": {
+        "chat": 3
+      },
+      "tokens": 23175,
+      "usd": "0.00741855"
+    },
+    "ordinary": {
+      "http_200": 1,
+      "kinds": {
+        "chat": 1
+      },
+      "tokens": 7493,
+      "usd": "0.00566850"
+    },
+    "suggestion": {
+      "http_200": 1,
+      "kinds": {
+        "followup": 1
+      },
+      "tokens": 171,
+      "usd": "0.00033075"
+    }
+  },
+  "model_calls": [
+    {
+      "case": "install",
+      "kind": "skill_install",
+      "after": "user",
+      "input": 820,
+      "output": 336,
+      "usd": "0.00272700"
+    },
+    {
+      "case": "search_day",
+      "kind": "chat",
+      "after": "user",
+      "input": 8647,
+      "output": 68,
+      "usd": "0.00679125"
+    },
+    {
+      "case": "search_day",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9349,
+      "output": 29,
+      "usd": "0.00135345"
+    },
+    {
+      "case": "search_day",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9492,
+      "output": 18,
+      "usd": "0.00097920"
+    },
+    {
+      "case": "search_fallback",
+      "kind": "chat",
+      "after": "user",
+      "input": 8638,
+      "output": 67,
+      "usd": "0.00678000"
+    },
+    {
+      "case": "search_fallback",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9339,
+      "output": 29,
+      "usd": "0.00134595"
+    },
+    {
+      "case": "search_fallback",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9481,
+      "output": 18,
+      "usd": "0.00097095"
+    },
+    {
+      "case": "unsupported_period",
+      "kind": "chat",
+      "after": "user",
+      "input": 8665,
+      "output": 70,
+      "usd": "0.00681375"
+    },
+    {
+      "case": "unsupported_period",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9369,
+      "output": 29,
+      "usd": "0.00136845"
+    },
+    {
+      "case": "unsupported_period",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9426,
+      "output": 5,
+      "usd": "0.00087120"
+    },
+    {
+      "case": "org_denied",
+      "kind": "chat",
+      "after": "user",
+      "input": 8629,
+      "output": 66,
+      "usd": "0.00676875"
+    },
+    {
+      "case": "org_denied",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9329,
+      "output": 29,
+      "usd": "0.00133845"
+    },
+    {
+      "case": "org_denied",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9384,
+      "output": 5,
+      "usd": "0.00083970"
+    },
+    {
+      "case": "mobile_calendar_calculator",
+      "kind": "chat",
+      "after": "user",
+      "input": 7549,
+      "output": 19,
+      "usd": "0.00574725"
+    },
+    {
+      "case": "mobile_calendar_calculator",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7757,
+      "output": 23,
+      "usd": "0.00091005"
+    },
+    {
+      "case": "mobile_calendar_calculator",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7807,
+      "output": 20,
+      "usd": "0.00076125"
+    },
+    {
+      "case": "ordinary",
+      "kind": "chat",
+      "after": "user",
+      "input": 7480,
+      "output": 13,
+      "usd": "0.00566850"
+    },
+    {
+      "case": "suggestion",
+      "kind": "followup",
+      "after": "user",
+      "input": 157,
+      "output": 14,
+      "usd": "0.00033075"
+    }
+  ],
+  "loopback_provider_calls": [
+    {
+      "provider": "tavily",
+      "status": 200,
+      "time_range": "probe"
+    },
+    {
+      "provider": "tavily",
+      "status": 200,
+      "time_range": "day"
+    },
+    {
+      "provider": "tavily",
+      "status": 503,
+      "time_range": "month"
+    },
+    {
+      "provider": "searxng",
+      "status": 200,
+      "time_range": "month"
+    }
+  ],
+  "external_tavily_calls": 0,
+  "notes": [
+    "Model calls validated in order against the isolated PostgreSQL spend ledger and user, model and agent daily totals. The skill installation has no agent. Estimated usage rows have six decimal places, spend events eight.",
+    "The first local browser assertion expected an automatic follow-up request on a tool turn. Tool turns suppress suggestions. Reopened that conversation without replaying it and checked the stored tool results. All model responses included.",
+    "The simulated 503 left one synthetic reservation unknown. The probe and successful search each posted one simulated USD 0.01 charge. No real provider charges were requested for search."
+  ]
+}

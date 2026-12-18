@@ -196,6 +196,16 @@ def build_skill_builder_tools(
                 "which cannot run under a session consent. Ask the user to run the "
                 "test again so it goes through an explicit approval card."
             )
+        from app.skills.intake.policy import current
+
+        async with session_factory() as db:
+            rules = await current(db, context.tenant_id)
+            if (
+                rules.mode == "enforce"
+                or rules.execution_stopped
+                or settings.app_env == "production"
+            ):
+                return "Error: test_approval_required"
         files = skill_draft_workspace.load_draft_files(workspace_path)
         slug = skill_draft_workspace.draft_slug(files)
         execution_profile = skill_draft_workspace.draft_execution_profile(workspace_path)
@@ -319,6 +329,13 @@ def build_skill_builder_tools(
             ),
         )
         tools.append(finalize_tool)
+        from app.config import settings as options
+
+        if options.skill_intake_chat_enabled:
+            from app.skills.intake.tools import build
+
+            inspect, actions = build(context, session_factory, _load_session, builder=session_uuid)
+            tools.extend([inspect, *actions])
     return tools
 
 

@@ -21,6 +21,7 @@ from tests.conftest import TEST_USER_ID
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_manual_prepare_creates_eval_set_for_existing_skill(
     client: AsyncClient,
     db: AsyncSession,
@@ -53,6 +54,7 @@ async def test_manual_prepare_creates_eval_set_for_existing_skill(
     assert "Summarize." not in json.dumps(audit_event.event_metadata)
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_manual_prepare_does_not_enqueue_run(
     client: AsyncClient,
     db: AsyncSession,

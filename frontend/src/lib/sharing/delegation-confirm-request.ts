@@ -35,9 +35,10 @@ export class DelegationDeclinedError extends Error {
 export async function updateAgentConfirmingDelegation(
   id: string,
   data: AgentUpdateRequest,
+  version?: string,
 ): Promise<Agent> {
   try {
-    return await agentsApi.update(id, data)
+    return await (version ? agentsApi.update(id, data, version) : agentsApi.update(id, data))
   } catch (error) {
     const delegations = delegationsToConfirm(error)
     if (!(error instanceof ApiError) || delegations === null) throw error
@@ -46,6 +47,6 @@ export async function updateAgentConfirmingDelegation(
       ...data,
       confirm_delegation: true,
     }
-    return agentsApi.update(id, confirmed)
+    return version ? agentsApi.update(id, confirmed, version) : agentsApi.update(id, confirmed)
   }
 }

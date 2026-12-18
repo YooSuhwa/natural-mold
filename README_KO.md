@@ -339,6 +339,33 @@ bun run --cwd office dev
 
 Vite가 출력한 로컬 주소에서 `/office/studio`를 여세요. 개발 서버를 기존 몰디 웹과 API에 연결하는 방법은 [오피스 가이드](office/README.md)에 있습니다.
 
+### 스킬 반입과 평가
+
+개인과 회사 모두 스킬을 설치하기 전에 검사합니다. 기존 스킬의 근거가 없거나 파일이 바뀌면 스킬 화면에서 다시 검사하세요. 회사가 허용한 출처만 쓸 수 있고, 공개 GitHub를 조회하기 전에 전송에 동의해야 합니다. 관리자가 저장한 빈 저장소 허용 목록은 모든 저장소를 거부합니다.
+
+로컬 개발에서는 API와 작업 워커가 같은 파일 경로와 검사기 버전을 사용해야 합니다. Docker를 실행하고 로컬에 준비한 `python:3.12-slim` 이미지와 [검사기 파일 목록](docker/skill-inspector/SHA256SUMS)의 Linux ARM64용 wheel 파일로 저장소 루트에서 설치하세요.
+
+```bash
+bash docker/skill-inspector/install.sh /path/to/wheels
+```
+
+설치 스크립트는 네트워크 없이 파일 해시를 확인하고 SkillSpector 2.14.0 이미지 ID를 `docker/skill-inspector/local-image.id`에 저장합니다. API와 워커를 재시작한 뒤 스킬 화면에서 **다시 검사**를 선택하세요. 직접 지정한 `SKILL_INSPECTOR_IMAGE`가 있으면 빈 값도 우선합니다. 검사 워커는 로컬 Docker CLI로 네트워크를 끈 컨테이너를 실행하며, 검사할 파일만 읽기 전용으로 연결합니다. 기본 Compose 워커에는 Docker 실행 권한이 없습니다. 이 절차는 호스트에서 API와 워커를 실행하는 로컬 개발용입니다. 검사 이미지나 격리 실행 환경이 없으면 관련 동작이 차단됩니다.
+
+의존성 목록이 있는 패키지는 수집한 지 7일 미만인 OSV 자료가 필요합니다. `SOURCE/PyPI/all.zip`과 `SOURCE/npm/all.zip`을 준비하고 수집 시각과 별도로 확인한 SHA-256을 입력하세요.
+
+```bash
+cd backend
+uv run --no-sync python -m app.skills.intake.osv "$SOURCE" "$DEST" "$COLLECTED_AT" "$PYPI_SHA256" "$NPM_SHA256"
+```
+
+`COLLECTED_AT`은 시간대를 포함한 ISO 8601 형식입니다. `SKILL_OSV_ROOT`를 `DEST/current`의 절대 경로로 설정하고 API와 워커를 재시작하세요. 설치 도구는 확인한 자료만 교체합니다. 버전이 불분명한 의존성은 먼저 고정하세요.
+
+공식 OSV 자료를 직접 받으려면 검사 이미지가 준비된 호스트의 `backend/`에서 `uv run --no-sync python -m scripts.refresh_skill_osv --download "$DEST"`를 실행하세요. 이 명령은 공개 PyPI·npm 자료만 내려받습니다. 전송 체크섬과 압축 구조를 확인하고 네트워크를 끈 검사기가 두 표본에서 모두 일치 항목을 찾으면 `$DEST/current`를 교체합니다. 실패하면 현재 자료를 유지합니다. 오래된 자료의 유효기간이 늘어나지 않도록 두 자료 중 더 이른 수정 시각부터 7일이 지나기 전에 다시 실행하세요. 이전 묶음은 복구용으로 남습니다. 자동 갱신은 등록하지 않습니다.
+
+비공개 채팅 반입과 평가 워커는 기본으로 켜집니다. 각각 `SKILL_INTAKE_CHAT_ENABLED=false`, `SKILL_EVALUATION_ENABLED=false`로 끌 수 있습니다. 유료 평가에는 모델과 단가 설정, 견적별 비용 승인과 외부 전송 동의가 모두 필요합니다. 설치 확인은 평가나 명령 실행을 승인하지 않습니다.
+
+LiteLLM으로 유료 평가를 실행하려면 서버의 `SKILL_EVALUATION_LITELLM_ORIGIN`에 신뢰하는 HTTPS 주소를 지정하고 시스템 모델의 OpenAI 호환 연결 주소를 해당 주소의 `/v1`으로 설정합니다. `SKILL_EVALUATION_LITELLM_CALL_MAX_USD`에는 게이트웨이에서 보장하는 수수료 포함 호출당 최대 금액을 입력합니다. 이 값이 토큰 상한 기준 비용보다 작으면 견적을 발급하지 않습니다. 게이트웨이는 요청마다 고유한 `x-litellm-call-id`와 USD 금액인 `x-litellm-response-cost`, 입력·출력 토큰 수를 반환해야 합니다. 증빙이 누락되면 해당 비용은 확인 대기로 남기고 자동으로 재전송하지 않습니다. 한도를 넘는 응답이 오면 실제 응답 금액을 기록하고 후속 호출을 중지합니다.
+
 ### 스킬 샌드박스
 
 개인용 로컬 Docker에서는 직접 올린 패키지를 포함해 조건을 충족한 모든 스킬이 같은 대화에서 각자의 작업환경을 기본으로 재사용합니다.
@@ -431,6 +458,15 @@ Docker 기본값(`MCP_GATEWAY_ENABLED=true`)에서는 외부 MCP 서버의 도�
   정지를 해제할 때는 사유가 필요합니다.
 
 ## 로컬 개발
+
+개인과 회사의 일반 개인 대화는 새 실행부터 스킬의 설치·검사 결과, 명령과 현재 권한을 확인합니다.
+기존 요청은 시작할 때의 승인 방식을 유지합니다. 회사가 기존 방식에서 새 방식으로 전환하면 이후 만든 대화부터 적용됩니다.
+검사 결과가 없거나 보류 중이면 스킬을 사용할 수 없습니다. 설치 허용만으로 명령 실행이나 외부 전송에 동의한 것으로 처리하지 않습니다.
+
+문서 작성과 도식에는 설치된 Docker 이미지의 `sha256:` ID를 각각 `DOCUMENT_STUDIO_IMAGE`, `DOCUMENT_DIAGRAM_IMAGE`로 지정합니다.
+오피스 차트와 한글 PDF에는 각각 `DOCUMENT_ENGINE_IMAGE`, `DOCUMENT_HANGUL_IMAGE`가 필요합니다.
+API와 워커에 같은 값을 사용하세요. 로컬 격리 스크립트는 `SKILL_SANDBOX_IMAGE`에 고정한 이미지가 있어야 하며 호스트에서 대신 실행하지 않습니다.
+`SKILL_SANDBOX_ENABLED=false`를 명시하면 이 경로도 중지합니다.
 
 필요한 것: [uv](https://docs.astral.sh/uv/)(Python 3.12 자동 설치), Node.js 26.15.0
 (`.node-version`)와 [Bun 1.4.5](https://bun.com/), PostgreSQL용 Docker.
@@ -560,6 +596,13 @@ PostgreSQL advisory lock을 얻어 예약 작업을 맡습니다. 리더가 연�
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | 사용자가 입력하지 않았는데 한 대화가 연달아 시작할 수 있는 런 수와 그 비용 합계 상한입니다(`0`은 상한 없음). 조직은 횟수를 더 낮출 수 있습니다. |
 | `TOOL_CONNECTION_CARD_ENABLED`, `TOOL_CONNECTION_WAIT_ENABLED`, `TOOL_CONNECTION_RUNTIME_ENABLED`, `TOOL_MANIFEST_PROMPT_ENABLED` | `true` | 새로 설치하면 연결 카드, 연결 후 자동 재개, 실행 중 재연결, 도구 정보 블록을 기본으로 사용합니다. 끌 항목은 `backend/.env`에서 `false`로 지정하고 API와 두 워커를 다시 시작합니다. 새 대기와 실행 중 재연결에는 카드가 필요합니다. 이전 클라이언트가 남은 설치는 [운영 안내](docs/operator-setup.md) 14절을 따릅니다. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | 공식 OpenAI API 캐시 키를 사용할 조직의 초기 목록. 회사 설정 → 모델에서 이 회사에 해당하는 조직을 확인하고 저장하면 다음 런부터 회사 목록을 쓴다. 빈 목록도 회사 설정으로 적용한다. 같은 선택을 다시 저장해도 변경 이력이 늘지 않는다. ‘설치 설정 따르기’로 되돌릴 수 있다. |
+| `SKILL_POLICY_MODE` | `enforce` | 개인 대화의 실행 계획과 승인을 검사합니다. `compare`는 비교 기록용이며 `legacy`는 기존 방식입니다. |
+| `SKILL_INTERNAL_AUTO` | `true` | 검증된 내부 문서 작업만 자동 실행합니다. 사용자·회사 제한과 별도 승인 규칙이 우선합니다. |
+| `SKILL_IMAGE_CONSENT` | `true` | 사진 비용과 전송 내용을 확인하는 절차를 제공합니다. 전송하려면 당사자의 승인이 필요합니다. |
+| `SKILL_IMAGE_PROVIDERS` | 생략 | 검증된 공급자를 사용합니다. `openai`, `openrouter`, `openai_compatible`, `apimaster` 중 허용할 이름을 JSON 배열로 지정할 수 있습니다. `[]`는 새 전송을 모두 차단합니다. |
+| `IMAGE_MODEL_CONTRACTS_FILE` | 빈 값 | [등록 모델의 비용과 결과 확인](#등록-모델의-비용과-결과-확인)에 쓰는 검증된 요금표 파일의 절대 경로입니다. |
+| `IMAGE_MODEL_RESULTS_FILE` | 빈 값 | 응답이 유실된 등록 모델의 최종 처리 기록을 대조할 때만 사용합니다. |
+| `SKILL_APIMASTER_CONTRACTS_FILE` | 빈 값 | 이전에 설정한 APIMaster 계정별 요금표와 영수증 조회용 파일의 절대 경로입니다. |
 | `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 OpenSandbox에서 격리 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, 빈 값 | 샌드박스 서버 주소와 키. Docker 스택이 둘 다 설정합니다(`opensandbox:8090`, 생성된 키). |
 | `SKILL_SANDBOX_USE_SERVER_PROXY` | `false` (Docker 스택은 `true`) | 서버를 거쳐 샌드박스에 접속. 백엔드가 컨테이너 안에 있을 때 필요합니다. |
@@ -576,6 +619,62 @@ LLM 키는 화면에서 등록하는 것을 권장합니다. 개발 환경에서
 `ANTHROPIC_API_KEY` 같은 변수를 기동 시 시스템 자격 증명으로 옮기고, 운영 환경은
 이 과정을 건너뜁니다. 도구 키(Tavily, 네이버, Google)는
 [docs/tool-setup-guide.md](docs/tool-setup-guide.md)에 있습니다.
+
+### 사진 생성과 편집 연결
+
+대화에서 연결이 필요할 때 **다시 연결**을 누르면 설정 창이 열립니다. 저장한 뒤 대화로 돌아와 **다시 시도**를 누르세요. 창을 닫거나 연결을 저장해도 메시지와 사진을 자동으로 보내지 않습니다.
+
+- **대화 모델**은 기존 모델 목록에서 선택합니다. 소유자는 자신의 활성 API 키를 지정하거나 기본 연결을 사용할 수 있습니다. 에이전트에 저장하면 이후 대화에도 적용됩니다. 공유 에이전트의 연결 위임과 회사의 키 사용 제한도 적용됩니다.
+- **이미지 모델**은 관리자가 모델 설정에서 등록하거나 기존 모델을 수정할 때 **이미지 출력 지원**을 선택합니다. 이미지 입력만 지원하는 모델은 대상에서 제외합니다. 사진 스킬의 기존 연결을 고르거나 **OpenAI Compatible Endpoint**를 새로 등록하세요. 등록된 이미지 모델을 선택하면 주소와 모델 이름이 채워집니다. 이 주소의 키를 입력하세요. 주소를 바꾸면 이전 주소의 키를 복사하지 마세요.
+- 사진 스킬은 본인이 연결한 `image_endpoint`만 사용합니다. 회사나 플랫폼이 서비스용으로 설정한 이미지 생성 키를 개인 작업에 자동으로 쓰지 않습니다. 에이전트에 별도 키가 고정되어 있다면 해당 연결이 우선합니다.
+- 개인 채팅에서 설치 검사와 실행 프로필이 일치하고 격리 엔진을 사용할 수 있어야 합니다. 연결과 요금표를 다시 확인한 뒤 사진 설명, 참조 파일, 전송 대상과 최대 금액을 보여줍니다. 승인한 범위에서만 한 장씩 전송합니다. 모델, 연결 버전, 내용, 요금이 바뀌면 기존 승인을 사용할 수 없습니다. `legacy`와 `compare`에서는 이 연결로 사진을 전송할 수 없습니다.
+
+#### 등록 모델의 비용과 결과 확인
+
+모델을 등록하면 목록에서 선택할 수 있습니다. 유료 호출에는 별도로 확인한 요금 근거가 필요합니다. API와 두 워커에 같은 관리자 전용 JSON 배열 파일을 지정하세요. 각 파일은 최대 1 MiB입니다. API 키는 넣지 마세요.
+
+`IMAGE_MODEL_CONTRACTS_FILE`의 각 항목에는 다음 정보를 넣습니다.
+
+- `model_id`, `provider`, `model`, `base_url`은 등록된 모델 UUID, 공급자, 모델 이름, HTTPS 주소입니다. 공식 OpenAI와 OpenRouter는 각각 `https://api.openai.com/v1`, `https://openrouter.ai/api/v1`만 허용합니다. 호환 엔드포인트는 등록한 주소와 일치해야 합니다.
+- `version`, `expires_at`, `evidence_sha256`은 요금표 버전, 시간대가 있는 만료 시각, 검증 자료의 SHA-256입니다. `maximum_usd`와 `fixed_usd`는 한 장당 상한과 성공 시 확정되는 고정 요금을 소수점 이하 8자리 이내의 문자열로 적습니다. 이 요금이 적용되는 모든 연결과 요청 조합에서 실제로 보장돼야 합니다. 변동 단가를 임의로 넣지 마세요.
+- `operations`에는 이미지 API가 지원하는 `generations`, `edits`를 넣거나 대화형 이미지 생성에 `["chat"]`을 지정합니다. OpenRouter는 대화형 생성만 허용합니다. `sizes`는 검증한 이미지 크기 배열입니다. 대화형 요청은 반환 크기를 지정하지 않을 수 있으므로 지원되는 모든 출력에서 요금이 같아야 합니다.
+- 동기 응답의 인라인 이미지, 같은 요청 키의 중복 처리 방지, 키별 최종 결과 확인을 검증한 경우에만 `inline_result`와 `idempotency_verified`를 `true`로 지정하세요. 외부 결과 URL을 추가로 열지 않습니다. 이전 요금표는 `lookup_only: true`로 보관할 수 있습니다.
+
+응답 유실 시 새로 전송하지 말고 공급자의 최종 내역을 확인하세요. 관리자는 확인한 기록을 `IMAGE_MODEL_RESULTS_FILE`에 넣고 아래의 `skill_receipts` 명령으로 대조합니다. 각 기록은 원래 `request_key`, `model_id`, `credential_id`, 연결 `revision`, 공급자 `submission_id`, `status`(`accepted` 또는 `not_accepted`), 달러 금액 문자열 `amount_usd`, 최종 확정을 뜻하는 `billing_final`과 `acceptance_final`(모두 `true`), 증빙의 `evidence_sha256`이 필요합니다. 확정 내역은 관리자가 검증하며 파일 자체에는 공급자 전자서명 검증 기능이 없습니다. 중복되거나 원 요청과 맞지 않는 내역으로는 예약을 해제하지 않습니다.
+
+#### 기존 APIMaster 연결
+
+기존 `https://apimaster.ai/v1` 연결과 `gpt-image-2` 모델의 계정별 설정도 계속 사용할 수 있습니다.
+
+관리자는 [생성과 편집 규격](https://apimaster.ai/docs/en/api/images/gpt-image-2)과 [중복 방지와 영수증 조회 규격](https://apimaster.ai/docs/en/api/images/idempotency)을 확인하세요. 공개 단가만 보고 상한을 추정하지 마세요. 계정에 적용되는 요청당 최대 청구액, 같은 키의 중복 방지와 결과 조회, 최종 달러 금액 대사, 동기 응답의 인라인 이미지 반환을 확인한 뒤에만 등록하세요. URL을 받아 추가로 내려받는 경로는 지원하지 않습니다.
+
+API와 두 워커가 읽을 수 있는 동일한 서버 관리 파일을 `SKILL_APIMASTER_CONTRACTS_FILE`로 지정합니다. 사용자 업로드와 분리하고 관리자만 수정할 수 있게 하세요. 파일은 1 MiB 이하의 JSON 배열입니다. 다음은 형식 예시입니다. 실제 요금과 계정 정보는 검증 기록으로 채우세요. API 키나 개인 정보는 넣지 마세요.
+
+```json
+[
+  {
+    "credential_id": "<연결 UUID>",
+    "revision": "<연결의 connection_revision>",
+    "account": "<공급자 계정의 고정 식별자>",
+    "version": "<요금표 버전>",
+    "maximum_usd": "<한 장당 달러 상한을 소수점 이하 8자리 이내로 표기>",
+    "expires_at": "<시간대가 포함된 ISO 8601 만료 시각>",
+    "sizes": ["1024x1024", "1536x864"],
+    "operations": ["generations", "edits"],
+    "inline_result": true,
+    "evidence_sha256": "<검증 자료의 SHA-256 소문자 64자리>"
+  }
+]
+```
+
+- 검증한 크기와 작업만 기재하세요. 상한은 등록한 모든 조합과 허용할 참조 이미지 수에 적용되어야 합니다. 서버는 관리자가 확인한 기록을 신뢰하고 승인 시점의 값과 비교합니다. 증빙 해시는 자료를 식별하는 값이며 공급자가 발급한 전자서명을 검증하지는 않습니다.
+- 같은 연결 버전에 신규 전송용 기록은 하나만 두세요. 변경 전 기록은 `"lookup_only": true`를 추가해 미확정 비용 조회용으로 남길 수 있습니다. 만료된 기록으로 새 전송은 불가능합니다. 연결이 해제되거나 키가 바뀌면 원래 계정의 기록을 별도로 확인해야 합니다.
+- 전송 중지는 `SKILL_IMAGE_CONSENT=false` 또는 `SKILL_IMAGE_PROVIDERS=[]`로 설정하고 API와 두 워커에 반영하세요. 승인이나 정산 기록은 유지됩니다.
+
+#### 공통 중지와 비용 대조
+
+- 응답을 잃었다면 같은 요청을 다시 보내지 마세요. 서버에서 DB와 원래 연결에 접근할 수 있는 담당자가 `backend/`에서 `python -m app.services.skill_receipts TENANT_UUID ORG_UUID ITEM_UUID`로 원래 키의 최종 금액만 조회하고 대사할 수 있습니다. 사진을 내려받거나 새로 만들지 않습니다.
+- 공급자가 생성 전 미접수와 최종 무과금을 모두 확인한 경우에만 위 명령에 `--confirm-unsent`를 붙여 예약을 해제하세요. 실행 호스트와 OS 사용자 번호로 만든 감사 식별자와 근거가 기록됩니다. 응답 지연, 조회 실패, 접수 여부가 불확실한 환불은 미처리 증명이 되지 않습니다.
 
 ## 테스트
 

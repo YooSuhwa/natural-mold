@@ -15,12 +15,12 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from sqlalchemy import Select, and_, exists, or_, select, text
+from sqlalchemy import Select, exists, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.credentials import service as credential_service
-from app.credentials.tenant_encryption import TENANT_KEY_PREFIX
+from app.credentials.tenant_encryption import TENANT_KEY_PREFIX, company_key_predicate
 from app.models.credential import Credential
 from app.models.organization import Tenant
 from app.security import tenant_keys
@@ -60,7 +60,7 @@ async def rotate_credentials_to_active_key(
         await rotate_outbox(db, batch_size)
     stale = Credential.key_id != active_key_id
     if settings.tenant_data_keys_enabled:
-        stale = or_(stale, and_(Credential.tenant_id.is_not(None), Credential.is_system.is_(False)))
+        stale = or_(stale, company_key_predicate())
     rotated = await _re_encrypt_matching(
         select(Credential).where(~Credential.key_id.startswith(TENANT_KEY_PREFIX), stale),
         session_factory=session_factory,
@@ -117,7 +117,7 @@ async def re_encrypt_tenant_rows(
     return await _re_encrypt_matching(
         select(Credential).where(
             Credential.tenant_id == tenant_id,
-            Credential.is_system.is_(False),
+            company_key_predicate(),
             Credential.key_id != TENANT_KEY_PREFIX + key.key_id,
         ),
         session_factory=session_factory,
@@ -156,7 +156,7 @@ async def _close_legacy_01(
                 select(
                     exists().where(
                         Credential.tenant_id == tenant_id,
-                        Credential.is_system.is_(False),
+                        company_key_predicate(),
                         ~Credential.key_id.startswith(TENANT_KEY_PREFIX),
                     )
                 )

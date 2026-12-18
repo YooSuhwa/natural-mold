@@ -1,0 +1,424 @@
+{
+  "date": "2026-12-17",
+  "base": "dc512bbe8f51d677c95b189d13415f4b4a7de569",
+  "model": "LiteLLM gpt-5.4-mini",
+  "all_observed": {
+    "http_200": 39,
+    "kinds": {
+      "skill_install": 2,
+      "chat": 36,
+      "followup": 1
+    },
+    "tokens": 306967,
+    "usd": "0.13907760"
+  },
+  "all_matched": {
+    "http_200": 38,
+    "kinds": {
+      "chat": 36,
+      "skill_install": 1,
+      "followup": 1
+    },
+    "tokens": 305750,
+    "usd": "0.13669485"
+  },
+  "acceptance": {
+    "http_200": 27,
+    "kinds": {
+      "skill_install": 1,
+      "chat": 25,
+      "followup": 1
+    },
+    "tokens": 219907,
+    "usd": "0.08685165"
+  },
+  "mcp_db": {
+    "http_200": 14,
+    "kinds": {
+      "chat": 14
+    },
+    "tokens": 108094,
+    "usd": "0.06142260",
+    "usage_rows": 14
+  },
+  "search_db": {
+    "http_200": 24,
+    "kinds": {
+      "skill_install": 1,
+      "chat": 22,
+      "followup": 1
+    },
+    "tokens": 197656,
+    "usd": "0.07527225",
+    "usage_rows": 11
+  },
+  "unmatched_before": [
+    {
+      "case": "pre_install",
+      "kind": "skill_install",
+      "after": "user",
+      "input": 825,
+      "output": 392,
+      "usd": "0.00238275"
+    }
+  ],
+  "matched_prior_and_retests": [
+    {
+      "case": "blocked_resume",
+      "kind": "chat",
+      "after": "user",
+      "input": 7695,
+      "output": 17,
+      "usd": "0.00584775"
+    },
+    {
+      "case": "pre_success",
+      "kind": "chat",
+      "after": "user",
+      "input": 7669,
+      "output": 17,
+      "usd": "0.00582825"
+    },
+    {
+      "case": "pre_success",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7708,
+      "output": 8,
+      "usd": "0.00071940"
+    },
+    {
+      "case": "pre_cancel",
+      "kind": "chat",
+      "after": "user",
+      "input": 7695,
+      "output": 17,
+      "usd": "0.00584775"
+    },
+    {
+      "case": "pre_error",
+      "kind": "chat",
+      "after": "user",
+      "input": 7707,
+      "output": 17,
+      "usd": "0.00585675"
+    },
+    {
+      "case": "pre_error",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7768,
+      "output": 4,
+      "usd": "0.00074640"
+    },
+    {
+      "case": "mcp_success",
+      "kind": "chat",
+      "after": "user",
+      "input": 7683,
+      "output": 17,
+      "usd": "0.00583875"
+    },
+    {
+      "case": "mcp_success",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7722,
+      "output": 8,
+      "usd": "0.00072990"
+    },
+    {
+      "case": "mcp_cancel",
+      "kind": "chat",
+      "after": "user",
+      "input": 7699,
+      "output": 17,
+      "usd": "0.00585075"
+    },
+    {
+      "case": "mcp_error",
+      "kind": "chat",
+      "after": "user",
+      "input": 7699,
+      "output": 17,
+      "usd": "0.00585075"
+    }
+  ],
+  "matched_final_mcp": [
+    {
+      "case": "mcp_success",
+      "kind": "chat",
+      "after": "user",
+      "input": 7703,
+      "output": 17,
+      "usd": "0.00585375"
+    },
+    {
+      "case": "mcp_success",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7742,
+      "output": 8,
+      "usd": "0.00074490"
+    },
+    {
+      "case": "mcp_cancel",
+      "kind": "chat",
+      "after": "user",
+      "input": 7691,
+      "output": 17,
+      "usd": "0.00584475"
+    },
+    {
+      "case": "mcp_error",
+      "kind": "chat",
+      "after": "user",
+      "input": 7715,
+      "output": 17,
+      "usd": "0.00586275"
+    }
+  ],
+  "matched_search_and_install": [
+    {
+      "case": "install",
+      "kind": "skill_install",
+      "after": "user",
+      "input": 826,
+      "output": 310,
+      "usd": "0.00201450"
+    },
+    {
+      "case": "masked_denied",
+      "kind": "chat",
+      "after": "user",
+      "input": 8597,
+      "output": 62,
+      "usd": "0.00672675"
+    },
+    {
+      "case": "paid_search",
+      "kind": "chat",
+      "after": "user",
+      "input": 8615,
+      "output": 64,
+      "usd": "0.00674925"
+    },
+    {
+      "case": "paid_search",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9312,
+      "output": 29,
+      "usd": "0.00132570"
+    },
+    {
+      "case": "paid_search",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9454,
+      "output": 18,
+      "usd": "0.00095070"
+    },
+    {
+      "case": "fallback",
+      "kind": "chat",
+      "after": "user",
+      "input": 8651,
+      "output": 68,
+      "usd": "0.00679425"
+    },
+    {
+      "case": "fallback",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9352,
+      "output": 29,
+      "usd": "0.00135570"
+    },
+    {
+      "case": "fallback",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9493,
+      "output": 18,
+      "usd": "0.00097995"
+    },
+    {
+      "case": "period_denied",
+      "kind": "chat",
+      "after": "user",
+      "input": 8651,
+      "output": 68,
+      "usd": "0.00679425"
+    },
+    {
+      "case": "period_denied",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9352,
+      "output": 29,
+      "usd": "0.00135570"
+    },
+    {
+      "case": "period_denied",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9408,
+      "output": 5,
+      "usd": "0.00085770"
+    },
+    {
+      "case": "policy_denied",
+      "kind": "chat",
+      "after": "user",
+      "input": 8642,
+      "output": 67,
+      "usd": "0.00678300"
+    },
+    {
+      "case": "policy_denied",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9342,
+      "output": 29,
+      "usd": "0.00134820"
+    },
+    {
+      "case": "policy_denied",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9396,
+      "output": 5,
+      "usd": "0.00084870"
+    },
+    {
+      "case": "ordinary",
+      "kind": "chat",
+      "after": "user",
+      "input": 7476,
+      "output": 16,
+      "usd": "0.00567900"
+    },
+    {
+      "case": "suggestion",
+      "kind": "followup",
+      "after": "user",
+      "input": 159,
+      "output": 15,
+      "usd": "0.00018675"
+    },
+    {
+      "case": "mobile",
+      "kind": "chat",
+      "after": "user",
+      "input": 7746,
+      "output": 29,
+      "usd": "0.00594000"
+    },
+    {
+      "case": "mobile",
+      "kind": "chat",
+      "after": "tool",
+      "input": 7888,
+      "output": 6,
+      "usd": "0.00075900"
+    },
+    {
+      "case": "mounted",
+      "kind": "chat",
+      "after": "user",
+      "input": 8523,
+      "output": 56,
+      "usd": "0.00664425"
+    },
+    {
+      "case": "mounted",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9212,
+      "output": 29,
+      "usd": "0.00133710"
+    },
+    {
+      "case": "mounted",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9354,
+      "output": 6,
+      "usd": "0.00090810"
+    },
+    {
+      "case": "masked_literal",
+      "kind": "chat",
+      "after": "user",
+      "input": 8548,
+      "output": 54,
+      "usd": "0.00665400"
+    },
+    {
+      "case": "masked_literal",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9235,
+      "output": 29,
+      "usd": "0.00135435"
+    },
+    {
+      "case": "masked_literal",
+      "kind": "chat",
+      "after": "tool",
+      "input": 9377,
+      "output": 6,
+      "usd": "0.00092535"
+    }
+  ],
+  "local_search_http": [
+    {
+      "provider": "tavily",
+      "status": 200,
+      "time_range": "probe"
+    },
+    {
+      "provider": "tavily",
+      "status": 200,
+      "time_range": "day"
+    },
+    {
+      "provider": "tavily",
+      "status": 503,
+      "time_range": "month"
+    },
+    {
+      "provider": "searxng",
+      "status": 200,
+      "time_range": "month"
+    },
+    {
+      "provider": "tavily",
+      "status": 200,
+      "time_range": "day"
+    },
+    {
+      "provider": "tavily",
+      "status": 200,
+      "time_range": "day"
+    },
+    {
+      "provider": "tavily",
+      "status": 200,
+      "time_range": "day"
+    }
+  ],
+  "local_mcp_writes": {
+    "before_error": 2,
+    "after_error": 1,
+    "after_cancel": 1,
+    "after_success": 1
+  },
+  "notes": [
+    "Synthetic isolated accounts. Per HTTP call, send, status, completion identity and gateway cost measured independently of SQL. All 39 response identities distinct. No request identifiers or prompts retained here.",
+    "The first evaluation generation precedes instrumentation of the specific install prompt. Correlated by installation time, generated set and absence of chat runs. Not backfilled.",
+    "Acceptance excludes intermediate MCP runs and the failed pre-fix masked file read. The ledger checks include both. Cancel during the tool and an error after writing intentionally stop the run.",
+    "Provider HTTP is local. A 503 remains unknown in the separate search budget. Probes during preliminary setup excluded from local_search_http. Gateway values are not provider invoices."
+  ]
+}

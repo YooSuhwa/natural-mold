@@ -32,7 +32,7 @@ export function CompanyCredentialDialog({
   const tCommon = useTranslations('orgAdmin.common')
   const tValidation = useTranslations('shared.validation')
   const errorMessage = useOrgErrorMessage()
-  const { data: definitions } = useCredentialTypes()
+  const { data: definitions } = useCredentialTypes(true)
   const { create, update } = useTenantCredentialMutations(tenantId)
   const shareable = (definitions ?? []).filter((definition) => !definition.personal)
   const [definitionKey, setDefinitionKey] = useState(credential?.definition_key ?? '')
@@ -150,7 +150,12 @@ export function CompanyCredentialDialog({
           {tCommon('cancel')}
         </Button>
         <Button
-          disabled={pending || name.trim() === '' || (credential === null && !definition)}
+          disabled={
+            pending ||
+            (definitionKey === 'tavily' && orgIds.length === 0) ||
+            name.trim() === '' ||
+            (credential === null && !definition)
+          }
           onClick={submit}
         >
           {t('save')}

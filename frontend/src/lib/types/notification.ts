@@ -19,6 +19,7 @@ export type NotificationKind =
   | 'approval.decided'
   | 'emergency_stop.applied'
   | 'emergency_stop.released'
+  | 'skill.inspection'
   | 'memory.consolidation_stopped'
   | 'workflow.notify'
   | WorkNotificationKind

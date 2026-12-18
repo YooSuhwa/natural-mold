@@ -1,5 +1,7 @@
 'use client'
 
+import { ImageConsent, readCost, validCostChoices } from '@/components/approvals/image-consent'
+
 import { useApprovalNavigation } from '../approval-navigation'
 import { ConversationRecipient } from '@/components/shared/conversation-recipient'
 import { escapeWithin } from '@/lib/display/escape-within'
@@ -42,6 +44,8 @@ interface ApprovalArgs {
   hitl_interrupt_id?: string | null
   allowed_decisions?: StandardDecision['type'][]
   session_consent_eligible?: boolean
+  cost_required?: boolean
+  cost_preview?: unknown
 }
 
 type Decision = 'approved' | 'modified' | 'rejected'
@@ -252,7 +256,17 @@ function ApprovalFields({
   const approvalId = args?.approval_id ?? `approval-${fallbackId}`
 
   const isPending = status.type !== 'complete' && status.type !== 'running' && result == null
-  const expiresAt = hitl?.deadlineFor?.(args?.hitl_interrupt_id, args?.hitl_action_index)
+  const paid = args?.cost_required === true || args?.cost_preview != null
+  const cost = readCost(args?.cost_preview, args?.hitl_action_index)
+  const validPayment = !!cost && validCostChoices(args?.allowed_decisions)
+  const [reviewedCost, setReviewedCost] = useState<string | null>(null)
+  const quote = paid ? JSON.stringify(cost) : null
+  const deadline = hitl?.deadlineFor?.(args?.hitl_interrupt_id, args?.hitl_action_index)
+  const expiresAt =
+    cost &&
+    (deadline === undefined || (deadline && Date.parse(cost.expires_at) < Date.parse(deadline)))
+      ? cost.expires_at
+      : deadline
   const { expired, invalid, isUrgent, formatted, hasDeadline } = useApprovalDeadline({
     approvalId,
     expiresAt,
@@ -272,12 +286,21 @@ function ApprovalFields({
     localResult?.decision !== 'rejected' &&
     (!recipient ||
       (reviewed && (reviewed.id !== recipient.id || reviewed.title !== recipient.title)))
+  const changedQuote =
+    localResult?.decision === 'approved' && (reviewedCost !== quote || (paid && !validPayment))
+  const blockBatch =
+    recipientBlocked ||
+    (grouped &&
+      isPending &&
+      !multi?.completed &&
+      !multi?.confirmed(actionIndex ?? -1) &&
+      ((paid && !localResult) || changedQuote || (paid && expired)))
   const setBlocked = multi?.setBlocked
   useLayoutEffect(() => {
-    if (!recipientBlocked || !setBlocked || typeof actionIndex !== 'number') return
+    if (!blockBatch || !setBlocked || typeof actionIndex !== 'number') return
     setBlocked(actionIndex, true)
     return () => setBlocked(actionIndex, false)
-  }, [actionIndex, recipientBlocked, setBlocked])
+  }, [actionIndex, blockBatch, setBlocked])
   const destination =
     grouped && args.tool_name === 'send_to_conversation' && permitted ? (
       <div className="wrap-anywhere text-sm font-medium">
@@ -305,6 +328,7 @@ function ApprovalFields({
           standardDecision,
           displayText,
           args?.hitl_interrupt_id,
+          cost?.expires_at,
         )
         return
       }
@@ -319,11 +343,11 @@ function ApprovalFields({
       }
       await hitl?.onResumeDecisions([standardDecision], displayText)
     },
-    [actionIndex, args, grouped, hitl, multi],
+    [actionIndex, args, cost?.expires_at, grouped, hitl, multi],
   )
 
   const canEdit =
-    !!args?.allowed_decisions?.includes('edit') && fields.some((field) => field.editable)
+    !paid && !!args?.allowed_decisions?.includes('edit') && fields.some((field) => field.editable)
   const rejecting = decision === 'rejected'
   const reviewing = showEdit || rejecting
   const [restoreFocus, setRestoreFocus] = useState<'edit' | 'reject' | null>(null)
@@ -350,7 +374,8 @@ function ApprovalFields({
       if (!canRespond || !isPending || submitting || localResult !== null) return false
       if (locked.current || (expiresAt !== undefined && !(parseDeadline(expiresAt) > Date.now())))
         return false
-      if (d !== 'rejected' && recipientBlocked) return false
+      if (d !== 'rejected' && (recipientBlocked || (paid && (!validPayment || d !== 'approved'))))
+        return false
       if (d === 'modified' && !draft) return false
       locked.current = true
       setResumeError(null)
@@ -372,7 +397,7 @@ function ApprovalFields({
       }
 
       const standardDecision = toDecision(d, resumeResponse, args?.tool_name, {
-        sessionScope: args?.session_consent_eligible === true && consentSession,
+        sessionScope: !paid && args?.session_consent_eligible === true && consentSession,
       })
       try {
         await resumeDecision(standardDecision, styles[d].label)
@@ -388,6 +413,7 @@ function ApprovalFields({
       if (!grouped && addResult) addApprovalResultIfSupported(addResult, response)
       if (recipient && d !== 'rejected') setReviewed(recipient)
       setEdits({})
+      if (grouped && d === 'approved') setReviewedCost(quote)
       setLocalResult(response)
       setSubmitting(false)
       return true
@@ -411,6 +437,10 @@ function ApprovalFields({
       args,
       resumeDecision,
       consentSession,
+      paid,
+      validPayment,
+      quote,
+      setReviewedCost,
     ],
   )
 
@@ -435,6 +465,7 @@ function ApprovalFields({
   )
   const noReviewConfig = Array.isArray(args?.allowed_decisions) && allowedDecisions.size === 0
   const canApprove =
+    (!paid || (validPayment && !expired)) &&
     !recipientBlocked &&
     !noReviewConfig &&
     (allowedDecisions.size === 0 || allowedDecisions.has('approve'))
@@ -448,6 +479,7 @@ function ApprovalFields({
       !multi ||
       typeof idx !== 'number' ||
       !canRespond ||
+      paid ||
       !canApprove ||
       localResult !== null ||
       decision !== null ||
@@ -462,6 +494,7 @@ function ApprovalFields({
     multi,
     canRespond,
     canApprove,
+    paid,
     localResult,
     decision,
     showEdit,
@@ -488,6 +521,8 @@ function ApprovalFields({
     return (
       <div className="space-y-2 border-b py-3" data-testid={cardTestId} hidden={!groupedActive}>
         {destination}
+        {paid && <ImageConsent cost={cost} />}
+        {changedQuote && <p role="alert">{t('quoteChanged')}</p>}
         <ApprovalSummary
           title={label.display_name}
           description={label.description}
@@ -574,6 +609,7 @@ function ApprovalFields({
       {...escapeWithin(reviewing && !submitting ? cancelReview : undefined)}
     >
       {destination}
+      {paid && <ImageConsent cost={cost} />}
       {!grouped && permitted && args?.tool_name === 'send_to_conversation' && (
         <ConversationRecipient id={toolArgs.conversation_id} />
       )}
@@ -607,28 +643,32 @@ function ApprovalFields({
         </p>
       )}
 
-      {args?.session_consent_eligible === true && canApprove && !reviewing && !submitting && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <input
-            id={`${approvalId}-session-consent`}
-            type="checkbox"
-            aria-label={t('allowForSession')}
-            checked={consentSession}
-            disabled={!canRespond}
-            onChange={(e) => {
-              setConsentSession(e.target.checked)
-              onInteract()
-            }}
-            data-testid="approval-session-consent"
-            className="size-3.5 accent-primary"
-          />
-          <label htmlFor={`${approvalId}-session-consent`} className="cursor-pointer">
-            {t('allowForSession')}
-          </label>
-        </div>
-      )}
+      {!paid &&
+        args?.session_consent_eligible === true &&
+        canApprove &&
+        !reviewing &&
+        !submitting && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <input
+              id={`${approvalId}-session-consent`}
+              type="checkbox"
+              aria-label={t('allowForSession')}
+              checked={consentSession}
+              disabled={!canRespond}
+              onChange={(e) => {
+                setConsentSession(e.target.checked)
+                onInteract()
+              }}
+              data-testid="approval-session-consent"
+              className="size-3.5 accent-primary"
+            />
+            <label htmlFor={`${approvalId}-session-consent`} className="cursor-pointer">
+              {t('allowForSession')}
+            </label>
+          </div>
+        )}
 
-      {showConversationGrant && canRespond && canApprove && !reviewing && !submitting ? (
+      {!paid && showConversationGrant && canRespond && canApprove && !reviewing && !submitting ? (
         <ConversationGrantButton tool={args?.tool_name} />
       ) : null}
 
@@ -711,7 +751,7 @@ function ApprovalFields({
               className="moldy-action-pill moldy-status-success"
             >
               <CheckIcon className="size-3" />
-              {t('approve')}
+              {cost ? t(cost.items.length === 2 ? 'approvePair' : 'approveOne') : t('approve')}
             </button>
           )}
         </div>

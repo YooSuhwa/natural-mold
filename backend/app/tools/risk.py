@@ -168,6 +168,7 @@ def builtin_tool_risk(definition_key: str) -> ToolRiskMetadata:
         "builtin:web_scraper",
         "builtin:current_datetime",
         "builtin:resolve_relative_date",
+        "builtin:calculator",
         "builtin:e2e_scripted_search",
         "builtin:e2e_ui_data_demo",
     }:

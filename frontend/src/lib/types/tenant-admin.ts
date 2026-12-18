@@ -33,7 +33,11 @@ export interface CompanyExecutionSettings {
   timezone: string
   schedules_max_per_user: number | null
   registration_policy: RegistrationPolicy | null
-  runtime: { artifact_write: CompanyCapabilitySetting; todo: CompanyCapabilitySetting }
+  runtime: {
+    skill_approvals?: 'legacy' | 'verified'
+    artifact_write: CompanyCapabilitySetting
+    todo: CompanyCapabilitySetting
+  }
 }
 
 export interface TenantPolicies {
@@ -222,4 +226,22 @@ export interface TenantLlmSettingUpdate {
   role: SystemLlmRole
   credential_id: string | null
   model_name: string | null
+}
+
+export interface CompanySearchChoice {
+  mode: 'disabled' | 'bound'
+  credential_id: string | null
+  unit_price: { amount: string; currency: 'USD' } | null
+}
+export interface CompanySearchView extends Omit<CompanySearchChoice, 'mode'> {
+  mode: CompanySearchChoice['mode'] | null
+  configured: boolean
+  reason: string | null
+  designated_org_count: number
+  updated_at: string
+}
+export interface ProbeResult {
+  outcome: 'success' | 'failed' | 'unknown'
+  latency_ms: number | null
+  tested_at: string
 }

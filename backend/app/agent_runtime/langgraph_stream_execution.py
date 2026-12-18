@@ -35,6 +35,7 @@ from app.agent_runtime.runtime_config import (
 from app.agent_runtime.spend_callback import capture_spend
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.chat_recovery.admitted_resume import matches_resume
+from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.egress import execution_output_policy
 from app.conversation_gate.room_resume import verify_room_graph_command
 from app.guardrails.checkpoint_input import protect_checkpoint_input
@@ -112,6 +113,7 @@ async def _stream_langgraph_with_secrets(
         is_trigger_mode=False,
         run_id=run_id,
     )
+    fence = current_run_fence()
     if stream_input is RECOVER_GRAPH_HEAD:
         config = await verified_resume_config(agent, config, cfg, run_id)
         actual_input = None
@@ -124,6 +126,13 @@ async def _stream_langgraph_with_secrets(
             moldy_source == "resume"
             and cfg.room_execution is None
             and matches_resume(cfg, run_id, stream_input)
+            and fence is not None
+            and fence.contract_version == 1
+            and fence.resume_parent is not None
+            and fence.matches_chat_resume(cfg, run_id)
+            and stream_input.resume is not None
+            and stream_input.update is None
+            and not stream_input.goto
         )
         or (
             moldy_source == "resume"

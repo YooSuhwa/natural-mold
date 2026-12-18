@@ -76,6 +76,9 @@ async def checked_usage_fields(policy: GatePolicy, data: Mapping[str, object]) -
         usage["input_token_details"] = input_details
     if sample.reasoning_tokens is not None:
         usage["output_token_details"] = {"reasoning": sample.reasoning_tokens}
+    gateway_cost = source.get("moldy_cost_usd_e8")
+    if type(gateway_cost) is int and 0 <= gateway_cost < 999_999_999_950:
+        usage["moldy_cost_usd_e8"] = gateway_cost
     cost = _reported_cost(source)
     if cost is not None:
         usage["estimated_cost"] = cost

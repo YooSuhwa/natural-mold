@@ -51,7 +51,7 @@ from app.services import audit_service
 if TYPE_CHECKING:
     from app.authz.room_execution_context import RoomExecutionContext
 
-_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(("registration",))
+_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(("registration", "skill_intake"))
 _NOT_APPROVALS: Final = frozenset({"ask_user"})
 _REASONS: Final = {"expiry": "approval_expired", "emergency_stop": "emergency_stop"}
 
@@ -135,6 +135,19 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
             if isinstance(shown, Mapping)
             else None,
             "allowed_decisions": _allowed(payload, index, action.get("name")),
+            **(
+                {
+                    "args": {},
+                    "cost_required": True,
+                    "cost_preview": {**shown["cost_preview"], "action_index": index}
+                    if isinstance(shown.get("cost_preview"), dict)
+                    else None,
+                }
+                if isinstance(shown, Mapping)
+                and shown.get("name") == "execute_in_skill"
+                and (shown.get("cost_required") or isinstance(shown.get("cost_preview"), dict))
+                else {}
+            ),
         }
         for index, (action, shown) in enumerate(zip(actions, masked, strict=True))
     ]
@@ -356,6 +369,15 @@ async def record_pending(
         )
         db.add(row)
         created.append(row)
+        if (
+            room_context is None
+            and run.execution_contract_version
+            and (run.metadata_json or {}).get("skill_policy_mode") == "enforce"
+        ):
+            from app.agent_runtime.skill_approval import link_actions
+
+            await db.flush()
+            await link_actions(db, row, interrupt.payload)
     if not created:
         return []
     await db.flush()
@@ -439,6 +461,10 @@ async def claim(db: AsyncSession, request: Claim) -> list[ApprovalRequest]:
                 current = "expired"
             raise ApprovalStale(current)
         await db.refresh(row)
+        if row.source == "chat" and row.org_id:
+            from app.agent_runtime.skill_approval import decide_actions
+
+            await decide_actions(db, row)
         action = APPROVAL_EXPIRED if status == "expired" else APPROVAL_DECIDED
         await _audit(
             db,
@@ -568,7 +594,7 @@ async def _mine(
     personal = await readable_approval(db, context)
     own = and_(
         personal,
-        ApprovalRequest.kind != "registration",
+        ApprovalRequest.kind.notin_(("registration", "skill_intake_review")),
         ApprovalRequest.decider_user_id == context.user_id,
         or_(ApprovalRequest.org_id == context.org_id, ApprovalRequest.org_id.is_(None)),
     )
@@ -593,7 +619,13 @@ async def _mine(
     )
     if scope == "organization":
         registrations = and_(registrations, ApprovalRequest.org_id == context.org_id)
-    return or_(own, registrations)
+    reviews = and_(
+        ApprovalRequest.kind == "skill_intake_review",
+        ApprovalRequest.tenant_id == context.tenant_id,
+        ApprovalRequest.org_id == context.org_id,
+        ApprovalRequest.subject_user_id != context.user_id,
+    )
+    return or_(own, registrations, reviews)
 
 
 def _of_parent(context: OrgContext, parent_conversation_id: uuid.UUID) -> ColumnElement[bool]:

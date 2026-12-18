@@ -227,6 +227,31 @@ async def _views(
                 row.target_type in {"usage_limit", "approval_request", "workflow_run"}
                 and not goal_approval
             )
+            if row.kind == "skill.inspection":
+                from app.authz.registration import decider_scope
+
+                own = (
+                    (
+                        row.org_id is None
+                        and row.target_type == "skill_policy"
+                        and await decider_scope(db, ctx) == "company"
+                    )
+                    or row.org_id == ctx.org_id
+                    and (
+                        row.target_type == "skill_status"
+                        or (row.target_type == "skill_alert" and bool(await decider_scope(db, ctx)))
+                    )
+                )
+                if not own:
+                    payload = {}
+            if row.kind in APPROVAL_KINDS and payload.get("source") == "skill_intake":
+                from app.authz.registration import decider_scope
+
+                own = row.org_id == ctx.org_id and (
+                    row.kind == "approval.decided" or bool(await decider_scope(db, ctx))
+                )
+                if not own:
+                    payload = {}
             key = f"{row.target_type}:{row.target_id}"
             disclosed = row.kind == "grant.received" and key in shared
             visible = own or key in kept or disclosed

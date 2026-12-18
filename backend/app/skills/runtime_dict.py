@@ -22,6 +22,11 @@ def to_runtime_dict(skill: Skill) -> dict[str, Any]:
         "kind": skill.kind,
         "storage_path": skill.storage_path or "",
         "description": skill.description or "",
+        "source_item_id": str(skill.source_marketplace_item_id or ""),
+        "source_version_id": str(skill.source_marketplace_version_id or ""),
+        "revision_id": str(skill.current_revision_id or ""),
+        "installed_sha256": skill.content_hash,
+        "is_dirty": skill.is_dirty,
     }
     if skill.approval_default:
         found["approval_default"] = dict(skill.approval_default)

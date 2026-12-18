@@ -737,7 +737,10 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
     mock_stream: MagicMock,
     mock_checkpointer: MagicMock,
     tmp_path: Path,
+    db,
 ) -> None:
+    from decimal import Decimal
+
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
     from app.agent_runtime.filesystem_permissions import build_filesystem_permissions
 
@@ -766,20 +769,46 @@ async def test_prepare_agent_passes_scoped_permissions_to_deepagents(
         }
     ]
 
+    from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware
+    from app.models.skill import Skill
+    from tests.conftest import TestSession, seed_agent
+
+    ctx = unit_context(TEST_USER_ID)
+    _, _, agent = await seed_agent(db, monthly_spend_limit=Decimal("1"))
+    db.add(
+        Skill(
+            id=uuid.UUID(agent_skills[0]["id"]),
+            user_id=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            org_id=ctx.org_id,
+            slug="selected",
+            name="Selected",
+            kind="package",
+            storage_path=str(skill_src),
+        )
+    )
+    await db.commit()
     with (
+        patch("app.database.async_session", TestSession),
+        patch("app.agent_runtime.runtime.usage_guard.async_session", TestSession),
         patch("app.agent_runtime.runtime_component_builder._DATA_DIR", mock_data_dir),
         patch(
             "app.agent_runtime.runtime_component_builder.resolve_runtime_credentials",
             new_callable=AsyncMock,
         ),
     ):
-        async for _ in execute_agent_stream(_cfg(agent_skills=agent_skills), []):
+        cfg = _cfg(agent_id=str(agent.id), agent_skills=agent_skills)
+        async for _ in execute_agent_stream(cfg, []):
             pass
 
     build_kwargs = mock_build.call_args[1]
+    guards = [
+        m for m in build_kwargs["middleware"] or [] if isinstance(m, UsageLimitGuardMiddleware)
+    ]
+    assert [guard.subject.agent_id for guard in guards] == [agent.id]
     assert build_kwargs["permissions"] == build_filesystem_permissions(
         thread_id="thread-a",
-        agent_id="agent-a",
+        agent_id=str(agent.id),
         user_id="00000000-0000-0000-0000-000000000001",
         selected_skill_slugs=["selected"],
     )
@@ -2595,3 +2624,44 @@ async def test_search_with_omitted_leaf_is_bound_to_single_visible_result_of_thi
         denied = await run(messages)
         assert denied.status == "error" and "private" not in denied.content
     assert (await run([human, pointer()], glob="*")).status == "error"
+
+
+@pytest.mark.asyncio
+async def test_read_only_skill_entry_with_masked_current_thread(tmp_path: Path):
+    from app.agent_runtime.filesystem_permissions import build_filesystem_permissions
+    from app.agent_runtime.offload_storage_backends import HiddenFilesystemBackend
+    from app.agent_runtime.runtime_component_builder import _build_moldy_filesystem_middleware
+
+    thread = "aaaaaaaa-f123-4123-8123-aaaaaaaaaaaa"
+    agent = "agent_1234abcd"
+    slug = "selected"
+    root = f"runtime/{thread}/agents/{agent}/skills/{slug}"
+    path = tmp_path / root / "SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("# selected")
+    permissions = build_filesystem_permissions(
+        thread_id=thread,
+        agent_id="agent-a",
+        user_id="user-a",
+        selected_skill_slugs=[slug],
+        agent_runtime_name=agent,
+    )
+    middleware = _build_moldy_filesystem_middleware(
+        backend=HiddenFilesystemBackend(root_dir=tmp_path, virtual_mode=True),
+        permissions=permissions,
+    )
+    runtime = SimpleNamespace(tool_call_id="call-1")
+    read = tool_coroutine(_tool_by_name(middleware, "read_file"))
+    alias = f"/{root}/SKILL.md".replace("123-4123-8123", "[PHONE_MASKED]")
+    for wrong in (
+        alias.replace("aaaa", "bbbb", 1),
+        alias.replace(slug, "other"),
+        alias.replace(agent, "agent_76543210"),
+        alias.replace("SKILL.md", ".env"),
+        alias.replace("SKILL.md", "../SKILL.md"),
+        alias.replace("SKILL.md", "private.txt"),
+    ):
+        assert (await read(file_path=wrong, runtime=runtime)).status == "error"
+    result = await read(file_path=alias, runtime=runtime)
+    assert "# selected" in str(result.content)
+    assert thread not in str(result.content)

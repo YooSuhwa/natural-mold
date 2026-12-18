@@ -171,6 +171,14 @@ export function SkillCredentialBindingsPanel({
       ) : null}
       <div className="grid gap-3 md:grid-cols-2">
         {requirementItems.map((requirement) => {
+          const image =
+            requirement.key === 'image_endpoint' &&
+            requirement.label === 'Image generation endpoint'
+          const label = image ? t('imageEndpoint') : requirement.label || requirement.key
+          const description =
+            image && requirement.description === 'OpenAI-compatible image generation endpoint.'
+              ? t('imageEndpointHint')
+              : requirement.description
           const current = bindingByKey.get(requirement.key) ?? null
           const state = connected(requirement)
           const bound = current ? credentialById.get(current) : undefined
@@ -178,9 +186,7 @@ export function SkillCredentialBindingsPanel({
           return (
             <div key={requirement.key} className="space-y-1.5">
               <div className="flex min-h-5 items-center gap-2">
-                <label className="text-xs font-medium text-foreground">
-                  {requirement.label || requirement.key}
-                </label>
+                <label className="text-xs font-medium text-foreground">{label}</label>
                 <Badge variant={requirement.required ? 'default' : 'secondary'} className="h-5">
                   {requirement.required ? t('requiredCredential') : t('optionalCredential')}
                 </Badge>
@@ -195,13 +201,13 @@ export function SkillCredentialBindingsPanel({
                   </Badge>
                 )}
               </div>
-              {requirement.description ? (
+              {description ? (
                 <p className="line-clamp-2 text-xs leading-4 text-muted-foreground">
-                  {requirement.description}
+                  {description}
                 </p>
               ) : null}
               <CredentialPicker
-                ariaLabel={requirement.label || requirement.key}
+                ariaLabel={label}
                 value={current}
                 onChange={(next) => handleCredentialChange(requirement.key, next)}
                 definitionKeys={[requirement.definition_key]}
@@ -219,9 +225,9 @@ export function SkillCredentialBindingsPanel({
                   size="sm"
                   variant="outline"
                   disabled={pending}
-                  onClick={() => setCreating(requirement)}
+                  onClick={() => setCreating({ ...requirement, label })}
                   aria-label={t('createCredentialFor', {
-                    name: requirement.label || requirement.key,
+                    name: label,
                   })}
                 >
                   <PlusIcon className="size-3.5" />

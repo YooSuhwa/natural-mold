@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.tool_definitions import DefinitionPin
 from app.models.mcp_server import McpServer
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.tool import Tool
@@ -23,9 +24,10 @@ class ResourcePin:
     kind: str
     resource_id: UUID
     mode: str
+    definition: DefinitionPin | None = None
 
 
-type CredentialPin = tuple[UUID, str] | ResourcePin
+type CredentialPin = tuple[UUID, str] | ResourcePin | DefinitionPin
 
 
 def credential_pins(cfg: "AgentConfig") -> tuple[CredentialPin, ...]:
@@ -42,8 +44,14 @@ def credential_pins(cfg: "AgentConfig") -> tuple[CredentialPin, ...]:
         (UUID(str(key)), str(version or "")) for key, version in models if key
     ]
     for tool in cfg.tools_config:
+        pin = None
+        if definition := tool.get("execution_definition"):
+            kind, resource_id, version, required = definition
+            pin = DefinitionPin(kind, UUID(resource_id), version, required)
         key = tool.get("credential_id")
         if not key:
+            if pin:
+                result.append(pin)
             continue
         revision = tool.get("execution_credential_revision") or tool.get(CONNECTION_REVISION)
         server = tool.get("mcp_server_id")
@@ -56,9 +64,16 @@ def credential_pins(cfg: "AgentConfig") -> tuple[CredentialPin, ...]:
                 str(
                     tool.get("execution_credential_mode") or tool.get("credential_mode") or "shared"
                 ),
+                pin,
             )
         )
     return tuple(dict.fromkeys(result))
+
+
+def definition_pins(pins: tuple[CredentialPin, ...]) -> list[DefinitionPin]:
+    return [p for p in pins if isinstance(p, DefinitionPin)] + [
+        p.definition for p in pins if isinstance(p, ResourcePin) and p.definition
+    ]
 
 
 async def binding_current(

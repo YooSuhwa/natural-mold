@@ -78,15 +78,24 @@ class LlmUsageCollector:
     tokens_in: int = 0
     tokens_out: int = 0
     measurements: list[tuple[int, int, ModelPricing | None]] = field(default_factory=list)
+    billed_costs: dict[int, Decimal] = field(default_factory=dict)
     missing: list[JsonValue] = field(default_factory=list)
 
-    def add_response(self, message: Any, *, pricing: ModelPricing | None = None) -> tuple[int, int]:
+    def add_response(
+        self,
+        message: Any,
+        *,
+        pricing: ModelPricing | None = None,
+        billed_usd: Decimal | None = None,
+    ) -> tuple[int, int]:
         """Only a complete pair of explicit nonnegative integer counters is measured."""
         self.model_calls += 1
         usage = getattr(message, "usage_metadata", None)
         if isinstance(usage, dict):
             incoming, outgoing = usage.get("input_tokens"), usage.get("output_tokens")
             if type(incoming) is int and type(outgoing) is int and min(incoming, outgoing) >= 0:
+                if billed_usd is not None:
+                    self.billed_costs[len(self.measurements)] = billed_usd
                 self.measurements.append((incoming, outgoing, pricing))
                 self.tokens_in += incoming
                 self.tokens_out += outgoing
@@ -101,7 +110,10 @@ class LlmUsageCollector:
         state = "complete" if self.model_calls else "not_called"
         if self.missing:
             state = "partial" if measured else "unknown"
-        costs = [(rate or pricing).cost_for(i, o) for i, o, rate in self.measurements]
+        costs = [
+            self.billed_costs[n] if n in self.billed_costs else (rate or pricing).cost_for(i, o)
+            for n, (i, o, rate) in enumerate(self.measurements)
+        ]
         known = sum((amount for amount in costs if amount is not None), Decimal(0))
         total = None if self.missing or None in costs else known
         return {

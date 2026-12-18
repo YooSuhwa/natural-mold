@@ -12,7 +12,7 @@ from app.models.agent import Agent
 from app.models.conversation_run import ConversationRun
 from app.models.model import Model
 from app.models.organization import Organization
-from app.team.settings import Policy, save_policy
+from app.team.settings import TeamPolicy, save_policy
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
 from tests.feature_setting_helpers import enable_child_instructions
@@ -58,7 +58,9 @@ async def prepare_team(db, tmp_path, monkeypatch, *, mcp=False, defaults=None):
         if defaults:
             model.cost_per_input_token = model.cost_per_output_token = Decimal("0.00001")
         else:
-            await save_policy(db, ctx, aid, Policy(revision=0, team_parent=True, team_peer=True))
+            await save_policy(
+                db, ctx, aid, TeamPolicy(revision=0, team_parent=True, team_peer=True)
+            )
     await db.commit()
     return registry, seed, adapter.resolver(seed, tmp_path)
 
@@ -189,7 +191,7 @@ async def test_split_returns_once(
             assert (await client.get(path)).status_code == 200
         await db.commit()
         agent = seed.graph.agent_id if dynamic else seed.child_agent_id
-        await save_policy(db, ctx, agent, Policy(revision=1, team_parent=False, team_peer=True))
+        await save_policy(db, ctx, agent, TeamPolicy(revision=1, team_parent=False, team_peer=True))
         await db.commit()
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             assert (await client.get(path)).status_code == 404
@@ -791,7 +793,7 @@ async def handoff(db, tmp_path, monkeypatch, dynamic, boundary, *, reader=None, 
                             db,
                             fence.tenant,
                             actor,
-                            Policy(revision=1, team_parent=False, team_peer=True),
+                            TeamPolicy(revision=1, team_parent=False, team_peer=True),
                         )
                         await db.commit()
                         assert (
@@ -1078,7 +1080,10 @@ async def test_listener_loses_permission_before_first_model(
             assert await split_count(db, fence.conversation_id, ctx, working=True) == 0
             assert await split_count(db, fence.conversation_id, ctx, working=False) == 1
             await save_policy(
-                db, ctx, seed.child_agent_id, Policy(revision=1, team_parent=True, team_peer=False)
+                db,
+                ctx,
+                seed.child_agent_id,
+                TeamPolicy(revision=1, team_parent=True, team_peer=False),
             )
             await db.commit()
             task_id = json.loads(str(messages[-1].content))["task_id"]

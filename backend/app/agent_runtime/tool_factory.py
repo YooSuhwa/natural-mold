@@ -128,6 +128,33 @@ def _build_runtime_args_schema(
             )
 
     model_name = "".join(ch if ch.isalnum() else "_" for ch in f"{definition.key}_args")
+    if definition.key in RESEARCH_SEARCH_KEYS:
+        from pydantic import model_validator
+
+        from app.services.search_credentials import local_search_rejection
+        from app.tools.definitions.search_transport import (
+            ResearchSearchError,
+            reject_calendar_fields,
+            require_managed_connection,
+        )
+
+        class SearchArguments(BaseModel):
+            @model_validator(mode="before")
+            @classmethod
+            def check_search_arguments(cls, value: Any) -> Any:
+                if not isinstance(value, dict):
+                    return value
+                try:
+                    require_managed_connection(value)
+                    reject_calendar_fields(value)
+                    if "time_range" in value and "time_range" not in cls.model_fields:
+                        raise ResearchSearchError("capability_unsupported")
+                except ResearchSearchError as error:
+                    local_search_rejection(error)
+                    raise ToolException(str(error)) from None
+                return value
+
+        return create_model(model_name, __base__=SearchArguments, **field_specs)
     return create_model(model_name, **field_specs)
 
 
@@ -625,6 +652,20 @@ _BUILTIN_BUILDERS: dict[str, Callable[[], BaseTool]] = {
 def create_builtin_tool(definition_key: str) -> BaseTool | None:
     """Return a built-in helper tool if ``definition_key`` matches one."""
 
+    from app.agent_runtime.basic_tools import basis_now, build_basic
+
+    basis = basis_now()
+    if basis and definition_key == "builtin:calculator" and not basis.calculator:
+        return None
+    if basis and definition_key in {
+        "builtin:current_datetime",
+        "builtin:resolve_relative_date",
+        "builtin:calculator",
+    }:
+        tool = attach_tool_risk(
+            build_basic(definition_key.split(":")[1], basis), builtin_tool_risk(definition_key)
+        )
+        return attach_tool_ref(tool, ToolRef(definition_key, tool.name))
     builder = _BUILTIN_BUILDERS.get(definition_key)
     if builder is None:
         return None
@@ -831,7 +872,8 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
     runner = definition.runner
 
     tool_uuid = _safe_uuid(tool_config.get("tool_id"))
-    credential_uuid = _safe_uuid(tool_config.get("credential_id"))
+    credential_id = tool_config.get("credential_id")
+    credential_uuid = _safe_uuid(credential_id)
     user_uuid = _safe_uuid(tool_config.get("user_id"))
     tenant_uuid = _safe_uuid(tool_config.get("tenant_id"))
     agent_uuid = _safe_uuid(tool_config.get("agent_id"))
@@ -899,6 +941,10 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
             await hooks.run_pre(hook_ctx)
         started = time.monotonic()
         try:
+            if definition_key in RESEARCH_SEARCH_KEYS:
+                from app.tools.definitions.search_transport import require_managed_connection
+
+                require_managed_connection(merged, credential_id)
             client = get_tool_http_client()
             run_ctx = ToolRunContext(
                 parameters=merged,
@@ -925,6 +971,9 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 raise
             if isinstance(exc, GraphBubbleUp):
                 raise
+            from app.services.search_credentials import local_search_rejection
+
+            local_search_rejection(exc)
             failure = public_search_failure(exc)
             if hook_ctx is not None:
                 await hooks.run_failure(hook_ctx, failure)

@@ -1,4 +1,6 @@
 'use client'
+import { Button } from '@/components/ui/button'
+import { ModelReconnect } from '@/components/model/model-reconnect'
 
 import {
   useEffect,
@@ -289,20 +291,31 @@ function AuthRequiredAttempt({
   const multi = requirements.length > 1
   const done = resolved || state === 'sent'
   const shownOpen = done ? null : open
+  const modelText = useTranslations('model.connection')
+  const image =
+    !multi &&
+    first?.resource.type === 'skill' &&
+    first.resource.name === 'image-generation' &&
+    first.fixable_by === 'me' &&
+    first.resource.id
   const title = canceled
     ? copy.endedTitle('canceled')
-    : !first
-      ? t('status.sharedRecord')
-      : !multi
-        ? copy.title(connectionReasonCopyKey(first, 'inrun'), first.resource.name)
-        : shownOpen === 0
-          ? copy.multiConnectedTitle()
-          : copy.multiTitle(shownOpen ?? requirements.length)
+    : image
+      ? modelText('blocked')
+      : !first
+        ? t('status.sharedRecord')
+        : !multi
+          ? copy.title(connectionReasonCopyKey(first, 'inrun'), first.resource.name)
+          : shownOpen === 0
+            ? copy.multiConnectedTitle()
+            : copy.multiTitle(shownOpen ?? requirements.length)
   const body = canceled
     ? copy.endedBody('canceled')
-    : first && !multi
-      ? copy.body(connectionBodyKey(first, 'inrun'), first.resource.name)
-      : null
+    : image
+      ? modelText('imageHelp')
+      : first && !multi
+        ? copy.body(connectionBodyKey(first, 'inrun'), first.resource.name)
+        : null
   const waiting =
     connectionWait &&
     (isActiveConnectionWait(connectionWait.wait) ||
@@ -338,7 +351,41 @@ function AuthRequiredAttempt({
           </p>
         ) : (
           <div onClickCapture={checkConnectionAction} onSubmitCapture={checkConnectionAction}>
-            {waiting ? (
+            {image && !waiting ? (
+              <div className="flex flex-wrap gap-2">
+                <ModelReconnect
+                  agentId={agentId}
+                  skillId={image}
+                  disabled={!canRespond || state === 'sending'}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!canRespond || state === 'sending'}
+                  onClick={() => void answer('retry', modelText('retry'))}
+                >
+                  {modelText('retry')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!canRespond || state === 'sending'}
+                  onClick={() => void answer('skip', copy.secondary('skip'))}
+                >
+                  {copy.secondary('skip')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!canRespond || state === 'sending'}
+                  onClick={() => void answer('cancel', copy.secondary('cancel'))}
+                >
+                  {copy.secondary('cancel')}
+                </Button>
+              </div>
+            ) : waiting ? (
               <WaitingConnectionActions
                 key={failures}
                 waiting={waiting}

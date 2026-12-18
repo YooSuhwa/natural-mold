@@ -170,6 +170,7 @@ class RootGoalSkillTool(StructuredTool):
     """The ordinary skill tool with a root-only authorization for retained workspaces."""
 
     _child_coroutine: Callable[[str, str], Awaitable[str]] = PrivateAttr()
+    _plan_context: SkillToolContext = PrivateAttr()
 
     def for_subagent(self) -> StructuredTool:
         return self.model_copy(update={"coroutine": self._child_coroutine})
@@ -203,16 +204,46 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 (예: /runtime/<thread_id>/skills/<slug>/).
             command: 실행할 명령어 (예: python scripts/mark_seat.py search 회의실)
         """
+        from app.agent_runtime import skill_dispatch
+        from app.chat_recovery.fence import current_run_fence
+
+        fence = current_run_fence()
+        if fence and fence.skill_policy_mode == "enforce" and ctx.audit_kind == "execute_in_skill":
+            if not ctx.goal_sandbox_run_id or not skill_dispatch.active():
+                return "Error: 이 작업의 실행 승인을 확인할 수 없어요."
+            return await skill_dispatch.execute(ctx, skill_directory, command)
         requested_slug = Path(skill_directory.strip("/")).name
         descriptor = ctx.descriptors.get(requested_slug)
         if descriptor is None:
             return f"Error: skill not attached to this agent: {requested_slug}"
 
+        if "image_endpoint" in descriptor.credential_bindings or (
+            descriptor.slug == "image-generation"
+            and any(
+                c.decrypted.get("base_url") or "IMAGE_API_KEY" in c.env_map.values()
+                for c in descriptor.credential_bindings.values()
+            )
+        ):
+            return "Error: 사진 전송과 비용을 승인할 수 있는 대화에서 시도해 주세요."
+
+        if ctx.audit_kind == "skill_evaluation":
+            return "Error: test_approval_required"
+        if ctx.recheck:
+            await ctx.recheck()
         resolved = descriptor.runtime_storage_path.resolve()
         if not resolved.is_relative_to(ctx.runtime_root.resolve()) or not resolved.is_dir():
             return f"Error: invalid skill directory: {skill_directory}"
 
         sandboxed = settings.skill_sandbox_enabled
+        if settings.app_env == "production" and not sandboxed:
+            return "Error: skill sandbox is required in production."
+        if not sandboxed and (
+            descriptor.inspection is not None
+            or ctx.recheck is not None
+            or ctx.audit_kind == "skill_builder.draft_test"
+            or (descriptor.execution_profile or {}).get("requires_sandbox", False) is not False
+        ):
+            return "Error: this skill requires an isolated skill sandbox."
         if ctx.requires_sandbox and not sandboxed:
             return "Error: a room skill requires an isolated skill sandbox."
         if sandboxed and descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS:
@@ -392,6 +423,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
             await record_chat_execution_nonfatal(
                 skill_id=descriptor.id,
+                inspection=descriptor.inspection,
                 user_id=ctx.user_id,
                 thread_id=ctx.thread_id,
                 agent_id=ctx.agent_id,
@@ -474,6 +506,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         ),
     )
     if isinstance(tool, RootGoalSkillTool):
+        tool._plan_context = ctx  # noqa: SLF001
         child_ctx = replace(ctx, goal_sandbox_run_id=None)
 
         async def execute_as_child(skill_directory: str, command: str) -> str:

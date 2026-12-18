@@ -1,16 +1,17 @@
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid5
 
+from pydantic import TypeAdapter
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.child_task_authorization import child_history_target, child_history_target_is_current
 from app.authz.conversation_scope import load_private_conversation
 from app.authz.execution_access import Pins, check_access, utc
-from app.authz.execution_pins import CredentialPin, ResourcePin
+from app.authz.execution_pins import CredentialPin
 from app.authz.execution_transaction_tracker import claimed_locks
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
@@ -98,13 +99,12 @@ class Bound:
     policy: Grants
 
 
+_CREDENTIALS = TypeAdapter(tuple[CredentialPin, ...])
+
+
 def encode_pins(pins: Pins) -> str:
     return json.dumps(
-        [
-            asdict(item) if isinstance(item, ResourcePin) else list(item)
-            for item in pins.credentials
-        ],
-        default=str,
+        _CREDENTIALS.dump_python(pins.credentials, mode="json", exclude_none=True),
         sort_keys=True,
     )
 
@@ -115,26 +115,10 @@ async def stored_pins(db: AsyncSession, ctx: OrgContext, team: Team, task_id: UU
     )
     if not raw:
         raise deny()
-    credentials: list[CredentialPin] = []
     try:
-        for item in json.loads(raw):
-            if isinstance(item, list) and len(item) == 2:
-                credentials.append((UUID(item[0]), item[1]))
-            elif isinstance(item, dict):
-                credentials.append(
-                    ResourcePin(
-                        UUID(item["credential_id"]),
-                        item["revision"],
-                        item["kind"],
-                        UUID(item["resource_id"]),
-                        item["mode"],
-                    )
-                )
-            else:
-                raise deny()
-    except (ValueError, TypeError, KeyError) as exc:
+        return Pins(ctx, _CREDENTIALS.validate_json(raw, strict=True))
+    except ValueError as exc:
         raise deny() from exc
-    return Pins(ctx, tuple(credentials))
 
 
 def snapshot(run: ConversationRun, pins: Pins) -> str:

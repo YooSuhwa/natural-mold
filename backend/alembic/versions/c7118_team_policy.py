@@ -4,7 +4,7 @@ from alembic import op
 from app.migrations.org_authz_v1.rls_policies import create_policy_sql, enable_sql, table_policy
 
 revision = "c7118_team_policy"
-down_revision = "i118_execution_contract"
+down_revision = "b120_image_transport"
 branch_labels = None
 depends_on = None
 TABLES = ("team_settings",)

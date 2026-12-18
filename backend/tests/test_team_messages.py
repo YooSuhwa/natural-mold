@@ -14,7 +14,7 @@ from app.models.team import Message, Task, Team
 from app.services.execution_contract.identity import ContractError, Scope
 from app.team.access import join
 from app.team.messages import TeamSession, send, teammates, wait_for_reply
-from app.team.settings import Policy, save_policy
+from app.team.settings import TeamPolicy, save_policy
 from tests.execution_contract.test_effects import owned
 
 pytestmark = pytest.mark.usefixtures("enable_team_messaging")
@@ -87,7 +87,9 @@ async def members(db, run, actor, fence, count, credentials=(), *, namespace="ns
     )
     db.add(delegate)
     for agent in (parent, child):
-        await save_policy(db, ctx, agent.id, Policy(revision=0, team_parent=True, team_peer=True))
+        await save_policy(
+            db, ctx, agent.id, TeamPolicy(revision=0, team_parent=True, team_peer=True)
+        )
     await db.commit()
     proof = Pins(ctx, credentials)
     root = await join(
@@ -185,7 +187,7 @@ async def test_unrelated_direction_change_does_not_interrupt_and_regrant_cannot_
             db,
             a.fence.tenant,
             peer.actor_agent_id,
-            Policy(revision=revision, team_parent=True, team_peer=enabled),
+            TeamPolicy(revision=revision, team_parent=True, team_peer=enabled),
         )
         await db.commit()
         await send(db, a, str(revision), "share", "공유", to=root.task_id)

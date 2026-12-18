@@ -1086,7 +1086,7 @@ async def _prepared_sibling(db, monkeypatch, tmp_path, job, model_name, parent_f
 async def messaging_parent(db, monkeypatch, enabled=True, pinned=True, *, peer=False):
     from app.models.organization import Organization
     from app.services.execution_contract.admission import request_for_run
-    from app.team.settings import Policy, save_policy
+    from app.team.settings import TeamPolicy, save_policy
 
     monkeypatch.setattr(settings, "execution_contract_mode", "enforce")
     monkeypatch.setattr(settings, "execution_contract_trials", {OWNER.tenant_id: [OWNER.org_id]})
@@ -1108,7 +1108,9 @@ async def messaging_parent(db, monkeypatch, enabled=True, pinned=True, *, peer=F
     }
     await db.flush()
     for agent in (root, child):
-        await save_policy(db, OWNER, agent.id, Policy(revision=0, team_parent=True, team_peer=peer))
+        await save_policy(
+            db, OWNER, agent.id, TeamPolicy(revision=0, team_parent=True, team_peer=peer)
+        )
     await db.commit()
     monkeypatch.setattr(settings, "team_messaging_enabled", enabled)
     if not enabled:

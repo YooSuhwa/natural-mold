@@ -11,6 +11,7 @@ from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 
+from app.agent_runtime.gateway_cost import GatewayChatOpenAI, observe_gateway_cost
 from app.agent_runtime.model_client_cache import (
     _MODEL_CACHE,
     _MODEL_CACHE_MAXSIZE,
@@ -146,6 +147,9 @@ def create_chat_model(
 
     _apply_openai_ssl_clients(cls, kwargs)
 
+    if single_send and provider == "openai_compatible" and "http_async_client" in kwargs:
+        kwargs["http_async_client"].event_hooks["response"].append(observe_gateway_cost)
+
     model = cls(**kwargs)
     if single_send:
         client = getattr(model, "root_async_client", None)
@@ -258,6 +262,10 @@ def _apply_openai_compatible_base_url(provider: str, kwargs: dict[str, Any]) -> 
 def _apply_openai_ssl_clients(cls: type[BaseChatModel], kwargs: dict[str, Any]) -> None:
     """ChatOpenAI 계열만 truststore 기반 SSL client 주입 (사내 VPN / corp proxy 호환)."""
 
-    if cls is model_attr("ChatOpenAI") or cls is ConversationCacheChatOpenAI:
+    if (
+        cls is model_attr("ChatOpenAI")
+        or cls is ConversationCacheChatOpenAI
+        or cls is GatewayChatOpenAI
+    ):
         kwargs["http_async_client"] = outbound_http_client(timeout=5.0)
         kwargs["http_client"] = outbound_sync_http_client(timeout=5.0)

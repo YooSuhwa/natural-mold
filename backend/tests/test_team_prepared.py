@@ -10,7 +10,7 @@ from app.chat_recovery.fence import fence_for_run, run_fence_scope
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.models.organization import Organization
 from app.models.team import Message, Task
-from app.team.settings import Policy, save_policy
+from app.team.settings import TeamPolicy, save_policy
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as kit
 from tests.feature_setting_helpers import enable_child_instructions
@@ -38,7 +38,9 @@ async def test_active_prepared_team(db, tmp_path, monkeypatch, enabled, budget):
     org.settings = {**(org.settings or {}), "features": {"agents.team_parent": True}}
     await db.flush()
     for actor in [seeded.graph.agent_id, seeded.child_agent_id]:
-        await save_policy(db, ctx, actor, Policy(revision=0, team_parent=enabled, team_peer=False))
+        await save_policy(
+            db, ctx, actor, TeamPolicy(revision=0, team_parent=enabled, team_peer=False)
+        )
     await db.commit()
     prepare = adapter.resolver(seeded, tmp_path)
     seen = []

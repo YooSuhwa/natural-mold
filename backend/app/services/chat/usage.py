@@ -8,17 +8,23 @@ the moved body stays byte-identical.
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from collections.abc import Mapping
+from decimal import Decimal
 
 from sqlalchemy import select as _select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_run_scope import settled_chat_charge_predicate
 from app.models.agent import Agent
 from app.models.conversation import Conversation
+from app.models.message_event import MessageEvent
 from app.models.model import Model
+from app.models.spend_event import SpendEvent
 from app.models.token_usage import TokenUsage
+from app.schemas.conversation import MessageResponse
 
 
 async def _resolve_agent_model_pricing(
@@ -88,3 +94,45 @@ async def save_token_usage(
     if commit:
         await db.commit()
     return usage
+
+
+async def restore_settled_costs(
+    db: AsyncSession, conversation: Conversation, messages: list[MessageResponse]
+) -> None:
+    """Restore prices lost in the stream bridge only for uniquely linked physical calls."""
+    missing = {
+        str(msg.id): msg.usage
+        for msg in messages
+        if msg.role == "assistant" and msg.usage is not None and not msg.usage.estimated_cost
+    }
+    if not missing or conversation.source != "ui":
+        return
+    rows = await db.execute(
+        _select(TokenUsage.run_id, SpendEvent.tokens_in, SpendEvent.tokens_out, SpendEvent.cost_usd)
+        .join(SpendEvent, SpendEvent.usage_id == TokenUsage.id)
+        .where(settled_chat_charge_predicate(conversation))
+    )
+    costs: dict[tuple[str, int | None, int | None], list[Decimal | None]] = defaultdict(list)
+    for run, prompt, completion, cost in rows:
+        costs[str(run), prompt, completion].append(cost)
+    if not costs:
+        return
+    links = await db.execute(
+        _select(MessageEvent.assistant_msg_id, MessageEvent.linked_message_ids).where(
+            MessageEvent.conversation_id == conversation.id
+        )
+    )
+    by_run: dict[tuple[str, int, int], list[str]] = defaultdict(list)
+    for run_id, ids in links:
+        for mid in ids or []:
+            usage = missing.get(mid) if isinstance(mid, str) else None
+            if usage:
+                by_run[run_id, usage.prompt_tokens, usage.completion_tokens].append(mid)
+    candidates: dict[str, list[Decimal | None]] = defaultdict(list)
+    for key, ids in by_run.items():
+        amounts = costs.get(key, [])
+        if len(ids) == len(amounts) == 1:
+            candidates[ids[0]].append(amounts[0])
+    for mid, amounts in candidates.items():
+        if len(amounts) == 1 and amounts[0] is not None:
+            missing[mid].estimated_cost = float(amounts[0])

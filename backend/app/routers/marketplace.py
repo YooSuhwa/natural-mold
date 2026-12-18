@@ -62,6 +62,7 @@ from app.marketplace import agent_spec as agent_marketplace
 from app.marketplace import evaluation_preparation, install_service, publish_service
 from app.marketplace import mcp_server as mcp_marketplace
 from app.marketplace import service as catalog_service
+from app.marketplace.dependency_plans import PlanRequest, PlanView, create_plan
 from app.marketplace.schemas import (
     InstallMarketplaceItemIn,
     MarketplaceInstallationOut,
@@ -357,6 +358,21 @@ async def get_version(
         )
         raise marketplace_version_not_found()
     return version
+
+
+@router.post("/items/{item_id}/install-plan")
+@authz_policy(INSTALL)
+async def plan_install(
+    item_id: uuid.UUID,
+    body: PlanRequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> PlanView:
+    gate = item_gate(db, authz, context, user, "can_install", then=install_caps(authz, context))
+    return await create_plan(db, context, user, item_id, body, gate)
 
 
 @router.post(

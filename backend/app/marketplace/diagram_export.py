@@ -74,6 +74,9 @@ async def export_png(skill: Path, directory: Path, args: list[str]) -> str:
             if isinstance(findings, str):
                 return "Error: PNG 저장 전에 도식 초안을 수정하세요.\n" + findings[:1800]
             raise ValueError
+        from app.agent_runtime.skill_dispatch import recheck
+
+        await recheck()
         await asyncio.to_thread(_store, data, directory / destination)
         return destination.name
     except FileExistsError:

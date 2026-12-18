@@ -121,9 +121,10 @@ export function searchAnswerFromResult(raw: unknown): string | null {
   return typeof answer === 'string' && answer.trim() ? answer : null
 }
 
-export function searchProviderFromResult(raw: unknown): string | undefined {
+export function searchProviderFromResult(raw: unknown, toolName?: string): string | undefined {
   const envelope = searchEnvelope(raw)
   if (!envelope || !Array.isArray(envelope.results)) return undefined
+  if (toolName === 'tavily_search') return 'Tavily'
   const provider = envelope.provider
   if (provider === 'tavily') return 'Tavily'
   if (provider === 'searxng') return 'SearXNG'

@@ -315,7 +315,7 @@ async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceI
                         "artifact_extensions": [ext],
                         "execution_profile": PYTHON_DOCUMENT_EXECUTION_PROFILE,
                         "release_notes": description,
-                        "version": "2.1.0" if original else "1.1.1",
+                        "version": "2.1.1" if original else "1.1.1",
                     },
                     storage_root=_system_storage_root(),
                 )

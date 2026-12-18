@@ -584,7 +584,20 @@ async def load_ag_ui_snapshot(
             )
             merged = insert_legacy_transcript(merged, old, accepted)
         started = {str(run.id): run.created_at for run in accepted.values()}
+        unconfirmed = {
+            str(run.id)
+            for run in full_runs.values()
+            if run.status == "failed" and run.error_code == "recovery_effect_unconfirmed"
+        }
+        answers = {m["id"] for m in merged.messages if m.get("role") == "assistant"}
         for link in merged.message_links:
+            if (
+                link.physical_run_id in unconfirmed
+                and link.message_id in answers
+                and not link.subagent_run_id
+                and not link.parent_tool_call_id
+            ):
+                link.unconfirmed_effect = True
             if link.created_at is None and link.physical_run_id:
                 link.created_at = started.get(link.physical_run_id)
         latest = next(reversed(full_runs.values()), None)

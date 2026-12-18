@@ -1,4 +1,5 @@
 'use client'
+import { ImageModelPicker } from '@/components/model/image-model-picker'
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
@@ -31,6 +32,7 @@ interface CredentialCreateModalProps {
     credentialId: string,
     options?: { oauthStarted: boolean; popup: Window | null },
   ) => void
+  chatOnly?: boolean
   authorizeOAuth?: boolean
   canContinue?: () => boolean
   mode?: 'user' | 'system'
@@ -44,6 +46,7 @@ export function CredentialCreateModal({
   initialName,
   initialData,
   onCreated,
+  chatOnly = false,
   authorizeOAuth = false,
   canContinue,
   mode = 'user',
@@ -228,8 +231,15 @@ export function CredentialCreateModal({
               </p>
             ) : null}
 
+            {!chatOnly && definition.key === 'openai_compatible' && (
+              <ImageModelPicker value={data} onChange={setData} />
+            )}
             <DynamicFieldsForm
-              fields={definition.properties as FieldDef[]}
+              fields={
+                chatOnly && definition.key === 'openai_compatible'
+                  ? definition.properties.filter((field) => field.name !== 'image_model')
+                  : (definition.properties as FieldDef[])
+              }
               value={data}
               onChange={setData}
               errors={errors}

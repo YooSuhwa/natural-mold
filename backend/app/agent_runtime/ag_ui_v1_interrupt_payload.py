@@ -321,6 +321,13 @@ def _approvals(value: Mapping[str, Any]) -> JsonObject | None:
             and name not in MEMORY_TOOL_NAMES
         ):
             public_action["description"] = description
+        if name == "execute_in_skill" and (
+            action.get("cost_required") or isinstance(action.get("cost_preview"), dict)
+        ):
+            public_action["cost_required"] = True
+            public_action["args"] = {}
+            if isinstance(action.get("cost_preview"), dict):
+                public_action["cost_preview"] = {**action["cost_preview"], "action_index": index}
         public_actions.append(public_action)
         choices = [_decision(kind, name, session_consent=session_consent) for kind in kinds]
         schemas.append(choices[0] if len(choices) == 1 else {"oneOf": choices})

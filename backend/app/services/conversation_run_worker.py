@@ -24,6 +24,7 @@ from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.run_metrics_baseline import (
     baseline_completed_tool_call_source_identities,
     baseline_message_identities,
+    baseline_tool_call_source_identities,
 )
 from app.agent_runtime.run_metrics_types import TerminalRunState
 from app.agent_runtime.runtime_config import AgentConfig
@@ -128,6 +129,7 @@ async def _prepare_run_metrics(
     conversation_id: uuid.UUID,
     cfg: AgentConfig,
     started_at: float,
+    moldy_source: str | None = None,
 ) -> RunMetricsAccumulator:
     """Capture the exact pre-input assistant IDs used to exclude checkpoint replay."""
     try:
@@ -169,7 +171,9 @@ async def _prepare_run_metrics(
         started_at=started_at,
         baseline_message_identities=baseline_message_identities(baseline_messages),
         baseline_completed_tool_call_source_identities=(
-            baseline_completed_tool_call_source_identities(baseline_messages)
+            baseline_tool_call_source_identities(
+                baseline_messages, new_turn=moldy_source in {"chat", "start", "edit", "regenerate"}
+            )
         ),
     )
 

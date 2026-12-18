@@ -28,6 +28,15 @@ class Scope:
         if not self.org_id or not available(self.tenant_id, self.org_id):
             raise ContractError("unsupported")
 
+    def require_effect(self, kind: str) -> None:
+        if kind == "search_probe":
+            from app.authz.execution_mode import company_available
+
+            if self.org_id is not None or not company_available(self.tenant_id):
+                raise ContractError("unsupported")
+            return
+        self.require_active()
+
     def columns(self) -> dict[str, UUID | str | None]:
         return {
             "tenant_id": self.tenant_id,

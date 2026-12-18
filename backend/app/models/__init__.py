@@ -69,6 +69,11 @@ from app.models.guardrail_template import (
 from app.models.health_check_history import HealthCheckHistory
 from app.models.image_description_charge import ImageDescriptionCharge
 from app.models.independent_chat_job import IndependentChatJob
+from app.models.installation_plan import (
+    InstallationDependency,
+    InstallationPlan,
+    SkillToolRequirement,
+)
 from app.models.job import Job, JobWorker
 from app.models.login_session import LoginSession
 from app.models.marketplace import (
@@ -104,6 +109,7 @@ from app.models.organization import (
 from app.models.organization_group import Group, GroupMember, OrgCapabilityGrant, OrgInvitation
 from app.models.organization_identity import SsoConnection, TenantDomain, UserIdentity
 from app.models.refresh_token import RefreshToken
+from app.models.research_dispatch import ResearchAttempt, ResearchProbe, ResearchRun
 from app.models.research_search_usage import ResearchSearchUsage
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.resource_policy import ResourcePolicy
@@ -143,7 +149,9 @@ from app.models.skill_evaluation import (
     SkillEvaluationRun,
     SkillEvaluationSet,
 )
+from app.models.skill_execution import SkillPlan
 from app.models.skill_feedback import SkillFeedback
+from app.models.skill_intake import SkillInspection, SkillInstallation, SkillIntake
 from app.models.skill_revision import SkillRevision
 from app.models.skill_usage_event import SkillUsageEvent
 from app.models.spend_event import SpendEvent
@@ -156,6 +164,7 @@ from app.models.tenant_purge import TenantPurge
 from app.models.token_usage import TokenUsage
 from app.models.tool import AgentToolLink, Tool
 from app.models.tool_connection_wait import ToolConnectionWait, ToolConnectionWaitCredential
+from app.models.tool_request_plan import ToolRequestPlan
 from app.models.user import User
 from app.models.workflow import Workflow, WorkflowRun, WorkflowStepRun, WorkflowVersion
 from app.models.workflow_start import WorkflowSchedule, WorkflowWebhook
@@ -163,6 +172,14 @@ from app.models.workflow_start import WorkflowSchedule, WorkflowWebhook
 __all__ = [
     "ExecutionRequest",
     "Team",
+    "SkillPlan",
+    "InstallationPlan",
+    "InstallationDependency",
+    "SkillToolRequirement",
+    "ResearchAttempt",
+    "ResearchRun",
+    "ResearchProbe",
+    "ToolRequestPlan",
     "AccountMailLimit",
     "AccountMailOutbox",
     "AccountMailSetting",
@@ -315,6 +332,9 @@ __all__ = [
     "SkillEvaluationCaseFeedback",
     "SkillEvaluationRun",
     "SkillEvaluationSet",
+    "SkillIntake",
+    "SkillInspection",
+    "SkillInstallation",
     "SkillFeedback",
     "SkillRevision",
     "SkillUsageEvent",

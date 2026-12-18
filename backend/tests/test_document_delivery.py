@@ -768,3 +768,28 @@ async def test_small_second_upload_does_not_strand_available_capacity(tmp_path, 
     assert handler.await_args
     sent = str(handler.await_args.args[0].messages)
     assert "END991" in sent and "SECOND" in sent and "(partial)" not in sent
+
+
+@pytest.mark.asyncio
+async def test_range_hint_omitted_if_unavailable(tmp_path, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "document_range_tools", False)
+    f = _file(
+        tmp_path,
+        "long.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        b"test",
+    )
+    source = ExtractedText(
+        "\n".join(
+            ["first paragraph long content"] * 295 + ["selectedmarker"] + ["last paragraph"] * 900
+        )
+    )
+    handler, _ = await call(
+        f, "document", question="selectedmarker", parse=AsyncMock(return_value=source)
+    )
+    assert handler.await_args
+    text = str(handler.await_args.args[0].messages[0].content)
+    assert "selectedmarker" in text and "matching lines" in text
+    assert "read_document" not in text

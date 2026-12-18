@@ -116,8 +116,13 @@ async def test_worker_start_skips_when_leader_lock_is_not_acquired(
     )
     worker = SkillEvaluationWorker()
 
-    await worker.start()
-
+    try:
+        assert not await worker.start()
+        assert not await worker.start()
+        assert worker.standby and not worker._holds_leader_lock
+        assert not worker._active_tasks
+    finally:
+        await worker.stop()
     assert worker._task is None
 
 
@@ -142,9 +147,12 @@ async def test_worker_start_does_not_reconcile_when_leader_lock_is_not_acquired(
 
     worker = RecordingWorker()
 
-    started = await worker.start(reconcile_stale=True)
-
-    assert started is False
+    try:
+        assert not await worker.start(reconcile_stale=True)
+        assert worker.standby and not worker._holds_leader_lock
+        assert not worker._active_tasks
+    finally:
+        await worker.stop()
     assert worker._task is None
     assert reconcile_calls == 0
 
@@ -262,6 +270,9 @@ async def test_canceled_worker_drains_active_work_before_releasing_leadership(
     monkeypatch.setattr(
         "app.services.skill_evaluation_worker.try_acquire_skill_evaluation_worker_leader",
         AsyncMock(return_value=True),
+    )
+    monkeypatch.setattr(
+        "app.services.skill_evaluation_worker.still_leader", AsyncMock(return_value=True)
     )
     worker = SkillEvaluationWorker()
     drained = asyncio.Event()

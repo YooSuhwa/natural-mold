@@ -363,6 +363,9 @@ export class MoldyAgUiAgent extends HttpAgent {
           method: 'POST',
           headers: {
             Accept: activate ? 'text/event-stream' : QUEUE_RECEIPT_MEDIA_TYPE,
+            ...(!command.resume
+              ? { 'X-Moldy-Timezone': Intl.DateTimeFormat().resolvedOptions().timeZone }
+              : {}),
             ...(proof ? { [privateHeader]: proof } : {}),
           },
           body: JSON.stringify(command),

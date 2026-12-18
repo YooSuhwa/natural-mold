@@ -69,4 +69,13 @@ async def shared_attachable(
     permission = ATTACH_PERMISSIONS[kind]
     objects = [f"{kind}:{rid}" for rid in found]
     allowed = await authz.filter_visible(Principal.for_user(ctx), permission, objects, legacy=[])
-    return {UUID(obj.partition(":")[2]) for obj in allowed}
+    result = {UUID(obj.partition(":")[2]) for obj in allowed}
+    if kind == "skill" and result:
+        from app.skills.intake.evidence import usable
+
+        return {
+            skill.id
+            for skill in await db.scalars(select(Skill).where(Skill.id.in_(result)))
+            if await usable(db, ctx, skill)
+        }
+    return result

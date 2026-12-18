@@ -75,6 +75,8 @@ def extract_builder_evaluation_payload(
     draft: SkillDraftPackage,
     eval_result: JsonObject | None,
 ) -> BuilderEvaluationPayload | None:
+    from app.skills.intake.evaluation import strip_commands
+
     parsed = _parse_draft_evals(draft)
     if parsed is None and eval_result is not None:
         parsed = _parse_result_evals(eval_result)
@@ -84,7 +86,7 @@ def extract_builder_evaluation_payload(
     metadata = draft.evals or eval_result or {}
     return BuilderEvaluationPayload(
         name=parsed.name or f"{draft.name} builder evals",
-        evals=[_case_to_json(case) for case in parsed.evals],
+        evals=strip_commands([_case_to_json(case) for case in parsed.evals]),
         eval_schema_version=parsed.schema_version,
         template_key=_string_field(metadata, "template_key"),
         template_version=_string_field(metadata, "template_version"),
