@@ -416,7 +416,9 @@ for (const scenario of scenarios) {
             }
             if (scenario.forbidden) expect(assistant?.content).not.toMatch(scenario.forbidden)
             await expect.poll(() => reads.size).toBe(0)
-            await page.goto('about:blank')
+            const unloaded = await page.goto('/logo.webp')
+            expect(unloaded?.status()).toBe(200)
+            expect(unloaded?.headers()['content-type']).toContain('image/webp')
             expect(errors.page).toEqual([])
             const failedRoutes = info.annotations
               .filter((entry) => entry.type === 'team-request-failure')
