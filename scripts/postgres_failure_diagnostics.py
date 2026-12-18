@@ -33,6 +33,10 @@ _MISSING_COLUMN: Final = re.compile(
 )
 _PYTEST_EXCEPTION_GROUP_PREFIX: Final = re.compile(r"^(?:\|[ \t]*)+")
 
+_RECOVERY_RECORD: Final = re.compile(
+    r"recovery timing: (?:connected|lock_attempt|members|unavailable|exited|returned|sent|leader|"
+    r"queued|running|grading|completed|api|failure|query_timeout|query_error) [0-9]{1,7}ms"
+)
 _HEARTBEAT_RECORD: Final = re.compile(
     r"heartbeat check: conversation\.(?:room\.)?run(?:@v[0-9]{1,3})? / "
     r"(?:open database|seed conversation and resolve worker|persist running claim|lock job row|"
@@ -44,7 +48,8 @@ _HEARTBEAT_RECORD: Final = re.compile(
 _NODE_ID: Final = re.compile(r"tests/[A-Za-z0-9_/]+\.py::[A-Za-z0-9_\[\]@.\-]+")
 _CI_LOCATION: Final = re.compile(
     r"(?:tests|app|scripts)/[A-Za-z0-9_./-]+\.py:[1-9][0-9]*"
-    r"(?::in [A-Za-z_][A-Za-z0-9_]*|:[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Failed|Failure|Rejected))?"
+    r"(?::in [A-Za-z_][A-Za-z0-9_]*|:[A-Za-z_][A-Za-z0-9_.]*"
+    r"(?:Error|Exception|Failed|Failure|Rejected))?"
 )
 
 
@@ -70,7 +75,7 @@ class ChildFailureDiagnostics(TypedDict):
 def _structural_record(line: str) -> str | None:
     line = _PYTEST_EXCEPTION_GROUP_PREFIX.sub("", line, count=1)
     note = re.sub(r"^E[ \t]+", "", line)
-    if _HEARTBEAT_RECORD.fullmatch(note):
+    if _HEARTBEAT_RECORD.fullmatch(note) or _RECOVERY_RECORD.fullmatch(note):
         return note
     location = _LOCATION.fullmatch(line)
     if location is not None:
@@ -92,7 +97,9 @@ def build_child_failure_diagnostics(output: str) -> ChildFailureDiagnostics:
         for line in output.splitlines()
         if (record := _structural_record(line.strip())) is not None
     ]
-    candidates.sort(key=lambda record: not record.startswith("heartbeat check: "))
+    candidates.sort(
+        key=lambda record: not record.startswith(("heartbeat check: ", "recovery timing: "))
+    )
     retained = candidates[:STRUCTURAL_RECORD_LIMIT]
     bounded = [record[:STRUCTURAL_RECORD_CHAR_LIMIT] for record in retained]
     truncated_text_count = sum(len(record) > STRUCTURAL_RECORD_CHAR_LIMIT for record in retained)
@@ -137,6 +144,7 @@ def print_ci_failures(path: Path) -> None:
         for record in diagnostics.get("records", []):
             if isinstance(record, str) and (
                 _HEARTBEAT_RECORD.fullmatch(record)
+                or _RECOVERY_RECORD.fullmatch(record)
                 or _CI_LOCATION.fullmatch(record)
                 or (
                     record.startswith("FAILED ")

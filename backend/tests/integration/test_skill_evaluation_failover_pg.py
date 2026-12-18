@@ -4,16 +4,24 @@ import asyncio
 import os
 import re
 import sys
+from uuid import UUID
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import select, text
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import QueuePool
 
 from app.config import settings
+from app.database import tenant_session
+from app.models.skill_evaluation import SkillEvaluationRun
 from app.services import skill_evaluation_worker as runtime
 from app.services import skill_evaluation_worker_leader as leadership
 from app.services.skill_evaluation_worker import SkillEvaluationWorker
-from tests.conftest import TestSession
+from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TEST_USER_ID, TestSession
+from tests.integration.recovery_timing import RecoveryTiming
+from tests.integration.test_skill_evaluation_workers_pg import Lane
 from tests.integration.test_skill_evaluation_workers_pg import lane as lane
 
 
@@ -142,6 +150,67 @@ async def test_bounded_pool_leaves_room_for_api(lane, workers):
         )
 
 
+async def leader_count(observer: AsyncEngine) -> int:
+    key = leadership._SKILL_EVALUATION_WORKER_LOCK_ID
+    async with observer.connect() as connection:
+        return int(
+            await connection.scalar(
+                text("""
+            SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND granted
+            AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+            AND classid::bigint=:high AND objid::bigint=:low AND objsubid=1
+        """),
+                {"high": key >> 32, "low": key & 0xFFFFFFFF},
+            )
+        )
+
+
+async def verify_handoff(
+    lane: Lane,
+    job: tuple[str, UUID],
+    leader: SkillEvaluationWorker,
+    pool: AsyncEngine,
+    timing: RecoveryTiming,
+) -> None:
+    observer = create_async_engine(pool.url, pool_size=1, max_overflow=0, pool_timeout=0.6)
+    sessions = async_sessionmaker(observer)
+    try:
+        async with asyncio.timeout(8):
+            while True:
+                if lane.entered.is_set() and not lane.release.is_set():
+                    timing.mark("sent")
+                    assert not leader.standby and leader._holds_leader_lock
+                    assert await leader_count(observer) == 1
+                    timing.mark("leader")
+                    lane.release.set()
+                try:
+                    async with tenant_session(unit_context(TEST_USER_ID), maker=sessions) as db:
+                        state = await db.scalar(
+                            select(SkillEvaluationRun.status).filter_by(id=job[1])
+                        )
+                except PoolTimeoutError:
+                    timing.mark("query_timeout")
+                    raise
+                except Exception:
+                    timing.mark("query_error")
+                    raise
+                assert state in {"queued", "running", "grading", "completed"}
+                timing.mark(state)
+                if state == "completed" and not leader._active_tasks:
+                    break
+                await asyncio.sleep(0.05)
+            assert "leader" in timing.points
+            assert await lane.poll(job) == "completed"
+            timing.mark("api")
+        await leader.stop()
+        assert await leader_count(observer) == 0
+        assert isinstance(pool.pool, QueuePool)
+        assert pool.pool.checkedout() == 0
+    finally:
+        lane.release.set()
+        await observer.dispose()
+
+
 @pytest.mark.parametrize("workers", [1], indirect=True)
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_process_death_promotes_standby_and_recovers_once(lane, workers, cancel):
@@ -172,10 +241,15 @@ async def test_process_death_promotes_standby_and_recovers_once(lane, workers, c
             await lane.cancel(interrupted)
         pending = await lane.queue("pending")
         assert await lane.poll(pending) == "queued"
-        child.kill()
-        assert await child.wait() < 0
-        await wait_for_state(lane, pending, "completed")
-        assert not lane.router.standby
+        assert lane.router.standby
+        assert await leader_count(pool) == 1
+        lane.release.clear()
+        with RecoveryTiming() as timing:
+            child.kill()
+            assert await child.wait() < 0
+            timing.mark("exited")
+            await verify_handoff(lane, pending, lane.router, pool, timing)
+        assert lane.calls.count("interrupted") == 1
         assert await lane.poll(interrupted) == ("cancelled" if cancel else "failed")
         assert await lane.router.reconcile_stale_runs() == 0
         await lane.check(2, 3, 1)
@@ -189,11 +263,14 @@ async def test_process_death_promotes_standby_and_recovers_once(lane, workers, c
 async def test_exhausted_pool_retries_election_when_slot_returns(lane, workers):
     leader, pool = workers
     job = await lane.queue()
-    async with pool.connect():
-        assert not await leader.start(lane.sessions, reconcile_stale=True)
-        assert leader.standby and not lane.calls
-    await wait_for_state(lane, job, "completed")
-    assert not leader.standby
+    lane.release.clear()
+    with RecoveryTiming() as timing:
+        async with pool.connect():
+            assert pool.pool.checkedout() == 1
+            assert not await leader.start(lane.sessions, reconcile_stale=True)
+            assert leader.standby and not lane.calls
+        timing.mark("returned")
+        await verify_handoff(lane, job, leader, pool, timing)
     await lane.check(2, 1)
 
 
