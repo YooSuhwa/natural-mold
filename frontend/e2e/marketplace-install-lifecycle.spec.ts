@@ -184,6 +184,8 @@ test('configures a needs-setup install and safely overwrites a dirty update', as
     expect(configured.installed_skill_id).toBe(installedSkillId)
     expect(configured.install_status).toBe('active')
     await dialog.getByRole('button', { name: '닫기', exact: true }).last().click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('button', { name: '열기', exact: true })).toBeVisible()
 
     await page.reload()
     await expect(page.getByRole('button', { name: '열기', exact: true })).toBeVisible()

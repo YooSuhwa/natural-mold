@@ -157,7 +157,12 @@ export async function inspectFromDialog(
   expect(receipt.decision_digest).toEqual(result.decision_digest)
   const id = z.string().uuid().parse(receipt.marketplace_installation_id)
   if (existing) expect(id).toBe(existing)
+  await expect(button).toBeHidden()
+  await expect(page.locator(`a[href="/skills/${receipt.skill_id}/source"]`)).toBeVisible()
   await page.goto('/marketplace/' + itemId)
+  await expect(
+    page.getByRole('button', { name: existing ? '열기' : '설정', exact: true }),
+  ).toBeVisible()
   const detail = await apiGetJson(page.request, API_BASE + '/api/marketplace/items/' + itemId)
   expect(detail).toMatchObject({
     latest_version: { id: versionId },
