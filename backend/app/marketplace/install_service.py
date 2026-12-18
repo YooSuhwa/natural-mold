@@ -127,10 +127,12 @@ async def install_item(
     await lock_marketplace_item_install(db, item_id=item.id)
     item = await recheck_locked_source(db, item, context, user, authorize)
     version = await _resolve_version(db, item=item, version_id=body.version_id)
-    await require_evidence(db, context, version, body)
+    review = await require_evidence(db, context, version, body)
+    if review and review.replay:
+        return review.replay
 
     if item.resource_type == "mcp":
-        return await _install_mcp_item(
+        result = await _install_mcp_item(
             db,
             item=item,
             version=version,
@@ -139,8 +141,9 @@ async def install_item(
             context=context,
         )
 
+        return await review.finish(db, result) if review else result
     if item.resource_type == "agent":
-        return await _install_agent_blueprint_item(
+        result = await _install_agent_blueprint_item(
             db,
             item=item,
             version=version,
@@ -149,6 +152,7 @@ async def install_item(
             context=context,
         )
 
+        return await review.finish(db, result) if review else result
     if item.resource_type != "skill":
         logger.info("marketplace_install_unsupported_resource_type %s", item.resource_type)
         raise marketplace_item_not_found()
@@ -156,6 +160,15 @@ async def install_item(
     from app.skills.intake.evidence import legacy_write
 
     existing = await _existing_installation(db, item=item, user=user, context=context)
+    if review and (
+        not existing
+        or existing.install_status != "needs_setup"
+        or existing.version_id != version.id
+        or body.install_mode != "reuse_or_update"
+    ):
+        from app.marketplace.dependency_plans import pending
+
+        raise pending(review.plan.plan_id)
     if existing is not None and body.install_mode == "reuse_or_update":
         if existing.installed_skill_id is None:
             raise marketplace_item_not_found()
@@ -172,7 +185,7 @@ async def install_item(
             await verify(db, context, skill)
         else:
             await legacy_write(db, context)
-        return await _refresh_skill_installation_bindings(
+        result = await _refresh_skill_installation_bindings(
             db,
             installation=existing,
             skill=skill,
@@ -180,6 +193,11 @@ async def install_item(
             body=body,
             context=context,
         )
+        if review:
+            from app.marketplace.installation_pins import complete_skill
+
+            await complete_skill(db, context, review, result, skill)
+        return result
     await legacy_write(db, context)
     if existing is not None and body.install_mode == "overwrite_existing":
         await _remove_install_artifacts(db, existing, context)
@@ -233,8 +251,11 @@ async def update_installation(
 
         await legacy_write(db, context)
     latest = await _resolve_version(db, item=item, version_id=None)
+    review = None
     if body.strategy != "keep_current":
-        await require_evidence(db, context, latest, body, installation.id)
+        review = await require_evidence(db, context, latest, body, installation.id)
+        if review and review.replay:
+            return review.replay
 
     skill = (
         await db.scalar(
@@ -275,6 +296,21 @@ async def update_installation(
         return installation
 
     if body.strategy == "install_new_copy":
+        if review:
+            installer = (
+                _install_agent_blueprint_item
+                if item.resource_type == "agent"
+                else _install_mcp_item
+            )
+            result = await installer(
+                db,
+                item=item,
+                version=latest,
+                user=user,
+                context=context,
+                body=InstallMarketplaceItemIn(version_id=latest.id, install_mode="new_copy"),
+            )
+            return await review.finish(db, result)
         return await install_item(
             db,
             item_id=item.id,
@@ -288,7 +324,7 @@ async def update_installation(
         )
 
     if installation.resource_type == "mcp":
-        return await _overwrite_mcp_installation(
+        result = await _overwrite_mcp_installation(
             db,
             installation=installation,
             item=item,
@@ -297,8 +333,9 @@ async def update_installation(
             context=context,
         )
 
+        return await review.finish(db, result) if review else result
     if installation.resource_type == "agent":
-        return await _overwrite_agent_blueprint_installation(
+        result = await _overwrite_agent_blueprint_installation(
             db,
             installation=installation,
             item=item,
@@ -307,6 +344,7 @@ async def update_installation(
             context=context,
         )
 
+        return await review.finish(db, result) if review else result
     if installation.resource_type != "skill":
         raise marketplace_item_not_found()
     if skill is None:

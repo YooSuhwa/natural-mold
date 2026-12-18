@@ -33,6 +33,7 @@ async def test_install_plan_blocks_pending_and_legacy_bypass(client, db, tmp_pat
     assert await db.scalar(select(MarketplaceInstallation)) is None
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_requirements_are_revisioned(client, db, tmp_path, monkeypatch):
     from app.config import settings
 
@@ -191,6 +192,7 @@ def test_t03_malformed_locked_proof_is_not_an_approval():
         verify_locked(row, proof, now)
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_keep_current_does_not_advance_uninspected_version(client, db, tmp_path, monkeypatch):
     from app.config import settings
     from app.models.marketplace import MarketplaceVersion
@@ -375,6 +377,7 @@ async def test_legacy_publication_does_not_expand_unrelated_tools_when_off(db, m
     assert await publication_graph.build_graph(db, "agent", agent, "hash") is None
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_publication_stop_preserves_reviewed_version(client, db, tmp_path, monkeypatch):
     from app.config import settings
     from app.models.marketplace import MarketplaceItem, MarketplaceVersion

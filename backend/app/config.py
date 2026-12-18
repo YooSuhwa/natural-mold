@@ -80,7 +80,7 @@ class Settings(AuthzSettings):
 
     basic_tools_v2: bool = True
     calculator_disabled: bool = False
-    tool_installation_v2: bool = False
+    tool_installation_v2: bool = True
     research_company_keys: bool = True
     research_tavily_enabled: bool = True
 

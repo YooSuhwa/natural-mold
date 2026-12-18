@@ -75,6 +75,7 @@ async def capabilities(db: DB, ctx: Context):
     return {
         "mode": rules.mode,
         "inspector_configured": scanner.configured(),
+        "installation_plans": settings.tool_installation_v2,
         "sources": rules.sources,
         "stopped": rules.stopped,
         "evaluation_enabled": rules.can_evaluate(ctx.tenant_id, ctx.org_id),
@@ -148,10 +149,14 @@ async def marketplace(
     data: sources.Market, user: User, db: DB, ctx: Context, authz: Authz, key: Key
 ):
     await require_create_skill(authz, ctx)
-    raw, candidate, ref = await sources.market(db, ctx, user, authz, data, key=key)
-    return await flow.view(
-        db, await flow.submit(db, ctx, key, "marketplace", raw, ref=ref, external=candidate)
+    raw, candidate, ref, review_plan, _ = await sources.market(db, ctx, user, authz, data, key=key)
+    row = await flow.submit(
+        db, ctx, key, "marketplace", raw, ref=ref, external=candidate, commit_now=False
     )
+    if review_plan:
+        review_plan.root().intake_id = row.id
+    await db.commit()
+    return await flow.view(db, row)
 
 
 @router.post(path + "/builder", status_code=202, dependencies=csrf)
