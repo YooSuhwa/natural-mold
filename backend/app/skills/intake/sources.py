@@ -150,6 +150,7 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
             skill=old,
             user_id=user.id,
             operation="marketplace_update",
+            replace_requirements=review is not None,
             parent_revision_id=parent.parent_revision_id,
         )
         skill = old

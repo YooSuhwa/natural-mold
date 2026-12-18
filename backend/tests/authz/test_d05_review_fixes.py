@@ -198,8 +198,13 @@ class InstallStore(OwnerStore):
 
 @pytest.mark.usefixtures("legacy_skill_policy")
 async def test_enforced_install_applies_tuples_and_the_copy_is_usable(
-    client: AsyncClient, db: AsyncSession, authz: AuthzSwitch, tmp_path: Path
+    client: AsyncClient,
+    db: AsyncSession,
+    authz: AuthzSwitch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(skill_service.settings, "tool_installation_v2", False)
     skill_id = await _skill(db, tmp_path)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         published = await client.post(

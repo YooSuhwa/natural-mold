@@ -17,6 +17,7 @@ from app.models.installation_plan import InstallationDependency
 from app.models.marketplace import MarketplaceInstallation
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
+from app.models.organization import Tenant
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.skill import Skill
 from app.models.skill_intake import SkillInspection, SkillInstallation, SkillIntake
@@ -43,6 +44,7 @@ def resource_version(kind: str, target: Any) -> str:
 async def locked_skill(db: AsyncSession, ctx: OrgContext, skill: Skill) -> evidence.Evidence:
     if (skill.tenant_id, skill.org_id, skill.user_id) != (ctx.tenant_id, ctx.org_id, ctx.user_id):
         raise conflict()
+    await db.execute(select(Tenant.id).filter_by(id=ctx.tenant_id).with_for_update(read=True))
     rules = await policy.current(db, ctx.tenant_id)
     if rules.stopped or rules.mode != "enforce":
         raise pending()

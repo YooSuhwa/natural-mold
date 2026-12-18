@@ -399,9 +399,18 @@ async def install_item(
     """
 
     install = item_gate(db, authz, context, user, "can_install", then=install_caps(authz, context))
+    attempt = install_service.InstallAttempt()
     installation = await install_service.install_item(
-        db, item_id=item_id, user=user, context=context, body=body, authorize=install
+        db,
+        attempt=attempt,
+        item_id=item_id,
+        user=user,
+        context=context,
+        body=body,
+        authorize=install,
     )
+    if attempt.replayed:
+        return MarketplaceInstallationOut.model_validate(installation)
     created = await installation_created(db, authz, context, installation)
     await db.commit()
     await apply_lifecycle(created, authz)
@@ -450,14 +459,18 @@ async def update_installation(
     _csrf: None = Depends(verify_csrf),
     authz: AuthzService = Depends(get_authz),
 ) -> MarketplaceInstallationOut:
+    attempt = install_service.InstallAttempt()
     installation = await install_service.update_installation(
         db,
+        attempt=attempt,
         installation_id=installation_id,
         user=user,
         context=context,
         body=body,
         authorize=item_gate(db, authz, context, user, "can_install"),
     )
+    if attempt.replayed:
+        return MarketplaceInstallationOut.model_validate(installation)
     created = await installation_created(db, authz, context, installation)
     await db.commit()
     await apply_lifecycle(created, authz)

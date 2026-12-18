@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -88,6 +89,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@dataclass
+class InstallAttempt:
+    replayed: bool = False
+
+
 async def install_item(
     db: AsyncSession,
     *,
@@ -96,6 +102,7 @@ async def install_item(
     context: OrgContext,
     body: InstallMarketplaceItemIn,
     authorize: ItemAuthorizer | None = None,
+    attempt: InstallAttempt | None = None,
 ) -> MarketplaceInstallation:
     """Install (or re-use) a marketplace item for ``user``. Caller must
     commit on success — we don't double-commit here because routers wrap
@@ -124,12 +131,15 @@ async def install_item(
             )
             raise marketplace_item_not_found()
 
-    await lock_marketplace_item_install(db, item_id=item.id)
-    item = await recheck_locked_source(db, item, context, user, authorize)
-    version = await _resolve_version(db, item=item, version_id=body.version_id)
-    review = await require_evidence(db, context, version, body)
-    if review and review.replay:
-        return review.replay
+    with db.no_autoflush:
+        await lock_marketplace_item_install(db, item_id=item.id)
+        item = await recheck_locked_source(db, item, context, user, authorize)
+        version = await _resolve_version(db, item=item, version_id=body.version_id)
+        review = await require_evidence(db, context, version, body)
+        if review and review.replay:
+            if attempt is not None:
+                attempt.replayed = True
+            return review.replay
 
     if item.resource_type == "mcp":
         result = await _install_mcp_item(
@@ -221,6 +231,7 @@ async def update_installation(
     context: OrgContext,
     body: UpdateMarketplaceInstallationIn,
     authorize: ItemAuthorizer | None = None,
+    attempt: InstallAttempt | None = None,
 ) -> MarketplaceInstallation:
     """Apply an update strategy to an existing installation.
 
@@ -240,60 +251,65 @@ async def update_installation(
     if installation is None or installation.user_id != user.id or installation.item_id is None:
         raise marketplace_item_not_found()
 
-    item = await installable_source(db, installation.item_id, context, user, authorize)
-    if item.latest_version_id is None:
-        raise marketplace_item_not_found()
+    with db.no_autoflush:
+        item = await installable_source(db, installation.item_id, context, user, authorize)
+        if item.latest_version_id is None:
+            raise marketplace_item_not_found()
 
-    await lock_marketplace_item_install(db, item_id=item.id)
-    item = await recheck_locked_source(db, item, context, user, authorize)
-    if item.resource_type == "skill" and body.strategy != "keep_current":
-        from app.skills.intake.evidence import legacy_write
+        await lock_marketplace_item_install(db, item_id=item.id)
+        item = await recheck_locked_source(db, item, context, user, authorize)
+        if item.resource_type == "skill" and body.strategy != "keep_current":
+            from app.skills.intake.evidence import legacy_write
 
-        await legacy_write(db, context)
-    latest = await _resolve_version(db, item=item, version_id=None)
-    review = None
-    if body.strategy != "keep_current":
-        review = await require_evidence(db, context, latest, body, installation.id)
-        if review and review.replay:
-            return review.replay
+            await legacy_write(db, context)
+        latest = await _resolve_version(db, item=item, version_id=None)
+        review = None
+        if body.strategy != "keep_current":
+            review = await require_evidence(db, context, latest, body, installation.id)
+            if review and review.replay:
+                if attempt is not None:
+                    attempt.replayed = True
+                return review.replay
 
-    skill = (
-        await db.scalar(
-            private_scoped(
-                select(Skill).where(Skill.id == installation.installed_skill_id), Skill, context
+        skill = (
+            await db.scalar(
+                private_scoped(
+                    select(Skill).where(Skill.id == installation.installed_skill_id), Skill, context
+                )
             )
+            if installation.installed_skill_id is not None
+            else None
         )
-        if installation.installed_skill_id is not None
-        else None
-    )
-    blueprint = (
-        await db.scalar(
-            private_scoped(
-                select(AgentBlueprint).where(
-                    AgentBlueprint.id == installation.installed_agent_blueprint_id
-                ),
-                AgentBlueprint,
-                context,
+        blueprint = (
+            await db.scalar(
+                private_scoped(
+                    select(AgentBlueprint).where(
+                        AgentBlueprint.id == installation.installed_agent_blueprint_id
+                    ),
+                    AgentBlueprint,
+                    context,
+                )
             )
+            if installation.installed_agent_blueprint_id is not None
+            else None
         )
-        if installation.installed_agent_blueprint_id is not None
-        else None
-    )
-    dirty = bool(
-        installation.is_dirty or (skill and skill.is_dirty) or (blueprint and blueprint.is_dirty)
-    )
-    if dirty and body.strategy == "overwrite":
-        pass
-    if dirty and body.strategy not in ("overwrite", "install_new_copy", "keep_current"):
-        raise marketplace_dirty_installation()
+        dirty = bool(
+            installation.is_dirty
+            or (skill and skill.is_dirty)
+            or (blueprint and blueprint.is_dirty)
+        )
+        if dirty and body.strategy == "overwrite":
+            pass
+        if dirty and body.strategy not in ("overwrite", "install_new_copy", "keep_current"):
+            raise marketplace_dirty_installation()
 
-    if body.strategy == "keep_current":
-        if needs_evidence(latest.payload):
+        if body.strategy == "keep_current":
+            if needs_evidence(latest.payload):
+                return installation
+            installation.version_id = latest.id
+            installation.is_dirty = False
+            installation.updated_at = _now()
             return installation
-        installation.version_id = latest.id
-        installation.is_dirty = False
-        installation.updated_at = _now()
-        return installation
 
     if body.strategy == "install_new_copy":
         if review:

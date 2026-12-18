@@ -17,6 +17,7 @@ from app.models.credential import Credential
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.model import Model
+from app.models.organization import Tenant
 from app.models.skill import Skill
 from app.models.tool import Tool
 from app.services.agent_blueprint_service import create_agent_from_blueprint
@@ -44,6 +45,8 @@ async def test_tool_graph_preflight_when_late_dependency_resolves(
     capabilities: dict[str, JsonValue] = {"tools": new_tool()}
     match kind:
         case "skill":
+            tenant = await db.get_one(Tenant, own.tenant_id)
+            tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
             db.add(
                 Skill(
                     user_id=target.user_id,

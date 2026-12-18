@@ -23,6 +23,7 @@ from app.models.model import Model
 from app.models.organization import Organization
 from app.models.user import User
 from tests.authz.native_company_selection import select_second_company
+from tests.authz.reviewed_install import reviewed_root
 from tests.authz.test_registration_policy_integration import SignupApp, signup_app
 
 pytestmark = pytest.mark.integration
@@ -160,10 +161,17 @@ async def test_real_concurrent_installers_reuse_only_their_exact_company(
 
         monkeypatch.setattr(install_service, "lock_marketplace_item_install", observe_real_lock)
 
-        async def install(context: OrgContext) -> None:
+        reviews = [
+            await reviewed_root(
+                stack.client, str(item_id), {**csrf, "Cookie": _cookie_header(stack, ctx)}
+            )
+            for ctx in contexts
+        ]
+
+        async def install(context: OrgContext, index: int) -> None:
             response = await stack.client.post(
                 f"/api/marketplace/items/{item_id}/install",
-                json={},
+                json=reviews[index],
                 headers={**csrf, "Cookie": _cookie_header(stack, context)},
             )
             replies.append(InstallReply(context, response))
@@ -173,8 +181,8 @@ async def test_real_concurrent_installers_reuse_only_their_exact_company(
                 select(MarketplaceItem).where(MarketplaceItem.id == item_id).with_for_update()
             )
             async with anyio.create_task_group() as tasks:
-                for context in contexts:
-                    tasks.start_soon(install, context)
+                for index, context in enumerate(contexts):
+                    tasks.start_soon(install, context, index)
                 with anyio.fail_after(20):
                     await all_waiting.wait()
                 await holder.commit()

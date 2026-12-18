@@ -247,6 +247,7 @@ async def _fingerprint(
 ) -> tuple[str, list[Path], dict[str, dict[str, Any]]]:
     from app.marketplace.installation_pins import pins
 
+    await db.refresh(version, with_for_update=True)
     existing = None
     if previous:
         await db.execute(
@@ -520,8 +521,7 @@ async def require_evidence(
     if (
         version.resource_type == "skill"
         and not intake
-        and previous is None
-        and not getattr(body, "credential_bindings", None)
+        and (previous is not None or not getattr(body, "credential_bindings", None))
     ):
         raise pending(plan.plan_id)
     locked = list(

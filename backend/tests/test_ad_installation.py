@@ -233,6 +233,12 @@ async def test_account_rechecked_under_the_plan_lock(client, db, tmp_path, monke
         again = await client.post(url, json={**review, "install_mode": "new_copy"})
         assert again.status_code == 201 and result.json()["id"] == again.json()["id"]
         assert len((await db.scalars(select(MarketplaceInstallation))).all()) == 1
+        from app.models.audit_event import AuditEvent
+
+        audits = await db.scalars(
+            select(AuditEvent).where(AuditEvent.action == "marketplace.install")
+        )
+        assert len(audits.all()) == 1
         changed = await client.post(url, json={**review, "install_mode": "overwrite_existing"})
         assert changed.status_code == 409
     else:
@@ -254,3 +260,79 @@ async def test_policy_off_cannot_skip_reviewed_intake(client, db, tmp_path, monk
     monkeypatch.setattr(settings, "tool_installation_v2", True)
     result = await commit(client, await receive(client, item, version, review))
     assert result["marketplace_installation_id"]
+
+
+async def test_new_revision_does_not_inherit_a_removed_tool(client, db, tmp_path, monkeypatch):
+    from app.authz.tool_definitions import DefinitionPin
+    from app.models.installation_plan import SkillToolRequirement
+    from app.models.marketplace import MarketplaceVersion
+    from app.models.tool import Tool
+    from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+    from tests.conftest import TEST_USER_ID
+
+    item, version = await skill_item(db, client, monkeypatch, tmp_path)
+    tool = Tool(
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        user_id=TEST_USER_ID,
+        id=uuid4(),
+        name="queries",
+        definition_key="research_search",
+        parameters={},
+    )
+    db.add(tool)
+    await db.flush()
+    graph(
+        version,
+        [("query", "tool", DefinitionPin.function(TEST_TENANT_ID, tool, True).version, True)],
+    )
+    await db.commit()
+    review = await plan(client, item, version, {"root/query": str(tool.id)})
+    installed = await commit(client, await receive(client, item, version, review))
+    old = UUID(installed["revision_id"])
+    assert await db.get(SkillToolRequirement, (old, "query"))
+    updated = MarketplaceVersion(
+        id=uuid4(),
+        item_id=item.id,
+        resource_type="skill",
+        version_label="0.2.0",
+        version_number=2,
+        payload_kind=version.payload_kind,
+        storage_path=version.storage_path,
+        payload={**version.payload, "version": "0.2.0"},
+        content_hash="7" * 64,
+        size_bytes=version.size_bytes,
+        execution_profile=version.execution_profile,
+    )
+    graph(updated)
+    db.add(updated)
+    await db.flush()
+    item.latest_version_id = updated.id
+    await db.commit()
+    prior = installed["marketplace_installation_id"]
+    follow = await plan(client, item, updated, previous=prior)
+    result = await commit(
+        client, await receive(client, item, updated, follow, "overwrite_existing", prior)
+    )
+    assert result["marketplace_installation_id"] == prior
+    new = UUID(result["revision_id"])
+    assert new != old and await db.get(SkillToolRequirement, (old, "query"))
+    assert not await db.get(SkillToolRequirement, (new, "query"))
+
+
+async def test_reviewed_skill_held_between_plan_and_activation(client, db, tmp_path, monkeypatch):
+    item, version = await skill_item(db, client, monkeypatch, tmp_path)
+    result = await commit(
+        client, await receive(client, item, version, await plan(client, item, version))
+    )
+    skill = await db.get_one(Skill, UUID(result["skill_id"]))
+    agent, spec = await _make_agent_item(db)
+    graph(spec, [("memo", "skill", resource_version("skill", skill), True)])
+    await db.commit()
+    approval = await plan(client, agent, spec, {"root/memo": str(skill.id)})
+    link = await db.get_one(SkillInstallation, UUID(result["installation_id"]))
+    link.hold_state = "pending"
+    await db.commit()
+    response = await client.post(f"/api/marketplace/items/{agent.id}/install", json=approval)
+    assert response.status_code == 409, response.text
+    assert len((await db.scalars(select(MarketplaceInstallation))).all()) == 1
