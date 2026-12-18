@@ -61,7 +61,7 @@ async def test_prepared_root_delegates_to_prepared_child(
 
     class Sends(list[str]):
         def append(self, tag: str) -> None:
-            open_at_send.append((tag, sessions.open))
+            open_at_send.append((tag, sessions.open_in_dispatch))
             super().append(tag)
 
     monkeypatch.setattr(kit, "SENDS", Sends())
@@ -81,6 +81,7 @@ async def test_prepared_root_delegates_to_prepared_child(
     root, child = seeded.root_model, seeded.child_model
     assert [root, child, root] == kit.SENDS
     assert open_at_send == [(root, 0), (child, 0), (root, 0)]
+    assert sessions.open == 0
     assert spies.compiled == [] and "task" not in spies.executed
     _assert_terminal(active)
 
@@ -177,7 +178,7 @@ async def test_terminalization_after_launch_cancels_once_without_lock_overlap(
     started, cancels, open_in_child = asyncio.Event(), [], []
 
     async def probe() -> None:
-        open_in_child.append(sessions.open)
+        open_in_child.append(sessions.open_in_dispatch)
         started.set()
         try:
             await asyncio.Event().wait()
@@ -206,6 +207,32 @@ async def test_terminalization_after_launch_cancels_once_without_lock_overlap(
     with pytest.raises(DispatchDeniedError) as terminal:
         await asyncio.wait_for(running, 10)
     assert terminal.value.code == TERMINALIZED
+    assert sessions.open == 0
     assert cancels == [1] and [active.seeded.root_model] == kit.SENDS
     assert get_child_launch_ledger().terminalize(active.seeded.run_id) == 0
     _assert_terminal(active)
+
+
+@pytest.mark.asyncio
+async def test_session_counter_distinguishes_inherited_sessions_from_sibling_polls() -> None:
+    sessions = akit.CountingSessions(TestSession)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def poll() -> None:
+        async with sessions():
+            started.set()
+            await release.wait()
+
+    async def child() -> int:
+        return sessions.open_in_dispatch
+
+    async with asyncio.TaskGroup() as group:
+        group.create_task(poll())
+        await asyncio.wait_for(started.wait(), 5)
+        assert sessions.open == 1
+        assert await group.create_task(child()) == 0
+        async with sessions():
+            assert sessions.open == 2
+            assert await group.create_task(child()) == 1
+        release.set()
+    assert sessions.open == 0

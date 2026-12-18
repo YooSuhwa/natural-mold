@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -244,7 +245,17 @@ class CountingSessions:
 
     def __init__(self, inner: Callable[[], Any]) -> None:
         self._inner = inner
-        self.open = 0
+        self._live: set[_Counted] = set()
+        self._scope: ContextVar[frozenset[_Counted]] = ContextVar("sessions", default=frozenset())
+
+    @property
+    def open(self) -> int:
+        return len(self._live)
+
+    @property
+    def open_in_dispatch(self) -> int:
+        """Include inherited sessions, excluding independent cancellation polls."""
+        return len(self._live.intersection(self._scope.get()))
 
     def __call__(self) -> Any:
         return _Counted(self, self._inner())
@@ -256,9 +267,13 @@ class _Counted:
 
     async def __aenter__(self) -> Any:
         entered = await self._session.__aenter__()
-        self._owner.open += 1
+        self._owner._live.add(self)
+        self._owner._scope.set(self._owner._scope.get() | {self})
         return entered
 
     async def __aexit__(self, *exc: Any) -> Any:
-        self._owner.open -= 1
-        return await self._session.__aexit__(*exc)
+        try:
+            return await self._session.__aexit__(*exc)
+        finally:
+            self._owner._live.remove(self)
+            self._owner._scope.set(self._owner._scope.get() - {self})
