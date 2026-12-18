@@ -4,7 +4,7 @@ import os
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from langchain_core.messages import AIMessage, ToolCall
@@ -239,15 +239,13 @@ async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkey
     with pytest.raises(ContractError, match="connection_required"):
         await _attached(db, fence, run.agent_id)
     cred = Credential(
+        id=uuid4(),
         tenant_id=run.tenant_id,
         org_id=run.org_id,
         user_id=run.user_id,
         definition_key="openai_compatible",
         name="test",
     )
-    from uuid import uuid4
-
-    cred.id = uuid4()
     await seal(cred, {"base_url": "https://image.example/v1", "api_key": "fixture-only"}, db=db)
     db.add(cred)
     await db.flush()
@@ -270,12 +268,30 @@ async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkey
         engine,
     )
     assert "fixture-only" not in str(proof.evidence())
+    assert proof.proof
+    expected = proof.proof
+    pinned = Pins(fence.tenant, proof.connection_revisions)
+
+    async def check(action, original):
+        decision = await evidence.check_skill_access(
+            db, actor.participant_id, action, pinned, skill.id, original, proof.execution_tree_hash
+        )
+        return decision.code
+
+    assert await check("send", expected) == "allow"
+    assert await check("resume", replace(expected, hold_state="grace")) == "stale"
+    assert (
+        await check("model", replace(expected, expires_at=expected.expires_at + timedelta(hours=1)))
+        == "stale"
+    )
     cred.name = "changed"
     await db.commit()
     _, changed = await profiles.inspect_link(db, fence, run.agent_id, skill.id, boundary)
     assert changed.connection_revisions != proof.connection_revisions
+    assert await check("send", expected) == "stale"
     cred.status = "revoked"
     await db.commit()
+    assert await check("publish", expected) == "denied"
     with pytest.raises(ContractError):
         await _attached(db, fence, run.agent_id)
 

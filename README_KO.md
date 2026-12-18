@@ -380,7 +380,7 @@ docker compose ps opensandbox                       # 샌드박스 서버: healt
 docker compose logs opensandbox                     # 서버 로그
 docker ps --filter name=sandbox-                    # 실행 중이거나 보존 중인 샌드박스
 GOAL_SANDBOX_ENABLED=false docker compose up -d backend run-worker  # 재사용만 끄기
-SKILL_SANDBOX_ENABLED=false docker compose up -d    # 끄기: 백엔드 컨테이너 안에서 실행
+SKILL_SANDBOX_ENABLED=false docker compose up -d    # 격리가 필요한 스킬 명령 중지
 ```
 
 처음 기동할 때 OpenSandbox 이미지(약 730 MB)를 받습니다. `opensandbox` 서비스는 Docker
