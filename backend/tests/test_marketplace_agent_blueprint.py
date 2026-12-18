@@ -760,6 +760,7 @@ async def test_create_agent_from_blueprint_resolves_fallback_models_from_spec(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_create_agent_from_blueprint_materializes_declared_dependencies(
     client: AsyncClient,
     db: AsyncSession,
@@ -1144,6 +1145,7 @@ async def test_create_agent_from_blueprint_does_not_reuse_mcp_name_collision(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_create_agent_from_blueprint_does_not_reuse_mcp_with_different_credential(
     client: AsyncClient,
     db: AsyncSession,
@@ -1327,6 +1329,7 @@ async def test_create_agent_from_blueprint_reuse_existing_requires_mcp_dependenc
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_agent_blueprint_install_persists_credential_binding_for_create_agent(
     client: AsyncClient,
     db: AsyncSession,
@@ -2320,6 +2323,7 @@ async def test_create_agent_from_blueprint_accepts_known_middleware_config(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_tool_approval_settings_travel_by_name_and_land_on_the_new_rows(
     client: AsyncClient,
     db: AsyncSession,

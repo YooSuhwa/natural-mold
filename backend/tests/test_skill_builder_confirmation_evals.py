@@ -58,6 +58,7 @@ def _draft_with_evals() -> dict[str, JsonValue]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_session_creates_evaluation_set_from_draft_evals(
     db: AsyncSession,
     tmp_path: Path,
@@ -100,6 +101,7 @@ async def test_confirm_session_creates_evaluation_set_from_draft_evals(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_session_copies_builder_eval_result_to_completed_run(
     db: AsyncSession,
     tmp_path: Path,

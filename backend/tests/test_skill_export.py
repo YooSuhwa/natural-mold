@@ -36,6 +36,7 @@ def _skill_md(name: str) -> str:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_export_package_excludes_evals_by_default(
     client: AsyncClient, tmp_path: Path
 ) -> None:
@@ -66,6 +67,7 @@ async def test_export_package_excludes_evals_by_default(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_export_package_can_include_evals(client: AsyncClient, tmp_path: Path) -> None:
     zip_bytes = _zip_with(
         {
@@ -93,6 +95,7 @@ async def test_export_package_can_include_evals(client: AsyncClient, tmp_path: P
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_export_text_skill_rejected(client: AsyncClient, tmp_path: Path) -> None:
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
         created = await client.post(

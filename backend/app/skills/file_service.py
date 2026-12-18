@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,6 +15,7 @@ from app.skills.inspector import (
     read_file_safe,
 )
 from app.skills.package_metadata import refresh_package_metadata, sync_frontmatter
+from app.skills.staging import replace_files
 from app.storage.paths import ForeignTenantPathError, resolve_company_data_path
 
 
@@ -45,11 +45,10 @@ async def set_skill_file(
 ) -> Skill:
     _package_root(skill)
     root = _skill_path(skill)
-    target = _resolve_safely(root, rel_path)
+    _resolve_safely(root, rel_path)
     if rel_path.lstrip("./").lower() in {"skill.md", "skill.markdown"}:
         parse_skill_md(content, require_metadata=True)
-    await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
-    await asyncio.to_thread(target.write_bytes, content)
+    await asyncio.to_thread(replace_files, db, skill, name=rel_path, data=content)
     refresh_package_metadata(skill)
     skill.is_dirty = True
     skill.last_modified_at = _now()
@@ -70,11 +69,8 @@ async def delete_skill_file(
         raise ValueError("SKILL.md cannot be deleted")
     _package_root(skill)
     root = _skill_path(skill)
-    target = _resolve_safely(root, rel_path)
-    if target.is_dir():
-        await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)
-    else:
-        await asyncio.to_thread(target.unlink, missing_ok=True)
+    _resolve_safely(root, rel_path)
+    await asyncio.to_thread(replace_files, db, skill, name=rel_path)
     refresh_package_metadata(skill)
     skill.is_dirty = True
     skill.last_modified_at = _now()

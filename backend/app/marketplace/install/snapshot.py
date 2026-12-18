@@ -73,7 +73,19 @@ async def _copy_snapshot(
         if is_file:
             await asyncio.to_thread(_copy_text_snapshot, src, target)
         else:
-            await asyncio.to_thread(shutil.copytree, src, target)
+            from app.skills.package_hash import manifest
+
+            def copy():
+                target.mkdir(parents=True)
+                for path, body in manifest(src):
+                    dest = target / path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(body)
+
+            await asyncio.to_thread(copy)
+        from app.skills.staging import validate
+
+        await asyncio.to_thread(validate, target)
         if _payload_skill_kind(version) == "package":
             return await asyncio.to_thread(compute_package_tree_hash, target)
         return version.content_hash
@@ -107,16 +119,18 @@ def _copy_text_snapshot(src: Path, target: Path) -> None:
 async def _replace_skill_snapshot(version: MarketplaceVersion, skill: Skill) -> str:
     """Replace an installed skill's on-disk bytes while preserving its id."""
 
-    target = _target_for(_existing_skill_dir(skill))
+    from app.storage.paths import tenant_relative
+
+    directory = tenant_relative(skill.tenant_id, f"skill-versions/{skill.id}/{uuid.uuid4()}")
+    target = _target_for(directory)
     tmp = target.with_suffix(".update.tmp")
     if tmp.exists():
         await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
 
     digest = await _copy_snapshot(version, tmp, skill.tenant_id)
     try:
-        if target.exists():
-            await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)
         await asyncio.to_thread(tmp.rename, target)
+        skill.storage_path = directory + "/SKILL.md" if skill.kind == "text" else directory
         return digest
     except Exception:
         await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)

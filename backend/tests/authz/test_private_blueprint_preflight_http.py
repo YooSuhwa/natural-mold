@@ -15,6 +15,7 @@ from app.models.credential import Credential
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.model import Model
+from app.models.organization import Tenant
 from app.models.skill import Skill
 from app.models.tool import Tool
 from tests.authz.blueprint_preflight_fixture import blueprint, materialization_sql, new_tool
@@ -94,6 +95,8 @@ async def test_http_control_when_complete_payload_is_accepted(
     agent_case: AgentCase,
 ) -> None:
     own = private_scopes.first
+    tenant = await db.get_one(Tenant, own.tenant_id)
+    tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
     skill = Skill(
         user_id=own.user_id,
         org_id=own.org_id,

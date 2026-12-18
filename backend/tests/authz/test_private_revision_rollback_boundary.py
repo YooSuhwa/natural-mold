@@ -53,6 +53,11 @@ async def test_rollback_denies_before_files_and_rows(
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
     original = '---\nname: revision-boundary\ndescription: "Scope fixture"\n---\nORIGINAL\n'
     live = original.replace("ORIGINAL", "LIVE")
+    from app.models.organization import Tenant
+
+    owner = await db.get_one(Tenant, private_scopes.first.tenant_id)
+    owner.settings = {**(owner.settings or {}), "skill_intake": {"mode": "off"}}
+    await db.flush()
     own = private_scopes.first
     match kind:
         case "text":
@@ -144,7 +149,13 @@ async def test_rollback_denies_before_files_and_rows(
     except AppError as error:
         assert error.status in {403, 404}
         denied = True
-    after_content = skill_file.read_text()
+    assert skill_file.read_text() == live
+    assert skill.storage_path is not None
+    current = tmp_path / skill.storage_path
+    current_file = current / "SKILL.md" if kind == "package" else current
+    assert (current_file != skill_file) == (change == "active")
+    after_content = current_file.read_text()
+    assert after_content == (original if change == "active" else live)
     after_rows = await db.scalar(select(func.count()).select_from(SkillRevision))
     allowed = change == "active"
     assert (denied, len(reads), after_content != live, after_rows) == (

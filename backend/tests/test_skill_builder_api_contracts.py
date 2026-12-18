@@ -109,6 +109,7 @@ async def test_system_llm_missing_and_session_create_audits_are_sanitized(
     assert "PROMPT_MARKER_CREATE" not in str(create_events[0].event_metadata)
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_improve_conflict_audit_excludes_prompt_and_file_content(
     client: AsyncClient,
     db: AsyncSession,

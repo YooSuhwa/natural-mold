@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+from decimal import Decimal
 from pathlib import Path
 from typing import Final, Literal
 from uuid import UUID
@@ -14,6 +15,17 @@ from app.chat_gateway_origin import HttpOrigin, StreamRetryProvider
 
 _COMPOSE_IMAGE = Path("/run/moldy-sandbox/image-id")
 _BUNDLED_EVIDENCE = Path("/etc/moldy/workspace/approved.json")
+
+
+def _local_inspector_image(data: dict) -> str:
+    if data.get("app_env") != "dev":
+        return ""
+    pin = Path(__file__).resolve().parents[2] / "docker/skill-inspector/local-image.id"
+    try:
+        image = pin.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return ""
+    return image if re.fullmatch(r"sha256:[a-f0-9]{64}", image) else ""
 
 
 def _local_text_editor(frontend: Path) -> bool:
@@ -118,7 +130,12 @@ class Settings(AuthzSettings):
     skill_max_package_files: int = 1000
     skill_node_binary: str = "node"
     skill_node_modules_dir: str = "./skill-node/node_modules"
-    skill_sandbox_enabled: bool = False
+    skill_sandbox_enabled: bool = Field(
+        default_factory=lambda data: data.get("app_env") == "production"
+    )
+    skill_inspector_image: str = Field(default_factory=_local_inspector_image)
+    skill_osv_root: str = ""
+    skill_intake_chat_enabled: bool = True
     skill_sandbox_domain: str = "127.0.0.1:18080"
     skill_sandbox_api_key: str = ""
     skill_sandbox_use_server_proxy: bool = False
@@ -158,6 +175,10 @@ class Settings(AuthzSettings):
     jobs_poll_seconds: float = 2.0
 
     skill_evaluation_enabled: bool = True
+    skill_evaluation_litellm_origin: HttpOrigin | None = None
+    skill_evaluation_litellm_call_max_usd: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=8
+    )
     skill_evaluation_max_concurrent: int = 1
     skill_evaluation_queue_max_size: int = 20
     skill_evaluation_run_timeout_seconds: int = 180

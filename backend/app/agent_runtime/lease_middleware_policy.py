@@ -35,6 +35,7 @@ RUN_STEER = "app.agent_runtime.chat_steer_middleware.RunSteerMiddleware"
 LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
     {
         LEASE_TOOL_GUARD,
+        "app.agent_runtime.skill_evidence_guard.SkillEvidenceGuard",
         PREPARED_TASK_DISPATCH,
         "app.agent_runtime.delegated_child_control.ChildInstructionMiddleware",
         FILESYSTEM_MIDDLEWARE,

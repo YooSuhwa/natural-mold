@@ -44,6 +44,7 @@ async def test_enforce_hides_ungranted_skill_as_existing_404(
     assert response.json()["error"]["code"] == "SKILL_NOT_FOUND"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_enforce_shows_other_owners_skill_when_granted(client: AsyncClient, use_authz):
     skill_id = await _skill(OTHER_USER_ID)
     await _share(skill_id)
@@ -54,6 +55,7 @@ async def test_enforce_shows_other_owners_skill_when_granted(client: AsyncClient
     assert [row["id"] for row in listed.json()] == [str(skill_id)]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_enforce_use_only_forbids_view_and_edit(client: AsyncClient, use_authz):
     skill_id = await _skill(OTHER_USER_ID)
     await _share(skill_id)
@@ -84,6 +86,7 @@ async def test_enforce_fails_closed_when_openfga_is_down(client: AsyncClient, us
     assert response.json()["error"]["code"] == "authz_unavailable"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_enforce_create_requires_capability(client: AsyncClient, use_authz):
     body = {"name": "new", "description": "d", "content": _skill_md("new")}
     use_authz.append(_enforce())
@@ -129,6 +132,7 @@ async def test_shadow_answers_legacy_and_samples_each_decision(client: AsyncClie
     }
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_builder_target_needs_create_cap_or_source_edit():
     await _skill(name="mine")
     source = await _skill(OTHER_USER_ID, name="source")
@@ -149,19 +153,20 @@ async def test_builder_target_needs_create_cap_or_source_edit():
         await authorize_builder_target(db, editor, context, source)
 
 
-def test_all_48_skill_family_routes_declare_a_reviewed_policy(test_app: FastAPI):
+def test_all_70_skill_family_routes_declare_a_reviewed_policy(test_app: FastAPI):
     routes = [
         route
         for route in test_app.routes
         if isinstance(route, APIRoute)
-        and route.path.startswith(("/api/skills", "/api/skill-builder"))
+        and route.path.startswith(("/api/skills", "/api/skill-builder", "/api/skill-intakes"))
     ]
     policies = [policy_of(route.endpoint) for route in routes]
-    assert len(routes) == 48
+    assert len(routes) == 70
     kinds = sorted(policy.kind for policy in policies if policy is not None)
-    assert len(kinds) == 48 and "LEGACY" not in kinds
+    assert len(kinds) == 70 and "LEGACY" not in kinds
     assert {k: kinds.count(k) for k in set(kinds)} == {
-        "RES": 37,
+        "RES": 43,
+        "SELF": 16,
         "CANDIDATES": 1,
         "CAP": 2,
         "PRIVATE": 8,
@@ -171,6 +176,7 @@ def test_all_48_skill_family_routes_declare_a_reviewed_policy(test_app: FastAPI)
     assert all(p.param == "skill_id" and p.min_visible == "can_use" for p in resources)
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_enforce_viewer_reads_another_owners_revision_history(client: AsyncClient, use_authz):
     skill_id = await _skill(OTHER_USER_ID)
     await _share(skill_id)

@@ -98,6 +98,7 @@ async def _create_run(db: AsyncSession, tmp_path: Path, *, run_config: dict | No
     )
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_two_arm_run_measures_real_baseline(db: AsyncSession, tmp_path: Path) -> None:
     run = await _create_run(db, tmp_path)
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
@@ -142,6 +143,7 @@ async def test_two_arm_run_measures_real_baseline(db: AsyncSession, tmp_path: Pa
     assert benchmark["comparison"]["tokens"]["with_skill"] == 120
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_baseline_comparison_off_skips_without_arm(db: AsyncSession, tmp_path: Path) -> None:
     run = await _create_run(db, tmp_path, run_config={"baseline_comparison": False})
     with patch.object(skill_service.settings, "data_root", str(tmp_path)):
@@ -179,6 +181,7 @@ async def test_baseline_comparison_off_skips_without_arm(db: AsyncSession, tmp_p
     assert metrics["model_call_count"] == 2
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_baseline_off_sends_with_arm_not_baseline_prompt(
     db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -211,6 +214,7 @@ async def test_baseline_off_sends_with_arm_not_baseline_prompt(
     assert WITHOUT_ARM_SYSTEM_PROMPT not in seen_system_prompts
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_malformed_grader_answer_isolates_to_one_case(
     db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -267,6 +271,7 @@ async def test_malformed_grader_answer_isolates_to_one_case(
     assert result.benchmark["with_skill_pass_rate"] == 0.5
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_non_pass_status_with_high_score_is_consistent(
     db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -339,6 +344,7 @@ async def test_scripted_model_answers_eval_arm_prompts() -> None:
     assert grader_payload["baseline_status"] == "failed"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_arm_prompts_reach_model_in_order(db: AsyncSession, tmp_path: Path) -> None:
     """with → without → grader 순서로 각 arm 시스템 프롬프트가 전달된다."""
 

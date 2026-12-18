@@ -160,6 +160,18 @@ async def _latest_runs_by_skill(
     )
     latest: dict[uuid.UUID, SkillEvaluationRun] = {}
     for run in result.scalars():
+        quote = (run.run_config or {}).get("quote")
+        options = quote.get("options") if isinstance(quote, dict) else None
+        if isinstance(options, dict) and (
+            options.get("generate_cases") or options.get("trigger_only")
+        ):
+            continue
+        if (
+            run.eval_schema_version == 2
+            and run.status == "completed"
+            and (run.summary or {}).get("pass_rate") is None
+        ):
+            continue
         latest.setdefault(run.skill_id, run)
     return latest
 
@@ -182,7 +194,8 @@ async def _latest_sets_by_skill(
     )
     latest: dict[uuid.UUID, SkillEvaluationSet] = {}
     for evaluation_set in result.scalars():
-        latest.setdefault(evaluation_set.skill_id, evaluation_set)
+        if not (evaluation_set.generation_strategy or {}).get("hidden"):
+            latest.setdefault(evaluation_set.skill_id, evaluation_set)
     return latest
 
 

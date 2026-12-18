@@ -196,6 +196,7 @@ class InstallStore(OwnerStore):
         return tuple(self._allowed(query) for query in queries)
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_enforced_install_applies_tuples_and_the_copy_is_usable(
     client: AsyncClient, db: AsyncSession, authz: AuthzSwitch, tmp_path: Path
 ) -> None:

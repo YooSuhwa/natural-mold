@@ -101,6 +101,7 @@ LISTS = (
     [(kind, *case) for kind, probe in RES_PROBES for case in cases((probe,))],
     ids=str,
 )
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_resource_routes_follow_the_8_4_table(
     client: AsyncClient, matrix: Matrix, kind: str, probe: Probe, actor: Actor, mode: Mode
 ) -> None:
@@ -112,6 +113,7 @@ async def test_resource_routes_follow_the_8_4_table(
     [(kind, route, actor, mode) for kind, route in LISTS for actor in ACTORS for mode in MODES],
     ids=str,
 )
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_list_pages_show_only_confirmed_candidates(
     client: AsyncClient, matrix: Matrix, kind: str, route: str, actor: Actor, mode: Mode
 ) -> None:

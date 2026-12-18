@@ -1,4 +1,6 @@
 'use client'
+import { useRouter } from 'next/navigation'
+import { useIntakeOptions, useIntakeAction } from '@/lib/hooks/use-skill-intakes'
 
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
@@ -144,7 +146,11 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
     () => parseRequirements(versionDetail?.credential_requirements),
     [versionDetail],
   )
-  const hasAnyRequirement = requirements.length > 0
+  const options = useIntakeOptions()
+  const intake = useIntakeAction()
+  const inspect =
+    item.resource_type === 'skill' && options.enforced && item.installation.status !== 'needs_setup'
+  const hasAnyRequirement = !inspect && requirements.length > 0
   const steps: Step[] = hasAnyRequirement
     ? ['review', 'credentials', 'confirm', 'done']
     : ['review', 'confirm', 'done']
@@ -161,6 +167,8 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
   const [bindings, setBindings] = useState<Record<string, string>>({})
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [installedHref, setInstalledHref] = useState<string | null>(null)
+  const router = useRouter()
+  const ti = useTranslations('skill.intake')
   const install = useInstallItem(item.id)
 
   const missingRequiredKeys = requirements
@@ -170,6 +178,20 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
   async function handleInstall() {
     setErrorMessage(null)
     try {
+      if (inspect) {
+        await intake.mutateAsync({
+          path: '/marketplace',
+          body: {
+            item_id: item.id,
+            version_id: item.latest_version?.id,
+            install_mode: 'reuse_or_update',
+          },
+        })
+        toast.success(ti('received'))
+        onOpenChange(false)
+        router.push('/skills')
+        return
+      }
       const installation = await install.mutateAsync({
         name_override: nameOverride || undefined,
         credential_bindings: bindings,
@@ -267,7 +289,11 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
           ) : null}
 
           {step === 'review' ? (
-            <ReviewStep item={item} nameOverride={nameOverride} setName={setNameOverride} />
+            inspect ? (
+              <p>{ti('marketHelp')}</p>
+            ) : (
+              <ReviewStep item={item} nameOverride={nameOverride} setName={setNameOverride} />
+            )
           ) : null}
 
           {step === 'credentials' ? (
@@ -279,13 +305,17 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
           ) : null}
 
           {step === 'confirm' ? (
-            <ConfirmStep
-              item={item}
-              nameOverride={nameOverride}
-              requirements={requirements}
-              bindings={bindings}
-              missingRequiredKeys={missingRequiredKeys}
-            />
+            inspect ? (
+              <p>{ti('marketConfirm')}</p>
+            ) : (
+              <ConfirmStep
+                item={item}
+                nameOverride={nameOverride}
+                requirements={requirements}
+                bindings={bindings}
+                missingRequiredKeys={missingRequiredKeys}
+              />
+            )
           ) : null}
 
           {step === 'done' ? (
@@ -311,11 +341,20 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
                 {t('actions.back')}
               </Button>
             ) : null}
-            <Button onClick={goNext} disabled={install.isPending}>
+            <Button
+              onClick={goNext}
+              disabled={
+                install.isPending ||
+                intake.isPending ||
+                (item.resource_type === 'skill' && (!options.data || options.data.stopped))
+              }
+            >
               {stepIndex === steps.length - 2
                 ? install.isPending
                   ? t('actions.installing')
-                  : t('actions.install')
+                  : inspect
+                    ? ti('inspect')
+                    : t('actions.install')
                 : t('actions.next')}
             </Button>
           </>

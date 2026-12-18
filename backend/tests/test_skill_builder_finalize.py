@@ -85,6 +85,7 @@ async def _audit_actions(db: AsyncSession) -> set[str]:
     return {row[0] for row in result.all()}
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_create_produces_skill_revision_and_deeplink(
     db: AsyncSession,
 ) -> None:
@@ -118,6 +119,7 @@ async def test_finalize_create_produces_skill_revision_and_deeplink(
     assert "skill_revision.create" in actions
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_workspace_scans_and_packaging_run_off_the_event_loop(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
@@ -149,6 +151,7 @@ async def test_workspace_scans_and_packaging_run_off_the_event_loop(
     assert loop_thread not in observed.values()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_is_idempotent_after_completion(db: AsyncSession) -> None:
     session = await _make_create_session(db)
 
@@ -162,6 +165,7 @@ async def test_finalize_is_idempotent_after_completion(db: AsyncSession) -> None
     assert second["skill_id"] == first["skill_id"]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_create_resolves_slug_conflict(db: AsyncSession) -> None:
 
     await create_test_text_skill(
@@ -186,6 +190,7 @@ async def test_finalize_create_resolves_slug_conflict(db: AsyncSession) -> None:
     assert result["slug"].startswith("notes")
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_blocks_secret_bearing_draft(db: AsyncSession) -> None:
     secret_body = "Use when summarizing meeting notes.\n\nexport AWS_SECRET_ACCESS_KEY=abc123\n"
     session = await _make_create_session(db, skill_md=_skill_md(body=secret_body))
@@ -204,6 +209,7 @@ async def test_finalize_blocks_secret_bearing_draft(db: AsyncSession) -> None:
 PNG_BYTES = b"\x89PNG\x00\x00binary"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_create_includes_binary_asset(db: AsyncSession) -> None:
     """Phase 1.5 — 디스크 기반 zip이 text 어댑터를 우회해 바이너리를 보존한다."""
 
@@ -228,6 +234,7 @@ async def test_finalize_create_includes_binary_asset(db: AsyncSession) -> None:
     assert not (stored_root / "inputs").exists()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_blocks_secret_smuggled_in_null_byte_file(db: AsyncSession) -> None:
     """널바이트를 앞에 붙인 파일은 text 어댑터(검증 스캔 소스)에서 빠지지만
     디스크 zip에는 실린다 — 워크스페이스 보조 스캔이 갭을 닫아야 한다
@@ -248,6 +255,7 @@ async def test_finalize_blocks_secret_smuggled_in_null_byte_file(db: AsyncSessio
     assert await db.scalar(select(Skill.id)) is None
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_returns_package_invalid_and_releases_claim(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -305,6 +313,7 @@ async def _start_improve_session(
     return session, source
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_improve_replaces_storage_and_creates_revision(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -388,6 +397,7 @@ async def test_finalize_improve_preserves_seeded_binary_asset(
     assert (stored_root / "assets" / "logo.png").read_bytes() == PNG_BYTES
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_improve_conflicts_when_source_changed(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -448,6 +458,7 @@ async def test_finalize_tool_requires_approval_and_never_session_consent() -> No
     assert "finalize_skill" not in SESSION_CONSENT_ELIGIBLE_TOOLS
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_releases_claim_on_source_skill_not_found(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -481,6 +492,7 @@ async def test_finalize_releases_claim_on_source_skill_not_found(
     assert second["error_code"] == "SOURCE_SKILL_NOT_FOUND"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_finalize_releases_claim_when_cancelled(
     client: AsyncClient, db: AsyncSession, monkeypatch
 ) -> None:

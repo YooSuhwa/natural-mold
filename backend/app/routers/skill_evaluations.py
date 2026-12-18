@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -10,6 +11,7 @@ from app.authz.policies import RES, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.authz.skill_access import SKILL_MIN_VISIBLE, authorize_skill
+from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.error_codes import (
     marketplace_credential_required,
@@ -18,6 +20,7 @@ from app.error_codes import (
     skill_evaluation_run_not_found,
     skill_feedback_invalid,
 )
+from app.exceptions import AppError
 from app.marketplace import credential_requirements
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.routers.skill_evaluations_support import (
@@ -44,6 +47,8 @@ from app.services.skill_evaluation_worker import (
     SkillEvaluationQueueFull,
     skill_evaluation_worker,
 )
+from app.skills.intake import paid, policy
+from app.skills.intake.evaluation import validate_cases
 
 router = APIRouter(prefix="/api/skills/{skill_id}/evaluations", tags=["skill-evaluations"])
 
@@ -52,13 +57,16 @@ router = APIRouter(prefix="/api/skills/{skill_id}/evaluations", tags=["skill-eva
 @authz_policy(RES("skill", "can_view", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
 async def list_skill_evaluations(
     skill_id: uuid.UUID,
+    archived: bool = False,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> list[SkillEvaluationSetResponse]:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
-    rows = await skill_evaluation_service.list_evaluation_sets(db, skill=skill, user_id=user.id)
+    rows = await skill_evaluation_service.list_evaluation_sets(
+        db, skill=skill, user_id=user.id, archived=archived
+    )
     latest_runs = await skill_evaluation_service.latest_runs_by_evaluation_set(
         db,
         skill=skill,
@@ -80,6 +88,11 @@ async def create_skill_evaluation(
     authz: AuthzService = Depends(get_authz),
 ) -> SkillEvaluationSetResponse:
     skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+    try:
+        validate_cases(data.evals, slug=skill.slug)
+        await paid.validate_alternatives(db, context, skill, data.evals)
+    except ValueError as exc:
+        raise AppError("invalid_cases", "평가 항목과 대상 스킬을 확인해 주세요.", 422) from exc
     row = await skill_evaluation_service.create_evaluation_set(
         db,
         user_id=user.id,
@@ -114,6 +127,7 @@ async def get_skill_evaluation_version_stats(
             avg_pass_rate=item.avg_pass_rate,
             latest_pass_rate_delta=item.latest_pass_rate_delta,
             latest_measured=item.latest_measured,
+            comparison_digest=item.comparison_digest,
             first_run_at=item.first_run_at,
             last_run_at=item.last_run_at,
         )
@@ -166,6 +180,9 @@ async def estimate_skill_evaluation_run(
         user=user,
         evaluation_set_id=evaluation_set_id,
     )
+    if data and data.version == 2:
+        plan, _ = await paid.estimate(db, context, skill, evaluation_set, paid.options(data))
+        return paid.response(plan, len(evaluation_set.evals))
     return await skill_evaluation_service.estimate_run_priced(
         db,
         evaluation_set,
@@ -223,30 +240,48 @@ async def create_skill_evaluation_run(
         user=user,
         evaluation_set_id=evaluation_set_id,
     )
-    missing = await credential_requirements.missing_required_keys(db, skill=skill, context=context)
-    if missing:
-        missing_requirement_keys: list[JsonValue] = list(missing)
-        await record_evaluation_audit(
+    if not settings.skill_evaluation_enabled:
+        raise AppError("evaluation_disabled", "현재 스킬 평가 실행이 꺼져 있습니다.", 409)
+    config = None
+    if data and data.version == 2:
+        await db.refresh(evaluation_set, with_for_update=True)
+        config = await paid.consent(db, context, skill, evaluation_set, data)
+        existing = await db.scalar(
+            select(SkillEvaluationRun)
+            .filter_by(user_id=user.id, skill_id=skill.id, evaluation_set_id=evaluation_set.id)
+            .where(SkillEvaluationRun.run_config["quote"]["quote_id"].as_string() == data.quote_id)
+        )
+        if existing:
+            return SkillEvaluationRunResponse.model_validate(existing)
+    elif (await policy.current(db, context.tenant_id)).mode == "enforce":
+        raise AppError("quote_required", "실행 전에 비용과 전송 범위를 확인해 주세요.", 409)
+    else:
+        missing = await credential_requirements.missing_required_keys(
+            db, skill=skill, context=context
+        )
+        if missing:
+            missing_requirement_keys: list[JsonValue] = list(missing)
+            await record_evaluation_audit(
+                db,
+                user=user,
+                request=request,
+                action="skill_evaluation.credential_missing",
+                skill_id=skill.id,
+                evaluation_set_id=evaluation_set.id,
+                outcome="denied",
+                metadata={"missing_requirement_keys": missing_requirement_keys},
+            )
+            await db.commit()
+            raise marketplace_credential_required(
+                f"missing required skill credential bindings: {', '.join(missing)}"
+            )
+        await require_evaluation_system_llm(
             db,
             user=user,
             request=request,
-            action="skill_evaluation.credential_missing",
             skill_id=skill.id,
             evaluation_set_id=evaluation_set.id,
-            outcome="denied",
-            metadata={"missing_requirement_keys": missing_requirement_keys},
         )
-        await db.commit()
-        raise marketplace_credential_required(
-            f"missing required skill credential bindings: {', '.join(missing)}"
-        )
-    await require_evaluation_system_llm(
-        db,
-        user=user,
-        request=request,
-        skill_id=skill.id,
-        evaluation_set_id=evaluation_set.id,
-    )
     try:
         skill_evaluation_worker.reserve_slot()
     except SkillEvaluationQueueFull as exc:
@@ -259,7 +294,7 @@ async def create_skill_evaluation_run(
             user_id=user.id,
             skill=skill,
             evaluation_set=evaluation_set,
-            run_config=(None if baseline_comparison else {"baseline_comparison": False}),
+            run_config=config or (None if baseline_comparison else {"baseline_comparison": False}),
         )
         await record_evaluation_audit(
             db,
@@ -272,6 +307,8 @@ async def create_skill_evaluation_run(
         )
         await db.commit()
         await db.refresh(run)
+        if config is not None and skill_evaluation_worker.standby:
+            return SkillEvaluationRunResponse.model_validate(run)
         skill_evaluation_worker.enqueue(
             run.id, tenant_id=skill.tenant_id, user_id=user.id, reserved=True
         )
@@ -478,3 +515,104 @@ def _evaluation_set_response(
     return response.model_copy(
         update={"latest_run": SkillEvaluationRunResponse.model_validate(latest_run)}
     )
+
+
+async def _visible_successor(db, row):
+    """Resolve one actor's chain without loading case bodies or leaking other sets."""
+    if not (row.generation_strategy or {}).get("hidden"):
+        return str(row.id)
+    links = {
+        str(key): strategy or {}
+        for key, strategy in await db.execute(
+            select(SkillEvaluationSet.id, SkillEvaluationSet.generation_strategy).filter_by(
+                user_id=row.user_id, skill_id=row.skill_id
+            )
+        )
+    }
+    key = str(row.id)
+    while key in links:
+        current = links.pop(key)
+        if not current.get("hidden"):
+            return key
+        next_id = current.get("successor")
+        if not isinstance(next_id, str) or links.get(next_id, {}).get("previous") != key:
+            return None
+        key = next_id
+    return None
+
+
+async def _editable_set(db, skill, ctx, key, version):
+    row = await db.scalar(
+        select(SkillEvaluationSet)
+        .filter_by(id=key, user_id=ctx.user_id, skill_id=skill.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not row:
+        raise AppError("not_found", "평가 셋을 찾을 수 없습니다.", 404)
+    if not version:
+        raise AppError("version_required", "버전을 먼저 확인하세요.", 428)
+    if version != f'"{row.id}"' or (row.generation_strategy or {}).get("hidden"):
+        raise AppError(
+            "stale_version",
+            "평가 셋이 바뀌었습니다. 최신 버전을 확인하세요.",
+            412,
+            details={"latest": await _visible_successor(db, row)},
+        )
+    return row
+
+
+@router.put("/{evaluation_set_id}", response_model=SkillEvaluationSetResponse, status_code=201)
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def edit_set(
+    skill_id: uuid.UUID,
+    evaluation_set_id: uuid.UUID,
+    data: SkillEvaluationSetCreate,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+    if_match: str | None = Header(None),
+    _csrf: None = Depends(verify_csrf),
+):
+    skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+    old = await _editable_set(db, skill, context, evaluation_set_id, if_match)
+    try:
+        validate_cases(data.evals, slug=skill.slug)
+        await paid.validate_alternatives(db, context, skill, data.evals)
+    except ValueError as exc:
+        raise AppError("invalid_cases", "평가 항목을 확인해 주세요.", 422) from exc
+    new = await skill_evaluation_service.create_evaluation_set(
+        db,
+        user_id=context.user_id,
+        skill=skill,
+        name=data.name,
+        description=data.description,
+        evals=data.evals,
+        source_kind="manual",
+        generation_strategy={"previous": str(old.id)},
+    )
+    old.generation_strategy = {
+        **(old.generation_strategy or {}),
+        "hidden": True,
+        "successor": str(new.id),
+    }
+    await db.commit()
+    return SkillEvaluationSetResponse.model_validate(new)
+
+
+@router.delete("/{evaluation_set_id}", status_code=204)
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def hide_set(
+    skill_id: uuid.UUID,
+    evaluation_set_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+    if_match: str | None = Header(None),
+    _csrf: None = Depends(verify_csrf),
+) -> Response:
+    skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+    row = await _editable_set(db, skill, context, evaluation_set_id, if_match)
+    row.generation_strategy = {**(row.generation_strategy or {}), "hidden": True}
+    await db.commit()
+    return Response(status_code=204)

@@ -78,9 +78,10 @@ async def test_native_skill_builder_recovery_keeps_exact_claim_scope(
             )
 
 
+@pytest.mark.parametrize("legacy", [False, True])
 @pytest.mark.parametrize("other_company", [False, True])
 async def test_native_m83_skill_and_builder_session_scope(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, other_company: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, other_company: bool, legacy: bool
 ) -> None:
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
@@ -97,6 +98,25 @@ async def test_native_m83_skill_and_builder_session_scope(
         headers = {"X-CSRF-Token": registered.json()["csrf_token"]}
         if other_company:
             await select_second_company(stack, headers, "native-skill-scope@example.com")
+        from app.jobs.worker import Worker
+        from app.models.organization import Tenant
+        from app.skills.intake import scanner, workflow
+        from tests.skill_intake.test_workflow import ROOT, safe
+
+        if legacy:
+            async with stack.sessions() as db:
+                actor = await db.scalar(
+                    select(User).where(User.email == "native-skill-scope@example.com")
+                )
+                assert actor is not None and actor.last_active_org_id is not None
+                active = await resolve_org_context(
+                    db,
+                    PersistedActor(actor.id, actor.is_super_user),
+                    cookie=str(actor.last_active_org_id),
+                )
+                tenant = await db.get_one(Tenant, active.tenant_id)
+                tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
+                await db.commit()
         created = await stack.client.post(
             "/api/skills",
             headers={"X-CSRF-Token": registered.json()["csrf_token"]},
@@ -109,12 +129,27 @@ async def test_native_m83_skill_and_builder_session_scope(
                 ),
             },
         )
+        if not legacy:
+            assert created.status_code == 409, created.text
+            assert created.json()["error"]["code"] == "intake_required"
+            url = ROOT + "/" + created.json()["error"]["details"]["intake_id"]
+            monkeypatch.setattr(scanner, "scan", safe)
+            worker = Worker(maker=stack.sessions, types=(workflow.JOB,), concurrency=1)
+            assert await worker.run_once() == 1
+            await worker.drain()
+            view = (await stack.client.get(url)).json()
+            assert view["state"] == "ready", view
+            created = await stack.client.post(
+                url + "/commit",
+                headers={**headers, "Idempotency-Key": "pg-install"},
+                json={key: view[key] for key in ("report_digest", "decision_digest")},
+            )
         assert created.status_code == 201, created.text
         async with stack.sessions() as db:
             user = await db.scalar(
                 select(User).where(User.email == "native-skill-scope@example.com")
             )
-            skill = await db.get(Skill, UUID(created.json()["id"]))
+            skill = await db.get(Skill, UUID(created.json()["id" if legacy else "skill_id"]))
             assert user is not None and skill is not None and user.last_active_org_id is not None
             context = await resolve_org_context(
                 db, PersistedActor(user.id, user.is_super_user), cookie=str(user.last_active_org_id)

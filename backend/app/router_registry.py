@@ -80,6 +80,7 @@ def include_app_routers(app: FastAPI) -> None:
         skill_evaluation_prepare,
         skill_evaluations,
         skill_files,
+        skill_intakes,
         skill_revisions,
         skill_uploads,
         skills,
@@ -200,6 +201,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(skill_evaluation_prepare.router)
     app.include_router(skill_evaluations.router)
     app.include_router(skill_uploads.router)
+    app.include_router(skill_intakes.router)
     app.include_router(skills.router)
     app.include_router(skill_files.router)
     app.include_router(skill_credentials.router)

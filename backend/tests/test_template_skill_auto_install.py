@@ -64,8 +64,12 @@ def _agent_create(model: Model, template: Template, name: str = "Doc Agent") -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("legacy_skill_policy", [False, True], indirect=True)
 async def test_template_skill_slug_installs_and_attaches(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    legacy_skill_policy: bool,
+    db: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await _seed_marketplace(db, tmp_path, monkeypatch)
     user = await make_user(db)
@@ -78,6 +82,13 @@ async def test_template_skill_slug_installs_and_attaches(
         db, _agent_create(model, template), unit_context(user.id)
     )
 
+    if not legacy_skill_policy:
+        assert not agent.skill_links
+        assert not await db.scalar(select(Skill).where(Skill.user_id == user.id))
+        assert not await db.scalar(
+            select(MarketplaceInstallation).where(MarketplaceInstallation.user_id == user.id)
+        )
+        return
     assert len(agent.skill_links) == 1
     skill = await db.get(Skill, agent.skill_links[0].skill_id)
     assert skill is not None
@@ -101,6 +112,7 @@ async def test_template_skill_slug_installs_and_attaches(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_template_skill_reuses_existing_installation(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

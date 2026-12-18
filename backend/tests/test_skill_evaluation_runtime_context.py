@@ -5,7 +5,7 @@ import uuid
 import zipfile
 from collections.abc import Mapping
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy import select
@@ -52,8 +52,10 @@ def _zip_with(files: Mapping[str, str]) -> bytes:
     return buffer.getvalue()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_evaluation_context_mounts_only_the_target_skill(
     db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     with patch.object(settings, "data_root", str(tmp_path)):
@@ -115,6 +117,10 @@ async def test_evaluation_context_mounts_only_the_target_skill(
         encoding="utf-8",
     )
 
+    assert not (runtime_context.runtime_root / other.slug).exists()
+    host, isolated = AsyncMock(), AsyncMock()
+    monkeypatch.setattr("app.agent_runtime.skill_executor._run_on_host", host)
+    monkeypatch.setattr("app.agent_runtime.skill_executor._run_sandboxed", isolated)
     execute = tool_coroutine(_create_skill_execute_tool(runtime_context))
     selected = await execute(
         skill_directory=f"/runtime/{run.id}/skills/{target.slug}/",
@@ -125,11 +131,15 @@ async def test_evaluation_context_mounts_only_the_target_skill(
         command="python scripts/read_skill.py",
     )
 
-    assert "Runtime marker: target" in selected
+    assert selected == "Error: test_approval_required"
+    assert "Runtime marker: target" not in selected
+    host.assert_not_awaited()
+    isolated.assert_not_awaited()
     assert "not attached" in unselected
     assert "should-not-run" not in unselected
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_eval_command_reuses_skill_execution_policy_and_audit_kind(
     db: AsyncSession,
     tmp_path: Path,
@@ -211,15 +221,7 @@ async def test_eval_command_reuses_skill_execution_policy_and_audit_kind(
     result = await db.execute(
         select(CredentialAuditLog).where(CredentialAuditLog.action == "invoke")
     )
-    audit = result.scalar_one()
-
+    assert result.scalar_one_or_none() is None
     assert secret not in output
-    assert "<redacted:OPENAI_API_KEY>" in output
-    assert "OUTPUT_FILES: result.txt" in output
-    assert str(tmp_path / "skill-evaluation-runs" / str(run.id)) in output
-    assert audit.log_metadata is not None
-    assert audit.log_metadata["kind"] == "skill_evaluation"
-    assert audit.log_metadata["run_id"] == str(run.id)
-    assert audit.log_metadata["thread_id"] == str(run.id)
-    assert "echo_env.py" not in str(audit.log_metadata)
-    assert secret not in str(audit.log_metadata)
+    assert output == "Error: test_approval_required"
+    assert not (context.runtime_context.output_dir / "result.txt").is_file()

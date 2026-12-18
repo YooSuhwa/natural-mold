@@ -61,6 +61,7 @@ async def _audit_events(db: AsyncSession, *actions: str) -> list[AuditEvent]:
     return list(result.scalars().all())
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_confirm_create_writes_sanitized_audit_and_revision_create(
     client: AsyncClient,
     db: AsyncSession,
@@ -111,6 +112,7 @@ async def test_confirm_create_writes_sanitized_audit_and_revision_create(
     assert revision_event.event_metadata["file_count"] == 2
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_improve_confirm_audit_includes_counts_and_hashes_without_content(
     client: AsyncClient,
     db: AsyncSession,
@@ -173,6 +175,7 @@ async def test_improve_confirm_audit_includes_counts_and_hashes_without_content(
     assert revision_event.event_metadata["content_hash"] == confirm.json()["content_hash"]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_secret_scan_blocked_audit_uses_sanitized_metadata(
     client: AsyncClient,
     db: AsyncSession,
