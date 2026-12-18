@@ -246,6 +246,48 @@ async def test_limited_preapproval_and_transfer_binding(db, change, monkeypatch)
     assert not await db.scalar(select(Effect))
 
 
+@pytest.mark.parametrize("change", ["room", "different_run", "off"])
+async def test_saved_batch_tool_checks_private_run_before_quoting(
+    db, tmp_path, monkeypatch, change
+):
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from app.chat_recovery.fence import run_fence_scope
+    from app.config import settings
+    from app.marketplace.skill_runtime import SkillToolContext
+
+    run, _, fence = await owned(db)
+    ctx = SkillToolContext(
+        str(run.conversation_id),
+        tmp_path,
+        tmp_path,
+        user_id=run.user_id,
+        agent_id=run.agent_id,
+        tenant_id=fence.tenant.tenant_id,
+        goal_sandbox_run_id=str(run.id),
+    )
+    tool = images.batch_tool(ctx)
+    monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
+    monkeypatch.setattr(settings, "skill_image_consent", change != "off")
+    if change == "room":
+        ctx.requires_sandbox = True
+    if change == "different_run":
+        ctx.goal_sandbox_run_id = str(uuid4())
+    session = Mock(side_effect=AssertionError("unexpected image preparation"))
+    monkeypatch.setattr(images, "open_run_session", session)
+    picture = {
+        "prompt": "거리",
+        "model": "gpt-image-2",
+        "aspect_ratio": "16:9",
+        "image_size": "1K",
+        "references": [],
+    }
+    with run_fence_scope(replace(fence, skill_policy_mode="enforce")), pytest.raises(ContractError):
+        await tool.ainvoke({"items": [picture, picture]})
+    session.assert_not_called()
+
+
 def test_batch_rejects_top_level_price_and_wrong_length():
     from pydantic import BaseModel, ValidationError
 

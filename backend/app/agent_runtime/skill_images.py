@@ -824,12 +824,15 @@ def batch_tool(ctx):
     async def prepare_image_batch(items: list[Picture]) -> dict:
         """사진 두 장의 내용과 비용을 미리 확인합니다. 예약이나 전송은 하지 않습니다."""
         fence = current_run_fence()
-        if not fence:
+        if not fence or not ctx or ctx.requires_sandbox:
             raise ContractError("scope_changed")
         p.require(
             fence.skill_policy_mode == "enforce"
+            and ctx.goal_sandbox_run_id == str(fence.run_id)
+            and ctx.thread_id == str(fence.conversation_id)
             and len(items) == 2
             and settings.skill_policy_mode == "enforce"
+            and settings.skill_image_consent
         )
         async with open_run_session(fence) as db:
             actor, req, _ = await p.authorize(db, fence, "prepare")
