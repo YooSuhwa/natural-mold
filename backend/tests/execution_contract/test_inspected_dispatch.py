@@ -197,7 +197,7 @@ async def test_installation_never_implies_command_approval(
         assert len(calls) == int(action == "approve")
 
 
-async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkeypatch):
+async def connected_image(client, db, tmp_path, monkeypatch):
     from app.agent_runtime.skill_image_provider import _attached
     from app.authz.execution_access import Pins
     from app.credentials.tenant_encryption import seal
@@ -270,6 +270,17 @@ async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkey
         engine,
     )
     assert "fixture-only" not in str(proof.evidence())
+    return run, actor, fence, skill, cred, proof, boundary
+
+
+async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkeypatch):
+    from app.agent_runtime.skill_image_provider import _attached
+    from app.services.execution_contract.identity import ContractError
+
+    run, _, fence, skill, cred, proof, boundary = await connected_image(
+        client, db, tmp_path, monkeypatch
+    )
+    assert run.agent_id
     cred.name = "changed"
     await db.commit()
     _, changed = await profiles.inspect_link(db, fence, run.agent_id, skill.id, boundary)

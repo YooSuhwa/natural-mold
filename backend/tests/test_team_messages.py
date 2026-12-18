@@ -93,6 +93,12 @@ async def members(
             db, ctx, agent.id, TeamPolicy(revision=0, team_parent=True, team_peer=True)
         )
     await db.commit()
+    if child_credentials is not None:
+        from dataclasses import replace
+
+        fence = replace(
+            fence, credentials=credentials, child_credentials=((child.id, child_credentials),)
+        )
     proof = Pins(ctx, credentials)
     root = await join(
         db, fence, actor.participant_id, pins=proof, delegation=None, budget=Decimal("100")

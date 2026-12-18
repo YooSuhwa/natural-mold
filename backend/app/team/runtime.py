@@ -127,6 +127,20 @@ async def runtime_session(
     )
     if not team:
         return None
+    if not create and not child and not team.closed and run.source == "resume":
+        pending = await db.scalar(
+            select(Task.id)
+            .filter_by(team_id=team.id, mode="root", state="running")
+            .where(Task.participant_id != root.participant_id)
+        )
+        if pending:
+            await join(
+                db,
+                fence,
+                root.participant_id,
+                delegation=None,
+                pins=Pins(ctx, fence.pins_for(None)),
+            )
     pins = {}
     current: UUID | None = None
     for task, person in await db.execute(

@@ -175,3 +175,103 @@ async def test_skill_upload_is_not_a_chat_resource_for_delegation(
         await ChatResourceContextResolver(db, scope).resolve(
             ChatResourceContextRequest(resources=[ChatResourceReference(kind="file", id=key)])
         )
+
+
+@pytest.mark.parametrize(
+    "change", [None, "connection", "twice", "wait", "revision", "approval", "timezone", "canceled"]
+)
+async def test_existing_team_follows_only_its_consumed_continuation(db, change):
+    from types import SimpleNamespace
+
+    from app.authz.execution_access import Pins
+    from app.models.execution_contract import Participant
+    from app.models.tool_connection_wait import ToolConnectionWait
+    from app.services.execution_contract.admission import transition
+    from app.team.access import join
+    from tests.execution_contract.test_skill_plans import resume_worker
+    from tests.test_team_messages import members
+
+    run, actor, fence = await owned(db)
+    run.run_source = "CHAT"
+    run.metadata_json = {
+        "skill_policy_mode": "enforce",
+        "search_version": 2,
+        "basic_tools_v2": [str(actor.request_id), "2026-12-17", "Asia/Seoul", True],
+    }
+    root, _ = await members(db, run, actor, fence, 1)
+    run.interrupt_id = "approval"
+    resumed, current = await resume_worker(
+        db, run, SimpleNamespace(), actor_id=actor.participant_id
+    )
+    resumed.interrupt_id = run.interrupt_id
+    resumed.recovery_runtime_digest = "b" * 64
+    await transition(db, run)
+    req = await db.get_one(ExecutionRequest, actor.request_id)
+    if change in {"connection", "wait"}:
+        token = uuid4()
+        wait = ToolConnectionWait(
+            tenant_id=run.tenant_id,
+            org_id=run.org_id,
+            user_id=run.user_id,
+            conversation_id=run.conversation_id,
+            agent_id=run.agent_id,
+            target_kind="checkpoint",
+            source_run_id=run.id,
+            status="continuing",
+            lease_token=token,
+            slots=[{"interrupt_id": "approval"}],
+        )
+        db.add(wait)
+        await db.flush()
+        with continuing_connection(wait.id, token):
+            event = await _resume(db, req, run.id, "approval")
+        wait.status = "released"
+        wait.continuation = "resumed"
+        wait.continuation_run_id = resumed.id if change == "connection" else None
+        wait.lease_token = None
+    else:
+        event = await _resume(db, req, run.id, "approval")
+    await consume(db, req, event, resumed.id)
+    if change == "twice":
+        previous = resumed
+        previous.interrupt_id = "second"
+        resumed, current = await resume_worker(db, previous, SimpleNamespace())
+        resumed.interrupt_id = "second"
+        resumed.recovery_runtime_digest = "c" * 64
+        await transition(db, previous)
+        event = await _resume(db, req, previous.id, "second")
+        await consume(db, req, event, resumed.id)
+    if change == "revision":
+        req.revision += 1
+    elif change == "approval":
+        resumed.interrupt_id = "other"
+    elif change == "timezone":
+        resumed.metadata_json = {
+            **(resumed.metadata_json or {}),
+            "basic_tools_v2": [str(actor.request_id), "2026-12-17", "UTC", True],
+        }
+    elif change == "canceled":
+        from datetime import UTC, datetime
+
+        run.cancel_requested_at = datetime.now(UTC)
+    await db.commit()
+    parent = (
+        await db.scalars(select(Participant).filter_by(run_id=resumed.id, parent_path_id=None))
+    ).one()
+
+    async def attach():
+        return await join(
+            db, current, parent.participant_id, delegation=None, pins=Pins(fence.tenant)
+        )
+
+    if change in (None, "connection", "twice"):
+        from app.team.runtime import runtime_session
+
+        inbox = await runtime_session(db, current)
+        assert inbox and inbox.task_id == root.task_id
+        task = await attach()
+        assert task.id == root.task_id and task.participant_id == parent.participant_id
+        assert (await attach()).id == task.id
+    else:
+        with pytest.raises(ContractError):
+            await attach()

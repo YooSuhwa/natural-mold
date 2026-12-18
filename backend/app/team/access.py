@@ -211,8 +211,13 @@ async def join(
     team = await db.scalar(
         select(Team).filter_by(**owner(ctx), request_id=req.request_id).with_for_update()
     )
+    from app.team.resume import follows
+
     if not team:
-        if delegation or req.root_run_id != run.id:
+        if delegation or (
+            req.root_run_id != run.id
+            and not await follows(db, ctx, req, run, actor, req.root_run_id)
+        ):
             raise deny()
         team = Team(
             **owner(ctx),
@@ -229,7 +234,21 @@ async def join(
     identity = delegation or req.request_id
     prior = await db.scalar(select(Task).filter_by(team_id=team.id, delegation_id=identity))
     if prior:
-        if prior.participant_id != participant_id or prior.runtime_digest != signature:
+        if prior.participant_id != participant_id:
+            if prior.mode != ("delegated" if delegation else "root") or prior.state != "running":
+                raise deny()
+            previous = await resolve(db, team, prior.id, pins, "publish")
+            if previous.participant.path_id != actor.path_id or not await follows(
+                db, ctx, req, run, actor, previous.run.id
+            ):
+                raise deny()
+            if delegation:
+                await authorize_child(db, ctx, run, actor)
+                await _child(db, actor, delegation)
+            prior.participant_id = participant_id
+            prior.runtime_digest = signature
+            await db.flush()
+        if prior.runtime_digest != signature:
             raise deny()
         return prior
     number = 0

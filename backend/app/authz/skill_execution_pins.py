@@ -18,9 +18,8 @@ async def skill_definition(
 ) -> DefinitionPin:
     from app.chat_recovery.identity import recovery_digest
     from app.marketplace.credential_requirements import (
-        list_bindings,
         parse_requirements,
-        skill_credential_candidates,
+        run_keys,
     )
     from app.skills.runtime import build_skills_for_agent
 
@@ -29,18 +28,16 @@ async def skill_definition(
     requirements = parse_requirements(skill)
     if requirements:
         account = replace(ctx, user_id=subject)
-        bindings = await list_bindings(db, skill=skill, context=account)
-        for requirement, credential in await skill_credential_candidates(
+        for requirement, source, credential in await run_keys(
             db,
-            requirements=requirements,
-            bindings=bindings,
+            skill=skill,
             context=account,
             agent_skill_config=link.config,
-            metadata_only=True,
         ):
             versions.append(
                 (
                     requirement.key,
+                    source,
                     str(credential.id) if credential else None,
                     credential.connection_revision if credential else None,
                 )
