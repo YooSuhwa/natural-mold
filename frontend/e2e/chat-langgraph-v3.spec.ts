@@ -48,6 +48,20 @@ async function expectRestoredSubagentResult(page: Page): Promise<void> {
   await childRail.getByRole('button', { name: '패널 닫기' }).click()
 }
 
+async function expectJobList(page: Page, conversationId: string, runId: string | null) {
+  const response = await page.waitForResponse((candidate) => {
+    const url = new URL(candidate.url())
+    return (
+      candidate.request().method() === 'GET' &&
+      url.origin === new URL(API_BASE).origin &&
+      url.pathname === `/api/conversations/${conversationId}/independent-jobs` &&
+      url.searchParams.get('run_id') === runId
+    )
+  })
+  expect(response.status()).toBe(200)
+  expect(await response.json()).toMatchObject({ jobs: expect.any(Array) })
+}
+
 test.describe('AG-UI chat runtime', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -67,7 +81,10 @@ test.describe('AG-UI chat runtime', () => {
     })
 
     try {
-      await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
+      await Promise.all([
+        expectJobList(page, setup.conversationId, null),
+        page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`),
+      ])
       const started = await waitForAgUiStart(
         page,
         () => sendMessage(page, `E2E_LANGGRAPH_V3 subagent=${setup.childRuntimeName}`),
@@ -86,7 +103,10 @@ test.describe('AG-UI chat runtime', () => {
         'Render delegated subagent progress',
       )
       await errors.expectReadyForReload(setup.conversationId)
-      await page.reload()
+      await Promise.all([
+        expectJobList(page, setup.conversationId, originalRunId),
+        page.reload(),
+      ])
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
       })
