@@ -3,6 +3,14 @@
 - 전용 db34, codex/a-tools-search-mcp-app. 2026-12-17 origin/main = FETCH_HEAD = d7471e6d4de409a0e4ba7143ef67b38e5bd205ea. S0-1 포함, enforce 유지.
 - 공용 환경/데이터 링크만 확인. MOLDY_DISABLE_ENV_FILE, 별도 DATA_ROOT와 db34-abcd-a 전용 PostgreSQL moldy_abcd_a. 빈 DB에서 i118_execution_contract 적용 후 SELECT 확인. 기준 tests/execution_contract 68 passed (12.67s).
 
+## PR #618 단독 CI 재검증 · 2026-12-18
+
+- 원격 1de077994, 기준 d7471e6d4. 주석 검사에 걸린 설명 47줄을 정리하고 판단 근거는 ADR-024에 기록했다(d94a3d066). 보호 주석은 보존했다. 주석 단위 검사 18건과 lint, 문서, Ruff, 인증·브라우저 경로, 트리거 56상태 통과.
+- 테스트와 마이그레이션을 포함한 Python 199개 직접 Pyright 오류·경고 0, 변경분 타입·포맷 통과. 수집기는 브랜치명 입력을 거부해 CI처럼 origin/main을 SHA로 변환했다. 변경된 테스트의 단위 범위 820 통과, 18건은 단위 범위 밖이다.
+- Chromium 원격 44/46에서 조직 설정의 구역 저장을 outline으로 수정하고, 저장과 저장 전 지침 비교를 정확한 이름으로 각각 검증했다. 격리 실행 74c8e3a06e677aa31c04e31f에서 46/46, 1440·320px 및 정리 검사 통과. 실제 브라우저와 임시 PostgreSQL, 스크립트 모델을 사용했다.
+- 프런트 권한 6건 실패를 재현한 뒤 미리보기와 스킬 요구사항·MCP 목록 응답 대역을 추가했다. 편집·열람별 비교 버튼 노출을 확인했다. 권한 17건, 변경 테스트 47건 통과. Node 26.15.0, 빌드 전 소스 기준 ESLint 오류 0·경고 10, tsc, 디자인·다국어·접근성·구조·E2E·채팅 계약 검사 통과. 생성된 PDF.js 파일은 원래 위치로 복원했다.
+- 첫 원격 실행 50215356520은 정적 검사·프런트·스모크 실패 및 단위·PostgreSQL 작업 취소로 미통과다. 위 결과는 로컬 재검증이며 원격 통합 CI는 별도다. 유료 외부 호출 없음.
+
 ## 96·100번 검색 이력의 LiteLLM 실모델 검증 · 2026-12-18 07:09~07:18 KST
 
 `49febac321c71d09f2dfa1254ff515b834219133`에서 확인한 활동 중복 표시를 `f293afb8f2ecd5f1b3fc1d5fae8e6cf9bed3ed1b`에서 수정했다. [호출별 토큰·금액 대조표](./history-live.json)는 이번 두 시험만 포함한다. 두 시험은 별도 PostgreSQL과 별도 대화에서 같은 절차로 진행했다.

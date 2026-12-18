@@ -6,12 +6,23 @@ import type { AgentGuardrails } from '@/lib/types/guardrails'
 import type { MemoryVectorStatus } from '@/lib/types/memory'
 import type { FeatureSettingsView } from '@/lib/types/feature-settings'
 import type { IndependentJobList } from '@/lib/types/independent-chat-job'
+import type { SkillRequirements } from '@/lib/types/skill'
 
 export function backgroundReads(base: string) {
   const api = base + '/api/'
   return [
+    http.get(api + 'skills/:id/tool-requirements', () =>
+      HttpResponse.json({
+        revision_id: null,
+        etag: '"1"',
+        requirements: [],
+        unresolved: {},
+        affected_links: 0,
+      } satisfies SkillRequirements),
+    ),
     ...[
       'credential-types',
+      'mcp-servers/all-tools',
       'agents/:id/workflow-tools',
       'workflows/using-agent/:id',
       'workflows',

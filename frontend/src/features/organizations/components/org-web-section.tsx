@@ -102,6 +102,7 @@ function WebForm({
         <Input id="web-domains" value={domains} onChange={(e) => setDomains(e.target.value)} />
       </FormFieldShell>
       <Button
+        variant="outline"
         disabled={save.isPending || !/^\d+$/.test(limit) || Number(limit) > 2147483647}
         onClick={() =>
           save.mutate(
