@@ -5,6 +5,8 @@ import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils
 import { installChatApi, threadId } from '../../../../tests/ag-ui/ordinary-chat-api'
 import { csrfStore } from '@/lib/auth/csrf'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
+import type { DocumentNote } from '@/lib/chat/context/document-annotations'
+import { DocumentAnnotationChip } from './document-annotation-chip'
 import { SideChatContext, type MessageQuote } from './side-chat-context'
 
 afterEach(() => {
@@ -85,119 +87,194 @@ it('preserves a quoted side draft during hydration and sends it once when the si
   }
 })
 
-it('keeps numbered document comments out of the draft and submits them together once', async () => {
-  const reference = {
-    kind: 'artifact',
-    id: 'a8843220-be88-4b7b-a871-67c18a399722',
-    version_id: '9e9d431f-c0a3-4e10-b256-2d85445fd51c',
-    label: '계획.hwpx',
-  } as const
-  const title = { quote: '예약 인원', page: 3, start: 0, end: 5 }
-  const caption = { quote: '매출 현황', page: 3, start: 21, end: 26 }
-  const text = '두 곳만 수정해 줘'
-  const comment = '예약 실적으로 바꿔 줘'
-  csrfStore.set('synthetic-csrf')
-  const api = installChatApi()
+const reference = {
+  kind: 'artifact',
+  id: 'a8843220-be88-4b7b-a871-67c18a399722',
+  version_id: '9e9d431f-c0a3-4e10-b256-2d85445fd51c',
+  label: '계획.hwpx',
+} as const
+const title = { quote: '예약 인원', page: 3, start: 0, end: 5 }
+const caption = { quote: '매출 현황', page: 3, start: 21, end: 26 }
+const text = '두 곳만 수정해 줘'
+const comment = '예약 실적으로 바꿔 줘'
+
+it('saves, cancels and renumbers document comments before submission', async () => {
   const user = userEvent.setup()
-  const draft = { current: null }
-  const context = {
-    mainId: threadId,
-    mainTitle: '본 대화',
-    sideId: null,
-    open: false,
-    loading: false,
-    error: false,
-    draft,
-    show: vi.fn(),
-    close: vi.fn(),
-    deliver: vi.fn(),
-    acknowledge: vi.fn(),
-  }
-  function Thread() {
-    const [accepted, setAccepted] = useState(0)
+  const initial = [title, caption].map((selection) => ({
+    reference,
+    selection,
+    sourceId: threadId,
+    versionNumber: 4,
+  }))
+  const changed = vi.fn()
+  function Editor() {
+    const [notes, setNotes] = useState<readonly DocumentNote[]>(initial)
     return (
-      <AgUiRuntimeSection
-        onNewMessageAccepted={() => setAccepted((n) => n + 1)}
-        agentId="synthetic-agent"
-        conversationId={threadId}
-        serverMessages={[]}
-        serverLatestRun={null}
-        onRuntimeStatusChange={vi.fn()}
-        onStreamEnd={vi.fn()}
-        threadProps={{
-          conversationId: threadId,
-          emptyContent: null,
-          resourceContextResetKey: accepted,
+      <DocumentAnnotationChip
+        notes={notes}
+        onChange={(next) => {
+          changed(next)
+          setNotes(next)
+          return true
         }}
       />
     )
   }
-  function compose(id: number, selection: typeof title) {
-    const annotation = { reference, sourceId: threadId, versionNumber: 4, selection }
-    return (
-      <SideChatContext.Provider
-        value={{ ...context, delivery: { id, target: 'main', reference, annotation } }}
-      >
-        <Thread />
-      </SideChatContext.Provider>
-    )
-  }
-  const ui = render(compose(1, title))
-  const comments = () => within(screen.getByRole('dialog', { name: /주석/ }))
-  const button = (name: string) => comments().getByRole('button', { name })
-  await screen.findByRole('button', { name: '주석 1개' })
-  const field = screen.getByRole('textbox')
-  await user.click(field)
-  await user.paste(text)
-  const enterComment = async (value: string) => {
-    await user.click(comments().getByRole('textbox', { name: '내 댓글' }))
+  render(<Editor />)
+  await user.click(screen.getByRole('button', { name: '주석 2개' }))
+  const panel = within(await screen.findByRole('dialog', { name: /주석/ }))
+  const click = (name: string) => user.click(panel.getByRole('button', { name }))
+  const edit = async (number: number, value: string) => {
+    await click(`주석 ${number} 댓글 편집`)
+    await user.click(panel.getByRole('textbox', { name: '내 댓글' }))
     await user.paste(value)
   }
-  ui.rerender(compose(2, caption))
-  await user.click(await screen.findByRole('button', { name: '주석 2개' }))
-  expect(await screen.findByText(caption.quote)).toBeVisible()
-  await user.click(button('주석 1 댓글 편집'))
-  await enterComment(comment)
-  await user.click(button('저장'))
-  expect(await screen.findByText(comment)).toBeVisible()
-  await user.click(button('주석 2 댓글 편집'))
-  await enterComment('취소할 댓글')
-  await user.click(button('취소'))
-  await user.click(button('주석 1 제거'))
-  expect(screen.queryByText(title.quote)).toBeNull()
-  expect(button('주석 1 댓글 편집')).toBeVisible()
+  expect(panel.getByText(caption.quote)).toBeVisible()
+  await edit(1, comment)
+  await click('저장')
+  expect(await panel.findByText(comment)).toBeVisible()
+  await edit(2, '취소할 댓글')
+  await click('취소')
+  expect(panel.queryByText('취소할 댓글')).toBeNull()
+  expect(changed).toHaveBeenCalledTimes(1)
+  await click('주석 1 제거')
+  expect(panel.queryByText(title.quote)).toBeNull()
+  expect(panel.getByRole('button', { name: '주석 1 댓글 편집' })).toBeVisible()
+  expect(changed).toHaveBeenLastCalledWith([initial[1]])
+  expect(changed).toHaveBeenCalledTimes(2)
   await user.keyboard('{Escape}')
-  ui.rerender(compose(3, title))
-  await user.click(await screen.findByRole('button', { name: '주석 2개' }))
-  await user.click(button('주석 2 댓글 편집'))
-  await enterComment(comment)
-  await user.click(button('저장'))
-  await user.keyboard('{Escape}')
-  expect(field).toHaveValue(text)
-  expect(api.commands).toHaveLength(0)
-  await user.click(screen.getByRole('button', { name: '전송' }))
-  await waitFor(() => expect(api.commands).toHaveLength(1))
-  expect(api.commands[0]).toMatchObject({
-    threadId,
-    messages: [{ role: 'user', content: text }],
-    forwardedProps: {
-      moldy: {
-        resourceContext: {
-          resources: [
-            {
-              ...reference,
-              annotations: {
-                version_number: 4,
-                items: [
-                  { ...caption, number: 1 },
-                  { ...title, comment, number: 2 },
-                ],
-              },
-            },
-          ],
-        },
-      },
-    },
-  })
-  await waitFor(() => expect(screen.queryByTestId('document-annotations')).toBeNull())
+  expect(screen.queryByRole('dialog', { name: /주석/ })).toBeNull()
 })
+
+it.each([false, true])(
+  'keeps numbered document comments out of the draft and submits them together once (delayed response: %s)',
+  async (delayed) => {
+    csrfStore.set('synthetic-csrf')
+    const api = installChatApi()
+    const user = userEvent.setup()
+    const acceptedOnce = vi.fn()
+    const release = Promise.withResolvers<void>()
+    const pending = vi.fn()
+    const fetchFixture = window.fetch
+    if (delayed) {
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const response = await fetchFixture(input, init)
+        if (
+          init?.method === 'POST' &&
+          new URL(
+            input instanceof Request ? input.url : String(input),
+            'http://localhost',
+          ).pathname.endsWith('/ag-ui/runs')
+        ) {
+          pending()
+          await release.promise
+        }
+        return response
+      })
+    }
+    const draft = { current: null }
+    const context = {
+      mainId: threadId,
+      mainTitle: '본 대화',
+      sideId: null,
+      open: false,
+      loading: false,
+      error: false,
+      draft,
+      show: vi.fn(),
+      close: vi.fn(),
+      deliver: vi.fn(),
+      acknowledge: vi.fn(),
+    }
+    function Thread() {
+      const [accepted, setAccepted] = useState(0)
+      return (
+        <AgUiRuntimeSection
+          onNewMessageAccepted={() => {
+            acceptedOnce()
+            setAccepted((n) => n + 1)
+          }}
+          agentId="synthetic-agent"
+          conversationId={threadId}
+          serverMessages={[]}
+          serverLatestRun={null}
+          onRuntimeStatusChange={vi.fn()}
+          onStreamEnd={vi.fn()}
+          threadProps={{
+            conversationId: threadId,
+            emptyContent: null,
+            resourceContextResetKey: accepted,
+          }}
+        />
+      )
+    }
+    function compose(id: number, selection: typeof title) {
+      const annotation = { reference, sourceId: threadId, versionNumber: 4, selection }
+      return (
+        <SideChatContext.Provider
+          value={{ ...context, delivery: { id, target: 'main', reference, annotation } }}
+        >
+          <Thread />
+        </SideChatContext.Provider>
+      )
+    }
+
+    const ui = render(compose(1, caption))
+    const chip = () => within(screen.getByTestId('document-annotations'))
+    await screen.findByTestId('document-annotations')
+    expect(chip().getByRole('button', { name: '주석 1개' })).toBeVisible()
+    const field = screen.getByRole('textbox')
+    await user.click(field)
+    await user.paste(text)
+    ui.rerender(compose(2, title))
+    await user.click(await chip().findByRole('button', { name: '주석 2개' }))
+    const dialog = await screen.findByRole('dialog', { name: /주석/ })
+    const panel = within(dialog)
+    await user.click(panel.getByRole('button', { name: '주석 2 댓글 편집' }))
+    await user.click(panel.getByRole('textbox', { name: '내 댓글' }))
+    await user.paste(comment)
+    await user.click(panel.getByRole('button', { name: '저장' }))
+    expect(await panel.findByText(comment)).toBeVisible()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(field).toHaveValue(text)
+    expect(api.commands).toHaveLength(0)
+    try {
+      await user.click(screen.getByRole('button', { name: '전송' }))
+      await waitFor(() => expect(api.commands).toHaveLength(1))
+      if (delayed) {
+        expect(pending).toHaveBeenCalledTimes(1)
+        expect(acceptedOnce).not.toHaveBeenCalled()
+        expect(screen.getByTestId('document-annotations')).toBeInTheDocument()
+      }
+    } finally {
+      release.resolve()
+    }
+    await waitFor(() => expect(acceptedOnce).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByTestId('document-annotations')).toBeNull())
+    expect(field).toHaveValue('')
+    expect(api.writes).toEqual([`/api/conversations/${threadId}/ag-ui/runs`])
+    expect(api.commands).toHaveLength(1)
+    expect(api.commands[0]).toMatchObject({ threadId, messages: [{ role: 'user', content: text }] })
+    expect(api.commands[0].forwardedProps).toEqual(
+      expect.objectContaining({
+        moldy: expect.objectContaining({
+          resourceContext: {
+            resources: [
+              {
+                ...reference,
+                annotations: {
+                  version_number: 4,
+                  items: [
+                    { ...caption, number: 1 },
+                    { ...title, comment, number: 2 },
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+      }),
+    )
+  },
+)
