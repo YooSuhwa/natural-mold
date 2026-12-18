@@ -10,6 +10,7 @@ from app.config import settings
 from app.models.agent_blueprint import AgentBlueprint
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 from app.models.model import Model
+from tests.authz.reviewed_install import reviewed_root
 from tests.authz.test_registration_policy_integration import signup_app
 
 pytestmark = pytest.mark.integration
@@ -55,9 +56,10 @@ async def test_native_update_requires_version_parent(
         installed = await stack.client.post(
             f"/api/marketplace/items/{item_id}/install",
             headers=headers,
-            json={},
+            json=await reviewed_root(stack.client, item_id, headers),
         )
         assert installed.status_code == 201, installed.text
+        review = await reviewed_root(stack.client, item_id, headers, installed.json()["id"])
         blueprint_id = UUID(installed.json()["installed_agent_blueprint_id"])
         async with stack.sessions() as db:
             source = await db.get(MarketplaceItem, item_id)
@@ -90,7 +92,7 @@ async def test_native_update_requires_version_parent(
         response = await stack.client.post(
             f"/api/marketplace/installations/{installed.json()['id']}/update",
             headers=headers,
-            json={"strategy": strategy},
+            json={"strategy": strategy, **review},
         )
         assert response.status_code == (404 if moved else 200), response.text
         async with stack.sessions() as db:

@@ -196,7 +196,18 @@ async def test_skill_accepts_only_its_own_virtual_draft(enabled, monkeypatch):
     review = {"published": False, "review": "a" * 64}
     ctx.studio_publishers[slug] = AsyncMock(return_value=json.dumps(review))
     assert json.loads(await run(".moldy-work/table.json")) == review
+    ctx.recheck = AsyncMock()
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", False)
+    host = AsyncMock(side_effect=AssertionError("unexpected host execution"))
+    monkeypatch.setattr("app.agent_runtime.skill_executor._run_on_host", host)
+    assert "sandbox" in await run(".moldy-work/table.json")
+    draft = "draft-" + "g" * 32
+    assert json.loads(await run(draft)) == review
+    assert ctx.recheck.await_count == 2
+    host.assert_not_awaited()
     (ctx.descriptors[slug].runtime_storage_path / "scripts/prepare.py").write_text("print('other')")
+    assert (await run(draft)).startswith("Error")
+    host.assert_not_awaited()
     assert (await run(".moldy-work/table.json")).startswith("Error")
 
 

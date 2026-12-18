@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext, resolve_org_context
 from app.config import settings
 from app.dependencies import CurrentUser
-from app.models.organization import OrganizationMember, TenantMember
+from app.models.organization import OrganizationMember, Tenant, TenantMember
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.models.tool import Tool
@@ -44,7 +44,11 @@ def _stub_llm_credential_resolution() -> None:
 
 
 async def _seed(db: AsyncSession, context: OrgContext, storage_root: Path) -> Target:
+    from app.skills.intake.paid import pins
+
     own = context
+    tenant = await db.get_one(Tenant, own.tenant_id)
+    tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
     storage = storage_root / "evaluation-skill"
     storage.mkdir()
     (storage / "SKILL.md").write_text(
@@ -55,6 +59,8 @@ async def _seed(db: AsyncSession, context: OrgContext, storage_root: Path) -> Ta
         org_id=own.org_id,
         tenant_id=own.tenant_id,
         name="F2 private evaluation skill",
+        version="read-order-1",
+        content_hash="a" * 64,
         slug="f2-evaluation",
         kind="text",
         storage_path=str(storage / "SKILL.md"),
@@ -76,7 +82,7 @@ async def _seed(db: AsyncSession, context: OrgContext, storage_root: Path) -> Ta
         evaluation_set_id=cases.id,
         skill_version="read-order-1",
         skill_content_hash="a" * 64,
-        run_config={"baseline_comparison": False},
+        run_config={"baseline_comparison": False, "pins": pins(skill, cases)},
     )
     db.add(run)
     await db.commit()

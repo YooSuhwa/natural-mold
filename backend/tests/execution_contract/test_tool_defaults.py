@@ -29,6 +29,7 @@ def workspace(request):
 def test_tool_defaults_and_explicit_stops(monkeypatch):
     switches = (
         "basic_tools_v2",
+        "tool_installation_v2",
         "research_company_keys",
         "research_tavily_enabled",
         "tool_connection_card_enabled",
@@ -37,11 +38,10 @@ def test_tool_defaults_and_explicit_stops(monkeypatch):
         "tool_manifest_prompt_enabled",
         "document_range_tools",
     )
-    for flag in (*switches, "calculator_disabled", "tool_installation_v2"):
+    for flag in (*switches, "calculator_disabled"):
         monkeypatch.delenv(flag.upper(), raising=False)
     defaults = _settings_from_env_file(None)
     assert not defaults.calculator_disabled
-    assert not defaults.tool_installation_v2
     for flag in switches:
         assert getattr(defaults, flag) is True, flag
         monkeypatch.setenv(flag.upper(), "false")

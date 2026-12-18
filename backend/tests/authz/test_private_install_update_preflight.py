@@ -18,6 +18,7 @@ from app.models.agent_blueprint import AgentBlueprint
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 from app.models.tool import Tool
 from tests.authz.blueprint_preflight_fixture import materialization_sql
+from tests.authz.reviewed_install import reviewed_root
 
 if TYPE_CHECKING:
     from tests.authz.private_scope_fixture import PrivateScopes
@@ -66,10 +67,13 @@ async def test_current_version_parent_on_actual_update(
     assert publication.status_code == 201, publication.text
     item_id = UUID(publication.json()["id"])
     installation = await actor.client.post(
-        f"/api/marketplace/items/{item_id}/install", json={}, headers=headers
+        f"/api/marketplace/items/{item_id}/install",
+        json=await reviewed_root(actor.client, item_id, headers),
+        headers=headers,
     )
     assert installation.status_code == 201, installation.text
     installation_id = installation.json()["id"]
+    review = await reviewed_root(actor.client, item_id, headers, installation_id)
     blueprint_id = UUID(installation.json()["installed_agent_blueprint_id"])
     source = await db.get(MarketplaceItem, item_id)
     assert source is not None and source.latest_version_id is not None
@@ -115,7 +119,7 @@ async def test_current_version_parent_on_actual_update(
     with materialization_sql(db) as dml:
         response = await actor.client.post(
             f"/api/marketplace/installations/{installation_id}/update",
-            json={"strategy": strategy},
+            json={"strategy": strategy, **review},
             headers=headers,
         )
     await db.refresh(version)
@@ -147,7 +151,9 @@ async def test_update_preflight_preserves_unrelated_pending_write(
     assert publication.status_code == 201, publication.text
     item_id = UUID(publication.json()["id"])
     installed = await actor.client.post(
-        f"/api/marketplace/items/{item_id}/install", json={}, headers=headers
+        f"/api/marketplace/items/{item_id}/install",
+        json=await reviewed_root(actor.client, item_id, headers),
+        headers=headers,
     )
     assert installed.status_code == 201, installed.text
     source = await db.get(MarketplaceItem, item_id)

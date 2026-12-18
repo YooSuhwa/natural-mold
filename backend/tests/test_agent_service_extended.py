@@ -122,6 +122,7 @@ async def test_create_agent_flushes_without_committing(db: AsyncSession):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_create_agent_with_skills(db: AsyncSession):
     """create_agent with skill_ids creates AgentSkillLink records."""
     from app.schemas.agent import AgentCreate
@@ -212,6 +213,7 @@ async def test_update_agent_multiple_fields(db: AsyncSession):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_update_agent_skill_ids(db: AsyncSession):
     """update_agent with skill_ids replaces existing skill links."""
     from app.schemas.agent import AgentCreate, AgentUpdate

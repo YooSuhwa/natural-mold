@@ -9,8 +9,9 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { ApiError } from '@/lib/api/client'
-import { useUpdateInstallation } from '@/lib/hooks/use-marketplace'
-import type { MarketplaceItem, UpdateStrategy } from '@/lib/types/marketplace'
+import { PlanReview } from './install-wizard'
+import { useMarketplaceVersion, useUpdateInstallation } from '@/lib/hooks/use-marketplace'
+import type { InstallationReview, MarketplaceItem, UpdateStrategy } from '@/lib/types/marketplace'
 import { cn } from '@/lib/utils'
 
 interface UpdateStrategyDialogProps {
@@ -46,6 +47,7 @@ const STRATEGIES: StrategyOption[] = [
 ]
 
 export function UpdateStrategyDialog({ item, open, onOpenChange }: UpdateStrategyDialogProps) {
+  if (!open || !item) return null
   return (
     <UpdateStrategyDialogInner
       key={item?.installation.installation_id ?? 'closed'}
@@ -62,6 +64,8 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
   const [strategy, setStrategy] = useState<UpdateStrategy>(dirty ? 'install_new_copy' : 'overwrite')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const installationId = item?.installation.installation_id ?? ''
+  const [reviewing, setReviewing] = useState(false)
+  const version = useMarketplaceVersion(item?.latest_version?.id)
   const update = useUpdateInstallation(installationId)
   const options = useIntakeOptions()
   const inspect = item?.resource_type === 'skill' && options.enforced
@@ -71,19 +75,43 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
 
   if (!item) return null
 
-  async function handleConfirm() {
+  if (reviewing && version.data)
+    return (
+      <PlanReview
+        key={version.data.id}
+        version={version.data.id}
+        detail={version.data}
+        installationId={installationId}
+        item={item}
+        open={open}
+        onOpenChange={onOpenChange}
+        onApprove={(proof) => void handleConfirm(proof)}
+        busy={intake.isPending || update.isPending}
+        problem={errorMessage}
+      />
+    )
+  async function handleConfirm(review?: InstallationReview) {
     if (!item || !installationId) return
     if (strategy === 'keep_current') {
       onOpenChange(false)
       return
     }
     setErrorMessage(null)
+    if (
+      !review &&
+      (version.data?.payload?.manifest_version === 2 || version.data?.payload?.dependency_graph)
+    ) {
+      setReviewing(true)
+      return
+    }
     try {
       if (inspect) {
         await intake.mutateAsync({
           path: '/marketplace',
+          key: review?.client_request_id,
           body: {
             item_id: item.id,
+            review,
             installation_id: installationId,
             version_id: item.latest_version?.id,
             install_mode: strategy === 'overwrite' ? 'overwrite_existing' : 'new_copy',
@@ -94,7 +122,7 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
         router.push('/skills')
         return
       }
-      await update.mutateAsync({ strategy })
+      await update.mutateAsync({ strategy, ...review })
       toast.success(
         strategy === 'overwrite'
           ? t('toast.updated', { name: item.name })
@@ -124,6 +152,7 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
       />
 
       <DialogShell.Body>
+        {version.isError && <p role="alert">{version.error.message}</p>}
         {errorMessage ? (
           <div className="mb-3 rounded-md border border-destructive/40 bg-status-danger-bg p-3 text-sm text-status-danger-text">
             {errorMessage}
@@ -180,8 +209,9 @@ function UpdateStrategyDialogInner({ item, open, onOpenChange }: UpdateStrategyD
           {t('actions.cancel')}
         </Button>
         <Button
-          onClick={handleConfirm}
+          onClick={() => void handleConfirm()}
           disabled={
+            (strategy !== 'keep_current' && (version.isLoading || version.isError)) ||
             update.isPending ||
             intake.isPending ||
             (item.resource_type === 'skill' &&

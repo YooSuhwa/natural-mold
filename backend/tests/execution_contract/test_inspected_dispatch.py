@@ -4,7 +4,7 @@ import os
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from langchain_core.messages import AIMessage, ToolCall
@@ -197,15 +197,17 @@ async def test_installation_never_implies_command_approval(
         assert len(calls) == int(action == "approve")
 
 
-async def connected_image(client, db, tmp_path, monkeypatch):
+async def connected_image(client, db, tmp_path, monkeypatch, *, reviewed=True):
     from app.agent_runtime.skill_image_provider import _attached
     from app.authz.execution_access import Pins
     from app.credentials.tenant_encryption import seal
     from app.marketplace.credential_requirements import upsert_binding
     from app.models.credential import Credential
+    from app.models.marketplace import MarketplaceVersion
     from app.seed import default_marketplace_skills as seeds
     from app.services.execution_contract.identity import ContractError
     from app.skills.intake import catalog
+    from tests.test_ad_installation import plan
 
     await setup(db, client, monkeypatch, tmp_path)
     run, actor, fence = await enabled_chat(db)
@@ -220,10 +222,14 @@ async def connected_image(client, db, tmp_path, monkeypatch):
     await db.commit()
     assert await catalog.inspect_next(db)
     await catalog.require_original(db, item.latest_version_id)
+    source = {"item_id": str(item.id), "version_id": str(item.latest_version_id)}
+    if reviewed:
+        version = await db.get_one(MarketplaceVersion, item.latest_version_id)
+        source["review"] = await plan(client, item, version)
     res = await client.post(
         ROOT + "/marketplace",
         headers=KEY,
-        json={"item_id": str(item.id), "version_id": str(item.latest_version_id)},
+        json=source,
     )
     assert res.status_code == 202, res.text
     url = ROOT + "/" + res.json()["id"]
@@ -239,15 +245,13 @@ async def connected_image(client, db, tmp_path, monkeypatch):
     with pytest.raises(ContractError, match="connection_required"):
         await _attached(db, fence, run.agent_id)
     cred = Credential(
+        id=uuid4(),
         tenant_id=run.tenant_id,
         org_id=run.org_id,
         user_id=run.user_id,
         definition_key="openai_compatible",
         name="test",
     )
-    from uuid import uuid4
-
-    cred.id = uuid4()
     await seal(cred, {"base_url": "https://image.example/v1", "api_key": "fixture-only"}, db=db)
     db.add(cred)
     await db.flush()
@@ -273,20 +277,40 @@ async def connected_image(client, db, tmp_path, monkeypatch):
     return run, actor, fence, skill, cred, proof, boundary
 
 
-async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkeypatch):
+@pytest.mark.parametrize("reviewed", [False, True])
+async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkeypatch, reviewed):
     from app.agent_runtime.skill_image_provider import _attached
+    from app.authz.execution_access import Pins
     from app.services.execution_contract.identity import ContractError
 
-    run, _, fence, skill, cred, proof, boundary = await connected_image(
-        client, db, tmp_path, monkeypatch
+    run, actor, fence, skill, cred, proof, boundary = await connected_image(
+        client, db, tmp_path, monkeypatch, reviewed=reviewed
     )
     assert run.agent_id
+    assert proof.proof
+    expected = proof.proof
+    pinned = Pins(fence.tenant, proof.connection_revisions)
+
+    async def check(action, original):
+        decision = await evidence.check_skill_access(
+            db, actor.participant_id, action, pinned, skill.id, original, proof.execution_tree_hash
+        )
+        return decision.code
+
+    assert await check("send", expected) == "allow"
+    assert await check("resume", replace(expected, hold_state="grace")) == "stale"
+    assert (
+        await check("model", replace(expected, expires_at=expected.expires_at + timedelta(hours=1)))
+        == "stale"
+    )
     cred.name = "changed"
     await db.commit()
     _, changed = await profiles.inspect_link(db, fence, run.agent_id, skill.id, boundary)
     assert changed.connection_revisions != proof.connection_revisions
+    assert await check("send", expected) == "stale"
     cred.status = "revoked"
     await db.commit()
+    assert await check("publish", expected) == "denied"
     with pytest.raises(ContractError):
         await _attached(db, fence, run.agent_id)
 

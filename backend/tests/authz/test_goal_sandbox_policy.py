@@ -21,7 +21,7 @@ from app.marketplace.skill_runtime import (
 )
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
-from app.models.organization import Organization, OrganizationMember
+from app.models.organization import Organization, OrganizationMember, Tenant
 from app.models.skill import AgentSkillLink, Skill
 from app.services import goal_sandbox_policy as policy
 from app.services.goal_sandbox_leases import SandboxScope
@@ -102,6 +102,8 @@ async def bound(
     goals, attempts = goal_tables
     graph = await seed_graph(db)
     actor = graph.context
+    tenant = await db.get_one(Tenant, actor.tenant_id)
+    tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
     org = await db.get(Organization, actor.org_id)
     conversation = await db.get(Conversation, graph.conversation_ids[0])
     assert org and conversation
@@ -185,6 +187,25 @@ async def bound(
             runtime_storage_path=tmp_path,
         ),
     )
+
+
+async def test_default_inspection_blocks_unverified_workspace_and_recovery(
+    db: AsyncSession, bound: BoundRun
+) -> None:
+    from app.exceptions import AppError
+
+    scope = await bound.resolve(db)
+    assert scope is not None
+    tenant = await db.get_one(Tenant, scope.tenant_id)
+    tenant.settings = {k: v for k, v in tenant.settings.items() if k != "skill_intake"}
+    await db.commit()
+    for prior in (None, scope):
+        with pytest.raises(SkillSandboxError) as error:
+            await bound.resolve(db, in_flight=prior)
+        assert isinstance(error.value.__cause__, AppError)
+        assert error.value.__cause__.code == "skill_held"
+        await db.commit()
+    assert not await policy.goal_scope_is_current(db, scope)
 
 
 async def test_run_is_bound_to_its_conversation_and_owner(
@@ -481,7 +502,7 @@ def test_workspace_requires_an_active_organization_grant_even_after_a_default_ch
 async def test_local_workspace_requires_sole_owner_exact_package_and_current_membership(
     db: AsyncSession, bound: BoundRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.models.organization import Tenant, TenantMember
+    from app.models.organization import TenantMember
     from app.models.user import User
     from app.services.feature_settings_admin import organization_features
 
@@ -505,7 +526,7 @@ async def test_local_workspace_requires_sole_owner_exact_package_and_current_mem
         )
 
     assert await resolve() is None
-    tenant.settings = {"kind": "personal"}
+    tenant.settings = {**tenant.settings, "kind": "personal"}
     org.settings = {}
     await db.commit()
     await db.refresh(org)

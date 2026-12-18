@@ -43,6 +43,7 @@ class InstallationPlan(Base):
     version_id: Mapped[UUID]
     previous_id: Mapped[UUID | None]
     plan_digest: Mapped[str]
+    confirmation_digest: Mapped[str | None]
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     marketplace_installation_id: Mapped[UUID | None]
 
@@ -73,6 +74,9 @@ class InstallationDependency(Base):
     version: Mapped[str]
     status: Mapped[str]
     operations: Mapped[list[str]] = mapped_column(JSON)
+    target_id: Mapped[UUID | None]
+    inspection_id: Mapped[UUID | None]
+    version_pin: Mapped[str | None]
     intake_id: Mapped[UUID | None]
     installation_id: Mapped[UUID | None]
     skill_revision_id: Mapped[UUID | None]

@@ -89,6 +89,7 @@ async def test_unshared_foreign_rows_are_never_candidates(
     assert await shared_attachable(db, CTX, "tool", [tool.id]) == set()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_skills_mcp_tools_and_subagents_use_their_10_6_permission(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

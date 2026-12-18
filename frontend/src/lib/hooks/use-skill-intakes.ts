@@ -82,7 +82,7 @@ export function useIntakeOptions() {
 export function sendIntake(
   path: string,
   body: unknown,
-  key = crypto.randomUUID(),
+  key: string = crypto.randomUUID(),
 ): Promise<Intake> {
   if (body instanceof File) {
     const file = new FormData()
@@ -110,12 +110,16 @@ export function useIntakeAction() {
       path,
       body,
       cancel,
+      key,
     }: {
       path: string
       body?: unknown
       cancel?: boolean
+      key?: string
     }) =>
-      cancel ? apiFetch<void>(root + path, { method: 'DELETE' }) : sendIntake(path, body ?? {}),
+      cancel
+        ? apiFetch<void>(root + path, { method: 'DELETE' })
+        : sendIntake(path, body ?? {}, key),
     onSettled: async () => {
       await Promise.all(
         ['skills', 'skill-intakes', 'approvals', 'agents', 'marketplace'].map((name) =>

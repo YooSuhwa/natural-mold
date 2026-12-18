@@ -226,6 +226,50 @@ async def _latest_audit_event(db: AsyncSession, action: str) -> AuditEvent | Non
     return result.scalar_one_or_none()
 
 
+async def _legacy_generation(client, db, tmp_path, model, expected_error):
+    from dataclasses import replace
+
+    from app.agent_runtime.skill_builder.agent import SkillBuilderChatModel
+    from app.marketplace.install_usage import claim_generation
+    from app.models.marketplace import MarketplaceInstallation
+    from app.models.skill import Skill
+    from app.services.skill_evaluation_case_generator_llm import generate_skill_smoke_eval_payload
+
+    with (
+        patch.object(skill_service.settings, "data_root", str(tmp_path)),
+        patch(
+            "app.services.skill_evaluation_set_preparation.generate_skill_smoke_eval_payload"
+        ) as automatic,
+    ):
+        item = await _published_skill_item(db, tmp_path, include_evals=False)
+        await db.commit()
+        for _ in range(2):
+            response = await client.post(
+                f"/api/marketplace/items/{item.id}/install",
+                json={"install_mode": "reuse_or_update"},
+            )
+            assert response.status_code == 201, response.text
+        automatic.assert_not_awaited()
+        installed = await db.get_one(MarketplaceInstallation, uuid.UUID(response.json()["id"]))
+        skill = await db.get_one(Skill, installed.installed_skill_id)
+        built = SkillBuilderChatModel(model=model, model_name="fake-smoke-model")
+        settle = await claim_generation(db, installed, skill, built)
+        assert settle is not None
+        await db.commit()
+
+        async def build(_db):
+            return replace(built, settle=settle)
+
+        if expected_error:
+            with pytest.raises(expected_error):
+                await generate_skill_smoke_eval_payload(db, skill=skill, model_builder=build)
+        else:
+            await generate_skill_smoke_eval_payload(db, skill=skill, model_builder=build)
+        assert await claim_generation(db, installed, skill, built) is None
+        assert model.ainvoke.await_count == 1
+
+
+@pytest.mark.usefixtures("legacy_skill_policy")
 @pytest.mark.parametrize("malformed", [False, True])
 async def test_install_replay_pays_for_generation_once_even_if_parsing_fails(
     client: AsyncClient, db: AsyncSession, tmp_path: Path, malformed: bool
@@ -234,7 +278,6 @@ async def test_install_replay_pays_for_generation_once_even_if_parsing_fails(
 
     from langchain_core.messages import AIMessage
 
-    from app.agent_runtime.skill_builder.agent import SkillBuilderChatModel
     from app.models.spend_event import SpendEvent
     from app.models.token_usage import TokenUsage
 
@@ -252,22 +295,11 @@ async def test_install_replay_pays_for_generation_once_even_if_parsing_fails(
         },
         response_metadata={"token_usage": {"cost_usd": 0.00238275}},
     )
-    with (
-        patch.object(skill_service.settings, "data_root", str(tmp_path)),
-        patch(
-            "app.marketplace.evaluation_preparation.build_skill_builder_chat_model",
-            return_value=SkillBuilderChatModel(model=model, model_name="fake-smoke-model"),
-        ),
-    ):
-        item = await _published_skill_item(db, tmp_path, include_evals=False)
-        await db.commit()
-        for _ in range(2):
-            response = await client.post(
-                f"/api/marketplace/items/{item.id}/install",
-                json={"install_mode": "reuse_or_update"},
-            )
-            assert response.status_code == 201, response.text
-        assert model.ainvoke.await_count == 1
+    from app.services.skill_evaluation_case_generator_llm import SkillEvaluationCaseGenerationError
+
+    await _legacy_generation(
+        client, db, tmp_path, model, SkillEvaluationCaseGenerationError if malformed else None
+    )
     [usage] = (await db.scalars(select(TokenUsage))).all()
     [event] = (await db.scalars(select(SpendEvent))).all()
     assert usage.total_tokens == 1217 and usage.run_source == "SKILL_INSTALL"
@@ -276,34 +308,19 @@ async def test_install_replay_pays_for_generation_once_even_if_parsing_fails(
     assert str(event.cost_usd) == "0.00238275"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_install_lost_evaluation_response_stays_unmeasured_on_replay(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from app.agent_runtime.skill_builder.agent import SkillBuilderChatModel
     from app.models.spend_event import SpendEvent
     from app.models.token_usage import TokenUsage
 
     await _ensure_test_user(db)
     model = AsyncMock()
     model.ainvoke.side_effect = TimeoutError
-    with (
-        patch.object(skill_service.settings, "data_root", str(tmp_path)),
-        patch(
-            "app.marketplace.evaluation_preparation.build_skill_builder_chat_model",
-            return_value=SkillBuilderChatModel(model=model, model_name="fake-smoke-model"),
-        ),
-    ):
-        item = await _published_skill_item(db, tmp_path, include_evals=False)
-        await db.commit()
-        for _ in range(2):
-            response = await client.post(
-                f"/api/marketplace/items/{item.id}/install",
-                json={"install_mode": "reuse_or_update"},
-            )
-            assert response.status_code == 201, response.text
-        assert model.ainvoke.await_count == 1
+    await _legacy_generation(client, db, tmp_path, model, TimeoutError)
     [usage] = (await db.scalars(select(TokenUsage))).all()
     assert usage.estimated_cost is None and usage.run_source == "INSTALL_UNMEASURED"
     assert not (await db.scalars(select(SpendEvent))).all()

@@ -12,6 +12,7 @@ from app.models.marketplace import MarketplaceInstallation, MarketplaceItem
 from app.models.model import Model
 from app.models.user import User
 from tests.authz.native_company_selection import select_second_company
+from tests.authz.reviewed_install import reviewed_root
 from tests.authz.test_registration_policy_integration import signup_app
 
 pytestmark = pytest.mark.integration
@@ -56,7 +57,7 @@ async def test_native_agent_publication_and_installation_stamp_scope(
         installed = await stack.client.post(
             f"/api/marketplace/items/{published.json()['id']}/install",
             headers=headers,
-            json={},
+            json=await reviewed_root(stack.client, published.json()["id"], headers),
         )
         assert installed.status_code == 201, installed.text
         async with stack.sessions() as db:

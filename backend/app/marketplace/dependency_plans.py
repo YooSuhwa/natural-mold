@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.catalog_scope import load_private_installation
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.dependencies import CurrentUser
 from app.error_codes import marketplace_item_not_found
@@ -24,7 +26,7 @@ from app.marketplace.install.source_gate import installable_source, recheck_lock
 from app.marketplace.install_locks import lock_marketplace_item_install
 from app.marketplace.schemas import ReviewedPaths
 from app.models.installation_plan import InstallationDependency, InstallationPlan
-from app.models.marketplace import MarketplaceVersion
+from app.models.marketplace import MarketplaceInstallation, MarketplaceItem, MarketplaceVersion
 from app.models.organization import Organization
 from app.services.dependency_graph import topological
 from app.services.execution_contract.identity import digest
@@ -33,6 +35,7 @@ from app.services.tenants.versioning import utc_timestamp
 
 class PlanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    bindings: dict[str, UUID] = Field(default_factory=dict, max_length=512)
     version_id: UUID | None = None
     installation_id: UUID | None = None
     client_request_id: UUID = Field(default_factory=uuid4)
@@ -99,6 +102,10 @@ class PlanView(BaseModel):
     expires_at: datetime
     dependencies: list[Path]
     bindings_required: list[BindingGroup]
+    enabled: bool
+    choices: dict[str, dict[UUID, str]]
+    accounts: dict[str, str]
+    bindings: dict[str, UUID]
 
 
 def conflict() -> AppError:
@@ -237,9 +244,18 @@ async def _fingerprint(
     version: MarketplaceVersion,
     previous: UUID | None,
     excluded: list[str],
-) -> tuple[str, list[Path]]:
+    bindings: dict[str, UUID],
+) -> tuple[str, list[Path], dict[str, dict[str, Any]]]:
+    from app.marketplace.installation_pins import pins
+
+    await db.refresh(version, with_for_update=True)
     existing = None
     if previous:
+        await db.execute(
+            select(MarketplaceInstallation.id)
+            .filter_by(id=previous, user_id=ctx.user_id, org_id=ctx.org_id, tenant_id=ctx.tenant_id)
+            .with_for_update()
+        )
         installed = await load_private_installation(db, previous, ctx)
         if (
             not installed
@@ -249,24 +265,36 @@ async def _fingerprint(
             raise marketplace_item_not_found()
         existing = [str(previous), str(installed.version_id), installed.updated_at.isoformat()]
     paths = review_exclusions(inspect_paths(graph_for(version)), excluded)
-    org = await db.get_one(Organization, ctx.org_id, populate_existing=True)
+    targets = await pins(db, ctx, paths, bindings)
+    latest = await db.scalar(
+        select(MarketplaceItem.latest_version_id).filter_by(id=version.item_id)
+    )
+    org = await db.get_one(Organization, ctx.org_id, populate_existing=True, with_for_update=True)
     if org.tenant_id != ctx.tenant_id or org.status != "active":
         raise conflict()
-    return digest(
-        [
-            2,
-            str(ctx.tenant_id),
-            str(ctx.org_id),
-            str(ctx.user_id),
-            org.authz_epoch,
-            str(version.item_id),
-            str(version.id),
-            version.content_hash,
-            digest(version.payload),
-            existing,
-            [p.model_dump(mode="json", exclude={"can_exclude"}) for p in paths],
-        ]
-    ), paths
+    return (
+        digest(
+            [
+                2,
+                str(ctx.tenant_id),
+                str(ctx.org_id),
+                str(ctx.user_id),
+                org.authz_epoch,
+                str(version.item_id),
+                str(version.id),
+                str(latest),
+                {key: {k: str(v) for k, v in fields.items()} for key, fields in targets.items()},
+                version.content_hash,
+                version.credential_requirements,
+                version.execution_profile,
+                digest(version.payload),
+                existing,
+                [p.model_dump(mode="json", exclude={"can_exclude"}) for p in paths],
+            ]
+        ),
+        paths,
+        targets,
+    )
 
 
 async def create_plan(
@@ -281,7 +309,9 @@ async def create_plan(
     await lock_marketplace_item_install(db, item_id=item.id)
     item = await recheck_locked_source(db, item, ctx, user, authorize)
     version = await _resolve_version(db, item=item, version_id=body.version_id)
-    value, paths = await _fingerprint(db, ctx, version, body.installation_id, body.excluded_paths)
+    value, paths, targets = await _fingerprint(
+        db, ctx, version, body.installation_id, body.excluded_paths, body.bindings
+    )
     identity = {
         "tenant_id": ctx.tenant_id,
         "org_id": ctx.org_id,
@@ -316,14 +346,38 @@ async def create_plan(
                     tenant_id=ctx.tenant_id,
                     org_id=ctx.org_id,
                     plan_id=plan.plan_id,
+                    **targets.get(path.path, {}),
                     **path.model_dump(mode="json", exclude={"can_exclude"}),
                 )
             )
+    from app.marketplace.installation_pins import choices
+    from app.models.credential import Credential
+
+    names = dict(
+        (
+            await db.execute(
+                select(Credential.id, Credential.name).where(
+                    Credential.id.in_(
+                        [v["connection_id"] for v in targets.values() if "connection_id" in v]
+                    ),
+                    private_scope_predicate(Credential, ctx),
+                )
+            )
+        )
+        .tuples()
+        .all()
+    )
     result = PlanView(
+        choices=await choices(db, ctx, paths) if settings.tool_installation_v2 else {},
+        accounts={
+            path: names[v["connection_id"]] for path, v in targets.items() if "connection_id" in v
+        },
         plan_id=plan.plan_id,
         client_request_id=plan.client_request_id,
         digest=value,
         expires_at=utc_timestamp(plan.expires_at),
+        enabled=settings.tool_installation_v2,
+        bindings=body.bindings,
         dependencies=paths,
         bindings_required=binding_groups(paths),
     )
@@ -347,69 +401,137 @@ def pending(plan_id: UUID | None = None) -> AppError:
     )
 
 
+@dataclass
+class Review:
+    plan: InstallationPlan
+    rows: list[InstallationDependency]
+    confirmation: str
+    replay: MarketplaceInstallation | None = None
+
+    def root(self) -> InstallationDependency:
+        return next(r for r in self.rows if r.path == "root")
+
+    async def finish(
+        self, db: AsyncSession, result: MarketplaceInstallation
+    ) -> MarketplaceInstallation:
+        plan = self.plan
+        if (result.tenant_id, result.org_id, result.user_id, result.item_id, result.version_id) != (
+            plan.tenant_id,
+            plan.org_id,
+            plan.actor_id,
+            plan.item_id,
+            plan.version_id,
+        ) or utc_timestamp(plan.expires_at) <= datetime.now(UTC):
+            raise conflict()
+        if self.replay:
+            return self.replay
+        if any(
+            r.kind == "skill" and r.status != "excluded" and not r.installation_id
+            for r in self.rows
+        ):
+            raise pending(plan.plan_id)
+        await db.execute(
+            update(InstallationDependency)
+            .where(
+                InstallationDependency.marketplace_installation_id == result.id,
+                InstallationDependency.tenant_id == plan.tenant_id,
+                InstallationDependency.org_id == plan.org_id,
+            )
+            .values(marketplace_installation_id=None)
+        )
+        for row in self.rows:
+            row.marketplace_installation_id = result.id
+        plan.marketplace_installation_id = result.id
+        plan.confirmation_digest = self.confirmation
+        await db.flush()
+        return result
+
+
 async def require_evidence(
     db: AsyncSession,
     ctx: OrgContext,
     version: MarketplaceVersion,
     body: ReviewedPaths,
     previous: UUID | None = None,
-) -> None:
-    if not (
+    *,
+    intake: bool = False,
+) -> Review | None:
+    reviewed = bool(
         body.plan_id
         or body.digest
         or body.bindings
         or body.consents
         or body.excluded_paths
         or body.client_request_id
-        or needs_evidence(version.payload)
-        or (settings.tool_installation_v2 and version.resource_type in ("agent", "skill"))
-    ):
-        return
-    if not body.plan_id:
+    )
+    if not reviewed and not needs_evidence(version.payload):
+        return None
+    if not settings.tool_installation_v2 or not body.plan_id:
         raise pending()
+    if type(version.payload.get("manifest_version", 1)) is not int or version.payload.get(
+        "manifest_version", 1
+    ) not in (1, 2):
+        raise conflict()
     plan = await db.scalar(
         select(InstallationPlan)
         .filter_by(
             plan_id=body.plan_id, tenant_id=ctx.tenant_id, org_id=ctx.org_id, actor_id=ctx.user_id
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if (
         not plan
         or plan.previous_id != previous
+        or (plan.item_id, plan.version_id) != (version.item_id, version.id)
         or utc_timestamp(plan.expires_at) <= datetime.now(UTC)
         or plan.client_request_id != body.client_request_id
+        or plan.plan_digest != body.digest
     ):
         raise conflict()
-    value, paths = await _fingerprint(db, ctx, version, previous, body.excluded_paths)
-    if plan.plan_digest != value or value != body.digest:
-        raise conflict()
-    known = {p.path for p in paths}
-    omitted = {p.path for p in paths if p.status == "excluded"}
-    bound = set(body.bindings)
-    consented = set(body.consents)
-    if (
-        not (omitted | bound | consented) <= known
-        or omitted.intersection(consented | bound)
-        or len(consented) != len(body.consents)
-        or len(set(body.excluded_paths)) != len(body.excluded_paths)
-    ):
-        raise conflict()
-    if not bound <= {p.path for p in paths if p.status == "binding_required"}:
+    confirmation = digest(body.model_dump(mode="json"))
+    if plan.marketplace_installation_id:
+        installed = await load_private_installation(db, plan.marketplace_installation_id, ctx)
+        if (
+            intake
+            or not installed
+            or installed.user_id != ctx.user_id
+            or installed.version_id != version.id
+            or installed.item_id != version.item_id
+            or installed.install_status not in ("active", "needs_setup")
+            or plan.confirmation_digest != confirmation
+        ):
+            raise conflict()
+        return Review(plan, [], confirmation, installed)
+    value, paths, targets = await _fingerprint(
+        db, ctx, version, previous, body.excluded_paths, body.bindings
+    )
+    if value != plan.plan_digest:
         raise conflict()
     if any(p.status == "depth_exceeded" for p in paths):
         raise HTTPException(
             409, "허용된 위임 깊이를 넘는 선택 항목을 제외하거나 연결을 수정해 주세요."
         )
-    from app.marketplace.intake_boundary import verify_locked
-
-    locked = (
+    active = {p.path for p in paths if p.status != "excluded"}
+    if not set(body.consents) <= active or len(set(body.consents)) != len(body.consents):
+        raise conflict()
+    if set(body.consents) != active or set(body.bindings) != active - {"root"}:
+        raise pending(plan.plan_id)
+    if (
+        version.resource_type == "skill"
+        and not intake
+        and (previous is not None or not getattr(body, "credential_bindings", None))
+    ):
+        raise pending(plan.plan_id)
+    locked = list(
         await db.scalars(
             select(InstallationDependency)
             .filter_by(plan_id=plan.plan_id, org_id=ctx.org_id, tenant_id=ctx.tenant_id)
+            .order_by(InstallationDependency.path)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
-    ).all()
+    )
     if {
         (r.path, r.logical_key, r.required, r.version, r.kind, tuple(r.operations), r.status)
         for r in locked
@@ -419,6 +541,13 @@ async def require_evidence(
     }:
         raise conflict()
     for row in locked:
-        if row.kind == "skill" and row.path not in omitted:
-            verify_locked(row, None, datetime.now(UTC))
-    raise pending(plan.plan_id)
+        expected = targets.get(row.path, {})
+        if (
+            row.manifest_version != 2
+            or row.marketplace_installation_id
+            or any(getattr(row, k) != v for k, v in expected.items())
+        ):
+            raise conflict()
+        if row.kind == "skill" and row.path != "root" and row.path in active:
+            row.reused = True
+    return Review(plan, locked, confirmation)

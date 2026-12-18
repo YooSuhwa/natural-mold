@@ -415,7 +415,7 @@ docker compose ps opensandbox                       # sandbox server: healthy
 docker compose logs opensandbox                     # server log
 docker ps --filter name=sandbox-                    # active and retained sandboxes
 GOAL_SANDBOX_ENABLED=false docker compose up -d backend run-worker  # stop reuse only
-SKILL_SANDBOX_ENABLED=false docker compose up -d    # run scripts in the backend container instead
+SKILL_SANDBOX_ENABLED=false docker compose up -d    # stop skill commands that require sandbox isolation
 ```
 
 The first start downloads the OpenSandbox images (about 730 MB). The

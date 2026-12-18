@@ -75,6 +75,14 @@ async def build_context(
     db: AsyncSession,
     run: SkillEvaluationRun,
 ) -> SkillEvaluationContext:
+    with db.no_autoflush:
+        return await _build_context(db, run)
+
+
+async def _build_context(
+    db: AsyncSession,
+    run: SkillEvaluationRun,
+) -> SkillEvaluationContext:
     planner = SkillEvaluationAccessPlanner()
     target = await planner.authorize(db, run)
     result = await db.execute(
