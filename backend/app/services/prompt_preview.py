@@ -29,7 +29,8 @@ async def preview(
 ) -> PreviewOutput:
     draft = body.draft
     if draft.sub_agent_ids and saved:
-        await check_children(db, ctx, saved.id, draft.sub_agent_ids)
+        with db.no_autoflush:
+            await check_children(db, ctx, saved.id, draft.sub_agent_ids)
     await _validate_agent_binding_ids(db, draft, ctx, current=saved)
     version = utc_timestamp(saved.updated_at).isoformat() if saved else None
     author = (
