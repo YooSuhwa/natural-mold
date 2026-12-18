@@ -1,6 +1,7 @@
 """A competing policy edit cannot split a pair of limits or round its USD value."""
 
 import asyncio
+from contextlib import AsyncExitStack
 from decimal import Decimal
 
 import pytest
@@ -63,6 +64,7 @@ async def test_two_writers_share_one_org_etag(monkeypatch: pytest.MonkeyPatch) -
 
 async def test_two_warning_writers_send_one_per_threshold_and_period(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     from dataclasses import replace
 
@@ -81,10 +83,21 @@ async def test_two_warning_writers_send_one_per_threshold_and_period(
             async with sessions() as db:
                 await ensure_unit_scope(db, ME)
                 await db.commit()
+            writers = 4
+            async with AsyncExitStack() as stack:
+                for _ in range(writers):
+                    connection = await stack.enter_async_context(engine.connect())
+                    assert await connection.scalar(text("select 1")) == 1
             await asyncio.gather(
-                *(limit_alerts.send_alerts([week, month], subject) for _ in range(4))
+                *(limit_alerts.send_alerts([week, month], subject) for _ in range(writers))
             )
             await limit_alerts.send_alerts([replace(week, used=Decimal(8))], subject)
+            failures = [
+                record.exc_info[0].__name__ if record.exc_info and record.exc_info[0] else "unknown"
+                for record in caplog.records
+                if record.name == limit_alerts.__name__ and record.levelname == "WARNING"
+            ]
+            assert not failures
             async with sessions() as db:
                 rows = list(await db.scalars(select(Notification).filter_by(user_id=ME.id)))
                 assert sorted((r.payload["period_kind"], r.payload["threshold"]) for r in rows) == [
