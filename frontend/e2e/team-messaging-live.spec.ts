@@ -111,7 +111,7 @@ const scenarios: Scenario[] = [
       [
         '리서처',
         '인터뷰',
-        '내부 3건, 외부 2건입니다. 외부 포함 여부는 제품 기획자에게 필수 질문으로 확인하세요.',
+        '내부 3건, 외부 2건입니다. 외부 포함 여부는 제품 기획자에게 필수 질문으로 확인하세요. 결정이 도착하면 그 범위에 해당하는 자료만 집계하세요.',
       ],
     ],
     sender: '리서처',
@@ -139,7 +139,7 @@ const scenarios: Scenario[] = [
       [
         '리서처',
         '고객 불만',
-        '결제 화면에 대한 고객 불만을 기기별 수치와 대조하세요. 기기별 수치는 그 자료 담당자만 알고 있습니다.',
+        '고객 불만 원문은 “결제 화면에서 진행이 끊겨요”입니다. 기기별 결제 불만 건수와 대조하세요. 건수는 자료 담당자만 알고 있고 별도 파일은 없습니다.',
       ],
       ['분석가', '기기별 통계', '결제 불만은 모바일 3건, PC 1건입니다. 자료는 이 두 건수뿐이며 이외의 지표나 비율을 만들지 마세요.'],
     ],
@@ -418,7 +418,10 @@ for (const scenario of scenarios) {
             await expect.poll(() => reads.size).toBe(0)
             await page.goto('about:blank')
             expect(errors.page).toEqual([])
-            expect(errors.network).toEqual([])
+            const failedRoutes = info.annotations
+              .filter((entry) => entry.type === 'team-request-failure')
+              .map((entry) => entry.description)
+            expect(errors.network, JSON.stringify(failedRoutes)).toEqual([])
             await info.attach(code + '-' + round, {
               contentType: 'application/json',
               body: JSON.stringify({
