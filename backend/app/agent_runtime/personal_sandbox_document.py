@@ -13,8 +13,8 @@ from app.agent_runtime.sandbox_contract import (
 )
 
 BUNDLED_DOCUMENT_HASHES: Final = {
-    "docx-document": "087800f5f12af3ffa443235ab08791273d460f5bd4ecde117c102ec8442abefe",
-    "pptx-presentation": "19e761df7bff2dac89668166761ab11376d44b0faa004fd221a06f83c47f37ba",
+    "docx-document": "b5193b2ce698c2e9f530b5c167893f12b1a1f92e96e61f861dffb80e27888f6b",
+    "pptx-presentation": "70cc82b67a702811dffe1ac3d6ecb33cd814656260787db5ac0186bc18524ea2",
     "xlsx-spreadsheet": "ec1891b05b8f77662dd2e895c5b83d762ed099e7edf79ecec4ddc5bcc46cc42c",
 }
 
