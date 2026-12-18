@@ -1013,6 +1013,24 @@ test.describe('LangGraph v3 draft conversation lifecycle', () => {
           await expect(userMessageBubble(page, prompt)).toBeVisible()
           await expectPlainScriptedReply(page, request, promotedConversationId, accepted.runId)
           await waitForNoVisibleStopButton(page)
+          await waitRunIdle(request, promotedConversationId)
+          const saved = await apiGetJson(
+            request,
+            `${API_BASE}/api/conversations/${promotedConversationId}/ag-ui/snapshot`,
+          )
+          expect(saved).toMatchObject({
+            threadId: promotedConversationId,
+            selectedPhysicalRunId: accepted.runId,
+            runStatus: 'completed',
+          })
+          expect(JSON.stringify(saved)).toContain(FIRST_TURN_RESPONSE_TEXT)
+          await expect
+            .poll(
+              () =>
+                errors.hasCompletedStream(accepted.request) ||
+                errors.confirmRestoredRun(accepted.request, saved),
+            )
+            .toBe(true)
         }
         expect(errors.console).toEqual([])
         expect(errors.network).toEqual([])
