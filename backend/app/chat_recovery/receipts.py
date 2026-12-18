@@ -194,7 +194,7 @@ async def blocking_receipt_code(
                 if call_id in images:
                     continue
             if status == "completed" and not missing_result:
-                from app.agent_runtime.skill_dispatch import can_restore
+                from app.skills.execution.skill_dispatch import can_restore
 
                 if await can_restore(db, run_id, call_id):
                     continue

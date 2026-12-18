@@ -11,12 +11,12 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import func, select
 
-from app.agent_runtime import skill_images as images
 from app.authz.execution_access import Pins
 from app.models.execution_contract import ChargeLink, Reservation
 from app.models.organization import Tenant
 from app.models.skill_execution import ImageItem
 from app.services.execution_contract.identity import ContractError
+from app.skills.execution import skill_images as images
 from tests.execution_contract.test_effects import owned
 
 
@@ -597,9 +597,9 @@ async def test_provider_defaults_require_certification_and_honor_opt_out(monkeyp
 
 @pytest.mark.parametrize("parallel", [False, True])
 async def test_default_consent_does_not_reserve_or_send(db, monkeypatch, parallel):
-    from app.agent_runtime import execution_plans as plans
     from app.config import _settings_from_env_file
     from app.models.execution_contract import Effect, ExecutionRequest
+    from app.skills.execution import execution_plans as plans
 
     for key in (
         "SKILL_POLICY_MODE",

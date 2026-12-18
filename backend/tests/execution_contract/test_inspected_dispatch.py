@@ -12,10 +12,8 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 from sqlalchemy import select
 
-from app.agent_runtime import skill_dispatch
 from app.agent_runtime.runtime_component_builder import build_agent
 from app.agent_runtime.runtime_config import AgentConfig
-from app.agent_runtime.skill_adapters import isolated
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
 from app.approvals import service
 from app.chat_recovery.fence import run_fence_scope
@@ -27,6 +25,8 @@ from app.models.execution_contract import Effect
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_execution import SkillPlan
 from app.models.skill_intake import SkillInspection
+from app.skills.execution import skill_dispatch
+from app.skills.execution.skill_adapters import isolated
 from app.skills.intake import evidence, scanner, workflow
 from app.skills.runtime_dict import to_runtime_dict
 from tests.authz.runtime_prototype import ScriptedModel
@@ -199,7 +199,6 @@ async def test_installation_never_implies_command_approval(
 
 @pytest.mark.parametrize("reviewed", [False, True])
 async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkeypatch, reviewed):
-    from app.agent_runtime.skill_image_provider import _attached
     from app.authz.execution_access import Pins
     from app.credentials.tenant_encryption import seal
     from app.marketplace.credential_requirements import upsert_binding
@@ -207,6 +206,7 @@ async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkey
     from app.models.marketplace import MarketplaceVersion
     from app.seed import default_marketplace_skills as seeds
     from app.services.execution_contract.identity import ContractError
+    from app.skills.execution.skill_image_provider import _attached
     from app.skills.intake import catalog
     from tests.test_ad_installation import plan
 
@@ -304,8 +304,8 @@ async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkey
 
 
 async def test_parallel_inspections_before_plan_savepoints(client, db, tmp_path, monkeypatch):
-    from app.agent_runtime.skill_approval import PrepareSkills
     from app.approvals.tool_modes import ToolApprovalPlan
+    from app.skills.execution.skill_approval import PrepareSkills
 
     _, fence, ctx, _, slug = await installed(client, db, tmp_path, monkeypatch)
     calls = [

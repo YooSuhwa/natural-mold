@@ -21,10 +21,10 @@ from collections.abc import Mapping
 
 from app.agent_runtime.runtime.model_refusal import RUN_ERROR_CODE as REFUSAL_RUN_ERROR_CODE
 from app.agent_runtime.runtime.model_refusal import classify_refusal
-from app.agent_runtime.skill_errors import MESSAGES as SKILL_ERRORS
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.conversation_gate.decisions import GateRejected
 from app.exceptions import RoomBudgetExceeded
+from app.skills.execution.skill_errors import MESSAGES as SKILL_ERRORS
 
 PREPARED_START_FAILED = "prepared_run_start_failed"
 DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
@@ -144,7 +144,7 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     """Durable ``ConversationRun.error_code`` for a failed run."""
 
     from app.agent_runtime.recovery_stream import RecoveryOutputStarted
-    from app.agent_runtime.run_recovery_checkpoint import RecoveryCheckpointBlocked
+    from app.chat_recovery.checkpoint_errors import RecoveryCheckpointBlocked
     from app.chat_recovery.identity import RecoveryPolicyChanged
     from app.chat_recovery.model_attempts import RecoveryModelAttemptBlocked
     from app.chat_recovery.receipts import ToolRecoveryBlocked

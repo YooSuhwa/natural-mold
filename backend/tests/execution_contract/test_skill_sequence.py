@@ -19,10 +19,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from PIL import Image
 from sqlalchemy import select
 
-from app.agent_runtime import skill_dispatch
-from app.agent_runtime import skill_images as images
 from app.agent_runtime.runtime_policy import ToolApprovalPolicyV1
-from app.agent_runtime.skill_approval import PrepareSkills
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
 from app.approvals import service as approval
 from app.approvals.tool_modes import ToolApprovalPlan
@@ -42,6 +39,9 @@ from app.services.artifacts.file_proposals import read_verified_version
 from app.services.document_studio import authored, publish
 from app.services.document_studio import chat_draft as drafts
 from app.services.execution_contract.identity import digest
+from app.skills.execution import skill_dispatch
+from app.skills.execution import skill_images as images
+from app.skills.execution.skill_approval import PrepareSkills
 from app.tools import saved_documents
 from tests.conftest import TestSession
 from tests.execution_contract.skill_packages import attach

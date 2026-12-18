@@ -284,26 +284,11 @@ async def patch_tool_approval(
     authz: AuthzService = Depends(get_authz),
 ):
     from pydantic import ValidationError
-    from sqlalchemy import select
 
-    from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
-    from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
+    from app.approvals.execution_access import lock_approval_agent
     from app.services.agent_update_service import _tool_approval_changed
 
-    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
-    if agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD:
-        raise agent_not_found()
-    await load_agent_tree_for_execution(db, AgentExecutionTarget(agent_id, context))
-    if not await db.scalar(
-        select(Agent.id)
-        .where(
-            Agent.id == agent_id,
-            Agent.tenant_id == context.tenant_id,
-            Agent.org_id == context.org_id,
-        )
-        .with_for_update()
-    ):
-        raise agent_not_found()
+    agent = await lock_approval_agent(db, authz, context, agent_id)
     before = await _approval_table(db, context, agent_id)
     if if_match != f'"{before.revision}"':
         raise HTTPException(412, "다른 곳에서 설정을 변경했습니다. 최신 설정을 확인해 주세요.")

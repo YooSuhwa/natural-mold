@@ -8,8 +8,6 @@ from fastapi import HTTPException
 from pydantic import SecretStr
 from sqlalchemy import select
 
-from app.agent_runtime import execution_plans as p
-from app.agent_runtime.skill_adapters import apimaster as api
 from app.authz.execution_access import utc
 from app.authz.org_context import active_memberships
 from app.authz.scoping import private_scope_predicate
@@ -27,6 +25,8 @@ from app.outbound.destination import CredentialDestination, OutboundBlockedError
 from app.seed.default_marketplace_skills import IMAGE_SKILL_REQUIREMENTS
 from app.services import image_model_connection
 from app.services.execution_contract.identity import digest
+from app.skills.execution import execution_plans as p
+from app.skills.execution.skill_adapters import apimaster as api
 
 REQUIREMENT = keys.CredentialRequirement.from_json(IMAGE_SKILL_REQUIREMENTS[0])
 

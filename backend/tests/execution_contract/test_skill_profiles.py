@@ -4,12 +4,12 @@ from dataclasses import replace
 
 import pytest
 
-from app.agent_runtime import execution_plans as plans
-from app.agent_runtime.skill_adapters import isolated
 from app.marketplace import skill_execution_profiles as profiles
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 from app.models.skill import Skill
 from app.services.execution_contract.identity import ContractError
+from app.skills.execution import execution_plans as plans
+from app.skills.execution.skill_adapters import isolated
 from app.skills.intake.evidence import profile_hash
 from app.skills.package_hash import compute_package_tree_hash
 from tests.execution_contract.test_skill_plans import fixture

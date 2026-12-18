@@ -317,7 +317,7 @@ async def resolve(
             raise ContractError("draft_incomplete") from exc
         engine = document_engine.image("diagram")
     elif adapter == "image":
-        from app.agent_runtime.skill_images import quote_image
+        from app.skills.execution.skill_images import quote_image
 
         image = await quote_image(db, fence, proof, cmd, tree, agent_id=actor.actor_agent_id)
         files = [
@@ -326,7 +326,7 @@ async def resolve(
         engine = image.engine
         output = "paid_image"
     else:
-        from app.agent_runtime.skill_adapters import isolated
+        from app.skills.execution.skill_adapters import isolated
 
         require(adapter == "isolated_script" and not connection)
         policy = sandbox_controls.override()
@@ -453,7 +453,7 @@ async def prepare(
         expiry = min(expiry, utc(target.expires))
     quote = None
     if target.image:
-        from app.agent_runtime.skill_images import bind_item
+        from app.skills.execution.skill_images import bind_item
 
         quote, expiry, ask = await bind_item(
             db, fence, actor, target.image, expiry, parallel or bool(reasons)

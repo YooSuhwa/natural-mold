@@ -8,7 +8,6 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from app.agent_runtime import skill_images as images
 from app.agent_runtime.ag_ui_v1_outcomes import PUBLIC_RUN_ERROR_CODES
 from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
 from app.authz.execution_access import Pins
@@ -16,6 +15,7 @@ from app.chat_recovery.receipts import ToolRecoveryBlocked
 from app.config import settings
 from app.models.execution_contract import ChargeLink
 from app.services.execution_contract.identity import ContractError
+from app.skills.execution import skill_images as images
 from tests.execution_contract.test_skill_images import Fixture
 from tests.execution_contract.test_skill_plans import enabled_chat
 
@@ -33,7 +33,7 @@ from tests.execution_contract.test_skill_plans import enabled_chat
     ],
 )
 def test_skill_failure_protected(reason, expected):
-    from app.agent_runtime.skill_errors import public_code
+    from app.skills.execution.skill_errors import public_code
 
     failure = ToolRecoveryBlocked(public_code(reason))
     assert run_error_code(protected_stream_error(failure), "default") == expected

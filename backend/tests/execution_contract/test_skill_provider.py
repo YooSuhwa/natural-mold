@@ -12,8 +12,6 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.agent_runtime import skill_images as images
-from app.agent_runtime.skill_adapters.apimaster import APIMaster
 from app.config import settings
 from app.credentials.tenant_encryption import seal
 from app.marketplace import skill_execution_profiles as intake
@@ -23,6 +21,8 @@ from app.models.execution_contract import Reservation
 from app.models.skill import Skill
 from app.seed.default_marketplace_skills import IMAGE_SKILL_REQUIREMENTS
 from app.services.execution_contract.identity import ContractError
+from app.skills.execution import skill_images as images
+from app.skills.execution.skill_adapters.apimaster import APIMaster
 from app.skills.intake.evidence import profile_hash
 from tests.execution_contract.skill_packages import attach
 from tests.execution_contract.test_skill_sequence import verified_chat
@@ -456,10 +456,10 @@ async def test_receipt_only_never_retrieves_picture(db, endpoint, wire):
 async def test_operator_reconciles_only_original_binding_after_stop(
     db, endpoint, wire, monkeypatch, unsent
 ):
-    from app.agent_runtime import execution_plans as plans
     from app.authz.execution_access import Pins
     from app.models.execution_contract import ChargeLink, Effect
     from app.services.skill_receipts import lookup_unknown
+    from app.skills.execution import execution_plans as plans
 
     ctx = endpoint
     ctx.run.run_source = "CHAT"

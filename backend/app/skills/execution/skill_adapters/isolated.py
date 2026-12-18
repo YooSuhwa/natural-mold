@@ -8,10 +8,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from app.agent_runtime.execution_plans import require
 from app.chat_recovery.fence import open_run_session
 from app.services import document_images
 from app.services.document_studio import sources
+from app.skills.execution.execution_plans import require
 
 LIMIT = 1048576
 
@@ -146,7 +146,7 @@ if len(sys.argv)>2:
 
 
 async def run(fence, target, root: Path):
-    from app.agent_runtime.skill_dispatch import recheck
+    from app.skills.execution.skill_dispatch import recheck
 
     cmd = target.argv
     with TemporaryDirectory() as folder:

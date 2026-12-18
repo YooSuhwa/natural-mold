@@ -204,8 +204,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 (예: /runtime/<thread_id>/skills/<slug>/).
             command: 실행할 명령어 (예: python scripts/mark_seat.py search 회의실)
         """
-        from app.agent_runtime import skill_dispatch
         from app.chat_recovery.fence import current_run_fence
+        from app.skills.execution import skill_dispatch
 
         fence = current_run_fence()
         if fence and fence.skill_policy_mode == "enforce" and ctx.audit_kind == "execute_in_skill":

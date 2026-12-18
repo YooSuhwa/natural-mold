@@ -288,8 +288,8 @@ async def registered(db: AsyncSession, skill: Skill, inspection: Inspection) -> 
 
 
 async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
-    from app.agent_runtime.execution_plans import authorize
     from app.services.artifacts import document_engine
+    from app.skills.execution.execution_plans import authorize
     from app.skills.runtime_dict import to_runtime_dict
     from app.storage.paths import run_data_path_or_none
 
@@ -339,7 +339,7 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
 
 
 async def check_mounted_access(db, cfg, fence, mounted):
-    from app.agent_runtime.execution_plans import authorize
+    from app.skills.execution.execution_plans import authorize
 
     actor, _, epoch = await authorize(db, fence, "model")
     if actor.actor_agent_id != mounted.agent_id:

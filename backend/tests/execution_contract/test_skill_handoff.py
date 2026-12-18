@@ -4,15 +4,15 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-from app.agent_runtime import execution_plans as plans
-from app.agent_runtime import skill_dispatch
-from app.agent_runtime import skill_images as images
 from app.chat_recovery.fence import claim_run_owner, fence_for_run
 from app.chat_recovery.receipts import ToolDispatch, blocking_receipt_code
 from app.config import settings
 from app.models.execution_contract import Attempt, ChargeLink
 from app.services.execution_contract.effects import mark_uncertain
 from app.services.execution_contract.identity import digest
+from app.skills.execution import execution_plans as plans
+from app.skills.execution import skill_dispatch
+from app.skills.execution import skill_images as images
 from tests.execution_contract.test_skill_images import Fixture
 from tests.execution_contract.test_skill_sequence import verified_chat
 

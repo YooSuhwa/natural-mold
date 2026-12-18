@@ -13,9 +13,9 @@ import httpx
 from PIL import Image
 from pydantic import BaseModel, Field, SecretStr, TypeAdapter
 
-from app.agent_runtime import execution_plans as p
 from app.outbound.client import outbound_http_client
 from app.services.execution_contract.identity import ContractError
+from app.skills.execution import execution_plans as p
 
 AMOUNT = r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,8})?$"
 Token = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]

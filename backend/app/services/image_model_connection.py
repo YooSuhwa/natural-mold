@@ -11,12 +11,12 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 
-from app.agent_runtime import execution_plans as p
-from app.agent_runtime.skill_images import Receipt
 from app.config import settings
 from app.services import image_model_wire as wire
 from app.services.execution_contract.identity import digest, fingerprints
 from app.services.model_connections import connection_model
+from app.skills.execution import execution_plans as p
+from app.skills.execution.skill_images import Receipt
 
 
 class ImageRate(BaseModel):

@@ -127,7 +127,7 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
         Stop on user rejection. Never retry automatically or use uploaded attachments.
         """
         try:
-            from app.agent_runtime.skill_dispatch import active
+            from app.skills.execution.skill_dispatch import active
 
             job = active()
             if job and job.publication:

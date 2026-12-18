@@ -8,7 +8,6 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import execution_plans as p
 from app.authz.execution_access import Pins, utc
 from app.chat_recovery.fence import current_run_fence, open_run_session
 from app.chat_recovery.receipts import ToolRecoveryBlocked
@@ -24,6 +23,7 @@ from app.services.execution_contract.effects import (
     plan_effect,
 )
 from app.services.execution_contract.identity import ContractError
+from app.skills.execution import execution_plans as p
 
 
 @dataclass
@@ -111,7 +111,7 @@ async def verify_decision(db, plan, run_id):
         "approval_required",
     )
     if plan.plan["quote"]:
-        from app.agent_runtime.skill_images import preview
+        from app.skills.execution.skill_images import preview
 
         expected = await preview(db, plan.plan["quote"], plan.expires_at)
         p.require(
@@ -122,8 +122,8 @@ async def verify_decision(db, plan, run_id):
 
 
 async def verify_image_consent(db, plan):
-    from app.agent_runtime.skill_images import consent_digest, items
     from app.models.skill_execution import ImageBatch
+    from app.skills.execution.skill_images import consent_digest, items
 
     quote = plan.plan["quote"]
     batch = await db.get_one(
@@ -272,7 +272,7 @@ async def claim(db, fence, call, args, ctx, lookup):
     )
     p.require(target.credentials == bound)
     if recover:
-        from app.agent_runtime.skill_images import payment_for_recovery
+        from app.skills.execution.skill_images import payment_for_recovery
 
         receipt = await db.get(Receipt, (fence.run_id, call.storage_id))
         p.require(
@@ -311,7 +311,7 @@ async def claim(db, fence, call, args, ctx, lookup):
     p.require(result.send)
     payment = None
     if target.image:
-        from app.agent_runtime.skill_images import _reserve_authorized
+        from app.skills.execution.skill_images import _reserve_authorized
 
         payment = await _reserve_authorized(db, fence, actor, locked, target.image, pins)
     if not await db.get(SkillPlanRun, (fence.run_id, plan.plan_id)):
@@ -465,7 +465,7 @@ async def invoke(fence, call, request, handler):
                     raise
         raise ToolRecoveryBlocked("tool_result_unavailable")
     except (ContractError, OSError, ValueError, TypeError, KeyError) as exc:
-        from app.agent_runtime.skill_errors import public_code
+        from app.skills.execution.skill_errors import public_code
 
         raise ToolRecoveryBlocked(
             public_code(exc.code if isinstance(exc, ContractError) else "scope_changed")
@@ -474,7 +474,7 @@ async def invoke(fence, call, request, handler):
 
 async def run_claimed(fence, call, request, handler, job, db):
     from app.agent_runtime.recovery_tool_middleware import _stored_result
-    from app.agent_runtime.skill_publication import publish
+    from app.skills.execution.skill_publication import publish
 
     token = _current.set(job)
     try:
@@ -482,7 +482,7 @@ async def run_claimed(fence, call, request, handler, job, db):
         if job.payment and not job.payment[1].send:
             from langchain_core.messages import ToolMessage
 
-            from app.agent_runtime.skill_images import relay
+            from app.skills.execution.skill_images import relay
 
             name = await relay(fence, job, job.stage)
             result = ToolMessage(
@@ -530,7 +530,7 @@ async def run_claimed(fence, call, request, handler, job, db):
 
 
 async def execute(ctx, directory, command):
-    from app.agent_runtime.skill_adapters import isolated
+    from app.skills.execution.skill_adapters import isolated
 
     job = active()
     if not job:
@@ -565,7 +565,7 @@ async def execute(ctx, directory, command):
         if result.startswith("Error:"):
             return result
     elif adapter == "image":
-        from app.agent_runtime.skill_images import relay
+        from app.skills.execution.skill_images import relay
 
         result = await relay(current_run_fence(), job, root)
     else:

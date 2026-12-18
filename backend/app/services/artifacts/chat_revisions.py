@@ -362,14 +362,14 @@ async def export_pdf(
     if item.current_version_id != version or item.display_name != filename:
         raise ValueError("Document or version changed")
     base = await proposals.version(db, item, version)
-    from app.agent_runtime.skill_dispatch import active as active_plan
+    from app.skills.execution.skill_dispatch import active as active_plan
 
     plan = active_plan()
     from app.chat_recovery.fence import current_run_fence
 
     fence = current_run_fence()
     if fence and fence.skill_policy_mode == "enforce":
-        from app.agent_runtime.skill_dispatch import recheck as check_plan
+        from app.skills.execution.skill_dispatch import recheck as check_plan
 
         if (
             not plan

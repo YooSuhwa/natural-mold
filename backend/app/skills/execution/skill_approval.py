@@ -11,7 +11,6 @@ from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
 from langchain_core.messages import ToolMessage
 from sqlalchemy import select
 
-from app.agent_runtime import execution_plans as plans
 from app.agent_runtime.runtime.connection_guard import ConnectionGuardMiddleware, _last_step
 from app.agent_runtime.runtime.connection_guard_items import bundle, refusal
 from app.agent_runtime.runtime.connection_guard_order import (
@@ -32,6 +31,7 @@ from app.guardrails.approval import approval_entities
 from app.models.skill_execution import SkillAction, SkillPlan, SkillPlanRun
 from app.services.document_studio import chat_draft
 from app.services.execution_contract.identity import ContractError
+from app.skills.execution import execution_plans as plans
 from app.tools.keys import part_named, parts_of
 
 logger = logging.getLogger(__name__)
@@ -135,7 +135,7 @@ class PrepareSkills(AgentMiddleware):
                 return
             logger.info("skill decision=BLOCK reason=%s", code)
             if not compare:
-                from app.agent_runtime.skill_errors import MESSAGES, public_code
+                from app.skills.execution.skill_errors import MESSAGES, public_code
 
                 message = MESSAGES[public_code(code)]
                 refused.append(
@@ -294,7 +294,7 @@ class PlannedApproval(GuardedApprovalMiddleware):
                         raise ToolRecoveryBlocked("skill_plan_changed")
                     plans.verify(plan, call["args"], call["name"])
                     if plan.plan["quote"]:
-                        from app.agent_runtime.skill_images import preview
+                        from app.skills.execution.skill_images import preview
 
                         try:
                             plan.cost_preview = await preview(
@@ -363,8 +363,8 @@ class TailPrepare(PrepareSkills):
 
 
 async def _approval_preview(db, plan):
-    from app.agent_runtime.skill_images import preview
     from app.approvals.service import ApprovalStale
+    from app.skills.execution.skill_images import preview
 
     try:
         return await preview(db, plan.plan["quote"], plan.expires_at)
@@ -513,6 +513,6 @@ async def decide_actions(db, row):
         else:
             plan.state = row.status if row.status in ("expired", "canceled") else "rejected"
         if plan.plan["quote"]:
-            from app.agent_runtime.skill_images import consent
+            from app.skills.execution.skill_images import consent
 
             await consent(db, plan)

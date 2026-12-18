@@ -10,8 +10,6 @@ from uuid import UUID
 import httpx
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 
-from app.agent_runtime import execution_plans as p
-from app.agent_runtime.skill_images import Receipt
 from app.services.execution_contract.identity import ContractError, digest, fingerprints
 from app.services.image_model_wire import (
     AMOUNT,
@@ -23,6 +21,8 @@ from app.services.image_model_wire import (
     inline_image,
     read_body,
 )
+from app.skills.execution import execution_plans as p
+from app.skills.execution.skill_images import Receipt
 
 BASE = "https://apimaster.ai/v1"
 MODEL = "gpt-image-2"

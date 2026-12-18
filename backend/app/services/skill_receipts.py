@@ -8,9 +8,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy import select
 
-from app.agent_runtime import skill_images as images
-from app.agent_runtime.execution_plans import require
-from app.agent_runtime.skill_adapters.apimaster import APIMaster
 from app.authz.execution_mode import bind_org
 from app.database import SessionTenant, tenant_session
 from app.models.execution_contract import Attempt, Effect
@@ -18,6 +15,9 @@ from app.models.skill_execution import ImageItem, SkillCost
 from app.services.execution_contract.identity import ContractError, Scope
 from app.services.execution_contract.settlement import Evidence, reconcile
 from app.services.image_model_connection import RegisteredImage
+from app.skills.execution import skill_images as images
+from app.skills.execution.execution_plans import require
+from app.skills.execution.skill_adapters.apimaster import APIMaster
 
 
 async def _confirm_unsent(db, link, effect, attempt, service: APIMaster | RegisteredImage):
