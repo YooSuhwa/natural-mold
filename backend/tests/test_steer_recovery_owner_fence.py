@@ -73,3 +73,44 @@ async def test_chat_outside_worker_recovery_can_claim_and_confirm(db: AsyncSessi
         )
     await db.refresh(steer)
     assert steer.status == "applied"
+
+
+async def test_current_worker_with_bound_child_can_apply_steers_once(db: AsyncSession) -> None:
+    run = await _running(db)
+    child = uuid4()
+    run.execution_contract_version = 1
+    owner = replace(
+        claim_run_owner(run, "worker"),
+        credentials=((uuid4(), "root-revision"),),
+        child_credentials=((child, ((uuid4(), "child-revision"),)),),
+        child_paths=(("root/research", child),),
+    )
+    first = await _admit(db, run, "Domestic only")
+    second = await _admit(db, run, "Include the dates")
+    await db.commit()
+    conversation_id, run_id = run.conversation_id, run.id
+    for stale in (
+        replace(owner, owner_token=uuid4()),
+        replace(owner, generation=owner.generation + 1),
+        replace(owner, worker_instance_id="replacement"),
+        replace(owner, contract_version=None),
+        replace(owner, tenant=replace(owner.tenant, user_id=uuid4())),
+        replace(owner, conversation_id=uuid4()),
+    ):
+        with run_fence_scope(stale), pytest.raises(RunOwnershipLost):
+            await CONVERSATION_STEERS.claim(db, conversation_id=conversation_id, run_id=run_id)
+    with run_fence_scope(owner):
+        claimed = await CONVERSATION_STEERS.claim(
+            db, conversation_id=conversation_id, run_id=run_id
+        )
+        assert [item.id for item in claimed] == [first.id, second.id]
+        await CONVERSATION_STEERS.confirm(
+            db, conversation_id=conversation_id, run_id=run_id, steer_ids={first.id, second.id}
+        )
+        await db.commit()
+        assert not await CONVERSATION_STEERS.claim(
+            db, conversation_id=conversation_id, run_id=run_id
+        )
+    for item in (first, second):
+        await db.refresh(item)
+        assert item.status == "applied"
