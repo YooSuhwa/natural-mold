@@ -13,6 +13,7 @@ from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
+from app.models.organization import Tenant
 from app.models.skill import AgentSkillLink, Skill
 from app.models.tool import AgentToolLink, Tool
 from app.schemas.agent import AgentUpdate
@@ -41,6 +42,10 @@ async def test_http_agent_projection_never_exposes_foreign_private_children(
 ) -> None:
     assert SOURCE_PATH.is_relative_to(EXPECTED_ROOT)
     own, foreign = private_scopes.first, private_scopes.second
+    if kind == "skill" and surface == "publish":
+        tenant = await db.get_one(Tenant, own.tenant_id)
+        tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
+        await db.flush()
     marker = "F4_DUMMY_PRIVATE_CHILD_" + kind
     match kind:
         case "skill":

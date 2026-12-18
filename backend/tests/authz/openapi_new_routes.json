@@ -30936,7 +30936,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyView"
+                }
               }
             },
             "description": "Successful Response"
@@ -30972,7 +30974,7 @@
           },
           {
             "in": "header",
-            "name": "if-match",
+            "name": "If-Match",
             "required": false,
             "schema": {
               "anyOf": [
@@ -31001,7 +31003,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyView"
+                }
               }
             },
             "description": "Successful Response"
@@ -31042,7 +31046,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExceptionRule"
+                  },
+                  "title": "Response List Intake Exceptions Api Tenants  Tenant Id  Guardrails Skill Intake Exceptions Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -31078,7 +31088,7 @@
           },
           {
             "in": "header",
-            "name": "if-match",
+            "name": "If-Match",
             "required": false,
             "schema": {
               "anyOf": [
@@ -31107,7 +31117,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionRule"
+                }
               }
             },
             "description": "Successful Response"
@@ -31155,7 +31167,7 @@
           },
           {
             "in": "header",
-            "name": "if-match",
+            "name": "If-Match",
             "required": false,
             "schema": {
               "anyOf": [
@@ -31210,7 +31222,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeOperations"
+                }
               }
             },
             "description": "Successful Response"
@@ -31272,7 +31286,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeState"
+                }
               }
             },
             "description": "Successful Response"
@@ -49527,6 +49543,31 @@
       "title": "ExitResolution",
       "type": "object"
     },
+    "FailedIntake": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "created_at"
+      ],
+      "title": "FailedIntake",
+      "type": "object"
+    },
     "FeatureChange": {
       "properties": {
         "actor_email": {
@@ -52577,6 +52618,64 @@
         "platform_tenant_management_enabled"
       ],
       "title": "InstallationResponse",
+      "type": "object"
+    },
+    "IntakeOperations": {
+      "properties": {
+        "failed": {
+          "items": {
+            "$ref": "#/components/schemas/FailedIntake"
+          },
+          "title": "Failed",
+          "type": "array"
+        },
+        "failures": {
+          "title": "Failures",
+          "type": "integer"
+        },
+        "held": {
+          "items": {
+            "$ref": "#/components/schemas/IntakeState"
+          },
+          "title": "Held",
+          "type": "array"
+        },
+        "holds": {
+          "title": "Holds",
+          "type": "integer"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "holds",
+        "failures",
+        "held",
+        "failed"
+      ],
+      "title": "IntakeOperations",
+      "type": "object"
+    },
+    "IntakeState": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state"
+      ],
+      "title": "IntakeState",
       "type": "object"
     },
     "Interrupt": {
@@ -62738,6 +62837,147 @@
         }
       },
       "title": "Policy",
+      "type": "object"
+    },
+    "PolicyView": {
+      "additionalProperties": false,
+      "properties": {
+        "always_block_rules": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Always Block Rules",
+          "type": "array"
+        },
+        "caution": {
+          "default": "confirm",
+          "enum": [
+            "confirm",
+            "review",
+            "block"
+          ],
+          "title": "Caution",
+          "type": "string"
+        },
+        "do_not_install": {
+          "default": "review",
+          "enum": [
+            "review",
+            "block"
+          ],
+          "title": "Do Not Install",
+          "type": "string"
+        },
+        "domains": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Domains",
+          "type": "array"
+        },
+        "evaluation_enabled": {
+          "default": true,
+          "title": "Evaluation Enabled",
+          "type": "boolean"
+        },
+        "execution_stopped": {
+          "default": false,
+          "title": "Execution Stopped",
+          "type": "boolean"
+        },
+        "github_scope": {
+          "default": "any_public",
+          "enum": [
+            "listed",
+            "any_public"
+          ],
+          "title": "Github Scope",
+          "type": "string"
+        },
+        "invalid": {
+          "default": false,
+          "title": "Invalid",
+          "type": "boolean"
+        },
+        "mode": {
+          "default": "enforce",
+          "enum": [
+            "off",
+            "observe",
+            "enforce"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "network": {
+          "default": "allow",
+          "enum": [
+            "allow",
+            "listed",
+            "block"
+          ],
+          "title": "Network",
+          "type": "string"
+        },
+        "repositories": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Repositories",
+          "type": "array"
+        },
+        "rescan_auto_hold": {
+          "default": true,
+          "title": "Rescan Auto Hold",
+          "type": "boolean"
+        },
+        "review_all": {
+          "default": false,
+          "title": "Review All",
+          "type": "boolean"
+        },
+        "scripts": {
+          "default": "allow",
+          "enum": [
+            "allow",
+            "review",
+            "block"
+          ],
+          "title": "Scripts",
+          "type": "string"
+        },
+        "sources": {
+          "default": [
+            "text",
+            "upload",
+            "builder",
+            "marketplace",
+            "existing",
+            "attachment",
+            "github"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "stopped": {
+          "default": false,
+          "title": "Stopped",
+          "type": "boolean"
+        },
+        "version": {
+          "default": 1,
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "title": "PolicyView",
       "type": "object"
     },
     "PreviewChange": {
