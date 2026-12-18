@@ -27,6 +27,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.exceptions import AppError, ValidationError
 from app.models.agent_workflow import AgentWorkflowLink
 from app.models.workflow import RUN_TERMINAL, Workflow, WorkflowRun, WorkflowVersion
@@ -288,9 +289,7 @@ async def finished_chat_result(
             WorkflowRun.parent_conversation_run_id == parent,
             WorkflowRun.parent_tool_call_id == call_id,
             WorkflowRun.workflow_id == tool.workflow_id,
-            WorkflowRun.tenant_id == context.tenant_id,
-            WorkflowRun.org_id == context.org_id,
-            WorkflowRun.user_id == context.user_id,
+            private_scope_predicate(WorkflowRun, context),
             WorkflowRun.started_from == "chat_tool",
             WorkflowRun.status.in_(RUN_TERMINAL),
         )

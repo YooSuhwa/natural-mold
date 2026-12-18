@@ -231,6 +231,26 @@ async def test_a_call_starts_one_run_waits_and_resumes_with_its_result(
     await db.commit()
     assert await read_result(uuid.uuid4(), "환불해 주세요") is None
     assert await read_result(chat_run_id, "changed") is None
+    from dataclasses import replace
+
+    owner = unit_context(TEST_USER_ID)
+    for other in (
+        replace(owner, user_id=uuid.uuid4()),
+        replace(owner, org_id=uuid.uuid4()),
+        replace(owner, tenant_id=uuid.uuid4()),
+    ):
+        assert (
+            await chat_tool.finished_chat_result(
+                db,
+                other,
+                tool,
+                conversation_id,
+                chat_run_id,
+                "call-1",
+                {"inquiry": "환불해 주세요"},
+            )
+            is None
+        )
     result = await read_result(chat_run_id, "환불해 주세요")
     assert result and json.loads(result) == chat_tool.run_result(run)
     again = _graph(tool)

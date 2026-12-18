@@ -85,6 +85,7 @@ test.describe('AG-UI chat runtime', () => {
         setup.conversationId,
         'Render delegated subagent progress',
       )
+      await errors.expectReadyForReload(setup.conversationId)
       await page.reload()
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
@@ -144,6 +145,7 @@ test.describe('AG-UI chat runtime', () => {
       await expect(tokenTooltip).toContainText('120')
       await expect(tokenTooltip).toContainText('45')
 
+      await errors.expectReadyForReload(setup.conversationId)
       await page.reload()
       await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 30_000 })
       const reloadedArtifactRail = page
