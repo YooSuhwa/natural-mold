@@ -125,8 +125,6 @@ async def _restart(
 
         @asynccontextmanager
         async def freeze_listener(fence):
-            # Keep the committed listener checkpoint intact while simulating
-            # process loss. A dead worker cannot poll or emit a cancellation.
             async with open_session(fence) as transaction:
                 yield transaction
             child = split.child_scope.get()

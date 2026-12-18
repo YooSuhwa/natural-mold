@@ -428,7 +428,6 @@ async def required_roundtrip(
             await db.commit()
         result = await original(self, messages, *args, **kwargs)
         if lookup and completed == ["verify"] and child_scope.get():
-            # The reply has been read. Bound the extra tool roundtrip independently.
             message = result.generations[0].message
             assert isinstance(message, AIMessage) and message.tool_calls[0]["id"] == "verify"
             deadline.reschedule(asyncio.get_running_loop().time() + 15)
