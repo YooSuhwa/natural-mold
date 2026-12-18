@@ -17,14 +17,12 @@ import httpx
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from PIL import Image
-from sqlalchemy import select
 
 from app.agent_runtime.e2e_scripted_model import TOKEN_USAGE_METADATA, E2EScriptedChatModel
 from app.agent_runtime.skill_adapters import apimaster
 from app.config import settings
 from app.credentials.tenant_encryption import seal
 from app.database import async_session
-from app.marketplace import skill_execution_profiles as intake
 from app.models.agent import Agent
 from app.models.credential import Credential
 from app.models.marketplace import SkillCredentialBinding
@@ -33,6 +31,8 @@ from app.outbound.client import outbound_http_client
 from app.seed.default_marketplace_skills import IMAGE_SKILL_REQUIREMENTS
 from app.services import image_model_wire
 from app.services.execution_contract.identity import digest
+from app.skills.intake import evidence
+from app.skills.intake.evidence import profile_hash
 from tests.execution_contract.skill_packages import attach
 from tests.test_skill_plan_contract import PHOTO, image_command, sequence
 
@@ -118,37 +118,32 @@ def record():
     return json.loads((root() / "replay.json").read_text())
 
 
-async def inspect(db, fence, agent_id, skill):
-    data = record()
-    row = data["skills"].get(str(skill.id))
+original_verify = evidence.verify
+
+
+async def inspect(db, ctx, skill, *, required=False, publish=False):
+    row = record()["skills"].get(str(skill.id)) if (root() / "replay.json").exists() else None
     if not row:
-        return None
-    connections = ()
-    if row["image"]:
-        current = await db.scalar(
-            select(Credential)
-            .join(SkillCredentialBinding, SkillCredentialBinding.credential_id == Credential.id)
-            .where(
-                SkillCredentialBinding.skill_id == skill.id,
-                SkillCredentialBinding.user_id == skill.user_id,
-                SkillCredentialBinding.requirement_key == "image_endpoint",
-            )
-        )
-        if current:
-            connections = ((current.id, current.connection_revision),)
-    return intake.Inspection(
+        return await original_verify(db, ctx, skill, required=required, publish=publish)
+    if (ctx.user_id, ctx.org_id, ctx.tenant_id) != (
+        skill.user_id,
+        skill.org_id,
+        skill.tenant_id,
+    ) or row["profile"] != profile_hash(skill):
+        raise evidence.held()
+    return evidence.Evidence(
         UUID(row["installation"]),
         UUID(row["revision"]),
         UUID(row["inspection"]),
         "1",
-        row["sha"],
         "a" * 64,
         row["profile"],
         "c" * 64,
         "d" * 64,
-        "allowed",
-        datetime.fromisoformat(data["until"]),
-        connections,
+        row["sha"],
+        UUID(row["intake"]),
+        datetime.fromisoformat(record()["until"]),
+        "active",
     )
 
 
@@ -236,10 +231,11 @@ async def seed(agent_id):
             v = verdicts[skill.id]
             data["skills"][str(skill.id)] = {
                 "installation": str(v.installation_id),
+                "intake": str(uuid4()),
                 "revision": str(v.skill_revision_id),
                 "inspection": str(v.inspection_id),
                 "sha": v.execution_tree_hash,
-                "profile": v.profile_digest,
+                "profile": profile_hash(skill),
                 "image": kind == "image",
             }
         await db.commit()
@@ -395,7 +391,7 @@ def generate(self, messages, *args, **kwargs):
 
 if __name__ == "__main__":
     root()
-    intake.read_inspection = inspect
+    evidence.verify = inspect
     settings.image_model_contracts_file = str(root() / "image-rates.json")
     settings.skill_apimaster_contracts_file = str(root() / "contracts.json")
     image_model_wire.outbound_http_client = endpoint

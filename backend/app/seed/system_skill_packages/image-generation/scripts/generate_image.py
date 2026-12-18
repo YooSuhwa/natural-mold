@@ -441,6 +441,13 @@ def _multipart(
     return f"multipart/form-data; boundary={boundary}", b"".join(parts)
 
 
+def _open_request(request: urllib.request.Request, *, timeout: float) -> Any:
+    raise SkillError(
+        "APPROVAL_REQUIRED",
+        "Image requests must be sent by the approved Moldy image service.",
+    )
+
+
 def _post_json(
     url: str,
     *,
@@ -461,7 +468,7 @@ def _post_json(
         )
         remaining_timeout = max(1.0, deadline - time.monotonic())
         try:
-            with urllib.request.urlopen(req, timeout=remaining_timeout) as res:  # noqa: S310
+            with _open_request(req, timeout=remaining_timeout) as res:
                 raw = res.read()
             break
         except urllib.error.HTTPError as exc:

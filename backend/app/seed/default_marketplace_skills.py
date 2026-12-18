@@ -186,7 +186,9 @@ def _copytree(src: Path, dest: Path) -> int:
     if dest.exists():
         shutil.rmtree(dest, ignore_errors=True)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(src, dest, symlinks=False)
+    shutil.copytree(
+        src, dest, symlinks=False, ignore=shutil.ignore_patterns("__pycache__", "*.pyc")
+    )
     total = 0
     for entry in dest.rglob("*"):
         if entry.is_file():
@@ -201,6 +203,8 @@ def _content_hash(path: Path) -> str:
     hasher = hashlib.sha256()
     for entry in sorted(path.rglob("*")):
         if not entry.is_file():
+            continue
+        if "__pycache__" in entry.parts or entry.suffix == ".pyc":
             continue
         rel = entry.relative_to(path).as_posix()
         hasher.update(rel.encode("utf-8"))
@@ -219,6 +223,45 @@ async def _next_version_number(db: AsyncSession, item_id: uuid.UUID) -> int:
         )
     )
     return int(result.scalar_one() or 0) + 1
+
+
+async def _register_bundled_profile(
+    db: AsyncSession, version: MarketplaceVersion, adapter: str
+) -> None:
+    import re
+
+    from app.marketplace.skill_execution_profiles import register_profile
+    from app.models.skill_execution import SkillProfile
+    from app.services.artifacts import document_engine
+
+    engine = document_engine.image("studio" if adapter == "image" else adapter)
+    if not re.fullmatch("sha256:[0-9a-f]{64}", engine):
+        return
+    existing = await db.scalar(
+        select(SkillProfile.profile_id).filter_by(source_version_id=version.id, hash_version=1)
+    )
+    if existing:
+        return
+    from app.marketplace.k_skill_importer import compute_content_hash
+    from app.storage.paths import run_data_path_or_none
+
+    assembled = run_data_path_or_none(version.storage_path, None) if version.storage_path else None
+    if (
+        not assembled
+        or await asyncio.to_thread(compute_content_hash, assembled) != version.content_hash
+    ):
+        return
+    await register_profile(
+        db,
+        version.id,
+        assembled,
+        version.content_hash or "",
+        {
+            "adapter": adapter,
+            "adapter_version": 1,
+            "image_digest": engine,
+        },
+    )
 
 
 async def seed_default_marketplace_skills(db: AsyncSession) -> list[MarketplaceItem]:
@@ -390,6 +433,7 @@ async def _seed_image_generation_skill(
         )
     ).scalar_one_or_none()
     if existing_version is not None:
+        await _register_bundled_profile(db, existing_version, "image")
         item.latest_version_id = existing_version.id
         item.published_at = item.published_at or _now()
         await db.flush()
@@ -403,14 +447,14 @@ async def _seed_image_generation_skill(
     version = MarketplaceVersion(
         id=version_id,
         item_id=item.id,
-        version_label="0.4.1",
+        version_label="0.4.2",
         version_number=version_number,
         resource_type="skill",
         payload_kind="skill_package",
         payload={
             "kind": "package",
             "name": "image-generation",
-            "version": "0.4.1",
+            "version": "0.4.2",
             "model": "auto",
             "model_defaults": {
                 "openai_compatible": "gpt-image-2",
@@ -430,6 +474,7 @@ async def _seed_image_generation_skill(
     db.add(version)
     await db.flush()
 
+    await _register_bundled_profile(db, version, "image")
     item.latest_version_id = version.id
     item.published_at = item.published_at or _now()
     item.updated_at = _now()
@@ -618,7 +663,16 @@ async def _seed_document_skill(
             .limit(1)
         )
     ).scalar_one_or_none()
+    adapter = (
+        "studio"
+        if slug in {"hwpx-studio", "pptx-studio", "xlsx-studio"}
+        else "diagram"
+        if slug == "diagram-design"
+        else None
+    )
     if existing_version is not None:
+        if adapter:
+            await _register_bundled_profile(db, existing_version, adapter)
         item.latest_version_id = existing_version.id
         item.published_at = item.published_at or _now()
         await db.flush()
@@ -655,6 +709,8 @@ async def _seed_document_skill(
     db.add(version)
     await db.flush()
 
+    if adapter:
+        await _register_bundled_profile(db, version, adapter)
     item.latest_version_id = version.id
     item.published_at = item.published_at or _now()
     item.updated_at = _now()

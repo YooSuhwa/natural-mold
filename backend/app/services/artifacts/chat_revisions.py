@@ -86,9 +86,15 @@ async def active(
         ConversationRun.is_active.is_(True),
         private_run_predicate(ctx),
     )
-    row = await db.scalar(
-        stmt.with_for_update().execution_options(populate_existing=True) if lock else stmt
-    )
+    if lock:
+        from app.authz.execution_lock_cursor import LockClass
+        from app.authz.organization_execution_locks import lock_query
+
+        row = await lock_query(
+            db, LockClass.RUN, stmt.with_for_update().execution_options(populate_existing=True)
+        )
+    else:
+        row = await db.scalar(stmt)
     visited: set[uuid.UUID] = set()
     while row and row.id not in visited:
         if (

@@ -1,7 +1,7 @@
 ---
 name: image-generation
 description: Use for imagegen requests to create, edit or make variations of an image, illustration, thumbnail, logo, icon, scene, product mockup, or visual concept from text.
-version: 0.4.1
+version: 0.4.2
 ---
 
 # Image Generation
@@ -18,7 +18,7 @@ Generate a new image from the user's text request through the configured image e
    - `16:9` for thumbnails, banners, slides, and wide scenes.
    - `3:4` for posters, portraits, and vertical social images.
    - `9:16` for mobile wallpapers and stories.
-3. Run the script from this skill directory:
+3. Submit this command through the skill tool. The script prepares an offline request. Only Moldy can send it after the user approves the destination and cost.
 
 ```bash
 python scripts/generate_image.py --prompt "IMAGE_PROMPT" --aspect-ratio "1:1" --image-size "1K"
@@ -34,7 +34,7 @@ For documents, identify the image placement and crop before describing the subje
 
 ## Reference edits and document illustrations
 
-For a new image, proceed directly. For edits and visual variants, describe the complete desired result, explicitly preserve what must stay unchanged, and pass the source with `--reference "filename.png"`. Repeat the flag for multiple references. Only use the exact names of PNG, JPEG or WebP files available in this conversation. Do not guess missing files, read other conversations, send URLs or paste image data into chat. Ask for the missing source if necessary. The bound image endpoint must support image edits. Never silently replace an edit with a text-only generation.
+For a new image, request approval before transmission. For edits and visual variants, describe the complete desired result, explicitly preserve what must stay unchanged, and pass the source with `--reference "filename.png"`. Repeat the flag for multiple references. Only use the exact names of PNG, JPEG or WebP files available in this conversation. Do not guess missing files, read other conversations, send URLs or paste image data into chat. Ask for the missing source if necessary. The bound image endpoint must support image edits. Never silently replace an edit with a text-only generation.
 
 For a report or presentation, plan a consistent palette, subject, framing and negative space across the cover and section illustrations. Use separate prompts for distinct scenes. Use an attached diagram-design skill for diagrams with exact labels and connectors. Pass the saved filenames to the document skill. Show every generated result, including variants.
 

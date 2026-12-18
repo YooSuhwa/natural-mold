@@ -103,7 +103,12 @@ async def destination(
         Conversation.id == target_id,
         Conversation.source == "ui",
     )
-    row = await db.scalar(stmt.with_for_update() if lock else stmt)
+    if lock:
+        from app.authz.organization_execution_locks import held_conversation
+
+        if held_conversation(db, target_id, context=context) is None:
+            stmt = stmt.with_for_update()
+    row = await db.scalar(stmt)
     if row is None or row.agent_id is None:
         raise file_not_found()
     return row

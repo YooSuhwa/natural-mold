@@ -382,7 +382,12 @@ async def check_skill_access(
         actual = await verify(db, pins.context, skill, required=True, publish=action == "publish")
     except AppError:
         return Decision("held")
-    if not actual or actual != expected:
+    if (
+        not actual
+        or actual != expected
+        or actual.expires_at != expected.expires_at
+        or actual.hold_state != expected.hold_state
+    ):
         return Decision("stale")
     return await check_access(
         db,

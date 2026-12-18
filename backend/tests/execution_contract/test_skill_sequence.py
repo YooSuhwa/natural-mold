@@ -224,7 +224,7 @@ async def test_live_render_and_metered_pair(db, monkeypatch, tmp_path, asks):
     )
     await db.commit()
 
-    async def read(db, fence, agent_id, skill):
+    async def read(db, fence, agent_id, skill, boundary=None):
         return verdicts[skill.id]
 
     monkeypatch.setattr(intake, "read_inspection", read)
@@ -526,7 +526,7 @@ async def test_diagram_independent_engine(db, monkeypatch, tmp_path, sandbox, co
         entries.append({"slug": name, "id": str(skill.id)})
     await db.commit()
 
-    async def read(db, fence, agent, skill):
+    async def read(db, fence, agent, skill, boundary=None):
         return verdicts[skill.id]
 
     monkeypatch.setattr(intake, "read_inspection", read)

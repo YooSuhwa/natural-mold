@@ -149,9 +149,6 @@ async def prepare_runtime_components_impl(
         from app.marketplace.skill_execution_profiles import checked_mounts
 
         async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
-            from app.agent_runtime.execution_plans import authorize
-
-            await authorize(runtime_db, fence, "read")
             checked = await checked_mounts(cfg, fence, runtime_db)
             withheld_skills = len(checked) < len(cfg.agent_skills)
             cfg.agent_skills = checked
@@ -391,6 +388,10 @@ async def prepare_runtime_components_impl(
         async def check_mounted():
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await guard_runtime(runtime_db, cfg.org_context, cfg.agent_skills, skill_ctx)
+                if planned:
+                    from app.marketplace.skill_execution_profiles import check_mounted_access
+
+                    await check_mounted_access(runtime_db, cfg, fence, skill_ctx)
 
         await check_mounted()
         from app.agent_runtime.skill_evidence_guard import SkillEvidenceGuard

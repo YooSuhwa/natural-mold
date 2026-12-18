@@ -9,7 +9,8 @@ from app.agent_runtime.skill_adapters import isolated
 from app.marketplace import skill_execution_profiles as profiles
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
 from app.models.skill import Skill
-from app.services.execution_contract.identity import ContractError, digest
+from app.services.execution_contract.identity import ContractError
+from app.skills.intake.evidence import profile_hash
 from app.skills.package_hash import compute_package_tree_hash
 from tests.execution_contract.test_skill_plans import fixture
 
@@ -77,7 +78,7 @@ async def test_different_source_never_inherits_profile(db, tmp_path, monkeypatch
     skill.source_marketplace_item_id = source.id
     skill.source_marketplace_version_id = version.id
     proof = replace(
-        verdicts[0], source_version="1", execution_tree_hash=sha, profile_digest=digest(SPEC)
+        verdicts[0], source_version="1", execution_tree_hash=sha, profile_digest=profile_hash(skill)
     )
     row = await profiles.register_profile(db, version.id, path, version.content_hash, SPEC)
     assert row.installed_sha256 == sha

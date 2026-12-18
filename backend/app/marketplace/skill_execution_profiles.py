@@ -13,15 +13,26 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.execution_access import utc
+from app.authz.execution_access import Pins, utc
 from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunFence
 from app.config import settings
+from app.exceptions import AppError
+from app.marketplace.credential_requirements import run_keys
 from app.models.marketplace import MarketplaceVersion
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_execution import SkillProfile
 from app.services.execution_contract.identity import ContractError, digest
+from app.skills.intake import evidence as intake
 from app.skills.package_hash import digest_package_files, is_excluded_package_path
+
+
+@dataclass(frozen=True, slots=True)
+class Boundary:
+    participant_id: UUID
+    action: str
+    pins: Pins
+    tree_hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +49,7 @@ class Inspection:
     hold_state: str
     expires_at: datetime
     connection_revisions: tuple[tuple[UUID, str], ...] = ()
+    proof: intake.Evidence | None = None
 
     def validate(self, skill: Skill) -> None:
         if (
@@ -66,6 +78,15 @@ class Inspection:
 
     def evidence(self) -> dict:
         return {
+            **(
+                {
+                    "intake_id": str(self.proof.intake_id),
+                    "hold_state": self.proof.hold_state,
+                    "origin": self.proof.plan(),
+                }
+                if self.proof
+                else {}
+            ),
             "installation_id": str(self.installation_id),
             "source_version": self.source_version,
             "execution_tree_hash": self.execution_tree_hash,
@@ -81,14 +102,72 @@ class Inspection:
 
 
 async def read_inspection(
-    db: AsyncSession, fence: RunFence, agent_id: UUID, skill: Skill
-) -> Inspection | None:
-    """D must resolve this scoped installation, check exceptions and lock its current revision."""
-    return None
+    db: AsyncSession,
+    fence: RunFence,
+    agent_id: UUID,
+    skill: Skill,
+    boundary: Boundary | None = None,
+) -> Inspection:
+    ctx = fence.tenant
+    if skill.user_id != ctx.user_id:
+        raise ContractError("skill_not_attached")
+    try:
+        proof = await intake.verify(
+            db, ctx, skill, required=True, publish=bool(boundary and boundary.action == "publish")
+        )
+        if proof is None or proof.hold_state not in {"active", "grace"}:
+            raise ContractError("inspection_held")
+        config = (
+            await db.scalars(
+                select(AgentSkillLink.config)
+                .filter_by(agent_id=agent_id, skill_id=skill.id, link_status="active")
+                .with_for_update()
+            )
+        ).one()
+        keys = await run_keys(db, skill=skill, context=ctx, agent_skill_config=config)
+        revisions = tuple(
+            sorted((cred.id, cred.connection_revision) for _, _, cred in keys if cred is not None)
+        )
+        if boundary:
+            from dataclasses import replace
+
+            pins = replace(boundary.pins, credentials=(*boundary.pins.credentials, *revisions))
+            decision = await intake.check_skill_access(
+                db,
+                boundary.participant_id,
+                boundary.action,
+                pins,
+                skill.id,
+                proof,
+                boundary.tree_hash if boundary.tree_hash is not None else proof.execution_tree_hash,
+            )
+            if not decision.allowed:
+                raise ContractError("access_revoked")
+    except AppError as error:
+        raise ContractError("inspection_held") from error
+    return Inspection(
+        proof.installation_id,
+        proof.skill_revision_id,
+        proof.inspection_id,
+        proof.version_pin,
+        proof.execution_tree_hash,
+        proof.scanner_fingerprint,
+        proof.profile_digest,
+        proof.report_digest,
+        proof.decision_digest,
+        "allowed",
+        proof.expires_at,
+        revisions,
+        proof,
+    )
 
 
 async def inspect_link(
-    db: AsyncSession, fence: RunFence, agent_id: UUID, skill_id: UUID
+    db: AsyncSession,
+    fence: RunFence,
+    agent_id: UUID,
+    skill_id: UUID,
+    boundary: Boundary | None = None,
 ) -> tuple[Skill, Inspection]:
     skill = await db.scalar(
         select(Skill)
@@ -100,12 +179,12 @@ async def inspect_link(
             private_scope_predicate(Skill, fence.tenant),
             Skill.kind == "package",
         )
-        .with_for_update(of=Skill)
+        .with_for_update(of=[Skill, AgentSkillLink])
         .execution_options(populate_existing=True)
     )
     if not skill:
         raise ContractError("skill_not_attached")
-    verdict = await read_inspection(db, fence, agent_id, skill)
+    verdict = await read_inspection(db, fence, agent_id, skill, boundary)
     if not verdict:
         raise ContractError("inspection_missing")
     verdict.validate(skill)
@@ -201,7 +280,7 @@ async def registered(db: AsyncSession, skill: Skill, inspection: Inspection) -> 
         or source.payload_kind != "skill_package"
         or source.content_hash != profile.distribution_sha256
         or not profile.spec
-        or digest(profile.spec) != inspection.profile_digest
+        or intake.profile_hash(skill) != inspection.profile_digest
         or profile.state != "active"
     ):
         raise ContractError("profile_changed")
@@ -209,15 +288,22 @@ async def registered(db: AsyncSession, skill: Skill, inspection: Inspection) -> 
 
 
 async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
+    from app.agent_runtime.execution_plans import authorize
     from app.services.artifacts import document_engine
     from app.skills.runtime_dict import to_runtime_dict
     from app.storage.paths import run_data_path_or_none
 
+    actor, _, epoch = await authorize(db, fence, "read")
+    if actor.actor_agent_id != UUID(str(cfg.agent_id)):
+        raise ContractError("skill_not_attached")
+    boundary = Boundary(
+        actor.participant_id, "read", Pins(fence.tenant, fence.credentials, policy_epoch=epoch)
+    )
     allowed = []
     for entry in cfg.agent_skills:
         try:
             skill, inspection = await inspect_link(
-                db, fence, UUID(str(cfg.agent_id)), UUID(str(entry["id"]))
+                db, fence, UUID(str(cfg.agent_id)), UUID(str(entry["id"])), boundary
             )
             if (
                 not skill.storage_path
@@ -242,6 +328,7 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
                 {
                     **entry,
                     **to_runtime_dict(skill),
+                    **({"inspection": inspection.proof.plan()} if inspection.proof else {}),
                     "_inspection": digest(inspection.evidence()),
                     "_execution_adapter": adapter,
                 }
@@ -249,6 +336,29 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
         except (ContractError, ValueError, OSError, KeyError):
             continue
     return allowed
+
+
+async def check_mounted_access(db, cfg, fence, mounted):
+    from app.agent_runtime.execution_plans import authorize
+
+    actor, _, epoch = await authorize(db, fence, "model")
+    if actor.actor_agent_id != mounted.agent_id:
+        raise ContractError("skill_not_attached")
+    for raw in cfg.agent_skills:
+        desc = mounted.descriptors[raw["slug"]]
+        files = await asyncio.to_thread(
+            verified_files, desc.runtime_storage_path, desc.installed_sha256
+        )
+        boundary = Boundary(
+            actor.participant_id,
+            "model",
+            Pins(fence.tenant, fence.credentials, policy_epoch=epoch),
+            digest_package_files(sorted(files.items())),
+        )
+        skill, current = await inspect_link(db, fence, mounted.agent_id, desc.id, boundary)
+        if digest(current.evidence()) != desc.inspection_digest:
+            raise ContractError("inspection_changed")
+        await registered(db, skill, current)
 
 
 async def register_profile(

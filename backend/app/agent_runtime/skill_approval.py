@@ -114,6 +114,40 @@ class PrepareSkills(AgentMiddleware):
         compare = fence.skill_policy_mode == "compare"
         refused = []
         lookup = {}
+        errors = (ContractError, ValueError, TypeError, KeyError, OSError, AppError, HTTPException)
+
+        def refuse(call, exc):
+            code = exc.code if isinstance(exc, ContractError) else "invalid_input"
+            if (
+                not compare
+                and self.ctx is not None
+                and _image_call(call)
+                and code in {"connection_required", "provider_unavailable", "quote_expired"}
+                and settings.skill_image_consent
+                and settings.skill_image_providers != frozenset()
+                and settings.tool_connection_card_enabled
+            ):
+                if preflight:
+                    return
+                raise ImageSetupRequired(self.ctx.descriptors["image-generation"].id) from None
+            if code == "connection_required" and preflight:
+                logger.info("skill decision=CONNECT reason=connection_required")
+                return
+            logger.info("skill decision=BLOCK reason=%s", code)
+            if not compare:
+                from app.agent_runtime.skill_errors import MESSAGES, public_code
+
+                message = MESSAGES[public_code(code)]
+                refused.append(
+                    ToolMessage(
+                        content=message,
+                        status="error",
+                        name=call["name"],
+                        tool_call_id=call["id"],
+                    )
+                )
+
+        resolved = []
         async with open_run_session(fence) as db:
             actor, req, epoch = await plans.authorize(db, fence, "prepare")
             company, company_key = await plans.current_policy(db, fence.tenant.tenant_id)
@@ -148,6 +182,11 @@ class PrepareSkills(AgentMiddleware):
                         continue
                     if preflight:
                         continue
+                    resolved.append((index, call, target, reasons))
+                except errors as exc:
+                    refuse(call, exc)
+            for index, call, target, reasons in resolved:
+                try:
                     async with db.begin_nested():
                         plan = await plans.prepare(
                             db,
@@ -163,46 +202,8 @@ class PrepareSkills(AgentMiddleware):
                             parallel=len(calls) > 1,
                         )
                         lookup[call["id"]] = [str(plan.plan_id), plan.plan_digest]
-                except (
-                    ContractError,
-                    ValueError,
-                    TypeError,
-                    KeyError,
-                    OSError,
-                    AppError,
-                    HTTPException,
-                ) as exc:
-                    code = exc.code if isinstance(exc, ContractError) else "invalid_input"
-                    if (
-                        not compare
-                        and self.ctx is not None
-                        and _image_call(call)
-                        and code in {"connection_required", "provider_unavailable", "quote_expired"}
-                        and settings.skill_image_consent
-                        and settings.skill_image_providers != frozenset()
-                        and settings.tool_connection_card_enabled
-                    ):
-                        if preflight:
-                            continue
-                        raise ImageSetupRequired(
-                            self.ctx.descriptors["image-generation"].id
-                        ) from None
-                    if code == "connection_required" and preflight:
-                        logger.info("skill decision=CONNECT reason=connection_required")
-                        continue
-                    logger.info("skill decision=BLOCK reason=%s", code)
-                    if not compare:
-                        from app.agent_runtime.skill_errors import MESSAGES, public_code
-
-                        message = MESSAGES[public_code(code)]
-                        refused.append(
-                            ToolMessage(
-                                content=message,
-                                status="error",
-                                name=call["name"],
-                                tool_call_id=call["id"],
-                            )
-                        )
+                except errors as exc:
+                    refuse(call, exc)
             if not compare and not preflight:
                 await db.commit()
         if compare:
