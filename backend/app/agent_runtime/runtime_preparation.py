@@ -428,7 +428,7 @@ async def prepare_runtime_components_impl(
                     for s in cfg.agent_skills or []
                 )
             ):
-                from app.agent_runtime.skill_images import batch_tool, provider_available
+                from app.skills.execution.skill_images import batch_tool, provider_available
 
                 async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                     if await provider_available(runtime_db, fence, skill_ctx.agent_id):

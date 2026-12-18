@@ -18,9 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.agent_runtime import execution_plans as p
 from app.agent_runtime.protocol_redaction import redact_protocol_data
-from app.agent_runtime.skill_adapters import isolated
 from app.authz.execution_access import utc
 from app.chat_recovery.fence import current_run_fence, open_run_session
 from app.config import settings
@@ -32,6 +30,8 @@ from app.services.execution_contract import budget
 from app.services.execution_contract.effects import Intent, plan_effect
 from app.services.execution_contract.identity import ContractError, digest
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
+from app.skills.execution import execution_plans as p
+from app.skills.execution.skill_adapters import isolated
 
 
 class Reference(BaseModel):
@@ -74,7 +74,7 @@ class Provider(Protocol):
 
 
 async def provider_for(db, fence, *, agent_id=None, recovery=None) -> Provider | None:
-    from app.agent_runtime.skill_image_provider import resolve
+    from app.skills.execution.skill_image_provider import resolve
 
     if not (settings.skill_apimaster_contracts_file or settings.image_model_contracts_file):
         return None
@@ -185,7 +185,7 @@ adapter.generate(prompt=prompt,model=s['model'],aspect_ratio=s['aspect_ratio'],
 async def capture(service, tree, params, raw):
     script = "scripts/generate_image.py"
     original = (
-        Path(__file__).parents[1] / "seed" / "system_skill_packages" / "image-generation" / script
+        Path(__file__).parents[2] / "seed" / "system_skill_packages" / "image-generation" / script
     )
     p.require(tree.get(script) == original.read_bytes())
     with TemporaryDirectory() as folder:
@@ -768,7 +768,7 @@ async def begin_transport(db, fence, job):
 
 
 async def relay(fence, job, root):
-    from app.agent_runtime.skill_dispatch import recheck, recheck_locked
+    from app.skills.execution.skill_dispatch import recheck, recheck_locked
 
     price = job.target.image
     item_id, claim = job.payment
@@ -824,12 +824,15 @@ def batch_tool(ctx):
     async def prepare_image_batch(items: list[Picture]) -> dict:
         """사진 두 장의 내용과 비용을 미리 확인합니다. 예약이나 전송은 하지 않습니다."""
         fence = current_run_fence()
-        if not fence:
+        if not fence or not ctx or ctx.requires_sandbox:
             raise ContractError("scope_changed")
         p.require(
             fence.skill_policy_mode == "enforce"
+            and ctx.goal_sandbox_run_id == str(fence.run_id)
+            and ctx.thread_id == str(fence.conversation_id)
             and len(items) == 2
             and settings.skill_policy_mode == "enforce"
+            and settings.skill_image_consent
         )
         async with open_run_session(fence) as db:
             actor, req, _ = await p.authorize(db, fence, "prepare")

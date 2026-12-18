@@ -470,6 +470,26 @@ async def test_start_checks_inputs_publication_and_changed_agents(
 
 
 @pytest.mark.asyncio
+async def test_approval_change_requires_republishing_before_workflow_start(
+    client: AsyncClient, db: AsyncSession, fake: FakeAgent
+) -> None:
+    workflow_id, agent = await _published(client, db)
+    change = await client.patch(
+        f"/api/agents/{agent.id}/tool-approval",
+        headers={"If-Match": '"0"'},
+        json={"changes": [{"key": "path:workflow", "mode": "ask_all"}]},
+    )
+    assert change.status_code == 200, change.text
+    assert change.json()["revision"] == 1
+    changed = await client.post(f"{BASE}/{workflow_id}/runs", json={"inputs": {"inquiry": "x"}})
+    assert changed.status_code == 409
+    assert changed.json()["error"]["code"] == "WORKFLOW_AGENT_CHANGED"
+    assert changed.json()["error"]["details"] == {"node_ids": ["classify"]}
+    assert (await db.scalar(sa.select(sa.func.count()).select_from(WorkflowRun))) == 0
+    assert fake.calls == []
+
+
+@pytest.mark.asyncio
 async def test_cancel_before_the_job_runs_nothing(
     client: AsyncClient, db: AsyncSession, fake: FakeAgent
 ) -> None:

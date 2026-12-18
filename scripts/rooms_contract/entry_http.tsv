@@ -19,6 +19,8 @@ PUT	/api/agents/{agent_id}/triggers/{trigger_id}	body.target_conversation_id,rel
 GET	/api/approvals	query.parent_conversation_id,related	decider-list
 GET	/api/approvals/pending-count	related	decider-count
 GET	/api/approvals/runs	related	omit-room
+GET	/api/approvals/runs/{run_id}/prepared-images	related	deny-related-row
+POST	/api/approvals/runs/{run_id}/prepared-images	related	deny-related-row
 POST	/api/approvals/{approval_id}/decision	related	decider-bound-resume
 GET	/api/artifacts	query.conversation_id,related	deny-filter-and-omit
 GET	/api/artifacts/recent	related	omit-room

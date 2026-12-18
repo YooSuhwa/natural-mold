@@ -366,7 +366,7 @@ agent_runtime/runtime_preparation_support.py	scoped_runtime_backend_impl	(room :
 agent_runtime/runtime_preparation_support.py	scoped_runtime_backend_impl	room.run_id is None or run_id != str(room.run_id)	room-sandbox
 agent_runtime/runtime_subagent_normalization.py	_with_actor_summarization	isinstance(backend, ScopedOffloadBackend) and backend.archive_days is not None	switch
 agent_runtime/saved_documents.py	enabled_for	settings.artifact_revisions and settings.document_editor_enabled and run_id and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not trigger) and (cfg.room_execution is None) and (str(cfg.org_context.user_id) == (cfg.credential_subject_user_id or cfg.user_id)) and (cfg.runtime_policy.source != 'stored' or cfg.runtime_policy.effective.filesystem.mode == 'artifact_write')	private-only
-agent_runtime/skill_dispatch.py	verify_decision	ApprovalRequest.source == 'chat'	approval
+skills/execution/skill_dispatch.py	verify_decision	ApprovalRequest.source == 'chat'	approval
 agent_runtime/skill_executor.py	_create_skill_execute_tool	output_dir = None if ctx.requires_sandbox else ctx.output_dir	switch
 agent_runtime/skill_executor.py	_create_skill_execute_tool.dispatch	ctx.requires_sandbox and (not sandboxed)	switch
 agent_runtime/skill_executor_audit.py	_write_credential_audits	execution_conversation_id=ctx.thread_id	room-audit-feed

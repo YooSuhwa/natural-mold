@@ -296,7 +296,7 @@ async def dispatch_tool(
 ) -> dict[str, Any] | None:
     try:
         from app.agent_runtime.delegated_child_control import current_delegation_id
-        from app.agent_runtime.skill_dispatch import guarded
+        from app.skills.execution.skill_dispatch import guarded
 
         if guarded(fence, call):
             raise ContractError("skill_plan_missing")

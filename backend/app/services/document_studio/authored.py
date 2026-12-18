@@ -266,7 +266,7 @@ async def create(
         for n in names
     ):
         raise SourceError("같은 대화에서 만든 입력 파일의 이름과 확장자를 확인해 주세요.")
-    from app.agent_runtime.skill_dispatch import active
+    from app.skills.execution.skill_dispatch import active
 
     dispatch = active()
     work = root / ".moldy-work"
@@ -354,7 +354,7 @@ async def create(
     proof = receipt.model_dump_json()
     if not hmac.compare_digest(review_key(cid, receipt), job.review):
         raise SourceError("입력·코드·검토본이 달라졌습니다. review를 빼고 다시 검사하세요.")
-    from app.agent_runtime.skill_dispatch import recheck
+    from app.skills.execution.skill_dispatch import recheck
 
     await recheck()
     async with tenant_session(ctx, maker=async_session) as db:

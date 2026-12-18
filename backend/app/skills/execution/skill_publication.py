@@ -4,10 +4,10 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.agent_runtime.execution_plans import require, scope
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.services.artifacts import proposals, recorder
 from app.services.artifacts.file_proposals import read_verified_version
+from app.skills.execution.execution_plans import require, scope
 
 
 def expected_file(job, name):

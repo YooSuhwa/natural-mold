@@ -374,7 +374,7 @@ async def record_pending(
             and run.execution_contract_version
             and (run.metadata_json or {}).get("skill_policy_mode") == "enforce"
         ):
-            from app.agent_runtime.skill_approval import link_actions
+            from app.skills.execution.skill_approval import link_actions
 
             await db.flush()
             await link_actions(db, row, interrupt.payload)
@@ -462,7 +462,7 @@ async def claim(db: AsyncSession, request: Claim) -> list[ApprovalRequest]:
             raise ApprovalStale(current)
         await db.refresh(row)
         if row.source == "chat" and row.org_id:
-            from app.agent_runtime.skill_approval import decide_actions
+            from app.skills.execution.skill_approval import decide_actions
 
             await decide_actions(db, row)
         action = APPROVAL_EXPIRED if status == "expired" else APPROVAL_DECIDED

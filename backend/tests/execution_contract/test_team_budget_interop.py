@@ -7,7 +7,6 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.agent_runtime import skill_images as images
 from app.authz.execution_access import Pins
 from app.chat_recovery.fence import run_fence_scope
 from app.chat_recovery.receipts import ToolDispatch
@@ -19,6 +18,7 @@ from app.services.execution_contract.budget import Quote
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.services.research_search_policy import SearchPolicyError
 from app.services.search_credentials import search_dispatch_scope, send_search
+from app.skills.execution import skill_images as images
 from app.team.delivery import confirm, dispatch, prepare
 from app.team.messages import send
 from tests.execution_contract.test_search_dispatch import setup

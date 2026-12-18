@@ -4,17 +4,19 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import audit_actions
-from app.authz.company_catalog import company_tier
 from app.authz.policies import GOVERNANCE, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.dependencies import CurrentUser, get_current_user, get_db, verify_csrf
 from app.exceptions import AppError
-from app.models.organization import Tenant
 from app.routers.tenant_policies import company_context
 from app.schemas.search_settings import CompanySearch, Probe, ProbeResult, SearchView
 from app.services.execution_contract.identity import ContractError
-from app.services.search_credentials import SearchPolicyError, resolve_company_key, selection
+from app.services.search_credentials import (
+    SearchPolicyError,
+    company_search_view,
+    resolve_company_key,
+)
 from app.services.search_probe import run_probe
 from app.services.tenants.catalog_common import (
     TenantCatalogMutation,
@@ -26,37 +28,12 @@ from app.services.tenants.versioning import (
     bump_timestamp,
     etag,
     require_current_version,
-    utc_timestamp,
 )
 from app.tenancy.admin_context import TenantAdminContext
 
 router = APIRouter(
     prefix="/api/tenants/{tenant_id}/search-settings/tavily", tags=["company administration"]
 )
-
-
-async def view(db: AsyncSession, response: Response, tenant: Tenant) -> SearchView:
-    response.headers["ETag"] = etag(tenant.updated_at)
-    config = None
-    count = 0
-    try:
-        config = selection(tenant)
-        reason = "disabled" if config else "not_configured"
-        if config and config.credential_id:
-            key = await resolve_company_key(db, tenant, config.credential_id, lock=False)
-            count = len(company_tier(tenant).credential_orgs.get(key.id, ()))
-            reason = None if count else "not_designated"
-    except SearchPolicyError:
-        reason = "unavailable"
-    return SearchView(
-        mode=config.mode if config else None,
-        credential_id=config.credential_id if config else None,
-        unit_price=config.unit_price if config else None,
-        configured=reason is None,
-        reason=reason,
-        designated_org_count=count,
-        updated_at=utc_timestamp(tenant.updated_at),
-    )
 
 
 @router.get("")
@@ -67,7 +44,8 @@ async def get_company_search(
     context: TenantAdminContext = Depends(company_context),
 ) -> SearchView:
     require_catalog_manager(context)
-    return await view(db, response, context.tenant)
+    response.headers["ETag"] = etag(context.tenant.updated_at)
+    return await company_search_view(db, context.tenant)
 
 
 def mutation(
@@ -114,7 +92,8 @@ async def set_company_search(
         {"mode": payload.mode},
     )
     await change.db.flush()
-    result = await view(change.db, response, tenant)
+    response.headers["ETag"] = etag(tenant.updated_at)
+    result = await company_search_view(change.db, tenant)
     await change.db.commit()
     return result
 

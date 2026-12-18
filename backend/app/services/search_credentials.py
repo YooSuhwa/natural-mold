@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
-from contextvars import ContextVar
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -15,11 +14,13 @@ import httpx
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.company_catalog import company_tier
 from app.authz.execution_access import Pins, check_access
 from app.authz.organization_execution_prefix import mark_org_writer
 from app.chat_recovery.fence import RunFence, current_run_fence, lock_run_fence, open_run_session
 from app.chat_recovery.identity import recovery_digest
-from app.chat_recovery.receipts import ToolDispatch
+from app.chat_recovery.search_dispatch import current_search_dispatch
+from app.chat_recovery.search_dispatch import search_dispatch_scope as search_dispatch_scope
 from app.config import settings
 from app.credentials.boundary import open_values
 from app.credentials.company_use import (
@@ -32,7 +33,7 @@ from app.models.execution_contract import ExecutionRequest
 from app.models.organization import Organization, Tenant
 from app.models.research_dispatch import ResearchAttempt, ResearchRun
 from app.models.tool_request_plan import ToolRequestPlan
-from app.schemas.search_settings import CompanySearch
+from app.schemas.search_settings import CompanySearch, SearchView
 from app.services import research_search_policy as policy
 from app.services.execution_contract import effects
 from app.services.execution_contract.budget import Quote, reserve
@@ -40,35 +41,8 @@ from app.services.execution_contract.effects import _authorize_claim, _claim_loc
 from app.services.execution_contract.identity import ContractError, digest
 from app.services.execution_contract.settlement import Evidence, Line, reconcile
 from app.services.research_search_policy import Provider, SearchPolicyError
+from app.services.tenants.versioning import utc_timestamp
 from app.tenancy.limit_usage import Subject, period_of
-
-
-@dataclass
-class SearchDispatch:
-    call: ToolDispatch
-    started: bool = False
-    rejected: bool = False
-
-
-def local_search_rejection(error: Exception) -> None:
-    from app.tools.definitions.search_transport import ResearchSearchError
-
-    scope = _call.get()
-    if scope and not scope.started and isinstance(error, (SearchPolicyError, ResearchSearchError)):
-        scope.rejected = True
-
-
-_call = ContextVar[SearchDispatch | None]("search_dispatch", default=None)
-
-
-@contextmanager
-def search_dispatch_scope(call: ToolDispatch) -> Iterator[SearchDispatch]:
-    scope = SearchDispatch(call)
-    token = _call.set(scope)
-    try:
-        yield scope
-    finally:
-        _call.reset(token)
 
 
 def selection(tenant: Tenant) -> CompanySearch | None:
@@ -184,7 +158,7 @@ class Dispatch:
 async def reserve_dispatch(
     db: AsyncSession, fence: RunFence, subject: Subject, provider: Provider, payload: dict[str, Any]
 ) -> Dispatch:
-    scope = _call.get()
+    scope = current_search_dispatch()
     if not scope:
         raise SearchPolicyError("execution_path_unsupported")
     call = scope.call
@@ -359,3 +333,26 @@ async def send_search(
         else:
             data = await provider_post(client, binding.endpoint, data=payload)
     return data
+
+
+async def company_search_view(db: AsyncSession, tenant: Tenant) -> SearchView:
+    config = None
+    count = 0
+    try:
+        config = selection(tenant)
+        reason = "disabled" if config else "not_configured"
+        if config and config.credential_id:
+            key = await resolve_company_key(db, tenant, config.credential_id, lock=False)
+            count = len(company_tier(tenant).credential_orgs.get(key.id, ()))
+            reason = None if count else "not_designated"
+    except SearchPolicyError:
+        reason = "unavailable"
+    return SearchView(
+        mode=config.mode if config else None,
+        credential_id=config.credential_id if config else None,
+        unit_price=config.unit_price if config else None,
+        configured=reason is None,
+        reason=reason,
+        designated_org_count=count,
+        updated_at=utc_timestamp(tenant.updated_at),
+    )

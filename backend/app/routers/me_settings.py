@@ -11,7 +11,6 @@ from app.auth.cookies import ACTIVE_ORG_COOKIE
 from app.authz.org_context import OrgContext, resolve_org_context
 from app.authz.policies import SELF, authz_policy
 from app.dependencies import CurrentUser, get_current_user, get_identity_db, verify_csrf
-from app.models.user import User
 from app.schemas.execution_timezone import TimezoneChoice
 from app.schemas.feature_settings import MySettings, MySettingsPatch
 from app.services import feature_settings_admin
@@ -55,10 +54,7 @@ timezone_router = APIRouter(prefix="/api/me/execution-timezone", tags=["settings
 async def read_my_timezone(
     db: AsyncSession = Depends(get_identity_db), context: OrgContext = Depends(_active_context)
 ) -> TimezoneChoice:
-    user = await db.get_one(User, context.user_id)
-    return TimezoneChoice.model_validate(
-        {"timezone": (user.preferences or {}).get("execution_timezone")}
-    )
+    return await feature_settings_admin.read_my_timezone(db, context)
 
 
 @timezone_router.put("", dependencies=[Depends(verify_csrf)])
@@ -68,12 +64,4 @@ async def save_my_timezone(
     db: AsyncSession = Depends(get_identity_db),
     context: OrgContext = Depends(_active_context),
 ) -> TimezoneChoice:
-    user = await db.get_one(User, context.user_id, with_for_update=True, populate_existing=True)
-    prefs = dict(user.preferences or {})
-    if payload.timezone is None:
-        prefs.pop("execution_timezone", None)
-    else:
-        prefs["execution_timezone"] = payload.timezone
-    user.preferences = prefs
-    await db.commit()
-    return payload
+    return await feature_settings_admin.save_my_timezone(db, context, payload)

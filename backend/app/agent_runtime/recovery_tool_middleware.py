@@ -269,7 +269,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 if not invocation.stored:
                     raise ToolRecoveryBlocked("recovery_effect_unconfirmed")
                 return result
-        from app.agent_runtime import skill_dispatch
+        from app.skills.execution import skill_dispatch
 
         if skill_dispatch.guarded(fence, call):
             return await skill_dispatch.invoke(fence, call, request, handler)
@@ -289,7 +289,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
         await _require_owner(fence)
         try:
-            from app.services.search_credentials import search_dispatch_scope
+            from app.chat_recovery.search_dispatch import search_dispatch_scope
 
             with (
                 before_read_return(record_read if call.read_only else None),

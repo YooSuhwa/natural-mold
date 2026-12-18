@@ -16,13 +16,10 @@ from app.schemas.research_search import (
     SearchProvider,
 )
 from app.tenancy.limit_usage import Subject, limit_states, period_of
+from app.tools.search_errors import SearchPolicyError as SearchPolicyError
 
 ResearchSearchActor = Subject
 Provider = SearchProvider
-
-
-class SearchPolicyError(ValueError):
-    """Terminal failure with a public message that carries no provider configuration."""
 
 
 async def authorized_policy(

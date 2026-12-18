@@ -131,7 +131,7 @@ def _build_runtime_args_schema(
     if definition.key in RESEARCH_SEARCH_KEYS:
         from pydantic import model_validator
 
-        from app.services.search_credentials import local_search_rejection
+        from app.chat_recovery.search_dispatch import local_search_rejection
         from app.tools.definitions.search_transport import (
             ResearchSearchError,
             reject_calendar_fields,
@@ -971,7 +971,7 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
                 raise
             if isinstance(exc, GraphBubbleUp):
                 raise
-            from app.services.search_credentials import local_search_rejection
+            from app.chat_recovery.search_dispatch import local_search_rejection
 
             local_search_rejection(exc)
             failure = public_search_failure(exc)

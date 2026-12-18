@@ -261,6 +261,31 @@ async def test_fingerprints_follow_run_settings_not_display(db: AsyncSession) ->
     assert await agent_fingerprints(db, [uuid.uuid4()]) == {}
 
 
+@pytest.mark.asyncio
+async def test_preexisting_workflow_pin_is_stable_until_approval_settings_change(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.approvals.overrides import write
+    from tests.authz.unit_scope_fixture import unit_context
+
+    _, _, agent = await seed_agent(db)
+    await db.flush()
+
+    async def current():
+        return (await agent_fingerprints(db, [agent.id]))[agent.id]
+
+    with monkeypatch.context() as legacy:
+        legacy.delitem(PINNED_TABLES, "agent_approval_overrides")
+        published = await current()
+    assert await current() == published
+    context = unit_context(TEST_USER_ID)
+    row = await write(db, context, agent.id, None, {"path:workflow": "ask_all"})
+    first = await current()
+    assert first != published
+    await write(db, context, agent.id, row, {"path:workflow": "auto"})
+    assert await current() not in {published, first}
+
+
 def test_every_agent_settings_table_is_classified_for_pins() -> None:
     cascading = {
         table.name

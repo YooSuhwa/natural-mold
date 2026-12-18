@@ -11,7 +11,6 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 from sqlalchemy import select
 
-from app.agent_runtime import skill_images as images
 from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
 from app.agent_runtime.runtime_component_builder import build_agent
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
@@ -28,6 +27,7 @@ from app.models.skill_execution import SkillPlan
 from app.services import chat_service
 from app.services.authorized_runtime import prepare_authorized_runtime
 from app.services.execution_contract.identity import ContractError
+from app.skills.execution import skill_images as images
 from app.team.messages import send
 from app.team.tools import tools
 from tests.agent_runtime.test_chat_recovery_identity import _config

@@ -19,7 +19,6 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from PIL import Image
 
 from app.agent_runtime.e2e_scripted_model import TOKEN_USAGE_METADATA, E2EScriptedChatModel
-from app.agent_runtime.skill_adapters import apimaster
 from app.config import settings
 from app.credentials.tenant_encryption import seal
 from app.database import async_session
@@ -31,6 +30,7 @@ from app.outbound.client import outbound_http_client
 from app.seed.default_marketplace_skills import IMAGE_SKILL_REQUIREMENTS
 from app.services import image_model_wire
 from app.services.execution_contract.identity import digest
+from app.skills.execution.skill_adapters import apimaster
 from app.skills.intake import evidence
 from app.skills.intake.evidence import profile_hash
 from tests.execution_contract.skill_packages import attach

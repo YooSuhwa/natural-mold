@@ -186,7 +186,7 @@ async def resume_worker(db, run, ctx, *, actor_id=None):
     ],
 )
 async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypatch, action):
-    from app.agent_runtime.skill_adapters import isolated
+    from app.skills.execution.skill_adapters import isolated
 
     run, fence, ctx, call, current = await fixture(db, tmp_path, monkeypatch)
     invocations = []
@@ -285,7 +285,7 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
         if action == "changed":
             from types import SimpleNamespace
 
-            from app.agent_runtime import skill_dispatch
+            from app.skills.execution import skill_dispatch
 
             different = {**call["args"], "command": "python scripts/other.py"}
             request = SimpleNamespace(
@@ -309,8 +309,8 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
         if action == "approved":
             from types import SimpleNamespace
 
-            from app.agent_runtime import skill_dispatch
             from app.chat_recovery.receipts import blocking_receipt_code
+            from app.skills.execution import skill_dispatch
 
             assert await blocking_receipt_code(db, resumed.id) is None
             effect = await db.scalar(select(Effect))
@@ -384,15 +384,15 @@ async def test_retire_plan_keeps_evidence_not_payload(db, tmp_path, monkeypatch)
 async def test_compare_and_parallel_same_arguments(db, tmp_path, monkeypatch, caplog):
     import logging
 
-    from app.agent_runtime.skill_approval import PrepareSkills
     from app.approvals.tool_modes import ToolApprovalPlan
+    from app.skills.execution.skill_approval import PrepareSkills
 
     _, fence, ctx, call, current = await fixture(db, tmp_path, monkeypatch)
     calls = [call, {**call, "id": "sibling"}]
     state = {"messages": [AIMessage(id="turn", content="", tool_calls=calls)]}
     policy = ToolApprovalPlan(path="chat")
     step = PrepareSkills([_create_skill_execute_tool(ctx)], policy, None)
-    caplog.set_level(logging.INFO, logger="app.agent_runtime.skill_approval")
+    caplog.set_level(logging.INFO, logger="app.skills.execution.skill_approval")
     with run_fence_scope(replace(fence, skill_policy_mode="compare")):
         assert not policy.acts
         assert await step.evaluate(state) is None
@@ -415,7 +415,7 @@ async def test_compare_and_parallel_same_arguments(db, tmp_path, monkeypatch, ca
 async def test_preflight_refuses_missing_d_and_legacy_recheck_is_read_only(
     db, tmp_path, monkeypatch
 ):
-    from app.agent_runtime.skill_approval import PrepareSkills
+    from app.skills.execution.skill_approval import PrepareSkills
     from app.storage import paths
 
     run, fence, ctx, call, current = await fixture(db, tmp_path, monkeypatch)
@@ -476,10 +476,10 @@ async def test_review_files_survive_rolled_back_cancellation(db, tmp_path, monke
 @pytest.mark.parametrize("origin", ["legacy_unknown", "default", "explicit"])
 async def test_snapshot_origin_is_independent_of_first_tool_risk(db, tmp_path, monkeypatch, origin):
     from app.agent_runtime.runtime_policy import resolve_runtime_policy
-    from app.agent_runtime.skill_approval import PrepareSkills
     from app.models.conversation import Conversation
     from app.models.skill_execution import SkillPolicySnapshot
     from app.services.conversation_runtime_policy import _persist_snapshot
+    from app.skills.execution.skill_approval import PrepareSkills
 
     run, fence, ctx, call, _ = await fixture(db, tmp_path, monkeypatch)
     if origin != "legacy_unknown":
@@ -511,9 +511,9 @@ async def test_snapshot_origin_is_independent_of_first_tool_risk(db, tmp_path, m
 async def test_company_tightening_before_preflight_overrides_older_tool_list(
     db, tmp_path, monkeypatch, change
 ):
-    from app.agent_runtime.skill_approval import PrepareSkills
     from app.approvals.tool_modes import ToolApprovalPlan
     from app.models.organization import Tenant
+    from app.skills.execution.skill_approval import PrepareSkills
 
     _, fence, ctx, call, _ = await fixture(db, tmp_path, monkeypatch)
     step = PrepareSkills([_create_skill_execute_tool(ctx)], ToolApprovalPlan(path="chat"), None)
@@ -540,8 +540,8 @@ async def test_company_tightening_before_preflight_overrides_older_tool_list(
 
 
 async def test_trusted_internal_requires_known_policy_origin(db, monkeypatch):
-    from app.agent_runtime import execution_plans as plans
     from app.models.execution_contract import ExecutionRequest
+    from app.skills.execution import execution_plans as plans
 
     _, actor, fence = await enabled_chat(db)
     monkeypatch.setattr(settings, "skill_internal_auto", True)
@@ -566,7 +566,7 @@ async def test_trusted_internal_requires_known_policy_origin(db, monkeypatch):
     assert plan.state == "waiting"
     assert plan.decision == "ASK" and "legacy_unknown" in plan.reasons
 
-    from app.agent_runtime import skill_dispatch
+    from app.skills.execution import skill_dispatch
 
     monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
     plan.state = "approved"
@@ -587,8 +587,8 @@ async def test_trusted_internal_requires_known_policy_origin(db, monkeypatch):
     ],
 )
 async def test_invalid_pdf_calls_are_rejected_before_file_access(db, monkeypatch, args):
-    from app.agent_runtime import execution_plans as plans
     from app.services.execution_contract.identity import ContractError
+    from app.skills.execution import execution_plans as plans
 
     _, actor, fence = await enabled_chat(db)
     fence = replace(fence, skill_policy_mode="enforce")

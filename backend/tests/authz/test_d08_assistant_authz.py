@@ -16,7 +16,7 @@ from app.agent_runtime.assistant.tools.write_tools import build_write_tools
 from app.authz.service import AuthzService, ShadowSample, Verdict
 from app.exceptions import AppError
 from app.models.agent import Agent
-from app.models.tool import Tool
+from app.models.tool import AgentToolLink, Tool
 from tests.authz.agent_route_fixture import (
     ME,
     OTHER_USER_ID,
@@ -153,9 +153,15 @@ async def test_enforce_link_needs_resource_permission(tool_sessions, monkeypatch
     types = frozenset({"agent", "tool"})
     add = _tool(mine, "add_tool_to_agent")
     _runtime(monkeypatch, _service(agent, types))
-    assert await add.ainvoke({"tool_names": ["Calc"]}) == "도구를 찾을 수 없습니다: Calc"
+    for name in ("Calc", "Missing"):
+        assert await add.ainvoke({"tool_names": [name]}) == "도구를 찾을 수 없습니다."
+    link_id = (uuid.UUID(mine), tool.id)
+    async with TestSession() as db:
+        assert await db.get(AgentToolLink, link_id) is None
     _runtime(monkeypatch, _service(agent | {(ME, "can_use", tool_obj)}, types))
     assert await add.ainvoke({"tool_names": ["Calc"]}) == "도구 추가 완료: Calc"
+    async with TestSession() as db:
+        assert await db.get(AgentToolLink, link_id) is not None
 
 
 def _service(allowed: set[tuple[str, str, str]], types: frozenset[str]) -> AuthzService:

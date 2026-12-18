@@ -11,12 +11,12 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import func, select
 
-from app.agent_runtime import skill_images as images
 from app.authz.execution_access import Pins
 from app.models.execution_contract import ChargeLink, Reservation
 from app.models.organization import Tenant
 from app.models.skill_execution import ImageItem
 from app.services.execution_contract.identity import ContractError
+from app.skills.execution import skill_images as images
 from tests.execution_contract.test_effects import owned
 
 
@@ -244,6 +244,48 @@ async def test_limited_preapproval_and_transfer_binding(db, change, monkeypatch)
             await images.preview(db, {**quote, "max_total": "0.00000001"}, service.until)
     assert not await db.scalar(select(Reservation))
     assert not await db.scalar(select(Effect))
+
+
+@pytest.mark.parametrize("change", ["room", "different_run", "off"])
+async def test_saved_batch_tool_checks_private_run_before_quoting(
+    db, tmp_path, monkeypatch, change
+):
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from app.chat_recovery.fence import run_fence_scope
+    from app.config import settings
+    from app.marketplace.skill_runtime import SkillToolContext
+
+    run, _, fence = await owned(db)
+    ctx = SkillToolContext(
+        str(run.conversation_id),
+        tmp_path,
+        tmp_path,
+        user_id=run.user_id,
+        agent_id=run.agent_id,
+        tenant_id=fence.tenant.tenant_id,
+        goal_sandbox_run_id=str(run.id),
+    )
+    tool = images.batch_tool(ctx)
+    monkeypatch.setattr(settings, "skill_policy_mode", "enforce")
+    monkeypatch.setattr(settings, "skill_image_consent", change != "off")
+    if change == "room":
+        ctx.requires_sandbox = True
+    if change == "different_run":
+        ctx.goal_sandbox_run_id = str(uuid4())
+    session = Mock(side_effect=AssertionError("unexpected image preparation"))
+    monkeypatch.setattr(images, "open_run_session", session)
+    picture = {
+        "prompt": "거리",
+        "model": "gpt-image-2",
+        "aspect_ratio": "16:9",
+        "image_size": "1K",
+        "references": [],
+    }
+    with run_fence_scope(replace(fence, skill_policy_mode="enforce")), pytest.raises(ContractError):
+        await tool.ainvoke({"items": [picture, picture]})
+    session.assert_not_called()
 
 
 def test_batch_rejects_top_level_price_and_wrong_length():
@@ -555,9 +597,9 @@ async def test_provider_defaults_require_certification_and_honor_opt_out(monkeyp
 
 @pytest.mark.parametrize("parallel", [False, True])
 async def test_default_consent_does_not_reserve_or_send(db, monkeypatch, parallel):
-    from app.agent_runtime import execution_plans as plans
     from app.config import _settings_from_env_file
     from app.models.execution_contract import Effect, ExecutionRequest
+    from app.skills.execution import execution_plans as plans
 
     for key in (
         "SKILL_POLICY_MODE",
