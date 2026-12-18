@@ -337,3 +337,17 @@
 - 이미지 공급자 테스트에서 Pyright 오류 12건을 재현했다. 조회 영수증의 존재, 첨부 데이터의 바이트 형식, 기존 공급자 복구 객체, 조직 ID의 존재와 실행 조직 일치를 명시적으로 검증했다. 스킬 조회·설치 검사·파일 게시·이미지 인계 쿼리 5곳의 사용자·조직·회사 조건을 공통 권한 함수로 통일해 소유자 조건 신규 위반을 0건으로 줄였다.
 - `output/abcd/B/ci619/`에서 마이그레이션·테스트·한글 PDF 스크립트를 포함한 102개 Python 파일 직접 Pyright 및 변경 타입·포맷 검사, 전체 Ruff, 권한 검사, 브라우저 경로 계약, 주석 검사와 파서 테스트 18건이 통과했다. 전용 환경에서 관련 테스트 119건, PostgreSQL 통합 8건, 실제 Docker 승인 1회 및 파일 게시 연속 작업 1건이 통과했다. 외부 이미지 응답은 대역이다. 전용 DB를 종료하고 데이터 링크를 복원했다.
 - 프런트엔드 사전 점검, ESLint, 제거 기능·디자인 변경 검사, 다국어·디자인·구조·접근성·타입·E2E·채팅 검사와 TypeScript, Next.js 빌드가 통과했다. 원격 전체 CI와 전체 커버리지는 이 로컬 점검과 별도다.
+
+### PR #619 채팅 테스트 재현과 수정
+
+- GitHub Actions 작업 `154869650259`와 동일하게 `tests/pages/chat.test.tsx`에서 제목 검사 실패 1건과 처리되지 않은 예외 1건을 재현했다. 테스트가 모든 Jotai 상태를 토큰 사용량 객체로 대체해 `ApprovalShortcut`에서 배열을 읽지 못했고 React가 화면을 내렸다. 테스트별 실제 Provider를 쓰고 제목, 입력창, 대기 승인 없는 상태를 함께 확인한다. 제품 코드와 검사 기준은 유지했다.
+- `output/abcd/B/ci619/chat/`의 `chat-red`와 `chat-green`에서 8건 중 실패 1건과 예외 1건이 8건 통과로 바뀌었다. 커버리지 수집을 켠 관련 5개 파일 36건, 순서 무작위화(seed 619) 2개 파일 10건이 처리되지 않은 예외 없이 통과했다. 중복 건수를 합산하지 않았다. ESLint, Prettier, TypeScript, 주석과 diff 검사도 통과했다. 원격 616개 파일 전체 커버리지 재실행은 별도다.
+
+### D #617 연동 검토 · 병합 전
+
+- D `5f48209cb80da81a462a1e02975f8e7e3f6f966a`의 `backend/app/skills/intake/evidence.py`와 B `1420dc63c`의 실행 경로를 읽기 전용으로 대조했다. 아래 사항은 통합 시 구현·시험할 내용이다. 현재 B의 `read_inspection`은 실제 증거가 없으면 허용하지 않는다.
+- B의 `marketplace/skill_execution_profiles.py`에서 소유자·조직·회사와 활성 에이전트 링크를 확인하고 잠근 뒤 D의 `verify(db, fence.tenant, skill, required=True)`로 증거를 읽어야 한다. D의 보류 오류나 증거 누락은 차단한다. D가 런타임에서 비교하는 `inspection`과 B가 쓰는 `_inspection`을 구별한다. D의 `Evidence.plan()`은 intake_id, expires_at, hold_state를 직접 담지 않으며 동등성 비교에서도 만료와 상태를 제외한다.
+- B의 `Inspection.evidence()`와 `execution_plans.resolve`에서 D의 intake_id, installation_id, skill_revision_id, inspection_id, version_pin, 검사기 지문, 실행 트리와 판정·보고서·프로필 해시, 유효 시각과 상태를 고정해야 한다. source_version이 없는 설치는 version_pin이 리비전 ID로 대체한다. D는 active와 조건부 grace를 검증하지만 B는 현재 allowed만 받는다. grace에서는 D가 재검증한 이전 증거의 intake_id와 단축한 만료 시각을 사용한다. 상태 변경·만료 단축을 기존 승인으로 통과시키지 않고 승인 시한은 검사·견적·정책 기한 중 가장 이른 시각으로 제한한다.
+- D의 `profile_hash`는 메타데이터·연결 요구·실행 프로필 등을 모두 포함한다. B의 `registered`는 `digest(profile.spec)`와 비교한다. 그대로 매핑하면 정상 프로필도 거절되므로 D의 검사 해시와 B의 검증된 배포 실행 사양 해시를 각각 검증하고 둘 다 계획에 고정해야 한다. D의 증거에는 개인 키 버전이 없다. B의 `skill_image_provider._attached`와 A의 권한 검사에서 현재 사용 가능한 연결 ID·리비전을 따로 가져와 재확인한다.
+- 재개·선점·전송·게시에서는 승인 당시의 D 증거와 실제 마운트 해시, 참여자 ID, 기존 S0 Pins를 `check_skill_access`에 넘긴다. 함수가 D 검증과 S0 권한 검사를 수행한다. 게시에는 publish 동작을 명시한다. B의 명령·비용·연결·소유권·실행 세대 검사를 유지하고 상태와 기한도 따로 비교한다. D의 `tests/skill_intake/test_contract.py`와 B의 승인·사진·파일 게시 테스트를 함께 돌려 보류·유예·만료·변조·접근 철회 후 전송과 게시가 차단되는지 확인해야 한다.
+- 공통 변경 경로에 runtime_preparation, skill_executor, skill_sandbox, skill_runtime, approvals/service, config, RLS와 승인 스키마가 있다. 양쪽 마이그레이션은 i118에서 갈라진다. 이 검토에서 타 브랜치나 마이그레이션을 합치지 않았다.
