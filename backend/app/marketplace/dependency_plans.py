@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.catalog_scope import load_private_installation
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.dependencies import CurrentUser
 from app.error_codes import marketplace_item_not_found
@@ -359,9 +360,7 @@ async def create_plan(
                     Credential.id.in_(
                         [v["connection_id"] for v in targets.values() if "connection_id" in v]
                     ),
-                    Credential.user_id == ctx.user_id,
-                    Credential.org_id == ctx.org_id,
-                    Credential.tenant_id == ctx.tenant_id,
+                    private_scope_predicate(Credential, ctx),
                 )
             )
         )
