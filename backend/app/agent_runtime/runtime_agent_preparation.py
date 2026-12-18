@@ -69,6 +69,7 @@ logger = logging.getLogger("app.agent_runtime.runtime_component_builder")
 _TEMPORAL_BUILTIN_TOOL_KEYS = (
     "builtin:current_datetime",
     "builtin:resolve_relative_date",
+    "builtin:calculator",
 )
 _DB_FREE_ACTOR_ID = uuid.UUID("00000000-0000-4000-8000-000000000000")
 

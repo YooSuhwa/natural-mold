@@ -294,6 +294,7 @@ class TestPackageSkill:
 
 class TestRouter:
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_create_and_get_text(self, client: AsyncClient, tmp_path: Path) -> None:
         with patch.object(skill_service.settings, "data_root", str(tmp_path)):
             resp = await client.post(
@@ -314,6 +315,7 @@ class TestRouter:
             assert resp.json()["name"] == "Router Skill"
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_list_filter_kind(self, client: AsyncClient, tmp_path: Path) -> None:
         with patch.object(skill_service.settings, "data_root", str(tmp_path)):
             await client.post("/api/skills", json={"name": "T1", "content": _skill_md("t1")})
@@ -330,6 +332,7 @@ class TestRouter:
             assert data[0]["kind"] == "package"
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_patch_metadata(self, client: AsyncClient, tmp_path: Path) -> None:
         with patch.object(skill_service.settings, "data_root", str(tmp_path)):
             resp = await client.post(
@@ -347,6 +350,7 @@ class TestRouter:
             assert data["description"] == "updated"
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_put_text_content(self, client: AsyncClient, tmp_path: Path) -> None:
         v1 = _skill_md("content-skill", "first")
         v2 = _skill_md("content-skill", "second")
@@ -364,6 +368,7 @@ class TestRouter:
             assert resp.json()["content"] == v2
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_create_invalid_text_returns_422(
         self, client: AsyncClient, tmp_path: Path
     ) -> None:
@@ -380,6 +385,7 @@ class TestRouter:
             assert "description" in resp.json()["error"]["message"]
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_upload_package_router(self, client: AsyncClient, tmp_path: Path) -> None:
         zb = _zip_with({"SKILL.md": _skill_md("router-pkg"), "scripts/run.py": "pass"})
         with patch.object(skill_service.settings, "data_root", str(tmp_path)):
@@ -403,6 +409,7 @@ class TestRouter:
             assert resp.text == "pass"
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_file_traversal_rejected(self, client: AsyncClient, tmp_path: Path) -> None:
         zb = _zip_with({"SKILL.md": _skill_md()})
         with patch.object(skill_service.settings, "data_root", str(tmp_path)):
@@ -416,6 +423,7 @@ class TestRouter:
             assert resp.status_code in (400, 404)
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_delete_router(self, client: AsyncClient, tmp_path: Path) -> None:
         with patch.object(skill_service.settings, "data_root", str(tmp_path)):
             resp = await client.post(
@@ -439,6 +447,7 @@ class TestRouter:
         assert resp.status_code == 422
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_overwriting_package_skill_md_requires_frontmatter(
         self, client: AsyncClient, tmp_path: Path
     ) -> None:

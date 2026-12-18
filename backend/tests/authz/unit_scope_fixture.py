@@ -26,6 +26,22 @@ def unit_context(user_id: UUID) -> OrgContext:
     return OrgContext(tenant_id=TEST_TENANT_ID, org_id=TEST_ORG_ID, user_id=user_id)
 
 
+async def ensure_unit_tenant(db: AsyncSession) -> Tenant:
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    if tenant is None:
+        db.add(
+            Tenant(
+                id=TEST_TENANT_ID,
+                name="Unit fixture company",
+                settings=legacy_chat_settings(),
+                slug="unit-fixture",
+                secrets_namespace=f"tenants/{TEST_TENANT_ID}",
+            )
+        )
+        await db.flush()
+    return await db.get_one(Tenant, TEST_TENANT_ID)
+
+
 async def ensure_unit_scope(db: AsyncSession, actor: CurrentUser) -> OrgContext:
     """Seed a real user/membership graph for the explicit mocked-auth unit fixture."""
     user = await db.get(User, actor.id)
@@ -39,18 +55,7 @@ async def ensure_unit_scope(db: AsyncSession, actor: CurrentUser) -> OrgContext:
         )
         db.add(user)
         await db.flush()
-    tenant = await db.get(Tenant, TEST_TENANT_ID)
-    if tenant is None:
-        db.add(
-            Tenant(
-                id=TEST_TENANT_ID,
-                name="Unit fixture company",
-                settings=legacy_chat_settings(),
-                slug="unit-fixture",
-                secrets_namespace=f"tenants/{TEST_TENANT_ID}",
-            )
-        )
-        await db.flush()
+    await ensure_unit_tenant(db)
     organization = await db.get(Organization, TEST_ORG_ID)
     if organization is None:
         db.add(

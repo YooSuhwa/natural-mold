@@ -13,6 +13,7 @@ import { PublicationBadge } from '@/components/marketplace/badges/publication-ba
 import { Button } from '@/components/ui/button'
 import { PublishWizard } from '@/components/marketplace/publish-wizard'
 import { SkillCredentialBindingsPanel } from '@/components/skill/skill-credential-bindings-panel'
+import { SkillRequirementsPanel } from './skill-requirements-panel'
 import { SkillMetadataTab } from '@/components/skill/skill-metadata-tab'
 import type { SkillDetailTabSlots } from '@/components/skill/skill-detail-tab-shell'
 import { ApprovalDefaultControl } from '@/features/tool-approval/components/approval-default-control'
@@ -80,6 +81,11 @@ export function SkillSettingsSections({
           <SkillMetadataTab skill={skill}>{renderSettingsSectionSlots}</SkillMetadataTab>
         </SettingsSection>
 
+        {canEdit && (
+          <SettingsSection title={t('requirements.title')}>
+            <SkillRequirementsPanel id={skill.id} />
+          </SettingsSection>
+        )}
         <SettingsSection title={t('credentialsTitle')}>
           <SkillCredentialBindingsPanel
             skillId={skill.id}

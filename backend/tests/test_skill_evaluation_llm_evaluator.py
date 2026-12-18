@@ -38,6 +38,7 @@ async def test_default_worker_evaluator_is_llm_backed() -> None:
     assert worker.evaluator.__class__.__name__ == "LlmSkillEvaluationEvaluator"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_llm_evaluator_grades_cases_with_system_model(
     db: AsyncSession,
     tmp_path: Path,
@@ -68,6 +69,7 @@ async def test_llm_evaluator_grades_cases_with_system_model(
     )
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_worker_persists_llm_evaluation_result(
     db: AsyncSession,
     tmp_path: Path,
@@ -125,6 +127,7 @@ async def test_worker_persists_llm_evaluation_result(
     assert events[0].cost_usd is None
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_llm_evaluator_sanitizes_non_finite_scores(
     db: AsyncSession,
     tmp_path: Path,

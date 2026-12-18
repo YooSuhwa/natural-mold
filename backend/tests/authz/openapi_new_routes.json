@@ -1705,6 +1705,47 @@
         ]
       }
     },
+    "/api/agents/prompt-preview": {
+      "post": {
+        "operationId": "post_prompt_preview_api_agents_prompt_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Prompt Preview",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/readiness-summary": {
       "post": {
         "operationId": "readiness_summary_api_agents_readiness_summary_post",
@@ -3133,7 +3174,7 @@
     },
     "/api/agents/{agent_id}/tool-approval": {
       "get": {
-        "description": "The settings, the company cap and every tool \u00d7 path as a run decides it.",
+        "description": "The settings, the company cap and every tool × path as a run decides it.",
         "operationId": "get_tool_approval_api_agents__agent_id__tool_approval_get",
         "parameters": [
           {
@@ -5771,7 +5812,7 @@
     },
     "/api/auth/refresh": {
       "post": {
-        "description": "Rotate the refresh cookie. No CSRF \u2014 cookie alone authorizes.",
+        "description": "Rotate the refresh cookie. No CSRF — cookie alone authorizes.",
         "operationId": "refresh_endpoint_api_auth_refresh_post",
         "responses": {
           "200": {
@@ -6006,7 +6047,7 @@
     },
     "/api/builder": {
       "post": {
-        "description": "\ube4c\ub4dc \uc138\uc158\uc744 \uc2dc\uc791\ud55c\ub2e4.",
+        "description": "빌드 세션을 시작한다.",
         "operationId": "start_build_api_builder_post",
         "requestBody": {
           "content": {
@@ -6048,7 +6089,7 @@
     },
     "/api/builder/{session_id}": {
       "get": {
-        "description": "\ube4c\ub4dc \uc138\uc158 \uc0c1\ud0dc\ub97c \uc870\ud68c\ud55c\ub2e4.",
+        "description": "빌드 세션 상태를 조회한다.",
         "operationId": "get_build_session_api_builder__session_id__get",
         "parameters": [
           {
@@ -6135,7 +6176,7 @@
     },
     "/api/builder/{session_id}/image/{filename}": {
       "get": {
-        "description": "Phase 6\uc5d0\uc11c \uc0dd\uc131\ud55c \uc784\uc2dc \uc774\ubbf8\uc9c0 \ubbf8\ub9ac\ubcf4\uae30\ub97c \uc11c\ube59\ud55c\ub2e4.\n\n\uc138\uc158 \uc18c\uc720\uc790\ub9cc \uc811\uadfc \uac00\ub2a5 (\ub2e4\ub978 \uc0ac\uc6a9\uc790\uc758 builder \uc774\ubbf8\uc9c0 \uc811\uadfc \ucc28\ub2e8).",
+        "description": "Phase 6에서 생성한 임시 이미지 미리보기를 서빙한다.\n\n세션 소유자만 접근 가능 (다른 사용자의 builder 이미지 접근 차단).",
         "operationId": "serve_builder_image_api_builder__session_id__image__filename__get",
         "parameters": [
           {
@@ -7758,7 +7799,7 @@
     },
     "/api/conversations/{conversation_id}/files": {
       "get": {
-        "description": "Unified conversation file list (D12): generated artifacts + sent\nattachments, normalized and created_at-sorted (newest first).\n\nDistinct path from ``/files/{file_path:path}`` below (which serves one\ngenerated file by path) \u2014 FastAPI never conflates ``/files`` with\n``/files/<segment>``. Ownership-guarded like every conversation read.",
+        "description": "Unified conversation file list (D12): generated artifacts + sent\nattachments, normalized and created_at-sorted (newest first).\n\nDistinct path from ``/files/{file_path:path}`` below (which serves one\ngenerated file by path) — FastAPI never conflates ``/files`` with\n``/files/<segment>``. Ownership-guarded like every conversation read.",
         "operationId": "list_conversation_files_api_conversations__conversation_id__files_get",
         "parameters": [
           {
@@ -11206,7 +11247,7 @@
     },
     "/api/credentials/{credential_id}/discover-models": {
       "post": {
-        "description": "List models reachable through this Credential.\n\nPer-provider dispatch lives in ``app.services.model_discovery``. Failures\nbubble up as a 502 with the provider message \u2014 credential ``test`` is the\ncanonical 'is this key valid' surface, not this endpoint.",
+        "description": "List models reachable through this Credential.\n\nPer-provider dispatch lives in ``app.services.model_discovery``. Failures\nbubble up as a 502 with the provider message — credential ``test`` is the\ncanonical 'is this key valid' surface, not this endpoint.",
         "operationId": "discover_models_api_credentials__credential_id__discover_models_post",
         "parameters": [
           {
@@ -11950,7 +11991,7 @@
     },
     "/api/health/check": {
       "post": {
-        "description": "Run a probe immediately and return the resulting history row.\n\nFor model targets, ``credential_id`` is optional \u2014 when omitted, the\nmodel's ``default_credential_id`` is used. This keeps the row [Check]\nbutton on the models page calling the credential the user picked at\nAdd-model time, instead of a provider-matched fallback.",
+        "description": "Run a probe immediately and return the resulting history row.\n\nFor model targets, ``credential_id`` is optional — when omitted, the\nmodel's ``default_credential_id`` is used. This keeps the row [Check]\nbutton on the models page calling the credential the user picked at\nAdd-model time, instead of a provider-matched fallback.",
         "operationId": "check_now_api_health_check_post",
         "parameters": [
           {
@@ -12333,7 +12374,7 @@
     },
     "/api/marketplace/admin/items/{item_id}/listed": {
       "post": {
-        "description": "Spec \u00a710.5 \u2014 super_user\uac00 public item\uc758 ``is_listed``\ub97c \ud1a0\uae00\ud55c\ub2e4.\n\n\uce74\ud0c8\ub85c\uadf8 default filter\ub294 ``is_listed=True``\uc778 public \ud56d\ubaa9\ub9cc \uac80\uc0c9\n\uacb0\uacfc\uc5d0 \ub178\ucd9c\ud55c\ub2e4 (PRD \u00a711.7). \ubd80\uc801\uc808\ud55c public \ud56d\ubaa9\uc744 unlist\ud558\uac70\ub098\npending moderation\uc5d0\uc11c approve\ud560 \ub54c \uc0ac\uc6a9\ud55c\ub2e4. CSRF \uac80\uc99d \ud544\uc218.",
+        "description": "Spec §10.5 — super_user가 public item의 ``is_listed``를 토글한다.\n\n카탈로그 default filter는 ``is_listed=True``인 public 항목만 검색\n결과에 노출한다 (PRD §11.7). 부적절한 public 항목을 unlist하거나\npending moderation에서 approve할 때 사용한다. CSRF 검증 필수.",
         "operationId": "admin_set_item_listed_api_marketplace_admin_items__item_id__listed_post",
         "parameters": [
           {
@@ -12387,7 +12428,7 @@
     },
     "/api/marketplace/admin/k-skill/sync": {
       "post": {
-        "description": "Spec \u00a710.4 \u2014 operator inspection endpoint.\n\n**Does not execute** the sync \u2014 that's an out-of-band CLI run\n(``uv run python -m app.scripts.sync_k_skill``). This endpoint just\nsurfaces the current population: how many k-skill items exist,\ntheir statuses, and the most recent ``updated_at`` so the dashboard\ncan tell whether a fresh CLI run is overdue.",
+        "description": "Spec §10.4 — operator inspection endpoint.\n\n**Does not execute** the sync — that's an out-of-band CLI run\n(``uv run python -m app.scripts.sync_k_skill``). This endpoint just\nsurfaces the current population: how many k-skill items exist,\ntheir statuses, and the most recent ``updated_at`` so the dashboard\ncan tell whether a fresh CLI run is overdue.",
         "operationId": "admin_k_skill_sync_status_api_marketplace_admin_k_skill_sync_post",
         "responses": {
           "200": {
@@ -12831,7 +12872,7 @@
     },
     "/api/marketplace/items/from-skill/{skill_id}": {
       "post": {
-        "description": "First publish \u2014 creates a new marketplace item.\n\nUse ``POST /items/{id}/versions/from-skill/{skill_id}`` to add a\nfollow-up version on an existing item; this endpoint always creates\na fresh item (``body.item_id`` is ignored on this route).",
+        "description": "First publish — creates a new marketplace item.\n\nUse ``POST /items/{id}/versions/from-skill/{skill_id}`` to add a\nfollow-up version on an existing item; this endpoint always creates\na fresh item (``body.item_id`` is ignored on this route).",
         "operationId": "publish_item_from_skill_api_marketplace_items_from_skill__skill_id__post",
         "parameters": [
           {
@@ -13373,7 +13414,7 @@
     },
     "/api/marketplace/items/{item_id}/enable": {
       "post": {
-        "description": "Disable \uc758 inverse \u2014 ``status: disabled \u2192 published`` \ub85c \ubcf5\uc6d0. ACL\n/ visibility / is_listed \ub294 \uadf8\ub300\ub85c \uc720\uc9c0\ub41c\ub2e4 \u2014 owner \uac00 \ub2e4\uc2dc \ub178\ucd9c\ud558\ub824\uba74\n\ubcc4\ub3c4 \ud750\ub984(visibility \ubcc0\uacbd + super_user listing approve) \uc744 \uac70\uce5c\ub2e4.",
+        "description": "Disable 의 inverse — ``status: disabled → published`` 로 복원. ACL\n/ visibility / is_listed 는 그대로 유지된다 — owner 가 다시 노출하려면\n별도 흐름(visibility 변경 + super_user listing approve) 을 거친다.",
         "operationId": "enable_item_api_marketplace_items__item_id__enable_post",
         "parameters": [
           {
@@ -13417,7 +13458,7 @@
     },
     "/api/marketplace/items/{item_id}/install": {
       "post": {
-        "description": "Install a marketplace item into the user's account.\n\nReturns ``201`` for a fresh install AND for a ``reuse_or_update``\nthat reused an existing installation \u2014 the client uses the\n``installation_id`` regardless of whether it was just created.",
+        "description": "Install a marketplace item into the user's account.\n\nReturns ``201`` for a fresh install AND for a ``reuse_or_update``\nthat reused an existing installation — the client uses the\n``installation_id`` regardless of whether it was just created.",
         "operationId": "install_item_api_marketplace_items__item_id__install_post",
         "parameters": [
           {
@@ -13464,6 +13505,59 @@
           }
         },
         "summary": "Install Item",
+        "tags": [
+          "marketplace"
+        ]
+      }
+    },
+    "/api/marketplace/items/{item_id}/install-plan": {
+      "post": {
+        "operationId": "plan_install_api_marketplace_items__item_id__install_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan Install",
         "tags": [
           "marketplace"
         ]
@@ -13728,7 +13822,7 @@
     },
     "/api/marketplace/items/{item_id}/versions/from-skill/{skill_id}": {
       "post": {
-        "description": "Add a new version to an existing item.\n\nThe publish service requires the full ``PublishSkillIn`` shape so we\nsynthesize one from the existing item's current metadata + the\ncaller's ``release_notes``. Visibility / ACL stay at the item's\ncurrent settings \u2014 use ``PATCH`` for metadata edits.",
+        "description": "Add a new version to an existing item.\n\nThe publish service requires the full ``PublishSkillIn`` shape so we\nsynthesize one from the existing item's current metadata + the\ncaller's ``release_notes``. Visibility / ACL stay at the item's\ncurrent settings — use ``PATCH`` for metadata edits.",
         "operationId": "publish_new_version_api_marketplace_items__item_id__versions_from_skill__skill_id__post",
         "parameters": [
           {
@@ -13967,7 +14061,7 @@
     },
     "/api/mcp-servers/all-tools": {
       "get": {
-        "description": "All MCP tools across the user's servers \u2014 powers the unified Tools\npicker (Tools tab \u2192 MCP source) so the user can bind individual tools\nto an agent without first navigating to each server detail page.",
+        "description": "All MCP tools across the user's servers — powers the unified Tools\npicker (Tools tab → MCP source) so the user can bind individual tools\nto an agent without first navigating to each server detail page.",
         "operationId": "list_all_user_mcp_tools_api_mcp_servers_all_tools_get",
         "responses": {
           "200": {
@@ -13993,7 +14087,7 @@
     },
     "/api/mcp-servers/export": {
       "get": {
-        "description": "Dump every server owned by the caller in import-compatible shape.\n\nSecrets are never inlined \u2014 ``env`` / ``headers`` keep their pre-resolution\ntemplate strings, and ``credential_id`` is exported as a bare reference.",
+        "description": "Dump every server owned by the caller in import-compatible shape.\n\nSecrets are never inlined — ``env`` / ``headers`` keep their pre-resolution\ntemplate strings, and ``credential_id`` is exported as a bare reference.",
         "operationId": "export_servers_api_mcp_servers_export_get",
         "responses": {
           "200": {
@@ -14015,7 +14109,7 @@
     },
     "/api/mcp-servers/from-registry": {
       "post": {
-        "description": "Create a server from a curated catalog entry.\n\nPre-fills transport / URL / stdio command / env_var template from the\nregistry, then sticks the user-supplied name and (optional)\n``credential_id`` on top. Unknown ``registry_key`` is a 400 \u2014 the\ncatalog is the source of truth.",
+        "description": "Create a server from a curated catalog entry.\n\nPre-fills transport / URL / stdio command / env_var template from the\nregistry, then sticks the user-supplied name and (optional)\n``credential_id`` on top. Unknown ``registry_key`` is a 400 — the\ncatalog is the source of truth.",
         "operationId": "create_server_from_registry_api_mcp_servers_from_registry_post",
         "requestBody": {
           "content": {
@@ -14099,7 +14193,7 @@
     },
     "/api/mcp-servers/probe": {
       "post": {
-        "description": "Connect to an MCP server without persisting it.\n\nPowers the wizard's \"preview before commit\" flow \u2014 returns the same\ntool descriptors the regular discover path would import, so the UI can\nrender results identically. No DB writes happen here, so a user who\nabandons the wizard leaves no orphan rows.",
+        "description": "Connect to an MCP server without persisting it.\n\nPowers the wizard's \"preview before commit\" flow — returns the same\ntool descriptors the regular discover path would import, so the UI can\nrender results identically. No DB writes happen here, so a user who\nabandons the wizard leaves no orphan rows.",
         "operationId": "probe_mcp_server_api_mcp_servers_probe_post",
         "requestBody": {
           "content": {
@@ -14885,6 +14979,66 @@
         "summary": "Set Active Organization",
         "tags": [
           "organizations"
+        ]
+      }
+    },
+    "/api/me/execution-timezone": {
+      "get": {
+        "operationId": "read_my_timezone_api_me_execution_timezone_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimezoneChoice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read My Timezone",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "save_my_timezone_api_me_execution_timezone_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimezoneChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimezoneChoice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save My Timezone",
+        "tags": [
+          "settings"
         ]
       }
     },
@@ -16583,7 +16737,7 @@
     },
     "/api/middlewares": {
       "get": {
-        "description": "Return the available middleware catalog.\n\ndeepagents\uac00 \uc790\ub3d9 \ucd94\uac00\ud558\ub294 \ube4c\ud2b8\uc778 \ubbf8\ub4e4\uc6e8\uc5b4\ub294 \uc81c\uc678\ud55c\ub2e4.",
+        "description": "Return the available middleware catalog.\n\ndeepagents가 자동 추가하는 빌트인 미들웨어는 제외한다.",
         "operationId": "list_middlewares_api_middlewares_get",
         "responses": {
           "200": {
@@ -16613,13 +16767,13 @@
         "operationId": "list_models_api_models_get",
         "parameters": [
           {
-            "description": "Super-user only \u2014 include rows where ``is_visible=False``. Drives the operator-facing ``/models`` admin page.",
+            "description": "Super-user only — include rows where ``is_visible=False``. Drives the operator-facing ``/models`` admin page.",
             "in": "query",
             "name": "include_hidden",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Super-user only \u2014 include rows where ``is_visible=False``. Drives the operator-facing ``/models`` admin page.",
+              "description": "Super-user only — include rows where ``is_visible=False``. Drives the operator-facing ``/models`` admin page.",
               "title": "Include Hidden",
               "type": "boolean"
             }
@@ -16668,7 +16822,7 @@
         ]
       },
       "post": {
-        "description": "Register a new model row.\n\nCatalog mutations are operator-only \u2014 the model table is a global\nresource and end users should not be able to inject pricing or rebind\nproviders. 409 on duplicate ``(provider, model_name)`` so the frontend\ncan collapse \"already registered\" into a friendly toast.",
+        "description": "Register a new model row.\n\nCatalog mutations are operator-only — the model table is a global\nresource and end users should not be able to inject pricing or rebind\nproviders. 409 on duplicate ``(provider, model_name)`` so the frontend\ncan collapse \"already registered\" into a friendly toast.",
         "operationId": "create_model_api_models_post",
         "requestBody": {
           "content": {
@@ -16708,7 +16862,7 @@
     },
     "/api/models/test-preview": {
       "post": {
-        "description": "Probe an unregistered ``provider:model_name`` combo (Custom ID flow).\n\nSame semantics as ``test_registered_model`` minus the catalog lookup \u2014 the\nrequest body carries the model identity inline so the user can validate a\npasted-in ID before committing it to the table.",
+        "description": "Probe an unregistered ``provider:model_name`` combo (Custom ID flow).\n\nSame semantics as ``test_registered_model`` minus the catalog lookup — the\nrequest body carries the model identity inline so the user can validate a\npasted-in ID before committing it to the table.",
         "operationId": "test_preview_model_api_models_test_preview_post",
         "requestBody": {
           "content": {
@@ -18112,6 +18266,116 @@
         "summary": "Get Catalog Policy Impact",
         "tags": [
           "organization catalog"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/execution-timezone": {
+      "get": {
+        "operationId": "read_execution_timezone_api_orgs__org_id__execution_timezone_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTimezone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Execution Timezone",
+        "tags": [
+          "organization administration"
+        ]
+      },
+      "put": {
+        "operationId": "set_execution_timezone_api_orgs__org_id__execution_timezone_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimezoneChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTimezone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Execution Timezone",
+        "tags": [
+          "organization administration"
         ]
       }
     },
@@ -19754,6 +20018,49 @@
         ]
       }
     },
+    "/api/orgs/{org_id}/research-readiness": {
+      "get": {
+        "operationId": "get_readiness_api_orgs__org_id__research_readiness_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Readiness",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
     "/api/orgs/{org_id}/research-search-policy": {
       "get": {
         "operationId": "get_research_search_policy_api_orgs__org_id__research_search_policy_get",
@@ -19859,6 +20166,116 @@
           }
         },
         "summary": "Put Research Search Policy",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/research-web-policy": {
+      "get": {
+        "operationId": "get_web_policy_api_orgs__org_id__research_web_policy_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Web Policy",
+        "tags": [
+          "organization administration"
+        ]
+      },
+      "put": {
+        "operationId": "put_web_policy_api_orgs__org_id__research_web_policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Web Policy",
         "tags": [
           "organization administration"
         ]
@@ -25243,7 +25660,7 @@
     },
     "/api/shares/{share_token}/messages": {
       "get": {
-        "description": "Public messages endpoint \u2014 useful when the consumer wants the same\nbranch metadata shape as the authenticated ``/api/conversations/.../messages``\nendpoint without owning the conversation.",
+        "description": "Public messages endpoint — useful when the consumer wants the same\nbranch metadata shape as the authenticated ``/api/conversations/.../messages``\nendpoint without owning the conversation.",
         "operationId": "get_public_share_messages_api_shares__share_token__messages_get",
         "parameters": [
           {
@@ -25286,7 +25703,7 @@
     },
     "/api/skill-builder": {
       "get": {
-        "description": "\uc0ac\uc6a9\uc790\uc758 \ube4c\ub354 \uc138\uc158 \ubaa9\ub85d (\uc2a4\ud29c\ub514\uc624 \ube4c\ub354 \ud0ed/\uc778\ub371\uc2a4, Phase 2).\n\n``skill_id``\ub294 improve \uc6d0\ubcf8\uacfc create \uc0b0\ucd9c\ubb3c(finalized) \uc591\ucabd\uc5d0 \ub9e4\uce6d \u2014\n\"\uc774 \uc2a4\ud0ac\uc758 \ube4c\ub354 \uc774\ub825\"\uc744 \ud55c \ubc88\uc5d0 \uc870\ud68c\ud55c\ub2e4. updated_at \ub0b4\ub9bc\ucc28\uc21c.",
+        "description": "사용자의 빌더 세션 목록 (스튜디오 빌더 탭/인덱스, Phase 2).\n\n``skill_id``는 improve 원본과 create 산출물(finalized) 양쪽에 매칭 —\n\"이 스킬의 빌더 이력\"을 한 번에 조회한다. updated_at 내림차순.",
         "operationId": "list_skill_builder_sessions_api_skill_builder_get",
         "parameters": [
           {
@@ -25367,7 +25784,7 @@
         ]
       },
       "post": {
-        "description": "\ube4c\ub354 \ucc57 \uc138\uc158 \uc2dc\uc791 (v2, \uc2a4\ud399 AD-6).\n\n\ud788\ub4e0 \ube4c\ub354 \uc5d0\uc774\uc804\ud2b8 lazy-seed \u2192 \uc138\uc158 row \u2192 \ub4dc\ub798\ud504\ud2b8 \uc6cc\ud06c\uc2a4\ud398\uc774\uc2a4 \u2192\ndraft conversation\uc744 \ub9cc\ub4e4\uace0 ``{session, agent_id, conversation_id}``\ub97c\n\ubc18\ud658\ud55c\ub2e4. \ud504\ub860\ud2b8\ub294 \uc774 \uac12\uc73c\ub85c ``/skills/builder/[sessionId]``\uc5d0 \uc9c4\uc785\ud55c\ub2e4.",
+        "description": "빌더 챗 세션 시작 (v2, 스펙 AD-6).\n\n히든 빌더 에이전트 lazy-seed → 세션 row → 드래프트 워크스페이스 →\ndraft conversation을 만들고 ``{session, agent_id, conversation_id}``를\n반환한다. 프론트는 이 값으로 ``/skills/builder/[sessionId]``에 진입한다.",
         "operationId": "start_skill_builder_api_skill_builder_post",
         "requestBody": {
           "content": {
@@ -25495,7 +25912,7 @@
     },
     "/api/skill-builder/{session_id}/files": {
       "get": {
-        "description": "\ub4dc\ub798\ud504\ud2b8 \uc6cc\ud06c\uc2a4\ud398\uc774\uc2a4 \ud30c\uc77c \ubaa9\ub85d (\ub808\uc77c \uc18c\uc2a4 \ubdf0, M7).\n\n\uc5b4\ub311\ud130\uc640 \ub3d9\uc77c \ud544\ud130(``inputs/`` \uc81c\uc678\u00b7\ubc14\uc774\ub108\ub9ac skip)\uc758 stat \uae30\ubc18 \uc5f4\uac70\ub77c\n\uc6cc\ud06c\uc2a4\ud398\uc774\uc2a4 \uc804\uccb4 \ubc14\uc774\ud2b8\ub97c \uc77d\uc9c0 \uc54a\uace0(R2 perf), \ub514\uc2a4\ud06c \uacbd\ub85c\ub97c \uc9c1\uc811\n\ub2e4\ub8e8\uc9c0 \uc54a\uc544 traversal \ud45c\uba74\uc774 \uc5c6\ub2e4.",
+        "description": "드래프트 워크스페이스 파일 목록 (레일 소스 뷰, M7).\n\n어댑터와 동일 필터(``inputs/`` 제외·바이너리 skip)의 stat 기반 열거라\n워크스페이스 전체 바이트를 읽지 않고(R2 perf), 디스크 경로를 직접\n다루지 않아 traversal 표면이 없다.",
         "operationId": "list_skill_builder_files_api_skill_builder__session_id__files_get",
         "parameters": [
           {
@@ -25539,7 +25956,7 @@
     },
     "/api/skill-builder/{session_id}/files/content": {
       "get": {
-        "description": "\ub4dc\ub798\ud504\ud2b8 \ud30c\uc77c \ub0b4\uc6a9 \uc870\ud68c (\uc18c\uc720\uc790 \uc804\uc6a9, \ub808\uc77c \uc18c\uc2a4 \ubdf0\uc5b4).\n\n\uc694\uccad path\ub294 \uc5b4\ub311\ud130\uac00 \uc5f4\uac70\ud55c \uc815\uaddc\ud654 \uacbd\ub85c\uc640 **\uc815\ud655 \uc77c\uce58**\ud574\uc57c \ud55c\ub2e4 \u2014\n\ub514\uc2a4\ud06c resolve\uac00 \uc5c6\uc73c\ubbc0\ub85c ``../`` \ub958 traversal\uc740 \ub9e4\uce6d \uc2e4\ud328(404)\ub85c \ub05d\ub09c\ub2e4.",
+        "description": "드래프트 파일 내용 조회 (소유자 전용, 레일 소스 뷰어).\n\n요청 path는 어댑터가 열거한 정규화 경로와 **정확 일치**해야 한다 —\n디스크 resolve가 없으므로 ``../`` 류 traversal은 매칭 실패(404)로 끝난다.",
         "operationId": "get_skill_builder_file_content_api_skill_builder__session_id__files_content_get",
         "parameters": [
           {
@@ -25685,6 +26102,855 @@
         "summary": "Validate Skill Builder Draft",
         "tags": [
           "skill-builder"
+        ]
+      }
+    },
+    "/api/skill-intakes": {
+      "get": {
+        "operationId": "mine_api_skill_intakes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mine",
+        "tags": [
+          "skill-intakes"
+        ]
+      },
+      "post": {
+        "operationId": "upload_api_skill_intakes_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_api_skill_intakes_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/attachment": {
+      "post": {
+        "operationId": "from_attachment_api_skill_intakes_attachment_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Attachment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "From Attachment",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/attachment-files": {
+      "post": {
+        "operationId": "upload_attachment_api_skill_intakes_attachment_files_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "conversation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_attachment_api_skill_intakes_attachment_files_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Attachment",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/builder": {
+      "post": {
+        "operationId": "builder_api_skill_intakes_builder_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Builder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Builder",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/capabilities": {
+      "get": {
+        "operationId": "capabilities_api_skill_intakes_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Capabilities",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/github": {
+      "post": {
+        "operationId": "from_github_api_skill_intakes_github_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHub"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "From Github",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/marketplace": {
+      "post": {
+        "operationId": "marketplace_api_skill_intakes_marketplace_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Market"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Marketplace",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/text": {
+      "post": {
+        "operationId": "text_api_skill_intakes_text_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Text",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/{intake_id}": {
+      "delete": {
+        "operationId": "cancel_api_skill_intakes__intake_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "skill-intakes"
+        ]
+      },
+      "get": {
+        "operationId": "detail_api_skill_intakes__intake_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detail",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/{intake_id}/commit": {
+      "post": {
+        "operationId": "commit_api_skill_intakes__intake_id__commit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Commit",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/{intake_id}/retry": {
+      "post": {
+        "operationId": "retry_api_skill_intakes__intake_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/{intake_id}/review-request": {
+      "post": {
+        "operationId": "request_review_api_skill_intakes__intake_id__review_request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Review",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/{intake_id}/select": {
+      "post": {
+        "operationId": "choose_api_skill_intakes__intake_id__select_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillFolderSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skill-intakes/{intake_id}/unpack-to-draft": {
+      "post": {
+        "operationId": "unpack_api_skill_intakes__intake_id__unpack_to_draft_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unpack",
+        "tags": [
+          "skill-intakes"
         ]
       }
     },
@@ -26327,6 +27593,16 @@
               "title": "Skill Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -26513,6 +27789,66 @@
       }
     },
     "/api/skills/{skill_id}/evaluations/{evaluation_set_id}": {
+      "delete": {
+        "operationId": "hide_set_api_skills__skill_id__evaluations__evaluation_set_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evaluation_set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Evaluation Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hide Set",
+        "tags": [
+          "skill-evaluations"
+        ]
+      },
       "get": {
         "operationId": "get_skill_evaluation_api_skills__skill_id__evaluations__evaluation_set_id__get",
         "parameters": [
@@ -26560,6 +27896,83 @@
           }
         },
         "summary": "Get Skill Evaluation",
+        "tags": [
+          "skill-evaluations"
+        ]
+      },
+      "put": {
+        "operationId": "edit_set_api_skills__skill_id__evaluations__evaluation_set_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evaluation_set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Evaluation Set Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillEvaluationSetCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillEvaluationSetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Set",
         "tags": [
           "skill-evaluations"
         ]
@@ -27473,6 +28886,223 @@
         ]
       }
     },
+    "/api/skills/{skill_id}/inspection": {
+      "get": {
+        "operationId": "inspection_api_skills__skill_id__inspection_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspection",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skills/{skill_id}/inspection/confirm": {
+      "post": {
+        "operationId": "installed_confirm_api_skills__skill_id__inspection_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Installed Confirm",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skills/{skill_id}/inspection/rescan": {
+      "post": {
+        "operationId": "rescan_api_skills__skill_id__inspection_rescan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rescan",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
+    "/api/skills/{skill_id}/inspection/review-request": {
+      "post": {
+        "operationId": "installed_review_api_skills__skill_id__inspection_review_request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Installed Review",
+        "tags": [
+          "skill-intakes"
+        ]
+      }
+    },
     "/api/skills/{skill_id}/revisions": {
       "get": {
         "operationId": "list_skill_revisions_api_skills__skill_id__revisions_get",
@@ -27587,7 +29217,7 @@
     },
     "/api/skills/{skill_id}/revisions/{revision_id}/files": {
       "get": {
-        "description": "\ub9ac\ube44\uc804 \uc2a4\ub0c5\uc0f7 zip\uc758 \ud30c\uc77c \ubaa9\ub85d (\ubc84\uc804 diff/\uc18c\uc2a4 \ubcf4\uae30, Phase 2).\n\n\ub514\uc2a4\ud06c \ucd94\ucd9c \uc5c6\uc774 zip \uba54\ud0c0\ub370\uc774\ud130 + head sniff\ub9cc \uc77d\ub294\ub2e4. pruned \uc2a4\ub0c5\uc0f7\uc740\n\ud30c\uc77c\uc744 \uc81c\uacf5\ud560 \uc218 \uc5c6\uc74c\uc744 \uba85\uc2dc \ud50c\ub798\uadf8\ub85c \ubc18\ud658\ud55c\ub2e4.",
+        "description": "리비전 스냅샷 zip의 파일 목록 (버전 diff/소스 보기, Phase 2).\n\n디스크 추출 없이 zip 메타데이터 + head sniff만 읽는다. pruned 스냅샷은\n파일을 제공할 수 없음을 명시 플래그로 반환한다.",
         "operationId": "list_skill_revision_files_api_skills__skill_id__revisions__revision_id__files_get",
         "parameters": [
           {
@@ -27641,7 +29271,7 @@
     },
     "/api/skills/{skill_id}/revisions/{revision_id}/files/content": {
       "get": {
-        "description": "\ub9ac\ube44\uc804 \uc2a4\ub0c5\uc0f7\uc758 \ub2e8\uc77c \ud30c\uc77c \ud14d\uc2a4\ud2b8 (\uc18c\uc720\uc790 \uc804\uc6a9).\n\n\uc694\uccad path\ub294 zip \uc5f4\uac70 \uacbd\ub85c\uc640 **\uc815\ud655 \uc77c\uce58**\ud574\uc57c \ud55c\ub2e4 \u2014 traversal\uc740 \ub9e4\uce6d\n\uc2e4\ud328(404)\ub85c \ub05d\ub09c\ub2e4. \ubc14\uc774\ub108\ub9ac\u00b72MB \ucd08\uacfc\u00b7pruned\ub3c4 404(fail-closed).",
+        "description": "리비전 스냅샷의 단일 파일 텍스트 (소유자 전용).\n\n요청 path는 zip 열거 경로와 **정확 일치**해야 한다 — traversal은 매칭\n실패(404)로 끝난다. 바이너리·2MB 초과·pruned도 404(fail-closed).",
         "operationId": "get_skill_revision_file_content_api_skills__skill_id__revisions__revision_id__files_content_get",
         "parameters": [
           {
@@ -27754,6 +29384,100 @@
         "summary": "Rollback Skill Revision",
         "tags": [
           "skill-revisions"
+        ]
+      }
+    },
+    "/api/skills/{skill_id}/tool-requirements": {
+      "get": {
+        "operationId": "get_tool_requirements_api_skills__skill_id__tool_requirements_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequirementView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tool Requirements",
+        "tags": [
+          "skills"
+        ]
+      },
+      "put": {
+        "operationId": "put_tool_requirements_api_skills__skill_id__tool_requirements_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Requirements"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequirementView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Tool Requirements",
+        "tags": [
+          "skills"
         ]
       }
     },
@@ -29872,6 +31596,383 @@
           }
         },
         "summary": "Put Registration Settings",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/skill-intake": {
+      "get": {
+        "operationId": "get_intake_policy_api_tenants__tenant_id__guardrails_skill_intake_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Intake Policy",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "update_intake_policy_api_tenants__tenant_id__guardrails_skill_intake_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Policy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Intake Policy",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/skill-intake/exceptions": {
+      "get": {
+        "operationId": "list_intake_exceptions_api_tenants__tenant_id__guardrails_skill_intake_exceptions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Intake Exceptions",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "post": {
+        "operationId": "add_intake_exception_api_tenants__tenant_id__guardrails_skill_intake_exceptions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExceptionRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Intake Exception",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/skill-intake/exceptions/{exception_id}": {
+      "delete": {
+        "operationId": "delete_intake_exception_api_tenants__tenant_id__guardrails_skill_intake_exceptions__exception_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exception_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Exception Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Intake Exception",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/skill-intake/operations": {
+      "get": {
+        "operationId": "intake_operations_api_tenants__tenant_id__guardrails_skill_intake_operations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Intake Operations",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/skill-intake/operations/{intake_id}/retry": {
+      "post": {
+        "operationId": "retry_intake_failure_api_tenants__tenant_id__guardrails_skill_intake_operations__intake_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "intake_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Intake Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Intake Failure",
         "tags": [
           "company administration"
         ]
@@ -32320,6 +34421,181 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/search-settings/tavily": {
+      "get": {
+        "operationId": "get_company_search_api_tenants__tenant_id__search_settings_tavily_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Company Search",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "set_company_search_api_tenants__tenant_id__search_settings_tavily_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanySearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Company Search",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/search-settings/tavily/probe": {
+      "post": {
+        "operationId": "probe_company_search_api_tenants__tenant_id__search_settings_tavily_probe_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Probe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Company Search",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/sso-connections": {
       "get": {
         "operationId": "list_sso_connections_api_tenants__tenant_id__sso_connections_get",
@@ -33772,7 +36048,7 @@
     },
     "/api/uploads/{upload_id}": {
       "get": {
-        "description": "Serve the stored file inline \u2014 used by the frontend preview cards.\n\nAuth + ownership guarded (Phase 0): only the uploader may fetch. The\nbrowser sends the session cookie on same-origin ``<img src>`` / ``<a href>``\nrequests, so previews keep working. A missing row and a row owned by\nsomeone else collapse to the **same 404** so the endpoint can't be used to\nprobe which upload ids exist (enumeration-oracle uniformity \u2014 see\nproject conventions on 404/403 parity).",
+        "description": "Serve the stored file inline — used by the frontend preview cards.\n\nAuth + ownership guarded (Phase 0): only the uploader may fetch. The\nbrowser sends the session cookie on same-origin ``<img src>`` / ``<a href>``\nrequests, so previews keep working. A missing row and a row owned by\nsomeone else collapse to the **same 404** so the endpoint can't be used to\nprobe which upload ids exist (enumeration-oracle uniformity — see\nproject conventions on 404/403 parity).",
         "operationId": "get_upload_api_uploads__upload_id__get",
         "parameters": [
           {
@@ -37460,6 +39736,18 @@
             }
           ],
           "title": "Uimessageid"
+        },
+        "unconfirmedEffect": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unconfirmedeffect"
         }
       },
       "required": [
@@ -38165,7 +40453,7 @@
       "type": "object"
     },
     "AgentBrief": {
-      "description": "\uac00\ubcbc\uc6b4 \uc5d0\uc774\uc804\ud2b8 \uce74\ub4dc\uc6a9 \ud45c\ud604 (\uc11c\ube0c\uc5d0\uc774\uc804\ud2b8 \ubaa9\ub85d \ub4f1).",
+      "description": "가벼운 에이전트 카드용 표현 (서브에이전트 목록 등).",
       "properties": {
         "description": {
           "anyOf": [
@@ -38354,25 +40642,25 @@
       "type": "object"
     },
     "AgentCreationIntent": {
-      "description": "\uc758\ub3c4 \ubd84\uc11d \uc11c\ube0c\uc5d0\uc774\uc804\ud2b8\uc758 \uad6c\uc870\ud654\ub41c \ucd9c\ub825.",
+      "description": "의도 분석 서브에이전트의 구조화된 출력.",
       "properties": {
         "agent_description": {
-          "description": "\uc5d0\uc774\uc804\ud2b8\uc758 \uc5ed\ud560\uacfc \uae30\ub2a5\uc5d0 \ub300\ud55c \uc0c1\uc138 \uc124\uba85 (3~5\ubb38\uc7a5)",
+          "description": "에이전트의 역할과 기능에 대한 상세 설명 (3~5문장)",
           "title": "Agent Description",
           "type": "string"
         },
         "agent_name": {
-          "description": "\uc601\ubb38 \uc5d0\uc774\uc804\ud2b8 \uc774\ub984",
+          "description": "영문 에이전트 이름",
           "title": "Agent Name",
           "type": "string"
         },
         "agent_name_ko": {
-          "description": "\ud55c\uae00 \uc5d0\uc774\uc804\ud2b8 \uc774\ub984",
+          "description": "한글 에이전트 이름",
           "title": "Agent Name Ko",
           "type": "string"
         },
         "constraints": {
-          "description": "\uc81c\uc57d \uc870\uac74",
+          "description": "제약 조건",
           "items": {
             "type": "string"
           },
@@ -38381,23 +40669,23 @@
         },
         "identity_mode": {
           "default": "per_user",
-          "description": "credential \uc0ac\uc6a9 \uc8fc\uccb4: per_user \ub610\ub294 fixed",
+          "description": "credential 사용 주체: per_user 또는 fixed",
           "title": "Identity Mode",
           "type": "string"
         },
         "output_style": {
-          "default": "\uac04\ub2e8\ud55c \uc694\uc57d\uacfc \uc8fc\uc694 \ud3ec\uc778\ud2b8",
-          "description": "\uacb0\uacfc\ubb3c \ud615\ud0dc",
+          "default": "간단한 요약과 주요 포인트",
+          "description": "결과물 형태",
           "title": "Output Style",
           "type": "string"
         },
         "primary_task_type": {
-          "description": "\uc5d0\uc774\uc804\ud2b8\uc758 \ud575\uc2ec \uc791\uc5c5 \ud55c \ubb38\uc7a5",
+          "description": "에이전트의 핵심 작업 한 문장",
           "title": "Primary Task Type",
           "type": "string"
         },
         "required_capabilities": {
-          "description": "\ud544\uc218 \uae30\ub2a5",
+          "description": "필수 기능",
           "items": {
             "type": "string"
           },
@@ -38405,19 +40693,19 @@
           "type": "array"
         },
         "response_tone": {
-          "default": "\uce5c\uadfc\ud558\uace0 \uce90\uc8fc\uc5bc\ud55c \uc5b4\uc870",
-          "description": "\uc751\ub2f5 \ud1a4",
+          "default": "친근하고 캐주얼한 어조",
+          "description": "응답 톤",
           "title": "Response Tone",
           "type": "string"
         },
         "tool_preferences": {
           "default": "",
-          "description": "\uc120\ud638\ud558\ub294 \ub3c4\uad6c \uc720\ud615",
+          "description": "선호하는 도구 유형",
           "title": "Tool Preferences",
           "type": "string"
         },
         "use_cases": {
-          "description": "\uc0ac\uc6a9 \uc0ac\ub840 (\ucd5c\uc18c 1\uac1c)",
+          "description": "사용 사례 (최소 1개)",
           "items": {
             "type": "string"
           },
@@ -41779,6 +44067,42 @@
       "title": "AsyncSubagentsPolicyV1",
       "type": "object"
     },
+    "Attachment": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Conversation Id"
+        },
+        "purpose": {
+          "default": "install",
+          "enum": [
+            "draft",
+            "install"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "upload_id": {
+          "format": "uuid",
+          "title": "Upload Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "upload_id"
+      ],
+      "title": "Attachment",
+      "type": "object"
+    },
     "AudioPart": {
       "additionalProperties": true,
       "description": "An audio part.",
@@ -42265,6 +44589,35 @@
       "title": "Bind",
       "type": "object"
     },
+    "BindingGroup": {
+      "properties": {
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Operations",
+          "type": "array"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paths",
+        "required",
+        "operations"
+      ],
+      "title": "BindingGroup",
+      "type": "object"
+    },
     "Body_create_upload_api_uploads_post": {
       "properties": {
         "file": {
@@ -42297,6 +44650,34 @@
         "meta"
       ],
       "title": "Body_propose_file_change_api_artifacts__artifact_id__file_proposals_post",
+      "type": "object"
+    },
+    "Body_upload_api_skill_intakes_post": {
+      "properties": {
+        "file": {
+          "contentMediaType": "application/octet-stream",
+          "title": "File",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "title": "Body_upload_api_skill_intakes_post",
+      "type": "object"
+    },
+    "Body_upload_attachment_api_skill_intakes_attachment_files_post": {
+      "properties": {
+        "file": {
+          "contentMediaType": "application/octet-stream",
+          "title": "File",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "title": "Body_upload_attachment_api_skill_intakes_attachment_files_post",
       "type": "object"
     },
     "Body_upload_avatar_image_endpoint_api_auth_me_avatar_image_post": {
@@ -42345,6 +44726,30 @@
         "rel_path"
       ],
       "title": "Body_upload_skill_file_api_skills__skill_id__files_post",
+      "type": "object"
+    },
+    "Builder": {
+      "properties": {
+        "session_id": {
+          "format": "uuid",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "workspace": {
+          "default": false,
+          "title": "Workspace",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session_id",
+        "version"
+      ],
+      "title": "Builder",
       "type": "object"
     },
     "BuilderConversationResponse": {
@@ -42737,7 +45142,7 @@
       "type": "object"
     },
     "BuilderStartRequest": {
-      "description": "POST /api/builder \u2014 \ube4c\ub4dc \uc138\uc158 \uc2dc\uc791 \uc694\uccad.",
+      "description": "POST /api/builder — 빌드 세션 시작 요청.",
       "properties": {
         "client_request_id": {
           "anyOf": [
@@ -42775,7 +45180,7 @@
       "type": "object"
     },
     "BuilderStatus": {
-      "description": "\ube4c\ub4dc \uc138\uc158 \uc0c1\ud0dc.",
+      "description": "빌드 세션 상태.",
       "enum": [
         "building",
         "streaming",
@@ -43487,7 +45892,7 @@
         "title": {
           "maxLength": 28,
           "minLength": 1,
-          "pattern": "^[\uac00-\ud7a3a-zA-Z0-9 _()-]+$",
+          "pattern": "^[가-힣a-zA-Z0-9 _()-]+$",
           "title": "Title",
           "type": "string"
         }
@@ -43584,6 +45989,46 @@
         }
       },
       "title": "CompanyRuntimeSettings",
+      "type": "object"
+    },
+    "CompanySearch": {
+      "additionalProperties": false,
+      "properties": {
+        "credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Id"
+        },
+        "mode": {
+          "enum": [
+            "bound",
+            "disabled"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "unit_price": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UnitPrice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "title": "CompanySearch",
       "type": "object"
     },
     "CompanySharedCredentialResponse": {
@@ -45817,6 +48262,35 @@
     },
     "CreateAgentFromBlueprintIn": {
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
         "credential_bindings": {
           "additionalProperties": {
             "format": "uuid",
@@ -45834,6 +48308,26 @@
           ],
           "title": "Dependency Strategy",
           "type": "string"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
         },
         "model_fallback_ids": {
           "anyOf": [
@@ -45872,6 +48366,18 @@
             }
           ],
           "title": "Name"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
         }
       },
       "title": "CreateAgentFromBlueprintIn",
@@ -47631,7 +50137,7 @@
       "type": "object"
     },
     "DraftAgentConfig": {
-      "description": "\ube4c\ub4dc \ud30c\uc774\ud504\ub77c\uc778 \ucd5c\uc885 \uc0b0\ucd9c\ubb3c \u2014 \uc0ac\uc6a9\uc790 \ud655\uc778\uc6a9 \uc5d0\uc774\uc804\ud2b8 \uc124\uc815 \ud504\ub9ac\ubdf0.",
+      "description": "빌드 파이프라인 최종 산출물 — 사용자 확인용 에이전트 설정 프리뷰.",
       "properties": {
         "description": {
           "title": "Description",
@@ -47643,7 +50149,7 @@
           "type": "string"
         },
         "middlewares": {
-          "description": "\ubbf8\ub4e4\uc6e8\uc5b4 \uc774\ub984 \ubaa9\ub85d",
+          "description": "미들웨어 이름 목록",
           "items": {
             "type": "string"
           },
@@ -47673,7 +50179,7 @@
           "type": "string"
         },
         "tools": {
-          "description": "\ub3c4\uad6c \uc774\ub984 \ubaa9\ub85d",
+          "description": "도구 이름 목록",
           "items": {
             "type": "string"
           },
@@ -47695,6 +50201,59 @@
         "system_prompt"
       ],
       "title": "DraftAgentConfig",
+      "type": "object"
+    },
+    "DraftProof": {
+      "properties": {
+        "confirmed": {
+          "default": false,
+          "title": "Confirmed",
+          "type": "boolean"
+        },
+        "consent": {
+          "title": "Consent",
+          "type": "boolean"
+        },
+        "decision_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Decision Digest",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
+        "report_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Report Digest",
+          "type": "string"
+        },
+        "session_id": {
+          "format": "uuid",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "decision_digest",
+        "report_digest",
+        "session_id",
+        "version",
+        "consent"
+      ],
+      "title": "DraftProof",
       "type": "object"
     },
     "EditedAction": {
@@ -47949,6 +50508,68 @@
         "truncated"
       ],
       "title": "EvidenceExcerpt",
+      "type": "object"
+    },
+    "ExceptionRule": {
+      "additionalProperties": false,
+      "properties": {
+        "content_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Content Hash",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "fingerprint": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Fingerprint",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "org_id": {
+          "format": "uuid",
+          "title": "Org Id",
+          "type": "string"
+        },
+        "profile_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Profile Digest",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "rule": {
+          "title": "Rule",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "org_id",
+        "source",
+        "content_hash",
+        "profile_digest",
+        "fingerprint",
+        "rule",
+        "reason",
+        "expires_at"
+      ],
+      "title": "ExceptionRule",
       "type": "object"
     },
     "ExitResolution": {
@@ -48323,7 +50944,7 @@
       "type": "object"
     },
     "FileItem": {
-      "description": "Unified conversation file-list entry (D12): generated artifact OR sent\nattachment, normalized to one shape.\n\n``GET /api/conversations/{id}/files`` merges generated artifacts and sent\nattachments into a single created_at-sorted stream. ``source`` tags the\norigin and ``editable`` is false for attachments (read-only, D5). Both\nsurfaces dispatch through the same frontend preview registry via\n``mime_type`` / ``extension`` / ``preview_url`` (unsupported \u2192 download\nfallback).",
+      "description": "Unified conversation file-list entry (D12): generated artifact OR sent\nattachment, normalized to one shape.\n\n``GET /api/conversations/{id}/files`` merges generated artifacts and sent\nattachments into a single created_at-sorted stream. ``source`` tags the\norigin and ``editable`` is false for attachments (read-only, D5). Both\nsurfaces dispatch through the same frontend preview registry via\n``mime_type`` / ``extension`` / ``preview_url`` (unsupported → download\nfallback).",
       "properties": {
         "created_at": {
           "format": "date-time",
@@ -48578,6 +51199,48 @@
         "image_url"
       ],
       "title": "GenerateImageResponse",
+      "type": "object"
+    },
+    "GitHub": {
+      "additionalProperties": false,
+      "properties": {
+        "external_consent": {
+          "title": "External Consent",
+          "type": "boolean"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Path"
+        },
+        "ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ref"
+        },
+        "url": {
+          "maxLength": 2048,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "external_consent"
+      ],
+      "title": "GitHub",
       "type": "object"
     },
     "GoalActionRequest": {
@@ -50030,7 +52693,7 @@
         "title": {
           "maxLength": 48,
           "minLength": 1,
-          "pattern": "^[\uac00-\ud7a3a-zA-Z0-9][\uac00-\ud7a3a-zA-Z0-9 _()-]*$",
+          "pattern": "^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]*$",
           "title": "Title",
           "type": "string"
         }
@@ -50610,6 +53273,18 @@
     "InboxDecision": {
       "additionalProperties": false,
       "properties": {
+        "decision_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Decision Digest"
+        },
         "edited_action": {
           "anyOf": [
             {
@@ -50937,6 +53612,35 @@
     },
     "InstallMarketplaceItemIn": {
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
         "credential_bindings": {
           "additionalProperties": {
             "format": "uuid",
@@ -50944,6 +53648,26 @@
           },
           "title": "Credential Bindings",
           "type": "object"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
         },
         "install_missing_credentials": {
           "default": "needs_setup",
@@ -50974,6 +53698,18 @@
             }
           ],
           "title": "Name Override"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
         },
         "version_id": {
           "anyOf": [
@@ -51904,6 +54640,48 @@
       "title": "ManualCriterion",
       "type": "object"
     },
+    "Market": {
+      "properties": {
+        "install_mode": {
+          "default": "reuse_or_update",
+          "enum": [
+            "new_copy",
+            "reuse_or_update",
+            "overwrite_existing"
+          ],
+          "title": "Install Mode",
+          "type": "string"
+        },
+        "installation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Installation Id"
+        },
+        "item_id": {
+          "format": "uuid",
+          "title": "Item Id",
+          "type": "string"
+        },
+        "version_id": {
+          "format": "uuid",
+          "title": "Version Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id",
+        "version_id"
+      ],
+      "title": "Market",
+      "type": "object"
+    },
     "MarketplaceAclEntry": {
       "properties": {
         "display_name": {
@@ -51951,7 +54729,7 @@
       "type": "object"
     },
     "MarketplaceInstallationOut": {
-      "description": "Full installation row response (Spec \u00a710.3).",
+      "description": "Full installation row response (Spec §10.3).",
       "properties": {
         "id": {
           "format": "uuid",
@@ -52167,7 +54945,7 @@
       "type": "object"
     },
     "MarketplaceItemOut": {
-      "description": "Catalog row + detail response (Spec \u00a710.8).\n\nRead-only side. Service layer constructs this via ``derive_*`` helpers\nso the ORM/Pydantic mapping never leaks privileged columns\n(moderation_status, ACL membership).",
+      "description": "Catalog row + detail response (Spec §10.8).\n\nRead-only side. Service layer constructs this via ``derive_*`` helpers\nso the ORM/Pydantic mapping never leaks privileged columns\n(moderation_status, ACL membership).",
       "properties": {
         "acl_user_ids": {
           "anyOf": [
@@ -52390,7 +55168,7 @@
       "type": "object"
     },
     "MarketplaceItemPatchIn": {
-      "description": "Metadata-only PATCH (no version mutation).\n\n``visibility`` \ub294 \uc0c8 version \uc744 \ub9cc\ub4e4\uc9c0 \uc54a\ub294 \uacbd\ub7c9 \uc804\ud658 \u2014 public \u2194 private\n\u2194 unlisted \ud1a0\uae00 (\uc608: \uc0ac\uc6a9\uc790\uac00 \uc798\ubabb public \uc73c\ub85c publish \ud55c \uac83\uc744 private\n\uc73c\ub85c \ub418\ub3cc\ub9ac\ub294 \uacbd\ub85c). ``restricted`` \ub85c \ubc14\uafb8\ub824\uba74 ACL endpoint \ub3c4 \ud568\uaed8\n\ud638\ucd9c\ud574\uc57c \ud55c\ub2e4 (ACL \ube44\uc5b4 \uc788\uc73c\uba74 ``marketplace_acl_required``).",
+      "description": "Metadata-only PATCH (no version mutation).\n\n``visibility`` 는 새 version 을 만들지 않는 경량 전환 — public ↔ private\n↔ unlisted 토글 (예: 사용자가 잘못 public 으로 publish 한 것을 private\n으로 되돌리는 경로). ``restricted`` 로 바꾸려면 ACL endpoint 도 함께\n호출해야 한다 (ACL 비어 있으면 ``marketplace_acl_required``).",
       "properties": {
         "categories": {
           "anyOf": [
@@ -52551,7 +55329,7 @@
       "type": "object"
     },
     "MarketplaceVersionDetail": {
-      "description": "Full version payload (Spec \u00a710.2). For ``GET /versions/{id}``.",
+      "description": "Full version payload (Spec §10.2). For ``GET /versions/{id}``.",
       "properties": {
         "content_hash": {
           "title": "Content Hash",
@@ -53070,7 +55848,7 @@
       "type": "object"
     },
     "McpExportEntry": {
-      "description": "A single entry in the export payload \u2014 credentials are referenced\nby id only (the secret payload itself is never exported).",
+      "description": "A single entry in the export payload — credentials are referenced\nby id only (the secret payload itself is never exported).",
       "properties": {
         "args": {
           "items": {},
@@ -53157,7 +55935,7 @@
       "type": "object"
     },
     "McpImportEntry": {
-      "description": "One entry inside ``mcpServers`` map.\n\nMatches Claude Desktop's ``claude_desktop_config.json`` shape \u2014 when\n``transport`` is omitted, ``stdio`` is inferred from ``command`` /\n``args``. ``url`` + ``transport`` (``sse`` / ``streamable_http``) is the\nMoldy extension for network-bound servers; ``credential_id`` lets the\ncaller bind a previously stored credential by id.",
+      "description": "One entry inside ``mcpServers`` map.\n\nMatches Claude Desktop's ``claude_desktop_config.json`` shape — when\n``transport`` is omitted, ``stdio`` is inferred from ``command`` /\n``args``. ``url`` + ``transport`` (``sse`` / ``streamable_http``) is the\nMoldy extension for network-bound servers; ``credential_id`` lets the\ncaller bind a previously stored credential by id.",
       "properties": {
         "args": {
           "items": {},
@@ -53653,7 +56431,7 @@
       "type": "object"
     },
     "McpServerCreateFromRegistry": {
-      "description": "Body for ``POST /api/mcp-servers/from-registry``.\n\nHydrates a :class:`McpServer` row from a registry entry. ``name`` lets\nthe user override the display name (defaults to the registry's\n``display_name`` when omitted on the client side); ``credential_id`` is\noptional \u2014 users can register the server first and bind a credential\nlater via PATCH.",
+      "description": "Body for ``POST /api/mcp-servers/from-registry``.\n\nHydrates a :class:`McpServer` row from a registry entry. ``name`` lets\nthe user override the display name (defaults to the registry's\n``display_name`` when omitted on the client side); ``credential_id`` is\noptional — users can register the server first and bind a credential\nlater via PATCH.",
       "properties": {
         "credential_id": {
           "anyOf": [
@@ -54639,7 +57417,7 @@
       "type": "object"
     },
     "McpToolWithServerResponse": {
-      "description": "Flat row used by the unified agent Tools picker \u2014 embeds the parent\nserver's id/name so the UI can group / label without an extra fetch.",
+      "description": "Flat row used by the unified agent Tools picker — embeds the parent\nserver's id/name so the UI can group / label without an extra fetch.",
       "properties": {
         "description": {
           "anyOf": [
@@ -55025,7 +57803,7 @@
       "type": "object"
     },
     "MemoryActivityOut": {
-      "description": "One of the person's own memory audit events (plan 15, 5.9 \ud65c\ub3d9 tab); no text.",
+      "description": "One of the person's own memory audit events (plan 15, 5.9 활동 tab); no text.",
       "properties": {
         "action": {
           "title": "Action",
@@ -55173,7 +57951,7 @@
       "type": "object"
     },
     "MemoryDeletionReceipt": {
-      "description": "What a delete erased and what it cannot reach (plan 15, 5.7 \uc0ad\uc81c \uc601\uc218\uc99d).",
+      "description": "What a delete erased and what it cannot reach (plan 15, 5.7 삭제 영수증).",
       "properties": {
         "deleted": {
           "title": "Deleted",
@@ -56938,7 +59716,7 @@
       "type": "object"
     },
     "MessageAttachmentBrief": {
-      "description": "Inline attachment metadata exposed alongside ``MessageResponse``.\n\nThe frontend renders thumbnails / download cards from this. Only the\nfields needed for preview are surfaced \u2014 full row goes through\n``/api/uploads/{id}``.",
+      "description": "Inline attachment metadata exposed alongside ``MessageResponse``.\n\nThe frontend renders thumbnails / download cards from this. Only the\nfields needed for preview are surfaced — full row goes through\n``/api/uploads/{id}``.",
       "properties": {
         "filename": {
           "title": "Filename",
@@ -57244,6 +60022,17 @@
           ],
           "title": "Tool Calls"
         },
+        "tool_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Name"
+        },
         "usage": {
           "anyOf": [
             {
@@ -57383,7 +60172,7 @@
       "type": "object"
     },
     "MiddlewareRecommendation": {
-      "description": "\ubbf8\ub4e4\uc6e8\uc5b4 \ucd94\ucc9c \uc11c\ube0c\uc5d0\uc774\uc804\ud2b8\uc758 \uac1c\ubcc4 \ucd94\ucc9c \ud56d\ubaa9.",
+      "description": "미들웨어 추천 서브에이전트의 개별 추천 항목.",
       "properties": {
         "description": {
           "title": "Description",
@@ -57437,7 +60226,7 @@
       "type": "object"
     },
     "ModelCreate": {
-      "description": "Payload for ``POST /api/models`` \u2014 register a discovered or custom model.\n\nPricing fields are optional because catalog-less custom IDs are valid\n(``source='manual'``); the user can fill them in via PATCH later.",
+      "description": "Payload for ``POST /api/models`` — register a discovered or custom model.\n\nPricing fields are optional because catalog-less custom IDs are valid\n(``source='manual'``); the user can fill them in via PATCH later.",
       "properties": {
         "base_url": {
           "anyOf": [
@@ -57889,7 +60678,7 @@
       "type": "object"
     },
     "ModelUpdate": {
-      "description": "Patch a model \u2014 every field is optional. Pricing/meta override-friendly.",
+      "description": "Patch a model — every field is optional. Pricing/meta override-friendly.",
       "properties": {
         "base_url": {
           "anyOf": [
@@ -58938,7 +61727,7 @@
         "title": {
           "maxLength": 64,
           "minLength": 1,
-          "pattern": "^[\uac00-\ud7a3a-zA-Z0-9][\uac00-\ud7a3a-zA-Z0-9 _()-]*$",
+          "pattern": "^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 _()-]*$",
           "title": "Title",
           "type": "string"
         }
@@ -60197,6 +62986,35 @@
       "title": "OrganizationSummary",
       "type": "object"
     },
+    "OrganizationTimezone": {
+      "additionalProperties": false,
+      "properties": {
+        "timezone": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Timezone"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timezone",
+        "updated_at"
+      ],
+      "title": "OrganizationTimezone",
+      "type": "object"
+    },
     "OrganizationView": {
       "properties": {
         "id": {
@@ -60607,6 +63425,73 @@
       ],
       "type": "string"
     },
+    "Path": {
+      "additionalProperties": false,
+      "properties": {
+        "can_exclude": {
+          "default": false,
+          "title": "Can Exclude",
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "agent",
+            "skill",
+            "mcp",
+            "tool"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "logical_key": {
+          "pattern": "^[a-z][a-z0-9._-]{0,79}$",
+          "title": "Logical Key",
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Operations",
+          "type": "array"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "inspection_required",
+            "binding_required",
+            "depth_exceeded",
+            "consent_required",
+            "excluded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_key",
+        "kind",
+        "version",
+        "path",
+        "required",
+        "operations",
+        "status"
+      ],
+      "title": "Path",
+      "type": "object"
+    },
     "PendingCount": {
       "properties": {
         "count": {
@@ -60771,6 +63656,97 @@
         "after_paragraph"
       ],
       "title": "PlacedWordTable",
+      "type": "object"
+    },
+    "PlanRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
+        },
+        "installation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Installation Id"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version Id"
+        }
+      },
+      "title": "PlanRequest",
+      "type": "object"
+    },
+    "PlanView": {
+      "properties": {
+        "bindings_required": {
+          "items": {
+            "$ref": "#/components/schemas/BindingGroup"
+          },
+          "title": "Bindings Required",
+          "type": "array"
+        },
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "dependencies": {
+          "items": {
+            "$ref": "#/components/schemas/Path"
+          },
+          "title": "Dependencies",
+          "type": "array"
+        },
+        "digest": {
+          "title": "Digest",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "plan_id": {
+          "format": "uuid",
+          "title": "Plan Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plan_id",
+        "client_request_id",
+        "digest",
+        "expires_at",
+        "dependencies",
+        "bindings_required"
+      ],
+      "title": "PlanView",
       "type": "object"
     },
     "PlatformTenantCreate": {
@@ -60994,6 +63970,150 @@
       "title": "PlatformTenantPage",
       "type": "object"
     },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "always_block_rules": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Always Block Rules",
+          "type": "array"
+        },
+        "caution": {
+          "default": "confirm",
+          "enum": [
+            "confirm",
+            "review",
+            "block"
+          ],
+          "title": "Caution",
+          "type": "string"
+        },
+        "do_not_install": {
+          "default": "review",
+          "enum": [
+            "review",
+            "block"
+          ],
+          "title": "Do Not Install",
+          "type": "string"
+        },
+        "domains": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Domains",
+          "type": "array"
+        },
+        "evaluation_enabled": {
+          "default": true,
+          "title": "Evaluation Enabled",
+          "type": "boolean"
+        },
+        "exceptions": {
+          "items": {
+            "$ref": "#/components/schemas/ExceptionRule"
+          },
+          "maxItems": 200,
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "execution_stopped": {
+          "default": false,
+          "title": "Execution Stopped",
+          "type": "boolean"
+        },
+        "github_scope": {
+          "default": "any_public",
+          "enum": [
+            "listed",
+            "any_public"
+          ],
+          "title": "Github Scope",
+          "type": "string"
+        },
+        "mode": {
+          "default": "enforce",
+          "enum": [
+            "off",
+            "observe",
+            "enforce"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "network": {
+          "default": "allow",
+          "enum": [
+            "allow",
+            "listed",
+            "block"
+          ],
+          "title": "Network",
+          "type": "string"
+        },
+        "repositories": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Repositories",
+          "type": "array"
+        },
+        "rescan_auto_hold": {
+          "default": true,
+          "title": "Rescan Auto Hold",
+          "type": "boolean"
+        },
+        "review_all": {
+          "default": false,
+          "title": "Review All",
+          "type": "boolean"
+        },
+        "scripts": {
+          "default": "allow",
+          "enum": [
+            "allow",
+            "review",
+            "block"
+          ],
+          "title": "Scripts",
+          "type": "string"
+        },
+        "sources": {
+          "default": [
+            "text",
+            "upload",
+            "builder",
+            "marketplace",
+            "existing",
+            "attachment",
+            "github"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "stopped": {
+          "default": false,
+          "title": "Stopped",
+          "type": "boolean"
+        },
+        "version": {
+          "default": 1,
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "title": "Policy",
+      "type": "object"
+    },
     "PreparedImages": {
       "additionalProperties": false,
       "properties": {
@@ -61037,6 +64157,43 @@
       "title": "PreviewChange",
       "type": "object"
     },
+    "PreviewContext": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "default": "chat",
+          "enum": [
+            "chat",
+            "trigger"
+          ],
+          "title": "Entry",
+          "type": "string"
+        },
+        "research_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "standard",
+                "extended",
+                "deep"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Research Mode"
+        },
+        "timezone": {
+          "default": "UTC",
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "title": "PreviewContext",
+      "type": "object"
+    },
     "PreviewDecision": {
       "properties": {
         "decision": {
@@ -61067,6 +64224,109 @@
         "decision"
       ],
       "title": "PreviewDecision",
+      "type": "object"
+    },
+    "PreviewInput": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Id"
+        },
+        "context": {
+          "$ref": "#/components/schemas/PreviewContext",
+          "default": {
+            "entry": "chat",
+            "timezone": "UTC"
+          }
+        },
+        "draft": {
+          "$ref": "#/components/schemas/AgentUpdate"
+        }
+      },
+      "required": [
+        "draft"
+      ],
+      "title": "PreviewInput",
+      "type": "object"
+    },
+    "PreviewOutput": {
+      "properties": {
+        "blocks": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Blocks",
+          "type": "array"
+        },
+        "estimated": {
+          "default": true,
+          "title": "Estimated",
+          "type": "boolean"
+        },
+        "estimated_tokens": {
+          "title": "Estimated Tokens",
+          "type": "integer"
+        },
+        "excluded": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Excluded",
+          "type": "array"
+        },
+        "tools": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Tools",
+          "type": "array"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "version",
+        "blocks",
+        "tools",
+        "excluded",
+        "warnings",
+        "estimated_tokens"
+      ],
+      "title": "PreviewOutput",
       "type": "object"
     },
     "PreviewTestRequest": {
@@ -61211,6 +64471,79 @@
       "title": "PrincipalView",
       "type": "object"
     },
+    "Probe": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm_cost": {
+          "title": "Confirm Cost",
+          "type": "boolean"
+        },
+        "credential_id": {
+          "format": "uuid",
+          "title": "Credential Id",
+          "type": "string"
+        },
+        "expected_price": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UnitPrice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Revision"
+        }
+      },
+      "required": [
+        "credential_id",
+        "confirm_cost"
+      ],
+      "title": "Probe",
+      "type": "object"
+    },
+    "ProbeResult": {
+      "properties": {
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Latency Ms"
+        },
+        "outcome": {
+          "title": "Outcome",
+          "type": "string"
+        },
+        "tested_at": {
+          "format": "date-time",
+          "title": "Tested At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "latency_ms",
+        "tested_at"
+      ],
+      "title": "ProbeResult",
+      "type": "object"
+    },
     "ProfileUpdateRequest": {
       "description": "PATCH /api/auth/me/profile payload.",
       "properties": {
@@ -61333,6 +64666,43 @@
       "title": "PromptCacheUpdate",
       "type": "object"
     },
+    "Proof": {
+      "properties": {
+        "confirmed": {
+          "default": false,
+          "title": "Confirmed",
+          "type": "boolean"
+        },
+        "decision_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Decision Digest",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
+        "report_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Report Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "decision_digest",
+        "report_digest"
+      ],
+      "title": "Proof",
+      "type": "object"
+    },
     "ProposalRequest": {
       "additionalProperties": false,
       "properties": {
@@ -61388,6 +64758,31 @@
         "mode"
       ],
       "title": "ProposalRequest",
+      "type": "object"
+    },
+    "ProviderState": {
+      "properties": {
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "ready",
+        "reason"
+      ],
+      "title": "ProviderState",
       "type": "object"
     },
     "PublicChatResourceReference": {
@@ -62035,6 +65430,33 @@
       "title": "ReadAllResult",
       "type": "object"
     },
+    "Readiness": {
+      "properties": {
+        "providers": {
+          "additionalProperties": {
+            "$ref": "#/components/schemas/ProviderState"
+          },
+          "title": "Providers",
+          "type": "object"
+        },
+        "remaining": {
+          "title": "Remaining",
+          "type": "integer"
+        },
+        "resets_at": {
+          "format": "date-time",
+          "title": "Resets At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "providers",
+        "remaining",
+        "resets_at"
+      ],
+      "title": "Readiness",
+      "type": "object"
+    },
     "ReadinessAction": {
       "properties": {
         "type": {
@@ -62214,6 +65636,30 @@
           ],
           "title": "Result",
           "type": "string"
+        },
+        "search_accounts": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "propertyNames": {
+                "enum": [
+                  "tavily",
+                  "searxng",
+                  "owner",
+                  "caller",
+                  "company",
+                  "operator"
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Search Accounts"
         }
       },
       "required": [
@@ -62559,7 +66005,7 @@
       "type": "object"
     },
     "RefreshResponse": {
-      "description": "Body for /api/auth/refresh \u2014 minimal since cookies do the heavy lifting.",
+      "description": "Body for /api/auth/refresh — minimal since cookies do the heavy lifting.",
       "properties": {
         "csrf_token": {
           "title": "Csrf Token",
@@ -62973,6 +66419,130 @@
         "admission_budget_ms"
       ],
       "title": "RequiredDetectorReadiness",
+      "type": "object"
+    },
+    "Requirement": {
+      "additionalProperties": false,
+      "properties": {
+        "exposure": {
+          "const": "skill",
+          "title": "Exposure",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "tool",
+            "mcp"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "logical_key": {
+          "pattern": "^[a-z][a-z0-9._-]{0,79}$",
+          "title": "Logical Key",
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "enum": [
+              "read",
+              "write",
+              "send",
+              "delete"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Operations",
+          "type": "array"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_key",
+        "kind",
+        "target_id",
+        "required",
+        "exposure",
+        "operations"
+      ],
+      "title": "Requirement",
+      "type": "object"
+    },
+    "RequirementView": {
+      "additionalProperties": false,
+      "properties": {
+        "affected_links": {
+          "title": "Affected Links",
+          "type": "integer"
+        },
+        "etag": {
+          "title": "Etag",
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/components/schemas/Requirement"
+          },
+          "maxItems": 100,
+          "title": "Requirements",
+          "type": "array"
+        },
+        "revision_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revision Id"
+        },
+        "unresolved": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Unresolved",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requirements",
+        "etag",
+        "revision_id",
+        "affected_links",
+        "unresolved"
+      ],
+      "title": "RequirementView",
+      "type": "object"
+    },
+    "Requirements": {
+      "additionalProperties": false,
+      "properties": {
+        "requirements": {
+          "items": {
+            "$ref": "#/components/schemas/Requirement"
+          },
+          "maxItems": 100,
+          "title": "Requirements",
+          "type": "array"
+        }
+      },
+      "required": [
+        "requirements"
+      ],
+      "title": "Requirements",
       "type": "object"
     },
     "ResearchSearchPolicy": {
@@ -67994,6 +71564,82 @@
       "title": "SavedOfficeAppearance",
       "type": "object"
     },
+    "SearchView": {
+      "properties": {
+        "configured": {
+          "title": "Configured",
+          "type": "boolean"
+        },
+        "credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Id"
+        },
+        "designated_org_count": {
+          "title": "Designated Org Count",
+          "type": "integer"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "bound",
+                "disabled"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mode"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "unit_price": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UnitPrice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "credential_id",
+        "unit_price",
+        "configured",
+        "reason",
+        "designated_org_count",
+        "updated_at"
+      ],
+      "title": "SearchView",
+      "type": "object"
+    },
     "Selection": {
       "additionalProperties": false,
       "properties": {
@@ -68134,7 +71780,7 @@
       "type": "object"
     },
     "SharedConversationView": {
-      "description": "Public read-only conversation snapshot returned by ``/api/shares/{token}``.\n\n``traces`` (W6): turn\ubcc4 SSE event \uc2dc\ud000\uc2a4. \uacf5\uac1c \ud398\uc774\uc9c0\uc5d0\uc11c \ub3c4\uad6c/Skill \uce69\n\ub80c\ub354\uc5d0 \uc0ac\uc6a9\ub41c\ub2e4. \ube48 \ubc30\uc5f4\uc774\uba74 trace\uac00 \uc5c6\ub294 (W5 \uba38\uc9c0 \uc774\uc804\uc5d0 \ub9cc\ub4e4\uc5b4\uc9c4) \ub300\ud654.\n``connection_stop_notice``: the tool connection card is on, so a request stopped for\na connection reads as such instead of a card (5).\n``connection_stopped``: with the card on, the conversation's latest request is stopped\nfor a connection, before it ran or in its run, so the record ends with that line (5).\nBoth are read for each request, never from the share cache.",
+      "description": "Public read-only conversation snapshot returned by ``/api/shares/{token}``.\n\n``traces`` (W6): turn별 SSE event 시퀀스. 공개 페이지에서 도구/Skill 칩\n렌더에 사용된다. 빈 배열이면 trace가 없는 (W5 머지 이전에 만들어진) 대화.\n``connection_stop_notice``: the tool connection card is on, so a request stopped for\na connection reads as such instead of a card (5).\n``connection_stopped``: with the card on, the conversation's latest request is stopped\nfor a connection, before it ran or in its run, so the record ends with that line (5).\nBoth are read for each request, never from the share cache.",
       "properties": {
         "agent": {
           "$ref": "#/components/schemas/SharedAgentBrief"
@@ -68251,7 +71897,7 @@
           "type": "array"
         },
         "sheet": {
-          "pattern": "^[\uac00-\ud7a3a-zA-Z0-9 _-]{1,31}$",
+          "pattern": "^[가-힣a-zA-Z0-9 _-]{1,31}$",
           "title": "Sheet",
           "type": "string"
         }
@@ -68382,7 +72028,7 @@
       "type": "object"
     },
     "SkillBuilderFileContentResponse": {
-      "description": "\ub4dc\ub798\ud504\ud2b8 \ud30c\uc77c \ub0b4\uc6a9 (\uc18c\uc720\uc790 \uc804\uc6a9 \uc870\ud68c \u2014 \ub808\uc77c \uc18c\uc2a4 \ubdf0\uc5b4).",
+      "description": "드래프트 파일 내용 (소유자 전용 조회 — 레일 소스 뷰어).",
       "properties": {
         "content": {
           "title": "Content",
@@ -68406,7 +72052,7 @@
       "type": "object"
     },
     "SkillBuilderFileEntry": {
-      "description": "\ub4dc\ub798\ud504\ud2b8 \uc6cc\ud06c\uc2a4\ud398\uc774\uc2a4 \ud30c\uc77c \uc694\uc57d (\ub808\uc77c \uc18c\uc2a4 \ubdf0, M7) \u2014 \ub0b4\uc6a9 \uc5c6\uc74c.",
+      "description": "드래프트 워크스페이스 파일 요약 (레일 소스 뷰, M7) — 내용 없음.",
       "properties": {
         "path": {
           "title": "Path",
@@ -68454,7 +72100,7 @@
       "type": "string"
     },
     "SkillBuilderSessionBrief": {
-      "description": "\uc138\uc158 \ubaa9\ub85d\uc6a9 \uacbd\ub7c9 \uc751\ub2f5 \u2014 draft/snapshot \ub4f1 \ubb34\uac70\uc6b4 JSON \uceec\ub7fc \uc81c\uc678.",
+      "description": "세션 목록용 경량 응답 — draft/snapshot 등 무거운 JSON 컬럼 제외.",
       "properties": {
         "conversation_id": {
           "anyOf": [
@@ -69264,7 +72910,7 @@
     "SkillEvaluationPrepareRequest": {
       "properties": {
         "allow_llm_generation": {
-          "default": true,
+          "default": false,
           "title": "Allow Llm Generation",
           "type": "boolean"
         },
@@ -69348,11 +72994,101 @@
       "type": "object"
     },
     "SkillEvaluationRunCreateRequest": {
+      "additionalProperties": false,
       "properties": {
         "baseline_comparison": {
           "default": true,
           "title": "Baseline Comparison",
           "type": "boolean"
+        },
+        "budget_usd": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,21}0*$)\\d{0,12}\\.\\d{0,8}0*$)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Budget Usd"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "external_consent": {
+          "default": false,
+          "title": "External Consent",
+          "type": "boolean"
+        },
+        "generate_cases": {
+          "default": false,
+          "title": "Generate Cases",
+          "type": "boolean"
+        },
+        "grader_model_id": {
+          "default": "text_primary",
+          "enum": [
+            "text_primary",
+            "text_fallback"
+          ],
+          "title": "Grader Model Id",
+          "type": "string"
+        },
+        "paid_consent": {
+          "default": false,
+          "title": "Paid Consent",
+          "type": "boolean"
+        },
+        "quote_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Quote Id"
+        },
+        "repeats": {
+          "default": 1,
+          "maximum": 5.0,
+          "minimum": 1.0,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "trigger_enabled": {
+          "default": false,
+          "title": "Trigger Enabled",
+          "type": "boolean"
+        },
+        "trigger_only": {
+          "default": false,
+          "title": "Trigger Only",
+          "type": "boolean"
+        },
+        "version": {
+          "default": 1,
+          "enum": [
+            1,
+            2
+          ],
+          "title": "Version",
+          "type": "integer"
         }
       },
       "title": "SkillEvaluationRunCreateRequest",
@@ -69360,6 +73096,18 @@
     },
     "SkillEvaluationRunEstimate": {
       "properties": {
+        "call_timeout_seconds": {
+          "anyOf": [
+            {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Timeout Seconds"
+        },
         "case_count": {
           "minimum": 0.0,
           "title": "Case Count",
@@ -69387,6 +73135,40 @@
           "title": "Estimated Tokens Out",
           "type": "integer"
         },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "max_model_calls": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Model Calls"
+        },
+        "maximum_usd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Maximum Usd"
+        },
         "model_call_count": {
           "minimum": 0.0,
           "title": "Model Call Count",
@@ -69396,6 +73178,50 @@
           "default": false,
           "title": "Pricing Available",
           "type": "boolean"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Provider"
+        },
+        "quote_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Quote Id"
+        },
+        "rate_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rate Version"
+        },
+        "revision_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revision Id"
         },
         "runner_model": {
           "anyOf": [
@@ -69755,6 +73581,17 @@
           ],
           "title": "Avg Pass Rate"
         },
+        "comparison_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Comparison Digest"
+        },
         "content_hash": {
           "anyOf": [
             {
@@ -69961,6 +73798,26 @@
       "title": "SkillFileUpdate",
       "type": "object"
     },
+    "SkillFolderSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "pattern": "^[a-f0-9]{40}$",
+          "title": "Commit",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commit",
+        "path"
+      ],
+      "title": "SkillFolderSelection",
+      "type": "object"
+    },
     "SkillHealthSummary": {
       "properties": {
         "label": {
@@ -70103,7 +73960,7 @@
       "type": "object"
     },
     "SkillMetadataUpdate": {
-      "description": "Patch metadata fields only \u2014 content edits use a separate endpoint.",
+      "description": "Patch metadata fields only — content edits use a separate endpoint.",
       "properties": {
         "description": {
           "anyOf": [
@@ -70926,7 +74783,7 @@
           "items": {
             "maxLength": 10,
             "minLength": 1,
-            "pattern": "^[\uac00-\ud7a3a-zA-Z0-9_-]+$",
+            "pattern": "^[가-힣a-zA-Z0-9_-]+$",
             "type": "string"
           },
           "maxItems": 6,
@@ -70937,7 +74794,7 @@
         "name": {
           "maxLength": 10,
           "minLength": 1,
-          "pattern": "^[\uac00-\ud7a3a-zA-Z0-9_-]+$",
+          "pattern": "^[가-힣a-zA-Z0-9_-]+$",
           "title": "Name",
           "type": "string"
         },
@@ -72281,7 +76138,7 @@
       "type": "object"
     },
     "SystemLlmSettingUpdate": {
-      "description": "PUT body \u2014 selects (or clears) the credential/model for a role.",
+      "description": "PUT body — selects (or clears) the credential/model for a role.",
       "properties": {
         "credential_id": {
           "anyOf": [
@@ -75186,6 +79043,29 @@
       "title": "TextPart",
       "type": "object"
     },
+    "TimezoneChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "timezone": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Timezone"
+        }
+      },
+      "required": [
+        "timezone"
+      ],
+      "title": "TimezoneChoice",
+      "type": "object"
+    },
     "TodoPolicyV1": {
       "additionalProperties": false,
       "description": "Todo middleware selection persisted in RuntimePolicyV1.",
@@ -75200,7 +79080,7 @@
       "type": "object"
     },
     "TokenUsageBreakdown": {
-      "description": "W7 \u2014 \uba54\uc2dc\uc9c0\ubcc4 4\uc885 \ud1a0\ud070 \ubd84\ud574 (LangChain ``usage_metadata`` \ud3c9\ud0c4\ud654).\n\nLangChain\uc740 ``input_token_details``\ub85c cache_creation/cache_read\ub97c \ubd84\ub9ac\ud574\n\uc804\ub2ec\ud55c\ub2e4. \ud074\ub77c\uc774\uc5b8\ud2b8 hover \ud31d\uc624\ubc84\uac00 \uc9c1\uc811 \ucc38\uc870\ud558\ubbc0\ub85c \ud3c9\ud0c4\ud55c 4 \ud544\ub4dc + \ube44\uc6a9\n\ud615\ud0dc\ub85c \uc9c1\ub82c\ud654. \ubaa8\ub4e0 \ud544\ub4dc 0\uc774\uba74 \uc751\ub2f5\uc5d0\uc11c ``null`` \uc790\ub9ac\ub97c \ubc18\ud658\ud558\uace0 \ud074\ub77c\uc774\uc5b8\ud2b8\ub294\n\ub80c\ub354 \uc790\uccb4\ub97c \uac74\ub108\ub6f4\ub2e4.",
+      "description": "W7 — 메시지별 4종 토큰 분해 (LangChain ``usage_metadata`` 평탄화).\n\nLangChain은 ``input_token_details``로 cache_creation/cache_read를 분리해\n전달한다. 클라이언트 hover 팝오버가 직접 참조하므로 평탄한 4 필드 + 비용\n형태로 직렬화. 모든 필드 0이면 응답에서 ``null`` 자리를 반환하고 클라이언트는\n렌더 자체를 건너뛴다.",
       "properties": {
         "cache_creation_tokens": {
           "title": "Cache Creation Tokens",
@@ -75673,7 +79553,7 @@
       "type": "object"
     },
     "ToolApprovalView": {
-      "description": "The agent's settings, the company cap and the effective table (\"\uc2e4\uc81c \uc801\uc6a9\").",
+      "description": "The agent's settings, the company cap and the effective table (\"실제 적용\").",
       "properties": {
         "company_actions": {
           "additionalProperties": {
@@ -76948,7 +80828,7 @@
       "type": "object"
     },
     "ToolRecommendation": {
-      "description": "\ub3c4\uad6c \ucd94\ucc9c \uc11c\ube0c\uc5d0\uc774\uc804\ud2b8\uc758 \uac1c\ubcc4 \ucd94\ucc9c \ud56d\ubaa9.\n\n``kind`` \ub294 \ub9e4\uce6d \ub300\uc0c1 \uce74\ud14c\uace0\ub9ac\ub97c \uba85\uc2dc\ud55c\ub2e4 \u2014 phase8 confirm \ub2e8\uacc4\uac00 \uc885\ub958\ubcc4\n\ub85c \ub2e4\ub978 \ud14c\uc774\ube14/\ub9c1\ud06c\ub97c \uc0ac\uc6a9\ud558\ubbc0\ub85c (Tool / McpTool / Skill). \uae30\ubcf8\uac12\uc740\n``\"tool\"`` \ub85c backward compat \ubcf4\uc7a5 \u2014 \uae30\uc874 LLM \uc751\ub2f5\uc774 kind \ub97c \ub204\ub77d\ud574\ub3c4\nTool \ub9e4\uce6d \uacbd\ub85c\ub85c \ud758\ub7ec\uac04\ub2e4.",
+      "description": "도구 추천 서브에이전트의 개별 추천 항목.\n\n``kind`` 는 매칭 대상 카테고리를 명시한다 — phase8 confirm 단계가 종류별\n로 다른 테이블/링크를 사용하므로 (Tool / McpTool / Skill). 기본값은\n``\"tool\"`` 로 backward compat 보장 — 기존 LLM 응답이 kind 를 누락해도\nTool 매칭 경로로 흘러간다.",
       "properties": {
         "description": {
           "title": "Description",
@@ -77975,7 +81855,7 @@
       "type": "object"
     },
     "TurnTraceResponse": {
-      "description": "One assistant turn's trace \u2014 events array + bookkeeping.\n\nUsed by W6 (shared page chip rendering) and the future W3-out resume\nendpoint to read the full event sequence.\n\n``linked_message_ids``: \uc774 turn\uc5d0 \ub178\ucd9c\ub41c assistant \uba54\uc2dc\uc9c0\uc758 parsed UUID\n(``MessageResponse.id``\uc640 \ub3d9\uc77c \ud615\uc2dd). \ube48 \ubc30\uc5f4/None\uc774\uba74 frontend\ub294\nchronological turn \uc21c\uc11c\ub85c \ud3f4\ubc31.",
+      "description": "One assistant turn's trace — events array + bookkeeping.\n\nUsed by W6 (shared page chip rendering) and the future W3-out resume\nendpoint to read the full event sequence.\n\n``linked_message_ids``: 이 turn에 노출된 assistant 메시지의 parsed UUID\n(``MessageResponse.id``와 동일 형식). 빈 배열/None이면 frontend는\nchronological turn 순서로 폴백.",
       "properties": {
         "assistant_msg_id": {
           "title": "Assistant Msg Id",
@@ -78041,6 +81921,27 @@
       "title": "TurnTraceResponse",
       "type": "object"
     },
+    "UnitPrice": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "pattern": "^(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,8})?$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "const": "USD",
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "title": "UnitPrice",
+      "type": "object"
+    },
     "UnreadCount": {
       "properties": {
         "by_org": {
@@ -78064,6 +81965,67 @@
     },
     "UpdateMarketplaceInstallationIn": {
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
+        },
         "strategy": {
           "enum": [
             "overwrite",
@@ -78973,7 +82935,7 @@
       "type": "object"
     },
     "UserResponse": {
-      "description": "User projection returned by auth endpoints + /me.\n\nMirrors ``CurrentUser`` plus a few read-only audit fields. Excludes\n``hashed_password`` and any reset/verify tokens \u2014 those never cross\nthe API boundary.",
+      "description": "User projection returned by auth endpoints + /me.\n\nMirrors ``CurrentUser`` plus a few read-only audit fields. Excludes\n``hashed_password`` and any reset/verify tokens — those never cross\nthe API boundary.",
       "properties": {
         "avatar_color": {
           "default": "mint",
@@ -79249,6 +83211,67 @@
         "source"
       ],
       "title": "VideoPart",
+      "type": "object"
+    },
+    "WebPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_domains": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Allowed Domains",
+          "type": "array"
+        },
+        "fetch_enabled": {
+          "default": false,
+          "title": "Fetch Enabled",
+          "type": "boolean"
+        },
+        "general_search_enabled": {
+          "default": false,
+          "title": "General Search Enabled",
+          "type": "boolean"
+        },
+        "max_mode": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "extended",
+            "deep"
+          ],
+          "title": "Max Mode",
+          "type": "string"
+        },
+        "monthly_fetch_limit": {
+          "default": 0,
+          "maximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Monthly Fetch Limit",
+          "type": "integer"
+        }
+      },
+      "title": "WebPolicy",
+      "type": "object"
+    },
+    "WebView": {
+      "properties": {
+        "policy": {
+          "$ref": "#/components/schemas/WebPolicy"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "policy",
+        "updated_at"
+      ],
+      "title": "WebView",
       "type": "object"
     },
     "Word": {

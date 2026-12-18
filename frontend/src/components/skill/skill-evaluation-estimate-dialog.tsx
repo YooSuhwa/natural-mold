@@ -1,7 +1,9 @@
 'use client'
+import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
+import { useState, useEffect } from 'react'
 import { Clock3 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 
 import {
   AlertDialog,
@@ -20,6 +22,10 @@ import { formatDisplayUsd } from '@/lib/utils/display-format'
 import type { SkillEvaluationRunEstimate } from '@/lib/types/skill-evaluation'
 
 type SkillEvaluationEstimateDialogProps = {
+  readonly triggerOnly?: boolean
+  readonly generating?: boolean
+  readonly quoted?: boolean
+  readonly failed?: boolean
   readonly open: boolean
   readonly setName: string
   readonly estimate: SkillEvaluationRunEstimate | null
@@ -40,6 +46,10 @@ function roundedSeconds(value: number): number {
 }
 
 export function SkillEvaluationEstimateDialog({
+  triggerOnly,
+  generating,
+  quoted,
+  failed,
   open,
   setName,
   estimate,
@@ -50,18 +60,31 @@ export function SkillEvaluationEstimateDialog({
   onOpenChange,
   onConfirm,
 }: SkillEvaluationEstimateDialogProps) {
+  const locale = useLocale()
   const t = useTranslations('skill.detailDialog.evaluation')
 
+  const intro = useTranslations('skill.intake')
+  const [paid, setPaid] = useState(false)
+  const [external, setExternal] = useState(false)
+  const [expired, setExpired] = useState(false)
+  useEffect(() => {
+    if (!estimate?.expires_at) return
+    const timer = setTimeout(
+      () => setExpired(true),
+      Math.max(0, Date.parse(estimate.expires_at) - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [estimate?.expires_at])
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-dvh overflow-auto">
         <AlertDialogHeader>
           <AlertDialogMedia>
             <Clock3 aria-hidden="true" />
           </AlertDialogMedia>
-          <AlertDialogTitle>{t('estimateTitle')}</AlertDialogTitle>
+          <AlertDialogTitle>{generating ? intro('generate') : t('estimateTitle')}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t('estimateDescription', { name: setName })}
+            {generating ? intro('generateHelp') : t('estimateDescription', { name: setName })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {estimate ? (
@@ -93,6 +116,14 @@ export function SkillEvaluationEstimateDialog({
                   {t('estimateSeconds', { count: roundedSeconds(estimate.timeout_seconds) })}
                 </dd>
               </div>
+              {estimate.call_timeout_seconds != null && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">{t('estimateCallTimeout')}</dt>
+                  <dd className="font-medium">
+                    {t('estimateSeconds', { count: estimate.call_timeout_seconds })}
+                  </dd>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">{t('estimateCost')}</dt>
                 <dd className="font-medium" data-testid="estimate-cost">
@@ -110,34 +141,83 @@ export function SkillEvaluationEstimateDialog({
                 </div>
               ) : null}
             </dl>
-            <label
-              htmlFor={BASELINE_TOGGLE_ID}
-              className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 p-3 text-sm"
-            >
-              <span className="flex flex-col gap-0.5">
-                <span id={BASELINE_LABEL_ID} className="font-medium">
-                  {t('estimateBaseline')}
+            {!generating && !triggerOnly && (
+              <label
+                htmlFor={BASELINE_TOGGLE_ID}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 p-3 text-sm"
+              >
+                <span className="flex flex-col gap-0.5">
+                  <span id={BASELINE_LABEL_ID} className="font-medium">
+                    {t('estimateBaseline')}
+                  </span>
+                  <span id={BASELINE_HINT_ID} className="text-xs text-muted-foreground">
+                    {t('estimateBaselineHint')}
+                  </span>
                 </span>
-                <span id={BASELINE_HINT_ID} className="text-xs text-muted-foreground">
-                  {t('estimateBaselineHint')}
-                </span>
-              </span>
-              <Checkbox
-                id={BASELINE_TOGGLE_ID}
-                checked={baselineComparison}
-                onCheckedChange={(next) => onBaselineComparisonChange(Boolean(next))}
-                disabled={isPending || isEstimating}
-                aria-labelledby={BASELINE_LABEL_ID}
-                aria-describedby={BASELINE_HINT_ID}
-                data-testid="estimate-baseline-toggle"
-              />
-            </label>
+                <Checkbox
+                  id={BASELINE_TOGGLE_ID}
+                  checked={baselineComparison}
+                  onCheckedChange={(next) => onBaselineComparisonChange(Boolean(next))}
+                  disabled={isPending || isEstimating}
+                  aria-labelledby={BASELINE_LABEL_ID}
+                  aria-describedby={BASELINE_HINT_ID}
+                  data-testid="estimate-baseline-toggle"
+                />
+              </label>
+            )}
+            {quoted && (
+              <div className="grid gap-2 text-body [overflow-wrap:anywhere]">
+                <p>{intro('revision', { id: estimate.revision_id ?? '—' })}</p>
+                <p>
+                  {intro('maximum', { count: estimate.max_model_calls ?? 0 })} ·{' '}
+                  {intro('expires', {
+                    date: estimate.expires_at
+                      ? formatDisplayDateTime(estimate.expires_at, { locale })
+                      : '—',
+                  })}
+                </p>
+                <label className="flex min-h-11 items-center gap-2">
+                  <Checkbox checked={paid} onCheckedChange={(v) => setPaid(Boolean(v))} />
+                  {intro('paid', { cost: estimate.maximum_usd ?? '—' })}
+                </label>
+                <label className="flex min-h-11 items-center gap-2">
+                  <Checkbox checked={external} onCheckedChange={(v) => setExternal(Boolean(v))} />
+                  {intro(
+                    generating
+                      ? 'generationExternal'
+                      : triggerOnly
+                        ? 'triggerExternal'
+                        : 'external',
+                    {
+                      provider:
+                        estimate.provider === 'openai'
+                          ? 'OpenAI'
+                          : estimate.provider === 'anthropic'
+                            ? 'Anthropic'
+                            : (estimate.provider ?? '—'),
+                    },
+                  )}
+                </label>
+                {(expired || failed) && <p role="alert">{intro('quoteError')}</p>}
+              </div>
+            )}
           </div>
         ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isPending}>{t('estimateCancel')}</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm} disabled={isPending || isEstimating}>
-            {isPending ? t('runAgainPending') : t('estimateConfirm')}
+          <AlertDialogAction
+            onClick={onConfirm}
+            disabled={
+              isPending ||
+              isEstimating ||
+              Boolean(quoted && (!external || !paid || expired || failed || !estimate?.quote_id))
+            }
+          >
+            {isPending
+              ? t('runAgainPending')
+              : generating
+                ? intro('generateConfirm')
+                : t('estimateConfirm')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -14,6 +14,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 describe('/settings/appearance permissions', () => {
   it('renders fully for a member with no capabilities and no permissions', async () => {
     apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/api/me/execution-timezone') return { timezone: null }
       if (path === '/api/me/settings') return { settings: [] }
       throw new ApiError(403, 'permission_required', 'x')
     })
@@ -22,6 +23,12 @@ describe('/settings/appearance permissions', () => {
     expect(screen.getByRole('button', { name: /다크/ })).toBeEnabled()
     expect(screen.getByRole('button', { name: /한국어/ })).toBeEnabled()
     expect(screen.queryByText('권한이 필요해요')).not.toBeInTheDocument()
-    await waitFor(() => expect(apiFetch.mock.calls).toEqual([['/api/me/settings']]))
+    await waitFor(() =>
+      expect(apiFetch.mock.calls.map((args) => args[0]).sort()).toEqual([
+        '/api/me/execution-timezone',
+        '/api/me/settings',
+      ]),
+    )
+    expect(await screen.findByRole('textbox', { name: '시간대 이름' })).toBeEnabled()
   })
 })

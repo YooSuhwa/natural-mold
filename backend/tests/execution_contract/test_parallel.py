@@ -189,3 +189,52 @@ async def test_v1_legacy_untracked_child_effect_blocks_second_send(db):
         finally:
             control._invocation.reset(token)
     assert len((await db.scalars(select(Effect))).all()) == 1
+
+
+async def test_nested_task_cannot_restart_at_root_with_instructions_disabled():
+    from langchain_core.messages import ToolMessage
+
+    from app.authz.org_context import OrgContext
+
+    ctx = OrgContext(user_id=uuid4(), tenant_id=uuid4(), org_id=uuid4())
+    lifecycle = control.ChildTaskLifecycle(ctx, uuid4(), uuid4(), "worker")
+    handler = AsyncMock()
+    token = control._invocation.set(control._Untracked(lifecycle, uuid4(), "parent", "ns"))
+    try:
+        result = await lifecycle.wrap_dispatch(
+            cast(
+                control.ToolCallRequest,
+                SimpleNamespace(
+                    runtime=SimpleNamespace(tool_call_id="nested"), tool_call={"id": "nested"}
+                ),
+            ),
+            handler,
+        )
+        assert isinstance(result, ToolMessage) and result.status == "error"
+        handler.assert_not_awaited()
+    finally:
+        control._invocation.reset(token)
+
+
+async def test_direct_task_is_bound_to_participant_and_original_deadline(db, monkeypatch, tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from app.child_tasks.errors import ChildTaskStopped
+    from app.child_tasks.persistence import _require_direct_child
+    from app.models.execution_contract import ExecutionRequest
+
+    monkeypatch.setattr(settings, "execution_contract_trials", None)
+    active = await adapter.activate(
+        db, tmp_path, monkeypatch, lambda a: {a.root_model: [], a.child_model: []}
+    )
+    run = await db.get_one(ConversationRun, active.seeded.run_id)
+    fence = fence_for_run(run)
+    child = active.seeded.child_agent_id
+    await _require_direct_child(db, fence.tenant, run.id, child)
+    with pytest.raises(ChildTaskStopped):
+        await _require_direct_child(db, fence.tenant, run.id, run.agent_id)
+    req = (await db.scalars(select(ExecutionRequest).filter_by(root_run_id=run.id))).one()
+    req.deadline = datetime.now(UTC) - timedelta(seconds=1)
+    await db.flush()
+    with pytest.raises(ChildTaskStopped):
+        await _require_direct_child(db, fence.tenant, run.id, child)

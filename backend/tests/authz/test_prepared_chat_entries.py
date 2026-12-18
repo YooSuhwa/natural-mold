@@ -52,6 +52,11 @@ pytest_plugins = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def isolated_fallbacks(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(prepared_conversation_start, "FALLBACKS", Counter())
+
+
 def _assert_prepared(harness: ekit.Harness, row: ConversationRun, *, sends: int) -> None:
     assert not prepared_conversation_start.FALLBACKS, prepared_conversation_start.FALLBACKS
     assert row.status == "completed", (row.status, row.error_code, row.error_message)

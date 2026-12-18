@@ -1,11 +1,17 @@
+import { UnconfirmedEffectContext } from '../../context/unconfirmed-effect'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import enMessages from '../../../../../messages/en.json'
 import { SearchRender } from '../search-tool-ui'
 
 vi.mock('next-intl', () => ({
   useLocale: () => 'ko-KR',
   useTranslations: () => (key: string, params?: Record<string, unknown>) =>
-    params ? `${key}(${Object.values(params).join('/')})` : key,
+    key === 'failure.temporary'
+      ? enMessages.chat.toolCall.search.failure.temporary
+      : params
+        ? `${key}(${Object.values(params).join('/')})`
+        : key,
 }))
 
 const DONE = { type: 'complete' } as const
@@ -102,3 +108,53 @@ describe('SearchRender', () => {
     expect(screen.getByText('running')).toBeInTheDocument()
   })
 })
+
+it('distinguishes direct provider excerpts from a fetched document', () => {
+  render(
+    <SearchRender
+      toolName="tavily_search"
+      args={{ query: 'q' }}
+      result={JSON.stringify({ results: [{ title: 'Source', url: 'https://example.org' }] })}
+      status={DONE}
+    />,
+  )
+  expect(screen.getByText('countByProvider(Tavily/1)')).toBeInTheDocument()
+  expect(screen.getByText('excerpts')).toBeInTheDocument()
+})
+
+it.each([
+  ['search_connection_changed', 'failure.changed'],
+  ['price_required', 'failure.company'],
+  ['provider_disabled', 'failure.policy'],
+  ['Use the approved organization search connection.', 'failure.connection'],
+  ['search_access_revoked', 'failure.policy'],
+  ['capability_unsupported', 'failure.period'],
+  ['execution_path_unsupported', 'failure.unsupported'],
+  ['search_already_dispatched', 'failure.unconfirmed'],
+  ['search_outcome_unknown', 'failure.unconfirmed'],
+  ['Error: https://example.org/private', 'failure.unknown'],
+])('shows a safe action when search stops (%s)', (message, key) => {
+  render(
+    <SearchRender toolName="tavily_search" args={{ query: 'q' }} result={message} status={DONE} />,
+  )
+  expect(screen.getByText(key)).toBeInTheDocument()
+  expect(screen.queryByText(message)).not.toBeInTheDocument()
+  expect(screen.queryByText('excerpts')).not.toBeInTheDocument()
+})
+
+it.each([
+  ['research_search', 'Research search could not be completed. Retry later.'],
+  ['tavily_search', 'Research search could not be completed. Retry later.'],
+  ['research_search', 'Search provider refused the request (HTTP 400).'],
+])(
+  'uses the run outcome instead of suggesting another %s request when delivery is uncertain',
+  (toolName, error) => {
+    render(
+      <UnconfirmedEffectContext.Provider value={true}>
+        <SearchRender toolName={toolName} args={{ query: 'q' }} result={error} status={DONE} />
+      </UnconfirmedEffectContext.Provider>,
+    )
+    expect(screen.getByText('failure.unconfirmed')).toBeVisible()
+    expect(screen.queryByText(/retry later/i)).toBeNull()
+  },
+)

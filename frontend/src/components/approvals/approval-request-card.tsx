@@ -217,6 +217,18 @@ function RequestFields({
       })
     )
       return
+    if (request.kind === 'skill_intake_review') {
+      const args = actions[0]?.args
+      if (
+        !args ||
+        typeof args !== 'object' ||
+        !('decision_digest' in args) ||
+        typeof args.decision_digest !== 'string' ||
+        decisions.length !== 1
+      )
+        return
+      decisions = [{ ...decisions[0], decision_digest: args.decision_digest }]
+    }
     decide.submit(decisions, {
       onSuccess: () => {
         toast.success(confirmation(decisions))

@@ -126,3 +126,20 @@ export interface InvitationCreate {
 
 export type MemberLimitChanges = { week?: string | null; month?: string | null }
 export type VersionedUsageLimit = UsageLimitView & { version: string | null }
+
+export interface WebPolicy {
+  general_search_enabled: boolean
+  fetch_enabled: boolean
+  monthly_fetch_limit: number
+  allowed_domains: string[]
+  max_mode: 'standard' | 'extended' | 'deep'
+}
+export interface WebPolicyView {
+  policy: WebPolicy
+  updated_at: string
+}
+export interface ResearchReadiness {
+  providers: Record<ResearchSearchProvider, { ready: boolean; reason: string | null }>
+  remaining: number
+  resets_at: string
+}

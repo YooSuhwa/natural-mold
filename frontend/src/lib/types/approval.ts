@@ -7,7 +7,8 @@ export type ApprovalSource =
   | 'subagent'
   | 'workflow'
   | 'registration'
-export type ApprovalKind = 'tool' | 'business' | 'registration'
+  | 'skill_intake'
+export type ApprovalKind = 'tool' | 'business' | 'registration' | 'skill_intake_review'
 export type ApprovalDecisionType = 'approve' | 'edit' | 'reject'
 
 export interface ApprovalAction {
@@ -66,6 +67,7 @@ export interface ApprovalPage {
 }
 
 export interface InboxDecision {
+  decision_digest?: string
   type: ApprovalDecisionType
   edited_action?: { args: Record<string, unknown> }
   message?: string

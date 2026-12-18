@@ -22,6 +22,7 @@ from typing import IO, Any, Final
 
 from app.config import settings
 from app.skills.inspector import SkillMetadataError, parse_skill_md
+from app.skills.package_hash import PackageHashError, is_excluded_package_path, register_path
 
 _ZIP_READ_CHUNK_BYTES: Final = 1024 * 1024
 
@@ -122,6 +123,7 @@ def extract_package(zip_bytes: bytes, target_dir: Path) -> PackageInfo:
         file_count = 0
         has_scripts = False
 
+        seen: dict[str, str] = {}
         for member in zf.infolist():
             if member.is_dir():
                 continue
@@ -129,14 +131,20 @@ def extract_package(zip_bytes: bytes, target_dir: Path) -> PackageInfo:
 
             rel = member.filename
             if prefix:
-                if not rel.startswith(prefix):
+                if not rel.startswith(prefix + "/"):
                     continue
-                rel = rel[len(prefix) :].lstrip("/\\")
+                rel = rel[len(prefix) + 1 :]
             if not rel:
                 continue
 
             file_count += 1
             _raise_if_too_many_files(file_count)
+            try:
+                rel = register_path(seen, rel)
+            except PackageHashError as exc:
+                raise PackageError(exc.reason) from None
+            if is_excluded_package_path(rel):
+                continue
             target = (target_dir / rel).resolve()
             try:
                 target.relative_to(target_dir)
@@ -148,7 +156,7 @@ def extract_package(zip_bytes: bytes, target_dir: Path) -> PackageInfo:
             files.append(rel.replace("\\", "/"))
             total_bytes += written_bytes
 
-            if rel.startswith("scripts/") and rel.endswith(".py"):
+            if rel.lower().endswith((".py", ".js", ".mjs", ".cjs")):
                 has_scripts = True
 
     name = (

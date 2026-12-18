@@ -2,7 +2,7 @@ import { act } from '@testing-library/react'
 
 import { AgentReadinessGate } from '@/components/readiness/agent-readiness-gate'
 import { announceAgentNotReady } from '@/lib/chat/agent-not-ready-signal'
-import { render, screen } from '../../test-utils'
+import { render, screen, userEvent } from '../../test-utils'
 
 const readiness = vi.hoisted(() => ({ get: vi.fn(), notifyOwner: vi.fn(), summary: vi.fn() }))
 vi.mock('@/lib/api/readiness', () => ({ readinessApi: readiness }))
@@ -34,4 +34,38 @@ describe('AgentReadinessGate (S21 on the chat screen)', () => {
       await screen.findByText('필수 항목을 쓸 수 없어 대화를 시작할 수 없어요'),
     ).toBeInTheDocument()
   })
+})
+
+it('separates search accounts and availability from chat readiness', async () => {
+  readiness.get.mockResolvedValue({
+    overall: 'ready',
+    items: [
+      {
+        agent_id: 'agent-1',
+        id: 'search',
+        name: '조사',
+        kind: 'tool',
+        required: false,
+        result: 'ready',
+        search_accounts: { tavily: false, searxng: true },
+      },
+      {
+        agent_id: 'agent-1',
+        id: 'news',
+        name: '뉴스',
+        kind: 'tool',
+        required: false,
+        result: 'ready',
+        search_accounts: { owner: true },
+      },
+    ],
+  })
+  const user = userEvent.setup()
+  render(<AgentReadinessGate agentId="agent-1" />)
+  await user.click(await screen.findByRole('button', { name: '검색 연결과 비용' }))
+  expect(await screen.findByText('Tavily · 회사 부담 · 사용 불가')).toBeInTheDocument()
+  expect(screen.getByText('SearXNG · 조직 승인 주소 · 사용 가능')).toBeInTheDocument()
+  expect(screen.getByText('소유자 계정 · 사용 가능')).toBeInTheDocument()
+  expect(screen.queryByText('모든 항목을 바로 쓸 수 있어요')).not.toBeInTheDocument()
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
 })

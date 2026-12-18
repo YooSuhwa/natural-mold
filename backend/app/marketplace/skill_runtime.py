@@ -106,6 +106,7 @@ class SkillRuntimeDescriptor:
     revision_id: uuid.UUID | None = None
     installed_sha256: str | None = None
     inspection_digest: str | None = None
+    inspection: dict[str, Any] | None = None
 
 
 @dataclass
@@ -143,6 +144,7 @@ class SkillToolContext:
         default_factory=dict, kw_only=True
     )
     document_script: Path | None = field(default=None, kw_only=True)
+    recheck: Callable[[], Awaitable[None]] | None = field(default=None, kw_only=True)
     requires_sandbox: bool = field(default=False, kw_only=True)
     tenant_id: uuid.UUID = field(kw_only=True)
 
@@ -219,7 +221,12 @@ def _materialize_skill(descriptor: SkillRuntimeDescriptor, runtime_root: Path) -
         target.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, target / "SKILL.md")
     else:
-        shutil.copytree(src, target, symlinks=False)
+        from app.skills.package_hash import manifest
+
+        for rel, body in manifest(src):
+            dest = target / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
 
 
 def _build_descriptor_from_skill_dict(
@@ -254,6 +261,7 @@ def _build_descriptor_from_skill_dict(
         installed_sha256=raw.get("installed_sha256"),
         inspection_digest=raw.get("_inspection"),
         original_storage_path=original,
+        inspection=raw.get("inspection"),
         runtime_storage_path=original,
         execution_profile=(
             raw.get("execution_profile") if isinstance(raw.get("execution_profile"), dict) else None

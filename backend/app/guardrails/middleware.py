@@ -523,6 +523,9 @@ class GuardrailMiddleware(AgentMiddleware):
         return response
 
     async def _guard_tool_message(self, message: ToolMessage) -> ToolMessage:
+        from app.guardrails.public_sources import safe_tool_result
+
+        message = safe_tool_result(message)
         slots = message_texts(0, message)
         results = await self.guard.check(
             [text for _, text in slots],

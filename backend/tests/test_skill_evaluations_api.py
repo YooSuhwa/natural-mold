@@ -154,6 +154,7 @@ async def test_estimate_baseline_off_uses_two_calls(
     assert baseline_off.json()["uses_baseline_comparison"] is False
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_estimate_and_create_run(
     client: AsyncClient,
     db: AsyncSession,
@@ -189,6 +190,7 @@ async def test_estimate_and_create_run(
     assert evaluation_worker.reserved_slots == 0
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_create_run_returns_queue_full_when_worker_rejects(
     client: AsyncClient,
     db: AsyncSession,
@@ -235,6 +237,7 @@ async def test_create_run_returns_queue_full_when_worker_rejects(
     assert runs.json() == []
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_cancel_queued_run(
     client: AsyncClient,
     db: AsyncSession,
@@ -259,6 +262,7 @@ async def test_cancel_queued_run(
     assert response.json()["cancellation_reason"] == "user"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_cancel_running_run_sets_cancellation_timestamp(
     client: AsyncClient,
     db: AsyncSession,
@@ -287,6 +291,7 @@ async def test_cancel_running_run_sets_cancellation_timestamp(
     assert response.json()["cancellation_requested_at"] is not None
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_create_run_requires_required_credential_binding(
     client: AsyncClient,
     db: AsyncSession,
@@ -316,6 +321,7 @@ async def test_create_run_requires_required_credential_binding(
     assert response.json()["error"]["code"] == "MARKETPLACE_CREDENTIAL_REQUIRED"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_create_run_requires_system_llm_before_run_row(
     client: AsyncClient,
     db: AsyncSession,

@@ -427,7 +427,9 @@ async def resolve_effective_policy(
 
     if agent_id is not None:
         result = await db.execute(
-            select(AgentMemorySettings).where(AgentMemorySettings.agent_id == agent_id)
+            select(AgentMemorySettings)
+            .execution_options(populate_existing=True)
+            .where(AgentMemorySettings.agent_id == agent_id)
         )
         agent_settings = result.scalar_one_or_none()
         if agent_settings is not None:
@@ -695,6 +697,22 @@ async def delete_memory_record(
     return await memory_lifecycle.delete_one(db, context=context, memory_id=memory_id) is not None
 
 
+async def _check_proposal_write(
+    db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | None, scope: str, scheduled: bool
+) -> None:
+    policy = await resolve_effective_policy(
+        db, context=context, agent_id=agent_id, persist_defaults=False
+    )
+    axes = await record_axes(db, context, agent_id, peek=True)
+    if (
+        policy.write_policy == "off"
+        or policy.allowed_scopes not in ("both", scope)
+        or axes["records"] == "off"
+        or (scheduled and (scope != "agent" or policy.trigger_write_policy == "off"))
+    ):
+        raise ValidationError("MEMORY_WRITE_DISABLED", "현재 설정에서는 기억을 저장할 수 없습니다.")
+
+
 async def create_memory_proposal(
     db: AsyncSession,
     *,
@@ -724,6 +742,13 @@ async def create_memory_proposal(
         conversation_id=payload.conversation_id,
         context=context,
         shared=shared_ids(agent, context),
+    )
+    await _check_proposal_write(
+        db,
+        context,
+        payload.agent_id,
+        payload.scope,
+        bool(shape and (shape.flags or {}).get("scheduled_write")),
     )
     proposal = MemoryProposal(
         user_id=context.user_id,
@@ -856,6 +881,13 @@ async def approve_memory_proposal(
         PrivateResourceActor(
             user_id=context.user_id, org_id=context.org_id, tenant_id=context.tenant_id
         ),
+    )
+    await _check_proposal_write(
+        db,
+        context,
+        proposal.agent_id,
+        proposal.scope,
+        bool((proposal.flags or {}).get("scheduled_write")),
     )
     final_content = content if content is not None else proposal.content
     final_reason = reason if reason is not None else proposal.reason

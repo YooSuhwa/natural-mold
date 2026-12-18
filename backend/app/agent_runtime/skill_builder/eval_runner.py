@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass
 from math import sqrt
 from pathlib import Path
 from typing import Final
-
-from anyio.to_thread import run_sync
 
 from app.agent_runtime.skill_builder.eval_limits import MAX_EVAL_COMMAND_CHARS
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
@@ -21,24 +18,6 @@ REQUIRED_GRADER_RESULT_KEYS: Final = (
     "timing",
     "claims",
     "eval_feedback",
-)
-_POLICY_PROBE_MARKER: Final = "MOLDY_EVAL_POLICY_OK"
-_POLICY_PROBE_OUTPUT_FILE: Final = "eval-policy-probe.txt"
-_POLICY_PROBE_SCRIPT: Final = "scripts/moldy_eval_policy_probe.py"
-_POLICY_PROBE_CODE: Final = "\n".join(
-    (
-        "import os",
-        "import pathlib",
-        "cwd = pathlib.Path.cwd().resolve()",
-        "home = pathlib.Path(os.environ['HOME']).resolve()",
-        "pythonpath = pathlib.Path(os.environ['PYTHONPATH']).resolve()",
-        "output_dir = pathlib.Path(os.environ['SKILL_OUTPUT_DIR']).resolve()",
-        "outputs_dir = pathlib.Path(os.environ['OUTPUTS_DIR']).resolve()",
-        "if home != cwd or pythonpath != cwd or output_dir != outputs_dir:",
-        "    raise SystemExit('scoped env mismatch')",
-        f"(output_dir / '{_POLICY_PROBE_OUTPUT_FILE}').write_text('ok')",
-        f"print('{_POLICY_PROBE_MARKER}')",
-    )
 )
 
 
@@ -84,6 +63,8 @@ async def run_eval_skill_command(
         return f"Error: evaluation command exceeds {MAX_EVAL_COMMAND_CHARS} characters."
     if (skill_slug is None) == (skill_directory is None):
         raise EvalRuntimePolicyError("provide exactly one skill slug or skill directory")
+    if ctx.audit_kind == "skill_evaluation":
+        return "Error: test_approval_required"
     tool = _create_skill_execute_tool(ctx)
     directory = skill_directory or f"/runtime/{ctx.thread_id}/skills/{skill_slug}/"
     result = await tool.ainvoke(
@@ -96,19 +77,8 @@ async def run_eval_skill_command(
 
 
 async def run_eval_runtime_policy_probe(ctx: SkillToolContext) -> None:
-    if not ctx.descriptors:
-        return
-    skill_slug, descriptor = next(iter(ctx.descriptors.items()))
-    await run_sync(
-        _write_policy_probe_script,
-        descriptor.runtime_storage_path / _POLICY_PROBE_SCRIPT,
-    )
-    command = f"python {shlex.quote(_POLICY_PROBE_SCRIPT)}"
-    result = await run_eval_skill_command(ctx, skill_slug=skill_slug, command=command)
-    if result.startswith("Error:"):
-        raise EvalRuntimePolicyError(result.strip())
-    if _POLICY_PROBE_MARKER not in {line.strip() for line in result.splitlines()}:
-        raise EvalRuntimePolicyError("evaluation runtime policy probe did not complete")
+    if any(not d.runtime_storage_path.is_dir() for d in ctx.descriptors.values()):
+        raise EvalRuntimePolicyError("skill mount unavailable")
 
 
 def aggregate_benchmark(
@@ -135,11 +105,6 @@ def aggregate_benchmark(
         "with_skill_stddev_score": with_stats["stddev"],
         "without_skill_stddev_score": without_stats["stddev"],
     }
-
-
-def _write_policy_probe_script(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_POLICY_PROBE_CODE, encoding="utf-8")
 
 
 def validate_grader_result[GraderResultT: Mapping[str, object]](

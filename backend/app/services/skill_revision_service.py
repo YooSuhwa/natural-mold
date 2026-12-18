@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import shutil
 import uuid
 import zipfile
 import zlib
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import yaml
 from anyio.to_thread import run_sync
@@ -24,14 +22,9 @@ from app.services.skill_revision_storage import write_skill_revision_snapshot
 from app.skills import service as skill_service
 from app.skills.display_limits import DISPLAY_TEXT_SNIFF_BYTES, MAX_DISPLAY_TEXT_BYTES
 from app.skills.inspector import parse_skill_md
-from app.skills.moldy_metadata import (
-    credential_requirements_from_metadata,
-    execution_profile_from_metadata,
-    parse_moldy_metadata_content,
-)
 from app.skills.package_metadata import refresh_package_metadata, sync_frontmatter
-from app.skills.packager import PackageError, extract_package
-from app.storage.paths import company_storage_value, resolve_data_path
+from app.skills.packager import PackageError
+from app.storage.paths import company_storage_value
 
 MAX_REVISION_FILE_PATH_CHARS = 4096
 
@@ -51,9 +44,18 @@ async def create_revision_for_skill(
     compatibility_result: dict[str, JsonValue] | None = None,
     evaluation_summary: dict[str, JsonValue] | None = None,
     metadata_json: dict[str, JsonValue] | None = None,
+    replace_requirements: bool = False,
 ) -> SkillRevision:
     revision_number = await _next_revision_number(db, skill.id)
     snapshot = await write_skill_revision_snapshot(skill, revision_number=revision_number)
+    from app.skills.intake.evaluation import quality
+
+    body = skill_service.get_file_bytes(skill, "SKILL.md").decode("utf-8", errors="replace")
+    metadata_json = {
+        **(metadata_json or {}),
+        "execution_tree_hash": snapshot.tree_hash,
+        "quality": quality(body, (skill.package_metadata or {}).get("files", [])),
+    }
     revision = SkillRevision(
         skill_id=skill.id,
         user_id=user_id,
@@ -77,8 +79,16 @@ async def create_revision_for_skill(
     )
     db.add(revision)
     await db.flush()
+    if not replace_requirements:
+        from app.services.skill_requirements import inherit
+
+        await inherit(db, skill, restored_from_revision_id or parent_revision_id, revision.id)
     skill.current_revision_id = revision.id
     await db.flush()
+    if operation.startswith("manual_") or operation in ("rollback", "create"):
+        from app.skills.intake.workflow import revision_changed
+
+        await revision_changed(db, skill, initial=operation == "create")
     return revision
 
 
@@ -144,9 +154,16 @@ async def rollback_to_revision(
     if snapshot_pruned(revision):
         raise SkillRevisionRollbackUnsupported("revision snapshot was pruned")
     parent_revision_id = skill.current_revision_id
+    from app.skills.intake.archive import protected_archive
+
+    checked = await protected_archive(db, context, skill, revision, restore=True)
     try:
-        zip_bytes = await run_sync(
-            _read_revision_bytes, company_storage_value(revision.object_key, skill.tenant_id)
+        zip_bytes = (
+            checked
+            if checked is not None
+            else await run_sync(
+                _read_revision_bytes, company_storage_value(revision.object_key, skill.tenant_id)
+            )
         )
     except FileNotFoundError as exc:
         raise SkillRevisionSnapshotMissing("revision snapshot file is missing") from exc
@@ -164,14 +181,16 @@ async def rollback_to_revision(
         if not skill.storage_path:
             raise SkillRevisionRollbackUnsupported("package skill has no storage path")
         await run_sync(_validate_package_snapshot, zip_bytes)
-        await run_sync(
-            _replace_package_files,
-            company_storage_value(skill.storage_path, skill.tenant_id),
-            zip_bytes,
-        )
+        from functools import partial
+
+        from app.skills.staging import replace_files
+
+        try:
+            await run_sync(partial(replace_files, db, skill, archive=zip_bytes))
+        except (PackageError, yaml.YAMLError) as exc:
+            raise SkillRevisionSnapshotMissing("revision snapshot package is invalid") from exc
         refresh_package_metadata(skill)
         sync_frontmatter(skill, skill_service.get_file_bytes(skill, "SKILL.md"))
-        _sync_moldy_runtime_columns(skill)
         skill.last_modified_at = datetime.now(UTC).replace(tzinfo=None)
         await db.flush()
     return await create_revision_for_skill(
@@ -199,7 +218,9 @@ def snapshot_pruned(revision: SkillRevision) -> bool:
     return bool((revision.metadata_json or {}).get("snapshot_pruned"))
 
 
-async def list_revision_files(revision: SkillRevision) -> list[tuple[str, int, bool]] | None:
+async def list_revision_files(
+    revision: SkillRevision, *, checked: bytes | None = None
+) -> list[tuple[str, int, bool]] | None:
     """리비전 스냅샷 zip의 파일 목록 — (path, size, is_binary).
 
     디스크 추출 없이 central directory + head sniff만 랜덤 액세스로 읽는다
@@ -209,10 +230,14 @@ async def list_revision_files(revision: SkillRevision) -> list[tuple[str, int, b
     처리해 500 대신 명시 응답을 낸다).
     """
 
-    return await run_sync(_list_revision_files_sync, revision.object_key)
+    return await run_sync(
+        _list_revision_files_sync, checked if checked is not None else revision.object_key
+    )
 
 
-async def load_revision_file_content(revision: SkillRevision, relative_path: str) -> str | None:
+async def load_revision_file_content(
+    revision: SkillRevision, relative_path: str, *, checked: bytes | None = None
+) -> str | None:
     """리비전 스냅샷의 단일 파일 텍스트 — 열거 경로와 **정확 일치**할 때만.
 
     traversal은 매칭 실패(None→404)로 끝난다. 바이너리(널바이트)·상한 초과·
@@ -220,12 +245,20 @@ async def load_revision_file_content(revision: SkillRevision, relative_path: str
     상한 정본은 app.skills.display_limits).
     """
 
-    return await run_sync(_load_revision_file_content_sync, revision.object_key, relative_path)
+    return await run_sync(
+        _load_revision_file_content_sync,
+        checked if checked is not None else revision.object_key,
+        relative_path,
+    )
 
 
-def _list_revision_files_sync(object_key: str) -> list[tuple[str, int, bool]] | None:
+def _list_revision_files_sync(object_key: str | bytes) -> list[tuple[str, int, bool]] | None:
     try:
-        archive = zipfile.ZipFile(_revision_snapshot_path(object_key))
+        archive = zipfile.ZipFile(
+            BytesIO(object_key)
+            if isinstance(object_key, bytes)
+            else _revision_snapshot_path(object_key)
+        )
     except (FileNotFoundError, zipfile.BadZipFile):
         return None
     entries: list[tuple[str, int, bool]] = []
@@ -245,9 +278,13 @@ def _list_revision_files_sync(object_key: str) -> list[tuple[str, int, bool]] | 
     return entries
 
 
-def _load_revision_file_content_sync(object_key: str, relative_path: str) -> str | None:
+def _load_revision_file_content_sync(object_key: str | bytes, relative_path: str) -> str | None:
     try:
-        archive = zipfile.ZipFile(_revision_snapshot_path(object_key))
+        archive = zipfile.ZipFile(
+            BytesIO(object_key)
+            if isinstance(object_key, bytes)
+            else _revision_snapshot_path(object_key)
+        )
     except (FileNotFoundError, zipfile.BadZipFile):
         return None
     with archive:
@@ -265,20 +302,6 @@ def _load_revision_file_content_sync(object_key: str, relative_path: str) -> str
         if len(raw) > MAX_DISPLAY_TEXT_BYTES or b"\x00" in raw:
             return None
         return raw.decode("utf-8", errors="replace")
-
-
-def _sync_moldy_runtime_columns(skill: Skill) -> None:
-    try:
-        raw = skill_service.get_file_bytes(skill, "agents/moldy.yaml").decode("utf-8")
-    except FileNotFoundError:
-        metadata: dict[str, JsonValue] = {}
-    else:
-        parsed, _issues = parse_moldy_metadata_content(raw)
-        metadata = parsed
-    requirements = credential_requirements_from_metadata(metadata)
-    profile = execution_profile_from_metadata(metadata)
-    skill.credential_requirements = [dict(item) for item in requirements] or None
-    skill.execution_profile = dict(profile) or None
 
 
 class SkillRevisionNotFound(LookupError):
@@ -333,16 +356,3 @@ def _validate_package_snapshot(zip_bytes: bytes) -> None:
         parse_skill_md(skill_md, require_metadata=True)
     except (ValueError, yaml.YAMLError) as exc:
         raise SkillRevisionSnapshotMissing("revision snapshot SKILL.md is invalid") from exc
-
-
-def _replace_package_files(storage_path: str, zip_bytes: bytes) -> None:
-    root = resolve_data_path(storage_path)
-    with TemporaryDirectory() as temp_dir:
-        extracted = Path(temp_dir) / "skill"
-        try:
-            extract_package(zip_bytes, extracted)
-        except (PackageError, yaml.YAMLError) as exc:
-            raise SkillRevisionSnapshotMissing("revision snapshot package is invalid") from exc
-        if root.exists():
-            shutil.rmtree(root)
-        shutil.copytree(extracted, root)

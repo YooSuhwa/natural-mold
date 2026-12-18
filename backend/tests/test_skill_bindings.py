@@ -128,6 +128,7 @@ async def _make_credential(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_requirements_empty_when_skill_has_none(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -141,6 +142,7 @@ async def test_requirements_empty_when_skill_has_none(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_requirements_lists_skill_entries(client: AsyncClient, db: AsyncSession) -> None:
     await _make_test_user(db)
     skill = await _make_skill(db, user_id=TEST_USER_ID, requirements=[_SRT_REQUIREMENT])
@@ -157,6 +159,7 @@ async def test_requirements_lists_skill_entries(client: AsyncClient, db: AsyncSe
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_bindings_empty_for_new_skill(client: AsyncClient, db: AsyncSession) -> None:
     await _make_test_user(db)
     skill = await _make_skill(db, user_id=TEST_USER_ID, requirements=[_SRT_REQUIREMENT])
@@ -168,6 +171,7 @@ async def test_bindings_empty_for_new_skill(client: AsyncClient, db: AsyncSessio
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_binding_create_and_update_idempotent(client: AsyncClient, db: AsyncSession) -> None:
     await _make_test_user(db)
     skill = await _make_skill(db, user_id=TEST_USER_ID, requirements=[_SRT_REQUIREMENT])
@@ -205,6 +209,7 @@ async def test_binding_create_and_update_idempotent(client: AsyncClient, db: Asy
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_binding_rejects_other_user_credential(client: AsyncClient, db: AsyncSession) -> None:
     await _make_test_user(db)
     other = await _make_user(db, email="other@test.com")
@@ -221,6 +226,7 @@ async def test_binding_rejects_other_user_credential(client: AsyncClient, db: As
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_binding_rejects_definition_key_mismatch(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -238,6 +244,7 @@ async def test_binding_rejects_definition_key_mismatch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_binding_rejects_system_credential(client: AsyncClient, db: AsyncSession) -> None:
     await _make_test_user(db)
     skill = await _make_skill(db, user_id=TEST_USER_ID, requirements=[_SRT_REQUIREMENT])
@@ -259,6 +266,7 @@ async def test_binding_rejects_system_credential(client: AsyncClient, db: AsyncS
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_binding_unknown_requirement_key_returns_400(
     client: AsyncClient, db: AsyncSession
 ) -> None:
@@ -276,6 +284,7 @@ async def test_binding_unknown_requirement_key_returns_400(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_delete_binding_idempotent(client: AsyncClient, db: AsyncSession) -> None:
     await _make_test_user(db)
     skill = await _make_skill(db, user_id=TEST_USER_ID, requirements=[_SRT_REQUIREMENT])

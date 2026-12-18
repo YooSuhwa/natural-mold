@@ -40,6 +40,7 @@ async def test_lock_marketplace_item_install_uses_row_lock_on_postgres(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_install_rechecks_existing_installation_after_item_lock(
     client: AsyncClient,
     db: AsyncSession,

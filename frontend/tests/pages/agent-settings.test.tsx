@@ -50,6 +50,7 @@ vi.mock('@/lib/hooks/use-agents', () => ({
   useDeleteAgent: () => ({ mutateAsync: mockDeleteAgent, isPending: false }),
   useToggleFavorite: () => ({ mutate: vi.fn() }),
   useGenerateAgentImage: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  usePromptEstimate: () => ({ isPending: false, mutate: vi.fn() }),
   useToolManifestPreview: () => ({ isPending: true }),
 }))
 

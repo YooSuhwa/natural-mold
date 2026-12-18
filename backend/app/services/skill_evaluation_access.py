@@ -1,22 +1,4 @@
-"""``SkillEvaluationAccessPlanner``: the skill evaluation run's decisions (plan 11.0; F-13).
-
-An evaluation run executes a skill's scripts with credentials outside any request, so
-the worker re-decides it when it executes, not only when the run was created:
-
-* the skill is the evaluation creator's private row in its persisted organization
-  (``resolve_private_actor``: membership, company and account still active);
-* the creator still holds ``skill#can_edit`` on it (enforced types only; legacy and
-  shadow keep the owner-scoped load as the answer, shadow samples it);
-* credentials are the creator's own skill bindings (``resolve_runtime_credentials`` in
-  the creator's scope, private rows only), and their values feed the run's secret
-  redaction (``SkillToolContext`` secret set) as before.
-
-A denial is a ``SkillEvaluationExecutionError``: the worker fails the run before the
-evaluator starts. An undecidable run (OpenFGA down, the process service not running) is
-``SkillEvaluationAuthzUnavailable``: failed with the retryable ``authz_unavailable`` code
-and audit ``reason_code=AUTHZ_UNAVAILABLE`` (the in-memory queue has no requeue; the
-user re-runs it), never an unhandled error.
-"""
+"""Authorize the private skill again in the worker. Answer comparisons never mount credentials."""
 
 from __future__ import annotations
 
@@ -40,7 +22,6 @@ from app.exceptions import AppError
 from app.marketplace.skill_runtime import (
     SkillToolContext,
     build_skill_runtime_context,
-    resolve_runtime_credentials,
 )
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun
@@ -93,7 +74,7 @@ class SkillEvaluationAccessPlanner:
     async def runtime_context(
         self, db: AsyncSession, run: SkillEvaluationRun, target: AuthorizedEvaluationSkill
     ) -> SkillToolContext:
-        """The creator's skill mount and own credential bindings."""
+        """The creator's skill mount without credential bindings."""
         skill, organization = target.skill, target.organization
         descriptor = skill_service.to_runtime_dict(skill)
         if skill.execution_profile:
@@ -117,10 +98,6 @@ class SkillEvaluationAccessPlanner:
         )
         context.run_id = str(run.id)
         context.audit_kind = "skill_evaluation"
-        try:
-            await resolve_runtime_credentials(context, db=db, cfg=cfg)
-        except AppError as exc:
-            raise SkillEvaluationExecutionError(exc.message) from exc
         return context
 
 

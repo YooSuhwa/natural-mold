@@ -49,6 +49,7 @@ from app.error_codes import (
 )
 from app.exceptions import AppError
 from app.marketplace.access import ItemAuthorizer, can_install_item
+from app.marketplace.dependency_plans import needs_evidence, require_evidence
 from app.marketplace.install.agent_blueprint import (
     _install_agent_blueprint_item,
     _overwrite_agent_blueprint_installation,
@@ -66,7 +67,7 @@ from app.marketplace.install.skill import (
     _refresh_skill_installation_bindings,
 )
 from app.marketplace.install.snapshot import _rmtree_skill_storage
-from app.marketplace.install.source_gate import installable_source
+from app.marketplace.install.source_gate import installable_source, recheck_locked_source
 from app.marketplace.install_locks import lock_marketplace_item_install
 from app.marketplace.schemas import (
     InstallMarketplaceItemIn,
@@ -123,8 +124,10 @@ async def install_item(
             )
             raise marketplace_item_not_found()
 
-    version = await _resolve_version(db, item=item, version_id=body.version_id)
     await lock_marketplace_item_install(db, item_id=item.id)
+    item = await recheck_locked_source(db, item, context, user, authorize)
+    version = await _resolve_version(db, item=item, version_id=body.version_id)
+    await require_evidence(db, context, version, body)
 
     if item.resource_type == "mcp":
         return await _install_mcp_item(
@@ -150,29 +153,37 @@ async def install_item(
         logger.info("marketplace_install_unsupported_resource_type %s", item.resource_type)
         raise marketplace_item_not_found()
 
+    from app.skills.intake.evidence import legacy_write
+
     existing = await _existing_installation(db, item=item, user=user, context=context)
-    if existing is not None:
-        if body.install_mode == "reuse_or_update":
-            if existing.installed_skill_id is None:
-                raise marketplace_item_not_found()
-            skill = await db.scalar(
-                private_scoped(
-                    select(Skill).where(Skill.id == existing.installed_skill_id), Skill, context
-                )
+    if existing is not None and body.install_mode == "reuse_or_update":
+        if existing.installed_skill_id is None:
+            raise marketplace_item_not_found()
+        skill = await db.scalar(
+            private_scoped(
+                select(Skill).where(Skill.id == existing.installed_skill_id), Skill, context
             )
-            if skill is None:
-                raise marketplace_item_not_found()
-            return await _refresh_skill_installation_bindings(
-                db,
-                installation=existing,
-                skill=skill,
-                user=user,
-                body=body,
-                context=context,
-            )
-        if body.install_mode == "overwrite_existing":
-            await _remove_install_artifacts(db, existing, context)
-            await db.flush()
+        )
+        if skill is None:
+            raise marketplace_item_not_found()
+        if existing.install_status == "needs_setup" and version.id == existing.version_id:
+            from app.skills.intake.evidence import verify
+
+            await verify(db, context, skill)
+        else:
+            await legacy_write(db, context)
+        return await _refresh_skill_installation_bindings(
+            db,
+            installation=existing,
+            skill=skill,
+            user=user,
+            body=body,
+            context=context,
+        )
+    await legacy_write(db, context)
+    if existing is not None and body.install_mode == "overwrite_existing":
+        await _remove_install_artifacts(db, existing, context)
+        await db.flush()
 
     return await _install_skill_item(
         db,
@@ -215,7 +226,15 @@ async def update_installation(
     if item.latest_version_id is None:
         raise marketplace_item_not_found()
 
+    await lock_marketplace_item_install(db, item_id=item.id)
+    item = await recheck_locked_source(db, item, context, user, authorize)
+    if item.resource_type == "skill" and body.strategy != "keep_current":
+        from app.skills.intake.evidence import legacy_write
+
+        await legacy_write(db, context)
     latest = await _resolve_version(db, item=item, version_id=None)
+    if body.strategy != "keep_current":
+        await require_evidence(db, context, latest, body, installation.id)
 
     skill = (
         await db.scalar(
@@ -248,6 +267,8 @@ async def update_installation(
         raise marketplace_dirty_installation()
 
     if body.strategy == "keep_current":
+        if needs_evidence(latest.payload):
+            return installation
         installation.version_id = latest.id
         installation.is_dirty = False
         installation.updated_at = _now()

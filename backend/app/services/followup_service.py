@@ -15,13 +15,14 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.conversation_scope import resolve_conversation_actor
+from app.agent_runtime.gateway_cost import capture_gateway_cost
+from app.authz.conversation_scope import load_private_conversation, resolve_conversation_actor
 from app.config import settings
 from app.guardrails.policy import resolve
 from app.guardrails.run import guard_for
 from app.models.agent import Agent
 from app.models.conversation import Conversation
-from app.services import chat_service
+from app.services import chat_service, followup_usage
 from app.services.system_credential_resolver import (
     SystemModelNotConfiguredError,
     resolve_system_model,
@@ -132,16 +133,17 @@ async def generate_followup_suggestion(
         return E2E_FOLLOWUP_SUGGESTION
 
     try:
-        resolved = await resolve_system_model(db, "text_primary")
-    except SystemModelNotConfiguredError:
-        return None
-
-    try:
+        context = await resolve_conversation_actor(db, conversation.id, user_id)
+        run = await followup_usage.latest_turn(db, context, conversation.id)
+        if run is None:
+            return None
+        run_id = run.id
+        resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
         messages = await chat_service.list_messages_from_checkpointer(
             db,
             conversation,
             user_id,
-            context=await resolve_conversation_actor(db, conversation.id, user_id),
+            context=context,
             audience="model",
         )
         transcript = _transcript_tail(messages)
@@ -161,14 +163,31 @@ async def generate_followup_suggestion(
             resolved.api_key,
             resolved.base_url,
             allow_env_fallback=False,
+            _moldy_single_send=True,
         )
-        result = await model.ainvoke(
-            [
-                SystemMessage(content=_SYSTEM_PROMPT),
-                HumanMessage(content=f"대화 기록:\n{transcript}\n\n후속 요청 제안:"),
-            ]
-        )
+        if await load_private_conversation(db, conversation.id, context) is None:
+            return None
+        catalog = await followup_usage.system_catalog_model(db, context, resolved)
+        if not await followup_usage.claim_suggestion(db, context, conversation.id, run_id):
+            return None
+        result = None
+        with capture_gateway_cost() as receipt:
+            try:
+                result = await model.ainvoke(
+                    [
+                        SystemMessage(content=_SYSTEM_PROMPT),
+                        HumanMessage(content=f"대화 기록:\n{transcript}\n\n후속 요청 제안:"),
+                    ]
+                )
+            finally:
+                await followup_usage.settle_suggestion(
+                    db, context, run_id, resolved, catalog, result, receipt.cost
+                )
+        if await load_private_conversation(db, conversation.id, context) is None:
+            return None
         return _sanitize_suggestion(_content_text(getattr(result, "content", "")))
-    except Exception:
-        logger.warning("followup suggestion generation failed", exc_info=True)
+    except SystemModelNotConfiguredError:
+        return None
+    except Exception as exc:
+        logger.warning("followup suggestion generation failed error=%s", type(exc).__name__)
         return None

@@ -14,8 +14,9 @@ from app.guardrails.conversation_copies import REFUSED_INPUT_PREVIEW
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job
+from app.models.memory import UserMemorySettings
 from app.services.memory_trigger_memo import TRIGGER_MEMO_JOB
-from tests.conftest import TestSession
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_agent_lifecycle_trigger_runtime import _seed_trigger
 
 pytestmark = pytest.mark.usefixtures("legacy_run_executor")
@@ -23,8 +24,15 @@ pytestmark = pytest.mark.usefixtures("legacy_run_executor")
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("refused", [False, True])
-async def test_a_refused_schedule_request_feeds_no_memo_and_no_preview(refused: bool) -> None:
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_a_refused_schedule_request_feeds_no_memo_and_no_preview(
+    refused: bool, enabled: bool
+) -> None:
     trigger_id, _ = await _seed_trigger()
+    if enabled:
+        async with TestSession() as db:
+            db.add(UserMemorySettings(user_id=TEST_USER_ID, trigger_memory_write_policy="auto"))
+            await db.commit()
 
     async def invoke(cfg: Any, messages: list[dict[str, str]], **_kwargs: Any) -> str:
         if refused:
@@ -59,4 +67,4 @@ async def test_a_refused_schedule_request_feeds_no_memo_and_no_preview(refused: 
         assert memo_jobs == []
     else:
         assert run.input_preview == "run now"
-        assert len(memo_jobs) == 1
+        assert len(memo_jobs) == int(enabled)

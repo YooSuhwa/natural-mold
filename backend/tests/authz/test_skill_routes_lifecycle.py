@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import pytest
 from httpx import AsyncClient
 
 from app.authz.resource_lifecycle import apply_lifecycle, on_resource_created
@@ -58,6 +59,7 @@ async def test_enforce_platform_skill_follows_the_allowed_org_answer(
     assert [row["id"] for row in (await client.get("/api/skills")).json()] == [str(skill_id)]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_enforce_create_then_get_reads_its_own_write(
     client: AsyncClient, use_authz, monkeypatch
 ):

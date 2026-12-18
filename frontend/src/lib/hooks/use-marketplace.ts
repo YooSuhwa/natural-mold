@@ -274,3 +274,11 @@ export function useAdminSetListed() {
     },
   })
 }
+
+export function useReviewInstallation(id: string, version: string) {
+  return useMutation({
+    mutationFn: ({ token, excludedPaths }: { token: string; excludedPaths: string[] }) =>
+      marketplaceApi.plan(id, version, token, excludedPaths),
+    retry: false,
+  })
+}

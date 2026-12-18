@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl'
 
+import { DraftPreview } from './draft-preview'
 import { SectionInstructions, type ToolManifestSettings } from './section-instructions'
 import { SectionSubAgents } from './section-sub-agents'
 import { SectionModel } from './section-model'
@@ -97,6 +98,21 @@ export function FormMode({
         onSystemPromptChange={onSystemPromptChange}
         toolManifest={toolManifest}
       />
+      {!disabled && (
+        <DraftPreview
+          agentId={currentAgentId}
+          draft={{
+            system_prompt: systemPrompt,
+            model_id: modelId || undefined,
+            tool_ids: [...selectedToolIds],
+            mcp_tool_ids: [...selectedMcpToolIds],
+            skill_ids: [...selectedSkillIds],
+            sub_agent_ids: [...selectedSubAgentIds],
+            required_link_ids: requiredLinkIds ? [...requiredLinkIds] : undefined,
+            runtime_policy: runtimePolicy ?? undefined,
+          }}
+        />
+      )}
       <SectionSubAgents
         selectedSubAgentIds={selectedSubAgentIds}
         onToggleSubAgent={onToggleSubAgent}

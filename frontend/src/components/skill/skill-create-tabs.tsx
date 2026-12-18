@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { Sparkles, Upload } from 'lucide-react'
 
+import { useIntakeOptions, useIntakeAction } from '@/lib/hooks/use-skill-intakes'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { FormFooter } from '@/components/shared/form-footer'
@@ -69,6 +70,9 @@ export function SkillCreateTextTab({
   readonly onCreated?: (skillId: string) => void
 }) {
   const t = useTranslations('skill.createDialog.text')
+  const options = useIntakeOptions()
+  const action = useIntakeAction()
+  const ti = useTranslations('skill.intake')
   const create = useCreateTextSkill()
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
@@ -83,12 +87,19 @@ export function SkillCreateTextTab({
       return
     }
     try {
-      const created = await create.mutateAsync({
+      const body = {
         name: name.trim(),
         slug: slug.trim() || undefined,
         description: description.trim() || null,
         content,
-      })
+      }
+      if (options.enforced) {
+        await action.mutateAsync({ path: '/text', body })
+        toast.success(ti('received'))
+        onClose()
+        return
+      }
+      const created = await create.mutateAsync(body)
       toast.success(t('created'))
       onCreated?.(created.id)
       onClose()
@@ -140,8 +151,9 @@ export function SkillCreateTextTab({
         <FormFooter
           onCancel={onClose}
           onSubmit={handleSubmit}
-          pending={create.isPending}
-          disabled={!canSubmit}
+          submitLabel={options.enforced ? ti('inspect') : undefined}
+          pending={create.isPending || action.isPending}
+          disabled={!canSubmit || !options.data || options.data.stopped}
         />
       </div>
     </div>
@@ -156,6 +168,9 @@ export function SkillCreatePackageTab({
   readonly onCreated?: (skillId: string) => void
 }) {
   const t = useTranslations('skill.createDialog.package')
+  const options = useIntakeOptions()
+  const action = useIntakeAction()
+  const ti = useTranslations('skill.intake')
   const upload = useUploadPackageSkill()
   const inputRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -163,6 +178,12 @@ export function SkillCreatePackageTab({
   async function handleUpload() {
     if (!file) return
     try {
+      if (options.enforced) {
+        await action.mutateAsync({ path: '', body: file })
+        toast.success(ti('received'))
+        onClose()
+        return
+      }
       const created = await upload.mutateAsync(file)
       toast.success(t('uploaded'))
       onCreated?.(created.id)
@@ -196,11 +217,11 @@ export function SkillCreatePackageTab({
           onSubmit={handleUpload}
           submitLabel={
             <>
-              <Upload className="mr-1 size-4" /> {t('submit')}
+              <Upload className="mr-1 size-4" /> {options.enforced ? ti('inspect') : t('submit')}
             </>
           }
-          pending={upload.isPending}
-          disabled={!file}
+          pending={upload.isPending || action.isPending}
+          disabled={!file || !options.data || options.data.stopped}
         />
       </div>
     </div>

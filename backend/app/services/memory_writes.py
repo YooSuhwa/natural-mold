@@ -168,6 +168,16 @@ async def write_memory(
     mode, axes, tenant = await _mode(db, context, write.agent_id)
     if "contact" in checked.flags and not tenant.contacts_allowed:
         raise ValidationError("MEMORY_CONTACT_NOT_ALLOWED", "연락처는 기억으로 저장할 수 없습니다")
+    policy = await memory_service.resolve_effective_policy(
+        db, context=context, agent_id=write.agent_id, persist_defaults=False
+    )
+    if (
+        policy.write_policy == "off"
+        or axes["records"] == "off"
+        or policy.allowed_scopes not in ("both", write.scope)
+        or (write.run_path == "trigger" and policy.trigger_write_policy == "off")
+    ):
+        return MemoryWriteResult("rejected", reason="memory_write_disabled")
     if write.shape.origin == "user_stated":
         await _forget_erasure(db, context, write.content)
     elif await _erased(db, context, write.content):
@@ -176,9 +186,6 @@ async def write_memory(
     if existing is not None:
         return MemoryWriteResult("duplicate", record=existing)
     shape = memory_service.with_check(write.shape, checked)
-    policy = await memory_service.resolve_effective_policy(
-        db, context=context, agent_id=write.agent_id
-    )
     decision = decide_record_write(
         mode=mode,
         axes=axes,
@@ -190,6 +197,8 @@ async def write_memory(
     if decision.outcome == "reject":
         return MemoryWriteResult("rejected", reason=decision.reason)
     if decision.outcome == "propose":
+        if write.run_path == "trigger":
+            shape = replace(shape, flags={**(shape.flags or {}), "scheduled_write": True})
         proposal = await memory_service.create_memory_proposal(
             db,
             context=context,

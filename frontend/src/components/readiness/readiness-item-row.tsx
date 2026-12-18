@@ -53,6 +53,8 @@ export function ReadinessItemRow({
   onAction,
 }: ReadinessItemRowProps) {
   const t = useTranslations('readiness.panel')
+  const accounts = item.search_accounts
+  const unavailable = accounts && !Object.values(accounts).some(Boolean) && item.result === 'ready'
   const kind = t(`kind.${item.kind}`)
   const title = item.name ?? t('counted', { kind, count: item.count ?? 1 })
 
@@ -61,11 +63,22 @@ export function ReadinessItemRow({
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{title}</p>
         <p className="text-xs text-muted-foreground">
-          {t(`result.${resultKey(item)}`, { tools: item.missing_tools?.join(', ') ?? '' })} ·{' '}
-          {item.required ? t('required') : t('optional')}
+          {unavailable
+            ? t('search.unavailable')
+            : t(`result.${resultKey(item)}`, { tools: item.missing_tools?.join(', ') ?? '' })}{' '}
+          · {item.required ? t('required') : t('optional')}
         </p>
+        {accounts &&
+          Object.entries(accounts).map(([account, enabled]) => (
+            <p key={account} className="mt-1 text-xs text-muted-foreground">
+              {t(`search.${account}`)} · {t(enabled ? 'search.available' : 'search.unavailable')}
+            </p>
+          ))}
       </div>
-      <StatusChip variant={chipVariant(item)} label={t(`chip.${item.result}`)} />
+      <StatusChip
+        variant={unavailable ? 'unreachable' : chipVariant(item)}
+        label={unavailable ? t('search.unavailable') : t(`chip.${item.result}`)}
+      />
       {action?.type === 'credentials' ? (
         <Button size="sm" variant="outline" render={<Link href="/settings/credentials" />}>
           {t('openCredentials')}

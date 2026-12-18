@@ -119,6 +119,8 @@ class LlmSkillEvaluationEvaluator:
         await context.cancellation.raise_if_cancelled(
             EvalCancellationCheckpoint(EvalCancellationPhase.START)
         )
+        if self.model_builder is build_skill_builder_chat_model:
+            raise ValueError("quote_required")
         if not has_execution_cases(context.evals):
             await run_eval_runtime_policy_probe(context.runtime_context)
         _, execution_results = await deterministic_with_skill_results(

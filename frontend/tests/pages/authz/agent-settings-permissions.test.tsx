@@ -25,6 +25,8 @@ const mockUseAgent = vi.fn()
 vi.mock('@/lib/hooks/use-agents', () => ({
   useAgents: () => ({ data: [], isLoading: false }),
   useAgent: (...args: unknown[]) => mockUseAgent(...args),
+  usePromptEstimate: () => ({ isPending: false, mutate: vi.fn() }),
+  useToolManifestPreview: () => ({ isPending: true }),
   useUpdateAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useGenerateAgentImage: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -98,6 +100,7 @@ function renderAs(data: unknown, error: unknown = null) {
 
 function expectEditor({ share, deploy }: { share: boolean; deploy: boolean }) {
   expect(screen.getByRole('button', { name: '저장' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '저장 전 지침 비교' })).toBeEnabled()
   expect(screen.getByRole('tab', { name: /대화로 수정하기/ })).toBeInTheDocument()
   expect(screen.getByTestId('agent-settings-form')).not.toBeDisabled()
   expect(screen.getByDisplayValue('Test Agent')).not.toHaveAttribute('readonly')
@@ -153,6 +156,7 @@ describe('agent settings per permission level (plan 13.9)', () => {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
     expect(screen.getByTestId('agent-settings-form')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '저장 전 지침 비교' })).not.toBeInTheDocument()
     expect(screen.getByDisplayValue('Test Agent')).toHaveAttribute('readonly')
   })
 

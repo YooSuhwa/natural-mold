@@ -90,6 +90,7 @@ async def _make_user_skill(db: AsyncSession, *, tmp_path: Path, name: str = "dem
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_publish_creates_item_version_and_publication_link(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -139,6 +140,7 @@ async def test_publish_creates_item_version_and_publication_link(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_publish_dedup_reuses_version_for_unchanged_skill(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -166,6 +168,7 @@ async def test_publish_dedup_reuses_version_for_unchanged_skill(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_publish_new_version_response_projects_the_new_latest_version(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -268,6 +271,7 @@ async def test_upload_rejects_openai_key_in_content(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_upload_allows_placeholder_sk_example(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:
@@ -292,6 +296,7 @@ async def test_upload_allows_placeholder_sk_example(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_patch_item_metadata(client: AsyncClient, db: AsyncSession, tmp_path: Path) -> None:
     await _ensure_test_user(db)
     skill = await _make_user_skill(db, tmp_path=tmp_path)
@@ -323,6 +328,7 @@ async def test_patch_item_metadata(client: AsyncClient, db: AsyncSession, tmp_pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_disable_blocks_install(
     client: AsyncClient, db: AsyncSession, tmp_path: Path
 ) -> None:

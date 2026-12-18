@@ -1,7 +1,7 @@
 """A trigger firing as a ``trigger.run`` job: the scheduler and "run now" only record that
 the trigger fired; a run worker claims, materializes, invokes and delivers it.
 
-The job carries the trigger's id and nothing else. The worker runs the same
+The job carries the trigger id and optional frozen calendar. The worker runs the same
 ``execute_trigger`` the scheduler ran, so the actor, authorization, policy version, spend
 attribution and the approval wait are decided exactly as before, in the worker.
 
@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.trigger_calendar import firing_scope, job_clock
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.conversation_runs import site
@@ -47,6 +48,7 @@ def _request(
         {
             "trigger_id": str(trigger_id),
             "force": force,
+            **job_clock(),
             "fired_at": datetime.now(UTC).isoformat(),
         },
         resource_id=str(trigger_id),
@@ -212,7 +214,8 @@ async def run_trigger_job(context: JobContext) -> dict[str, Any]:
                 await db.commit()
             return {"trigger_run_id": None, "status": "skipped", "reason": "late"}
     try:
-        run = await execute_trigger(str(trigger_id), force=force, firing_id=firing_id)
+        with firing_scope(context.payload.get("calendar")):
+            run = await execute_trigger(str(trigger_id), force=force, firing_id=firing_id)
     except TriggerRunInFlightError as busy:
         return {"trigger_run_id": str(busy.run_id), "status": "in_flight"}
     except asyncio.CancelledError:

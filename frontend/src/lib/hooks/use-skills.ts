@@ -8,6 +8,7 @@ import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
 import type { ToolApprovalToolV1 } from '@/lib/types/runtime-policy'
 import { requiredQueryValue } from './required-query-value'
 import type {
+  SkillRequirement,
   SkillContentUpdateRequest,
   SkillCreateRequest,
   SkillMetadataUpdateRequest,
@@ -140,4 +141,19 @@ export function useDeleteSkillFile(skillId: string) {
       qc.invalidateQueries({ queryKey: skillQueryKeys.files(skillId) })
     },
   })
+}
+
+export function useSkillRequirements(id: string) {
+  const qc = useQueryClient()
+  const query = useQuery({
+    queryKey: skillQueryKeys.requirements(id),
+    queryFn: () => skillsApi.requirements(id),
+    retry: false,
+  })
+  const save = useMutation({
+    mutationFn: ({ etag, rows }: { etag: string; rows: SkillRequirement[] }) =>
+      skillsApi.putRequirements(id, etag, rows),
+    onSettled: () => qc.invalidateQueries({ queryKey: skillQueryKeys.detail(id) }),
+  })
+  return { query, save }
 }

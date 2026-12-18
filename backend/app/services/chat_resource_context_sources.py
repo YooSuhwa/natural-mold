@@ -149,6 +149,10 @@ async def load_skill_source(
     skill = await authorize_context_skill(
         db, scope.context, scope.agent_id, reference.id, legacy=skill
     )
+    if skill is not None:
+        from app.skills.intake.evidence import verify
+
+        await verify(db, scope.context, skill)
     path = _skill_entry_path(skill)
     if skill is None or path is None or not await run_in_threadpool(path.is_file):
         raise ResourceContextNotFoundError()

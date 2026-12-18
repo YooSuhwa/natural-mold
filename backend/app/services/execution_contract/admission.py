@@ -280,6 +280,9 @@ async def bind_participant(
             mode = skill_mode(tenant, conversation)
     if mode != "legacy":
         target.metadata_json = {**(target.metadata_json or {}), "skill_policy_mode": mode}
+    from app.services.tool_request_plan import apply_tools
+
+    await apply_tools(db, req, target)
     target.execution_contract_version = 1
     await db.flush()
     return root

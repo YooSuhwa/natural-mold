@@ -69,6 +69,7 @@ async def create_manual_revision(
     parent_revision_id: uuid.UUID | None,
     changed_files: list[JsonValue] | None = None,
     metadata_json: dict[str, JsonValue] | None = None,
+    replace_requirements: bool = False,
 ) -> SkillRevision:
     return await skill_revision_service.create_revision_for_skill(
         db,
@@ -78,4 +79,5 @@ async def create_manual_revision(
         parent_revision_id=parent_revision_id,
         changed_files=changed_files,
         metadata_json=metadata_json,
+        replace_requirements=replace_requirements,
     )

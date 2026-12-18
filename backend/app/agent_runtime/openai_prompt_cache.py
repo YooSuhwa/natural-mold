@@ -12,9 +12,9 @@ from uuid import UUID
 
 import httpx
 from langchain_core.language_models import LanguageModelInput
-from langchain_openai import ChatOpenAI
 from pydantic import Field
 
+from app.agent_runtime.gateway_cost import GatewayChatOpenAI
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.security.key_provider import get_active_key
@@ -75,7 +75,7 @@ def prompt_cache_options(provider: str, base_url: object, configured_key: object
     return options
 
 
-class ConversationCacheChatOpenAI(ChatOpenAI):
+class ConversationCacheChatOpenAI(GatewayChatOpenAI):
     """Add routing only to the outgoing payload, never the shared model defaults."""
 
     cache_routing_supported: bool = Field(default=False, exclude=True, repr=False)

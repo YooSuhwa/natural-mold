@@ -565,3 +565,21 @@ async def register_session(
     if clear_cookies:
         client.cookies.clear()
     return AuthSession(csrf=body["csrf_token"], cookies=cookies, body=body)
+
+
+@pytest.fixture
+async def legacy_skill_policy(request: pytest.FixtureRequest) -> bool:
+    """Seed explicit opt-out only for tests exercising pre-inspection APIs."""
+    from tests.authz.unit_scope_fixture import ensure_unit_tenant
+
+    if not getattr(request, "param", True):
+        return False
+    async with TestSession() as session:
+        tenant = await ensure_unit_tenant(session)
+        assert "skill_intake" not in (tenant.settings or {})
+        tenant.settings = {
+            **(tenant.settings or {}),
+            "skill_intake": {"mode": "off", "evaluation_enabled": False},
+        }
+        await session.commit()
+    return True

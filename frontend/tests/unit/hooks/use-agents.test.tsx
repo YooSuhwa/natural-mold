@@ -2,6 +2,7 @@ import { renderHook, waitFor, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import {
+  usePromptEstimate,
   useAgents,
   useAgentSummaries,
   useAgent,
@@ -9,6 +10,7 @@ import {
   useUpdateAgent,
   useDeleteAgent,
 } from '@/lib/hooks/use-agents'
+import { agentsApi } from '@/lib/api/agents'
 import { mockAgentList, mockAgent, mockAgentSummaryList } from '../../mocks/fixtures'
 
 function createWrapper() {
@@ -99,4 +101,32 @@ describe('useDeleteAgent', () => {
       await expect(result.current.mutateAsync('agent-1')).resolves.not.toThrow()
     })
   })
+})
+
+it('cancels the preview as soon as the draft changes', async () => {
+  const pending = vi
+    .spyOn(agentsApi, 'preview')
+    .mockImplementation(
+      (_id, _draft, _zone, signal?: AbortSignal) =>
+        new Promise((_resolve, reject) =>
+          signal?.addEventListener('abort', () =>
+            reject(new DOMException('Changed', 'AbortError')),
+          ),
+        ),
+    )
+  try {
+    const { result, rerender } = renderHook((draft) => usePromptEstimate('agent-1', draft), {
+      wrapper: createWrapper(),
+      initialProps: { system_prompt: 'one' },
+    })
+    act(() => result.current.mutate({ system_prompt: 'one' }))
+    await waitFor(() => expect(result.current.isPending).toBe(true))
+    const signal = pending.mock.calls[0]?.[3]
+    rerender({ system_prompt: 'two' })
+    expect(signal?.aborted).toBe(true)
+    await waitFor(() => expect(result.current.isIdle).toBe(true))
+    expect(result.current.error).toBeNull()
+  } finally {
+    pending.mockRestore()
+  }
 })

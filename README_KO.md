@@ -339,6 +339,33 @@ bun run --cwd office dev
 
 Vite가 출력한 로컬 주소에서 `/office/studio`를 여세요. 개발 서버를 기존 몰디 웹과 API에 연결하는 방법은 [오피스 가이드](office/README.md)에 있습니다.
 
+### 스킬 반입과 평가
+
+개인과 회사 모두 스킬을 설치하기 전에 검사합니다. 기존 스킬의 근거가 없거나 파일이 바뀌면 스킬 화면에서 다시 검사하세요. 회사가 허용한 출처만 쓸 수 있고, 공개 GitHub를 조회하기 전에 전송에 동의해야 합니다. 관리자가 저장한 빈 저장소 허용 목록은 모든 저장소를 거부합니다.
+
+로컬 개발에서는 API와 작업 워커가 같은 파일 경로와 검사기 버전을 사용해야 합니다. Docker를 실행하고 로컬에 준비한 `python:3.12-slim` 이미지와 [검사기 파일 목록](docker/skill-inspector/SHA256SUMS)의 Linux ARM64용 wheel 파일로 저장소 루트에서 설치하세요.
+
+```bash
+bash docker/skill-inspector/install.sh /path/to/wheels
+```
+
+설치 스크립트는 네트워크 없이 파일 해시를 확인하고 SkillSpector 2.14.0 이미지 ID를 `docker/skill-inspector/local-image.id`에 저장합니다. API와 워커를 재시작한 뒤 스킬 화면에서 **다시 검사**를 선택하세요. 직접 지정한 `SKILL_INSPECTOR_IMAGE`가 있으면 빈 값도 우선합니다. 검사 워커는 로컬 Docker CLI로 네트워크를 끈 컨테이너를 실행하며, 검사할 파일만 읽기 전용으로 연결합니다. 기본 Compose 워커에는 Docker 실행 권한이 없습니다. 이 절차는 호스트에서 API와 워커를 실행하는 로컬 개발용입니다. 검사 이미지나 격리 실행 환경이 없으면 관련 동작이 차단됩니다.
+
+의존성 목록이 있는 패키지는 수집한 지 7일 미만인 OSV 자료가 필요합니다. `SOURCE/PyPI/all.zip`과 `SOURCE/npm/all.zip`을 준비하고 수집 시각과 별도로 확인한 SHA-256을 입력하세요.
+
+```bash
+cd backend
+uv run --no-sync python -m app.skills.intake.osv "$SOURCE" "$DEST" "$COLLECTED_AT" "$PYPI_SHA256" "$NPM_SHA256"
+```
+
+`COLLECTED_AT`은 시간대를 포함한 ISO 8601 형식입니다. `SKILL_OSV_ROOT`를 `DEST/current`의 절대 경로로 설정하고 API와 워커를 재시작하세요. 설치 도구는 확인한 자료만 교체합니다. 버전이 불분명한 의존성은 먼저 고정하세요.
+
+공식 OSV 자료를 직접 받으려면 검사 이미지가 준비된 호스트의 `backend/`에서 `uv run --no-sync python -m scripts.refresh_skill_osv --download "$DEST"`를 실행하세요. 이 명령은 공개 PyPI·npm 자료만 내려받습니다. 전송 체크섬과 압축 구조를 확인하고 네트워크를 끈 검사기가 두 표본에서 모두 일치 항목을 찾으면 `$DEST/current`를 교체합니다. 실패하면 현재 자료를 유지합니다. 오래된 자료의 유효기간이 늘어나지 않도록 두 자료 중 더 이른 수정 시각부터 7일이 지나기 전에 다시 실행하세요. 이전 묶음은 복구용으로 남습니다. 자동 갱신은 등록하지 않습니다.
+
+비공개 채팅 반입과 평가 워커는 기본으로 켜집니다. 각각 `SKILL_INTAKE_CHAT_ENABLED=false`, `SKILL_EVALUATION_ENABLED=false`로 끌 수 있습니다. 유료 평가에는 모델과 단가 설정, 견적별 비용 승인과 외부 전송 동의가 모두 필요합니다. 설치 확인은 평가나 명령 실행을 승인하지 않습니다.
+
+LiteLLM으로 유료 평가를 실행하려면 서버의 `SKILL_EVALUATION_LITELLM_ORIGIN`에 신뢰하는 HTTPS 주소를 지정하고 시스템 모델의 OpenAI 호환 연결 주소를 해당 주소의 `/v1`으로 설정합니다. `SKILL_EVALUATION_LITELLM_CALL_MAX_USD`에는 게이트웨이에서 보장하는 수수료 포함 호출당 최대 금액을 입력합니다. 이 값이 토큰 상한 기준 비용보다 작으면 견적을 발급하지 않습니다. 게이트웨이는 요청마다 고유한 `x-litellm-call-id`와 USD 금액인 `x-litellm-response-cost`, 입력·출력 토큰 수를 반환해야 합니다. 증빙이 누락되면 해당 비용은 확인 대기로 남기고 자동으로 재전송하지 않습니다. 한도를 넘는 응답이 오면 실제 응답 금액을 기록하고 후속 호출을 중지합니다.
+
 ### 스킬 샌드박스
 
 개인용 로컬 Docker에서는 직접 올린 패키지를 포함해 조건을 충족한 모든 스킬이 같은 대화에서 각자의 작업환경을 기본으로 재사용합니다.

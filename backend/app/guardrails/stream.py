@@ -21,6 +21,7 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langgraph.stream import StreamTransformer
 
 from app.guardrails.actions import block_notice
+from app.guardrails.public_sources import OMITTED, has_signed_link, safe_tool_result
 from app.guardrails.rules import Stage
 
 LOOKBACK = 128
@@ -39,6 +40,8 @@ class StreamRedactor:
         """The whole text as it may be shown; a block becomes the notice."""
         if not text:
             return text
+        if stage == "tool_result" and has_signed_link(text):
+            return OMITTED
         [applied] = await self.guard.check([text], stage)
         if applied.blocked:
             return block_notice(applied.decisions, stage, self.guard.rules, for_display=True)
@@ -48,6 +51,10 @@ class StreamRedactor:
         if key in self._blocked:
             return ""
         held = self._held.get(key, "") + text
+        if stage == "tool_result" and has_signed_link(held):
+            self._blocked.add(key)
+            self._held.pop(key, None)
+            return OMITTED
         if len(held) < LOOKBACK + BURST:
             self._held[key] = held
             return ""
@@ -73,6 +80,7 @@ class StreamRedactor:
         if isinstance(message, AIMessage):
             stage: Stage = "output"
         elif isinstance(message, ToolMessage):
+            message = safe_tool_result(message)
             stage = "tool_result"
         else:
             return message
@@ -111,6 +119,8 @@ class StreamRedactor:
             return await self.check(value, stage)
         if isinstance(value, BaseMessage):
             return await self.message(value)
+        if stage == "tool_result" and has_signed_link(value):
+            return OMITTED
         if isinstance(value, dict):
             return {k: await self.strings(v, stage) for k, v in value.items()}
         if isinstance(value, list):
@@ -210,8 +220,9 @@ class GuardrailStreamTransformer(StreamTransformer):
             elif isinstance(delta, dict | list):
                 data["delta"] = await self.redactor.strings(delta, "tool_result")
         elif kind == "tool-finished":
-            if "output" in data:
-                data["output"] = await self.redactor.strings(data["output"], "tool_result")
+            for field in ("output", "content", "artifact"):
+                if field in data:
+                    data[field] = await self.redactor.strings(data[field], "tool_result")
             self.redactor.drop(("tool", call_id))
         elif kind == "tool-error":
             if isinstance(data.get("message"), str):

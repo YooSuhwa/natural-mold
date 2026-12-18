@@ -1,4 +1,6 @@
 'use client'
+import { useRouter } from 'next/navigation'
+import { useIntakeOptions, useIntakeAction } from '@/lib/hooks/use-skill-intakes'
 
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
@@ -6,6 +8,7 @@ import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -19,7 +22,11 @@ import { CredentialBadge } from '@/components/marketplace/badges/credential-badg
 import { OriginBadge } from '@/components/marketplace/badges/origin-badge'
 import { SupportBadge } from '@/components/marketplace/badges/support-badge'
 import { ApiError } from '@/lib/api/client'
-import { useInstallItem, useMarketplaceVersion } from '@/lib/hooks/use-marketplace'
+import {
+  useReviewInstallation,
+  useInstallItem,
+  useMarketplaceVersion,
+} from '@/lib/hooks/use-marketplace'
 import { useCredentials } from '@/lib/hooks/use-credentials'
 import type { Credential } from '@/lib/types/credential'
 import type {
@@ -77,6 +84,20 @@ export function InstallWizard({ item, open, onOpenChange }: InstallWizardProps) 
     )
   }
 
+  if (
+    versionDetail &&
+    (versionDetail.payload?.manifest_version === 2 || versionDetail.payload?.dependency_graph)
+  ) {
+    return (
+      <PlanReview
+        key={versionDetail.id}
+        item={item}
+        version={versionDetail.id}
+        open={open}
+        onOpenChange={onOpenChange}
+      />
+    )
+  }
   return (
     <InstallWizardInner
       key={item.id}
@@ -144,7 +165,11 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
     () => parseRequirements(versionDetail?.credential_requirements),
     [versionDetail],
   )
-  const hasAnyRequirement = requirements.length > 0
+  const options = useIntakeOptions()
+  const intake = useIntakeAction()
+  const inspect =
+    item.resource_type === 'skill' && options.enforced && item.installation.status !== 'needs_setup'
+  const hasAnyRequirement = !inspect && requirements.length > 0
   const steps: Step[] = hasAnyRequirement
     ? ['review', 'credentials', 'confirm', 'done']
     : ['review', 'confirm', 'done']
@@ -161,6 +186,8 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
   const [bindings, setBindings] = useState<Record<string, string>>({})
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [installedHref, setInstalledHref] = useState<string | null>(null)
+  const router = useRouter()
+  const ti = useTranslations('skill.intake')
   const install = useInstallItem(item.id)
 
   const missingRequiredKeys = requirements
@@ -170,6 +197,20 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
   async function handleInstall() {
     setErrorMessage(null)
     try {
+      if (inspect) {
+        await intake.mutateAsync({
+          path: '/marketplace',
+          body: {
+            item_id: item.id,
+            version_id: item.latest_version?.id,
+            install_mode: 'reuse_or_update',
+          },
+        })
+        toast.success(ti('received'))
+        onOpenChange(false)
+        router.push('/skills')
+        return
+      }
       const installation = await install.mutateAsync({
         name_override: nameOverride || undefined,
         credential_bindings: bindings,
@@ -267,7 +308,11 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
           ) : null}
 
           {step === 'review' ? (
-            <ReviewStep item={item} nameOverride={nameOverride} setName={setNameOverride} />
+            inspect ? (
+              <p>{ti('marketHelp')}</p>
+            ) : (
+              <ReviewStep item={item} nameOverride={nameOverride} setName={setNameOverride} />
+            )
           ) : null}
 
           {step === 'credentials' ? (
@@ -279,13 +324,17 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
           ) : null}
 
           {step === 'confirm' ? (
-            <ConfirmStep
-              item={item}
-              nameOverride={nameOverride}
-              requirements={requirements}
-              bindings={bindings}
-              missingRequiredKeys={missingRequiredKeys}
-            />
+            inspect ? (
+              <p>{ti('marketConfirm')}</p>
+            ) : (
+              <ConfirmStep
+                item={item}
+                nameOverride={nameOverride}
+                requirements={requirements}
+                bindings={bindings}
+                missingRequiredKeys={missingRequiredKeys}
+              />
+            )
           ) : null}
 
           {step === 'done' ? (
@@ -311,11 +360,20 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
                 {t('actions.back')}
               </Button>
             ) : null}
-            <Button onClick={goNext} disabled={install.isPending}>
+            <Button
+              onClick={goNext}
+              disabled={
+                install.isPending ||
+                intake.isPending ||
+                (item.resource_type === 'skill' && (!options.data || options.data.stopped))
+              }
+            >
               {stepIndex === steps.length - 2
                 ? install.isPending
                   ? t('actions.installing')
-                  : t('actions.install')
+                  : inspect
+                    ? ti('inspect')
+                    : t('actions.install')
                 : t('actions.next')}
             </Button>
           </>
@@ -597,5 +655,112 @@ function DoneStep({
         </Button>
       </div>
     </div>
+  )
+}
+
+function PlanReview({
+  item,
+  version,
+  open,
+  onOpenChange,
+}: {
+  item: MarketplaceItem
+  version: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const t = useTranslations('marketplace.installWizard')
+  const plan = useReviewInstallation(item.id, version)
+  const [token, setToken] = useState(() => crypto.randomUUID())
+  const [excludedPaths, setExcludedPaths] = useState<string[]>([])
+  const options = plan.data?.dependencies.filter((dep) => dep.can_exclude) ?? []
+  const reviewed = plan.variables?.excludedPaths ?? []
+  const changed =
+    reviewed.length !== excludedPaths.length ||
+    reviewed.some((path) => !excludedPaths.includes(path))
+  const currentPlan = changed ? undefined : plan.data
+  function review() {
+    plan.mutate({ token, excludedPaths })
+  }
+  function setExcluded(path: string, checked: boolean) {
+    setToken(crypto.randomUUID())
+    setExcludedPaths((current) =>
+      checked ? [...current, path] : current.filter((value) => value !== path),
+    )
+  }
+  return (
+    <DialogShell open={open} onOpenChange={onOpenChange} size="lg" height="fixed">
+      <DialogShell.Header title={t('title', { name: item.name })} />
+      <DialogShell.Body>
+        <p className="text-sm">{t('plan.pending')}</p>
+        {plan.isPending && <p role="status">{t('plan.checking')}</p>}
+        {plan.isError && <p role="alert">{t('plan.error')}</p>}
+        {options.length > 0 && (
+          <fieldset className="mt-4 space-y-2" disabled={plan.isPending}>
+            <legend className="text-sm font-medium">{t('plan.exclude')}</legend>
+            {options.map(({ path }) => {
+              const inherited = excludedPaths.some((parent) => path.startsWith(parent + '/'))
+              return (
+                <label key={path} className="flex items-center gap-2 break-all text-sm">
+                  <Checkbox
+                    checked={inherited || excludedPaths.includes(path)}
+                    disabled={inherited}
+                    onCheckedChange={(checked) => setExcluded(path, checked)}
+                  />
+                  {t('plan.excludePath', { path })}
+                </label>
+              )
+            })}
+          </fieldset>
+        )}
+        {plan.data && changed && (
+          <p role="status" className="mt-4 text-sm">
+            {t('plan.changed')}
+          </p>
+        )}
+        {currentPlan && (
+          <p role="status" className="mt-4 text-sm text-muted-foreground">
+            {t('plan.reviewed', {
+              count: currentPlan.dependencies.filter((dep) => dep.status === 'excluded').length,
+            })}
+          </p>
+        )}
+        <ul className="divide-y divide-border">
+          {currentPlan?.dependencies
+            .filter((dep) => dep.status !== 'binding_required')
+            .map((dep) => (
+              <li key={dep.path} className="break-all py-3 text-sm">
+                {dep.path} · {t(dep.required ? 'plan.required' : 'plan.optional')} ·{' '}
+                {t(
+                  dep.status === 'excluded'
+                    ? 'plan.excluded'
+                    : dep.status === 'depth_exceeded'
+                      ? 'plan.depth'
+                      : 'plan.review',
+                )}
+              </li>
+            ))}
+          {currentPlan?.bindings_required?.map((group) => (
+            <li key={group.paths[0]} className="space-y-1 break-all py-3 text-sm">
+              <p>
+                {group.operations.map((op) => t(`plan.${op}`)).join(', ')} ·{' '}
+                {t(group.required ? 'plan.required' : 'plan.optional')}
+              </p>
+              <p className="text-muted-foreground">{group.paths.join(' · ')}</p>
+            </li>
+          ))}
+        </ul>
+      </DialogShell.Body>
+      <DialogShell.Footer>
+        <Button variant="outline" onClick={() => onOpenChange(false)}>
+          {t('actions.close')}
+        </Button>
+        {(!plan.data || options.length > 0) && (
+          <Button disabled={plan.isPending || (!!plan.data && !changed)} onClick={review}>
+            {t(plan.data ? 'plan.apply' : 'plan.check')}
+          </Button>
+        )}
+      </DialogShell.Footer>
+    </DialogShell>
   )
 }

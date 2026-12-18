@@ -90,6 +90,30 @@ async def finalize_draft_session(
     )
     await db.commit()
 
+    from app.authz.runtime import runtime_authz
+    from app.exceptions import AppError
+    from app.skills.intake import policy, sources, workflow
+
+    rules = await policy.current(db, context.tenant_id)
+    if rules.mode == "enforce" or rules.stopped:
+        await db.refresh(session)
+        data = sources.Builder(
+            session_id=session_id, version=session.updated_at.isoformat(), workspace=True
+        )
+        try:
+            raw, candidate, ref = await sources.draft(db, context, runtime_authz(), data)
+            row = await workflow.submit(
+                db,
+                context,
+                f"builder/{session_id}/{data.version}",
+                "builder",
+                raw,
+                ref=ref,
+                external=candidate,
+            )
+        except AppError as exc:
+            return _error(exc.code, exc.message)
+        return {"state": row.state, "intake_id": str(row.id), "deeplink": "/skills"}
     claimed = await skill_builder_service.claim_for_confirming(db, session.id, context)
     if not claimed:
         return _error("SESSION_CONFIRMING", "another finalize is already in progress")

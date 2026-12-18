@@ -276,8 +276,20 @@ export function GenericToolFallback({
   if (isWorkflowToolName(toolName) && toolCallId) {
     return <WorkflowToolCard toolCallId={toolCallId} result={result} />
   }
-  if (looksLikeSearchResults(result)) {
-    return <SearchRender args={args as Record<string, unknown>} result={result} status={status} />
+  if (
+    toolName === 'research_search' ||
+    toolName === 'tavily_search' ||
+    looksLikeSearchResults(result)
+  ) {
+    return (
+      <SearchRender
+        toolName={toolName}
+        isError={isError}
+        args={args as Record<string, unknown>}
+        result={result}
+        status={status}
+      />
+    )
   }
   return (
     <ToolFallbackPanel

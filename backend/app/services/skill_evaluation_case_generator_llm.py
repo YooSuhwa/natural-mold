@@ -9,6 +9,7 @@ from typing import Final
 from langchain_core.messages import HumanMessage, SystemMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.gateway_cost import capture_gateway_cost
 from app.agent_runtime.skill_builder.agent import (
     SkillBuilderChatModel,
     build_skill_builder_chat_model,
@@ -71,20 +72,29 @@ async def generate_skill_smoke_eval_payload(
     case_count: int = _DEFAULT_CASE_COUNT,
 ) -> GeneratedSkillEvaluationPayload:
     built_model = await model_builder(db)
-    response = await built_model.model.ainvoke(
-        [
-            SystemMessage(content=_GENERATOR_SYSTEM_PROMPT),
-            HumanMessage(
-                content=json.dumps(
-                    {
-                        "skill": _skill_payload(skill),
-                        "requested_case_count": min(case_count, _MAX_GENERATED_CASES),
-                    },
-                    ensure_ascii=False,
-                )
-            ),
-        ]
-    )
+    messages = [
+        SystemMessage(content=_GENERATOR_SYSTEM_PROMPT),
+        HumanMessage(
+            content=json.dumps(
+                {
+                    "skill": _skill_payload(skill),
+                    "requested_case_count": min(case_count, _MAX_GENERATED_CASES),
+                },
+                ensure_ascii=False,
+            )
+        ),
+    ]
+    if built_model.settle is None:
+        response = await built_model.model.ainvoke(messages)
+    else:
+        response = None
+        with capture_gateway_cost() as receipt:
+            try:
+                response = await built_model.model.ainvoke(messages)
+            finally:
+                await built_model.settle(response, receipt.cost)
+    if response is None:
+        raise SkillEvaluationCaseGenerationError("No model response")
     payload = _normalize_generated_payload(message_text(response))
     return GeneratedSkillEvaluationPayload(payload=payload, model_name=built_model.model_name)
 

@@ -37,9 +37,10 @@ def test_all_8_definitions_registered() -> None:
     assert not missing, f"missing definitions in registry: {missing}"
 
 
-def test_total_definition_count_is_22() -> None:
+def test_company_search_adds_one_tenant_only_definition() -> None:
     keys = {d.key for d in registry.all()}
-    assert len(keys) == 22, sorted(keys)
+    assert registry.require("tavily").scopes == ("tenant",)
+    assert len(keys - {"tavily"}) == 22 and len(keys) == 23, sorted(keys)
 
 
 def test_srt_account_fields() -> None:

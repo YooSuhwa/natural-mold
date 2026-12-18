@@ -6,9 +6,9 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Connection
 
 from app.migrations.org_authz_v1.rls_manifest import (
-    ACCOUNTING_READ_TABLES,
     CLASSIFIED,
     RUNTIME_EXEMPT,
+    SEPARATE_READ_TABLES,
     classified_tables,
 )
 from app.security.rls_role_check import ROOM_TABLES_WITHOUT_UPDATE
@@ -50,7 +50,7 @@ def audit(connection: Connection, role: str) -> dict[str, str]:
     seen_reads: set[str] = set()
     for row in connection.execute(_POLICIES, {"role": role}):
         name = row.relname
-        read = name in ACCOUNTING_READ_TABLES and row.polname == "tenant_boundary_read"
+        read = name in SEPARATE_READ_TABLES and row.polname == "tenant_boundary_read"
         if read:
             seen_reads.add(name)
         if (name in signatures) != read:
@@ -75,7 +75,7 @@ def audit(connection: Connection, role: str) -> dict[str, str]:
             (previous + json.dumps(tuple(row[1:9]))).encode()
         ).hexdigest()
     problems.extend(
-        f"{name} missing accounting read" for name in sorted(ACCOUNTING_READ_TABLES - seen_reads)
+        f"{name} missing separate read" for name in sorted(SEPARATE_READ_TABLES - seen_reads)
     )
     problems.extend(f"{name} missing table" for name in sorted(CLASSIFIED - signatures.keys()))
     problems.extend(f"{name} sequence" for name in connection.scalars(_SEQUENCES, {"role": role}))

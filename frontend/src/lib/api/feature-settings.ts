@@ -35,3 +35,17 @@ export const featureSettingsApi = {
       body: JSON.stringify({ value }),
     }),
 }
+
+export type TimezoneView = { timezone: string | null; updated_at?: string }
+function timezonePath(orgId?: string) {
+  return (orgId ? orgPath(orgId) : '/api/me') + '/execution-timezone'
+}
+export const timezoneApi = {
+  get: (orgId?: string) => apiFetch<TimezoneView>(timezonePath(orgId)),
+  save: (value: TimezoneView, orgId?: string) =>
+    apiFetch<TimezoneView>(timezonePath(orgId), {
+      method: 'PUT',
+      headers: orgId && value.updated_at ? organizationVersionHeader(value.updated_at) : {},
+      body: JSON.stringify({ timezone: value.timezone }),
+    }),
+}

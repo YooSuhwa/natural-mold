@@ -577,6 +577,10 @@ async def publish_agent(
     if body.visibility == "restricted" and not body.acl_user_ids:
         raise marketplace_acl_required()
     _reject_non_portable_skill_dependencies(agent, visibility=body.visibility)
+    from app.skills.intake.evidence import verify
+
+    for link in agent.skill_links:
+        await verify(db, context, link.skill, publish=True)
     _reject_non_portable_subagent_dependencies(agent, visibility=body.visibility)
     _reject_public_stdio_mcp_dependencies(agent, visibility=body.visibility)
     _reject_unbound_mcp_credential_templates(agent)
@@ -621,6 +625,21 @@ async def publish_agent(
             raise marketplace_manage_forbidden()
 
     payload = build_agent_spec_payload(agent, fallback_models=fallback_models)
+    from app.marketplace.publication_graph import portable_graph
+
+    graph = await portable_graph(db, "agent", agent, canonical_json_hash(payload), item)
+    if graph:
+        payload["manifest_version"] = 2
+        payload["dependency_graph"] = graph
+        spec = payload["agent"]
+        for model in [spec.get("model"), *spec.get("model_fallbacks", [])]:
+            if isinstance(model, dict):
+                model.pop("base_url", None)
+        for row in payload["capabilities"]["mcp_tools"]:
+            server = row["server"]
+            row["server"] = {"transport": server.get("transport")}
+        for row in payload["capabilities"]["tools"]:
+            row["parameters"] = {}
     content_bytes = canonical_json_bytes(payload)
     content_hash = canonical_json_hash(payload)
 

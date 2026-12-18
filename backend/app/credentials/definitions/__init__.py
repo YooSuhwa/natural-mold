@@ -28,9 +28,11 @@ from app.credentials.definitions.openai_compatible import (
 )
 from app.credentials.definitions.openrouter import definition as openrouter
 from app.credentials.definitions.srt_account import definition as srt_account
+from app.credentials.definitions.tavily import definition as tavily
 from app.credentials.registry import registry
 
 for _definition in (
+    tavily,
     naver_search,
     google_search,
     google_workspace_oauth2,

@@ -155,6 +155,13 @@ class ChildTaskLifecycle:
         if runtime is None:
             raise ValueError("Missing child dispatch runtime")
         call_id = runtime.tool_call_id
+        if current_child_actor() is not None:
+            return ToolMessage(
+                content="이 요청에서는 하위 에이전트가 다시 위임할 수 없습니다.",
+                tool_call_id=call_id or "",
+                name="task",
+                status="error",
+            )
         cfg = runtime.config.get("configurable") or {}
         namespace = cfg.get("checkpoint_ns")
         if (

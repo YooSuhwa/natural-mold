@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import re
 import shlex
 import sys
@@ -140,20 +139,12 @@ def trace_span(run_id: str | None, metadata: dict[str, Any]) -> Iterator[Any]:
 
 
 def read_skill_tree(root: Path, limit: int) -> list[tuple[str, bytes]]:
-    """Regular files under ``root`` (no symlinks), failing before ``limit`` bytes."""
-    files: list[tuple[str, bytes]] = []
-    total = 0
-    for current, dirs, names in os.walk(root):
-        dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
-        for name in names:
-            path = Path(current) / name
-            if path.is_symlink() or not path.is_file():
-                continue
-            total += path.stat().st_size
-            if total > limit:
-                raise SkillSandboxError("skill directory is too large for the sandbox.")
-            files.append((path.relative_to(root).as_posix(), path.read_bytes()))
-    return files
+    from app.skills.package_hash import PackageHashError, manifest
+
+    try:
+        return list(manifest(root, limit))
+    except (PackageHashError, OSError) as exc:
+        raise SkillSandboxError("skill directory is invalid or too large for the sandbox.") from exc
 
 
 def read_outputs(output_dir: Path) -> list[tuple[str, bytes]]:

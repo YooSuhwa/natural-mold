@@ -70,6 +70,7 @@ async def _seed_completed_run(
     return run
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_skill_feedback_upsert_roundtrip(
     client: AsyncClient,
     db: AsyncSession,
@@ -116,6 +117,7 @@ async def test_skill_feedback_upsert_roundtrip(
     assert again.status_code == 204
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_skill_feedback_aggregates_other_users(
     client: AsyncClient,
     db: AsyncSession,

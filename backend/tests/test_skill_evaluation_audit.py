@@ -58,6 +58,7 @@ def evaluation_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_run_create_and_cancel_audits_are_sanitized(
     client: AsyncClient,
     db: AsyncSession,

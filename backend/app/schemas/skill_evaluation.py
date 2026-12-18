@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.agent_runtime.skill_builder.eval_limits import MAX_SKILL_EVAL_CASES
@@ -72,9 +74,17 @@ class SkillEvaluationRunEstimate(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     case_count: int = Field(..., ge=0)
+    quote_id: str | None = None
+    expires_at: datetime | None = None
+    rate_version: str | None = None
+    revision_id: str | None = None
+    max_model_calls: int | None = None
+    maximum_usd: str | None = None
+    provider: str | None = None
     model_call_count: int = Field(..., ge=0)
     estimated_seconds: int = Field(..., ge=0)
     timeout_seconds: int = Field(..., ge=1)
+    call_timeout_seconds: int | None = Field(default=None, ge=1)
     estimated_tokens_in: int = Field(default=0, ge=0)
     estimated_tokens_out: int = Field(default=0, ge=0)
     estimated_cost_usd: float = Field(..., ge=0)
@@ -93,14 +103,25 @@ class SkillEvaluationVersionStatsResponse(BaseModel):
     avg_pass_rate: float | None = None
     latest_pass_rate_delta: float | None = None
     latest_measured: bool = False
+    comparison_digest: str | None = None
     first_run_at: datetime
     last_run_at: datetime
 
 
 class SkillEvaluationRunCreateRequest(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    baseline_comparison: bool = True
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    version: Literal[1, 2] = 1
+    repeats: int = Field(1, ge=1, le=5, strict=True)
+    trigger_only: StrictBool = False
+    trigger_enabled: StrictBool = False
+    generate_cases: StrictBool = False
+    grader_model_id: Literal["text_primary", "text_fallback"] = "text_primary"
+    paid_consent: StrictBool = False
+    external_consent: StrictBool = False
+    quote_id: str | None = None
+    expires_at: AwareDatetime | None = None
+    budget_usd: Decimal | None = Field(None, ge=0, max_digits=20, decimal_places=8)
+    baseline_comparison: StrictBool = True
 
 
 class SkillEvaluationRunCancelRequest(BaseModel):
@@ -112,7 +133,7 @@ class SkillEvaluationRunCancelRequest(BaseModel):
 class SkillEvaluationPrepareRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    allow_llm_generation: bool = True
+    allow_llm_generation: bool = False
     force: bool = False
 
 

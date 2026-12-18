@@ -23,7 +23,11 @@ from app.agent_runtime.tool_access_policy import ToolOrigin
 from app.agent_runtime.tool_factory import create_builtin_tool
 from app.config import settings
 
-TEMPORAL_BUILTIN_KEYS = ("builtin:current_datetime", "builtin:resolve_relative_date")
+TEMPORAL_BUILTIN_KEYS = (
+    "builtin:current_datetime",
+    "builtin:resolve_relative_date",
+    "builtin:calculator",
+)
 E2E_BUILTIN_KEYS = ("builtin:e2e_scripted_search", "builtin:e2e_ui_data_demo")
 ASK_USER_ORIGIN_KEY = "ask_user"
 

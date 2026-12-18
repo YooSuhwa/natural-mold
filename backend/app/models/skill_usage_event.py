@@ -58,6 +58,8 @@ class SkillUsageEvent(Base):
         ForeignKey("agents.id", ondelete="SET NULL"),
         nullable=True,
     )
+    skill_revision_id: Mapped[uuid.UUID | None]
+    execution_tree_hash: Mapped[str | None] = mapped_column(String(64))
     model_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     tokens_in: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     tokens_out: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

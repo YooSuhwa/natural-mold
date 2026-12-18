@@ -26,11 +26,32 @@ export type SkillHealthSummary = {
   readonly severity: SkillHealthSeverity
 }
 
+export type EvaluationOptions = {
+  version: 2
+  baseline_comparison: boolean
+  repeats: number
+  trigger_only?: boolean
+  trigger_enabled: boolean
+  generate_cases?: boolean
+  grader_model_id: string
+  paid_consent?: boolean
+  external_consent?: boolean
+  quote_id?: string
+  expires_at?: string
+  budget_usd?: string
+}
 export type SkillEvaluationRunEstimate = {
+  readonly quote_id?: string
+  readonly expires_at?: string
+  readonly maximum_usd?: string
+  readonly max_model_calls?: number
+  readonly provider?: string
+  readonly revision_id?: string
   readonly case_count: number
   readonly model_call_count: number
   readonly estimated_seconds: number
   readonly timeout_seconds: number
+  readonly call_timeout_seconds?: number | null
   readonly estimated_tokens_in?: number
   readonly estimated_tokens_out?: number
   readonly estimated_cost_usd: number
@@ -55,6 +76,7 @@ export type SkillEvaluationVersionStats = {
   readonly latest_pass_rate?: number | null
   readonly avg_pass_rate?: number | null
   readonly latest_pass_rate_delta?: number | null
+  readonly comparison_digest?: string | null
   readonly latest_measured: boolean
   readonly first_run_at: string
   readonly last_run_at: string

@@ -34,6 +34,7 @@ def _zip_with(files: dict[str, str]) -> bytes:
     return buffer.getvalue()
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_create_text_and_upload_package_create_initial_revisions(
     client: AsyncClient,
     tmp_path: Path,
@@ -107,6 +108,7 @@ async def test_first_legacy_content_mutation_creates_baseline_then_update_revisi
     assert baseline_detail.json()["metadata_json"]["baseline_source"] == "first_mutation"
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_metadata_and_package_file_mutations_create_revisions(
     client: AsyncClient,
     db: AsyncSession,
@@ -165,6 +167,7 @@ async def test_metadata_and_package_file_mutations_create_revisions(
     ]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_builder_created_package_file_mutations_use_existing_editor_api(
     client: AsyncClient,
     db: AsyncSession,
@@ -229,6 +232,7 @@ async def test_builder_created_package_file_mutations_use_existing_editor_api(
     ]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_builder_improve_on_legacy_skill_creates_pre_mutation_baseline(
     db: AsyncSession,
     tmp_path: Path,

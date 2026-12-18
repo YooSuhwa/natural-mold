@@ -44,6 +44,7 @@ from app.schemas.agent_lifecycle import (
     AgentPurgeRequest,
     AgentRestoreResponse,
 )
+from app.schemas.prompt_preview import PreviewInput, PreviewOutput
 from app.schemas.skill import SkillBrief
 from app.schemas.workflow import AgentWorkflowTool, AgentWorkflowToolsUpdate
 from app.services import (
@@ -61,6 +62,7 @@ from app.services.agent_purge_types import AgentPurgeCommand
 from app.services.agent_update_service import linked_targets
 from app.services.conversation_run_worker import get_run_task_registry
 from app.services.image_preview import get_or_create_image_preview_async
+from app.services.prompt_preview import preview
 from app.services.tool_manifest_preview import tool_manifest_preview
 from app.tools.registry import registry as tool_registry
 from app.workflows import chat_tool as workflow_chat_tool
@@ -224,6 +226,29 @@ async def list_archived_agent_metadata(
     return await list_archived_agents(db, user)
 
 
+@router.post("/prompt-preview", response_model=PreviewOutput)
+@authz_policy(GOVERNANCE)
+async def post_prompt_preview(
+    body: PreviewInput,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> PreviewOutput:
+    saved = None
+    if body.agent_id:
+        await agent_access_views.authorized_agent(db, authz, context, body.agent_id, "can_edit")
+        saved = await chat_service.get_run_agent_with_tools(db, body.agent_id, context)
+        if not saved:
+            raise agent_not_found()
+        _require_standard_profile(saved)
+    else:
+        await authz.require_cap(context, "cap_create_agent", legacy=True)
+    with db.no_autoflush:
+        return await preview(db, authz, context, body, saved)
+
+
 @router.post("", response_model=AgentDetail, status_code=201)
 @authz_policy(CAP("cap_create_agent"))
 async def create_agent(
@@ -295,7 +320,9 @@ async def update_agent(
 ):
     agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
     _require_standard_profile(agent)
-    updated = await agent_service.update_agent(db, agent, data, context=context)
+    updated = await agent_service.update_agent(
+        db, agent, data, context=context, expected_version=request.headers.get("If-Match")
+    )
     changed_fields = sorted(data.model_fields_set - {"system_prompt"})
     await audit_service.record_self_event(
         db,

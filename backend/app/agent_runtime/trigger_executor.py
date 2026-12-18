@@ -175,10 +175,14 @@ async def execute_trigger(
         )
         if claim is None or isinstance(claim, AgentTriggerRun):
             return claim
-        materialized = await materialize_trigger_run(db, trigger_id, claim, force=force)
-        if isinstance(materialized, TriggerOutcome):
-            return materialized.run
-        invoked = await invoke_trigger_run(db, trigger_id, materialized)
+        from app.agent_runtime.basic_tools import basic_tools_scope
+        from app.agent_runtime.trigger_calendar import run_clock
+
+        with basic_tools_scope(run_clock(claim.run.id)):
+            materialized = await materialize_trigger_run(db, trigger_id, claim, force=force)
+            if isinstance(materialized, TriggerOutcome):
+                return materialized.run
+            invoked = await invoke_trigger_run(db, trigger_id, materialized)
         if isinstance(invoked, TriggerOutcome):
             return invoked.run
         if isinstance(invoked.output, TriggerAwaitingApproval):

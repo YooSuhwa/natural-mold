@@ -80,13 +80,18 @@ async def list_evaluation_sets(
     *,
     skill: Skill,
     user_id: uuid.UUID,
+    archived: bool = False,
 ) -> list[SkillEvaluationSet]:
     result = await db.execute(
         select(SkillEvaluationSet)
         .where(SkillEvaluationSet.skill_id == skill.id, SkillEvaluationSet.user_id == user_id)
         .order_by(desc(SkillEvaluationSet.updated_at), desc(SkillEvaluationSet.created_at))
     )
-    return list(result.scalars().all())
+    return [
+        row
+        for row in result.scalars()
+        if bool((row.generation_strategy or {}).get("hidden")) == archived
+    ]
 
 
 async def get_evaluation_set(
@@ -293,10 +298,17 @@ async def create_run(
     evaluation_set: SkillEvaluationSet,
     run_config: dict[str, Any] | None = None,
 ) -> SkillEvaluationRun:
-    estimate = await estimate_run_priced(
-        db,
-        evaluation_set,
-        uses_baseline_comparison=_run_config_baseline(run_config),
+    from app.skills.intake.paid import pins, response
+
+    run_config = {**(run_config or {}), "pins": pins(skill, evaluation_set)}
+    estimate = (
+        response(run_config["quote"], len(evaluation_set.evals))
+        if run_config.get("v") == 2
+        else await estimate_run_priced(
+            db,
+            evaluation_set,
+            uses_baseline_comparison=_run_config_baseline(run_config),
+        )
     )
     run = SkillEvaluationRun(
         user_id=user_id,
@@ -324,6 +336,7 @@ class SkillVersionStats:
     latest_measured: bool
     first_run_at: datetime
     last_run_at: datetime
+    comparison_digest: str | None = None
 
 
 async def version_stats(
@@ -355,6 +368,7 @@ async def version_stats(
                         SkillEvaluationRun.skill_version,
                         SkillEvaluationRun.skill_content_hash,
                         SkillEvaluationRun.summary,
+                        SkillEvaluationRun.eval_schema_version,
                         SkillEvaluationRun.benchmark,
                         SkillEvaluationRun.created_at,
                     )
@@ -365,13 +379,20 @@ async def version_stats(
         .scalars()
         .all()
     )
-    groups: dict[tuple[str | None, str | None], list[SkillEvaluationRun]] = {}
+    groups: dict[tuple[str | None, str | None, str], list[SkillEvaluationRun]] = {}
     for run in rows:
-        groups.setdefault((run.skill_version, run.skill_content_hash), []).append(run)
+        summary = run.summary or {}
+        if summary.get("status") == "proposal" or summary.get("trigger_only"):
+            continue
+        comparison = str(
+            summary.get("comparison_digest")
+            or (run.id if run.eval_schema_version == 2 else "legacy")
+        )
+        groups.setdefault((run.skill_version, run.skill_content_hash, comparison), []).append(run)
 
     stats = [
-        _version_group_stats(version, content_hash, runs)
-        for (version, content_hash), runs in groups.items()
+        _version_group_stats(version, content_hash, runs, comparison)
+        for (version, content_hash, comparison), runs in groups.items()
     ]
     stats.sort(key=lambda item: item.last_run_at)
     return stats
@@ -381,12 +402,15 @@ def _version_group_stats(
     version: str | None,
     content_hash: str | None,
     runs: list[SkillEvaluationRun],
+    comparison: str = "legacy",
 ) -> SkillVersionStats:
     pass_rates = [rate for rate in (_run_pass_rate(run) for run in runs) if rate is not None]
     latest = runs[-1]
     latest_benchmark = latest.benchmark if isinstance(latest.benchmark, dict) else {}
-    delta = latest_benchmark.get("pass_rate_delta")
+    paired = latest.eval_schema_version == 2 and "lift" in latest_benchmark
+    delta = latest_benchmark.get("lift" if paired else "pass_rate_delta")
     return SkillVersionStats(
+        comparison_digest=None if comparison == "legacy" else comparison,
         skill_version=version,
         content_hash=content_hash,
         run_count=len(runs),
@@ -395,7 +419,11 @@ def _version_group_stats(
         latest_pass_rate_delta=(
             float(delta) if isinstance(delta, int | float) and not isinstance(delta, bool) else None
         ),
-        latest_measured=latest_benchmark.get("measured") is True,
+        latest_measured=(
+            isinstance(delta, int | float) and not isinstance(delta, bool)
+            if paired
+            else latest_benchmark.get("measured") is True
+        ),
         first_run_at=runs[0].created_at,
         last_run_at=latest.created_at,
     )

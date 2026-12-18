@@ -41,7 +41,9 @@ from app.schemas.agent import AgentUpdate
 from app.services.agent_binding_service import Reattach, _validate_agent_binding_ids, relink
 from app.services.agent_query_service import get_agent
 from app.services.company_execution_settings import validate_agent_capabilities
+from app.services.dependency_graph import check_children
 from app.services.model_connections import connection_model
+from app.services.tenants.versioning import bump_timestamp, require_current_version
 
 
 async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -> Agent:
@@ -85,7 +87,12 @@ async def _validated_connection(db, agent, data, context):
 
 
 async def update_agent(
-    db: AsyncSession, agent: Agent, data: AgentUpdate, *, context: OrgContext
+    db: AsyncSession,
+    agent: Agent,
+    data: AgentUpdate,
+    *,
+    context: OrgContext,
+    expected_version: str | None = None,
 ) -> Agent:
     assert_no_runtime_view(db)
     connection = "llm_credential_id" in data.model_fields_set
@@ -101,6 +108,8 @@ async def update_agent(
     agent = scoped
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
+    if data.sub_agent_ids:
+        await check_children(db, context, agent.id, data.sub_agent_ids)
     heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))
     await _validate_agent_binding_ids(
         db, _without_kept_broken(data, agent, heal), context, current=agent
@@ -111,6 +120,8 @@ async def update_agent(
     added_credentials = (
         [data.llm_credential_id] if binding_changed and data.llm_credential_id else []
     )
+    if data.sub_agent_ids:
+        await db.refresh(agent, ["tool_links", "mcp_tool_links", "skill_links", "sub_agent_links"])
     await require_attachable(
         db,
         context,
@@ -126,6 +137,13 @@ async def update_agent(
     )
     if before is not None:
         await lock_delegations(db, context)
+    if data.sub_agent_ids:
+        await check_children(db, context, agent.id, data.sub_agent_ids)
+    if expected_version is not None:
+        await db.refresh(agent, ["updated_at"], with_for_update=True)
+        require_current_version(agent.updated_at, expected_version)
+    if before is not None or data.required_link_ids is not None:
+        agent.updated_at = bump_timestamp(agent.updated_at).replace(tzinfo=None)
     added = await added_keys(
         db,
         credential_ids=added_credentials,

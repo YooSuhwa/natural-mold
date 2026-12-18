@@ -8,8 +8,7 @@ from anyio.to_thread import run_sync
 
 from app.config import settings
 from app.models.skill import Skill
-from app.skills import service as skill_service
-from app.skills.package_hash import is_excluded_package_path
+from app.skills.package_hash import digest_package_files
 from app.storage.paths import tenant_relative
 
 
@@ -20,6 +19,7 @@ class SkillRevisionSnapshot:
     path: Path
     size_bytes: int
     file_count: int
+    tree_hash: str
 
 
 async def write_skill_revision_snapshot(
@@ -37,6 +37,7 @@ async def write_skill_revision_snapshot(
         path=path,
         size_bytes=size_bytes,
         file_count=len(files),
+        tree_hash=digest_package_files(files),
     )
 
 
@@ -46,15 +47,9 @@ async def delete_skill_revision_snapshot(object_key: str) -> None:
 
 
 async def _snapshot_files(skill: Skill) -> list[tuple[str, bytes]]:
-    if skill.kind == "text":
-        content = await skill_service.read_text_content(skill)
-        return [("SKILL.md", content.encode("utf-8"))]
-    files: list[tuple[str, bytes]] = []
-    for file_info in skill_service.get_skill_files(skill):
-        if file_info.is_dir or is_excluded_package_path(file_info.path):
-            continue
-        files.append((file_info.path, skill_service.get_file_bytes(skill, file_info.path)))
-    return files
+    from app.skills.intake.evidence import files
+
+    return await run_sync(files, skill)
 
 
 def _write_zip(path: Path, files: list[tuple[str, bytes]]) -> None:

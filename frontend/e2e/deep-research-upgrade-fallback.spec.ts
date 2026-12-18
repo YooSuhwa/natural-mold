@@ -121,7 +121,73 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
   ).organization
   await apiPostJson(request, `${API_BASE}/api/me/active-org`, csrf, { org_id: org.id })
   try {
+    const readiness = () => apiGetJson(request, `${API_BASE}/api/orgs/${org.id}/research-readiness`)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/settings/organization')
+    await expect(
+      page.getByText('조직 관리자가 리서치 검색 제공자와 월 호출 한도를 설정해야 합니다.').first(),
+    ).toBeVisible()
+    expect(await readiness()).toMatchObject({
+      providers: {
+        tavily: { ready: false, reason: 'policy_required' },
+        searxng: { ready: false, reason: 'policy_required' },
+      },
+      remaining: 0,
+    })
     await setProviders(request, csrf, org.id, ['tavily', 'searxng'])
+    expect(await readiness()).toMatchObject({
+      providers: { tavily: { ready: false, reason: 'not_configured' }, searxng: { ready: true } },
+      remaining: 4,
+    })
+    await page.reload()
+    await expect(page.getByText('회사 검색 키를 선택해 주세요.')).toBeVisible()
+    expect((await observations()).calls).toEqual(baseline.calls)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const company = `${API_BASE}/api/tenants/${home.tenant_id}`
+    const key = id.parse(
+      await apiPostJson(request, `${company}/credentials`, csrf, {
+        name: 'Loopback search',
+        definition_key: 'tavily',
+        data: { api_key: 'local-fixture-key' },
+        allowed_org_ids: [org.id],
+      }),
+    )
+    const selection = `${company}/search-settings/tavily`
+    const previous = await request.get(selection)
+    expect(previous.status()).toBe(200)
+    await apiJson(
+      await request.put(selection, {
+        headers: { ...csrf, 'If-Match': previous.headers()['etag'] },
+        data: {
+          mode: 'bound',
+          credential_id: key.id,
+          unit_price: { amount: '0.01', currency: 'USD' },
+        },
+      }),
+      'Select the isolated company key',
+    )
+    const token = randomUUID()
+    const probe = () =>
+      request.post(selection + '/probe', {
+        headers: { ...csrf, 'Idempotency-Key': token },
+        data: { credential_id: key.id, confirm_cost: true },
+      })
+    const results = await Promise.all([probe(), probe()])
+    for (const res of results) {
+      expect(res.status()).toBe(200)
+      expect(await res.text()).not.toContain('local-fixture-key')
+    }
+    const replay = await probe()
+    expect(await replay.json()).toMatchObject({ outcome: 'success' })
+    const afterProbe = await observations()
+    expect(afterProbe.calls.slice(baseline.calls.length)).toEqual([
+      { provider: 'tavily', status: 200, time_range: 'probe' },
+    ])
+    await setProviders(request, csrf, org.id, ['tavily', 'searxng'])
+    expect(await readiness()).toMatchObject({
+      providers: { tavily: { ready: true }, searxng: { ready: true } },
+      remaining: 4,
+    })
     const items = z
       .array(id.extend({ slug: z.string() }))
       .parse(
@@ -185,9 +251,57 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
         system_prompt: 'Use the attached Deep Research skill to find sources.',
       }),
     )
+    const basic = id.parse(
+      await apiPostJson(request, `${API_BASE}/api/agents/${agent.id}/conversations`, csrf, {
+        title: 'Default tools',
+      }),
+    )
+    await page.goto(`/agents/${agent.id}/conversations/${basic.id}`)
+    const basicRun = await sendMessageForRun(page, basic.id, 'E2E_DEFAULT_TOOLS')
+    await waitForRunStatus(request, basic.id, basicRun, 'completed', 90000)
+    const stored = z
+      .object({
+        messages: z.array(
+          z.object({
+            role: z.string(),
+            content: z.string(),
+            tool_calls: z.array(z.object({ name: z.string() })).nullable(),
+          }),
+        ),
+      })
+      .parse(await apiGetJson(request, `${API_BASE}/api/conversations/${basic.id}/messages`))
+    expect(stored.messages.flatMap((m) => m.tool_calls?.map((t) => t.name) ?? [])).toEqual([
+      'resolve_relative_date',
+      'calculator',
+    ])
+    const outputs = stored.messages
+      .filter((m) => m.role === 'tool')
+      .map((m) => JSON.parse(m.content))
+    expect(outputs).toEqual([
+      expect.objectContaining({ success: true, period_id: expect.any(String) }),
+      { result: '0.3' },
+    ])
+    await page.reload()
+    await expect(page.getByText('Default tools complete.', { exact: true })).toBeVisible()
+    expect((await observations()).calls).toEqual(afterProbe.calls)
+    const override = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_OVERRIDE')
+    expect(override.result).toContain('approved organization search connection')
+    const blockedConnection = page.getByText(/조직에서 승인한 검색 연결만 사용할 수 있어요/)
+    await expect(blockedConnection).toBeVisible()
+    await page.reload()
+    await expect(blockedConnection).toBeVisible()
+    expect((await observations()).calls).toEqual(afterProbe.calls)
+    expect(await readiness()).toMatchObject({ remaining: 4 })
+    const paid = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_PAID')
+    expect(JSON.parse(paid.result)).toMatchObject({
+      provider: 'tavily',
+      time_range: 'day',
+      results: [{ title: source.title, url: source.url }],
+    })
     const completed = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_FALLBACK')
     const observed = await observations()
-    expect(observed.calls.slice(baseline.calls.length)).toEqual([
+    expect(observed.calls.slice(afterProbe.calls.length)).toEqual([
+      { provider: 'tavily', status: 200, time_range: 'day' },
       { provider: 'tavily', status: 503, time_range: 'month' },
       { provider: 'searxng', status: 200, time_range: 'month' },
     ])
@@ -214,6 +328,7 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     }).format(new Date(observed.published_date))
     async function expectCitation() {
       await expect(page.getByText('SearXNG · 1건', { exact: true })).toBeVisible()
+      await expect(page.getByText(/이 검색에서는 원문을 따로 확인하지 않았습니다/)).toBeVisible()
       await expect(page.getByRole('link', { name: source.title })).toHaveAttribute(
         'href',
         source.url,
@@ -228,20 +343,66 @@ test('an upgraded Deep Research skill executes authorized fallback and restores 
     await setProviders(request, csrf, org.id, ['searxng'])
     const unsupported = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_WEEK')
     expect(unsupported.result).toMatch(/requested period/i)
+    await expect(page.getByText(/요청한 기간을 지원하는 검색 제공자가 없습니다/)).toBeVisible()
     expect((await observations()).calls).toEqual(observed.calls)
     await setProviders(request, csrf, org.id, [])
+    expect(await readiness()).toMatchObject({
+      providers: {
+        tavily: { ready: false, reason: 'disabled' },
+        searxng: { ready: false, reason: 'disabled' },
+      },
+    })
     const blocked = await searchTurn(page, csrf, agent.id, 'E2E_RESEARCH_BLOCKED')
     expect(blocked.result).toMatch(/not enabled/i)
+    await expect(page.getByText(/검색이 허용되지 않았습니다/)).toBeVisible()
     expect((await observations()).calls).toEqual(observed.calls)
+    await setProviders(request, csrf, org.id, ['tavily'])
+    const uncertain = id.parse(
+      await apiPostJson(request, `${API_BASE}/api/agents/${agent.id}/conversations`, csrf, {
+        title: 'Unconfirmed search',
+      }),
+    )
+    await page.goto(`/agents/${agent.id}/conversations/${uncertain.id}`)
+    const stopped = await sendMessageForRun(page, uncertain.id, 'E2E_RESEARCH_FALLBACK')
+    await waitForRunStatus(request, uncertain.id, stopped, 'failed', 90_000)
+    const warning = page.getByText(/중복 비용이 생길 수 있으니/)
+    await expect(warning).toBeVisible()
+    await expect(page.getByRole('button', { name: /다시 시도|재생성/ })).toHaveCount(0)
+    const nextRun = await sendMessageForRun(page, uncertain.id, 'E2E_DEFAULT_TOOLS')
+    await waitForRunStatus(request, uncertain.id, nextRun, 'completed', 90_000)
+    await page.reload()
+    await expect(page.getByText('Default tools complete.', { exact: true })).toBeVisible()
+    await expect(warning).toBeVisible()
+    const failedMessage = page
+      .locator('[data-moldy-message-role="assistant"]')
+      .filter({ has: warning })
+    await expect(failedMessage.getByRole('button', { name: '재생성' })).toHaveCount(0)
+    const nextAnswer = page
+      .locator('[data-moldy-message-role="assistant"]')
+      .filter({ hasText: 'Default tools complete.' })
+    await expect(nextAnswer.getByRole('button', { name: '재생성' })).toBeVisible()
+    const finalCalls = (await observations()).calls
+    expect(finalCalls.slice(observed.calls.length)).toEqual([
+      { provider: 'tavily', status: 503, time_range: 'month' },
+    ])
+    expect(await readiness()).toMatchObject({ remaining: 0 })
     await testInfo.attach('research-search-acceptance', {
       contentType: 'application/json',
       body: JSON.stringify({
         installedVersion: old.version_label,
         upgradedVersion: next.version_label,
-        runs: [completed.runId, unsupported.runId, blocked.runId],
-        calls: observed.calls.slice(baseline.calls.length),
+        runs: [
+          override.runId,
+          paid.runId,
+          completed.runId,
+          unsupported.runId,
+          blocked.runId,
+          stopped,
+          nextRun,
+        ],
+        calls: finalCalls.slice(baseline.calls.length),
         citation: result.results[0],
-        noDispatchCases: ['unsupported week', 'no approved provider'],
+        noDispatchCases: ['connection override', 'unsupported week', 'no approved provider'],
       }),
     })
   } finally {

@@ -226,11 +226,24 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         ):
             return "Error: 사진 전송과 비용을 승인할 수 있는 대화에서 시도해 주세요."
 
+        if ctx.audit_kind == "skill_evaluation":
+            return "Error: test_approval_required"
+        if ctx.recheck:
+            await ctx.recheck()
         resolved = descriptor.runtime_storage_path.resolve()
         if not resolved.is_relative_to(ctx.runtime_root.resolve()) or not resolved.is_dir():
             return f"Error: invalid skill directory: {skill_directory}"
 
         sandboxed = settings.skill_sandbox_enabled
+        if settings.app_env == "production" and not sandboxed:
+            return "Error: skill sandbox is required in production."
+        if not sandboxed and (
+            descriptor.inspection is not None
+            or ctx.recheck is not None
+            or ctx.audit_kind == "skill_builder.draft_test"
+            or (descriptor.execution_profile or {}).get("requires_sandbox", False) is not False
+        ):
+            return "Error: this skill requires an isolated skill sandbox."
         if ctx.requires_sandbox and not sandboxed:
             return "Error: a room skill requires an isolated skill sandbox."
         if sandboxed and descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS:
@@ -410,6 +423,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
             await record_chat_execution_nonfatal(
                 skill_id=descriptor.id,
+                inspection=descriptor.inspection,
                 user_id=ctx.user_id,
                 thread_id=ctx.thread_id,
                 agent_id=ctx.agent_id,

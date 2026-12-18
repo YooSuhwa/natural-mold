@@ -44,7 +44,13 @@ from app.schemas.skill_feedback import (
 )
 from app.schemas.skill_usage import SkillUsageDailyPointResponse, SkillUsageSummaryResponse
 from app.schemas.tool_approval import ApprovalDefaultUpdate, default_change
-from app.services import skill_feedback_service, skill_revision_mutations, skill_usage_service
+from app.schemas.tool_requirements import Requirements, RequirementView
+from app.services import (
+    skill_feedback_service,
+    skill_requirements,
+    skill_revision_mutations,
+    skill_usage_service,
+)
 from app.skills import service as skill_service
 from app.skills.creation import TextSkillCreation
 from app.skills.inspector import SkillMetadataError
@@ -79,6 +85,9 @@ async def create_text_skill(
     authz: AuthzService = Depends(get_authz),
 ):
     await require_create_skill(authz, context)
+    from app.skills.intake.workflow import legacy_submission
+
+    await legacy_submission(db, context, request, "text", data)
     try:
         skill = await skill_service.create_text_skill(
             db,
@@ -292,7 +301,14 @@ async def get_text_content(
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
     if skill.kind != "text":
         raise invalid_skill_package("only text skills expose plain content")
-    content = await skill_service.read_text_content(skill)
+    from app.skills.intake.evidence import read_verified_files
+
+    checked = await read_verified_files(db, context, skill)
+    content = (
+        checked["SKILL.md"].decode("utf-8")
+        if checked is not None
+        else await skill_service.read_text_content(skill)
+    )
     return SkillTextContentResponse(content=content)
 
 
@@ -419,10 +435,15 @@ async def export_package_skill(
     authz: AuthzService = Depends(get_authz),
 ) -> Response:
     skill = await authorize_skill(db, authz, context, skill_id, "can_view")
+    from app.skills.intake.evidence import read_verified_files
+
+    verified = await read_verified_files(db, context, skill, publish=True)
     if skill.kind != "package":
         raise invalid_skill_package("only package skills can be exported")
     try:
-        zip_bytes = build_installed_skill_zip_bytes(skill, include_evals=include_evals)
+        zip_bytes = build_installed_skill_zip_bytes(
+            skill, include_evals=include_evals, verified=verified
+        )
     except ValueError as exc:
         raise invalid_skill_package(str(exc)) from None
     filename = f"{skill_service.slugify(skill.slug or skill.name)}.skill"
@@ -456,3 +477,43 @@ async def delete_skill(
     await skill_service.delete_skill(db, skill, context)
     await db.commit()
     await apply_lifecycle(deleted, authz)
+
+
+@router.get("/{skill_id}/tool-requirements")
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def get_tool_requirements(
+    skill_id: uuid.UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> RequirementView:
+    skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+    response.headers["ETag"] = skill_requirements.tag(skill)
+    return await skill_requirements.view(db, skill, context)
+
+
+@router.put("/{skill_id}/tool-requirements")
+@authz_policy(RES("skill", "can_edit", param="skill_id", min_visible=SKILL_MIN_VISIBLE))
+async def put_tool_requirements(
+    skill_id: uuid.UUID,
+    body: Requirements,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> RequirementView:
+    skill = await authorize_skill(db, authz, context, skill_id, "can_edit")
+    parent, revision = await skill_requirements.save(
+        db, skill, context, body, request.headers.get("If-Match")
+    )
+    result = await skill_requirements.view(db, skill, context)
+    response.headers["ETag"] = skill_requirements.tag(skill)
+    await db.commit()
+    await record_revision_create_audits(
+        db, user=user, request=request, baseline=parent.baseline_revision, revision=revision
+    )
+    return result
