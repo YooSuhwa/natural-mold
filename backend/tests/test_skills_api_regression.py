@@ -157,10 +157,7 @@ class TestM41ColumnDefaults:
 class TestRuntimeDictContract:
     @pytest.mark.asyncio
     async def test_to_runtime_dict_keys_unchanged(self, db: AsyncSession) -> None:
-        """The deepagents Filesystem backend keys ``slug``/``storage_path``
-        when materializing skill descriptors. m41 added 12 columns, but the
-        serializer surface MUST stay the legacy six.
-        """
+        """실행 시 기존 파일 경로와 설명을 유지하고 설치 근거만 추가한다."""
 
         row = _make_skill_row(name="rd", kind="text")
         row.storage_path = "/tmp/rd/SKILL.md"
@@ -176,9 +173,40 @@ class TestRuntimeDictContract:
             "kind",
             "storage_path",
             "description",
+            "source_item_id",
+            "source_version_id",
+            "revision_id",
+            "installed_sha256",
+            "is_dirty",
         }
         assert rd["storage_path"] == "/tmp/rd/SKILL.md"
         assert rd["description"] == "skill description"
+        assert rd["source_item_id"] == rd["source_version_id"] == rd["revision_id"] == ""
+        assert rd["installed_sha256"] is None
+        assert rd["is_dirty"] is False
+
+    def test_marketplace_package_pins_are_distinct_from_private_metadata(self) -> None:
+        row = _make_skill_row(name="Source", kind="package")
+        item, version, revision = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        row.source_marketplace_item_id = item
+        row.source_marketplace_version_id = version
+        row.current_revision_id = revision
+        row.content_hash = "f" * 64
+        row.is_dirty = True
+        row.package_metadata = {"private": "not part of the runtime descriptor"}
+        assert skill_service.to_runtime_dict(row) == {
+            "id": str(row.id),
+            "name": "Source",
+            "slug": "source",
+            "kind": "package",
+            "storage_path": "",
+            "description": "",
+            "source_item_id": str(item),
+            "source_version_id": str(version),
+            "revision_id": str(revision),
+            "installed_sha256": "f" * 64,
+            "is_dirty": True,
+        }
 
 
 class TestLegacyRoutersStillWork:

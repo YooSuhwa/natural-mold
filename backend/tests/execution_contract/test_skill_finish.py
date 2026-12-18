@@ -77,6 +77,18 @@ async def test_owner_choice_and_off_lookup(db, monkeypatch):
     assert batch.state == "prepared"
     await db.commit()
     choice = ImageChoice(batch_id=batch.batch_id, digest=info["digest"])
+    from app.models.conversation import ROOM_SOURCE, Conversation
+
+    conversation = await db.get_one(Conversation, run.conversation_id)
+    origin = conversation.source
+    conversation.source = ROOM_SOURCE
+    await db.commit()
+    assert await prepared_images(run.id, db=db, context=scope) is None
+    with pytest.raises(ConflictError):
+        await accept_images(run.id, choice, db=db, context=scope)
+    assert batch.state == "prepared" and batch.consent is None
+    conversation.source = origin
+    await db.commit()
     with pytest.raises(ConflictError):
         await accept_images(run.id, choice, db=db, context=replace(scope, user_id=uuid4()))
     assert batch.state == "prepared"
