@@ -1,0 +1,137 @@
+name: Frontend isolated rerun check
+on:
+  push:
+    branches: [feature/ci-frontend-retry-study]
+permissions:
+  contents: read
+jobs:
+  frontend-static:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - run: bun run preflight
+      - run: bun run lint
+      - name: Detect dependencies left behind by deleted features
+        env:
+          QUALITY_EVENT_NAME: ${{ github.event_name }}
+          QUALITY_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUALITY_PUSH_BEFORE_SHA: 543da842a69a723aebf87abe2a1d6d3bb20df882
+          QUALITY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          base="$(python3 ../backend/scripts/resolve_quality_base.py)"
+          node scripts/check-removed-feature.mjs "$base"
+          node scripts/ds.mjs check "$base"
+      - run: bun run lint:i18n
+      - run: bun run lint:design-system
+      - run: bun run lint:frontend-architecture:strict
+      - run: bun run lint:a11y
+      - run: bun run lint:type-safety
+      - run: bun run lint:e2e-hygiene
+      - run: bun run lint:chat-contract
+
+  frontend-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - name: Enforce reviewed frontend coverage floor
+        id: vitest_lane
+        env:
+          MOLDY_VITEST_TIMINGS: ${{ runner.temp }}/vitest-private.json
+        run: python3 ../scripts/run_coverage_gate.py frontend
+      - name: Validate and anonymize frontend timings
+        id: timings
+        if: ${{ !cancelled() && steps.vitest_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py frontend "${{ steps.vitest_lane.outcome }}" \
+            "$RUNNER_TEMP/vitest-private.json" "$RUNNER_TEMP/frontend.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: timings-frontend-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/frontend.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Verify a single failing test blocks frontend on first attempt
+        if: ${{ github.run_attempt == 1 }}
+        run: |
+          echo "import { it, expect } from 'vitest'; it('isolated failure probe', () => expect(1).toBe(2))" > tests/ci-probe.test.ts
+          bun run vitest run tests/ci-probe.test.ts
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 89cb15814448bdbc18b73e82674fe073cedabce0
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - run: bun run build
+
+  frontend:
+    needs: [frontend-static, frontend-test, frontend-build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all frontend checks
+        run: |
+          test "${{ needs.frontend-static.result }}" = success
+          test "${{ needs.frontend-test.result }}" = success
+          test "${{ needs.frontend-build.result }}" = success
