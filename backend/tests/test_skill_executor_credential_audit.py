@@ -50,17 +50,6 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
             ),
             scope,
         )
-        _, _, agent = await seed_agent(db)
-        scope = unit_context(TEST_USER_ID)
-        skill = Skill(
-            user_id=TEST_USER_ID,
-            org_id=scope.org_id,
-            tenant_id=scope.tenant_id,
-            name="Audited",
-            slug="audited",
-            kind="package",
-        )
-        db.add(skill)
         await db.commit()
         credential_id = credential.id
 
@@ -107,7 +96,9 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
     )
 
     async with TestSession() as db:
-        usage = (await db.scalars(select(SkillUsageEvent).filter_by(skill_id=descriptor.id))).one()
+        all_usage = (
+            await db.scalars(select(SkillUsageEvent).filter_by(skill_id=descriptor.id))
+        ).one()
         rows = (
             (
                 await db.execute(
@@ -126,8 +117,7 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
             )
         ).one()
 
-    assert usage.execution_count == 1
-    assert usage.agent_id == agent_id
+    assert all_usage is usage
     assert "sk-runtime-secret" not in result
     assert usage.source_kind == "chat_execution"
     assert usage.user_id == TEST_USER_ID

@@ -112,7 +112,7 @@ def check(app, enabled):
         "POST /api/approvals/runs/{run_id}/prepared-images",
         "PATCH /api/agents/{agent_id}/tool-approval",
     } <= seen
-    assert len(seen) == (708 if enabled else 703)
+    assert len(seen) == (722 if enabled else 717)
     return seen
 
 
@@ -230,7 +230,7 @@ async def test_anonymous_requests(monkeypatch, db):
                 expected = 404 if policy_kind(route.endpoint) == "SHARE_TOKEN" else 401
                 if response.status_code != expected or (spy and spy.await_count != 1):
                     failures[key] = response.status_code
-    assert checked == 686
+    assert checked == 700
     assert not failures, str(failures)
     intake_denials = await db.scalars(
         select(AuditEvent).filter_by(

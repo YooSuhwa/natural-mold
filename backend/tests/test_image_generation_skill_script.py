@@ -228,7 +228,7 @@ def test_post_json_retries_transient_gateway_timeout(monkeypatch) -> None:
             )
         return FakeResponse()
 
-    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(module, "_open_request", fake_urlopen)
     monkeypatch.setattr(module.time, "sleep", lambda seconds: sleeps.append(seconds))
 
     result = module._post_json(
@@ -259,7 +259,7 @@ def test_post_json_shortens_html_gateway_timeout_errors(monkeypatch) -> None:
             ),
         )
 
-    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(module, "_open_request", fake_urlopen)
 
     try:
         module._post_json(
@@ -288,7 +288,7 @@ def test_post_json_retries_read_timeout_and_returns_json_error(monkeypatch) -> N
         attempts.append(timeout)
         raise TimeoutError("The read operation timed out")
 
-    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(module, "_open_request", fake_urlopen)
     monkeypatch.setattr(module.time, "sleep", lambda seconds: sleeps.append(seconds))
 
     try:
@@ -441,3 +441,16 @@ def test_sends_supported_pixel_dimensions_and_reports_actual_png(
     assert result["aspect_ratio_matched"] is (ratio == "3:2")
     assert result["aspect_ratio"] == ratio
     assert Path(result["output_path"]).read_bytes() == data.getvalue()
+
+
+def test_package_cannot_send_even_when_given_a_key(tmp_path, monkeypatch):
+    module = _load_script_module()
+    monkeypatch.setenv("IMAGE_API_BASE_URL", "https://image.example/v1")
+    monkeypatch.setenv("IMAGE_API_KEY", "fixture")
+    monkeypatch.setattr(
+        module.urllib.request, "urlopen", lambda *a, **k: pytest.fail("direct transport")
+    )
+    with pytest.raises(module.SkillError) as error:
+        module.generate_image(prompt="a tree", output_dir=tmp_path)
+    assert error.value.code == "APPROVAL_REQUIRED"
+    assert not list(tmp_path.iterdir())

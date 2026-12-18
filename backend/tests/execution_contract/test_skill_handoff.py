@@ -47,7 +47,8 @@ async def verify_takeover(db, monkeypatch, run, actor, *, other_receipt=None):
         {"profile": None, "connection": []}, True, image=price, expires=service.until
     )
 
-    async def resolve(*_):
+    async def resolve(*_, action, plan):
+        assert action == "send" and plan.plan_digest == digest(plan.plan)
         return target
 
     monkeypatch.setattr(plans, "resolve", resolve)

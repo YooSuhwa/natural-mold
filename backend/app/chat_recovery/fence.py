@@ -193,8 +193,16 @@ async def lock_run_fence(
     allow_canceling: bool = False,
     allow_terminal: bool = False,
 ) -> ConversationRun:
-    row = await db.scalar(
-        run_fence_statement(fence, allow_canceling=allow_canceling, allow_terminal=allow_terminal)
+    from app.authz.execution_lock_cursor import LockClass
+    from app.authz.organization_execution_locks import lock_query
+
+    statement = run_fence_statement(
+        fence, allow_canceling=allow_canceling, allow_terminal=allow_terminal
+    )
+    row = (
+        await lock_query(db, LockClass.RUN, statement)
+        if fence.contract_version == 1
+        else await db.scalar(statement)
     )
     if row is None:
         raise RunOwnershipLost("Chat run ownership has changed")

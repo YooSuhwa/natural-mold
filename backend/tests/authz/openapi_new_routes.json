@@ -39776,6 +39776,11 @@
     },
     "AgentAccessResponse": {
       "properties": {
+        "can_manage_model_connection": {
+          "default": false,
+          "title": "Can Manage Model Connection",
+          "type": "boolean"
+        },
         "created_at": {
           "format": "date-time",
           "title": "Created At",
@@ -39828,6 +39833,18 @@
             }
           ],
           "title": "Last Used At"
+        },
+        "llm_credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Llm Credential Id"
         },
         "mcp_tools": {
           "items": {
@@ -41793,6 +41810,11 @@
     },
     "AgentResponse": {
       "properties": {
+        "can_manage_model_connection": {
+          "default": false,
+          "title": "Can Manage Model Connection",
+          "type": "boolean"
+        },
         "created_at": {
           "format": "date-time",
           "title": "Created At",
@@ -41845,6 +41867,18 @@
             }
           ],
           "title": "Last Used At"
+        },
+        "llm_credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Llm Credential Id"
         },
         "mcp_tools": {
           "items": {
@@ -42754,6 +42788,18 @@
             }
           ],
           "title": "Is Favorite"
+        },
+        "llm_credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Llm Credential Id"
         },
         "mcp_tool_ids": {
           "anyOf": [

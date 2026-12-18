@@ -14,6 +14,7 @@ from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_execution import SkillProfile
 from app.services import verified_skill
 from app.services.execution_contract.identity import digest
+from app.skills.intake.evidence import profile_hash
 from app.skills.package_hash import compute_package_tree_hash
 
 
@@ -82,7 +83,7 @@ async def attach(db, run, ctx, service, verdicts, slug, adapter, engine):
         "1",
         sha,
         "a" * 64,
-        digest(spec),
+        profile_hash(skill),
         "c" * 64,
         "d" * 64,
         "allowed",

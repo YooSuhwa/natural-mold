@@ -155,7 +155,15 @@ async def check_company_access(db: AsyncSession, fence: RunFence) -> None:
 
 
 async def resolve(
-    db: AsyncSession, fence: RunFence, actor: Participant, name: str, args: dict, ctx
+    db: AsyncSession,
+    fence: RunFence,
+    actor: Participant,
+    name: str,
+    args: dict,
+    ctx,
+    *,
+    action: str = "prepare",
+    plan: SkillPlan | None = None,
 ) -> Target:
     require(name in MANAGED)
     require(
@@ -226,7 +234,22 @@ async def resolve(
     )
     if not actor.actor_agent_id:
         raise ContractError("scope_changed")
-    skill, proof = await profiles.inspect_link(db, fence, actor.actor_agent_id, desc.id)
+    require(desc.runtime_storage_path == ctx.runtime_root / slug)
+    tree = await asyncio.to_thread(
+        profiles.verified_files, desc.runtime_storage_path, desc.installed_sha256
+    )
+    pins = Pins(
+        fence.tenant,
+        fence.credentials,
+        policy_epoch=plan.plan["policy"][1] if plan else None,
+        plan_digest=digest(plan.plan) if plan else None,
+        approved_digest=plan.plan_digest if plan else None,
+        approval_until=utc(plan.expires_at) if plan else None,
+    )
+    boundary = profiles.Boundary(
+        actor.participant_id, action, pins, profiles.digest_package_files(sorted(tree.items()))
+    )
+    skill, proof = await profiles.inspect_link(db, fence, actor.actor_agent_id, desc.id, boundary)
     require(
         (
             skill.slug,
@@ -250,14 +273,10 @@ async def resolve(
     spec = profile.spec if profile else {}
     adapter = spec.get("adapter", "isolated_script")
     require(not spec.get("hosts") and not spec.get("credential_bindings"))
-    require(desc.runtime_storage_path == ctx.runtime_root / slug)
     if desc.original_storage_path != desc.runtime_storage_path:
         await asyncio.to_thread(
             profiles.verified_files, desc.original_storage_path, proof.execution_tree_hash
         )
-    tree = await asyncio.to_thread(
-        profiles.verified_files, desc.runtime_storage_path, proof.execution_tree_hash
-    )
     require(cmd[1] in tree)
     connection = proof.connection_revisions
     if adapter == "image":

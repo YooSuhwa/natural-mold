@@ -23,6 +23,7 @@ from app.models.execution_contract import Reservation
 from app.models.skill import Skill
 from app.seed.default_marketplace_skills import IMAGE_SKILL_REQUIREMENTS
 from app.services.execution_contract.identity import ContractError
+from app.skills.intake.evidence import profile_hash
 from tests.execution_contract.skill_packages import attach
 from tests.execution_contract.test_skill_sequence import verified_chat
 
@@ -66,7 +67,9 @@ async def endpoint(db, tmp_path, monkeypatch):
     )
     await db.commit()
 
-    async def read(db, fence, agent_id, skill):
+    verdicts[skill.id] = replace(verdicts[skill.id], profile_digest=profile_hash(skill))
+
+    async def read(db, fence, agent_id, skill, boundary=None):
         return verdicts.get(skill.id)
 
     monkeypatch.setattr(intake, "read_inspection", read)

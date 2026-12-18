@@ -168,7 +168,7 @@ async def verify_image_consent(db, plan):
         )
 
 
-async def check(db, fence, actor, plan, name, args, ctx):
+async def check(db, fence, actor, plan, name, args, ctx, *, action="send"):
     p.verify(plan, args, name)
     p.require(settings.skill_policy_mode == "enforce", "policy_blocked")
     p.require(
@@ -204,7 +204,7 @@ async def check(db, fence, actor, plan, name, args, ctx):
         )
     if plan.plan["quote"]:
         await verify_image_consent(db, plan)
-    target = await p.resolve(db, fence, actor, name, args, ctx)
+    target = await p.resolve(db, fence, actor, name, args, ctx, action=action, plan=plan)
     p.require(
         target.evidence == plan.plan["target"], "quote_expired" if target.image else "scope_changed"
     )
@@ -260,7 +260,16 @@ async def claim(db, fence, call, args, ctx, lookup):
         and locked.state == ("dispatching" if recover else "approved")
         and locked.plan_digest == pins.plan_digest
     )
-    target = await check(db, fence, owner, locked, call.tool_name, args, ctx)
+    target = await check(
+        db,
+        fence,
+        owner,
+        locked,
+        call.tool_name,
+        args,
+        ctx,
+        action="resume" if fence.resume_parent else "send",
+    )
     p.require(target.credentials == bound)
     if recover:
         from app.agent_runtime.skill_images import payment_for_recovery
@@ -505,7 +514,7 @@ async def run_claimed(fence, call, request, handler, job, db):
         plan.state = "failed" if failed else "completed"
         if plan.state == "completed":
             p.require(plan.plan["policy"][1] == epoch)
-            await check(db, fence, actor, plan, job.name, job.args, job.ctx)
+            await check(db, fence, actor, plan, job.name, job.args, job.ctx, action="publish")
             await publish(db, fence, job, result.content)
         cached = (
             _stored_result(replace(call, read_only=True), result)
