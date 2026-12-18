@@ -38,6 +38,7 @@ interface RuntimePolicyAgentSetup {
 interface ArtifactRow {
   readonly id: string
   readonly displayName: string
+  readonly runId: string
   readonly status: string
 }
 
@@ -70,6 +71,7 @@ function artifactRows(value: unknown): readonly ArtifactRow[] {
   return value.map((artifact) => ({
     id: stringField(artifact, 'id', 'artifact'),
     displayName: stringField(artifact, 'display_name', 'artifact'),
+    runId: stringField(artifact, 'run_id', 'artifact'),
     status: stringField(artifact, 'status', 'artifact'),
   }))
 }
@@ -357,10 +359,10 @@ test.describe('stored runtime filesystem policy E2E', () => {
       )
 
       await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-      let runId = await sendMessageForRun(page, conversationId, ARTIFACT_WRITE_MARKER)
-      for (const filename of [ARTIFACT_NAME, ARTIFACT_NAME, 'foreign.md']) {
-        runId = await approveFile(page, request, conversationId, runId, filename)
-      }
+      const initialRun = await sendMessageForRun(page, conversationId, ARTIFACT_WRITE_MARKER)
+      const written = await approveFile(page, request, conversationId, initialRun, ARTIFACT_NAME)
+      const edited = await approveFile(page, request, conversationId, written, ARTIFACT_NAME)
+      const runId = await approveFile(page, request, conversationId, edited, 'foreign.md')
       await waitForRunStatus(request, conversationId, runId, 'completed')
       await expectTextVisible(page, ARTIFACT_FINAL)
       await expectStoredRunPolicy(request, conversationId, runId)
@@ -409,18 +411,23 @@ test.describe('stored runtime filesystem policy E2E', () => {
       const artifacts = artifactRows(
         await apiGetJson(request, `${API_BASE}/api/conversations/${conversationId}/artifacts`),
       )
-      expect(artifacts).toHaveLength(1)
-      const artifact = artifacts[0]
-      if (!artifact) throw new Error('artifact list did not include the edited artifact')
-      expect(artifact.displayName).toBe(ARTIFACT_NAME)
-      expect(artifact.status).toBe('ready')
-
-      const content = await apiGetJson(
-        request,
-        `${API_BASE}/api/conversations/${conversationId}/artifacts/${artifact.id}/content`,
-      )
-      if (!isRecord(content)) throw new Error('artifact content did not return an object')
-      expect(content.text).toBe(ARTIFACT_FINAL)
+      expect(artifacts).toHaveLength(2)
+      expect(new Set(artifacts.map((row) => row.id)).size).toBe(2)
+      for (const [owner, expected] of [
+        [written, 'E2E runtime artifact draft.\n'],
+        [edited, ARTIFACT_FINAL],
+      ] as const) {
+        const artifact = artifacts.find((row) => row.runId === owner)
+        if (!artifact) throw new Error('Missing artifact for an approved file operation')
+        expect(artifact.displayName).toBe(ARTIFACT_NAME)
+        expect(artifact.status).toBe('ready')
+        const content = await apiGetJson(
+          request,
+          `${API_BASE}/api/conversations/${conversationId}/artifacts/${artifact.id}/content`,
+        )
+        if (!isRecord(content)) throw new Error('artifact content did not return an object')
+        expect(content.text).toBe(expected)
+      }
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])
     } finally {
