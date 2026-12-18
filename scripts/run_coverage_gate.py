@@ -167,6 +167,12 @@ def run_gate(
                 raise RuntimeError("bun is required for frontend coverage")
             env = dict(os.environ)
             env[FRONTEND_COVERAGE_DIRECTORY] = str(report_root)
+            timings = env.pop("MOLDY_VITEST_TIMINGS", None)
+            reporters = (
+                ["--reporter=default", "--reporter=json", f"--outputFile.json={timings}"]
+                if timings
+                else []
+            )
             _run_measurement(
                 [
                     bun,
@@ -176,6 +182,7 @@ def run_gate(
                     "vitest",
                     "--coverage",
                     "--run",
+                    *reporters,
                 ],
                 cwd=repo_root,
                 env=env,

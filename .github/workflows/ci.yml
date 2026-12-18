@@ -115,11 +115,31 @@ jobs:
         working-directory: .
       - run: uv sync --frozen --all-extras
       - name: Measure the backend unit shard
+        id: unit_lane
+        env:
+          MOLDY_UNIT_TIMINGS: ${{ runner.temp }}/unit-private/timings.json
+          MOLDY_CLEANUP_MANIFEST: ${{ runner.temp }}/unit-private/cleanup.json
         working-directory: .
         run: |
+          mkdir -m 700 "$RUNNER_TEMP/unit-private"
           bash scripts/run-isolated-command.sh --cwd backend -- \
             uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
               --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - name: Validate and anonymize unit timings
+        id: timings
+        if: ${{ !cancelled() && steps.unit_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          jq -e '.cleanup == "removed"' "$RUNNER_TEMP/unit-private/cleanup.json"
+          backend/.venv/bin/python scripts/ci_timings.py unit "${{ steps.unit_lane.outcome }}" \
+            "$RUNNER_TEMP/unit-private/timings.json" "$RUNNER_TEMP/unit-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: timings-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v6
         with:
           name: backend-unit-${{ matrix.shard }}
@@ -193,6 +213,20 @@ jobs:
         working-directory: .
         run: python3 scripts/postgres_failure_diagnostics.py .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
 
+      - name: Validate and anonymize postgres timings
+        id: timings
+        if: ${{ !cancelled() && steps.postgres_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py postgres "${{ steps.postgres_lane.outcome }}" \
+            ".omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json" "$RUNNER_TEMP/pg-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: timings-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pg-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Export executed test IDs and full collection digest
         working-directory: .
         run: |
@@ -357,7 +391,24 @@ jobs:
       - run: bun run lint:e2e-hygiene
       - run: bun run lint:chat-contract
       - name: Enforce reviewed frontend coverage floor
+        id: vitest_lane
+        env:
+          MOLDY_VITEST_TIMINGS: ${{ runner.temp }}/vitest-private.json
         run: python3 ../scripts/run_coverage_gate.py frontend
+      - name: Validate and anonymize frontend timings
+        id: timings
+        if: ${{ !cancelled() && steps.vitest_lane.outcome != 'skipped' }}
+        working-directory: .
+        run: |
+          backend/.venv/bin/python scripts/ci_timings.py frontend "${{ steps.vitest_lane.outcome }}" \
+            "$RUNNER_TEMP/vitest-private.json" "$RUNNER_TEMP/frontend.json"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.timings.outcome == 'success' }}
+        with:
+          name: timings-frontend
+          path: ${{ runner.temp }}/frontend.json
+          if-no-files-found: error
+          retention-days: 7
       - run: bun run build
 
   pr-scripted-smoke:

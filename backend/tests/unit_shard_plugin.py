@@ -29,6 +29,7 @@ class UnitShard:
         self.receipt = receipt
         self.collection = receipt.with_suffix(".collection")
         self.finished: list[str] = []
+        self.timings: dict[str, dict[str, tuple[str, int, str]]] = {}
 
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
@@ -49,13 +50,34 @@ class UnitShard:
             )
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        phases = self.timings.setdefault(report.nodeid, {})
+        if report.when in phases:
+            raise pytest.UsageError("Duplicate phase in unit shard")
+        phases[report.when] = (
+            getattr(report, "worker_id", "master"),
+            round(report.duration * 1_000_000_000),
+            report.outcome,
+        )
         if report.when == "teardown":
             self.finished.append(report.nodeid)
 
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
-        if exitstatus or hasattr(session.config, "workerinput"):
+        if hasattr(session.config, "workerinput") or (exitstatus and not self.collection.exists()):
             return
         expected = json.loads(self.collection.read_text())
+        timing_path = os.environ.get("MOLDY_UNIT_TIMINGS")
+        if timing_path:
+            with Path(timing_path).open("x") as output:
+                json.dump(
+                    {
+                        "selected": expected["selected"],
+                        "finished": self.finished,
+                        "phases": self.timings,
+                    },
+                    output,
+                )
+        if exitstatus:
+            return
         if not self.finished or sorted(self.finished) != expected["selected"]:
             raise pytest.UsageError("Executed unit tests differ from the shard selection")
         self.receipt.write_text(
