@@ -40,6 +40,7 @@ from app.feature_settings import (
 from app.models.audit_event import AuditEvent
 from app.models.organization import Organization, Tenant
 from app.models.user import User
+from app.schemas.execution_timezone import TimezoneChoice
 from app.schemas.feature_settings import (
     FeatureChange,
     FeatureRow,
@@ -340,3 +341,24 @@ async def update_my_settings(
     row.preferences = preferences
     await db.commit()
     return _mine(replace(stored, user=preferences))
+
+
+async def read_my_timezone(db: AsyncSession, context: OrgContext) -> TimezoneChoice:
+    user = await db.get_one(User, context.user_id)
+    return TimezoneChoice.model_validate(
+        {"timezone": (user.preferences or {}).get("execution_timezone")}
+    )
+
+
+async def save_my_timezone(
+    db: AsyncSession, context: OrgContext, payload: TimezoneChoice
+) -> TimezoneChoice:
+    user = await db.get_one(User, context.user_id, with_for_update=True, populate_existing=True)
+    prefs = dict(user.preferences or {})
+    if payload.timezone is None:
+        prefs.pop("execution_timezone", None)
+    else:
+        prefs["execution_timezone"] = payload.timezone
+    user.preferences = prefs
+    await db.commit()
+    return payload

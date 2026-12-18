@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool
 from app.agent_runtime.temporal import build_temporal_context, resolve_relative_date_expression
-from app.services.execution_contract.identity import digest
+from app.execution_digest import digest
 
 
 @dataclass(frozen=True)

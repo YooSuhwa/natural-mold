@@ -57,8 +57,8 @@ async def commit_links(
     """Commit appended links, or roll back and return the D17 refusal message."""
     try:
         await lock_delegations(session, ctx)
+        from app.authz.delegation_graph import check_children
         from app.models.agent_subagent import AgentSubAgentLink
-        from app.services.dependency_graph import check_children
 
         children = [row.sub_agent_id for row in session.new if isinstance(row, AgentSubAgentLink)]
         with session.no_autoflush:

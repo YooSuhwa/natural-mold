@@ -37,7 +37,7 @@ IDENTITY_SITES = {
     ("routers/auth.py", "get_identity_db"): 2,
     ("routers/auth_sso.py", "get_identity_db"): 1,
     ("routers/me_orgs.py", "get_identity_db"): 2,
-    ("routers/me_settings.py", "get_identity_db"): 3,
+    ("routers/me_settings.py", "get_identity_db"): 5,
     ("routers/invitation_accept.py", "get_identity_db"): 1,
     ("tenancy/context.py", "identity_scope"): 1,
     ("authz/org_control.py", "identity_scope"): 1,
