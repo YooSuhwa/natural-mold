@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { it, expect, vi } from 'vitest'
 import { render, screen, userEvent, within, waitFor } from '../../../../tests/test-utils'
@@ -191,4 +192,40 @@ it('opens the authorized invocation and hides a missing peer link', async () => 
   expect(article.queryByRole('button', { name: /리서처 1/ })).toBeNull()
   await user.click(article.getByRole('button', { name: '리서처 2 상세 보기' }))
   expect(await screen.findByText('overseas')).toBeVisible()
+})
+
+it('reuses an in-flight refresh when opening the message sheet', async () => {
+  let calls = 0
+  const aborted: number[] = []
+  let finish = () => {}
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  server.use(
+    http.get(path, async ({ request }) => {
+      const number = ++calls
+      request.signal.addEventListener('abort', () => aborted.push(number))
+      if (number === 2) await pending
+      return HttpResponse.json({
+        messages: [{ ...base, id: 'm', kind: 'share', text: '자료 ' + number }],
+        before: null,
+      })
+    }),
+  )
+  const user = userEvent.setup()
+  render(<TeamMessages id="example" running={true} />)
+  const trigger = await screen.findByRole('button', { name: /자료 1/ })
+  try {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await waitFor(() => expect(calls).toBe(2))
+    await user.click(trigger)
+    await screen.findByRole('dialog')
+  } finally {
+    finish()
+    focusManager.setFocused(undefined)
+  }
+  expect(aborted).toEqual([])
+  expect(calls).toBe(2)
+  await within(screen.getByRole('dialog')).findByText('자료 2')
 })

@@ -280,7 +280,7 @@ export function TeamMessages({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (next) void query.refetch()
+        if (next) void query.refetch({ cancelRefetch: false })
         else setFilter('')
       }}
     >
