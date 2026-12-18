@@ -1,11 +1,11 @@
 import { act } from '@testing-library/react'
-import { render, screen, waitFor } from '../test-utils'
-import { useEffect } from 'react'
+import { render as renderWithProviders, screen, waitFor } from '../test-utils'
+import { useEffect, type ReactElement } from 'react'
 import ChatPage from '@/app/agents/[agentId]/conversations/[conversationId]/page'
 import * as chatRuntime from '@/components/chat/chat-runtime-section'
 import * as pinnedSummary from '@/components/chat/pinned-conversation-summary'
 import * as readiness from '@/components/readiness/agent-readiness-gate'
-import * as jotai from 'jotai'
+import { createStore, Provider } from 'jotai'
 import { useMoldyAgUiActivityEffects } from '@/lib/ag-ui/activity-effects'
 import { sessionTokenUsageAtom, latestTurnUsageAtom } from '@/lib/stores/chat-store'
 import { conversationsApi } from '@/lib/api/conversations'
@@ -178,14 +178,9 @@ vi.mock('sonner', () => ({
   toast: { error: (...args: unknown[]) => mockToastError(...args), success: vi.fn() },
 }))
 
-vi.mock('jotai', async () => {
-  const actual = await vi.importActual('jotai')
-  return {
-    ...actual,
-    useSetAtom: () => vi.fn(),
-    useAtomValue: () => ({ inputTokens: 0, outputTokens: 0, cost: 0 }),
-  }
-})
+function render(ui: ReactElement) {
+  return renderWithProviders(<Provider>{ui}</Provider>)
+}
 
 describe('ChatPage', () => {
   beforeEach(() => {
@@ -206,9 +201,7 @@ describe('ChatPage', () => {
   })
 
   it('restores cached AG-UI usage and clears stale totals when entering loading or draft routes', async () => {
-    const store = jotai.createStore()
-    const { useSetAtom } = await vi.importActual<typeof import('jotai')>('jotai')
-    vi.spyOn(jotai, 'useSetAtom').mockImplementation(useSetAtom)
+    const store = createStore()
     vi.spyOn(conversationsApi, 'createDraft').mockReturnValue(new Promise(() => {}))
     const activities = [] as const
     const displayFor = (messages: typeof mockMessageList) => ({
@@ -240,7 +233,7 @@ describe('ChatPage', () => {
     store.set(sessionTokenUsageAtom, { inputTokens: 50, outputTokens: 9, cost: 0.02 })
     const cached = { data: [{ ...mockMessageList[1], usage: breakdown }], isLoading: false }
     const route = (conversationId: string) => (
-      <jotai.Provider store={store}>
+      <Provider store={store}>
         <ChatPage
           params={
             { agentId: 'agent-1', conversationId } as unknown as Promise<{
@@ -249,10 +242,10 @@ describe('ChatPage', () => {
             }>
           }
         />
-      </jotai.Provider>
+      </Provider>
     )
     mockUseMessages.mockReturnValue(cached)
-    const page = render(route('conv-1'))
+    const page = renderWithProviders(route('conv-1'))
     try {
       expect(store.get(sessionTokenUsageAtom)).toEqual(totals)
       expect(mockUseMessages).toHaveBeenCalledWith('conv-1', false)
@@ -292,7 +285,9 @@ describe('ChatPage', () => {
         }
       />,
     )
+    expect(await screen.findByRole('textbox', { name: '메시지 입력...' })).toBeInTheDocument()
     expect(await screen.findByText('Test Conversation')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '승인 요청으로 이동' })).not.toBeInTheDocument()
   })
 
   it('lists jobs for a server-created draft before it has a run', async () => {

@@ -32,25 +32,24 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
     monkeypatch.setattr("app.agent_runtime.skill_executor_audit.async_session", TestSession)
     monkeypatch.setattr("app.services.skill_usage_service.async_session", TestSession)
     async with TestSession() as db:
-        db.add(User(id=TEST_USER_ID, email="skill-audit@test", name="Skill Audit"))
+        _, _, agent = await seed_agent(db)
+        scope = unit_context(TEST_USER_ID)
+        skill = Skill(
+            user_id=TEST_USER_ID,
+            tenant_id=scope.tenant_id,
+            org_id=scope.org_id,
+            slug="audited",
+            name="Audited",
+            kind="package",
+        )
+        db.add(skill)
         credential = await create_test_credential(
             db,
             CredentialCreation(
                 definition_key="openai", name="skill key", data={"api_key": "sk-runtime-secret"}
             ),
-            unit_context(TEST_USER_ID),
+            scope,
         )
-        _, _, agent = await seed_agent(db)
-        scope = unit_context(TEST_USER_ID)
-        skill = Skill(
-            user_id=TEST_USER_ID,
-            org_id=scope.org_id,
-            tenant_id=scope.tenant_id,
-            name="Audited",
-            slug="audited",
-            kind="package",
-        )
-        db.add(skill)
         await db.commit()
         credential_id = credential.id
 
@@ -97,6 +96,9 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
     )
 
     async with TestSession() as db:
+        all_usage = (
+            await db.scalars(select(SkillUsageEvent).filter_by(skill_id=descriptor.id))
+        ).one()
         rows = (
             (
                 await db.execute(
@@ -115,9 +117,12 @@ async def test_execute_in_skill_records_credential_audit_without_secret_payload(
             )
         ).one()
 
-    assert usage.execution_count == 1
-    assert usage.agent_id == agent_id
+    assert all_usage is usage
     assert "sk-runtime-secret" not in result
+    assert usage.source_kind == "chat_execution"
+    assert usage.user_id == TEST_USER_ID
+    assert usage.agent_id == agent_id
+    assert usage.execution_count == 1
     assert len(rows) == 1
     row = rows[0]
     assert row.credential_id == credential_id

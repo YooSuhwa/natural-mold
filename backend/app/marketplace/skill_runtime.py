@@ -101,6 +101,11 @@ class SkillRuntimeDescriptor:
     execution_profile: dict[str, Any] | None = None
     credential_bindings: dict[str, ResolvedCredential] = field(default_factory=dict)
     approval_default: dict[str, Any] | None = None
+    source_item_id: uuid.UUID | None = None
+    source_version_id: uuid.UUID | None = None
+    revision_id: uuid.UUID | None = None
+    installed_sha256: str | None = None
+    inspection_digest: str | None = None
     inspection: dict[str, Any] | None = None
 
 
@@ -250,6 +255,11 @@ def _build_descriptor_from_skill_dict(
         slug=str(slug),
         name=str(raw.get("name") or slug),
         description=str(raw.get("description") or ""),
+        source_item_id=_uuid_or_none(raw.get("source_item_id")),
+        source_version_id=_uuid_or_none(raw.get("source_version_id")),
+        revision_id=_uuid_or_none(raw.get("revision_id")),
+        installed_sha256=raw.get("installed_sha256"),
+        inspection_digest=raw.get("_inspection"),
         original_storage_path=original,
         inspection=raw.get("inspection"),
         runtime_storage_path=original,
@@ -300,7 +310,23 @@ def build_skill_runtime_context(
             if descriptor is None:
                 continue
             descriptor.runtime_storage_path = runtime_root / descriptor.slug
-            _materialize_skill(descriptor, runtime_root)
+            if descriptor.inspection_digest:
+                target = descriptor.runtime_storage_path
+                if target.exists():
+                    shutil.rmtree(target)
+                target.mkdir()
+                from app.marketplace.skill_execution_profiles import verified_files
+
+                files = verified_files(
+                    descriptor.original_storage_path, descriptor.installed_sha256 or ""
+                )
+                for name, data in files.items():
+                    path = target / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with path.open("xb") as stream:
+                        stream.write(data)
+            else:
+                _materialize_skill(descriptor, runtime_root)
             descriptors[descriptor.slug] = descriptor
 
     from functools import partial

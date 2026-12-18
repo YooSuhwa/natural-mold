@@ -1,4 +1,5 @@
 'use client'
+import { ModelReconnect } from '@/components/model/model-reconnect'
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
@@ -8,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api/client'
 
 export function LocalSendIssue({
+  agentId,
   failure,
   disabled,
   showText,
@@ -15,6 +17,7 @@ export function LocalSendIssue({
   dismiss,
   refresh,
 }: {
+  agentId?: string
   failure: LocalSendFailure
   disabled: boolean
   showText: boolean
@@ -60,6 +63,7 @@ export function LocalSendIssue({
       )}
       <p role="status">{t(reason === 'credential' ? 'missingKey' : 'unconfirmedSend')}</p>
       <div className="flex flex-wrap items-center gap-2">
+        {reason === 'credential' && <ModelReconnect agentId={agentId} disabled={disabled} />}
         {reason === 'credential' && (
           <a
             className="text-primary-strong-text underline"

@@ -323,13 +323,18 @@ class TestGate6BackwardCompatibility:
             tenant_id=TEST_TENANT_ID,
         )
         rd = skill_service.to_runtime_dict(skill)
-        assert set(rd.keys()) == {
-            "id",
-            "name",
-            "slug",
-            "kind",
-            "storage_path",
-            "description",
+        assert rd == {
+            "id": str(skill.id),
+            "name": "n",
+            "slug": "s",
+            "kind": "text",
+            "storage_path": "/tmp/x",
+            "description": "d",
+            "source_item_id": "",
+            "source_version_id": "",
+            "revision_id": "",
+            "installed_sha256": None,
+            "is_dirty": None,
         }
 
 

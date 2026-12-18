@@ -1,6 +1,22 @@
 import { conversationGateFailure, type ConversationGateNotice } from './conversation-gate-error'
 
 const recoveryErrorCodes = [
+  'skill_plan_changed',
+  'skill_plan_missing',
+  'skill_access_revoked',
+  'skill_budget_exceeded',
+  'skill_quote_expired',
+  'skill_provider_unknown',
+  'skill_save_pending',
+  'skill_engine_unavailable',
+  'skill_review_changed',
+  'skill_version_conflict',
+  'skill_lookup_failed',
+  'skill_connection_required',
+  'skill_provider_unavailable',
+  'skill_inspection_missing',
+  'skill_inspection_held',
+
   'recovery_effect_unconfirmed',
   'recovery_steer_unconfirmed',
   'recovery_checkpoint_unavailable',
@@ -27,6 +43,8 @@ export function recoveryErrorCode(value: unknown): RecoveryErrorCode | undefined
 
 export function blocksInputRetry(code: RecoveryErrorCode | undefined): boolean {
   return (
+    code === 'skill_provider_unknown' ||
+    code === 'skill_save_pending' ||
     code === 'gate_blocked' ||
     code === 'gate_unsupported' ||
     code === 'gate_limit' ||

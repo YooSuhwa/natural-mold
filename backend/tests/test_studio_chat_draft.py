@@ -99,6 +99,7 @@ def test_gateway_quota_and_timeout_have_safe_public_codes():
     for status, body, expected in [
         (400, {"type": "budget_exceeded"}, "provider_budget_exceeded"),
         (429, {"error": {"type": "budget_exceeded"}}, "provider_budget_exceeded"),
+        (401, {}, "llm_credential_required"),
         (504, {}, "provider_timeout"),
         (400, {"message": "budget_exceeded"}, "stream_error"),
     ]:
@@ -349,3 +350,27 @@ async def test_draft_catches_missing_table_rows_before_asking_for_review():
         )
     assert "command" not in result
     assert "table(None" in result["next"] and "rows" in result["next"]
+
+
+def test_login_expiry_needs_user_action_before_same_model_retry():
+    import httpx
+    import openai
+
+    from app.agent_runtime.middleware_registry import build_middleware_instances
+    from app.agent_runtime.runtime.models import _is_retryable_model_error
+
+    (configured,) = build_middleware_instances([{"type": "model_retry", "params": {}}])
+    for check in (_is_retryable_model_error, configured.retry_on):
+        for status, retry in ((401, False), (503, True)):
+            err = openai.APIStatusError(
+                "private",
+                response=httpx.Response(
+                    status, request=httpx.Request("POST", "https://provider.invalid")
+                ),
+                body={},
+            )
+            assert check(err) is retry
+            if not retry:
+                wrapped = RuntimeError("wrapped")
+                wrapped.__cause__ = err
+                assert not check(wrapped)

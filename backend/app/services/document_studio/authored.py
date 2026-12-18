@@ -266,11 +266,18 @@ async def create(
         for n in names
     ):
         raise SourceError("같은 대화에서 만든 입력 파일의 이름과 확장자를 확인해 주세요.")
+    from app.skills.execution.skill_dispatch import active
+
+    dispatch = active()
     work = root / ".moldy-work"
+    if dispatch and dispatch.stage == root:
+        from app.services.skill_plan_lifecycle import review_directory
+
+        work = review_directory(dispatch.request_id)
     if inline_code is not None:
         if work.is_symlink() or not 0 < len(inline_code) <= 512 * 1024:
             raise SourceError("문서 초안과 작업 폴더를 확인하세요.")
-        work.mkdir(exist_ok=True)
+        work.mkdir(mode=0o700, parents=True, exist_ok=True)
         code = inline_code
     else:
         code = await asyncio.to_thread(assemble, work, job)
@@ -332,7 +339,7 @@ async def create(
 
             token = Draft(job, code).key(str(cid))
             next_step = (
-                "검토 후 저장 승인 요청 명령은 "
+                "검토 후 저장 명령은 "
                 f"python scripts/prepare.py --input draft-{token}-{encode_id(key)}"
             )
         return json.dumps(
@@ -347,6 +354,9 @@ async def create(
     proof = receipt.model_dump_json()
     if not hmac.compare_digest(review_key(cid, receipt), job.review):
         raise SourceError("입력·코드·검토본이 달라졌습니다. review를 빼고 다시 검사하세요.")
+    from app.skills.execution.skill_dispatch import recheck
+
+    await recheck()
     async with tenant_session(ctx, maker=async_session) as db:
         await sources.recheck(db, ctx, cid, receipt)
         await asyncio.to_thread(verified_skill.persist, data, root / name, run, proof)

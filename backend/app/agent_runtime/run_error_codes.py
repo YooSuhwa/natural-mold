@@ -24,6 +24,7 @@ from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.conversation_gate.decisions import GateRejected
 from app.exceptions import RoomBudgetExceeded
+from app.skills.execution.skill_errors import MESSAGES as SKILL_ERRORS
 
 PREPARED_START_FAILED = "prepared_run_start_failed"
 DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
@@ -51,13 +52,16 @@ ROOM_BUDGET_RUN_CODES = frozenset(
         "unquoted_model",
     )
 )
+
 _PROTECTED_RUN_CODES = (
-    frozenset(DENIAL_RUN_ERROR_CODES.values())
+    frozenset(SKILL_ERRORS)
+    | frozenset(DENIAL_RUN_ERROR_CODES.values())
     | {
         REFUSAL_RUN_ERROR_CODE,
         PartialModelStreamError.code,
         "provider_budget_exceeded",
         "provider_timeout",
+        "llm_credential_required",
         "recovery_output_started",
         "recovery_policy_changed",
         "recovery_checkpoint_unavailable",
@@ -102,6 +106,21 @@ def _chain(error: BaseException | None) -> list[BaseException]:
     return seen
 
 
+def model_login_required(error: BaseException | None) -> bool:
+    from openai import APIStatusError
+
+    for item in _chain(error):
+        if _code(item) == "llm_credential_required" or (
+            (
+                isinstance(item, APIStatusError)
+                or type(item).__module__.split(".")[0] in {"anthropic", "google"}
+            )
+            and (getattr(item, "status_code", None) == 401 or getattr(item, "code", None) == 401)
+        ):
+            return True
+    return False
+
+
 def denial_error_code(error: BaseException | None) -> str | None:
     """The run code for a dispatch denial anywhere in ``error``'s chain."""
 
@@ -125,7 +144,7 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     """Durable ``ConversationRun.error_code`` for a failed run."""
 
     from app.agent_runtime.recovery_stream import RecoveryOutputStarted
-    from app.agent_runtime.run_recovery_checkpoint import RecoveryCheckpointBlocked
+    from app.chat_recovery.checkpoint_errors import RecoveryCheckpointBlocked
     from app.chat_recovery.identity import RecoveryPolicyChanged
     from app.chat_recovery.model_attempts import RecoveryModelAttemptBlocked
     from app.chat_recovery.receipts import ToolRecoveryBlocked
@@ -159,6 +178,8 @@ def run_error_code(error: BaseException | None, default: str) -> str:
         return PartialModelStreamError.code
     from openai import APIStatusError, APITimeoutError
 
+    if model_login_required(error):
+        return "llm_credential_required"
     for item in _chain(error):
         if isinstance(item, APITimeoutError):
             return "provider_timeout"
@@ -183,6 +204,7 @@ __all__ = [
     "PREPARED_START_FAILED",
     "denial_error_code",
     "inherited_envelope_code",
+    "model_login_required",
     "prestart_error_code",
     "protected_stream_error",
     "run_error_code",

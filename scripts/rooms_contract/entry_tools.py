@@ -37,6 +37,7 @@ MEMO = "agent_runtime/tools/agent_memo.py"
 WORKFLOW = "workflows/chat_tool.py"
 QUESTIONS = "agent_runtime/tools/ask_user.py"
 SKILLS = "agent_runtime/skill_executor.py"
+IMAGES = "skills/execution/skill_images.py"
 FILES = "agent_runtime/filesystem_permission_middleware.py"
 CHILD = "agent_runtime/prepared_task_middleware.py"
 FS_RUNTIME = "agent_runtime/runtime_agent_builder.py"
@@ -79,6 +80,7 @@ REVIEW = {
         Entry(MEMORY, "search_memory"),
         Entry(MEMO, "propose_agent_memo"),
         Entry(WORKFLOW, "workflow_*"),
+        Entry(IMAGES, "prepare_image_batch"),
     },
     "Require the current assignment and requester for protected question and answer": {
         Entry(QUESTIONS, "ask_user"),
@@ -111,7 +113,17 @@ REVIEW = {
     },
 }
 
-SCOPED_FAMILIES = {REFERENCE, MESSAGES, ASYNC_TASKS, MEMORY, MEMO, WORKFLOW, QUESTIONS, SKILLS}
+SCOPED_FAMILIES = {
+    REFERENCE,
+    MESSAGES,
+    ASYNC_TASKS,
+    MEMORY,
+    MEMO,
+    WORKFLOW,
+    QUESTIONS,
+    SKILLS,
+    IMAGES,
+}
 IDENTIFIER = re.compile(
     r"(?:conversation|thread|artifact|task|roomassignment|roomexecutionbinding)ids?$", re.IGNORECASE
 )

@@ -17,6 +17,8 @@ export interface ToolApprovalTool {
   name: string
   source?: string | null
   level: string
+  available?: boolean
+  restriction?: 'company' | 'runtime' | null
   locked: boolean
   grantable: boolean
   allowed_modes?: ('always' | 'when' | 'never')[] | null
@@ -28,12 +30,16 @@ export interface ToolApprovalPart {
   name: string
   kind: 'skill' | 'agent'
   level: string | null
+  available?: boolean
+  restriction?: 'company' | 'runtime' | null
   locked: boolean
   allowed_modes?: ('always' | 'when' | 'never')[] | null
   cells: ToolApprovalCell[]
 }
 
 export interface ToolApprovalView {
+  revision: number
+  source: 'stored' | 'legacy_compat'
   settings: ToolApprovalPolicyV1 | null
   unresolved?: string[]
   company_actions: Record<string, string>

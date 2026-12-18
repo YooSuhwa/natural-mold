@@ -28,10 +28,26 @@ ACCOUNTING_READ_TABLES: Final = frozenset(
     {"execution_reservations", "execution_reservation_scopes", "execution_charge_links"}
 )
 
-SEPARATE_READ_TABLES: Final = ACCOUNTING_READ_TABLES | {"skill_catalog_verdicts"}
+SKILL_PLAN_TABLES: Final = frozenset(
+    {
+        "agent_approval_overrides",
+        "skill_execution_plans",
+        "skill_plan_runs",
+        "skill_policy_snapshots",
+        "skill_image_batches",
+        "skill_image_items",
+        "skill_approval_actions",
+        "skill_cost_reservations",
+    }
+)
+SEPARATE_READ_TABLES: Final = ACCOUNTING_READ_TABLES | {
+    "skill_catalog_verdicts",
+    "skill_execution_profiles",
+}
 
 DIRECT_TENANT: Final = frozenset(
     {
+        *SKILL_PLAN_TABLES,
         "execution_attempts",
         "execution_budget_periods",
         "execution_charge_links",
@@ -234,6 +250,7 @@ RUNTIME_EXEMPT: Final = frozenset(
 
 
 class SpecialTable(StrEnum):
+    SKILL_PROFILES = "skill_execution_profiles"
     SKILL_VERDICTS = "skill_catalog_verdicts"
     TENANTS = "tenants"
     TEMPLATES = "templates"

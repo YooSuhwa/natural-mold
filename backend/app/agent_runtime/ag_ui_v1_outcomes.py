@@ -20,8 +20,10 @@ from app.agent_runtime.protocol_events import (
 )
 from app.agent_runtime.run_error_codes import DENIAL_RUN_ERROR_CODES
 from app.conversation_gate.decisions import GateReason
+from app.skills.execution.skill_errors import MESSAGES as SKILL_ERRORS
 
 PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
+    *SKILL_ERRORS,
     *(reason.value for reason in GateReason),
     "run_failed",
     "runtime_error",
@@ -32,6 +34,7 @@ PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
     "pending_input_unavailable",
     "provider_budget_exceeded",
     "provider_timeout",
+    "llm_credential_required",
     "partial_model_stream",
     "model_refused",
     "document_input_incomplete",
@@ -224,6 +227,7 @@ def run_terminal_event(
             "pending_input_unavailable": "The pending request could not be restored.",
             "recovery_effect_unconfirmed": "Confirm whether the previous action took effect.",
             "provider_budget_exceeded": "The model provider budget is exhausted.",
+            "llm_credential_required": "Reconnect the model and retry.",
             "provider_timeout": "The model provider timed out.",
             "partial_model_stream": "The model response stopped after partial output.",
             "worker_lost": "The worker stopped before this run could finish.",

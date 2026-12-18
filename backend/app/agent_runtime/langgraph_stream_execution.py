@@ -112,6 +112,7 @@ async def _stream_langgraph_with_secrets(
         is_trigger_mode=False,
         run_id=run_id,
     )
+    fence = current_run_fence()
     if stream_input is RECOVER_GRAPH_HEAD:
         config = await verified_resume_config(agent, config, cfg, run_id)
         actual_input = None
@@ -122,14 +123,19 @@ async def _stream_langgraph_with_secrets(
         isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig)
         or (
             moldy_source == "resume"
-            and cfg.room_execution is not None
-            and str(cfg.room_execution.run_id) == run_id
+            and cfg.room_execution is None
+            and fence is not None
+            and fence.contract_version == 1
+            and fence.resume_parent is not None
+            and fence.matches_chat_resume(cfg, run_id)
+            and stream_input.resume is not None
+            and stream_input.update is None
+            and not stream_input.goto
         )
         or (
             moldy_source == "resume"
-            and cfg.room_execution is None
-            and (fence := current_run_fence()) is not None
-            and fence.matches_chat_resume(cfg, run_id)
+            and cfg.room_execution is not None
+            and str(cfg.room_execution.run_id) == run_id
         )
     ):
         actual_input = stream_input

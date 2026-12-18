@@ -87,6 +87,7 @@ async def gateways(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[Gatew
         monkeypatch.setattr(
             settings, "chat_stream_retry_origins", {"openai_compatible": [a.origin]}
         )
+        monkeypatch.setattr("app.database.async_session", TestSession)
         monkeypatch.setattr("app.agent_runtime.runtime.usage_guard.async_session", TestSession)
         monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", InMemorySaver)
         monkeypatch.setattr(model_provider_builders, "_MODEL_CACHE", OrderedDict())

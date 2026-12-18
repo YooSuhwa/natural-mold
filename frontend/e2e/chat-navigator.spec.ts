@@ -273,6 +273,8 @@ async function mockApi(route: Route) {
   if (/^\/api\/agents\/[^/]+\/tool-approval$/.test(pathname)) {
     await route.fulfill({
       json: {
+        revision: 0,
+        source: 'legacy_compat',
         settings: null,
         company_actions: {},
         company_always_ask: [],

@@ -296,7 +296,10 @@ async def dispatch_tool(
 ) -> dict[str, Any] | None:
     try:
         from app.agent_runtime.delegated_child_control import current_delegation_id
+        from app.skills.execution.skill_dispatch import guarded
 
+        if guarded(fence, call):
+            raise ContractError("skill_plan_missing")
         if call.delegation_id != current_delegation_id():
             raise ContractError("scope_mismatch")
         actor = await _authorize_claim(db, fence, None, call)
@@ -394,4 +397,10 @@ async def _mark_uncertain(db: AsyncSession, *scope: Any) -> None:
             select(Reservation).where(Reservation.effect_id == row.effect_id).with_for_update()
         )
         if hold and hold.state == "dispatching":
+            if row.effect_kind == "paid":
+                from app.services.skill_plan_lifecycle import release_unstarted_image
+
+                if await release_unstarted_image(db, row, hold):
+                    row.state = attempt.outcome = "canceled"
+                    continue
             hold.state = "unknown"

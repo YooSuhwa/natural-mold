@@ -13,13 +13,15 @@ Another person's request answers 404. A request already decided (here or in the 
 expired, or whose run no longer waits with the same arguments answers 409.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import inbox, run_status, service
+from app.approvals.execution_access import image_choice
 from app.approvals.room_visibility import approval_views
 from app.authz.org_context import OrgContext
 from app.authz.policies import SELF, authz_policy
@@ -103,3 +105,34 @@ async def list_run_status(
 ) -> RunStatusPage:
     items = await run_status.list_runs(db, context, state=state, limit=limit)
     return RunStatusPage(items=[RunStatusView.model_validate(item) for item in items])
+
+
+class ImageChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    batch_id: UUID
+    digest: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class PreparedImages(ImageChoice):
+    cost: dict[str, Any]
+
+
+@router.get("/runs/{run_id}/prepared-images", response_model=PreparedImages | None)
+@authz_policy(SELF)
+async def prepared_images(
+    run_id: UUID, db: AsyncSession = Depends(get_db), context: OrgContext = Depends(get_org_context)
+):
+    return await image_choice(db, context, run_id)
+
+
+@router.post("/runs/{run_id}/prepared-images")
+@authz_policy(SELF)
+async def accept_images(
+    run_id: UUID,
+    body: ImageChoice,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+) -> dict[str, bool]:
+    await image_choice(db, context, run_id, (body.batch_id, body.digest))
+    return {"accepted": True}

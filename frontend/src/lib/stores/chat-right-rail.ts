@@ -1,6 +1,10 @@
 import { atom } from 'jotai'
 import { clampPanelWidth, createStoredPanelWidthAtom } from './panel-width'
 
+export const narrowRailViewport = '(width < 80rem)'
+export const isNarrowRailViewport = () =>
+  typeof window !== 'undefined' && window.matchMedia(narrowRailViewport).matches
+
 export const RIGHT_RAIL_WIDTH_DEFAULT_PX = 384
 export const RIGHT_RAIL_WIDTH_MIN_PX = 320
 export const RIGHT_RAIL_WIDTH_MAX_PX = 720

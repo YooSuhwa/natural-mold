@@ -556,6 +556,7 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             coerced.setdefault("on_failure", _on_failure_reraise_interrupt)
 
         if middleware_type == "model_retry":
+            from app.agent_runtime.run_error_codes import model_login_required
             from app.agent_runtime.runtime.model_refusal import (
                 classify_refusal,
                 resending_refused_request,
@@ -565,6 +566,7 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             def _retry_unless_refused(exc: Exception) -> bool:
                 return not (
                     room_dispatch_denied(exc)
+                    or model_login_required(exc)
                     or resending_refused_request.get()
                     or classify_refusal(exc) is not None
                 )

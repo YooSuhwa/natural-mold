@@ -26,7 +26,11 @@ import {
   setConversationMemoryRecallAtom,
   type RecalledMemoryBrief,
 } from '@/lib/stores/chat-memory-recall'
-import { chatRightRailAtom, type RightRailState } from '@/lib/stores/chat-right-rail'
+import {
+  chatRightRailAtom,
+  isNarrowRailViewport,
+  type RightRailState,
+} from '@/lib/stores/chat-right-rail'
 import { chatSkillDraftBriefAtom, chatSkillValidationAtom } from '@/lib/stores/chat-skill-builder'
 import { latestTurnUsageAtom, sessionTokenUsageAtom } from '@/lib/stores/chat-store'
 import { chatSubagentNamesAtom } from '@/lib/stores/chat-subagent-names'
@@ -288,6 +292,7 @@ export function useMoldyAgUiActivityEffects(
         if (fresh) scope.previewed.set(key, file.version_id)
         if (
           firstLiveVersion &&
+          !isNarrowRailViewport() &&
           ((rail.mode === 'none' && (!followed || newFile)) || rail === followed?.state)
         ) {
           const preview: RightRailState = {

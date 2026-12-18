@@ -170,6 +170,7 @@ class RootGoalSkillTool(StructuredTool):
     """The ordinary skill tool with a root-only authorization for retained workspaces."""
 
     _child_coroutine: Callable[[str, str], Awaitable[str]] = PrivateAttr()
+    _plan_context: SkillToolContext = PrivateAttr()
 
     def for_subagent(self) -> StructuredTool:
         return self.model_copy(update={"coroutine": self._child_coroutine})
@@ -203,10 +204,27 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                 (예: /runtime/<thread_id>/skills/<slug>/).
             command: 실행할 명령어 (예: python scripts/mark_seat.py search 회의실)
         """
+        from app.chat_recovery.fence import current_run_fence
+        from app.skills.execution import skill_dispatch
+
+        fence = current_run_fence()
+        if fence and fence.skill_policy_mode == "enforce" and ctx.audit_kind == "execute_in_skill":
+            if not ctx.goal_sandbox_run_id or not skill_dispatch.active():
+                return "Error: 이 작업의 실행 승인을 확인할 수 없어요."
+            return await skill_dispatch.execute(ctx, skill_directory, command)
         requested_slug = Path(skill_directory.strip("/")).name
         descriptor = ctx.descriptors.get(requested_slug)
         if descriptor is None:
             return f"Error: skill not attached to this agent: {requested_slug}"
+
+        if "image_endpoint" in descriptor.credential_bindings or (
+            descriptor.slug == "image-generation"
+            and any(
+                c.decrypted.get("base_url") or "IMAGE_API_KEY" in c.env_map.values()
+                for c in descriptor.credential_bindings.values()
+            )
+        ):
+            return "Error: 사진 전송과 비용을 승인할 수 있는 대화에서 시도해 주세요."
 
         if ctx.audit_kind == "skill_evaluation":
             return "Error: test_approval_required"
@@ -219,13 +237,12 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         sandboxed = settings.skill_sandbox_enabled
         if settings.app_env == "production" and not sandboxed:
             return "Error: skill sandbox is required in production."
-        if not sandboxed and (
+        isolation_required = (
             descriptor.inspection is not None
             or ctx.recheck is not None
             or ctx.audit_kind == "skill_builder.draft_test"
             or (descriptor.execution_profile or {}).get("requires_sandbox", False) is not False
-        ):
-            return "Error: this skill requires an isolated skill sandbox."
+        )
         if ctx.requires_sandbox and not sandboxed:
             return "Error: a room skill requires an isolated skill sandbox."
         if sandboxed and descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS:
@@ -290,6 +307,15 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                     executable=denied_executable,
                 )
             return error or "Error: invalid command."
+        studio = descriptor.slug in DOCUMENT_STUDIOS
+        studio_draft = (
+            studio
+            and len(args) == 4
+            and args[1:3] == ["scripts/prepare.py", "--input"]
+            and args[3].removeprefix(f"/conversations/{ctx.thread_id}/").startswith("draft-")
+        )
+        if isolation_required and not sandboxed and not studio_draft:
+            return "Error: this skill requires an isolated skill sandbox."
         timeout_error = skill_timeout_policy_error(descriptor)
         if timeout_error is not None:
             await record_sandbox_denial(
@@ -317,7 +343,6 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             timeout_seconds=timeout_seconds,
         )
 
-        studio = descriptor.slug in DOCUMENT_STUDIOS
         verified = studio or descriptor.slug == "verified-document"
         publisher = ctx.studio_publishers.get(descriptor.slug) if studio else ctx.document_publisher
         if verified and (
@@ -351,7 +376,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             if output_dir and (document_helper or descriptor.slug == "image-generation")
             else None
         )
-        if studio and args[3].startswith("draft-"):
+        if studio_draft:
             run = SkillRunResult(stdout=args[3], stderr="", returncode=0)
         elif diagram and not sandboxed:
             if (
@@ -488,6 +513,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         ),
     )
     if isinstance(tool, RootGoalSkillTool):
+        tool._plan_context = ctx  # noqa: SLF001
         child_ctx = replace(ctx, goal_sandbox_run_id=None)
 
         async def execute_as_child(skill_directory: str, command: str) -> str:

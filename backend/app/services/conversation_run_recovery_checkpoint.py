@@ -116,7 +116,13 @@ async def _recovery_head_and_cursor(
         steer_attachment_refs=steers.attachment_refs,
         resumable_steers=steers.resumable,
     )
-    if code := await blocking_receipt_code(db, run.id, completed_call_ids=committed.completed):
+    if code := await blocking_receipt_code(
+        db,
+        run.id,
+        completed_call_ids=committed.completed,
+        recovery_run=run,
+        pending_call_ids=committed.requested - tools.completed,
+    ):
         raise RecoveryCheckpointBlocked(code)
     children = await verified_child_scopes(
         db, run, cfg, saver, messages[tools.original_anchor_index + 1 :], pending_tasks

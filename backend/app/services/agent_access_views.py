@@ -143,10 +143,19 @@ async def present_agent(
     if presentation is None:
         presentation = await _shared_presentation(db, ctx, row)
     base = _base(to_response, presentation)
+    owns_connection = is_owner(row, ctx)
+    base = base.model_copy(
+        update={
+            "can_manage_model_connection": owns_connection,
+            "llm_credential_id": row.llm_credential_id if owns_connection else None,
+        }
+    )
     if authz.mode == "legacy":
         return base
     favorite = (await _favorites(db, ctx, [row]))[row.id]
     perms = (await _permissions(authz, ctx, [row]))[row.id]
+    if "can_edit" not in perms:
+        base = base.model_copy(update={"can_manage_model_connection": False})
     return _access_item(base, row, perms, favorite)
 
 

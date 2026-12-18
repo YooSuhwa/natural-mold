@@ -177,7 +177,7 @@ def composer(kinds: set[str]):
         drafting. Set complete=true only when all requested pages, content and final save
         are present. For an already finished draft use its base, empty code and complete=true.
         Never execute a fragment or invent a command. Review using only the returned command.
-        Publication requires separate approval.
+        If approval is requested, wait for the decision before publishing.
         """
         room, messages = _SCOPE.get()
         try:

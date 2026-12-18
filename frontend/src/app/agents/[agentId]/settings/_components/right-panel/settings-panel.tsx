@@ -103,11 +103,7 @@ export function SettingsPanel({
         />
       ) : null}
       {onRuntimePolicyChange ? (
-        <ToolApprovalSettings
-          agentId={agentId}
-          value={runtimePolicy}
-          onValueChange={onRuntimePolicyChange}
-        />
+        <ToolApprovalSettings key={`approval-${agentId}`} agentId={agentId} />
       ) : null}
       <AgentMemorySettingsSection agentId={agentId} />
       {showSharedMemo ? <AgentMemoSection key={agentId} agentId={agentId} /> : null}

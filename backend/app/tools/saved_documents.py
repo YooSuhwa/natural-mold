@@ -116,9 +116,9 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
     async def export_saved_pdf(filename: str, version_id: str) -> str:
         """Only on explicit request to export a document generated in this chat to PDF.
         With pdf=true from inspect_saved_document, submit the exact filename and
-        version_id once for approval, including when the user asks again after a
+        version_id once, including when the user asks again after a
         previous technical failure. Don't infer clipping or rewrite the original.
-        Approval saves a separate PDF in chat files, outside the tool
+        Wait for any required approval. Export saves a separate PDF in chat files, outside the tool
         workspace. Report only checks in the receipt from reopening the actual PDF.
         For a confirmed slide-by-slide text match, use inspect_saved_document on
         the same source version to quote specific titles if needed. Don't use glob,
@@ -127,6 +127,28 @@ def revision_tools(ctx: OrgContext, cid: UUID, run: UUID):
         Stop on user rejection. Never retry automatically or use uploaded attachments.
         """
         try:
+            from app.skills.execution.skill_dispatch import active
+
+            job = active()
+            if job and job.publication:
+                from app.chat_recovery.fence import current_run_fence
+
+                fence = current_run_fence()
+                if not fence or (ctx.tenant_id, ctx.org_id, ctx.user_id) != (
+                    fence.tenant.tenant_id,
+                    fence.tenant.org_id,
+                    fence.tenant.user_id,
+                ):
+                    raise ValueError("approval required")
+                return await chat_revisions.export_pdf(
+                    job.publication.db,
+                    fence.tenant,
+                    cid,
+                    run,
+                    filename,
+                    UUID(version_id),
+                    describe=True,
+                )
             async with tenant_session(ctx, maker=async_session) as db:
                 return await chat_revisions.export_pdf(
                     db, ctx, cid, run, filename, UUID(version_id), describe=True
@@ -155,15 +177,39 @@ def draft_context(thread_id: str, messages):
 
 
 def reference_tools(skills: list[dict] | None):
-    if not document_engine.enabled("studio"):
-        return []
+    from app.chat_recovery.fence import current_run_fence
+    from app.services.document_studio import publish
+    from app.services.document_studio.chat_draft import composer
+
+    fence = current_run_fence()
+    planned = bool(fence and fence.contract_version == 1 and fence.skill_policy_mode == "enforce")
+    entries = [s for s in skills or [] if isinstance(s, dict)]
     allowed = {
         slug
-        for s in skills or []
-        if isinstance(s, dict) and isinstance(slug := s.get("slug"), str) and slug in SKILLS
+        for s in entries
+        if isinstance(slug := s.get("slug"), str)
+        and slug in SKILLS
+        and document_engine.enabled("studio")
+        and (
+            not planned
+            or (
+                s.get("_inspection")
+                and s.get("_execution_adapter") == "studio"
+                and publish.enabled(slug)
+            )
+        )
     }
+    diagram = document_engine.enabled("diagram") and any(
+        s.get("slug") == "diagram-design"
+        and (
+            (s.get("_inspection") and s.get("_execution_adapter") == "diagram")
+            if planned
+            else not settings.skill_sandbox_enabled
+        )
+        for s in entries
+    )
     if not allowed:
-        return []
+        return [composer({"diagram"})] if planned and diagram else []
 
     seen: set[tuple[str, str, int]] = set()
 
@@ -212,13 +258,7 @@ def reference_tools(skills: list[dict] | None):
                 pass
         return {"error": "연결된 스킬과 자료의 상대 경로를 확인하세요."}
 
-    from app.services.document_studio.chat_draft import composer
-
     kinds = {SKILLS[slug] for slug in allowed}
-    if (
-        not settings.skill_sandbox_enabled
-        and document_engine.enabled("diagram")
-        and any(isinstance(s, dict) and s.get("slug") == "diagram-design" for s in skills or [])
-    ):
+    if diagram:
         kinds.add("diagram")
     return [read_studio_reference, composer(kinds)]

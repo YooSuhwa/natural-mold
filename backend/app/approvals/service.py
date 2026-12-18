@@ -135,6 +135,19 @@ def _view(payload: Mapping[str, Any], secret_values: Iterable[str] | None) -> li
             if isinstance(shown, Mapping)
             else None,
             "allowed_decisions": _allowed(payload, index, action.get("name")),
+            **(
+                {
+                    "args": {},
+                    "cost_required": True,
+                    "cost_preview": {**shown["cost_preview"], "action_index": index}
+                    if isinstance(shown.get("cost_preview"), dict)
+                    else None,
+                }
+                if isinstance(shown, Mapping)
+                and shown.get("name") == "execute_in_skill"
+                and (shown.get("cost_required") or isinstance(shown.get("cost_preview"), dict))
+                else {}
+            ),
         }
         for index, (action, shown) in enumerate(zip(actions, masked, strict=True))
     ]
@@ -356,6 +369,15 @@ async def record_pending(
         )
         db.add(row)
         created.append(row)
+        if (
+            room_context is None
+            and run.execution_contract_version
+            and (run.metadata_json or {}).get("skill_policy_mode") == "enforce"
+        ):
+            from app.skills.execution.skill_approval import link_actions
+
+            await db.flush()
+            await link_actions(db, row, interrupt.payload)
     if not created:
         return []
     await db.flush()
@@ -439,6 +461,10 @@ async def claim(db: AsyncSession, request: Claim) -> list[ApprovalRequest]:
                 current = "expired"
             raise ApprovalStale(current)
         await db.refresh(row)
+        if row.source == "chat" and row.org_id:
+            from app.skills.execution.skill_approval import decide_actions
+
+            await decide_actions(db, row)
         action = APPROVAL_EXPIRED if status == "expired" else APPROVAL_DECIDED
         await _audit(
             db,

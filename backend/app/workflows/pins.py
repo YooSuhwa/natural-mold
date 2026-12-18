@@ -45,6 +45,7 @@ PINNED_TABLES: Final[dict[str, tuple[str, frozenset[str]]]] = {
         frozenset({"delegated_by", "broken_reason", "link_status", "created_at"}),
     ),
     "agent_guardrail_bindings": ("agent_id", frozenset({"updated_by", "updated_at"})),
+    "agent_approval_overrides": ("agent_id", frozenset({"created_at", "updated_at"})),
     "agent_memory_settings": ("agent_id", frozenset({"created_at", "updated_at"})),
 }
 UNPINNED_TABLES: Final = frozenset(
@@ -106,6 +107,8 @@ async def agent_fingerprints(
         for row in rows.all():
             by_agent[row[key]].append(dict(row))
         for agent_id, agent_rows in by_agent.items():
+            if name == "agent_approval_overrides" and not agent_rows:
+                continue
             parts[agent_id][name] = _rows(agent_rows, leave_out | {key})
     await _skill_hashes(db, parts)
     return {

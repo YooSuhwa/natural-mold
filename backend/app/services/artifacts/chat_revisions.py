@@ -86,9 +86,15 @@ async def active(
         ConversationRun.is_active.is_(True),
         private_run_predicate(ctx),
     )
-    row = await db.scalar(
-        stmt.with_for_update().execution_options(populate_existing=True) if lock else stmt
-    )
+    if lock:
+        from app.authz.execution_lock_cursor import LockClass
+        from app.authz.organization_execution_locks import lock_query
+
+        row = await lock_query(
+            db, LockClass.RUN, stmt.with_for_update().execution_options(populate_existing=True)
+        )
+    else:
+        row = await db.scalar(stmt)
     visited: set[uuid.UUID] = set()
     while row and row.id not in visited:
         if (
@@ -356,9 +362,30 @@ async def export_pdf(
     if item.current_version_id != version or item.display_name != filename:
         raise ValueError("Document or version changed")
     base = await proposals.version(db, item, version)
+    from app.skills.execution.skill_dispatch import active as active_plan
+
+    plan = active_plan()
+    from app.chat_recovery.fence import current_run_fence
+
+    fence = current_run_fence()
+    if fence and fence.skill_policy_mode == "enforce":
+        from app.skills.execution.skill_dispatch import recheck as check_plan
+
+        if (
+            not plan
+            or not plan.publication
+            or plan.publication.db is not db
+            or plan.name != "export_saved_pdf"
+            or fence.run_id != run
+            or fence.conversation_id != cid
+            or fence.tenant != ctx
+            or plan.args != {"filename": filename, "version_id": str(version)}
+        ):
+            raise ValueError("approval required")
+        await check_plan()
     body = conversions.Conversion(
         target_conversation_id=cid,
-        request_id=uuid.uuid5(run, f"pdf:{version}"),
+        request_id=uuid.uuid5(plan.plan_id if plan else run, f"pdf:{version}"),
         source="artifact",
         source_id=item.id,
         source_version_id=version,
@@ -371,7 +398,19 @@ async def export_pdf(
         await active(db, ctx, cid, run, lock=True)
         return run
 
-    published = await conversions.convert(db, ctx, body, verify_run=recheck)
+    if plan:
+        publication = plan.publication
+        if not fence or not publication or publication.db is not db:
+            raise ValueError("missing publication transaction")
+
+        async def authorize_publication():
+            await publication.authorize(fence)
+
+        published = await conversions.convert(
+            db, ctx, body, verify_run=recheck, authorize_publication=authorize_publication
+        )
+    else:
+        published = await conversions.convert(db, ctx, body, verify_run=recheck)
     name = conversions.result_name(filename, "pdf")
     if not describe:
         return name

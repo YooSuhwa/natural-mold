@@ -88,6 +88,10 @@ def test_repeated_headers_and_inline_bars_must_match_source(monkeypatch, tmp_pat
     pages = ["Cover", "Title80%40%Rate"]
     write_report(500)
     worker.compare_source(pages, [])
+    worker.compare_source(["TitleCover", "Title80%40%Rate"], [])
+    for first in ["Title", "TitleTitleCover", "WrongCover", "CoverTitle"]:
+        with pytest.raises(ValueError, match="Lost text"):
+            worker.compare_source([first, "Title80%40%Rate"], [])
     with pytest.raises(ValueError, match="Missing repeated header"):
         worker.compare_source(["Cover", "Other80%40%Rate"], [])
     with pytest.raises(ValueError, match="Lost text"):

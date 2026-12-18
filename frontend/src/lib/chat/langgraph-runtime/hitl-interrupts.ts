@@ -43,6 +43,8 @@ const HITL_METADATA_KEYS = new Set([
   'hitl_action_index',
   'hitl_total_actions',
   'session_consent_eligible',
+  'cost_preview',
+  'cost_required',
 ])
 
 type MutableToolCall = {

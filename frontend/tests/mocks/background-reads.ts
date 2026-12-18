@@ -70,6 +70,8 @@ export function backgroundReads(base: string) {
     ),
     http.get(api + 'agents/:id/tool-approval', () =>
       HttpResponse.json({
+        revision: 0,
+        source: 'legacy_compat',
         settings: null,
         company_actions: {},
         company_always_ask: [],

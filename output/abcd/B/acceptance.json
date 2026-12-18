@@ -1,0 +1,649 @@
+{
+  "source": "test_skill_sequence.py",
+  "fixtures": [
+    "model",
+    "inspection",
+    "payment",
+    "resume worker setup",
+    "diagram accessibility markup"
+  ],
+  "engines": {
+    "TEST_DOCUMENT_ENGINE_IMAGE": "sha256:3d7938e93ef50f04935ccdd78c8a84bd92fc76bcfceb77422cb188970f8a1930",
+    "TEST_HANGUL_IMAGE": "sha256:c69bd8cdf2b8c8954cdb68c9034544ec323a037893e9bfa6b512068e749ec42f",
+    "TEST_STUDIO_IMAGE": "sha256:f1e8318fb67cd15af6f466e918472c115d08f0f9745657a4d5c4c7bcdd1c6f97",
+    "TEST_DIAGRAM_IMAGE": "sha256:d04427932b158ec36f875f05107d71c45d0dcd6bcd115272ab182dfd57613341",
+    "TEST_PRINT_IMAGE": "sha256:bc7fa38af1975a0f52d8ace5e0fb3908bdef58b3a0c2294f7a5f28f41fcb37c7"
+  },
+  "matrix_hangul_image": "sha256:c69bd8cdf2b8c8954cdb68c9034544ec323a037893e9bfa6b512068e749ec42f",
+  "matrix": [
+    {
+      "approvals": 1,
+      "calls": [
+        {
+          "number": 1,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 2,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 3,
+          "decision": "ASK",
+          "reasons": [
+            "transfer_and_cost"
+          ]
+        },
+        {
+          "number": 4,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 5,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 6,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 7,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 8,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 9,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 10,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 11,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 12,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 13,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 14,
+          "decision": "AUTO",
+          "reasons": []
+        }
+      ],
+      "artifacts": [
+        {
+          "name": "image-55fdd70b23934357888a5b5628532670.png",
+          "version": "c4b1f255-c6d5-417f-a18f-c9a8deab0fb1",
+          "sha256": "c8e22a754c3c82e8d50d98a9473434ab767866f71be7cd1337a035f2f4b765e2"
+        },
+        {
+          "name": "image-9fd131d399d642d2b3c7ea67b55512ba.png",
+          "version": "8090d688-7ae5-4d65-99ee-045bb86b19aa",
+          "sha256": "83f96b5a98d9d8de4e6c24d80a1fc6c894912a3575a40b9f55c016bea6a330ad"
+        },
+        {
+          "name": "운영발표.pdf",
+          "version": "a82ec12e-c320-55b9-a82a-e62566a4345d",
+          "sha256": "5c20a0191d836aa0e786401e8ae721111082dd6d0c8894ad376a5884925515a3"
+        },
+        {
+          "name": "운영발표.pptx",
+          "version": "e3811f5b-2e33-4d9d-8d4b-40ed25a683f1",
+          "sha256": "0f124ca516a424fe505a7dff79a10d7d176eebe42d3dd61d64ecb6bcece8beec"
+        },
+        {
+          "name": "운영보고서.hwpx",
+          "version": "37621b5b-bc99-400a-ab1d-af732689a224",
+          "sha256": "00780bbf6d06d549ce92d79805ee0f752542a222cd56113af08ee000be0e0249"
+        },
+        {
+          "name": "운영보고서.pdf",
+          "version": "b4f03216-4ffd-5620-a187-8ffcb4d665d4",
+          "sha256": "7f1db54135b5365c6e907b8bb103399ee0ce70472ee9ec32c974a2070e6de944"
+        },
+        {
+          "name": "운영절차.png",
+          "version": "8d005397-b97c-4d6a-9ff6-fa9d1d24651e",
+          "sha256": "c6012f284a11a92544e9ce53785fa817248f87f05167462d22ab36b81c21277b"
+        },
+        {
+          "name": "이용실적.xlsx",
+          "version": "dbb76730-5ad7-4015-b7c9-b069983df6e7",
+          "sha256": "7cb8a8919f8524a79641498ad6a1fafbfcb4e90f619aded26c7db0a3e50b195f"
+        }
+      ]
+    },
+    {
+      "approvals": 0,
+      "calls": [
+        {
+          "number": 1,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 2,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 3,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 4,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 5,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 6,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 7,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 8,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 9,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 10,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 11,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 12,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 13,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 14,
+          "decision": "AUTO",
+          "reasons": []
+        }
+      ],
+      "artifacts": [
+        {
+          "name": "image-271b45746b704b2f8f306d666e88ecf3.png",
+          "version": "2cfd7368-7ac6-4236-853c-5f3911083a5f",
+          "sha256": "c8e22a754c3c82e8d50d98a9473434ab767866f71be7cd1337a035f2f4b765e2"
+        },
+        {
+          "name": "image-a6ac7cf7111a4ad68c05aed4489c34da.png",
+          "version": "0b4c650d-f1f4-4887-824c-fb1f301b0107",
+          "sha256": "83f96b5a98d9d8de4e6c24d80a1fc6c894912a3575a40b9f55c016bea6a330ad"
+        },
+        {
+          "name": "운영발표.pdf",
+          "version": "5247c28c-97e9-5a1c-9370-66b4a15cb372",
+          "sha256": "2599fa446ea0479492857c41857d39d08ea27933da893b41d8f38895103e571e"
+        },
+        {
+          "name": "운영발표.pptx",
+          "version": "f070d506-99a1-4e3e-8c30-10f7f5405d46",
+          "sha256": "d8c93124781c4defcefb114bfc98f045d6e1172d06d59af932d2b02c5fd61376"
+        },
+        {
+          "name": "운영보고서.hwpx",
+          "version": "250829fa-6567-40fd-be2f-a44123c57d64",
+          "sha256": "f5c72dc15ec8c01c6ca01bc11e8edae0070bd727d63c51463c1f33d63e87bea9"
+        },
+        {
+          "name": "운영보고서.pdf",
+          "version": "b6f4b313-ce89-50cb-934e-f750434ab8c4",
+          "sha256": "7f1db54135b5365c6e907b8bb103399ee0ce70472ee9ec32c974a2070e6de944"
+        },
+        {
+          "name": "운영절차.png",
+          "version": "da89d683-f272-4ede-ab8c-8a6ecdf86e52",
+          "sha256": "c6012f284a11a92544e9ce53785fa817248f87f05167462d22ab36b81c21277b"
+        },
+        {
+          "name": "이용실적.xlsx",
+          "version": "d05a2642-fca2-48d5-9598-3d3031d4c1f1",
+          "sha256": "62bdd4a41dc22c69b1cdddaa6c18ad4b4d7575358ea101b9e944a39264bbbf1f"
+        }
+      ]
+    },
+    {
+      "approvals": 2,
+      "calls": [
+        {
+          "number": 1,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 2,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 3,
+          "decision": "ASK",
+          "reasons": [
+            "transfer_and_cost"
+          ]
+        },
+        {
+          "number": 4,
+          "decision": "ASK",
+          "reasons": [
+            "transfer_and_cost"
+          ]
+        },
+        {
+          "number": 5,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 6,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 7,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 8,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 9,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 10,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 11,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 12,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 13,
+          "decision": "AUTO",
+          "reasons": []
+        },
+        {
+          "number": 14,
+          "decision": "AUTO",
+          "reasons": []
+        }
+      ],
+      "artifacts": [
+        {
+          "name": "image-0fe84d735c464073bcd99b27440a6f25.png",
+          "version": "a9564def-36be-494e-85ec-36d889ef0dcd",
+          "sha256": "83f96b5a98d9d8de4e6c24d80a1fc6c894912a3575a40b9f55c016bea6a330ad"
+        },
+        {
+          "name": "image-5247a923af15454c8ba77c0b757cc181.png",
+          "version": "1a38edd6-c3dd-44c1-b376-cb0fb65e98fb",
+          "sha256": "c8e22a754c3c82e8d50d98a9473434ab767866f71be7cd1337a035f2f4b765e2"
+        },
+        {
+          "name": "운영발표.pdf",
+          "version": "82b7cf83-311d-5007-9ea0-81c8d00a3352",
+          "sha256": "b2b39be97937585fe2a15b28998829b533b77e971e697a51c650ab76fb9a707d"
+        },
+        {
+          "name": "운영발표.pptx",
+          "version": "c65d1739-5b09-460c-95b9-7b3551d3f07f",
+          "sha256": "3026fd8854a6d6bec4f572f29ee504d1a48b352c86a6e0900a4d33520cbfd50e"
+        },
+        {
+          "name": "운영보고서.hwpx",
+          "version": "f3b9bd49-084a-44c3-8439-da7ddd4b7156",
+          "sha256": "81ec4082c455af012e196f4537ed9b6dea0a7b696ac417d1898ccbc1e696c491"
+        },
+        {
+          "name": "운영보고서.pdf",
+          "version": "31473467-ca35-5c3d-8aa9-c3c28785931e",
+          "sha256": "7f1db54135b5365c6e907b8bb103399ee0ce70472ee9ec32c974a2070e6de944"
+        },
+        {
+          "name": "운영절차.png",
+          "version": "df3b8340-f426-41f4-85f8-605935ef7f1c",
+          "sha256": "c6012f284a11a92544e9ce53785fa817248f87f05167462d22ab36b81c21277b"
+        },
+        {
+          "name": "이용실적.xlsx",
+          "version": "dc0e9547-a742-4109-bf8f-46e622ac9a7b",
+          "sha256": "f610b1929d151953359c523ee2155dcae77172760d72e56bd971a6d8f3767eba"
+        }
+      ]
+    },
+    {
+      "approvals": 14,
+      "calls": [
+        {
+          "number": 1,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 2,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 3,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always",
+            "transfer_and_cost"
+          ]
+        },
+        {
+          "number": 4,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always",
+            "transfer_and_cost"
+          ]
+        },
+        {
+          "number": 5,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 6,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 7,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 8,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 9,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 10,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 11,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 12,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 13,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        },
+        {
+          "number": 14,
+          "decision": "ASK",
+          "reasons": [
+            "explicit_always"
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "name": "image-2f344a143083419a81b2c32887cd49da.png",
+          "version": "2549ba75-3502-441d-9c39-1c69f74a926b",
+          "sha256": "83f96b5a98d9d8de4e6c24d80a1fc6c894912a3575a40b9f55c016bea6a330ad"
+        },
+        {
+          "name": "image-e14962a12c36453a96d5895dea89cf8c.png",
+          "version": "bdd204ae-970e-4c21-84b0-4dfde48021fe",
+          "sha256": "c8e22a754c3c82e8d50d98a9473434ab767866f71be7cd1337a035f2f4b765e2"
+        },
+        {
+          "name": "운영발표.pdf",
+          "version": "5953090e-65fc-548f-8b83-c2476cf4b395",
+          "sha256": "2860bb80dba5c339b17f8ac0c9182b4526b81afbd530f93562efa3b002febe51"
+        },
+        {
+          "name": "운영발표.pptx",
+          "version": "7d2a2239-f2a4-409f-9cec-73360798f02b",
+          "sha256": "5b945162e1303b3635fc477e2ade44b38303b750fd6d95f718e1c3bc2073bf9c"
+        },
+        {
+          "name": "운영보고서.hwpx",
+          "version": "8ddc30d2-8391-42bd-baaf-c2d9c9701271",
+          "sha256": "da07b5b5c0f94386ea015a14a2abe21556a2139c72eb0131927656db182c13ab"
+        },
+        {
+          "name": "운영보고서.pdf",
+          "version": "0da26a21-9d55-547b-bca3-f31164928b68",
+          "sha256": "7f1db54135b5365c6e907b8bb103399ee0ce70472ee9ec32c974a2070e6de944"
+        },
+        {
+          "name": "운영절차.png",
+          "version": "c8026993-035d-4a2d-a126-25ac3a861943",
+          "sha256": "c6012f284a11a92544e9ce53785fa817248f87f05167462d22ab36b81c21277b"
+        },
+        {
+          "name": "이용실적.xlsx",
+          "version": "64eb87e1-00e6-4dcb-91f2-7cecf71671e1",
+          "sha256": "d0aad1bc3f5b37aef60be6f64943b2b53f69e493f520430036c812f0121b4c23"
+        }
+      ]
+    }
+  ],
+  "final_image_pair": {
+    "approvals": 1,
+    "calls": [
+      {
+        "number": 1,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 2,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 3,
+        "decision": "ASK",
+        "reasons": [
+          "transfer_and_cost"
+        ]
+      },
+      {
+        "number": 4,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 5,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 6,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 7,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 8,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 9,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 10,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 11,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 12,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 13,
+        "decision": "AUTO",
+        "reasons": []
+      },
+      {
+        "number": 14,
+        "decision": "AUTO",
+        "reasons": []
+      }
+    ],
+    "artifacts": [
+      {
+        "name": "image-55fdd70b23934357888a5b5628532670.png",
+        "version": "c4b1f255-c6d5-417f-a18f-c9a8deab0fb1",
+        "sha256": "c8e22a754c3c82e8d50d98a9473434ab767866f71be7cd1337a035f2f4b765e2"
+      },
+      {
+        "name": "image-9fd131d399d642d2b3c7ea67b55512ba.png",
+        "version": "8090d688-7ae5-4d65-99ee-045bb86b19aa",
+        "sha256": "83f96b5a98d9d8de4e6c24d80a1fc6c894912a3575a40b9f55c016bea6a330ad"
+      },
+      {
+        "name": "운영발표.pdf",
+        "version": "a82ec12e-c320-55b9-a82a-e62566a4345d",
+        "sha256": "5c20a0191d836aa0e786401e8ae721111082dd6d0c8894ad376a5884925515a3"
+      },
+      {
+        "name": "운영발표.pptx",
+        "version": "e3811f5b-2e33-4d9d-8d4b-40ed25a683f1",
+        "sha256": "0f124ca516a424fe505a7dff79a10d7d176eebe42d3dd61d64ecb6bcece8beec"
+      },
+      {
+        "name": "운영보고서.hwpx",
+        "version": "37621b5b-bc99-400a-ab1d-af732689a224",
+        "sha256": "00780bbf6d06d549ce92d79805ee0f752542a222cd56113af08ee000be0e0249"
+      },
+      {
+        "name": "운영보고서.pdf",
+        "version": "b4f03216-4ffd-5620-a187-8ffcb4d665d4",
+        "sha256": "7f1db54135b5365c6e907b8bb103399ee0ce70472ee9ec32c974a2070e6de944"
+      },
+      {
+        "name": "운영절차.png",
+        "version": "8d005397-b97c-4d6a-9ff6-fa9d1d24651e",
+        "sha256": "c6012f284a11a92544e9ce53785fa817248f87f05167462d22ab36b81c21277b"
+      },
+      {
+        "name": "이용실적.xlsx",
+        "version": "dbb76730-5ad7-4015-b7c9-b069983df6e7",
+        "sha256": "7cb8a8919f8524a79641498ad6a1fafbfcb4e90f619aded26c7db0a3e50b195f"
+      }
+    ]
+  },
+  "matrix_revision": "60eeb53542264738234e9d2f39491dbfb3ff3844",
+  "matrix_logs": [
+    "recheck/consent.log",
+    "recheck/remaining.log"
+  ],
+  "final_image_pair_log": "recheck/consent.log"
+}

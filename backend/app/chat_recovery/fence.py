@@ -52,6 +52,8 @@ class RunFence:
 
     company_search: bool = False
     child_paths: tuple[tuple[str, uuid.UUID], ...] = ()
+    skill_policy_mode: str = "legacy"
+    resume_parent: uuid.UUID | None = None
     chat_resume: bool = False
 
     def matches_chat_resume(self, cfg: AgentConfig, run_id: str | None) -> bool:
@@ -131,6 +133,8 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         run.conversation_id,
         run.started_at,
         run.execution_contract_version,
+        skill_policy_mode=(run.metadata_json or {}).get("skill_policy_mode", "legacy"),
+        resume_parent=run.parent_run_id if run.source == "resume" else None,
         company_search=(run.metadata_json or {}).get("search_version") == 2,
         chat_resume=(
             run.execution_contract_version is not None
@@ -189,8 +193,16 @@ async def lock_run_fence(
     allow_canceling: bool = False,
     allow_terminal: bool = False,
 ) -> ConversationRun:
-    row = await db.scalar(
-        run_fence_statement(fence, allow_canceling=allow_canceling, allow_terminal=allow_terminal)
+    from app.authz.execution_lock_cursor import LockClass
+    from app.authz.organization_execution_locks import lock_query
+
+    statement = run_fence_statement(
+        fence, allow_canceling=allow_canceling, allow_terminal=allow_terminal
+    )
+    row = (
+        await lock_query(db, LockClass.RUN, statement)
+        if fence.contract_version == 1
+        else await db.scalar(statement)
     )
     if row is None:
         raise RunOwnershipLost("Chat run ownership has changed")

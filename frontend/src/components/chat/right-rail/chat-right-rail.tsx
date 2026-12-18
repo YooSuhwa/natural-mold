@@ -45,6 +45,8 @@ import { useRailArtifact } from '@/lib/hooks/use-rail-artifact'
 import {
   chatRightRailAtom,
   chatRightRailWidthAtom,
+  narrowRailViewport,
+  isNarrowRailViewport,
   CHAT_MIN_WIDTH_PX,
   clampRightRailWidth,
   RIGHT_RAIL_COLLAPSE_THRESHOLD_PX,
@@ -59,6 +61,7 @@ import { SubagentPanelContent } from './subagent-panel-content'
 import { ToolResultPanelContent } from './tool-result-panel-content'
 import { OutlinePanelContent } from './outline-panel-content'
 import { DocumentEditorHost } from '@/components/artifacts/document-panel'
+import { PreviewApprovalNotice } from '../approval-navigation'
 import { ArtifactPanelContent } from './artifact-panel-content'
 
 interface Props {
@@ -74,13 +77,11 @@ function conversationIdForState(state: RightRailState): string | null | undefine
   return undefined
 }
 
-const narrowViewport = '(width < 80rem)'
 function listenViewport(notify: () => void) {
-  const media = window.matchMedia(narrowViewport)
+  const media = window.matchMedia(narrowRailViewport)
   media.addEventListener('change', notify)
   return () => media.removeEventListener('change', notify)
 }
-const isNarrow = () => window.matchMedia(narrowViewport).matches
 const initialViewport = () => false
 
 export function ChatRightRail({ className, conversationId }: Props) {
@@ -98,7 +99,7 @@ export function ChatRightRail({ className, conversationId }: Props) {
     stateConversationId !== null &&
     stateConversationId !== conversationId
   const isOpen = state.mode !== 'none' && !isStaleConversation
-  const narrow = useSyncExternalStore(listenViewport, isNarrow, initialViewport)
+  const narrow = useSyncExternalStore(listenViewport, isNarrowRailViewport, initialViewport)
   const isInlineRailAvailable =
     (state.mode !== 'artifacts' || !narrow) &&
     (splitParentWidth === null || splitParentWidth >= RIGHT_RAIL_WIDTH_MIN_PX + CHAT_MIN_WIDTH_PX)
@@ -211,7 +212,12 @@ export function ChatRightRail({ className, conversationId }: Props) {
             <div
               className={overlay ? 'moldy-artifact-mobile-layer absolute inset-0' : 'h-full w-full'}
             >
-              <RailFrame state={state} className="h-full w-full" onClose={closeRightRail} />
+              <RailFrame
+                overlay={overlay}
+                state={state}
+                className="h-full w-full"
+                onClose={closeRightRail}
+              />
             </div>
           </div>
         ) : null}
@@ -239,12 +245,13 @@ export function ChatRightRail({ className, conversationId }: Props) {
 }
 
 interface RailFrameProps {
+  overlay?: boolean
   state: RightRailState
   className?: string
   onClose: () => void
 }
 
-function RailFrame({ state, className, onClose }: RailFrameProps) {
+function RailFrame({ overlay, state, className, onClose }: RailFrameProps) {
   const t = useTranslations('chat.rightRail')
   const catalog = useTranslations('tool.catalog')
   const selectedArtifact = useRailArtifact(state.mode === 'artifacts' ? state.artifacts : undefined)
@@ -305,6 +312,9 @@ function RailFrame({ state, className, onClose }: RailFrameProps) {
             <XIcon className="size-4" />
           </Button>
         </header>
+      )}
+      {overlay && state.mode === 'artifacts' && (
+        <PreviewApprovalNotice conversationId={state.artifacts.conversationId} onClose={onClose} />
       )}
       <div data-slot="chat-right-rail-scroll" className="flex-1 overflow-y-auto px-4 py-4">
         {state.mode === 'subagent' ? <SubagentPanelContent payload={state.subagent} /> : null}

@@ -434,15 +434,15 @@ async def test_test_skill_draft_inherits_interpreter_allowlist(
     result = await tool.ainvoke({"command": "rm -rf /"})
 
     assert result.startswith("Error")
-    denial = (
+    event = (
         await db.scalars(
             select(AuditEvent).filter_by(
                 action="skill_security.sandbox_denied", run_id=str(session.id)
             )
         )
     ).one()
-    assert denial.reason_code == "unsupported_executable"
-    assert denial.outcome == "denied"
+    assert event.reason_code == "unsupported_executable"
+    assert event.outcome == "denied"
 
 
 async def test_test_skill_draft_carries_code_execution_risk(db: AsyncSession) -> None:

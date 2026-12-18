@@ -171,6 +171,7 @@ def compare_source(pages, pictures, geometry=None):
             raise ValueError("Unexpected diagram")
         figures.match_pictures(archive, root, pictures)
         check_chart(root)
+        title = ""
         headers = root.findall(".//{*}header")
         if headers:
             if len(headers) != 1 or headers[0].get("applyPageType") != "BOTH":
@@ -200,7 +201,10 @@ def compare_source(pages, pictures, geometry=None):
             pages = [page.removesuffix(f"-{i}-") for i, page in enumerate(pages, start)]
         if rich:
             figures.match_pages(root, pages)
-        elif not source or "".join(pages) != source:
+        elif not source or (
+            "".join(pages) != source
+            and not (title and pages[0].startswith(title) and "".join(pages) == title + source)
+        ):
             raise ValueError("Lost text")
 
 

@@ -20,6 +20,7 @@ from app.agent_runtime.chat_steer_model_delivery import run_receipt, steer_messa
 from app.agent_runtime.model_input_receipt import text_digest
 from app.agent_runtime.recovery_stream import recovery_stream_cursor
 from app.agent_runtime.runtime_config import AgentConfig
+from app.chat_recovery.checkpoint_errors import RecoveryCheckpointBlocked
 from app.chat_recovery.fence import current_run_fence
 from app.chat_recovery.steer_delivery import verified_attachment_kwargs
 from app.schemas.conversation_graph_input import (
@@ -31,12 +32,6 @@ from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 RECOVER_GRAPH_HEAD = object()
 _INPUT_RUN_KEY = "moldy_recovery_input_run"
-
-
-class RecoveryCheckpointBlocked(RuntimeError):
-    def __init__(self, code: str = "recovery_checkpoint_unavailable") -> None:
-        self.code = code
-        super().__init__(code)
 
 
 def recoverable_input_id(run_id: uuid.UUID) -> str:

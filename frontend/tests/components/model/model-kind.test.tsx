@@ -1,7 +1,8 @@
 import { render, screen, userEvent, waitFor, within } from '../../test-utils'
 import { ModelAddDialog } from '@/components/model/model-add-dialog'
 import { ModelEditDialog } from '@/components/model/model-edit-dialog'
-import { mockModel } from '../../mocks/fixtures'
+import { hasChatOutput, resolveCredentialForModel } from '@/lib/utils/credential-resolution'
+import { mockCredential, mockModel } from '../../mocks/fixtures'
 
 const hooks = vi.hoisted(() => ({
   create: vi.fn(),
@@ -95,7 +96,11 @@ describe('model kind selector (Q14)', () => {
     await userEvent.click(screen.getByRole('button', { name: '모델 저장' }))
     await waitFor(() =>
       expect(hooks.create).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'chat', embedding_dimensions: null }),
+        expect.objectContaining({
+          kind: 'chat',
+          embedding_dimensions: null,
+          default_credential_id: null,
+        }),
       ),
     )
   })
@@ -170,4 +175,24 @@ describe('model kind selector (Q14)', () => {
       }),
     )
   })
+})
+
+it('keeps image-only registrations out of chat and preserves mixed and older models', () => {
+  expect(hasChatOutput({ output_modalities: ['image'] })).toBe(false)
+  expect(hasChatOutput({ output_modalities: ['text', 'image'] })).toBe(true)
+  expect(hasChatOutput({ output_modalities: null })).toBe(true)
+})
+
+it('never borrows an unrelated key or guesses a compatible endpoint for a model test', () => {
+  const keys = [
+    { ...mockCredential, id: 'photo', definition_key: 'openai_compatible' },
+    { ...mockCredential, id: 'google', definition_key: 'google_genai' },
+  ]
+  const resolve = (provider: string, id: string | null = null) =>
+    resolveCredentialForModel({ provider, default_credential_id: id }, keys)
+  expect(resolve('openai')).toBeUndefined()
+  expect(resolve('google')).toBe('google')
+  expect(resolve('google', 'photo')).toBeUndefined()
+  expect(resolve('openai_compatible')).toBeUndefined()
+  expect(resolve('openai_compatible', 'photo')).toBe('photo')
 })

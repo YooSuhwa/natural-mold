@@ -33,7 +33,11 @@ export interface CompanyExecutionSettings {
   timezone: string
   schedules_max_per_user: number | null
   registration_policy: RegistrationPolicy | null
-  runtime: { artifact_write: CompanyCapabilitySetting; todo: CompanyCapabilitySetting }
+  runtime: {
+    skill_approvals?: 'legacy' | 'verified'
+    artifact_write: CompanyCapabilitySetting
+    todo: CompanyCapabilitySetting
+  }
 }
 
 export interface TenantPolicies {
