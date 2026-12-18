@@ -237,13 +237,12 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         sandboxed = settings.skill_sandbox_enabled
         if settings.app_env == "production" and not sandboxed:
             return "Error: skill sandbox is required in production."
-        if not sandboxed and (
+        isolation_required = (
             descriptor.inspection is not None
             or ctx.recheck is not None
             or ctx.audit_kind == "skill_builder.draft_test"
             or (descriptor.execution_profile or {}).get("requires_sandbox", False) is not False
-        ):
-            return "Error: this skill requires an isolated skill sandbox."
+        )
         if ctx.requires_sandbox and not sandboxed:
             return "Error: a room skill requires an isolated skill sandbox."
         if sandboxed and descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS:
@@ -308,6 +307,15 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                     executable=denied_executable,
                 )
             return error or "Error: invalid command."
+        studio = descriptor.slug in DOCUMENT_STUDIOS
+        studio_draft = (
+            studio
+            and len(args) == 4
+            and args[1:3] == ["scripts/prepare.py", "--input"]
+            and args[3].removeprefix(f"/conversations/{ctx.thread_id}/").startswith("draft-")
+        )
+        if isolation_required and not sandboxed and not studio_draft:
+            return "Error: this skill requires an isolated skill sandbox."
         timeout_error = skill_timeout_policy_error(descriptor)
         if timeout_error is not None:
             await record_sandbox_denial(
@@ -335,7 +343,6 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             timeout_seconds=timeout_seconds,
         )
 
-        studio = descriptor.slug in DOCUMENT_STUDIOS
         verified = studio or descriptor.slug == "verified-document"
         publisher = ctx.studio_publishers.get(descriptor.slug) if studio else ctx.document_publisher
         if verified and (
@@ -369,7 +376,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             if output_dir and (document_helper or descriptor.slug == "image-generation")
             else None
         )
-        if studio and args[3].startswith("draft-"):
+        if studio_draft:
             run = SkillRunResult(stdout=args[3], stderr="", returncode=0)
         elif diagram and not sandboxed:
             if (

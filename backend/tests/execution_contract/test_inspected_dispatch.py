@@ -197,15 +197,18 @@ async def test_installation_never_implies_command_approval(
         assert len(calls) == int(action == "approve")
 
 
-async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkeypatch):
+@pytest.mark.parametrize("reviewed", [False, True])
+async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkeypatch, reviewed):
     from app.agent_runtime.skill_image_provider import _attached
     from app.authz.execution_access import Pins
     from app.credentials.tenant_encryption import seal
     from app.marketplace.credential_requirements import upsert_binding
     from app.models.credential import Credential
+    from app.models.marketplace import MarketplaceVersion
     from app.seed import default_marketplace_skills as seeds
     from app.services.execution_contract.identity import ContractError
     from app.skills.intake import catalog
+    from tests.test_ad_installation import plan
 
     await setup(db, client, monkeypatch, tmp_path)
     run, actor, fence = await enabled_chat(db)
@@ -220,10 +223,14 @@ async def test_market_image_intake_and_account_pins(client, db, tmp_path, monkey
     await db.commit()
     assert await catalog.inspect_next(db)
     await catalog.require_original(db, item.latest_version_id)
+    source = {"item_id": str(item.id), "version_id": str(item.latest_version_id)}
+    if reviewed:
+        version = await db.get_one(MarketplaceVersion, item.latest_version_id)
+        source["review"] = await plan(client, item, version)
     res = await client.post(
         ROOT + "/marketplace",
         headers=KEY,
-        json={"item_id": str(item.id), "version_id": str(item.latest_version_id)},
+        json=source,
     )
     assert res.status_code == 202, res.text
     url = ROOT + "/" + res.json()["id"]
