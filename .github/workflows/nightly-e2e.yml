@@ -58,6 +58,11 @@ jobs:
       - run: uv sync --frozen --all-extras
         working-directory: backend
       - run: bun install --frozen-lockfile
+      - name: Build the pinned offline skill inspector
+        if: matrix.name == 'scripted-full' || startsWith(matrix.name, 'protected-')
+        run: |
+          bash docker/skill-inspector/prepare-ci.sh
+          docker build --iidfile docker/skill-sandbox/e2e-image.id -f docker/skill-sandbox/Dockerfile .
       - name: Build isolated browser with run-local certificate support
         if: startsWith(matrix.name, 'protected-')
         run: docker build -t moldy-protected-browser:1.60.0 - < scripts/protected-browser.Dockerfile

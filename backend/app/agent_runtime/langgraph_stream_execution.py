@@ -14,7 +14,8 @@ from collections.abc import AsyncGenerator, Sequence
 from contextlib import nullcontext
 from typing import Any
 
-from langgraph.types import Command
+from langchain_core.messages import BaseMessage, HumanMessage
+from langgraph.types import Command, Overwrite
 
 from app.agent_runtime.agent_stream_facade_bindings import langgraph_attr
 from app.agent_runtime.message_utils import RuntimeMessage
@@ -120,24 +121,42 @@ async def _stream_langgraph_with_secrets(
     elif stream_input is _USE_PREPPED_LC_MESSAGES:
         bind_recoverable_input(lc_messages, run_id)
         actual_input = lc_messages or None
-    elif isinstance(stream_input, Command) and (
-        isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig)
-        or (
-            moldy_source == "resume"
-            and cfg.room_execution is None
-            and matches_resume(cfg, run_id, stream_input)
+    elif (
+        (
+            moldy_source in {"edit", "regenerate"}
             and fence is not None
             and fence.contract_version == 1
-            and fence.resume_parent is not None
-            and fence.matches_chat_resume(cfg, run_id)
-            and stream_input.resume is not None
-            and stream_input.update is None
-            and not stream_input.goto
+            and fence.fork_source == moldy_source
+            and isinstance(cfg, AgentConfig)
+            and cfg.room_execution is None
+            and fence.matches_thread(cfg, run_id)
+            and isinstance(stream_input, dict)
+            and set(stream_input) == {"messages"}
+            and isinstance(stream_input["messages"], Overwrite)
+            and isinstance(history := stream_input["messages"].value, list)
+            and all(isinstance(message, BaseMessage) for message in history)
+            and any(isinstance(message, HumanMessage) for message in history)
         )
-        or (
-            moldy_source == "resume"
-            and cfg.room_execution is not None
-            and str(cfg.room_execution.run_id) == run_id
+        or isinstance(stream_input, Command)
+        and (
+            isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig)
+            or (
+                moldy_source == "resume"
+                and cfg.room_execution is None
+                and matches_resume(cfg, run_id, stream_input)
+                and fence is not None
+                and fence.contract_version == 1
+                and fence.resume_parent is not None
+                and fence.matches_chat_resume(cfg, run_id)
+                and stream_input.resume is not None
+                and stream_input.update is None
+                and not stream_input.goto
+            )
+            or (
+                moldy_source == "resume"
+                and cfg.room_execution is not None
+                and str(cfg.room_execution.run_id) == run_id
+            )
         )
     ):
         actual_input = stream_input

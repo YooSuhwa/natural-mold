@@ -27,6 +27,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.exceptions import AppError, ValidationError
 from app.models.agent_workflow import AgentWorkflowLink
 from app.models.workflow import RUN_TERMINAL, Workflow, WorkflowRun, WorkflowVersion
@@ -267,6 +268,39 @@ async def specs_for_agent(
     return specs
 
 
+class WorkflowChatTool(StructuredTool):
+    """A resumed workflow reads its terminal result without starting another run."""
+
+    workflow_id: uuid.UUID
+
+
+async def finished_chat_result(
+    db: AsyncSession,
+    context: OrgContext,
+    tool: WorkflowChatTool,
+    conversation_id: uuid.UUID,
+    parent: uuid.UUID,
+    call_id: str,
+    args: dict[str, Any],
+) -> str | None:
+    run = await db.scalar(
+        select(WorkflowRun).where(
+            WorkflowRun.parent_conversation_id == conversation_id,
+            WorkflowRun.parent_conversation_run_id == parent,
+            WorkflowRun.parent_tool_call_id == call_id,
+            WorkflowRun.workflow_id == tool.workflow_id,
+            private_scope_predicate(WorkflowRun, context),
+            WorkflowRun.started_from == "chat_tool",
+            WorkflowRun.status.in_(RUN_TERMINAL),
+        )
+    )
+    if run is None or run.input != {key: value for key, value in args.items() if value is not None}:
+        return None
+    if await _runnable(db, context, tool.workflow_id) is None:
+        return None
+    return json.dumps(run_result(run), ensure_ascii=False)
+
+
 def build_tool(
     spec: WorkflowToolSpec,
     context: OrgContext,
@@ -321,7 +355,8 @@ def build_tool(
     )
     if spec.description:
         description += f"\n\n워크플로 설명: {spec.description}"
-    return StructuredTool.from_function(
+    return WorkflowChatTool.from_function(
+        workflow_id=spec.workflow_id,
         coroutine=call,
         name=tool_name(spec.workflow_id),
         description=description,

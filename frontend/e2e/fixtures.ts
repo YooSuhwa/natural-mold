@@ -366,7 +366,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         nextStaticChunkProvenance.isMainFrame &&
         errorText === 'net::ERR_ABORTED' &&
         new URL(url).origin === new URL(API_BASE).origin &&
-        /^\/api\/conversations\/[^/]+\/(?:independent-jobs|child-tasks|inbox|steers|ag-ui\/(?:history-page|snapshot))$/.test(
+        /^\/api\/conversations\/[^/]+\/(?:independent-jobs|child-tasks|team-messages|message-origins|working-document|inbox|steers|ag-ui\/(?:history-page|snapshot))$/.test(
           new URL(url).pathname,
         )
       const completedInCurrentDocument =

@@ -223,6 +223,10 @@ async function mockApi(route: Route) {
     })
     return
   }
+  if (pathname.endsWith('/team-messages')) {
+    await route.fulfill({ json: { messages: [], before: null } })
+    return
+  }
   if (pathname.endsWith('/messages')) {
     await route.fulfill({
       json: {

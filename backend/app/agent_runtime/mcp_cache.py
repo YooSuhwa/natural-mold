@@ -25,6 +25,7 @@ from app.agent_runtime.mcp_auth_errors import McpAuthError, classify_mcp_error
 from app.agent_runtime.mcp_cache_invalidation import register_mcp_cache_invalidation
 from app.agent_runtime.mcp_tool_cache import clear_mcp_tool_cache, get_cached_mcp_tools
 from app.agent_runtime.protocol_redaction import redact_protocol_data
+from app.chat_recovery.review_dispatch import ReviewedDispatch, before_transport
 from app.mcp import decisions
 from app.mcp.apps import sanitize_result_meta, sanitize_result_payload
 from app.mcp.decisions import DecisionContext
@@ -51,7 +52,7 @@ BindingRecorder = Callable[
 register_mcp_cache_invalidation()
 
 
-class MCPToolWithRetry(BaseTool):
+class MCPToolWithRetry(ReviewedDispatch, BaseTool):
     """Wrap a LangChain MCP tool with bounded retry and timeout behavior."""
 
     _original_tool: BaseTool = PrivateAttr()
@@ -229,6 +230,7 @@ class MCPToolWithRetry(BaseTool):
                 )
         from app.chat_recovery.fence import current_run_fence
 
+        await before_transport()
         fenced = current_run_fence() is not None
         attempts = 1 if query or fenced else self._max_retries
         for attempt in range(attempts):

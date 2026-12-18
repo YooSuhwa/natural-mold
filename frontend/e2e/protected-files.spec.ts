@@ -124,7 +124,11 @@ test('F1 F2 logout and account change invalidate an upload in both tabs', async 
     for (const tab of [page, other])
       await expect(tab.locator('#login-email')).toBeVisible({ timeout: 15000 })
     for (const tab of [page, other]) {
-      expect(await tab.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith('document:')))).toEqual([])
+      expect(
+        await tab.evaluate(() =>
+          Object.keys(sessionStorage).filter((key) => key.startsWith('document:')),
+        ),
+      ).toEqual([])
       expect(await tab.evaluate(() => sessionStorage.getItem('display-pref'))).toBe('wide')
     }
     const denied = await read(other, path, 401, before.id ?? '')
@@ -515,8 +519,19 @@ test('S1 S3 @protected-webkit expired access renews once and ends only the start
       if (path === '/api/auth/logout' || path === '/api/auth/refresh') actions.push(path)
       if (path === '/api/auth/logout' && r.headers()['x-logout-context'] === identity) matched++
     })
+    const logout = page.getByRole('menuitem', { name: '로그아웃' })
+    await expect(logout).toBeEnabled()
+    const firstLogout = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/auth/logout',
+    )
+    await page.route('**/api/**', async (route) => {
+      if (!new URL(route.request().url()).pathname.startsWith('/api/auth/')) await firstLogout
+      await route.continue()
+    })
     await a.clearCookies({ name: 'moldy_at' })
-    await page.getByRole('menuitem', { name: '로그아웃' }).click()
+    await logout.click()
+    expect((await firstLogout).status()).toBe(401)
+    await page.unroute('**/api/**')
     await expect(page.locator('#login-email')).toBeVisible({ timeout: 15000 })
     expect(acknowledged).toBe(true)
     expect(actions).toEqual(['/api/auth/logout', '/api/auth/refresh', '/api/auth/logout'])
@@ -568,7 +583,11 @@ test('F5 F6 a public snapshot depends on its author and not the visiting member'
   expect((await api.post(root + '/me/active-org', { headers, data: { org_id } })).status()).toBe(
     200,
   )
-  const restoreCompanyGate = await allowFileSharing(api, scope + '/guardrails/conversation-gate', headers)
+  const restoreCompanyGate = await allowFileSharing(
+    api,
+    scope + '/guardrails/conversation-gate',
+    headers,
+  )
   const author = await browser.newContext({ storageState: empty })
   const visitor = await browser.newContext({ storageState: empty })
   const member = async (context: typeof author, name: string) => {

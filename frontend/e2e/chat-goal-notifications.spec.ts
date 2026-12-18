@@ -73,12 +73,66 @@ test('a closed chat delivers one goal notification and downloads its verified fi
 
     const started = await request.post(`${base}/ag-ui/runs`, {
       headers: { ...headers, Accept: 'text/event-stream' },
-      data: fixtureRunInput(conversationId, 'E2E_RUNTIME_FILESYSTEM_ARTIFACT_WRITE'),
+      data: fixtureRunInput(conversationId, 'E2E_RUNTIME_FILESYSTEM_ARTIFACT_WRITE GOAL'),
     })
     expect(started.ok(), await started.text()).toBeTruthy()
-    const runId = started.headers()['x-moldy-run-id']
-    if (!runId) throw new Error('Missing physical run in AG-UI receipt')
-    await waitForRunStatus(request, conversationId, runId, 'completed')
+    const initialRun = started.headers()['x-moldy-run-id']
+    if (!initialRun) throw new Error('Missing physical run in AG-UI receipt')
+    await waitForRunStatus(request, conversationId, initialRun, 'interrupted')
+    let previous = initialRun
+    for (const action of ['write_file', 'edit_file']) {
+      let approvalId = ''
+      await expect
+        .poll(
+          async () => {
+            const inbox = await apiGetJson(request, API_BASE + '/api/approvals?status=pending')
+            if (!isRecord(inbox)) throw new Error('Missing approval inbox')
+            const pending = records(inbox.items, 'approvals').filter(
+              (row) => row.conversation_id === conversationId,
+            )
+            if (pending.length !== 1) return []
+            approvalId = stringField(pending[0], 'id', 'pending approval')
+            return records(pending[0].actions, 'actions').map((row) => row.name)
+          },
+          { timeout: 20000 },
+        )
+        .toEqual([action])
+      const receipt = await apiPostJson(
+        request,
+        API_BASE + '/api/approvals/' + approvalId + '/decision',
+        headers,
+        { decisions: [{ type: 'approve' }] },
+      )
+      expect(receipt).toMatchObject({ id: approvalId, status: 'approved', channel: 'inbox' })
+      let childId = ''
+      await expect
+        .poll(
+          async () => {
+            const response = await request.get(base + '/ag-ui/snapshot')
+            if (response.status() === 409) {
+              expect(await response.json()).toMatchObject({
+                error: { code: 'AG_UI_SNAPSHOT_REQUIRED' },
+              })
+              return null
+            }
+            const snapshot = await apiJson(response, 'Read approved run snapshot')
+            if (
+              !isRecord(snapshot) ||
+              !snapshot.latestPhysicalRunId ||
+              snapshot.latestPhysicalRunId === previous
+            )
+              return null
+            childId = stringField(snapshot, 'latestPhysicalRunId', 'snapshot')
+            const child = await apiGetJson(request, base + '/runs/' + childId)
+            expect(child).toMatchObject({ parent_run_id: previous, source: 'resume' })
+            return isRecord(child) ? child.status : null
+          },
+          { timeout: 30000 },
+        )
+        .toBe(action === 'edit_file' ? 'completed' : 'interrupted')
+      previous = childId
+    }
+    const runId = previous
 
     let noticeId: string | undefined
     let versionId: string | undefined

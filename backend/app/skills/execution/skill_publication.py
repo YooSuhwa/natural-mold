@@ -51,40 +51,49 @@ async def publish(db, fence, job, content):
     if job.target.evidence["output_rule"] == "review" or len(job.target.argv) == 2:
         require(not files and "OUTPUT_FILES:" not in content)
         return
-    require(len(files) == 1)
-    name, state = next(iter(files.items()))
-    require(state.sha256 and expected_file(job, name) and content.endswith("OUTPUT_FILES: " + name))
-    require(not (job.ctx.output_dir / name).exists())
+    if job.target.evidence["runner"][0] == "bundled_document":
+        from app.skills.execution.skill_adapters.bundled_documents import outputs
+
+        names = outputs(job.target.argv)
+        require(set(names) == set(files) and list(names) == job.target.evidence["output_rule"])
+    else:
+        require(len(files) == 1)
+        names = tuple(files)
+        require(expected_file(job, names[0]))
+    require(content.endswith("OUTPUT_FILES: " + ", ".join(names)))
     await proposals.destination(db, fence.tenant, fence.conversation_id, lock=True)
-    matching = select(ConversationArtifact).filter_by(**scope(fence), logical_path=name)
-    require(
-        not await db.scalar(matching.where(ConversationArtifact.status != "deleted")),
-        "version_conflict",
-    )
-    context = recorder.ArtifactRuntimeContext(
-        conversation_id=fence.conversation_id,
-        org_context=fence.tenant,
-        agent_id=job.ctx.agent_id,
-        assistant_msg_id=str(fence.run_id),
-        output_dir=job.stage,
-    )
-    events = await recorder.ingest_changed_files(
-        db,
-        context=context,
-        deltas=[recorder.ArtifactDelta("created", state)],
-        storage=recorder.get_artifact_storage_backend(),
-        tool_call_id=job.call_id,
-        fence=fence,
-    )
-    require(len(events) == 1)
-    artifact = (
-        await db.scalars(
-            matching.filter_by(
-                assistant_msg_id=str(fence.run_id), tool_call_id=job.call_id, status="ready"
-            )
+    for name in names:
+        state = files[name]
+        require(state.sha256 and not (job.ctx.output_dir / name).exists())
+        matching = select(ConversationArtifact).filter_by(**scope(fence), logical_path=name)
+        require(
+            not await db.scalar(matching.where(ConversationArtifact.status != "deleted")),
+            "version_conflict",
         )
-    ).one()
-    await verify_output(db, job, artifact, state.sha256)
+        context = recorder.ArtifactRuntimeContext(
+            conversation_id=fence.conversation_id,
+            org_context=fence.tenant,
+            agent_id=job.ctx.agent_id,
+            assistant_msg_id=str(fence.run_id),
+            output_dir=job.stage,
+        )
+        events = await recorder.ingest_changed_files(
+            db,
+            context=context,
+            deltas=[recorder.ArtifactDelta("created", state)],
+            storage=recorder.get_artifact_storage_backend(),
+            tool_call_id=job.call_id,
+            fence=fence,
+        )
+        require(len(events) == 1)
+        artifact = (
+            await db.scalars(
+                matching.filter_by(
+                    assistant_msg_id=str(fence.run_id), tool_call_id=job.call_id, status="ready"
+                )
+            )
+        ).one()
+        await verify_output(db, job, artifact, state.sha256)
 
 
 async def verify_output(db, job, artifact, sha256):

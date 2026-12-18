@@ -1,7 +1,6 @@
 import { test, expect } from './fixtures'
 import { mockOwnerResourcePermissions } from './helpers/resource-permissions-mock'
 
-
 const now = '2026-07-12T00:00:00.000Z'
 const SKILL_ID = 'skill-alpha'
 const SET_ID = '00000000-0000-4000-8000-0000000000e1'
@@ -197,6 +196,12 @@ async function mockPhase3Apis(page: import('@playwright/test').Page) {
 
   await page.route('**/api/skill-builder**', (route) => route.fulfill({ json: [] }))
   await page.route('**/api/skills**', async (route) => {
+    if (
+      route.request().method() === 'GET' &&
+      new URL(route.request().url()).pathname.endsWith('/inspection')
+    ) {
+      return route.fulfill({ json: { hold_state: 'active', intake_id: null } })
+    }
     const url = new URL(route.request().url())
     const method = route.request().method()
     const pathName = url.pathname
@@ -266,6 +271,10 @@ async function mockPhase3Apis(page: import('@playwright/test').Page) {
           timeout_seconds: 180,
           estimated_tokens_in: 5200,
           estimated_tokens_out: 2400,
+          quote_id: 'evaluation-quote',
+          maximum_usd: '0.04',
+          provider: 'scripted',
+          expires_at: new Date(Date.now() + 60000).toISOString(),
           estimated_cost_usd: baseline ? 0.0231 : 0.0154,
           pricing_available: true,
           runner_model: 'scripted-eval-model',
@@ -307,6 +316,9 @@ async function mockPhase3Apis(page: import('@playwright/test').Page) {
 
 test.describe('Skill studio phase 3 — measured evaluation surfaces', () => {
   test.beforeEach(async ({ page }) => {
+    await page.route('**/api/skill-intakes/capabilities', (route) =>
+      route.fulfill({ json: { mode: 'enforce', evaluation_enabled: true, stopped: false } }),
+    )
     await mockOwnerResourcePermissions(page)
   })
 

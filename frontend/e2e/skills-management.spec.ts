@@ -1,6 +1,5 @@
-import { test, expect } from './fixtures'
+import { apiJson, isRecord, test, expect } from './fixtures'
 import { mockOwnerResourcePermissions } from './helpers/resource-permissions-mock'
-
 
 test.describe('Skills page', () => {
   test.beforeEach(async ({ page }) => {
@@ -11,57 +10,56 @@ test.describe('Skills page', () => {
     page,
     errors,
   }) => {
-    let skills: Array<Record<string, unknown>> = []
-    let content = ''
-    await page.route(/\/api\/skills(\?.*)?$/, (route) => {
-      if (route.request().method() === 'POST') {
-        const body = route.request().postDataJSON() as Record<string, unknown>
-        content = (body.content as string) ?? ''
-        const created = {
-          id: 'skill-1',
-          name: body.name,
-          slug: 'snippet',
-          description: body.description ?? null,
-          kind: 'text',
-          version: null,
-          storage_path: null,
-          content_hash: 'abc',
-          size_bytes: ((body.content as string) ?? '').length,
-          used_by_count: 0,
-          package_metadata: null,
-          last_modified_at: new Date().toISOString(),
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }
-        skills = [created]
-        return route.fulfill({ status: 201, json: created })
-      }
-      return route.fulfill({ json: skills })
-    })
-    await page.route(/\/api\/skills\/skill-1$/, (route) => route.fulfill({ json: skills[0] }))
-    await page.route(/\/api\/skills\/skill-1\/content\?cv=2$/, (route) =>
-      route.fulfill({ json: { content } }),
-    )
-
+    const name = 'greeting-snippet-' + Date.now()
+    const content = `---\nname: ${name}\ndescription: Write a greeting\n---\n# Hello\nThis is a snippet.`
     await page.goto('/skills')
     await page
-      .getByRole('button', { name: /새 스킬|첫 스킬 만들기/ })
+      .getByRole('button', { name: /패키지 업로드|첫 스킬 만들기|새 스킬/ })
       .first()
       .click()
 
     await page.getByRole('tab', { name: '텍스트' }).click()
-    await page.getByLabel(/이름/).fill('Greeting snippet')
-    await page.getByLabel(/내용 \(마크다운\)/).fill('# Hello\nThis is a snippet.')
+    await page.getByLabel(/이름/).fill(name)
+    await page.getByLabel(/내용 \(마크다운\)/).fill(content)
 
-    await page.getByRole('button', { name: '저장' }).click()
-    await expect(page.getByText('스킬이 생성되었습니다')).toBeVisible()
-    await expect(page).toHaveURL(/\/skills\/skill-1\/source$/)
-    await expect(page.getByTestId('studio-context-bar')).toContainText('Greeting snippet')
-    await expect(page.getByRole('textbox', { name: '스킬 내용', exact: true })).toHaveValue('# Hello\nThis is a snippet.')
+    const submitted = page.waitForResponse(
+      (r) => r.url().endsWith('/api/skill-intakes/text') && r.request().method() === 'POST',
+    )
+    await page
+      .getByRole('tabpanel', { name: '텍스트' })
+      .getByRole('button', { name: '검사 시작', exact: true })
+      .click()
+    const intake = await apiJson(await submitted, 'Submit text skill')
+    if (!isRecord(intake)) throw new Error('Missing text intake')
+    const section = page
+      .locator('section')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .last()
+    await expect(section.getByRole('status')).toContainText('검사 완료', { timeout: 30000 })
+    const save = section.getByRole('button', { name: /^(이 버전 설치|확인 후 설치)$/ })
+    await expect(save).toBeVisible()
+    if (await section.getByRole('checkbox').count()) await section.getByRole('checkbox').check()
+    const committed = page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/api/skill-intakes/' + intake.id + '/commit') &&
+        r.request().method() === 'POST',
+    )
+    await save.click()
+    const result = await apiJson(await committed, 'Save text skill')
+    if (!isRecord(result) || typeof result.skill_id !== 'string')
+      throw new Error('Missing saved skill')
+    await page
+      .getByRole('row')
+      .filter({ hasText: name })
+      .getByRole('link', { name, exact: true })
+      .click()
+    await expect(page).toHaveURL(new RegExp('/skills/' + result.skill_id + '/source$'))
+    await expect(page.getByTestId('studio-context-bar')).toContainText(name)
+    await expect(page.getByRole('textbox', { name: '스킬 내용', exact: true })).toHaveValue(content)
 
     await page.getByRole('tab', { name: '목록', exact: true }).click()
     await expect(page).toHaveURL(/\/skills$/)
-    await expect(page.getByRole('row').filter({ hasText: 'Greeting snippet' })).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: name })).toBeVisible()
     expect(errors.console).toEqual([])
     expect(errors.page).toEqual([])
     expect(errors.network).toEqual([])

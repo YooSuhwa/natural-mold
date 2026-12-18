@@ -474,3 +474,58 @@ async def test_siblings_with_identical_provider_ids_keep_independent_receipts(
             result = await middleware.awrap_tool_call(req, handler)
             assert isinstance(result, ToolMessage) and result.content == expected
     assert handler.await_count == 2
+
+
+async def test_review_interrupt_precedes_dispatch_and_cannot_replay(
+    claim: Takeover, monkeypatch: pytest.MonkeyPatch, db: AsyncSession
+) -> None:
+    from langgraph.errors import GraphInterrupt
+
+    from app.chat_recovery.review_dispatch import before_transport
+    from app.conversation_gate import private_inputs
+
+    fence = await claim(1)
+    monkeypatch.setattr(private_inputs, "needs_review", lambda payload: True)
+    req = request(tool_factory._build_e2e_scripted_search_tool(), query="masked")
+    middleware = RecoveryToolMiddleware()
+    with pytest.raises(GraphInterrupt):
+        await middleware.awrap_tool_call(req, AsyncMock(side_effect=GraphInterrupt(())))
+    assert await db.get(ConversationRunToolReceipt, (fence.run_id, CALL_ID)) is None
+    sent = []
+
+    async def send_after_review(call: ToolCallRequest) -> ToolMessage:
+        await before_transport()
+        sent.append(CALL_ID)
+        return answer(call, "ok")
+
+    await middleware.awrap_tool_call(req, send_after_review)
+    with pytest.raises(ToolRecoveryBlocked):
+        await middleware.awrap_tool_call(req, send_after_review)
+    assert sent == [CALL_ID]
+
+
+@pytest.mark.parametrize("tracked", [True, False])
+async def test_only_pre_dispatch_refusal_can_confirm_a_denied_write(
+    db: AsyncSession, claim: Takeover, tracked: bool
+) -> None:
+    from app.chat_recovery.review_dispatch import refused_before_dispatch
+
+    async def write_file() -> str:
+        """Write to a file."""
+        raise AssertionError
+
+    first = await claim(1)
+    req = request(StructuredTool.from_function(coroutine=write_file))
+    failed = ToolMessage(tool_call_id=CALL_ID, name="write_file", content="denied", status="error")
+
+    async def handler(request: ToolCallRequest) -> ToolMessage:
+        return refused_before_dispatch(failed) if tracked else failed
+
+    middleware = RecoveryToolMiddleware()
+    if tracked:
+        assert await middleware.awrap_tool_call(req, handler) is failed
+        receipt = await db.get(ConversationRunToolReceipt, (first.run_id, CALL_ID))
+        assert receipt is not None and receipt.status == "completed"
+    else:
+        with pytest.raises(ToolRecoveryBlocked, match="recovery_effect_unconfirmed"):
+            await middleware.awrap_tool_call(req, handler)

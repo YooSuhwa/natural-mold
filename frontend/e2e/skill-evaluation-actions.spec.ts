@@ -133,6 +133,9 @@ const credentialRequiredSkill = {
 
 test.describe('Skill evaluation actions', () => {
   test.beforeEach(async ({ page }) => {
+    await page.route('**/api/skill-intakes/capabilities', (route) =>
+      route.fulfill({ json: { mode: 'enforce', evaluation_enabled: true, stopped: false } }),
+    )
     await mockOwnerResourcePermissions(page)
   })
 
@@ -143,6 +146,12 @@ test.describe('Skill evaluation actions', () => {
     let cancelRequested = false
 
     await page.route('**/api/skills**', (route) => {
+      if (
+        route.request().method() === 'GET' &&
+        new URL(route.request().url()).pathname.endsWith('/inspection')
+      ) {
+        return route.fulfill({ json: { hold_state: 'active', intake_id: null } })
+      }
       const url = new URL(route.request().url())
       const method = route.request().method()
       const pathName = url.pathname
@@ -166,6 +175,10 @@ test.describe('Skill evaluation actions', () => {
             model_call_count: 2,
             estimated_seconds: 8,
             timeout_seconds: 60,
+            quote_id: 'evaluation-quote',
+            maximum_usd: '0.04',
+            provider: 'scripted',
+            expires_at: new Date(Date.now() + 60000).toISOString(),
             estimated_cost_usd: 0.0042,
             uses_baseline_comparison: true,
           },
@@ -175,6 +188,13 @@ test.describe('Skill evaluation actions', () => {
         method === 'POST' &&
         pathName === '/api/skills/skill-visual/evaluations/set-complete/runs'
       ) {
+        expect(route.request().postDataJSON()).toMatchObject({
+          quote_id: 'evaluation-quote',
+          paid_consent: true,
+          external_consent: true,
+          budget_usd: '0.04',
+          version: 2,
+        })
         rerunRequested = true
         return route.fulfill({
           status: 201,
@@ -226,7 +246,13 @@ test.describe('Skill evaluation actions', () => {
       path: path.join(captureDir, 'evaluation-estimate-confirmation.png'),
       fullPage: false,
     })
-    await page.getByRole('button', { name: '평가 실행' }).click()
+    const dialog = page.getByRole('alertdialog', { name: '평가 실행 확인' })
+    const run = dialog.getByRole('button', { name: '평가 실행', exact: true })
+    await expect(run).toBeDisabled()
+    await dialog.getByRole('checkbox', { name: /평가 비용/ }).click()
+    await expect(run).toBeDisabled()
+    await dialog.getByRole('checkbox', { name: /보내는 데 동의/ }).click()
+    await run.click()
     await expect(page.getByRole('alertdialog', { name: '평가 실행 확인' })).toBeHidden()
     await expect.poll(() => rerunRequested).toBe(true)
 
@@ -241,6 +267,12 @@ test.describe('Skill evaluation actions', () => {
     let estimateRequested = false
 
     await page.route('**/api/skills**', (route) => {
+      if (
+        route.request().method() === 'GET' &&
+        new URL(route.request().url()).pathname.endsWith('/inspection')
+      ) {
+        return route.fulfill({ json: { hold_state: 'active', intake_id: null } })
+      }
       const url = new URL(route.request().url())
       const method = route.request().method()
       const pathName = url.pathname

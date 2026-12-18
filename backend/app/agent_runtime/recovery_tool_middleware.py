@@ -27,6 +27,7 @@ from app.chat_recovery.receipts import (
     confirm_dispatch,
     reserve_dispatch,
 )
+from app.chat_recovery.review_dispatch import ReviewedDispatch, pending_review
 from app.credentials.connection_requirements import runtime_enabled
 from app.models.room_work_execution import RoomAssignmentRun
 from app.tools.keys import ref_of
@@ -244,6 +245,29 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 return await handler(request)
         call = _dispatch(request, fence)
         from app.team.tools import TeamTool, team_call
+        from app.workflows.chat_tool import WorkflowChatTool, finished_chat_result
+
+        if (
+            type(request.tool) is WorkflowChatTool
+            and fence.chat_resume
+            and fence.resume_parent
+            and fence.contract_version == 1
+            and not child
+            and request.tool.name == call.tool_name
+        ):
+            async with open_run_session(fence) as db:
+                await lock_run_fence(db, fence)
+                result = await finished_chat_result(
+                    db,
+                    fence.tenant,
+                    request.tool,
+                    fence.conversation_id,
+                    fence.resume_parent,
+                    call.call_id,
+                    request.tool_call["args"],
+                )
+            if result is not None:
+                return ToolMessage(name=call.tool_name, tool_call_id=call.call_id, content=result)
 
         if type(request.tool) is TeamTool:
             if fence.contract_version != 1 or request.tool.name != call.tool_name:
@@ -273,9 +297,23 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
         if skill_dispatch.guarded(fence, call):
             return await skill_dispatch.invoke(fence, call, request, handler)
-        cached = await reserve_dispatch(fence, call)
-        if cached is not None:
-            return _replayed(call, cached)
+        from app.conversation_gate.private_inputs import needs_review
+
+        deferred = isinstance(request.tool, ReviewedDispatch) and needs_review(
+            request.tool_call.get("args", {})
+        )
+        claimed = False
+
+        async def claim_reviewed() -> None:
+            nonlocal claimed
+            if claimed or await reserve_dispatch(fence, call) is not None:
+                raise ToolRecoveryBlocked("tool_receipt_conflict")
+            claimed = True
+
+        if not deferred:
+            cached = await reserve_dispatch(fence, call)
+            if cached is not None:
+                return _replayed(call, cached)
         recorded = False
 
         async def record_read(name: str, value: Any) -> None:
@@ -289,13 +327,18 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
         await _require_owner(fence)
         try:
+            from app.chat_recovery.review_dispatch import dispatch_refusals
             from app.chat_recovery.search_dispatch import search_dispatch_scope
 
             with (
                 before_read_return(record_read if call.read_only else None),
+                dispatch_refusals() as refused,
+                pending_review(claim_reviewed if deferred else None),
                 search_dispatch_scope(call) as search,
             ):
                 response = await handler(request)
+                if deferred and not claimed:
+                    await claim_reviewed()
         except GraphBubbleUp:
             raise
         except Exception as exc:
@@ -303,7 +346,14 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 raise
             raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from exc
         if not call.read_only and isinstance(response, ToolMessage) and response.status == "error":
-            if search.rejected and not search.started and response.tool_call_id == call.call_id:
+            if response.tool_call_id == call.call_id and (
+                (search.rejected and not search.started)
+                or (
+                    response.name == call.tool_name
+                    and response.tool_call_id == call.call_id
+                    and any(item is response for item in refused)
+                )
+            ):
                 await _confirm(fence, call, response)
                 return response
             rejected = _rejected_result(call, response) if runtime_enabled() else None

@@ -1,7 +1,6 @@
 import { test, expect } from './fixtures'
 import { mockOwnerResourcePermissions } from './helpers/resource-permissions-mock'
 
-
 const now = '2026-07-11T00:00:00.000Z'
 
 function makeSkill(id: string, name: string, kind: 'text' | 'package') {
@@ -61,6 +60,12 @@ async function mockStudioApis(page: import('@playwright/test').Page) {
     return route.fulfill({ status: 404, json: { detail: url.pathname } })
   })
   await page.route('**/api/skills**', (route) => {
+    if (
+      route.request().method() === 'GET' &&
+      new URL(route.request().url()).pathname.endsWith('/inspection')
+    ) {
+      return route.fulfill({ json: { hold_state: 'active', intake_id: null } })
+    }
     const url = new URL(route.request().url())
     const method = route.request().method()
     const pathName = url.pathname

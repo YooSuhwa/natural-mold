@@ -1,5 +1,6 @@
+import { installInspectedSkill } from './helpers/skill-intake'
 import { z } from 'zod'
-import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
+import { API_BASE, apiDeleteOk, apiGetJson, expect, loginApi, test } from './fixtures'
 import { registerOrgMember } from './helpers/member-session'
 
 test.describe('Marketplace', () => {
@@ -24,16 +25,7 @@ test.describe('Marketplace', () => {
     await expect(card.getByText('프레젠테이션 만들기', { exact: true })).toBeVisible()
     await expect(card.getByRole('button', { name: '설치', exact: true })).toBeEnabled()
 
-    const installation = z
-      .object({ id: z.string(), installed_skill_id: z.string().min(1) })
-      .parse(
-        await apiPostJson(
-          page.request,
-          `${API_BASE}/api/marketplace/items/${item.id}/install`,
-          headers,
-          {},
-        ),
-      )
+    const installation = await installInspectedSkill(page.request, headers, item.id)
     try {
       await page.reload()
       await page.getByRole('tab', { name: '설치됨', exact: true }).click()

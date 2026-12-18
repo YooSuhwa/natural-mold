@@ -1,3 +1,4 @@
+import { installInspectedSkill } from './helpers/skill-intake'
 import { scriptedModelId } from './helpers/scripted-model'
 import type { APIRequestContext, Page, Request } from '@playwright/test'
 import {
@@ -122,17 +123,12 @@ async function docxMarketplaceItem(request: APIRequestContext): Promise<Record<s
 
 export async function installDocxSkill(request: APIRequestContext, csrfHeaders: CsrfHeaders) {
   const item = await docxMarketplaceItem(request)
-  const installed = await apiPostJson(
+  const installed = await installInspectedSkill(
     request,
-    `${API_BASE}/api/marketplace/items/${stringField(item, 'id', 'docx skill')}/install`,
     csrfHeaders,
-    { install_mode: 'overwrite_existing' },
+    stringField(item, 'id', 'docx skill'),
   )
-
-  if (!isRecord(installed)) throw new Error('skill install did not return an object')
-  const id = typeof installed.installed_skill_id === 'string' ? installed.installed_skill_id : null
-  if (!id) throw new Error('skill install did not return a skill id')
-  return { skillId: id, installationId: stringField(installed, 'id', 'installation') }
+  return { skillId: installed.installed_skill_id, installationId: installed.id }
 }
 
 async function createAgent(

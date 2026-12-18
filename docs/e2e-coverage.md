@@ -21,6 +21,20 @@ also exercises persisted page transitions independently of browser cache eligibi
 These file and tool scenarios explicitly turn off chat protection in the isolated test companies
 and restore the previous effective configuration at teardown.
 
+## Nightly prerequisites
+
+The full scripted and protected browser jobs inspect seeded skill packages in the disposable database and run approved document generators in a separate offline container. Install both images in the checkout used by the runner. The generated image IDs are local files. The goal and organization accessibility selections do not need those images.
+
+```bash
+# Linux x86-64, matching GitHub Actions
+bash docker/skill-inspector/prepare-ci.sh
+docker build --iidfile docker/skill-sandbox/e2e-image.id -f docker/skill-sandbox/Dockerfile .
+```
+
+On ARM64, use `bash docker/skill-inspector/install.sh <wheel-directory>` with the wheels listed in `docker/skill-inspector/SHA256SUMS` for the first step. The sandbox build is the same. Missing inspection evidence blocks installation. The runner supplies the sandbox ID only to isolated scripted processes.
+
+The closed-chat goal case approves the initial write and edit through the inbox, checks each resumed run, and downloads the verified file version. The separate filesystem suite checks denied access outside the conversation. Skill evaluation controls use mocked quotes and require both cost and external processing consent. The scripted directory lookup never sends private input externally.
+
 ## How to run (owned throwaway stack)
 
 Use Node 26.15.0, install locked dependencies (`uv sync --frozen` in backend,

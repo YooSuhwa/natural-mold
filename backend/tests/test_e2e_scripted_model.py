@@ -683,15 +683,15 @@ def test_e2e_scripted_model_langgraph_v3_can_emit_sensitive_tool_arg_fixture() -
         [{"name": "write_todos"}, {"name": "task"}, {"name": "execute_in_skill"}]
     )
 
-    result = model.invoke(
+    prompt = HumanMessage(
+        content=f"E2E_LANGGRAPH_V3 {LANGGRAPH_V3_SECRET_TOOL_ARGS_REQUEST} subagent=agent_1234abcd"
+    )
+    result = model.invoke([prompt])
+    assert result.tool_calls[0]["name"] == "write_todos"
+    assert result.tool_calls[0]["args"]["api_key"] == LANGGRAPH_V3_SECRET_TOOL_ARG_VALUE
+    execution = model.invoke(
         [
-            HumanMessage(
-                content=(
-                    "E2E_LANGGRAPH_V3 "
-                    f"{LANGGRAPH_V3_SECRET_TOOL_ARGS_REQUEST} "
-                    "subagent=agent_1234abcd"
-                )
-            ),
+            prompt,
             ToolMessage(content="todos saved", tool_call_id="call_e2e_langgraph_v3_todos"),
             ToolMessage(
                 content="E2E subagent scoped result ready.",
@@ -699,8 +699,7 @@ def test_e2e_scripted_model_langgraph_v3_can_emit_sensitive_tool_arg_fixture() -
             ),
         ]
     )
-
-    assert result.tool_calls[0]["args"]["api_key"] == LANGGRAPH_V3_SECRET_TOOL_ARG_VALUE
+    assert set(execution.tool_calls[0]["args"]) == {"skill_directory", "command"}
 
 
 def test_e2e_scripted_model_langgraph_v3_returns_usage_after_artifact() -> None:

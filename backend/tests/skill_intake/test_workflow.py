@@ -25,6 +25,7 @@ TEXT = {
 
 async def setup(db, client, monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    monkeypatch.setattr(settings, "skill_inspector_image", "")
     from app.dependencies import CurrentUser
     from tests.authz.unit_scope_fixture import ensure_unit_scope
 

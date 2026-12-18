@@ -200,6 +200,12 @@ async def draft(db, ctx, authz, data: Builder, *, apply=None):
         if session.source_skill_id
         else None
     )
+    if source is not None and source.content_hash != session.base_content_hash:
+        raise AppError(
+            "SOURCE_SKILL_CHANGED",
+            "원본 스킬이 변경되었습니다. 최신 버전에서 다시 시작하세요.",
+            409,
+        )
     ref = {
         "builder": data.model_dump(mode="json"),
         "draft_digest": digest(session.draft_package),

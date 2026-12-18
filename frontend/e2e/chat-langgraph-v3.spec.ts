@@ -15,7 +15,7 @@ import {
   waitForArtifact,
   waitForRunStatus,
 } from './langgraph-v3-helpers'
-import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { readAgUiRunInput, waitForAgUiStart } from './helpers/ag-ui-run-receipt'
 import { waitForThreadStateText } from './langgraph-v3-state-helpers'
 
 const FRONTEND =
@@ -41,7 +41,9 @@ async function expectRestoredSubagentResult(page: Page): Promise<void> {
     .first()
   await expect(details).toBeVisible({ timeout: 15_000 })
   await details.click()
-  const childRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
+  const childRail = page
+    .getByRole('complementary')
+    .and(page.locator('[data-slot="chat-right-rail"]'))
   await expect(childRail.getByText('E2E subagent scoped result ready.').first()).toBeVisible()
   await childRail.getByRole('button', { name: '패널 닫기' }).click()
 }
@@ -66,9 +68,15 @@ test.describe('AG-UI chat runtime', () => {
 
     try {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
-      await sendMessage(page, `E2E_LANGGRAPH_V3 subagent=${setup.childRuntimeName}`)
+      const started = await waitForAgUiStart(
+        page,
+        () => sendMessage(page, `E2E_LANGGRAPH_V3 subagent=${setup.childRuntimeName}`),
+        setup.conversationId,
+      )
       const originalRunId = await waitForActiveRun(request, setup.conversationId)
       await waitForRunStatus(request, setup.conversationId, originalRunId, 'interrupted')
+      expect(started.runId).toBe(originalRunId)
+      await errors.expectCompletedStream(started.request)
       await expectDelegatedPlan(page)
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible()
 
@@ -77,6 +85,7 @@ test.describe('AG-UI chat runtime', () => {
         setup.conversationId,
         'Render delegated subagent progress',
       )
+      await errors.expectReadyForReload(setup.conversationId)
       await page.reload()
       await expect(page.getByText(/승인이 필요합니다|Approval Required/).last()).toBeVisible({
         timeout: 30_000,
@@ -86,7 +95,7 @@ test.describe('AG-UI chat runtime', () => {
       await expect(card).not.toContainText(/docx-document|execute_in_skill|skill_directory/)
       expect(runStartCommands).toHaveLength(1)
 
-      const resumeRunId = await approveExecuteInSkill(page)
+      const resumeRunId = await approveExecuteInSkill(page, undefined, errors)
       await waitForRunStatus(request, setup.conversationId, resumeRunId, 'completed')
       await waitForArtifact(request, setup.conversationId, REPORT_FILE)
       await waitForArtifact(request, setup.conversationId, NOTES_FILE)
@@ -118,7 +127,10 @@ test.describe('AG-UI chat runtime', () => {
         last_opened_at: expect.any(String),
       })
       await expect(
-        page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]')).getByText('LangGraph v3 E2E Report'),
+        page
+          .getByRole('complementary')
+          .and(page.locator('[data-slot="chat-right-rail"]'))
+          .getByText('LangGraph v3 E2E Report'),
       ).toBeVisible({ timeout: 20_000 })
       await page.setViewportSize(MOBILE_VIEWPORT)
       await expectNoHorizontalOverflow(page)
@@ -133,9 +145,12 @@ test.describe('AG-UI chat runtime', () => {
       await expect(tokenTooltip).toContainText('120')
       await expect(tokenTooltip).toContainText('45')
 
+      await errors.expectReadyForReload(setup.conversationId)
       await page.reload()
       await expect(page.getByText(FINAL_TEXT).first()).toBeVisible({ timeout: 30_000 })
-      const reloadedArtifactRail = page.getByRole('complementary').and(page.locator('[data-slot="chat-right-rail"]'))
+      const reloadedArtifactRail = page
+        .getByRole('complementary')
+        .and(page.locator('[data-slot="chat-right-rail"]'))
       const reloadedReportButton = reloadedArtifactRail
         .getByRole('button', { name: new RegExp(REPORT_FILE) })
         .last()

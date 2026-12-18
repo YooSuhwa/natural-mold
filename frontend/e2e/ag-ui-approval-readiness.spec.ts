@@ -112,7 +112,12 @@ async function setupQuestion(request: APIRequestContext, profile: Profile) {
       middleware_configs:
         profile === 'native'
           ? [{ type: 'human_in_the_loop', params: { interrupt_on: { ask_user: false } } }]
-          : [],
+          : [
+              {
+                type: 'human_in_the_loop',
+                params: { interrupt_on: { ask_user: { allowed_decisions: ['respond'] } } },
+              },
+            ],
     }),
   )
   try {
@@ -362,7 +367,9 @@ for (const profile of ['native', 'middleware-backed'] as const) {
         const retained = await readOwnedChatMessages(request, conversationId)
         expect(resultsForStoredToolCall(retained, 'call_e2e_ask_user_fruit')).toEqual([selection])
         expect(
-          messages.filter((message) => message.role === 'tool' && message.toolCallId === savedCalls[0].id),
+          messages.filter(
+            (message) => message.role === 'tool' && message.toolCallId === savedCalls[0].id,
+          ),
         ).toEqual([])
         const answers = messages.filter(
           (message) => message.role === 'assistant' && message.content === finalAnswer,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -412,3 +412,39 @@ async def test_file_registered_during_poll_precedes_following_text_without_reset
     ] == [str(turn.file_id)]
     cold = await turn.attach()
     assert first + remaining == [event async for event in cold]
+
+
+async def test_stream_publishes_the_committed_approval_deadline(
+    db: AsyncSession, child_case: ChildCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn = LiveTurn(db, child_case)
+    await turn.append(turn.message("Checking"))
+    reader = await turn.attach()
+    assert (await anext(reader))["type"] == "RUN_STARTED"
+    run = await db.get(ConversationRun, child_case.run_id)
+    assert run is not None
+    await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="root")
+    await db.commit()
+    proof = CurrentReadInterrupts(
+        checkpoint_id="checkpoint",
+        interrupts=(
+            {
+                "id": "root",
+                "ns": [],
+                "value": {
+                    "action_requests": [{"name": "write_file", "args": {"file_path": "a.md"}}],
+                    "review_configs": [
+                        {"action_name": "write_file", "allowed_decisions": ["approve", "reject"]}
+                    ],
+                },
+            },
+        ),
+        actionable=True,
+    )
+    deadline = "2035-01-01T00:00:00+00:00"
+    recorded = replace(proof, expires_at={"root": deadline})
+    lookup = AsyncMock(side_effect=[proof, recorded, recorded, recorded])
+    monkeypatch.setattr(ag_ui_read, "current_read_interrupts", lookup)
+    events = [event async for event in reader]
+    assert events[-1]["type"] == "RUN_FINISHED"
+    assert events[-1]["outcome"]["interrupts"][0]["expiresAt"].startswith("2035-01-01")

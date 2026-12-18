@@ -397,9 +397,9 @@ async def test_finalize_improve_preserves_seeded_binary_asset(
     assert (stored_root / "assets" / "logo.png").read_bytes() == PNG_BYTES
 
 
-@pytest.mark.usefixtures("legacy_skill_policy")
+@pytest.mark.parametrize("legacy_skill_policy", [True, False], indirect=True)
 async def test_finalize_improve_conflicts_when_source_changed(
-    client: AsyncClient, db: AsyncSession
+    client: AsyncClient, db: AsyncSession, legacy_skill_policy: bool
 ) -> None:
     session, source = await _start_improve_session(client, db)
     source.content_hash = "0" * 64

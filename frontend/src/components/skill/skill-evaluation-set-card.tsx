@@ -200,7 +200,7 @@ export function SkillEvaluationSetCard({
             <CircleStop aria-hidden="true" />
             {cancelRun.isPending ? t('cancelPending') : t('cancelRun')}
           </Button>
-        ) : needsCredentialSetup && !evaluationMode ? (
+        ) : needsCredentialSetup && (!evaluationMode || canEdit) ? (
           <Button
             type="button"
             variant="outline"

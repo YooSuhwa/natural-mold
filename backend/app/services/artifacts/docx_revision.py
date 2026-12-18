@@ -22,7 +22,7 @@ GENERATOR = (
     Path(__file__).resolve().parents[2]
     / "seed/system_skill_packages/docx-document/scripts/create_docx.cjs"
 )
-GENERATOR_SHA256 = "34185e1fec0326e4b5c94db3c90381619ff41d7609df1618868a0e9ac61276b4"
+GENERATOR_SHA256 = "6de43592c53a63ee693d53f49257b004442c365214491f706a62a478e1eaac6e"
 TEXT = re.compile(r'<w:t xml:space="preserve">([^<]*)</w:t>')
 UNSUPPORTED = "DOCX_REQUIRES_COPY"
 

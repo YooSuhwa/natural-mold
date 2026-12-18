@@ -13,7 +13,8 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import { readOwnedChatMessages, resultsForStoredToolCall } from './helpers/chat-history-evidence'
-import { sendMessageForRun, stringField, waitForRunStatus } from './langgraph-v3-helpers'
+import { waitForAgUiStart } from './helpers/ag-ui-run-receipt'
+import { sendMessage, stringField, waitForRunStatus } from './langgraph-v3-helpers'
 
 const TODO_POLICY_MARKER = 'E2E_RUNTIME_TODO_POLICY'
 const TODO_POLICY_FINAL = 'E2E runtime Todo policy validation complete.'
@@ -187,6 +188,15 @@ test.describe('stored runtime Todo policy E2E', () => {
     errors,
   }, testInfo) => {
     test.setTimeout(120_000)
+    const sendTurn = async (conversationId: string, message: string) => {
+      const accepted = await waitForAgUiStart(
+        page,
+        () => sendMessage(page, message),
+        conversationId,
+      )
+      await errors.expectCompletedStream(accepted.request)
+      return accepted.runId
+    }
     const csrfHeaders = await loginApi(request)
     const setup = await createTodoPolicyAgent(request, csrfHeaders, `E2E Todo Policy ${Date.now()}`)
 
@@ -197,7 +207,7 @@ test.describe('stored runtime Todo policy E2E', () => {
         'E2E Todo policy enabled snapshot',
       )
       await page.goto(`/agents/${setup.agentId}/conversations/${enabledConversationId}`)
-      const enabledRunId = await sendMessageForRun(page, enabledConversationId, TODO_POLICY_MARKER)
+      const enabledRunId = await sendTurn(enabledConversationId, TODO_POLICY_MARKER)
       await waitForRunStatus(request, enabledConversationId, enabledRunId, 'completed')
       await expect(page.getByText(TODO_POLICY_FINAL, { exact: true })).toBeVisible()
       await expect(page.getByText('Plan', { exact: true })).toHaveCount(1)
@@ -207,8 +217,7 @@ test.describe('stored runtime Todo policy E2E', () => {
 
       await updateTodoPolicy(request, setup, false)
 
-      const resumedRunId = await sendMessageForRun(
-        page,
+      const resumedRunId = await sendTurn(
         enabledConversationId,
         `${TODO_POLICY_MARKER} existing-snapshot`,
       )
@@ -222,12 +231,9 @@ test.describe('stored runtime Todo policy E2E', () => {
         setup,
         'E2E Todo policy disabled new conversation',
       )
+      await errors.expectReadyForReload(enabledConversationId)
       await page.goto(`/agents/${setup.agentId}/conversations/${disabledConversationId}`)
-      const disabledRunId = await sendMessageForRun(
-        page,
-        disabledConversationId,
-        TODO_POLICY_MARKER,
-      )
+      const disabledRunId = await sendTurn(disabledConversationId, TODO_POLICY_MARKER)
       await waitForRunStatus(request, disabledConversationId, disabledRunId, 'completed')
       await expect(page.getByText(TODO_POLICY_FINAL, { exact: true })).toBeVisible()
       await expect(page.getByText('Plan', { exact: true })).toHaveCount(0)

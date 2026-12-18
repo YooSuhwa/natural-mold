@@ -55,3 +55,17 @@ def test_bundled_office_skills_write_application(tmp_path, slug):
         assert docx_revision.read_spec(changed)[1]["/title"] == "예전 문서 수정"
         with zipfile.ZipFile(io.BytesIO(changed)) as dst, zipfile.ZipFile(old) as src:
             assert dst.read("docProps/app.xml") == src.read("docProps/app.xml")
+
+
+def test_docx_revision_rejects_changed_generator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import HTTPException
+
+    generator = tmp_path / "create_docx.cjs"
+    generator.write_bytes(docx_revision.GENERATOR.read_bytes() + b"\n")
+    monkeypatch.setattr(docx_revision, "GENERATOR", generator)
+    with pytest.raises(HTTPException) as blocked:
+        docx_revision.generate({})
+    assert blocked.value.status_code == 409
+    assert blocked.value.detail == "DOCX_GENERATOR_CHANGED"
