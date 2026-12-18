@@ -215,3 +215,71 @@ async def test_rejected_checkpoint_only_acknowledges_own_pending_cancel(
         else:
             assert durable.status == ("running" if mode == "still_running" else "canceling")
             assert durable.is_active and record is None and not ctx.broker.last_event_id
+
+
+@pytest.mark.asyncio
+async def test_fenced_resume_requires_the_exact_approved_command(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from collections.abc import AsyncGenerator
+    from dataclasses import replace
+
+    from langgraph.types import Command
+
+    from app.agent_runtime import langgraph_stream_execution as stream
+    from app.agent_runtime.run_recovery_checkpoint import RecoveryCheckpointBlocked
+    from tests.authz.run_fixture_config import run_fixture_config
+
+    owner = replace(await _owned_run(), contract_version=1)
+    cfg = replace(await run_fixture_config(owner.run_id, TestSession), checkpoint_id="approved")
+    cfg.org_context = replace(cfg.org_context, is_super_user=True)
+    response = {"interrupt": {"decisions": [{"type": "approve"}]}}
+    command = Command(resume=response)
+
+    async def prepare(*args: object, **kwargs: object):
+        return object(), [], {}
+
+    async def capture(*args: object, **kwargs: object) -> AsyncGenerator[str, None]:
+        assert kwargs["actual_input"] is command
+        yield "resumed"
+
+    monkeypatch.setattr(stream, "langgraph_attr", lambda name: prepare)
+    monkeypatch.setattr(stream, "_stream_langgraph_body", capture)
+
+    async def invoke(value: Command, run: uuid.UUID = owner.run_id, source: str = "resume"):
+        return [
+            chunk
+            async for chunk in stream._stream_langgraph_with_secrets(
+                cfg, messages_history=[], stream_input=value, run_id=str(run), moldy_source=source
+            )
+        ]
+
+    with run_fence_scope(owner):
+        with pytest.raises(RecoveryCheckpointBlocked):
+            await invoke(command)
+        from app.chat_recovery.admitted_resume import admitted_resume
+
+        with admitted_resume(owner.run_id, cfg, response):
+            assert await invoke(command) == ["resumed"]
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command, uuid.uuid4())
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command, source="chat")
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(Command(resume=response, update={"messages": []}))
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(Command(resume=response, goto="other"))
+            foreign = replace(owner, tenant=replace(owner.tenant, org_id=uuid.uuid4()))
+            with run_fence_scope(foreign), pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command)
+            cfg.org_context = replace(cfg.org_context, is_super_user=False)
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command)
+            cfg.org_context = replace(cfg.org_context, is_super_user=True)
+            cfg.checkpoint_id = "other"
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command)
+            cfg.checkpoint_id = "approved"
+            response["interrupt"]["decisions"][0]["type"] = "reject"
+            with pytest.raises(RecoveryCheckpointBlocked):
+                await invoke(command)

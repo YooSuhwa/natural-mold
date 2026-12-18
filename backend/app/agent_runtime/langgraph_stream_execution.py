@@ -34,6 +34,7 @@ from app.agent_runtime.runtime_config import (
 )
 from app.agent_runtime.spend_callback import capture_spend
 from app.agent_runtime.streaming import StreamErrorRecord
+from app.chat_recovery.admitted_resume import matches_resume
 from app.conversation_gate.egress import execution_output_policy
 from app.conversation_gate.room_resume import verify_room_graph_command
 from app.guardrails.checkpoint_input import protect_checkpoint_input
@@ -119,6 +120,11 @@ async def _stream_langgraph_with_secrets(
         actual_input = lc_messages or None
     elif isinstance(stream_input, Command) and (
         isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig)
+        or (
+            moldy_source == "resume"
+            and cfg.room_execution is None
+            and matches_resume(cfg, run_id, stream_input)
+        )
         or (
             moldy_source == "resume"
             and cfg.room_execution is not None
