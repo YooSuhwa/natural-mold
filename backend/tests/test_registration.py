@@ -13,8 +13,9 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
-from sqlalchemy import func, select
+from sqlalchemy import event, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.authz.registration import DEFAULT, STRICT, Rule, rules_from_settings
 from app.models.agent import Agent
@@ -325,7 +326,9 @@ def test_every_module_that_makes_a_governed_row_asks_the_registration_rule() -> 
         if _MAKES_A_ROW.search(path.read_text(encoding="utf-8"))
         and not any(part in str(path.relative_to(app)) for part in _UNGOVERNED)
     }
+    preview = "services/prompt_preview.py"
     assert makers == {
+        preview,
         "marketplace/install/mcp.py",
         "marketplace/install/skill.py",
         "services/agent_blueprint_graph.py",
@@ -335,12 +338,51 @@ def test_every_module_that_makes_a_governed_row_asks_the_registration_rule() -> 
         "services/tool_service.py",
         "skills/service.py",
     }
-    for name in makers:
+    preview_source = (app / preview).read_text(encoding="utf-8")
+    assert [row.strip() for row in _MAKES_A_ROW.findall(preview_source)] == ["agent = Agent("]
+    for name in makers - {preview}:
         source = (app / name).read_text(encoding="utf-8")
         rows = len(_MAKES_A_ROW.findall(source))
         asked = source.count("registration.admit(")
         assert asked >= 1, name
         assert asked >= rows, (name, rows, asked)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_member")
+@pytest.mark.parametrize("existing", [False, True])
+async def test_prompt_preview_agent_never_enters_a_session(
+    db: AsyncSession, client: AsyncClient, existing: bool
+) -> None:
+    saved = await add_agent(db) if existing else None
+    before = await _count(Agent)
+    draft = "Preview without registration"
+    payload = {"draft": {"system_prompt": draft}, "agent_id": str(saved.id) if saved else None}
+    created: list[Agent] = []
+    attached: list[Agent] = []
+
+    def record_init(agent: Agent, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+        created.append(agent)
+
+    def record_pending(session: Session, row: object) -> None:
+        if isinstance(row, Agent):
+            attached.append(row)
+
+    event.listen(Agent, "init", record_init)
+    event.listen(Session, "transient_to_pending", record_pending)
+    try:
+        result = await client.post("/api/agents/prompt-preview", json=payload)
+    finally:
+        event.remove(Session, "transient_to_pending", record_pending)
+        event.remove(Agent, "init", record_init)
+    assert result.status_code == 200, result.text
+    assert {"origin": "author", "text": draft} in result.json()["blocks"]
+    assert len(created) == 1 and inspect(created[0]).transient and not attached
+    assert await _count(Agent) == before
+    if saved:
+        assert created[0] is not saved and created[0].id == saved.id
+        await db.refresh(saved)
+        assert saved.system_prompt != draft
 
 
 @pytest.mark.asyncio

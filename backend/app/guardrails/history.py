@@ -337,8 +337,15 @@ def viewer_copy(
                 message.tool_call_id in denied_results
                 and not message.response_metadata.get(BLOCKED_RESULT)
             )
-            or has_signed_link(message.content)
             or has_signed_link(message.artifact)
+            or (
+                not (
+                    message.name == "read_file"
+                    and isinstance(message.content, str)
+                    and message.artifact is None
+                )
+                and has_signed_link(message.content)
+            )
         ):
             safe[index] = ToolMessage(
                 content=PLACEHOLDER if message.tool_call_id in denied_results else OMITTED,
