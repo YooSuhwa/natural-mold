@@ -2,6 +2,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.authz.execution_access import utc
 from app.authz.org_context import OrgContext
@@ -79,6 +80,7 @@ async def settle(
     rows = (
         await db.scalars(
             select(Message)
+            .options(defer(Message.body), defer(Message.body_digest))
             .filter_by(team_id=team.id)
             .order_by(Message.sequence)
             .with_for_update()

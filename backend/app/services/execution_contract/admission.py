@@ -319,14 +319,10 @@ async def transition(db: AsyncSession, run: ConversationRun) -> None:
 
         from .operations import cancel_plans
 
-        if req.source_kind == "chat" and await db.scalar(
-            select(ConversationRun.metadata_json["team_question_start"].as_string()).where(
-                ConversationRun.id == run.id
-            )
-        ):
+        if req.source_kind == "chat":
             from app.team.activation import retire
 
-            await retire(db, run)
+            await retire(db, run, req.request_id)
         await close_request(db, req.request_id, run.status, origin=req.origin_request_id)
         await cancel_plans(db, req.request_id)
         req.state = {"completed": "succeeded", "stale": "failed"}.get(run.status, run.status)

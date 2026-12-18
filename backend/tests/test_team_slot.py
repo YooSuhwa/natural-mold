@@ -65,6 +65,7 @@ def call(name, **args):
         "idle",
         "idle_rollback",
         "idle_failed",
+        "idle_metadata_unavailable",
         "direct",
         "paused",
     ],
@@ -517,8 +518,15 @@ async def exercise_slot(
         item.sender_task_id = second.id
         assert not await valid_input(db, OWNER, item)
         item.sender_task_id = first.id
-        if scenario == "idle_failed":
-            await _end(db, activation.id, "failed")
+        if scenario in ("idle_failed", "idle_metadata_unavailable"):
+            from tests.authz.queue_resource_fixture import queue_resource_sql
+
+            if scenario == "idle_metadata_unavailable":
+                activation.metadata_json = None
+                await db.commit()
+            with queue_resource_sql(db) as statements:
+                await _end(db, activation.id, "failed")
+            assert not any("team_messages.body" in sql.lower() for sql in statements)
             await db.refresh(q)
             assert q.decision == "canceled"
             assert not await db.scalar(select(Delivery.id).filter_by(active=True))

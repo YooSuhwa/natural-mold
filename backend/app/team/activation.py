@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.authz.execution_access import Pins, check_access
 from app.authz.org_context import OrgContext
@@ -274,7 +275,8 @@ async def valid_input(db: AsyncSession, ctx: OrgContext, item: ConversationRunIn
     return bool(match and str(match) == meta[ACTIVATION])
 
 
-async def retire(db: AsyncSession, run: ConversationRun) -> None:
+async def retire(db: AsyncSession, run: ConversationRun, request_id: UUID) -> None:
+    """Only a separate turn delivers an idle parent's question under a new request."""
     from app.team.lifecycle import close_delivery, settle
 
     record = (
@@ -282,10 +284,17 @@ async def retire(db: AsyncSession, run: ConversationRun) -> None:
             select(Team, Message)
             .join(Delivery, Delivery.team_id == Team.id)
             .join(Message, Message.id == Delivery.message_id)
+            .join(Task, Task.id == Delivery.task_id)
+            .options(defer(Message.body), defer(Message.body_digest))
             .where(
                 Delivery.run_id == run.id,
                 Delivery.active.is_(True),
                 Team.conversation_id == run.conversation_id,
+                Team.request_id != request_id,
+                Task.team_id == Team.id,
+                Task.mode == "root",
+                Message.recipient_id == Task.id,
+                Message.kind == "question",
                 same_private_scope(Team, run),
             )
             .with_for_update(of=Team)
