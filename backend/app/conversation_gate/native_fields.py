@@ -22,7 +22,7 @@ from app.conversation_gate.room_control_protocol import (
     control_requested,
 )
 from app.conversation_gate.stream_text import checked_prefix
-from app.conversation_gate.web_content import checked_json
+from app.conversation_gate.web_content import checked_json, is_graph_interrupt_id
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
@@ -146,6 +146,41 @@ async def _state_message(
     return result
 
 
+async def _web_slot(policy: GatePolicy, slot: Any) -> Any:
+    if (
+        not isinstance(slot, dict)
+        or "value" not in slot
+        or not is_graph_interrupt_id(slot.get("id"))
+    ):
+        return await checked_json(policy, slot, direction="egress", depth=1)
+    fields = {key: value for key, value in slot.items() if key != "id"}
+    checked = await checked_json(policy, fields, direction="egress", depth=1)
+    return {"id": slot["id"], **checked}
+
+
+async def _web_request(policy: GatePolicy, ident: str, payload: Any) -> dict[str, Any]:
+    graph_slot = is_graph_interrupt_id(ident)
+    if not graph_slot:
+        ident = await _identifier(policy, ident, runtime=True)
+    if graph_slot and isinstance(payload, dict) and payload.get("interrupt_id") == ident:
+        fields = {key: value for key, value in payload.items() if key != "interrupt_id"}
+        match fields.get("action_requests"):
+            case [{"name": "ask_user", "type": "tool_call", "id": call_id} as call] if (
+                call_id == ident
+            ):
+                fields["action_requests"] = [
+                    {key: value for key, value in call.items() if key != "id"}
+                ]
+                checked = await checked_json(policy, fields, direction="egress")
+                checked["action_requests"][0]["id"] = ident
+            case _:
+                checked = await checked_json(policy, fields, direction="egress")
+        checked["interrupt_id"] = ident
+    else:
+        checked = await checked_json(policy, payload, direction="egress")
+    return {"namespace": [], "interrupt_id": ident, "payload": checked}
+
+
 async def _state(
     source: Mapping[str, Any], policy: GatePolicy, room_tools: RoomControls
 ) -> dict[str, Any]:
@@ -153,7 +188,7 @@ async def _state(
     for field in ("__interrupt__", "interrupts"):
         if slots := source.get(field):
             if policy.surface == "web_chat":
-                result[field] = await checked_json(policy, _items(slots), direction="egress")
+                result[field] = [await _web_slot(policy, slot) for slot in _items(slots)]
             else:
                 await check_state_slots(policy, slots, room_tools)
     if "messages" in source:
@@ -272,11 +307,7 @@ async def _project(
         [slot] = slots
         if slot["ns"] or event["namespace"]:
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        result = {
-            "namespace": [],
-            "interrupt_id": await _identifier(policy, slot["id"], runtime=True),
-            "payload": await checked_json(policy, slot["value"], direction="egress"),
-        }
+        result = await _web_request(policy, slot["id"], slot["value"])
     elif method == "input.requested" and policy.surface == "room_text":
         result = await control_requested(policy, data, event["namespace"], room_tools)
     elif method == "tools":

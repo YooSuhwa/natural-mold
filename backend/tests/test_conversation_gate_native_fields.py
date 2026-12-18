@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from typing import Literal
 from uuid import UUID
 
 import pytest
@@ -394,3 +395,76 @@ async def test_tool_history_uses_the_runtime_uuid_rule_only_for_the_result_messa
         with pytest.raises(GateRejected) as rejected:
             await protect_native_fields(event(invalid), _POLICY)
         assert rejected.value.reason == GateReason.POLICY_BLOCKED
+
+
+_GRAPH_SLOT = "262663d89735babbdec0632251285bd1"
+
+
+@pytest.mark.parametrize("field", ["__interrupt__", "interrupts"])
+async def test_web_state_preserves_graph_slot_but_checks_identical_text(field: str) -> None:
+    policy = replace(_POLICY, surface="web_chat")
+    slot = {"id": _GRAPH_SLOT, "value": {"question": _GRAPH_SLOT}}
+    (stored,) = await protect_native_fields(_event("values", {field: [slot]}), policy)
+    [projected] = stored["data"][field]
+    assert projected["id"] == _GRAPH_SLOT
+    assert projected["value"]["question"] != _GRAPH_SLOT
+    with pytest.raises(GateRejected):
+        await protect_native_fields(
+            _event("values", {field: [slot]}), replace(policy, action="block")
+        )
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_web_ask_user_keeps_only_matching_graph_slot_references(
+    action: Literal["redact", "block"],
+) -> None:
+    policy = replace(_POLICY, surface="web_chat", action=action)
+    data = {
+        "namespace": [],
+        "interrupt_id": _GRAPH_SLOT,
+        "payload": {
+            "interrupt_id": _GRAPH_SLOT,
+            "action_requests": [
+                {"name": "ask_user", "type": "tool_call", "id": _GRAPH_SLOT, "args": {}}
+            ],
+        },
+    }
+    (stored,) = await protect_native_fields(_event("input.requested", data), policy)
+    assert stored["data"] == data
+    with pytest.raises(GateRejected):
+        await protect_native_fields(
+            _event("input.requested", {**data, "interrupt_id": _CONTACT}), policy
+        )
+    with pytest.raises(GateRejected):
+        await protect_native_fields(
+            _event("input.requested", {**data, "namespace": ["child"]}), policy
+        )
+
+
+async def test_web_request_checks_unrelated_ids_arguments_and_private_slots() -> None:
+    policy = replace(_POLICY, surface="web_chat")
+    data = {
+        "interrupt_id": _GRAPH_SLOT,
+        "payload": {
+            "interrupt_id": _GRAPH_SLOT,
+            "action_requests": [
+                {
+                    "name": "other",
+                    "type": "tool_call",
+                    "id": _GRAPH_SLOT,
+                    "args": {"id": _GRAPH_SLOT},
+                }
+            ],
+        },
+    }
+    event = _event("input.requested", data)
+    (stored,) = await protect_native_fields(event, policy)
+    [call] = stored["data"]["payload"]["action_requests"]
+    assert call["id"] != _GRAPH_SLOT
+    assert call["args"]["id"] != _GRAPH_SLOT
+    token = set_run_secrets((_GRAPH_SLOT,))
+    try:
+        with pytest.raises(GateRejected):
+            await protect_native_fields(event, policy)
+    finally:
+        reset_run_secrets(token)

@@ -20,6 +20,7 @@ from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.snapshot_children import project_snapshot_children
+from app.conversation_gate.web_content import is_graph_interrupt_id
 from app.models.conversation_run import RUN_STATUS_VALUES
 from app.schemas.ag_ui_snapshot import AgUiSnapshot, AgUiSnapshotMessageLink, PublicMessage
 from app.schemas.conversation import (
@@ -610,12 +611,9 @@ class _HistoryProjection:
             decisions = []
             for decision in snapshot.approval_decisions:
                 if decision.subagent_run_id is None:
-                    await self.identifiers(
-                        decision.message_id,
-                        decision.tool_call_id,
-                        decision.interrupt_id,
-                        runtime=True,
-                    )
+                    await self.identifiers(decision.message_id, decision.tool_call_id, runtime=True)
+                    if not is_graph_interrupt_id(decision.interrupt_id):
+                        await self.identifiers(decision.interrupt_id, runtime=True)
                     await self._identifier(decision.physical_run_id, "scoped")
                     decisions.append(decision)
             ids["approval_decisions"] = decisions
