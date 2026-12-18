@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from app.agent_runtime import skill_images as images
+from app.agent_runtime.skill_adapters.apimaster import APIMaster
 from app.config import settings
 from app.credentials.tenant_encryption import seal
 from app.marketplace import skill_execution_profiles as intake
@@ -292,7 +293,9 @@ async def test_timeout_never_reposts(db, endpoint, wire):
         wire.code = code
         assert await provider.lookup(KEY) is None
     wire.code = 200
-    assert (await provider.lookup(KEY)).amount == Decimal("0.034")
+    receipt = await provider.lookup(KEY)
+    assert receipt is not None
+    assert receipt.amount == Decimal("0.034")
     assert sum(r.method == "POST" for r in wire.history) == 1
 
 
@@ -324,10 +327,13 @@ async def test_uncertain_amount_or_identity_cannot_release_funds(db, endpoint, w
     for record in ({"url": "https://example.com/result"}, {"b64_json": "%%%%"}):
         wire.body = {"data": [record]}
         receipt = await provider.lookup(KEY)
+        assert receipt is not None
         assert receipt.amount == Decimal(".052") and receipt.data == b""
     wire.result["X-Original-Request-Id"] = "other"
     wire.body = {"data": [{"b64_json": base64.b64encode(picture()).decode()}]}
-    assert (await provider.lookup(KEY)).data == b""
+    receipt = await provider.lookup(KEY)
+    assert receipt is not None
+    assert receipt.data == b""
     assert all(r.url.host == "apimaster.ai" for r in wire.history)
 
 
@@ -362,17 +368,20 @@ async def test_original_edit_to_multipart(db, endpoint, wire, count):
         ("Content-Type: " + posted.headers["Content-Type"] + "\r\n\r\n").encode() + posted.content
     )
     parts = list(msg.iter_parts())
-    assert [part.get_payload(decode=True) for part in parts[3:]] == list(files.values())
+    payloads: list[bytes] = []
+    for part in parts:
+        payload = part.get_payload(decode=True)
+        assert isinstance(payload, bytes)
+        payloads.append(payload)
+    assert payloads[3:] == list(files.values())
     assert [
         [
             part.get_param("name", header="content-disposition"),
             part.get_filename(),
             part.get_content_type(),
-            hashlib.sha256(part.get_payload(decode=True)).hexdigest()
-            if part.get_filename()
-            else part.get_payload(decode=True).decode(),
+            hashlib.sha256(payload).hexdigest() if part.get_filename() else payload.decode(),
         ]
-        for part in parts
+        for part, payload in zip(parts, payloads, strict=True)
     ] == request["payload"]
 
 
@@ -395,7 +404,9 @@ async def test_validate_data_before_claim(db, endpoint):
 
 
 async def test_only_exact_terminal_rejection_is_unsent(db, endpoint, wire):
-    service = replace(await bound(db, endpoint), recovery_day=datetime.now(UTC).date())
+    provider = await bound(db, endpoint)
+    assert isinstance(provider, APIMaster)
+    service = replace(provider, recovery_day=datetime.now(UTC).date())
     wire.status = "not_accepted"
     wire.billing = {"final": True, "net_amount": "0.00000000"}
     assert not await service.rejection(KEY)
@@ -423,7 +434,9 @@ async def test_only_exact_terminal_rejection_is_unsent(db, endpoint, wire):
 
 
 async def test_receipt_only_never_retrieves_picture(db, endpoint, wire):
-    service = replace(await bound(db, endpoint), recovery_day=datetime.now(UTC).date())
+    provider = await bound(db, endpoint)
+    assert isinstance(provider, APIMaster)
+    service = replace(provider, recovery_day=datetime.now(UTC).date())
     wire.extra = {"billing_final": False}
     assert await service.lookup(KEY) is None
     wire.extra = {}
@@ -431,6 +444,7 @@ async def test_receipt_only_never_retrieves_picture(db, endpoint, wire):
     assert await service.lookup(KEY) is None
     wire.billing["currency"] = "USD"
     receipt = await service.lookup(KEY)
+    assert receipt is not None
     assert receipt.amount == Decimal(".034") and receipt.data == b""
     assert all(str(r.url).endswith("/by-key") for r in wire.history)
 
@@ -489,6 +503,7 @@ async def test_operator_reconciles_only_original_binding_after_stop(
     await db.commit()
     wire.key = claim.provider_ref
     assert wire.key
+    assert actor.org_id is not None and actor.org_id == ctx.run.org_id
     params = db, actor.tenant_id, actor.org_id, item_id
     monkeypatch.setattr(settings, "skill_image_consent", False)
     monkeypatch.setattr(settings, "skill_image_providers", frozenset())

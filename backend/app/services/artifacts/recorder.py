@@ -119,9 +119,7 @@ class ArtifactDeltaRecorder:
                         SkillPlan.call_id == skill_call_id,
                         SkillPlan.state == "completed",
                         SkillPlan.conversation_id == context.conversation_id,
-                        SkillPlan.tenant_id == context.org_context.tenant_id,
-                        SkillPlan.org_id == context.org_context.org_id,
-                        SkillPlan.user_id == context.org_context.user_id,
+                        private_scope_predicate(SkillPlan, context.org_context),
                     )
                 )
                 if not plan:

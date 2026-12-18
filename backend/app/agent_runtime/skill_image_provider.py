@@ -12,6 +12,7 @@ from app.agent_runtime import execution_plans as p
 from app.agent_runtime.skill_adapters import apimaster as api
 from app.authz.execution_access import utc
 from app.authz.org_context import active_memberships
+from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.exceptions import AppError
 from app.marketplace import credential_requirements as keys
@@ -39,9 +40,7 @@ async def _attached(db, fence, agent_id):
             .where(
                 AgentSkillLink.agent_id == agent_id,
                 AgentSkillLink.link_status == "active",
-                Skill.tenant_id == owner.tenant_id,
-                Skill.org_id == owner.org_id,
-                Skill.user_id == owner.user_id,
+                private_scope_predicate(Skill, owner),
                 Skill.slug == "image-generation",
             )
             .with_for_update(of=AgentSkillLink)

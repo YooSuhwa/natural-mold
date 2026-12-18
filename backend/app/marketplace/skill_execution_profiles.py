@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
+from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunFence
 from app.config import settings
 from app.models.marketplace import MarketplaceVersion
@@ -96,9 +97,7 @@ async def inspect_link(
             AgentSkillLink.agent_id == agent_id,
             AgentSkillLink.link_status == "active",
             Skill.id == skill_id,
-            Skill.user_id == fence.tenant.user_id,
-            Skill.org_id == fence.tenant.org_id,
-            Skill.tenant_id == fence.tenant.tenant_id,
+            private_scope_predicate(Skill, fence.tenant),
             Skill.kind == "package",
         )
         .with_for_update(of=Skill)
@@ -316,9 +315,7 @@ async def review_installed(
         select(Skill.id)
         .join(AgentSkillLink, AgentSkillLink.skill_id == Skill.id)
         .where(
-            Skill.tenant_id == fence.tenant.tenant_id,
-            Skill.org_id == fence.tenant.org_id,
-            Skill.user_id == fence.tenant.user_id,
+            private_scope_predicate(Skill, fence.tenant),
             AgentSkillLink.agent_id == agent_id,
             Skill.kind == "package",
         )

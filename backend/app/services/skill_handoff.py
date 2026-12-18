@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.authz.execution_access import utc
+from app.authz.scoping import same_private_scope
 from app.config import settings
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run import ConversationRunToolReceipt as Receipt
@@ -60,9 +61,7 @@ async def pending_images(db: AsyncSession, run: ConversationRun):
             Attempt.ended_at.is_(None),
             Effect.state == "dispatching",
             Effect.effect_kind.in_(("tool", "destructive")),
-            SkillPlan.tenant_id == run.tenant_id,
-            SkillPlan.org_id == run.org_id,
-            SkillPlan.user_id == run.user_id,
+            same_private_scope(SkillPlan, run),
             SkillPlan.conversation_id == run.conversation_id,
             SkillPlan.state == "dispatching",
             ImageItem.state == "sent",
