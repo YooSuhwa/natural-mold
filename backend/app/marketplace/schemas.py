@@ -172,7 +172,16 @@ class CredentialRequirementIn(CredentialRequirementOut):
     env_map: dict[str, str] | None = None
 
 
-class InstallMarketplaceItemIn(BaseModel):
+class ReviewedPaths(BaseModel):
+    plan_id: uuid.UUID | None = None
+    digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    client_request_id: uuid.UUID | None = None
+    bindings: dict[str, uuid.UUID] = Field(default_factory=dict, max_length=512)
+    consents: list[str] = Field(default_factory=list, max_length=512)
+    excluded_paths: list[str] = Field(default_factory=list, max_length=512)
+
+
+class InstallMarketplaceItemIn(ReviewedPaths):
     version_id: uuid.UUID | None = None
     name_override: str | None = None
     credential_bindings: dict[str, uuid.UUID] = Field(default_factory=dict)
@@ -180,7 +189,7 @@ class InstallMarketplaceItemIn(BaseModel):
     install_mode: Literal["reuse_or_update", "new_copy", "overwrite_existing"] = "reuse_or_update"
 
 
-class UpdateMarketplaceInstallationIn(BaseModel):
+class UpdateMarketplaceInstallationIn(ReviewedPaths):
     strategy: Literal["overwrite", "install_new_copy", "keep_current"]
 
 
@@ -224,7 +233,7 @@ class AgentBlueprintOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class CreateAgentFromBlueprintIn(BaseModel):
+class CreateAgentFromBlueprintIn(ReviewedPaths):
     name: str | None = None
     model_id: uuid.UUID | None = None
     model_fallback_ids: list[uuid.UUID] | None = None

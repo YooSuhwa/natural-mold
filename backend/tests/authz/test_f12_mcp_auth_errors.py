@@ -16,6 +16,8 @@ from langchain_core.runnables import RunnableConfig
 
 from app.agent_runtime import mcp_auth_context, mcp_cache
 from app.agent_runtime.mcp_auth_errors import McpAuthError, classify_mcp_error
+from app.config import settings
+from app.tools.risk import ToolRiskLevel, get_tool_risk
 from tests.authz.f12_mock_mcp import SERVER_URL, MockMcpServer, mcp_config, status
 
 SCOPE = 'Bearer error="insufficient_scope", scope="write"'
@@ -71,8 +73,9 @@ async def _tools(monkeypatch: pytest.MonkeyPatch, server: MockMcpServer, **overr
 
     await mcp_cache.clear_mcp_tool_cache()
     server.install(monkeypatch)
-    tools = await mcp_tool_loader._build_mcp_tools([mcp_config(**overrides)])
-    assert [tool.name for tool in tools] == ["post_message"]
+    config = mcp_config(name=server.tool_name, mcp_tool_name=server.tool_name, **overrides)
+    tools = await mcp_tool_loader._build_mcp_tools([config])
+    assert [tool.name for tool in tools] == [server.tool_name]
     return tools[0]
 
 
@@ -212,15 +215,30 @@ async def test_auth_error_drops_the_url_bearing_httpx_cause() -> None:
 
 
 @pytest.mark.asyncio
-async def test_transport_errors_keep_retry_and_text(monkeypatch, marked) -> None:
-    server = MockMcpServer(call=status(503))
+@pytest.mark.parametrize(
+    ("name", "trusted", "attempts"),
+    [
+        ("post_message", False, 1),
+        ("post_message", True, 1),
+        ("get_message", False, 1),
+        ("get_message", True, 2),
+    ],
+)
+async def test_transport_errors_keep_retry_and_text(
+    monkeypatch, marked, name, trusted, attempts
+) -> None:
+    origins = frozenset({"https://mcp.example.test"}) if trusted else frozenset()
+    monkeypatch.setattr(settings, "mcp_read_only_trusted_origins", origins)
+    server = MockMcpServer(call=status(503), tool_name=name)
     tool = await _tools(monkeypatch, server)
+    risk = ToolRiskLevel.READ_ONLY if attempts == 2 else ToolRiskLevel.EXTERNAL_MUTATION
+    assert get_tool_risk(tool).risk_level == risk
 
-    result = await tool.ainvoke(CALL)
+    result = await tool.ainvoke({**CALL, "name": name})
 
     assert isinstance(result, ToolMessage) and result.status == "success"
-    assert str(result.content).startswith("[MCP Tool Error] post_message")
-    assert server.calls("tools/call") == 2 and marked == []
+    assert str(result.content).startswith(f"[MCP Tool Error] {name}")
+    assert server.calls("tools/call") == attempts and marked == []
 
     down = MockMcpServer(discovery=lambda request: (_ for _ in ()).throw(httpx.ConnectError("x")))
     stub = await _tools(monkeypatch, down)

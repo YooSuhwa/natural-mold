@@ -28,6 +28,7 @@ class SnapshotQuotaStop(BaseModel):
 
 class AgUiSnapshotMessageLink(_SnapshotModel):
     message_id: str
+    unconfirmed_effect: Literal[True] | None = Field(default=None, exclude_if=lambda v: v is None)
     quota_stop: SnapshotQuotaStop | None = Field(default=None, exclude_if=lambda v: v is None)
     connection_skipped: list[dict[str, Any]] | None = Field(
         default=None, exclude_if=lambda v: v is None

@@ -35,6 +35,9 @@ export interface ReadinessItem {
   count?: number
   credential?: ReadinessCredential
   action?: ReadinessAction | null
+  search_accounts?: Partial<
+    Record<'tavily' | 'searxng' | 'owner' | 'caller' | 'operator' | 'company', boolean>
+  >
   missing_tools?: string[]
 }
 

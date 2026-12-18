@@ -188,7 +188,16 @@ export type InstallMode = 'reuse_or_update' | 'new_copy' | 'overwrite_existing'
 export type InstallMissingCredentialsMode = 'reject' | 'needs_setup'
 export type UpdateStrategy = 'overwrite' | 'install_new_copy' | 'keep_current'
 
-export interface InstallMarketplaceItemBody {
+export interface InstallationReview {
+  plan_id: string
+  client_request_id: string
+  digest: string
+  bindings: Record<string, string>
+  consents: string[]
+  excluded_paths: string[]
+}
+
+export interface InstallMarketplaceItemBody extends Partial<InstallationReview> {
   version_id?: string | null
   name_override?: string | null
   credential_bindings?: Record<string, string>
@@ -196,7 +205,7 @@ export interface InstallMarketplaceItemBody {
   install_mode?: InstallMode
 }
 
-export interface UpdateInstallationBody {
+export interface UpdateInstallationBody extends Partial<InstallationReview> {
   strategy: UpdateStrategy
 }
 

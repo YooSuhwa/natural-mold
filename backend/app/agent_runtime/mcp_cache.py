@@ -2,8 +2,8 @@
 
 MCP 401/403 responses are typed (``McpAuthError``, F-12): they are never retried
 and come back as an error ToolMessage with an ``mcp_auth_error`` artifact (see
-``mcp_auth_context``); transport errors keep the bounded retry and the
-``[MCP Tool Error]`` text.
+``mcp_auth_context``). A fenced call has a single dispatch receipt. Its
+outcome cannot be inferred from a transport failure.
 """
 
 from __future__ import annotations
@@ -227,7 +227,10 @@ class MCPToolWithRetry(BaseTool):
                 return (
                     (message, None) if self.response_format == "content_and_artifact" else message
                 )
-        attempts = 1 if query else self._max_retries
+        from app.chat_recovery.fence import current_run_fence
+
+        fenced = current_run_fence() is not None
+        attempts = 1 if query or fenced else self._max_retries
         for attempt in range(attempts):
             try:
                 original_input: Any = payload
@@ -279,6 +282,10 @@ class MCPToolWithRetry(BaseTool):
                     await asyncio.sleep(self._retry_delay)
         assert last_error is not None  # noqa: S101 — retry-loop invariant (type narrowing)
         await decided("failure", f"mcp_error:{type(last_error).__name__}", attempts)
+        if fenced:
+            from app.chat_recovery.receipts import ToolRecoveryBlocked
+
+            raise ToolRecoveryBlocked("recovery_effect_unconfirmed") from None
         message = f"[MCP Tool Error] {self.name}: {type(last_error).__name__}: {last_error}"
         return (message, None) if self.response_format == "content_and_artifact" else message
 

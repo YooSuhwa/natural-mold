@@ -100,6 +100,7 @@ def include_app_routers(app: FastAPI) -> None:
         tenant_overview,
         tenant_policies,
         tenant_publication_requests,
+        tenant_search,
         tenant_sso,
         tenant_sso_connections,
         tenant_usage,
@@ -141,6 +142,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(me_installation.router)
     app.include_router(me_orgs.router)
     app.include_router(me_settings.router)
+    app.include_router(me_settings.timezone_router)
     app.include_router(mcp.router)
     app.include_router(mcp.catalog_router)
     app.include_router(mcp_apps.router)
@@ -170,6 +172,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(usage_limits.router)
     app.include_router(tenant_models.router)
     app.include_router(tenant_credentials.router)
+    app.include_router(tenant_search.router)
     app.include_router(tenant_publication_requests.router)
     app.include_router(tenant_organizations.router)
     app.include_router(tenant_organization_lifecycle.router)

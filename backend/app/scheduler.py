@@ -273,11 +273,18 @@ async def execute_scheduled_trigger(trigger_id: str, schedule_fingerprint: str) 
     if not await scheduler_leader_is_healthy():
         logger.warning("Scheduled trigger skipped after scheduler leadership loss: %s", trigger_id)
         return
+    from app.agent_runtime.trigger_calendar import capture, firing_scope
     from app.agent_runtime.trigger_executor import execute_trigger
     from app.conversation_runs.triggers import hand_firing_to_workers
+    from app.scheduler_dispatch import scheduled_instant
 
-    if await hand_firing_to_workers(uuid.UUID(trigger_id), schedule_fingerprint) is None:
-        await execute_trigger(trigger_id)
+    clock = None
+    if (instant := scheduled_instant.get()) is not None:
+        definition = json.loads(schedule_fingerprint)
+        clock = capture(instant, definition["schedule_config"])
+    with firing_scope(clock):
+        if await hand_firing_to_workers(uuid.UUID(trigger_id), schedule_fingerprint) is None:
+            await execute_trigger(trigger_id)
 
 
 def add_trigger_job(

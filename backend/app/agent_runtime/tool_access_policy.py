@@ -92,6 +92,7 @@ _BUILTIN: Mapping[str, ToolAccessClass] = MappingProxyType(
     {
         "builtin:current_datetime": "snapshot_safe",
         "builtin:resolve_relative_date": "snapshot_safe",
+        "builtin:calculator": "snapshot_safe",
         "builtin:e2e_ui_data_demo": "snapshot_safe",
         "builtin:web_search": "resolved_external",
         "builtin:web_scraper": "resolved_external",

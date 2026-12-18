@@ -562,3 +562,51 @@ async def test_g11_stopped_worker_can_retire_a_settled_input(engines, monkeypatc
         assert not item.execution_request_id
         req = await db.get_one(ExecutionRequest, ref, populate_existing=True)
         assert req.state == "canceled" and req.root_run_id is None and req.conversation_id is None
+
+
+async def test_install_plan_and_dependency_scope(engines):
+    from app.models.installation_plan import InstallationDependency, InstallationPlan
+
+    owner, app = engines
+    tenant, other, a, b, c, user, plan_id = [uuid4() for _ in range(7)]
+    async with AsyncSession(owner) as db:
+        await seed_company(db, tenant, a, b)
+        await seed_company(db, other, c)
+        await db.commit()
+    async with AsyncSession(app) as db:
+        await set_scope(db, Scope(tenant, a))
+        db.add(
+            InstallationPlan(
+                tenant_id=tenant,
+                org_id=a,
+                plan_id=plan_id,
+                actor_id=user,
+                client_request_id=uuid4(),
+                item_id=uuid4(),
+                version_id=uuid4(),
+                plan_digest="a" * 64,
+                expires_at=datetime.now(UTC) + timedelta(minutes=15),
+            )
+        )
+        await db.flush()
+        db.add(
+            InstallationDependency(
+                plan_id=plan_id,
+                path="root",
+                logical_key="root",
+                tenant_id=tenant,
+                org_id=a,
+                kind="skill",
+                required=True,
+                version="a" * 64,
+                status="inspection_required",
+                operations=["read"],
+            )
+        )
+        await db.commit()
+        for scope in (Scope(tenant, b), Scope(other, c), Scope(tenant, None), Scope(tenant, a)):
+            await set_scope(db, scope)
+            for model in (InstallationPlan, InstallationDependency):
+                found = await db.scalar(select(model).filter_by(plan_id=plan_id))
+                assert (found is not None) == (scope.org_id == a)
+            await db.rollback()

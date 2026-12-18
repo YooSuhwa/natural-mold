@@ -220,6 +220,7 @@ def create_app() -> FastAPI:
             "Last-Event-ID",
             "If-Match",
             "Idempotency-Key",
+            "X-Moldy-Timezone",
             "X-Client-Request-Id",
             "X-Room-Filename",
             "X-Room-File-Id",

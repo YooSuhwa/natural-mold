@@ -535,7 +535,7 @@
     "researchSearch": {
       "title": "Research search providers",
       "description": "Choose which providers receive research queries and in what order.",
-      "unconfigured": "No policy has been saved. Existing Tavily tools use the operator configuration. Saving “Allow none” also stops those tools.",
+      "unconfigured": "Search is unavailable until you save a policy. For Tavily, a company administrator must also share a search key with this organization.",
       "providers": "Providers and order",
       "orders": {
         "off": "Allow none",
@@ -1398,7 +1398,8 @@
           "models": "Models",
           "credentials": "Shared credentials",
           "llm": "Service LLM",
-          "catalog": "Company catalog"
+          "catalog": "Company catalog",
+          "search": "Web search"
         }
       },
       "models": {
@@ -1530,6 +1531,26 @@
         },
         "platformHidden": "Hidden by the platform",
         "toggle": "Use {name}"
+      },
+      "search": {
+        "title": "Tavily search key",
+        "description": "Select the company key. Designated organizations must also allow Tavily in their search policy.",
+        "current": "Shared with {count} organizations",
+        "disabled": "Disable search key",
+        "unconfigured": "No search key is ready.",
+        "empty": "Add a Tavily key under shared credentials and select at least one organization.",
+        "key": "Search key",
+        "unavailable": "Selected key unavailable",
+        "price": "Price per credit (USD)",
+        "priceHelp": "Save a price before testing. You can do this with the search key disabled.",
+        "consent": "I agree to send one test search with {name} at a cost of one credit to the company.",
+        "test": "Test selected key",
+        "success": "Connection verified.",
+        "failed": "Connection failed. Check the key.",
+        "unknown": "The result is unknown. This test will not be sent again.",
+        "probeError": "Could not confirm the result. Check search availability and pricing.",
+        "save": "Save search settings",
+        "saved": "Search settings saved."
       }
     },
     "catalog": {
@@ -1559,6 +1580,40 @@
         "required": "{count} agents that require it will no longer run.",
         "submit": "Turn off"
       }
+    },
+    "webPolicy": {
+      "title": "Web access and usage",
+      "description": "Save these permissions in advance for web tools that the server will enable later. Existing search tools follow the provider settings.",
+      "balance": "{count} searches left this month · Resets {date}",
+      "tavily": "Tavily",
+      "searxng": "SearXNG",
+      "ready": "Ready",
+      "blocked": "Unavailable",
+      "companyCost": "The company pays for searches.",
+      "organizationCost": "Queries go to the approved endpoint. Hosting costs and search engine fees are separate.",
+      "reasons": {
+        "stopped": "Search is paused on the server.",
+        "disabled": "Not allowed by the organization.",
+        "exhausted": "The monthly attempt limit is zero or exhausted.",
+        "policy_required": "An organization administrator must select research providers and set a monthly limit.",
+        "company_disabled": "The company has turned off Tavily search.",
+        "contract_disabled": "Research search is unavailable because the company or organization has turned off chat execution safeguards.",
+        "not_configured": "Select a company search key.",
+        "not_designated": "A company administrator must share the key with this organization.",
+        "price_required": "A company administrator must set the search price.",
+        "unavailable": "Check the company search key."
+      },
+      "general_search_enabled": "Allow search in regular chats",
+      "fetch_enabled": "Allow fetching source pages",
+      "mode": "Maximum research scope",
+      "standard": "Standard",
+      "extended": "Extended",
+      "deep": "Deep research",
+      "limit": "Monthly page limit (0 disables fetching)",
+      "domains": "Allowed source domains",
+      "domainsHelp": "Separate exact hosts with commas. Include subdomains individually. Leave empty to allow all public hosts permitted by the server.",
+      "save": "Save web access",
+      "saved": "Web access saved."
     }
   },
   "sidebar": {
@@ -2371,6 +2426,28 @@
         "saved": "Saved successfully.",
         "saveFailed": "Operation failed.",
         "deleteFailed": "Operation failed."
+      },
+      "draftPreview": {
+        "title": "Compare draft instructions",
+        "loading": "Comparing…",
+        "estimate": "About {count} tokens for your chat. No model or external tools are called.",
+        "author": "Your instructions",
+        "calendar": "Date and time guidance",
+        "tools": "Automatic tool guidance",
+        "empty": "No instructions yet.",
+        "names": "Expected tool names",
+        "platform": "Platform tools",
+        "builtin": "Built-in tools",
+        "registered": "Registered tools",
+        "mcp": "MCP",
+        "connect": "MCP connection requests only",
+        "delegation": "Delegation targets are checked at runtime",
+        "other": "Other tools",
+        "missingModel": "Select a model for a more accurate estimate.",
+        "policy": "Company policy excludes some tools.",
+        "connection": "Unverified connections will be checked at runtime.",
+        "duplicate": "The instructions already include tool guidance. Check for duplication.",
+        "limited": "Unverified connections or execution conditions were excluded."
       }
     },
     "visualSettings": {
@@ -4137,6 +4214,20 @@
         "defaultTitle": "Web search",
         "running": "Running",
         "count": "{count} results",
+        "cancelled": "Cancelled",
+        "excerpts": "This search returned summaries or excerpts. It did not open the source pages.",
+        "failure": {
+          "temporary": "Research search is temporarily unavailable. Retry later.",
+          "connection": "Only the organization's approved search connection is available. Omit any key or provider selection.",
+          "unsupported": "Search is unavailable for this run. Check the search settings in chat.",
+          "unconfirmed": "The result of an earlier search request is unconfirmed. Check usage before retrying to avoid duplicate charges.",
+          "changed": "The search connection changed. Check it before starting a new request.",
+          "company": "Ask the company administrator to check the search key and price.",
+          "limit": "The usage limit has been reached. Ask the organization administrator to check the limit.",
+          "period": "No approved search provider supports this period. Choose another period.",
+          "policy": "Search is not allowed. Ask the organization administrator to check the provider settings.",
+          "unknown": "Search could not be completed. Contact the organization administrator if the problem persists."
+        },
         "countByProvider": "{provider} · {count, plural, one {# result} other {# results}}",
         "published": "Published {date}",
         "answer": "Answer",
@@ -6387,7 +6478,27 @@
         "actionsTitle": "Publish · Export · Delete",
         "deleteHint": "Connected to {count} agents — deleting also removes those links.",
         "deleteTitle": "Delete {name}",
-        "deleteDescription": "This also removes links from {count} connected agents and cannot be undone."
+        "deleteDescription": "This also removes links from {count} connected agents and cannot be undone.",
+        "requirements": {
+          "title": "Required tools",
+          "hint": "Linked agents · {count}. Requirements are saved to a new version. New tools remain unavailable until inspection and consent.",
+          "missing": "Some tools are no longer accessible.",
+          "required": "Required",
+          "scope": "Access requested",
+          "read": "Read",
+          "write": "Write",
+          "send": "Send",
+          "delete": "Delete",
+          "remove": "Remove",
+          "add": "Add tool",
+          "empty": "No tools available",
+          "save": "Save requirements",
+          "saved": "Saved a new version.",
+          "error": "Check connections and edit permissions.",
+          "discard": "Remove unavailable tools from this revision",
+          "changed": "Definition changed. Review before saving.",
+          "inspection": "Inspection required"
+        }
       },
       "list": {
         "uploadPackage": "Upload package",
@@ -6983,6 +7094,33 @@
         "loadVersion": "Could not load version details. Retry to set up its credentials.",
         "failed": "Installation failed.",
         "network": "A network error occurred. Please try again."
+      },
+      "plan": {
+        "pending": "Review the included items and accounts. Skills require inspection and confirmation before use.",
+        "disabled": "New installations are paused.",
+        "choose": "Choose a match for {path}",
+        "select": "Choose a connection",
+        "missing": "No matching version. Set up the same version first or exclude this optional item.",
+        "account": "Connected account · {name}",
+        "approve": "Agree to the selected items and permissions and continue",
+        "error": "Check the selected version and your permissions.",
+        "required": "Required",
+        "optional": "Optional",
+        "depth": "Beyond delegation depth",
+        "review": "Review required",
+        "check": "Review connections",
+        "checking": "Reviewing connections…",
+        "exclude": "Exclude from this installation plan",
+        "changed": "Apply your selection to review the required connections again.",
+        "excludePath": "Exclude {path}",
+        "reviewed": "{count, plural, one {# item excluded from the reviewed plan.} other {# items excluded from the reviewed plan.}}",
+        "excluded": "Excluded",
+        "apply": "Apply selection",
+        "read": "Read",
+        "write": "Write",
+        "send": "Send",
+        "delete": "Delete",
+        "delegate": "Delegate"
       }
     },
     "publishWizard": {
@@ -8710,6 +8848,18 @@
         "metadata": "Metadata",
         "none": "None"
       }
+    },
+    "executionTimezone": {
+      "organization": "Organization time zone",
+      "personal": "Chat time zone",
+      "orgHint": "Used for new requests without a personal or browser time zone. Leave blank to use the company setting.",
+      "hint": "New requests use this time zone for relative dates. Leave blank to use the browser, organization or company time zone in that order.",
+      "name": "Time zone name",
+      "placeholder": "Automatic (e.g. Asia/Seoul)",
+      "reset": "Automatic",
+      "save": "Save",
+      "saved": "Time zone saved.",
+      "failed": "Check the time zone name and current settings."
     }
   },
   "nav": {
@@ -9288,6 +9438,18 @@
         "skill": "Skill",
         "sub_agent": "Sub-agent",
         "middleware": "Middleware"
+      },
+      "search": {
+        "title": "Search connections and costs",
+        "hint": "Check which account pays for each search. Permissions and remaining limits are checked again before sending.",
+        "tavily": "Tavily · Paid by company",
+        "searxng": "SearXNG · Organization-approved endpoint",
+        "owner": "Owner account",
+        "caller": "My account",
+        "operator": "Operator account",
+        "company": "Company account",
+        "available": "Available",
+        "unavailable": "Unavailable"
       },
       "counted": "{count} {kind}",
       "result": {

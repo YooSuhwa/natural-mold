@@ -223,3 +223,21 @@ export interface TenantLlmSettingUpdate {
   credential_id: string | null
   model_name: string | null
 }
+
+export interface CompanySearchChoice {
+  mode: 'disabled' | 'bound'
+  credential_id: string | null
+  unit_price: { amount: string; currency: 'USD' } | null
+}
+export interface CompanySearchView extends Omit<CompanySearchChoice, 'mode'> {
+  mode: CompanySearchChoice['mode'] | null
+  configured: boolean
+  reason: string | null
+  designated_org_count: number
+  updated_at: string
+}
+export interface ProbeResult {
+  outcome: 'success' | 'failed' | 'unknown'
+  latency_ms: number | null
+  tested_at: string
+}

@@ -21,6 +21,7 @@ from app.agent_runtime.trigger_agent_config import (
     TriggerConfigSource,
     build_trigger_agent_config,
 )
+from app.agent_runtime.trigger_calendar import run_clock
 from app.agent_runtime.trigger_execution_materialization import (
     TriggerMaterialized,
     TriggerOutcome,
@@ -136,6 +137,7 @@ async def invoke_trigger_run(
                 root_agent_id=agent.id,
                 context=context,
                 source="trigger",
+                run_metadata=run_clock(run.id) or None,
                 input_preview=trigger.input_message,
                 envelope=trigger_service.ExecutionEnvelopeRef("trigger", run.id),
             ),

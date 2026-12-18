@@ -58,7 +58,9 @@ async def test_search_failure_returns_once_through_retrying_agent(
     }
     await db.commit()
     monkeypatch.setattr(research_search_policy, "tenant_session", lambda _: TestSession())
-    monkeypatch.setattr("app.config.settings.tavily_api_key", "testing")
+    from tests.fixtures.search_dispatch import transport_scope
+
+    monkeypatch.setattr("app.services.search_credentials.dispatch", transport_scope("testing"))
     for hook in ("run_pre", "run_post", "run_failure"):
         monkeypatch.setattr(tool_factory.hooks, hook, AsyncMock())
 

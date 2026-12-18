@@ -1,12 +1,12 @@
 """Server-owned origin keys. Neither the payload nor a physical run is the retry key."""
 
-import hashlib
 import hmac
-import json
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
+from app.execution_digest import canonical_bytes
+from app.execution_digest import digest as digest
 from app.security.key_provider import get_keys
 
 
@@ -27,6 +27,15 @@ class Scope:
 
         if not self.org_id or not available(self.tenant_id, self.org_id):
             raise ContractError("unsupported")
+
+    def require_effect(self, kind: str) -> None:
+        if kind == "search_probe":
+            from app.authz.execution_mode import company_available
+
+            if self.org_id is not None or not company_available(self.tenant_id):
+                raise ContractError("unsupported")
+            return
+        self.require_active()
 
     def columns(self) -> dict[str, UUID | str | None]:
         return {
@@ -91,18 +100,8 @@ def classify(
             raise ContractError("unsupported")
 
 
-def _encoded(value: object) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":")
-    ).encode()
-
-
-def digest(value: object) -> str:
-    return hashlib.sha256(_encoded(value)).hexdigest()
-
-
 def fingerprints(value: object) -> dict[str, str]:
-    data = b"moldy/execution/v1\0" + _encoded(value)
+    data = b"moldy/execution/v1\0" + canonical_bytes(value)
     return {key.key_id: hmac.new(key.raw, data, "sha256").hexdigest() for key in get_keys()}
 
 

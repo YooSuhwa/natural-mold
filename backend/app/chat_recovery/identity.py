@@ -127,7 +127,12 @@ def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
         key: value
         for key, value in entry.items()
         if key
-        not in (CONNECTION_REVISION, "execution_credential_revision", "execution_credential_mode")
+        not in (
+            CONNECTION_REVISION,
+            "execution_credential_revision",
+            "execution_definition",
+            "execution_credential_mode",
+        )
     }
     revision = entry.get(CONNECTION_REVISION)
     if version == 2 and revision is not None:
@@ -165,6 +170,7 @@ def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
                                 if k
                                 not in (
                                     "execution_credential_revision",
+                                    "execution_definition",
                                     "execution_credential_mode",
                                 )
                             }

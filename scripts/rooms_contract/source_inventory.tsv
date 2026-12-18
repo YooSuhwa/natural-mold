@@ -79,7 +79,7 @@ agent_runtime/identity.py	AgentRunSource	CHAT = 'chat'	origin
 agent_runtime/identity.py	resolve_agent_run_identity	AgentRunSource.require(source)	mapper
 agent_runtime/identity.py	resolve_agent_run_identity	source in _HUMAN_STARTED and caller_user_id is not None	origin
 agent_runtime/langgraph_stream_execution.py	_stream_langgraph_body	{'room_controls_enabled': True} if cfg.room_controls_enabled else {}	room-runtime
-agent_runtime/langgraph_stream_execution.py	_stream_langgraph_with_secrets	isinstance(stream_input, Command) and (isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig) or (moldy_source == 'resume' and cfg.room_execution is not None and (str(cfg.room_execution.run_id) == run_id)))	room-resume
+agent_runtime/langgraph_stream_execution.py	_stream_langgraph_with_secrets	isinstance(stream_input, Command) and (isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig) or (moldy_source == 'resume' and cfg.room_execution is not None and (str(cfg.room_execution.run_id) == run_id)) or (moldy_source == 'resume' and cfg.room_execution is None and ((fence := current_run_fence()) is not None) and fence.matches_chat_resume(cfg, run_id)))	room-resume
 agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.__init__	RecoveryToolMiddleware() if lease.binding.room_context else None	room-recovery
 agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.awrap_tool_call	await self._room_receipts.awrap_tool_call(request, handler)	switch
 agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.awrap_tool_call	self._room_receipts is not None	room-recovery
@@ -1046,6 +1046,7 @@ authz/trigger_scope.py	schedule_conversation_predicate	and_(private_scope_predic
 authz/trigger_scope.py	trigger_runs_of_owner	Conversation.source == ROOM_SOURCE	private-only
 authz/trigger_scope.py	trigger_runs_of_owner	Conversation.source == ROOM_SOURCE	private-only
 authz/tuple_types.py	<module>	RUN_SOURCES: Final = ('CHAT', 'TRIGGER', 'CHANNEL', 'SUBAGENT', 'API', 'WORKFLOW')	fga
+chat_recovery/fence.py	fence_for_run	run.execution_contract_version is not None and run.source == 'resume' and (run.parent_run_id is not None) and bool(run.interrupt_id)	room-resume
 chat_recovery/identity.py	recovery_runtime_digest	(room := cfg.room_execution)	room-recovery
 chat_recovery/identity.py	recovery_runtime_digest	cfg.runtime_profile != 'standard' or cfg.run_path != 'chat' or cfg.room_resume_signature is not None or (not cfg.guardrail_resolved) or (not cfg.agent_id) or (cfg.user_id != str(cfg.org_context.user_id)) or (not cfg.model_id) or (not cfg.resolved_model_credential_id) or (not cfg.api_key) or (attachments is not None and (attachments.files or attachments.load is None)) or cfg.agent_skills or cfg.workflow_tools or cfg.past_conversations or cfg.conversation_messages or any((not never_runs(str(config.get('type'))) for config in cfg.middleware_configs or ())) or cfg.model_fallback_chain or any((t.get('definition_key') == 'mcp' or t.get('mcp_server_url') for t in cfg.tools_config))	room-lineage
 chat_recovery/identity.py	recovery_runtime_digest	not children or cfg.room_execution or cfg.async_subagents	no-child
@@ -1318,6 +1319,7 @@ jobs/service.py	owned_job	ref.type in CHAT_JOBS	capable-worker
 jobs/worker.py	Worker._run.watch_deadline	claim.type in CHAT_JOBS	capable-worker
 jobs/worker.py	serve	name in CHAT_JOBS	capable-worker
 jobs/worker.py	serve	settings.personal_docker and settings.goal_sandbox_warm_pool_enabled and any((name in CHAT_JOBS for name in worker.types))	capable-worker
+marketplace/install_usage.py	claim_generation.settle	TokenUsage.run_source == 'INSTALL_PENDING'	other
 marketplace/skill_runtime.py	build_skill_runtime_context	cfg.room_execution is not None	credential
 marketplace/skill_runtime.py	build_skill_runtime_context	cid and actor == cfg.org_context.user_id and (cfg.room_execution is None)	private-write
 marketplace/skill_runtime.py	resolve_runtime_credentials	cfg.room_execution is not None	credential
@@ -1542,6 +1544,7 @@ services/chat/runtime_context.py	build_tools_config	db is not None and (not reso
 services/chat/secrets.py	_chat_identity	source=AgentRunSource.CHAT	credential
 services/chat/transcript.py	read_transcript	conv.source in DEDICATED_CHAT_SOURCES	private-read
 services/chat/transcript.py	read_transcript	conv.source in PRIVATE_CHAT_SOURCES	private-read
+services/chat/usage.py	restore_settled_costs	not missing or conversation.source != 'ui'	private-only
 services/chat_notification_access.py	_authorized_destinations	Conversation.source != ROOM_SOURCE	notification
 services/chat_notification_access.py	_authorized_destinations	or_(and_(goal.conversation_id == ref.conversation_id, same_private_scope(goal, ref), goal.version == ref.goal_version, goal.revision == ref.goal_revision, intent.goal_id == ref.goal_id, intent.goal_version == ref.goal_version, intent.goal_revision == ref.goal_revision, intent.run_id == ref.run_id, intent.kind == goal.status, or_(and_(ref.kind == 'chat_goal.completed', goal.status == 'completed'), and_(ref.kind == 'chat_goal.blocked', goal.status == 'blocked'))), and_(ref.kind == 'chat_task.completed', Conversation.source == 'independent_job', ConversationRun.status == 'completed', or_(ref.artifact_id.is_(None), and_(artifact.agent_id == ConversationRun.agent_id, artifact_authored_by_run(ConversationRun.id)))))	notification
 services/chat_notification_access.py	accessible_work_targets	Conversation.source != ROOM_SOURCE	notification
@@ -1759,6 +1762,7 @@ services/conversation_stream_persistence.py	finalize_trace	conversation.source !
 services/documents.py	list_attachments	Conversation.source == 'ui'	private-only
 services/documents.py	run_documents	run.source == 'resume' and run.is_active and (run.status == 'running') and ('document_evidence' not in (run.metadata_json or {})) and (not (run.metadata_json or {}).get('document_hold'))	private-read
 services/e2e_mcp_apps_fixture_service.py	create_fixture_records	source='chat'	fixture
+services/followup_usage.py	latest_turn	run is None or run.status != 'completed' or run.is_active or (run.run_source != 'CHAT') or (run.invoker_type != 'user') or (_KEY in (run.metadata_json or {}))	private-only
 services/goal_sandbox_policy.py	_conversation	conversation is None or conversation.agent_id != agent_id or conversation.source != 'ui' or (conversation.side_chat_parent_id is not None) or (conversation.agent_lifecycle_state != 'active')	no-goal
 services/goal_sandbox_policy.py	resolve_goal_sandbox_scope	run is None or run.org_id is None or run.tenant_id != ctx.tenant_id or (run.conversation_id != conversation_id) or (run.agent_id is None) or (run.agent_id != ctx.agent_id) or (run.run_source != 'CHAT') or (run.invoker_type != 'user')	no-goal
 services/independent_job_notifications.py	job_can_receive	Conversation.source != ROOM_SOURCE	notification
@@ -1795,8 +1799,10 @@ services/memory_service.py	search_memories	isinstance(context, RoomExecutionCont
 services/memory_service.py	trigger_of_run	first is None or first.run_source != 'TRIGGER'	no-personal
 services/memory_writes.py	MemoryWrite	run_path: str = 'chat'	no-personal
 services/memory_writes.py	write_memory	isinstance(context, RoomExecutionContext) or not attached	no-personal
+services/memory_writes.py	write_memory	policy.write_policy == 'off' or axes['records'] == 'off' or policy.allowed_scopes not in ('both', write.scope) or (write.run_path == 'trigger' and policy.trigger_write_policy == 'off')	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
+services/memory_writes.py	write_memory	write.run_path == 'trigger'	no-personal
 services/office_appearance.py	editable_agents	require_room_revocations_clear(db, actor, (f'room:{room_id}', *objects))	room-actor
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
@@ -2564,6 +2570,7 @@ services/tool_connection_wait_open.py	record_checkpoint_wait	target is None or t
 services/tool_connection_wait_worker.py	_current_links	load_execution_conversation(db, conversation_id, context)	room-proof
 services/tool_connection_wait_worker.py	_current_links	source=AgentRunSource.CHAT	origin
 services/tool_connection_waits.py	snapshot_waits	ConversationRun.source == 'resume'	private-read
+services/tool_manifest_preview.py	tool_manifest_preview	'trigger' if trigger else 'chat'	private-only
 services/tool_manifest_preview.py	tool_manifest_preview	source=AgentRunSource.CHAT	origin
 services/trace_debug_spans.py	source_from_events	public_source if isinstance(public_source, str) else 'chat'	display-label
 services/trace_debug_spans.py	source_from_events	return 'chat'	display-label
@@ -2655,6 +2662,8 @@ services/execution_contract/chat.py	bind_chat	run.run_source != 'CHAT'	private-w
 services/execution_contract/chat.py	bind_chat	run.source == 'resume'	private-write
 services/execution_contract/chat.py	enqueue	item.source != 'chat' or (not item.execution_request_id and (not await enroll_new_chat(db, ctx)))	private-write
 services/execution_contract/chat.py	enqueue	not conv or conv.source != 'ui'	private-write
+services/execution_contract/effects.py	_claim_locked	isinstance(pins, ProbePins) and (actor.org_id or actor.run_source != 'search_probe' or fence is not None)	other
+services/execution_contract/effects.py	plan_effect	not actor.org_id and (actor.run_source != 'search_probe' or not actor.job_id or actor.billing_scope != 'company')	other
 services/execution_contract/routes.py	route	source == 'chat'	mapper
 services/execution_contract/routes.py	route	source in {'api', 'trigger', 'workflow'}	mapper
 services/prepared_run_state.py	mark_prepared_running.mark	room_work or run.execution_contract_version	room-worker

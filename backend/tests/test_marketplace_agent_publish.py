@@ -188,7 +188,6 @@ async def test_publish_agent_creates_portable_agent_spec(
         "provider": "openai",
         "model_name": "gpt-5-mini",
         "display_name": "GPT-5 Mini",
-        "base_url": None,
     }
     assert payload["capabilities"]["tools"][0]["definition_key"] == "builtin:current_datetime"
     assert payload["capabilities"]["skills"] == []
@@ -483,7 +482,6 @@ async def test_publish_agent_preserves_fallback_model_descriptors(
             "provider": "anthropic",
             "model_name": "claude-sonnet-4-5",
             "display_name": "Claude Sonnet 4.5",
-            "base_url": None,
         }
     ]
 

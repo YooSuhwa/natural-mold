@@ -46,6 +46,9 @@ class Settings(AuthzSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
     )
 
+    def __repr_args__(self):
+        return (("app_env", self.app_env), ("deployment_mode", self.deployment_mode))
+
     app_env: Literal["dev", "production"] = "dev"
 
     database_url: str = "postgresql+asyncpg://moldy:moldy@localhost:5432/moldy"
@@ -75,7 +78,11 @@ class Settings(AuthzSettings):
 
     google_cse_id: str = ""
 
-    tavily_api_key: str = ""
+    basic_tools_v2: bool = True
+    calculator_disabled: bool = False
+    tool_installation_v2: bool = True
+    research_company_keys: bool = True
+    research_tavily_enabled: bool = True
 
     google_chat_webhook_url: str = ""
 

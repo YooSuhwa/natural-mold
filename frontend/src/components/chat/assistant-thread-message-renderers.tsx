@@ -42,6 +42,7 @@ import {
   AssistantArtifactCards,
   AssistantCompactionMarker,
 } from '@/components/chat/assistant-message-artifacts'
+import { UnconfirmedEffectContext } from './context/unconfirmed-effect'
 import { MessageEvidence } from './context/document-evidence'
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { MessageRunSummary } from '@/components/chat/run-summary'
@@ -50,7 +51,7 @@ import { SkippedConnectionCard } from '@/components/chat/connection/skipped-conn
 import type { ConnectionRequirement } from '@/lib/chat/connection-requirement'
 import { useAssistantThreadDynamicContext } from '@/components/chat/assistant-thread-context'
 import type { TerminalNoticeStatus } from '@/lib/chat/run-terminal-notice'
-import type { ConversationGateNotice } from '@/lib/chat-runs/conversation-gate-error'
+import { blocksInputRetry, type RecoveryErrorCode } from '@/lib/chat-runs/recovery-error'
 import { quotedResourcesFromText } from '@/lib/chat/context/quoted-resource-message'
 import { QuotedResourceMessage } from '@/components/chat/side-chat/quoted-resource-message'
 import { InboxMessageNote } from '@/components/chat/inbox-message-note'
@@ -197,8 +198,11 @@ function AssistantMessage() {
         ?.custom?.terminalNotice,
   )
   const providerFailure = useAuiState((s) => s.message?.metadata?.custom?.providerFailure)
-  const gateNotice = useAuiState(
-    (s) => s.message?.metadata?.custom?.gateNotice as ConversationGateNotice | undefined,
+  const unconfirmedEffect = useAuiState(
+    (s) => s.message?.metadata?.custom?.unconfirmedEffect === true,
+  )
+  const recoveryError = useAuiState(
+    (s) => s.message?.metadata?.custom?.recoveryError as RecoveryErrorCode | undefined,
   )
   const connection = useAuiState(
     (s) => s.message?.metadata?.custom?.connection as readonly ConnectionRequirement[] | undefined,
@@ -226,9 +230,10 @@ function AssistantMessage() {
       {enableBranchActions && !readOnlyConversation && <BranchPicker />}
       <CopyButton />
       <PinSummaryButton />
-      {enableBranchActions && !readOnlyConversation && position !== 'earlier' && (
-        <RegenerateButton />
-      )}
+      {enableBranchActions &&
+        !readOnlyConversation &&
+        !unconfirmedEffect &&
+        position !== 'earlier' && <RegenerateButton />}
       <FeedbackButtons />
       {!position && <TokenUsagePopover />}
       {showMessageTimestamp && <MessageTimestamp />}
@@ -242,7 +247,9 @@ function AssistantMessage() {
             activities={activities}
             deepAgentsState={deepAgentsState}
           />
-          <BuilderAssistantMessageParts />
+          <UnconfirmedEffectContext.Provider value={unconfirmedEffect}>
+            <BuilderAssistantMessageParts />
+          </UnconfirmedEffectContext.Provider>
         </BuilderAssistantMessage>
       </Suspense>
     )
@@ -254,20 +261,22 @@ function AssistantMessage() {
         {hasMessageContent ? (
           <AssistantMessageParts />
         ) : (
-          <p>
+          <p className="break-keep">
             {tChat(
               providerFailure === 'provider_budget_exceeded'
                 ? 'page.providerBudget'
                 : providerFailure === 'provider_timeout'
                   ? 'page.providerTimeout'
-                  : gateNotice
-                    ? `page.recovery.${gateNotice}`
+                  : recoveryError
+                    ? `page.recovery.${recoveryError}`
                     : 'page.runFailed',
             )}
           </p>
         )}
         <MessageRunSummary />
-        {!readOnlyConversation && providerFailure !== 'provider_budget_exceeded' && <RetryButton />}
+        {!readOnlyConversation &&
+          providerFailure !== 'provider_budget_exceeded' &&
+          !blocksInputRetry(recoveryError) && <RetryButton />}
       </div>
     </div>
   ) : null
@@ -300,7 +309,9 @@ function AssistantMessage() {
           )
         ) : (
           <>
-            <AssistantMessageParts />
+            <UnconfirmedEffectContext.Provider value={unconfirmedEffect}>
+              <AssistantMessageParts />
+            </UnconfirmedEffectContext.Provider>
             <AssistantArtifactCards />
             {!readOnlyConversation && hasAnswer && storedId && (
               <MessageEvidence messageId={storedId} />

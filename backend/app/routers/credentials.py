@@ -433,6 +433,8 @@ async def test_credential(
             status_code=400,
             detail=f"definition '{cred.definition_key}' is not registered",
         )
+    if definition.scopes == ("tenant",):
+        raise HTTPException(403, "회사 검색 설정에서 비용을 확인한 뒤 시험해 주세요.")
     data = await open_values(cred, "probe")
     result = await CredentialTester().run(definition, data)
     payload = result.to_dict()
@@ -456,6 +458,8 @@ async def preview_test(
             status_code=400,
             detail=f"unknown definition '{payload.definition_key}'",
         )
+    if definition.scopes == ("tenant",):
+        raise HTTPException(403, "회사 검색 설정에서 비용을 확인한 뒤 시험해 주세요.")
     result = await CredentialTester().run(definition, payload.data)
     return CredentialTestResponse(**result.to_dict())
 

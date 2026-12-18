@@ -300,6 +300,17 @@ async def create_agent_from_blueprint(
         source = await read_blueprint(db, blueprint_id, actor_context)
         blueprint = source.row
         spec = source.spec
+        from app.marketplace.dependency_plans import needs_evidence, pending
+
+        if (
+            body.plan_id
+            or body.bindings
+            or body.consents
+            or body.excluded_paths
+            or body.digest
+            or body.client_request_id
+        ):
+            raise pending()
         credential_bindings = await _validate_credential_bindings(
             db,
             spec=spec,
@@ -331,9 +342,14 @@ async def create_agent_from_blueprint(
                     status_code=400, detail=f"Unknown model_fallback_ids: {invalid}"
                 )
         capabilities = mapping(spec.get("capabilities"))
-        graph = await plan_graph(
-            db, GraphRequest(capabilities, actor_context, body, credential_bindings)
-        )
+        if needs_evidence(dict(spec)):
+            from app.marketplace.installation_pins import blueprint_graph
+
+            graph = await blueprint_graph(db, actor_context, blueprint_id, dict(spec))
+        else:
+            graph = await plan_graph(
+                db, GraphRequest(capabilities, actor_context, body, credential_bindings)
+            )
         data = AgentCreate.model_validate(
             {
                 "name": body.name or agent_spec.get("name") or source.name,

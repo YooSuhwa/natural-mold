@@ -1,6 +1,9 @@
 import { apiFetch } from './client'
 import { tenantPath, tenantVersionHeader } from './tenant-admin'
 import type {
+  CompanySearchView,
+  CompanySearchChoice,
+  ProbeResult,
   CatalogOverride,
   PromptCacheSetting,
   TenantCatalogPolicy,
@@ -22,7 +25,35 @@ function json(method: string, body?: unknown, headers?: Record<string, string>):
 const idPath = (tenantId: string, kind: string, id: string) =>
   tenantPath(tenantId, `/${kind}/${encodeURIComponent(id)}`)
 
+export interface SearchProbeInput {
+  id: string
+  token: string
+  revision: string
+  amount: string
+}
+
 export const tenantCatalogApi = {
+  getSearch: (tenantId: string) =>
+    apiFetch<CompanySearchView>(tenantPath(tenantId, '/search-settings/tavily')),
+  saveSearch: (tenantId: string, data: CompanySearchChoice, version: string) =>
+    apiFetch<CompanySearchView>(
+      tenantPath(tenantId, '/search-settings/tavily'),
+      json('PUT', data, tenantVersionHeader(version)),
+    ),
+  probe: (tenantId: string, { id, token, revision, amount }: SearchProbeInput) =>
+    apiFetch<ProbeResult>(
+      tenantPath(tenantId, '/search-settings/tavily/probe'),
+      json(
+        'POST',
+        {
+          credential_id: id,
+          confirm_cost: true,
+          expected_revision: revision,
+          expected_price: { amount, currency: 'USD' },
+        },
+        { 'Idempotency-Key': token },
+      ),
+    ),
   listModels: (tenantId: string) => apiFetch<TenantModelList>(tenantPath(tenantId, '/models')),
   putPromptCache: (tenantId: string, orgIds: string[] | null, version: string) =>
     apiFetch<PromptCacheSetting>(

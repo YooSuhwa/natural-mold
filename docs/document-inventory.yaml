@@ -712,6 +712,9 @@ documents:
   - path: office/README.md
     lifecycle: canonical-current
     status: current
+  - path: output/abcd/A/status.md
+    lifecycle: generated-evidence
+    status: generated
   - path: output/abcd/D/status.md
     lifecycle: generated-evidence
     status: generated

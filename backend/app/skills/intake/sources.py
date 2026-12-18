@@ -12,10 +12,11 @@ from app.authz.scoping import private_scoped
 from app.authz.skill_access import authorize_builder_target, skill_created
 from app.exceptions import AppError
 from app.marketplace import install_service
+from app.marketplace.dependency_plans import conflict, require_evidence
 from app.marketplace.install.common import _existing_installation, _resolve_version, _slugify
 from app.marketplace.install.skill import _install_skill_item, _overwrite_skill_installation
 from app.marketplace.install.snapshot import _copy_snapshot
-from app.marketplace.schemas import InstallMarketplaceItemIn
+from app.marketplace.schemas import InstallMarketplaceItemIn, ReviewedPaths
 from app.models.skill import Skill
 from app.schemas.skill_builder import SkillBuilderStatus
 from app.services import (
@@ -40,6 +41,7 @@ from .evidence import files, verify
 
 
 class Market(BaseModel):
+    review: ReviewedPaths | None = None
     item_id: UUID
     version_id: UUID
     installation_id: UUID | None = None
@@ -57,8 +59,22 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
     item = await install_service.installable_source(db, data.item_id, ctx, user, gate)
     if item.resource_type != "skill":
         raise AppError("not_found", "스킬을 찾을 수 없습니다.", 404)
-    version = await _resolve_version(db, item=item, version_id=data.version_id)
     await install_service.lock_marketplace_item_install(db, item_id=item.id)
+    item = await install_service.recheck_locked_source(db, item, ctx, user, gate)
+    version = await _resolve_version(db, item=item, version_id=data.version_id)
+    review = await require_evidence(
+        db, ctx, version, data.review or ReviewedPaths(), data.installation_id, intake=True
+    )
+    if review:
+        root = review.root()
+        if apply and root.intake_id != apply.id:
+            raise conflict()
+        if not apply and root.intake_id:
+            from app.models.skill_intake import SkillIntake
+
+            existing_key = await db.scalar(select(SkillIntake.key).filter_by(id=root.intake_id))
+            if existing_key != digest(["submit", key]):
+                raise conflict()
     existing = await _existing_installation(db, item=item, user=user, context=ctx)
     if (data.install_mode == "overwrite_existing" and not existing) or (
         data.installation_id and (not existing or data.installation_id != existing.id)
@@ -117,11 +133,11 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
             db, version.id, digest_package_files(entries)
         )
     if not apply:
-        return flow.pack(entries), candidate, ref
+        return flow.pack(entries), candidate, ref, review, None
     if any(apply.source_ref.get(k) != v for k, v in ref.items()):
         raise flow.conflict()
     if old and existing and data.install_mode == "reuse_or_update":
-        return old, None, {"marketplace_installation_id": str(existing.id)}
+        return old, None, {"marketplace_installation_id": str(existing.id)}, review, existing
     if old and existing:
         parent = await skill_revision_mutations.prepare_mutation_parent(
             db, skill=old, user_id=user.id
@@ -134,6 +150,7 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
             skill=old,
             user_id=user.id,
             operation="marketplace_update",
+            replace_requirements=review is not None,
             parent_revision_id=parent.parent_revision_id,
         )
         skill = old
@@ -161,7 +178,7 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
         source_kind="marketplace_import",
         allow_llm_generation=False,
     )
-    return skill, change, {"marketplace_installation_id": str(result.id)}
+    return skill, change, {"marketplace_installation_id": str(result.id)}, review, result
 
 
 async def draft(db, ctx, authz, data: Builder, *, apply=None):

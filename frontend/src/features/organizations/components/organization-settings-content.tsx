@@ -1,5 +1,6 @@
 'use client'
 
+import { ExecutionTimezoneSection } from '@/features/feature-settings/components/execution-timezone-section'
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
@@ -26,6 +27,7 @@ import { DesignScope } from '@/components/ui/design-scope'
 import { useOrgSectionSave } from './use-org-section-save'
 import { OrgPolicySection } from './org-policy-section'
 import { OrgMemoryRecallSection } from './org-memory-recall-section'
+import { OrgWebSection } from './org-web-section'
 import { OrgResearchSearchSection } from './org-research-search-section'
 import { OrgRetentionSection } from './org-retention-section'
 
@@ -59,6 +61,8 @@ function OrganizationSettingsBody({ organization }: { organization: Organization
       <OrgPolicySection view={view} canEdit={access.canManagePolicy} />
       <OrganizationFeaturesSection orgId={view.id} canEdit={access.canManagePolicy} />
       {access.canManagePolicy && <OrgResearchSearchSection orgId={view.id} />}
+      {access.canManagePolicy && <OrgWebSection orgId={view.id} />}
+      {access.canManagePolicy && <ExecutionTimezoneSection orgId={view.id} />}
       <OrgMemoryRecallSection orgId={view.id} canEdit={access.canManagePolicy} />
       <OrgRetentionSection orgId={view.id} canEdit={access.canManagePolicy} />
       {access.canViewUsage ? (

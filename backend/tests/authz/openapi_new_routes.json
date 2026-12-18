@@ -1705,6 +1705,47 @@
         ]
       }
     },
+    "/api/agents/prompt-preview": {
+      "post": {
+        "operationId": "post_prompt_preview_api_agents_prompt_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Prompt Preview",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/agents/readiness-summary": {
       "post": {
         "operationId": "readiness_summary_api_agents_readiness_summary_post",
@@ -13296,6 +13337,59 @@
         ]
       }
     },
+    "/api/marketplace/items/{item_id}/install-plan": {
+      "post": {
+        "operationId": "plan_install_api_marketplace_items__item_id__install_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan Install",
+        "tags": [
+          "marketplace"
+        ]
+      }
+    },
     "/api/marketplace/items/{item_id}/tenant-publication": {
       "delete": {
         "operationId": "withdraw_tenant_publication_api_marketplace_items__item_id__tenant_publication_delete",
@@ -14712,6 +14806,66 @@
         "summary": "Set Active Organization",
         "tags": [
           "organizations"
+        ]
+      }
+    },
+    "/api/me/execution-timezone": {
+      "get": {
+        "operationId": "read_my_timezone_api_me_execution_timezone_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimezoneChoice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read My Timezone",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "save_my_timezone_api_me_execution_timezone_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimezoneChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimezoneChoice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save My Timezone",
+        "tags": [
+          "settings"
         ]
       }
     },
@@ -17942,6 +18096,116 @@
         ]
       }
     },
+    "/api/orgs/{org_id}/execution-timezone": {
+      "get": {
+        "operationId": "read_execution_timezone_api_orgs__org_id__execution_timezone_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTimezone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Execution Timezone",
+        "tags": [
+          "organization administration"
+        ]
+      },
+      "put": {
+        "operationId": "set_execution_timezone_api_orgs__org_id__execution_timezone_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimezoneChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTimezone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Execution Timezone",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
     "/api/orgs/{org_id}/features": {
       "get": {
         "operationId": "get_organization_features_api_orgs__org_id__features_get",
@@ -19581,6 +19845,49 @@
         ]
       }
     },
+    "/api/orgs/{org_id}/research-readiness": {
+      "get": {
+        "operationId": "get_readiness_api_orgs__org_id__research_readiness_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Readiness",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
     "/api/orgs/{org_id}/research-search-policy": {
       "get": {
         "operationId": "get_research_search_policy_api_orgs__org_id__research_search_policy_get",
@@ -19686,6 +19993,116 @@
           }
         },
         "summary": "Put Research Search Policy",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/research-web-policy": {
+      "get": {
+        "operationId": "get_web_policy_api_orgs__org_id__research_web_policy_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Web Policy",
+        "tags": [
+          "organization administration"
+        ]
+      },
+      "put": {
+        "operationId": "put_web_policy_api_orgs__org_id__research_web_policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Web Policy",
         "tags": [
           "organization administration"
         ]
@@ -28797,6 +29214,100 @@
         ]
       }
     },
+    "/api/skills/{skill_id}/tool-requirements": {
+      "get": {
+        "operationId": "get_tool_requirements_api_skills__skill_id__tool_requirements_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequirementView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tool Requirements",
+        "tags": [
+          "skills"
+        ]
+      },
+      "put": {
+        "operationId": "put_tool_requirements_api_skills__skill_id__tool_requirements_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Requirements"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequirementView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Tool Requirements",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
     "/api/skills/{skill_id}/usage": {
       "get": {
         "operationId": "get_skill_usage_api_skills__skill_id__usage_get",
@@ -33748,6 +34259,181 @@
           }
         },
         "summary": "Put Roles",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/search-settings/tavily": {
+      "get": {
+        "operationId": "get_company_search_api_tenants__tenant_id__search_settings_tavily_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Company Search",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "set_company_search_api_tenants__tenant_id__search_settings_tavily_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanySearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Company Search",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/search-settings/tavily/probe": {
+      "post": {
+        "operationId": "probe_company_search_api_tenants__tenant_id__search_settings_tavily_probe_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "pattern": "^[!-~]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Probe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Company Search",
         "tags": [
           "company administration"
         ]
@@ -38893,6 +39579,18 @@
             }
           ],
           "title": "Uimessageid"
+        },
+        "unconfirmedEffect": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unconfirmedeffect"
         }
       },
       "required": [
@@ -43651,6 +44349,35 @@
       "title": "Bind",
       "type": "object"
     },
+    "BindingGroup": {
+      "properties": {
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Operations",
+          "type": "array"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "paths",
+        "required",
+        "operations"
+      ],
+      "title": "BindingGroup",
+      "type": "object"
+    },
     "Body_create_upload_api_uploads_post": {
       "properties": {
         "file": {
@@ -45012,6 +45739,46 @@
         }
       },
       "title": "CompanyRuntimeSettings",
+      "type": "object"
+    },
+    "CompanySearch": {
+      "additionalProperties": false,
+      "properties": {
+        "credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Id"
+        },
+        "mode": {
+          "enum": [
+            "bound",
+            "disabled"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "unit_price": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UnitPrice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "title": "CompanySearch",
       "type": "object"
     },
     "CompanySharedCredentialResponse": {
@@ -47245,6 +48012,35 @@
     },
     "CreateAgentFromBlueprintIn": {
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
         "credential_bindings": {
           "additionalProperties": {
             "format": "uuid",
@@ -47262,6 +48058,26 @@
           ],
           "title": "Dependency Strategy",
           "type": "string"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
         },
         "model_fallback_ids": {
           "anyOf": [
@@ -47300,6 +48116,18 @@
             }
           ],
           "title": "Name"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
         }
       },
       "title": "CreateAgentFromBlueprintIn",
@@ -52538,6 +53366,35 @@
     },
     "InstallMarketplaceItemIn": {
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
         "credential_bindings": {
           "additionalProperties": {
             "format": "uuid",
@@ -52545,6 +53402,26 @@
           },
           "title": "Credential Bindings",
           "type": "object"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
         },
         "install_missing_credentials": {
           "default": "needs_setup",
@@ -52575,6 +53452,18 @@
             }
           ],
           "title": "Name Override"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
         },
         "version_id": {
           "anyOf": [
@@ -53591,6 +54480,16 @@
           "format": "uuid",
           "title": "Item Id",
           "type": "string"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReviewedPaths"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "version_id": {
           "format": "uuid",
@@ -58945,6 +59844,17 @@
           ],
           "title": "Tool Calls"
         },
+        "tool_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Name"
+        },
         "usage": {
           "anyOf": [
             {
@@ -61898,6 +62808,35 @@
       "title": "OrganizationSummary",
       "type": "object"
     },
+    "OrganizationTimezone": {
+      "additionalProperties": false,
+      "properties": {
+        "timezone": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Timezone"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timezone",
+        "updated_at"
+      ],
+      "title": "OrganizationTimezone",
+      "type": "object"
+    },
     "OrganizationView": {
       "properties": {
         "id": {
@@ -62308,6 +63247,73 @@
       ],
       "type": "string"
     },
+    "Path": {
+      "additionalProperties": false,
+      "properties": {
+        "can_exclude": {
+          "default": false,
+          "title": "Can Exclude",
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "agent",
+            "skill",
+            "mcp",
+            "tool"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "logical_key": {
+          "pattern": "^[a-z][a-z0-9._-]{0,79}$",
+          "title": "Logical Key",
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Operations",
+          "type": "array"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "inspection_required",
+            "binding_required",
+            "depth_exceeded",
+            "consent_required",
+            "excluded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_key",
+        "kind",
+        "version",
+        "path",
+        "required",
+        "operations",
+        "status"
+      ],
+      "title": "Path",
+      "type": "object"
+    },
     "PendingCount": {
       "properties": {
         "count": {
@@ -62472,6 +63478,142 @@
         "after_paragraph"
       ],
       "title": "PlacedWordTable",
+      "type": "object"
+    },
+    "PlanRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
+        },
+        "installation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Installation Id"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version Id"
+        }
+      },
+      "title": "PlanRequest",
+      "type": "object"
+    },
+    "PlanView": {
+      "properties": {
+        "accounts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Accounts",
+          "type": "object"
+        },
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Bindings",
+          "type": "object"
+        },
+        "bindings_required": {
+          "items": {
+            "$ref": "#/components/schemas/BindingGroup"
+          },
+          "title": "Bindings Required",
+          "type": "array"
+        },
+        "choices": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object"
+          },
+          "title": "Choices",
+          "type": "object"
+        },
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "dependencies": {
+          "items": {
+            "$ref": "#/components/schemas/Path"
+          },
+          "title": "Dependencies",
+          "type": "array"
+        },
+        "digest": {
+          "title": "Digest",
+          "type": "string"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "plan_id": {
+          "format": "uuid",
+          "title": "Plan Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plan_id",
+        "client_request_id",
+        "digest",
+        "expires_at",
+        "dependencies",
+        "bindings_required",
+        "enabled",
+        "choices",
+        "accounts",
+        "bindings"
+      ],
+      "title": "PlanView",
       "type": "object"
     },
     "PlatformTenantCreate": {
@@ -62996,6 +64138,43 @@
       "title": "PreviewChange",
       "type": "object"
     },
+    "PreviewContext": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "default": "chat",
+          "enum": [
+            "chat",
+            "trigger"
+          ],
+          "title": "Entry",
+          "type": "string"
+        },
+        "research_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "standard",
+                "extended",
+                "deep"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Research Mode"
+        },
+        "timezone": {
+          "default": "UTC",
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "title": "PreviewContext",
+      "type": "object"
+    },
     "PreviewDecision": {
       "properties": {
         "decision": {
@@ -63026,6 +64205,109 @@
         "decision"
       ],
       "title": "PreviewDecision",
+      "type": "object"
+    },
+    "PreviewInput": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Id"
+        },
+        "context": {
+          "$ref": "#/components/schemas/PreviewContext",
+          "default": {
+            "entry": "chat",
+            "timezone": "UTC"
+          }
+        },
+        "draft": {
+          "$ref": "#/components/schemas/AgentUpdate"
+        }
+      },
+      "required": [
+        "draft"
+      ],
+      "title": "PreviewInput",
+      "type": "object"
+    },
+    "PreviewOutput": {
+      "properties": {
+        "blocks": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Blocks",
+          "type": "array"
+        },
+        "estimated": {
+          "default": true,
+          "title": "Estimated",
+          "type": "boolean"
+        },
+        "estimated_tokens": {
+          "title": "Estimated Tokens",
+          "type": "integer"
+        },
+        "excluded": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Excluded",
+          "type": "array"
+        },
+        "tools": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Tools",
+          "type": "array"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "version",
+        "blocks",
+        "tools",
+        "excluded",
+        "warnings",
+        "estimated_tokens"
+      ],
+      "title": "PreviewOutput",
       "type": "object"
     },
     "PreviewTestRequest": {
@@ -63168,6 +64450,79 @@
         "id"
       ],
       "title": "PrincipalView",
+      "type": "object"
+    },
+    "Probe": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm_cost": {
+          "title": "Confirm Cost",
+          "type": "boolean"
+        },
+        "credential_id": {
+          "format": "uuid",
+          "title": "Credential Id",
+          "type": "string"
+        },
+        "expected_price": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UnitPrice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Revision"
+        }
+      },
+      "required": [
+        "credential_id",
+        "confirm_cost"
+      ],
+      "title": "Probe",
+      "type": "object"
+    },
+    "ProbeResult": {
+      "properties": {
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Latency Ms"
+        },
+        "outcome": {
+          "title": "Outcome",
+          "type": "string"
+        },
+        "tested_at": {
+          "format": "date-time",
+          "title": "Tested At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "latency_ms",
+        "tested_at"
+      ],
+      "title": "ProbeResult",
       "type": "object"
     },
     "ProfileUpdateRequest": {
@@ -63384,6 +64739,31 @@
         "mode"
       ],
       "title": "ProposalRequest",
+      "type": "object"
+    },
+    "ProviderState": {
+      "properties": {
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "ready",
+        "reason"
+      ],
+      "title": "ProviderState",
       "type": "object"
     },
     "PublicChatResourceReference": {
@@ -64031,6 +65411,33 @@
       "title": "ReadAllResult",
       "type": "object"
     },
+    "Readiness": {
+      "properties": {
+        "providers": {
+          "additionalProperties": {
+            "$ref": "#/components/schemas/ProviderState"
+          },
+          "title": "Providers",
+          "type": "object"
+        },
+        "remaining": {
+          "title": "Remaining",
+          "type": "integer"
+        },
+        "resets_at": {
+          "format": "date-time",
+          "title": "Resets At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "providers",
+        "remaining",
+        "resets_at"
+      ],
+      "title": "Readiness",
+      "type": "object"
+    },
     "ReadinessAction": {
       "properties": {
         "type": {
@@ -64210,6 +65617,30 @@
           ],
           "title": "Result",
           "type": "string"
+        },
+        "search_accounts": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "propertyNames": {
+                "enum": [
+                  "tavily",
+                  "searxng",
+                  "owner",
+                  "caller",
+                  "company",
+                  "operator"
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Search Accounts"
         }
       },
       "required": [
@@ -64971,6 +66402,130 @@
       "title": "RequiredDetectorReadiness",
       "type": "object"
     },
+    "Requirement": {
+      "additionalProperties": false,
+      "properties": {
+        "exposure": {
+          "const": "skill",
+          "title": "Exposure",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "tool",
+            "mcp"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "logical_key": {
+          "pattern": "^[a-z][a-z0-9._-]{0,79}$",
+          "title": "Logical Key",
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "enum": [
+              "read",
+              "write",
+              "send",
+              "delete"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Operations",
+          "type": "array"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_key",
+        "kind",
+        "target_id",
+        "required",
+        "exposure",
+        "operations"
+      ],
+      "title": "Requirement",
+      "type": "object"
+    },
+    "RequirementView": {
+      "additionalProperties": false,
+      "properties": {
+        "affected_links": {
+          "title": "Affected Links",
+          "type": "integer"
+        },
+        "etag": {
+          "title": "Etag",
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/components/schemas/Requirement"
+          },
+          "maxItems": 100,
+          "title": "Requirements",
+          "type": "array"
+        },
+        "revision_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revision Id"
+        },
+        "unresolved": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Unresolved",
+          "type": "object"
+        }
+      },
+      "required": [
+        "requirements",
+        "etag",
+        "revision_id",
+        "affected_links",
+        "unresolved"
+      ],
+      "title": "RequirementView",
+      "type": "object"
+    },
+    "Requirements": {
+      "additionalProperties": false,
+      "properties": {
+        "requirements": {
+          "items": {
+            "$ref": "#/components/schemas/Requirement"
+          },
+          "maxItems": 100,
+          "title": "Requirements",
+          "type": "array"
+        }
+      },
+      "required": [
+        "requirements"
+      ],
+      "title": "Requirements",
+      "type": "object"
+    },
     "ResearchSearchPolicy": {
       "additionalProperties": false,
       "description": "Providers are attempted in the configured order. Each dispatch consumes one attempt.",
@@ -65416,6 +66971,73 @@
         "purges_last_24h"
       ],
       "title": "RetentionStats",
+      "type": "object"
+    },
+    "ReviewedPaths": {
+      "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
+        }
+      },
+      "title": "ReviewedPaths",
       "type": "object"
     },
     "RevocationStats": {
@@ -69988,6 +71610,82 @@
         }
       },
       "title": "SavedOfficeAppearance",
+      "type": "object"
+    },
+    "SearchView": {
+      "properties": {
+        "configured": {
+          "title": "Configured",
+          "type": "boolean"
+        },
+        "credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Id"
+        },
+        "designated_org_count": {
+          "title": "Designated Org Count",
+          "type": "integer"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "bound",
+                "disabled"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mode"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "unit_price": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/UnitPrice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "credential_id",
+        "unit_price",
+        "configured",
+        "reason",
+        "designated_org_count",
+        "updated_at"
+      ],
+      "title": "SearchView",
       "type": "object"
     },
     "Selection": {
@@ -77392,6 +79090,29 @@
       "title": "TextPart",
       "type": "object"
     },
+    "TimezoneChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "timezone": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Timezone"
+        }
+      },
+      "required": [
+        "timezone"
+      ],
+      "title": "TimezoneChoice",
+      "type": "object"
+    },
     "TodoPolicyV1": {
       "additionalProperties": false,
       "description": "Todo middleware selection persisted in RuntimePolicyV1.",
@@ -80205,6 +81926,27 @@
       "title": "TurnTraceResponse",
       "type": "object"
     },
+    "UnitPrice": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "pattern": "^(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,8})?$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "const": "USD",
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "title": "UnitPrice",
+      "type": "object"
+    },
     "UnreadCount": {
       "properties": {
         "by_org": {
@@ -80228,6 +81970,67 @@
     },
     "UpdateMarketplaceInstallationIn": {
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
+        },
         "strategy": {
           "enum": [
             "overwrite",
@@ -81413,6 +83216,67 @@
         "source"
       ],
       "title": "VideoPart",
+      "type": "object"
+    },
+    "WebPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_domains": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Allowed Domains",
+          "type": "array"
+        },
+        "fetch_enabled": {
+          "default": false,
+          "title": "Fetch Enabled",
+          "type": "boolean"
+        },
+        "general_search_enabled": {
+          "default": false,
+          "title": "General Search Enabled",
+          "type": "boolean"
+        },
+        "max_mode": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "extended",
+            "deep"
+          ],
+          "title": "Max Mode",
+          "type": "string"
+        },
+        "monthly_fetch_limit": {
+          "default": 0,
+          "maximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Monthly Fetch Limit",
+          "type": "integer"
+        }
+      },
+      "title": "WebPolicy",
+      "type": "object"
+    },
+    "WebView": {
+      "properties": {
+        "policy": {
+          "$ref": "#/components/schemas/WebPolicy"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "policy",
+        "updated_at"
+      ],
+      "title": "WebView",
       "type": "object"
     },
     "Word": {

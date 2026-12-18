@@ -491,3 +491,27 @@ async def test_scheduling_never_commits_or_loses_the_memory_being_saved(
         payload=memory_service.MemoryRecordCreate(scope="user", content="그래도 저장된다"),
     )
     assert saved is not None and saved.content == "그래도 저장된다"
+
+
+@pytest.mark.parametrize("stage", ["read", "persist"])
+async def test_consolidation_revoked(db: AsyncSession, stage: str):
+    await _seed_agent(db)
+    await _enable(db)
+    a, b = await _add(db, _record("보고서는 표로 정리한다"), _record("보고서는 표로 정리한다."))
+    context = unit_context(TEST_USER_ID)
+    inputs = await mc.gather(db, context, None)
+    settings = await db.get_one(UserMemorySettings, TEST_USER_ID)
+    if stage == "read":
+        settings.memory_read_enabled = False
+        await db.commit()
+
+    async def model(system, user):
+        assert stage != "read"
+        settings.approval_mode = "read_only"
+        await db.commit()
+        return await _reply(merge=[{"ids": [_sid(inputs, a), _sid(inputs, b)]}])(system, user)
+
+    outcome = await mc.run_consolidation(db, context, agent_id=None, model_call=model)
+    assert outcome.outcome == "skipped"
+    assert await db.scalar(select(MemoryProposal)) is None
+    assert a.status == b.status == "active"

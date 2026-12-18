@@ -55,7 +55,9 @@ export function ReadinessPanel({
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground" aria-live="polite">
-        {t(`summary.${readiness.overall}`, { count: pendingConnections(readiness.items) })}
+        {readiness.overall === 'ready' && readiness.items.some((item) => item.search_accounts)
+          ? t('search.hint')
+          : t(`summary.${readiness.overall}`, { count: pendingConnections(readiness.items) })}
       </p>
       <ul className="space-y-2">
         {readiness.items.map((item, index) => (

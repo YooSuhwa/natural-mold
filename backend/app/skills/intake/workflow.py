@@ -569,10 +569,11 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
             return await attachments.unpack(db, ctx, row, entries, proof)
     created = None
     extra = {}
+    review_plan = market_installation = None
     if row.source == "marketplace":
         from .sources import Market, market
 
-        skill, created, extra = await market(
+        skill, created, extra, review_plan, market_installation = await market(
             db, ctx, user, authz, Market.model_validate(row.source_ref["market"]), apply=row
         )
     elif row.source == "builder":
@@ -646,6 +647,11 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
         "decision_digest": proof.decision_digest,
         "report_digest": proof.report_digest,
     }
+    if review_plan and market_installation:
+        from app.marketplace.installation_pins import complete_skill
+
+        await db.flush()
+        await complete_skill(db, ctx, review_plan, market_installation, skill)
     await audit(db, row, "committed", ctx.user_id)
     await db.commit()
     shutil.rmtree(stage(row).parent, ignore_errors=True)

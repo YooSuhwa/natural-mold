@@ -10,6 +10,7 @@ import type {
   CatalogOverride,
   InvitationCreate,
   OrgRetentionUpdate,
+  WebPolicy,
   ResearchSearchPolicy,
 } from '@/lib/types/org-governance'
 import { useSession } from '@/lib/auth/session'
@@ -51,6 +52,20 @@ export function useOrgRetention(orgId: string | null | undefined) {
   return useOrgQuery(keys.retention(orgId), orgId, orgGovernanceApi.getRetention)
 }
 
+export function useResearchWeb(orgId: string) {
+  const query = useOrgQuery([...keys.researchSearch(orgId), 'web'], orgId, orgGovernanceApi.getWeb)
+  const readiness = useOrgQuery(
+    [...keys.researchSearch(orgId), 'readiness'],
+    orgId,
+    orgGovernanceApi.getReadiness,
+  )
+  const save = useGovernanceWrite(
+    orgId,
+    ({ data, version }: { data: WebPolicy; version: string }) =>
+      orgGovernanceApi.putWeb(orgId, data, version),
+  )
+  return { query, readiness, save }
+}
 export function useResearchSearch(orgId: string) {
   return useOrgQuery(keys.researchSearch(orgId), orgId, orgGovernanceApi.getResearchSearch)
 }

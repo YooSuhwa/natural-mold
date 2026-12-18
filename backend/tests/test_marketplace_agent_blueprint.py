@@ -352,9 +352,20 @@ async def test_publish_install_overwrite_and_create_preserve_runtime_policy(
     assert first_version is not None
     assert first_version.payload["agent"]["runtime_policy"] == first_policy
 
+    async def reviewed(mode):
+        response = await client.post(f"/api/marketplace/items/{item_id}/install-plan", json={})
+        assert response.status_code == 200, response.text
+        plan = response.json()
+        assert [p["path"] for p in plan["dependencies"]] == ["root"]
+        return {
+            "install_mode": mode,
+            "consents": ["root"],
+            **{k: plan[k] for k in ("plan_id", "digest", "client_request_id")},
+        }
+
     install_response = await client.post(
         f"/api/marketplace/items/{item_id}/install",
-        json={"install_mode": "new_copy"},
+        json=await reviewed("new_copy"),
     )
 
     assert install_response.status_code == 201, install_response.text
@@ -377,7 +388,7 @@ async def test_publish_install_overwrite_and_create_preserve_runtime_policy(
     assert version_response.status_code == 200, version_response.text
     overwrite_response = await client.post(
         f"/api/marketplace/items/{item_id}/install",
-        json={"install_mode": "overwrite_existing"},
+        json=await reviewed("overwrite_existing"),
     )
     assert overwrite_response.status_code == 201, overwrite_response.text
     assert overwrite_response.json()["installed_agent_blueprint_id"] == blueprint_id

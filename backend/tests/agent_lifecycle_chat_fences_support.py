@@ -7,6 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.execution_access import utc
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.conversation import Conversation
@@ -21,7 +22,7 @@ from app.services.agent_execution_owner import OwnedExecutionRequest
 from app.services.conversation_run_cancellation_recovery import (
     finalize_workerless_cancel_before_start,
 )
-from app.services.execution_contract.admission import transition
+from app.services.execution_contract.admission import request_for_run, transition
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
@@ -75,11 +76,21 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
     )
     assert run is not None
     assert parent_run.metadata_json is not None
+    request = await request_for_run(db, parent.run_id)
+    assert request is not None and await request_for_run(db, accepted.run_id) is request
+    basis = [str(request.request_id), utc(request.accepted_at).isoformat(), request.timezone, True]
+    assert parent_run.metadata_json["basic_tools_v2"] == basis
+    assert parent_run.metadata_json["search_version"] == 2
     assert (run.source, run.parent_run_id, run.interrupt_id, run.metadata_json) == (
         "resume",
         parent.run_id,
         "interrupt-1",
-        {"protocol": "langgraph_v3", FEATURE_SNAPSHOT: parent_run.metadata_json[FEATURE_SNAPSHOT]},
+        {
+            "protocol": "langgraph_v3",
+            FEATURE_SNAPSHOT: parent_run.metadata_json[FEATURE_SNAPSHOT],
+            "basic_tools_v2": basis,
+            "search_version": 2,
+        },
     )
     assert {item.agent_id_snapshot for item in participants} == {root.id, child.id}
 

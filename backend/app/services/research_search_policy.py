@@ -16,16 +16,13 @@ from app.schemas.research_search import (
     SearchProvider,
 )
 from app.tenancy.limit_usage import Subject, limit_states, period_of
+from app.tools.search_errors import SearchPolicyError as SearchPolicyError
 
 ResearchSearchActor = Subject
 Provider = SearchProvider
 
 
-class SearchPolicyError(ValueError):
-    """Terminal failure with a public message that carries no provider configuration."""
-
-
-async def _policy(
+async def authorized_policy(
     db: AsyncSession, actor: ResearchSearchActor, *, lock: bool
 ) -> tuple[Tenant, ResearchSearchPolicy | None]:
     if lock:
@@ -66,48 +63,50 @@ async def load_plan(actor: ResearchSearchActor | None) -> tuple[Provider, ...]:
     if actor is None:
         raise SearchPolicyError("Research search requires an authorized organization")
     async with tenant_session(actor) as db:
-        _, policy = await _policy(db, actor, lock=False)
+        _, policy = await authorized_policy(db, actor, lock=False)
         if policy is None or not policy.providers:
             raise SearchPolicyError("Organization research search providers are not enabled")
         return policy.providers
 
 
-async def reserve_attempt(
-    actor: ResearchSearchActor | None, provider: Provider, *, legacy_tavily: bool = False
-) -> str | None:
-    """Commit one authorized attempt before HTTP, retaining the charge on unknown outcomes.
-
-    The previously published Tavily tool keeps its operator-hosted default only for
-    organizations that have never set a research search policy.
-    """
+async def reserve_attempt(actor: ResearchSearchActor | None, provider: Provider) -> str | None:
+    """Commit one authorized attempt before HTTP, retaining the charge on unknown outcomes."""
     if actor is None:
         raise SearchPolicyError("Research search requires an authorized organization")
     async with tenant_session(actor) as db, db.begin():
-        tenant, policy = await _policy(db, actor, lock=True)
-        if policy is None:
-            if not legacy_tavily or provider != "tavily":
-                raise SearchPolicyError("Organization research search providers are not enabled")
-        elif provider not in policy.providers:
-            raise SearchPolicyError("Research search provider is not permitted")
-        if any(state.exceeded for state in await limit_states(db, actor)):
-            raise SearchPolicyError("Organization spend limit is exhausted")
-        if policy is None:
-            return None
-        if policy.monthly_attempt_limit == 0:
-            raise SearchPolicyError("Organization research search budget is exhausted")
-        month_start = period_of(tenant.settings).start
-        counter = await db.get(ResearchSearchUsage, (actor.tenant_id, actor.org_id, month_start))
-        if counter is None:
-            db.add(
-                ResearchSearchUsage(
-                    tenant_id=actor.tenant_id,
-                    org_id=actor.org_id,
-                    month_start=month_start,
-                    attempts=1,
-                )
+        tenant, policy = await authorized_policy(db, actor, lock=True)
+        return await reserve_quota(db, actor, provider, tenant, policy)
+
+
+async def reserve_quota(
+    db: AsyncSession,
+    actor: ResearchSearchActor,
+    provider: Provider,
+    tenant: Tenant,
+    policy: ResearchSearchPolicy | None,
+) -> str | None:
+    """Consume a slot under the caller’s tenant read lock and organization write lock."""
+    if policy is None:
+        raise SearchPolicyError("Organization research search providers are not enabled")
+    if provider not in policy.providers:
+        raise SearchPolicyError("Research search provider is not permitted")
+    if any(state.exceeded for state in await limit_states(db, actor)):
+        raise SearchPolicyError("Organization spend limit is exhausted")
+    if policy.monthly_attempt_limit == 0:
+        raise SearchPolicyError("Organization research search budget is exhausted")
+    month_start = period_of(tenant.settings).start
+    counter = await db.get(ResearchSearchUsage, (actor.tenant_id, actor.org_id, month_start))
+    if counter is None:
+        db.add(
+            ResearchSearchUsage(
+                tenant_id=actor.tenant_id,
+                org_id=actor.org_id,
+                month_start=month_start,
+                attempts=1,
             )
-        elif counter.attempts >= policy.monthly_attempt_limit:
-            raise SearchPolicyError("Organization research search budget is exhausted")
-        else:
-            counter.attempts += 1
-        return policy.searxng_endpoint if provider == "searxng" else None
+        )
+    elif counter.attempts >= policy.monthly_attempt_limit:
+        raise SearchPolicyError("Organization research search budget is exhausted")
+    else:
+        counter.attempts += 1
+    return policy.searxng_endpoint if provider == "searxng" else None

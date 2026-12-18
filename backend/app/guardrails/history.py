@@ -29,7 +29,7 @@ from langchain_core.messages import (
 )
 from langgraph.config import get_config
 
-from app.guardrails.public_sources import OMITTED, PUBLIC_WEB_TOOLS, has_signed_link
+from app.guardrails.public_sources import OMITTED, has_signed_link
 from app.schemas.conversation_graph_input import (
     CHECKPOINT_BLOCK_MARKER,
     STEER_INPUT_MARKER,
@@ -337,9 +337,14 @@ def viewer_copy(
                 message.tool_call_id in denied_results
                 and not message.response_metadata.get(BLOCKED_RESULT)
             )
+            or has_signed_link(message.artifact)
             or (
-                message.name in PUBLIC_WEB_TOOLS
-                and (has_signed_link(message.content) or has_signed_link(message.artifact))
+                not (
+                    message.name == "read_file"
+                    and isinstance(message.content, str)
+                    and message.artifact is None
+                )
+                and has_signed_link(message.content)
             )
         ):
             safe[index] = ToolMessage(

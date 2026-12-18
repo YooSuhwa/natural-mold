@@ -135,6 +135,31 @@ def _project_message_display_values(msg: BaseMessage) -> tuple[Any, Any]:
     return projected["content"], projected["tool_calls"]
 
 
+def project_tool_sources(messages: list[MessageResponse]) -> None:
+    """Only attribute a result to a unique call visible in this assistant turn."""
+    from app.guardrails.public_sources import OMITTED, has_signed_link
+
+    pending: dict[str, str | None] = {}
+    for row in messages:
+        if row.role != "tool":
+            pending.clear()
+            if row.role == "assistant":
+                for call in row.tool_calls or []:
+                    identifier = call.get("id")
+                    name = call.get("name")
+                    if isinstance(identifier, str) and identifier:
+                        allowed = isinstance(name, str) and re.fullmatch(
+                            r"[A-Za-z0-9_-]{1,128}", name
+                        )
+                        pending[identifier] = (
+                            name if allowed and identifier not in pending else None
+                        )
+            continue
+        row.tool_name = pending.pop(row.tool_call_id or "", None)
+        if has_signed_link(row.content):
+            row.content = OMITTED
+
+
 def langchain_messages_to_response(
     messages: list[BaseMessage],
     conversation_id: uuid.UUID,
@@ -189,6 +214,7 @@ def langchain_messages_to_response(
             )
         )
 
+    project_tool_sources(results)
     return results
 
 

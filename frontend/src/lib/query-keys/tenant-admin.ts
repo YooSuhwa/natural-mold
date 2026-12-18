@@ -9,6 +9,7 @@ export const tenantAdminKeys = {
   invitations: (tenantId: string, cursor: string | null) =>
     ['tenant-admin', tenantId, 'invitations', cursor] as const,
   models: (tenantId: string) => ['tenant-admin', tenantId, 'models'] as const,
+  search: (tenantId: string) => ['tenant-admin', tenantId, 'search-settings'] as const,
   credentials: (tenantId: string) => ['tenant-admin', tenantId, 'credentials'] as const,
   catalog: (tenantId: string) => ['tenant-admin', tenantId, 'catalog-policy'] as const,
   llm: (tenantId: string) => ['tenant-admin', tenantId, 'llm-settings'] as const,

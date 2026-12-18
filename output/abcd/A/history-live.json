@@ -1,0 +1,132 @@
+{
+  "date": "2026-12-18",
+  "timezone": "Asia/Seoul",
+  "before_commit": "49febac321c71d09f2dfa1254ff515b834219133",
+  "after_commit": "f293afb8f2ecd5f1b3fc1d5fae8e6cf9bed3ed1b",
+  "model": "LiteLLM gpt-5.4-mini",
+  "search": "Local timeout after reservation. No external Tavily request.",
+  "comparison": "Independent conversations in two isolated databases. Only the suggestion had matching request and response ID hashes across the two tests. Costs reflect each LiteLLM response.",
+  "before": {
+    "total": {
+      "http_200": 3,
+      "kinds": {
+        "chat": 2,
+        "followup": 1
+      },
+      "tokens": 15971,
+      "usd": "0.00712425",
+      "usage_rows": 3
+    },
+    "calls": [
+      {
+        "case": "unconfirmed_search",
+        "kind": "chat",
+        "after": "user",
+        "input": 7790,
+        "output": 24,
+        "usd": "0.00595050"
+      },
+      {
+        "case": "next_answer",
+        "kind": "chat",
+        "after": "user",
+        "input": 7915,
+        "output": 9,
+        "usd": "0.00079275"
+      },
+      {
+        "case": "suggestion",
+        "kind": "followup",
+        "after": "user",
+        "input": 218,
+        "output": 15,
+        "usd": "0.00038100"
+      }
+    ],
+    "spend_events": 3,
+    "settled_events": 3,
+    "daily_totals_match": [
+      "user",
+      "model",
+      "agent"
+    ],
+    "displayed_tool_counts": [
+      1,
+      1
+    ],
+    "tool_invocations": 1,
+    "local_timeout": 1,
+    "search_reservations_unknown": 1,
+    "external_searches": 0,
+    "followup_api": 3,
+    "followup_model": 1,
+    "reopens_after_restart": 4,
+    "additional_model_or_search_requests_on_restore": 0
+  },
+  "after": {
+    "total": {
+      "http_200": 3,
+      "kinds": {
+        "chat": 2,
+        "followup": 1
+      },
+      "tokens": 15990,
+      "usd": "0.00690750",
+      "usage_rows": 3
+    },
+    "calls": [
+      {
+        "case": "unconfirmed_search",
+        "kind": "chat",
+        "after": "user",
+        "input": 7798,
+        "output": 24,
+        "usd": "0.00595650"
+      },
+      {
+        "case": "next_answer",
+        "kind": "chat",
+        "after": "user",
+        "input": 7926,
+        "output": 9,
+        "usd": "0.00080100"
+      },
+      {
+        "case": "suggestion",
+        "kind": "followup",
+        "after": "user",
+        "input": 218,
+        "output": 15,
+        "usd": "0.00015000"
+      }
+    ],
+    "spend_events": 3,
+    "settled_events": 3,
+    "daily_totals_match": [
+      "user",
+      "model",
+      "agent"
+    ],
+    "displayed_tool_counts": [
+      1,
+      0
+    ],
+    "tool_invocations": 1,
+    "local_timeout": 1,
+    "search_reservations_unknown": 1,
+    "external_searches": 0,
+    "followup_api": 3,
+    "followup_model": 1,
+    "reopens_after_restart": 4,
+    "additional_model_or_search_requests_on_restore": 0
+  },
+  "combined": {
+    "http_200": 6,
+    "input_tokens": 31865,
+    "output_tokens": 96,
+    "tokens": 31961,
+    "usd": "0.01403175",
+    "settled_events": 6,
+    "external_searches": 0
+  }
+}

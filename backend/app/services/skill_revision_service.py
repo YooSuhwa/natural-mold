@@ -44,6 +44,7 @@ async def create_revision_for_skill(
     compatibility_result: dict[str, JsonValue] | None = None,
     evaluation_summary: dict[str, JsonValue] | None = None,
     metadata_json: dict[str, JsonValue] | None = None,
+    replace_requirements: bool = False,
 ) -> SkillRevision:
     revision_number = await _next_revision_number(db, skill.id)
     snapshot = await write_skill_revision_snapshot(skill, revision_number=revision_number)
@@ -78,6 +79,10 @@ async def create_revision_for_skill(
     )
     db.add(revision)
     await db.flush()
+    if not replace_requirements:
+        from app.services.skill_requirements import inherit
+
+        await inherit(db, skill, restored_from_revision_id or parent_revision_id, revision.id)
     skill.current_revision_id = revision.id
     await db.flush()
     if operation.startswith("manual_") or operation in ("rollback", "create"):

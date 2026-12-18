@@ -504,7 +504,7 @@ def _wrap_selected_tool(
     )
     wrapped = MCPToolWithRetry(
         t,
-        max_retries=max_retries,
+        max_retries=max_retries if risk.risk_level == ToolRiskLevel.READ_ONLY else 1,
         retry_delay=0.25,
         timeout_seconds=timeout,
         mcp_app_context=app_context,

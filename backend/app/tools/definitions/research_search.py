@@ -16,9 +16,8 @@ from app.services import research_search_policy
 from app.tools.definitions.search_transport import (
     ResearchSearchError,
     SearchUnavailable,
-    provider_post,
+    require_managed_connection,
 )
-from app.tools.definitions.tavily_search import fetch_tavily, hosted_api_key
 from app.tools.domain import ToolDefinition, ToolRunContext
 from app.tools.parameters import FieldDef, FieldKind
 from app.tools.risk import ToolRiskLevel
@@ -35,6 +34,9 @@ class SearchRequest:
 
     @classmethod
     def from_parameters(cls, params: dict[str, Any]) -> SearchRequest:
+        from app.tools.definitions.search_transport import reject_calendar_fields
+
+        reject_calendar_fields(params)
         value = params.get("query")
         if not isinstance(value, str):
             raise ResearchSearchError("A search query is required.")
@@ -123,50 +125,39 @@ def _normalized_results(
 async def _search(
     ctx: ToolRunContext, request: SearchRequest, provider: SearchProvider
 ) -> list[dict[str, Any]]:
-    key = hosted_api_key() if provider == "tavily" else ""
-    endpoint = await research_search_policy.reserve_attempt(ctx.search_actor, provider)
+    from app.services.search_credentials import send_search
+
     period = {"time_range": request.time_range} if request.time_range else {}
-    if provider == "tavily":
-        data = await fetch_tavily(
-            ctx.http_client,
-            key,
-            {
-                "query": request.query,
-                "max_results": request.max_results,
-                "include_published_date": True,
-                "filter_by_published_date": bool(period),
-                **period,
-            },
+    payload: dict[str, Any] = (
+        {
+            "query": request.query,
+            "max_results": request.max_results,
+            "include_published_date": True,
+            "filter_by_published_date": bool(period),
+            **period,
+        }
+        if provider == "tavily"
+        else {"q": request.query, "format": "json", **period}
+    )
+    data = await send_search(ctx.search_actor, provider, payload, ctx.http_client)
+    if provider == "searxng" and not data["results"] and data.get("unresponsive_engines"):
+        errors = data["unresponsive_engines"]
+        if isinstance(errors, list) and all(
+            isinstance(row, list)
+            and len(row) >= 2
+            and isinstance(row[1], str)
+            and row[1].casefold() in {"timeout", "http timeout", "connection error"}
+            for row in errors
+        ):
+            raise SearchUnavailable("Research search is temporarily unavailable. Retry later.")
+        raise ResearchSearchError(
+            "Search engines did not complete the request. Check provider settings."
         )
-    else:
-        if not endpoint:
-            raise ResearchSearchError("The approved search provider is not configured.")
-        data = await provider_post(
-            ctx.http_client,
-            endpoint,
-            data={
-                "q": request.query,
-                "format": "json",
-                **period,
-            },
-        )
-        if not data["results"] and data.get("unresponsive_engines"):
-            errors = data["unresponsive_engines"]
-            if isinstance(errors, list) and all(
-                isinstance(row, list)
-                and len(row) >= 2
-                and isinstance(row[1], str)
-                and row[1].casefold() in {"timeout", "http timeout", "connection error"}
-                for row in errors
-            ):
-                raise SearchUnavailable("Research search is temporarily unavailable. Retry later.")
-            raise ResearchSearchError(
-                "Search engines did not complete the request. Check provider settings."
-            )
     return _normalized_results(data["results"], request, provider)
 
 
 async def run_research_search(ctx: ToolRunContext) -> dict[str, Any]:
+    require_managed_connection(ctx.parameters, ctx.credentials)
     request = SearchRequest.from_parameters(ctx.parameters)
     providers = await research_search_policy.load_plan(ctx.search_actor)
     last_error: SearchUnavailable | None = None

@@ -26,6 +26,25 @@ from app.models.agent_api import AgentApiRun
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.spend_event import SpendEvent
+from app.models.token_usage import TokenUsage
+
+
+def settled_chat_charge_predicate(conversation: Conversation) -> ColumnElement[bool]:
+    """Only the owner's agent calls in this conversation, excluding auxiliary charges."""
+    return and_(
+        TokenUsage.conversation_id == conversation.id,
+        TokenUsage.tenant_id == conversation.tenant_id,
+        TokenUsage.org_id == conversation.org_id,
+        TokenUsage.caller_user_id == conversation.user_id,
+        TokenUsage.agent_id == conversation.agent_id,
+        TokenUsage.run_id.is_not(None),
+        SpendEvent.tenant_id == TokenUsage.tenant_id,
+        SpendEvent.org_id == TokenUsage.org_id,
+        SpendEvent.user_id == TokenUsage.caller_user_id,
+        SpendEvent.agent_id == TokenUsage.agent_id,
+        SpendEvent.settled_at.is_not(None),
+    )
 
 
 @dataclass(frozen=True, slots=True)

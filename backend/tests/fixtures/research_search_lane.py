@@ -35,6 +35,8 @@ SOURCE_TITLE = "Updated research bulletin"
 TAVILY_KEY = "local-fixture-key"
 SEARCH_QUERY = "research bulletin"
 PERIODS = {
+    "E2E_RESEARCH_OVERRIDE": "day",
+    "E2E_RESEARCH_PAID": "day",
     "E2E_RESEARCH_FALLBACK": "month",
     "E2E_RESEARCH_WEEK": "week",
     "E2E_RESEARCH_BLOCKED": "month",
@@ -52,6 +54,28 @@ class ResearchScriptedModel(E2EScriptedChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         text = self._latest_human_text(messages)
+        if "E2E_DEFAULT_TOOLS" in text:
+            if not {"calculator", "resolve_relative_date", "current_datetime"} <= set(
+                self._bound_tool_names
+            ):
+                raise ValueError("Missing default tools")
+            last = messages[-1]
+            if isinstance(last, ToolMessage) and last.name == "calculator":
+                message = AIMessage(content="Default tools complete.")
+            else:
+                period = not isinstance(last, ToolMessage)
+                name = "resolve_relative_date" if period else "calculator"
+                message = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": name,
+                            "id": "call_default_" + name,
+                            "args": {"expression": "지난주" if period else "0.1+0.2"},
+                        }
+                    ],
+                )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         marker = next((name for name in PERIODS if name in text), None)
         if marker is None:
             return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
@@ -83,6 +107,9 @@ class ResearchScriptedModel(E2EScriptedChatModel):
                             "query": SEARCH_QUERY,
                             "time_range": PERIODS[marker],
                             "max_results": 3,
+                            **(
+                                {"provider": "searxng"} if marker == "E2E_RESEARCH_OVERRIDE" else {}
+                            ),
                         },
                     }
                 ],
@@ -139,14 +166,40 @@ def provider_server(port: int) -> Iterator[int]:
             body = self.rfile.read(size)
             if self.path == "/tavily":
                 data = json.loads(body)
+                if (
+                    data == {"query": "connection test", "search_depth": "basic", "max_results": 1}
+                    and self.headers.get("Authorization") == f"Bearer {TAVILY_KEY}"
+                ):
+                    with lock:
+                        calls.append({"provider": "tavily", "status": 200, "time_range": "probe"})
+                    self.reply(200, {"results": []})
+                    return
                 valid = (
                     data.get("query") == SEARCH_QUERY
                     and data.get("max_results") == 3
                     and data.get("filter_by_published_date") is True
+                    and data.get("include_usage") is True
                     and self.headers.get("Authorization") == f"Bearer {TAVILY_KEY}"
                 )
                 provider, period = "tavily", data.get("time_range", "")
                 status, payload = (503 if valid else 400), {"detail": "Fixture unavailable"}
+                if valid and period == "day":
+                    status, payload = (
+                        200,
+                        {
+                            "usage": {"credits": 1},
+                            "results": [
+                                {
+                                    "title": SOURCE_TITLE,
+                                    "url": SOURCE_URL,
+                                    "content": "Published research update from the primary source.",
+                                    "published_date": (
+                                        datetime.now(UTC) - timedelta(hours=1)
+                                    ).isoformat(),
+                                }
+                            ],
+                        },
+                    )
             elif self.path == "/searxng":
                 form = parse_qs(body.decode())
                 valid = (
@@ -259,9 +312,17 @@ def create_app() -> FastAPI:
             async with outbound_http_client(
                 transport=LoopbackProviderTransport(port), ssrf_guard=True
             ) as client:
+
+                @asynccontextmanager
+                async def probe_client(**kwargs: Any) -> AsyncIterator[httpx.AsyncClient]:
+                    async with outbound_http_client(
+                        transport=LoopbackProviderTransport(port), ssrf_guard=True, **kwargs
+                    ) as probe:
+                        yield probe
+
                 with (
+                    patch("app.credentials.tester.outbound_http_client", probe_client),
                     patch.object(tool_factory, "_TOOL_HTTP_CLIENT", client),
-                    patch.object(settings, "tavily_api_key", TAVILY_KEY),
                     patch.dict(PROVIDER_MAP, {"e2e_scripted": ResearchScriptedModel}),
                 ):
                     async with original_lifespan(application):

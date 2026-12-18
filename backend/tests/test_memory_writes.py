@@ -238,3 +238,29 @@ async def test_approving_a_proposal_copies_its_shape_and_records_the_approver(
     assert (record.kind, record.topic, record.origin) == ("preference", "보고서", "agent_inferred")
     assert (record.approval_channel, record.approved_by) == ("proposal", TEST_USER_ID)
     assert proposal.record_id == record.id
+
+
+@pytest.mark.parametrize("stage", ["create", "approve"])
+async def test_read_only_blocks_pending_memory(db: AsyncSession, stage: str):
+    from app.schemas.memory import MemoryProposalCreate
+    from app.services import memory_service
+
+    await _seed_agent(db)
+    await _mode(db, "read_only" if stage == "create" else "approve_all")
+    context = unit_context(TEST_USER_ID)
+    payload = MemoryProposalCreate(scope="user", content=PLAIN)
+    if stage == "create":
+        with pytest.raises(ValidationError):
+            await memory_service.create_memory_proposal(db, context=context, payload=payload)
+        assert await db.scalar(select(MemoryProposal)) is None
+    else:
+        proposal = await memory_service.create_memory_proposal(db, context=context, payload=payload)
+        assert proposal
+        settings = await db.get_one(UserMemorySettings, TEST_USER_ID)
+        settings.approval_mode = "read_only"
+        await db.commit()
+        with pytest.raises(ValidationError):
+            await memory_service.approve_memory_proposal(
+                db, proposal_id=proposal.id, context=context
+            )
+    assert await db.scalar(select(MemoryRecord)) is None

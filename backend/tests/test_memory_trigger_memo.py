@@ -76,7 +76,11 @@ async def _seed(db: AsyncSession, *, run_source: str = "TRIGGER") -> dict[str, A
         conversation_run_id=root.id,
     )
     db.add_all([resumed, run])
-    db.add(UserMemorySettings(user_id=TEST_USER_ID, approval_mode="partial_auto"))
+    db.add(
+        UserMemorySettings(
+            user_id=TEST_USER_ID, approval_mode="partial_auto", trigger_memory_write_policy="auto"
+        )
+    )
     await db.commit()
     return {"agent": agent_id, "trigger": trigger, "run": run, "root": root, "resumed": resumed}
 
@@ -389,3 +393,41 @@ async def test_profile_routes_read_and_write_a_schedule_memo_by_section(
         json={"trigger_id": str(uuid.uuid4()), "lines": [{"text": "x", "section": "tips"}]},
     )
     assert bad.status_code == 404
+
+
+@pytest.mark.parametrize("stage", ["enqueue", "worker", "persist", "approval"])
+async def test_schedule_write_revoked(db: AsyncSession, stage: str):
+    seeded = await _seed(db)
+    trigger, run = seeded["trigger"], seeded["run"]
+    settings = await db.get_one(UserMemorySettings, TEST_USER_ID)
+
+    async def revoke():
+        settings.trigger_memory_write_policy = "off"
+        await db.commit()
+
+    if stage == "enqueue":
+        await revoke()
+        await tm.maybe_schedule(db, trigger, run)
+        assert await db.scalar(select(Job).where(Job.type == tm.TRIGGER_MEMO_JOB)) is None
+        return
+    if stage == "worker":
+        await revoke()
+
+    async def model(system, user):
+        assert stage != "worker"
+        if stage == "persist":
+            await revoke()
+        return await _reply(["4월 자료가 아직 없다"])(system, user)
+
+    outcome = await tm.propose(db, trigger, run, model_call=model)
+    proposal = await db.scalar(select(MemoryProposal))
+    if stage == "approval":
+        assert proposal
+        await revoke()
+        with pytest.raises(ValidationError):
+            await memory_service.approve_memory_proposal(
+                db, proposal_id=proposal.id, context=unit_context(TEST_USER_ID)
+            )
+    else:
+        assert outcome.outcome == "skipped"
+        assert proposal is None
