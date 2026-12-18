@@ -198,6 +198,8 @@ GET	/api/triggers/preview	related	separate-resource
 GET	/api/triggers/summary	related	separate-resource
 DELETE	/api/triggers/{trigger_id}	related	separate-resource
 PATCH	/api/triggers/{trigger_id}	body.target_conversation_id,related	deny-room-id
+POST	/api/skill-intakes/attachment	body.conversation_id	deny-room-id
+POST	/api/skill-intakes/attachment-files	query.conversation_id	deny-room-id
 POST	/api/triggers/{trigger_id}/run-now	related	separate-resource
 GET	/api/triggers/{trigger_id}/runs	related	separate-resource
 GET	/api/uploads/{upload_id}	related	deny-related-row

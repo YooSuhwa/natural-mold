@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.organization import OrganizationMember, TenantMember
+from app.models.organization import OrganizationMember, Tenant, TenantMember
 from app.models.skill import Skill
 from app.models.skill_evaluation import SkillEvaluationRun, SkillEvaluationSet
 from app.models.tool import Tool
@@ -50,7 +50,11 @@ def _stub_llm_credential_resolution() -> None:
 
 @pytest.fixture
 async def target(db: AsyncSession, private_scopes: PrivateScopes, tmp_path: Path) -> Target:
+    from app.skills.intake.paid import pins
+
     own = private_scopes.first
+    tenant = await db.get_one(Tenant, own.tenant_id)
+    tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
     storage = tmp_path / "evaluation-skill"
     storage.mkdir()
     (storage / "SKILL.md").write_text(
@@ -61,6 +65,8 @@ async def target(db: AsyncSession, private_scopes: PrivateScopes, tmp_path: Path
         org_id=own.org_id,
         tenant_id=own.tenant_id,
         name="F2 private evaluation skill",
+        version="read-order-1",
+        content_hash="a" * 64,
         slug="f2-evaluation",
         kind="text",
         storage_path=str(storage / "SKILL.md"),
@@ -82,7 +88,7 @@ async def target(db: AsyncSession, private_scopes: PrivateScopes, tmp_path: Path
         evaluation_set_id=cases.id,
         skill_version="read-order-1",
         skill_content_hash="a" * 64,
-        run_config={"baseline_comparison": False},
+        run_config={"baseline_comparison": False, "pins": pins(skill, cases)},
     )
     db.add(run)
     await db.commit()

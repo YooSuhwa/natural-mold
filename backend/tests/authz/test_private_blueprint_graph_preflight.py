@@ -38,6 +38,10 @@ async def test_tool_graph_preflight_when_late_dependency_resolves(
     denied: bool,
 ) -> None:
     own = private_scopes.first
+    if kind == "skill":
+        tenant = await db.get_one(Tenant, own.tenant_id)
+        tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
+        await db.flush()
     target = private_scopes.second if denied else own
     model = Model(provider="openai", model_name="fixture", display_name="Fixture")
     db.add(model)
