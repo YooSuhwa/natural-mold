@@ -726,6 +726,9 @@ documents:
   - path: output/abcd/B/status.md
     lifecycle: generated-evidence
     status: generated
+  - path: output/abcd/C/status.md
+    lifecycle: generated-evidence
+    status: generated
   - path: output/abcd/D/status.md
     lifecycle: generated-evidence
     status: generated
