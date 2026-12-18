@@ -149,7 +149,6 @@ async def test_rollback_denies_before_files_and_rows(
     except AppError as error:
         assert error.status in {403, 404}
         denied = True
-    # Revision files are immutable. Check the live pointer and the old bytes separately.
     assert skill_file.read_text() == live
     assert skill.storage_path is not None
     current = tmp_path / skill.storage_path

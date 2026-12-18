@@ -200,7 +200,6 @@ async def test_schedule_and_resume(client, db, tmp_path, monkeypatch, system_ori
     await run_job()
     await db.refresh(skill)
     if system_origin:
-        # An owner copy with no platform version cannot inherit catalog trust.
         with pytest.raises(AppError):
             await evidence.verify(db, ctx, skill)
     else:

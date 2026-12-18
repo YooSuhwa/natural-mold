@@ -102,7 +102,6 @@ async def read(db, ctx, data, *, staged_hash=None):
     if staged_hash is not None and staged_hash != row.content_hash:
         raise workflow.conflict()
     if expired and staged_hash and row.state == "expired" and row.source_ref.get("auto_purged"):
-        # Only a previously staged intake can use the receipt left by scheduled GC.
         return None
     if row.state != "uploaded" or (expired and staged_hash is None):
         raise workflow.conflict()

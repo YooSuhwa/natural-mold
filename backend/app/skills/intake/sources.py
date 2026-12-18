@@ -94,7 +94,6 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
         payload = version.payload or {}
         name = old.name if old else payload.get("name") or item.name
         if data.install_mode == "new_copy":
-            # Reuse the inspected name on resume, including requests from older clients.
             suffix = digest(["market-copy", str(item.id), key])[:10]
             name = apply.source_ref["name"] if apply else f"{name[:134]}-copy-{suffix}"
         candidate = Candidate(

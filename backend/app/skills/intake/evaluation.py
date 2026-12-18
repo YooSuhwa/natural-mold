@@ -47,7 +47,6 @@ def safe_path(path):
 
 
 def same_json(left, right):
-    # Python equality treats False and 0 as equal even inside a nested answer.
     if type(left) is not type(right):
         return False
     if isinstance(left, dict):

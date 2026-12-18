@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Build only from the local, checksum-pinned Linux arm64 wheel set.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 wheels=${1:?사용법: bash docker/skill-inspector/install.sh <wheel 디렉터리>}

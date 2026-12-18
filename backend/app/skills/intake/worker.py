@@ -47,8 +47,6 @@ async def fence(db, ctx, job):
 
 @asynccontextmanager
 async def scan_slot(job, path):
-    # A small fixed set of locks on the same volume as the inspected packages.
-    # No database connection or row lock is held during the scan.
     with path.open("ab") as lock:
         while True:
             try:

@@ -126,7 +126,6 @@ async def test_polling_during_evaluation_preserves_charges(client, db, tmp_path,
 
     async def bind_and_poll(*args):
         actor = await bind(*args)
-        # Finish a real GET while the worker still owns its uncommitted transaction.
         polls.append(await asyncio.create_task(client.get(path + "/runs")))
         return actor
 

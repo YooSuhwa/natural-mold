@@ -26,8 +26,6 @@ async def mine(db, ctx, state, cursor, limit):
         query = query.where(
             tuple_(SkillIntake.created_at, SkillIntake.id) < (previous.created_at, previous.id)
         )
-    # Expiry, failed jobs and invalidated evidence can change the public state
-    # before the scheduler persists it. Apply the limit to matching cards.
     if state == "expired":
         query = query.where(
             (SkillIntake.state == "expired")

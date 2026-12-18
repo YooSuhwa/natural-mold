@@ -20,7 +20,6 @@ from tests.integration.test_skill_evaluation_workers_pg import lane as lane
 @pytest.fixture
 async def workers(lane, monkeypatch, request):
     size = getattr(request, "param", 5)
-    # Close the RLS fixture's setup pool before measuring application sessions.
     await lane.sessions.kw["bind"].dispose()
     pool = create_async_engine(
         lane.sessions.kw["bind"].url, pool_size=size, max_overflow=0, pool_timeout=0.6
@@ -100,7 +99,6 @@ async def test_standby_takes_over_without_restart(lane, workers, end):
 @pytest.mark.parametrize("workers", [1, 2, 3], indirect=True)
 async def test_bounded_pool_leaves_room_for_api(lane, workers):
     leader, pool = workers
-    # Enforce the complete server-side budget, including sessions outside the pool.
     await set_slot_limit(pool, pool.pool.size() + 3)
     left = await lane.queue()
     right = await lane.queue("second")

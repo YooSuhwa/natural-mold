@@ -207,8 +207,6 @@ async def estimate(
         )
     cap = settings.skill_evaluation_run_timeout_max_seconds
     per_call = settings.skill_evaluation_case_timeout_seconds
-    # Preserve previously accepted plans and their hashes. For larger comparisons,
-    # budget the worst case (including retries) inside both existing deadlines.
     short = maximum * per_call > cap
     if short:
         per_call = min(cap, QUOTE_LIFETIME.seconds) // maximum
@@ -259,7 +257,6 @@ async def estimate(
                 db, opts["grader_model_id"], tenant_id=ctx.tenant_id
             )
         except Exception:
-            # Resolution can fail in the external credential store. Do not echo its details.
             raise AppError(
                 "pricing_unavailable", "평가 모델의 연결 설정과 인증 정보를 확인해 주세요.", 409
             ) from None
@@ -494,7 +491,6 @@ async def evaluate(db, context):
                 line = replace(line, amount=amount, source=receipt.reference(plan["gateway"]))
             await reconcile(db, grant.attempt_id, Evidence("charged", line.source or slot), (line,))
         await db.commit()
-        # Yield the checkout to waiting requests before starting the next slot.
         await asyncio.sleep(0)
         events.append(
             {

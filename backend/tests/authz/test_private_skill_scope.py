@@ -38,7 +38,6 @@ class SkillCase:
 async def skill_case(db: AsyncSession, private_scopes: PrivateScopes) -> SkillCase:
     from app.models.organization import Tenant
 
-    # Both pre-inspection fixtures must remain usable for the positive ACL controls.
     for scope in (private_scopes.first, private_scopes.second):
         tenant = await db.get_one(Tenant, scope.tenant_id)
         tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}

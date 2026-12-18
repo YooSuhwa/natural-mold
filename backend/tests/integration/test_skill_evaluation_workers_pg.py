@@ -249,7 +249,6 @@ async def test_crash_and_two_recoveries(lane, cancel):
     assert await lane.poll(job) == ("cancelled" if cancel else "failed")
     await lane.check(0, 2, 1)
 
-    # The delayed receipt is delivered twice. Neither delivery may resend the answer.
     async with TestSession() as db:
         attempt = (await db.scalars(select(Attempt.attempt_id))).one()
     charge = ModelCharge(uuid5(attempt, "model"), 50, 10, 0.00007, None, datetime.now(UTC).date())
@@ -283,7 +282,7 @@ async def test_leader_picks_up_committed_jobs_after_restart_and_from_peer(lane, 
     from app.services import skill_evaluation_worker_leader as leadership
 
     first = await lane.queue()
-    assert lane.router.pop_next() is not None  # Simulate loss of the API process's queue.
+    assert lane.router.pop_next() is not None
     leader = SkillEvaluationWorker()
     monkeypatch.setattr(runtime, "async_session", lane.sessions)
     monkeypatch.setattr(leadership, "engine", lane.sessions.kw["bind"])

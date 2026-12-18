@@ -50,7 +50,6 @@ async def account(*, pause=0, store=None):
     store = engine if store is None else store
     table = GitHubRequestWindow.metadata.tables[GitHubRequestWindow.__tablename__]
     pg = store.dialect.name == "postgresql"
-    # A short independent transaction releases the row before any network I/O.
     try:
         async with (
             asyncio.timeout(5),

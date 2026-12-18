@@ -417,7 +417,6 @@ async def update_intake_policy(
     _csrf: None = Depends(verify_csrf),
 ):
     fresh, rules = await _intake_admin(db, context, if_match, repair=payload)
-    # Older clients may omit new fields. Never reset an explicit restriction on save.
     changes = payload.model_fields_set - {"version", "exceptions"}
     merged = rules.model_copy(update={key: getattr(payload, key) for key in changes})
     await _save_intake(db, fresh, merged)

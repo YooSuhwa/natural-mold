@@ -61,7 +61,11 @@ async def test_only_scheduled_caution_can_defer(
     await run_job()
     await db.refresh(pending)
     if grace:
-        assert await evidence.verify(db, ctx, skill, required=True) == original
+        deferred = await evidence.verify(db, ctx, skill, required=True)
+        assert deferred == original
+        assert deferred is not None and original is not None
+        assert deferred.hold_state == "grace" and original.hold_state == "active"
+        assert evidence.now() < deferred.expires_at <= original.expires_at
         view = (await client.get(f"/api/skills/{skill.id}/inspection")).json()
         assert view["grace_until"] and view["hold_state"] == "grace"
         later = evidence.now() + timedelta(hours=24)

@@ -60,6 +60,7 @@ async def test_runtime_rejects_substituted_descriptor(
     skill = await install(db, client, tmp_path, monkeypatch)
     ctx = unit_context(TEST_USER_ID)
     proof = await evidence.verify(db, ctx, skill, required=True)
+    assert proof is not None
     raw = {**to_runtime_dict(skill), "inspection": proof.plan()}
     await evidence.guard_runtime(db, ctx, [raw])
     with pytest.raises(AppError):
@@ -221,20 +222,27 @@ def test_invalid_eval_case_is_rejected_before_quote(extra):
 
 
 def test_import_retains_nested_criteria_and_materials():
+    from app.schemas.skill_builder import JsonValue
     from app.services.skill_evaluation_file_adapter import normalize_evaluation_file_payload
 
-    original = [
+    checks: list[JsonValue] = [{"type": "output_contains", "text": "answer"}]
+    original: list[JsonValue] = [
         {"input": "question", "files": ["report.md"], "metadata": {"expected_skill": None}},
         {
             "question": "second",
             "ground_truth": "answer",
-            "metadata": {"checks": [{"type": "output_contains", "text": "answer"}]},
+            "metadata": {"checks": checks},
         },
     ]
     rows = normalize_evaluation_file_payload({"evals": original})["evals"]
-    assert rows[0]["metadata"]["files"] == ["report.md"]
-    assert rows[1]["metadata"]["checks"] == original[1]["metadata"]["checks"]
-    assert rows[1]["metadata"]["source_schema"] == "skill_evaluator"
+    assert isinstance(rows, list) and len(rows) == 2
+    first, second = rows
+    assert isinstance(first, dict) and isinstance(second, dict)
+    materials, criteria = first["metadata"], second["metadata"]
+    assert isinstance(materials, dict) and isinstance(criteria, dict)
+    assert materials["files"] == ["report.md"]
+    assert criteria["checks"] == [{"type": "output_contains", "text": "answer"}]
+    assert criteria["source_schema"] == "skill_evaluator"
 
 
 def test_duplicate_normalized_case_identifiers():

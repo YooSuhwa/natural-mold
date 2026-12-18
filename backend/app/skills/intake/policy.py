@@ -55,7 +55,6 @@ class Policy(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def preserve_repository_list(cls, values):
-        # Older policies and partial PUT requests can include an empty allowlist.
         if isinstance(values, dict) and "repositories" in values and "github_scope" not in values:
             return {**values, "github_scope": "listed"}
         return values
@@ -136,7 +135,6 @@ def decide(
         and r.fingerprint == scope["fingerprint"]
     ]
     exempt = {r.rule for r in exceptions}
-    # L1 retains its original floor until a score adapter proves full parity.
     score = report["score"] or 0
     if not report["complete"]:
         verdict = "unknown"

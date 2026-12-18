@@ -102,7 +102,6 @@ async def test_public_github(client, db, monkeypatch, tmp_path):
     url = ROOT + "/" + item["id"]
     assert "skills/brand-guidelines" in item["candidates"]
     assert item["source"]["commit"] == "c82f95bc9d46711013adb11f692bcd915f559ce0"
-    # Force a cache miss. The retry must download the same pinned archive.
     (cache,) = tmp_path.rglob("source.zip")
     cache.unlink()
     choice = {"commit": item["source"]["commit"], "path": "skills/brand-guidelines"}

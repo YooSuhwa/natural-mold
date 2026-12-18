@@ -133,7 +133,6 @@ async def _drain_paid(db, factory, tenant_id, cancelled):
         )
     ).all()
     count = 0
-    # Return the read-only company checkout before opening the owner's session.
     await db.commit()
     for job, org, user in jobs:
         ctx = OrgContext(org, tenant_id, user)
@@ -177,8 +176,6 @@ async def reconcile_interrupted_by_company(
         "skill_evaluation.reconcile", maker=session_factory or async_session
     ) as db:
         companies = set(await interrupted_run_companies(db))
-        # A cancel commits before the in-flight model response. A crash in that window
-        # leaves an open S0 request even though the evaluation is already terminal.
         cancelled: dict[uuid.UUID, list[uuid.UUID]] = {}
         for tenant, job in await db.execute(
             select(Skill.tenant_id, SkillEvaluationRun.id)

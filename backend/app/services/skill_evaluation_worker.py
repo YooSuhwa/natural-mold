@@ -126,7 +126,6 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         except TimeoutError:
             pass
         finally:
-            # Also covers cancellation before the supervisor first ran.
             await self._drain()
             self._task = None
             self._semaphore = None
@@ -137,7 +136,6 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         try:
             await self._loop(stopping, reconcile_stale)
         finally:
-            # A dead task must not pin the PostgreSQL lock until process exit.
             await self._drain()
 
     async def _drain(self) -> None:
@@ -184,7 +182,6 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         await record_run_audit(db, run, "skill_evaluation.run_start")
         await mark_grading(db, run)
         await db.commit()
-        # Let an already waiting cancel or poll take the returned pool slot.
         await asyncio.sleep(0)
         await db.refresh(run)
         if run.status == "cancelled":

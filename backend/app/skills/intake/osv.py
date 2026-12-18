@@ -45,7 +45,6 @@ def version(path: Path) -> str:
 
 
 def _validate_archive(path: Path, ecosystem: str) -> None:
-    # Match the offline reader's limits before expanding any member.
     if path.stat().st_size > 512 * 1024**2:
         raise ValueError("oversized archive")
     with zipfile.ZipFile(path) as archive:
@@ -58,7 +57,6 @@ def _validate_archive(path: Path, ecosystem: str) -> None:
                 continue
             if entry.file_size > 2 * 1024**2:
                 raise ValueError("oversized advisory")
-            # Reading each whole member also verifies its CRC.
             item = json.loads(archive.read(entry))
             if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"]:
                 raise ValueError("invalid advisory id")

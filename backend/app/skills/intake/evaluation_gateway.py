@@ -43,8 +43,6 @@ class Receipt:
 
 
 def read_receipt(response: httpx.Response) -> Receipt:
-    # A missing or ambiguous receipt must never turn into a zero-cost success.
-    # Cached completions can share a body ID across distinct billable requests.
     call_id = response.headers.get("x-litellm-call-id", "")
     try:
         body = response.json()
@@ -72,7 +70,6 @@ def read_receipt(response: httpx.Response) -> Receipt:
             raise held()
     except InvalidOperation as exc:
         raise held() from exc
-    # A billable but unusable answer still has to be settled.
     choices = body.get("choices")
     text = None
     if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict):

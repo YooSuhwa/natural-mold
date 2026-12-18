@@ -19,7 +19,6 @@ from tests.conftest import TestSession
 from tests.integration.test_skill_evaluation_workers_pg import lane as lane
 from tests.skill_intake.gateway_worker import register_gateway, verify_headers
 
-# The existing lane normally replaces this provider with a local fake.
 real_provider = paid.provider
 
 
@@ -70,7 +69,6 @@ async def test_real_worker_race(lane, monkeypatch):
     completed = len(lane.calls)
     await lane.check(completed, 3 - completed)
 
-    # Cancel after the HTTP body was sent, before reading the real gateway response.
     cancel_job = await lane.queue("연습 27. 알파벳의 첫 글자 하나만 답해 줘.")
     sent = asyncio.Event()
     send = httpx.AsyncClient.send

@@ -72,9 +72,6 @@ async def _try_lock(engine: AsyncEngine, key: int) -> AsyncConnection | None:
         )
         await conn.commit()
         if acquired:
-            # Session locks outlive transactions. Return the pool slot now, then
-            # physically close this connection on release. Budget one leader and
-            # at most max_concurrent run sessions in addition to the SQL pool.
             await conn.run_sync(lambda sync: sync.detach())
     except BaseException:
         await _discard(conn)
@@ -82,8 +79,6 @@ async def _try_lock(engine: AsyncEngine, key: int) -> AsyncConnection | None:
     if not acquired:
         await conn.close()
         return None
-    # Detaching frees an application pool slot, not a PostgreSQL server slot.
-    # Hand the lock back before claiming work if there is no business connection.
     try:
         checkout = await _checkout(engine)
         await checkout.close()
@@ -98,7 +93,6 @@ async def _try_lock(engine: AsyncEngine, key: int) -> AsyncConnection | None:
 
 
 def supports_recovery_locks() -> bool:
-    # Without per-run advisory locks reconciliation cannot distinguish live work.
     return engine.dialect.name == "postgresql"
 
 
@@ -130,7 +124,6 @@ async def still_leader() -> bool:
 
 
 def _run_key(run_id: UUID) -> int:
-    # Use a stable, distinct namespace from the leader and other job types.
     from hashlib import blake2b
 
     return int.from_bytes(

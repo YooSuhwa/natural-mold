@@ -77,7 +77,6 @@ def redirect_targets(url):
         r"https://codeload\.github\.com/([\w.-]+/[\w.-]+)/zip/([a-f0-9]{40})", url, re.ASCII
     )
     if not archive:
-        # A metadata or ref lookup must never move to a different repository or ref.
         return {url}
     repo, sha = archive.groups()
     return {

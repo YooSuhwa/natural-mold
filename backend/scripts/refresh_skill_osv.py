@@ -30,7 +30,6 @@ async def download(client, root: Path, ecosystem: str) -> tuple[str, datetime]:
         if not 0 < size <= LIMIT or headers.get("content-encoding", "identity") != "identity":
             raise ValueError("invalid OSV download size or encoding")
         modified = parsedate_to_datetime(headers["last-modified"]).astimezone(UTC)
-        # GCS supplies a transport checksum. Independently hash the received bytes for storage.
         transport = hashlib.md5(usedforsecurity=False)
         sha = hashlib.sha256()
         with path.open("xb") as stream:
@@ -84,7 +83,6 @@ async def refresh(directory: Path):
     with tempfile.TemporaryDirectory(dir=directory) as work:
         root = Path(work)
         hashes = {}
-        # A stale upstream archive must not get another week just because it was copied.
         stamp = datetime.now(UTC)
         async with (
             asyncio.timeout(600),

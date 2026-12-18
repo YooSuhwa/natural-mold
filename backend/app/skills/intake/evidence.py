@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -170,6 +170,13 @@ class Evidence:
     report_digest: str
     decision_digest: str
     execution_tree_hash: str
+    intake_id: UUID
+    expires_at: datetime = field(compare=False)
+    hold_state: str = field(compare=False)
+
+    @property
+    def version_pin(self) -> str:
+        return self.source_version or str(self.skill_revision_id)
 
     def plan(self) -> dict:
         return {
@@ -271,10 +278,13 @@ async def verify(
     )
     if not row:
         raise held()
+    renewal_expiry = None
     if link.hold_state == "grace":
         if not link.grace_until or utc(link.grace_until) <= now() or row.generation != 1:
             raise held()
-        current = decision(row, await inspection(db, row), rules)
+        current_inspection = await inspection(db, row)
+        renewal_expiry = min(utc(link.grace_until), utc(current_inspection.expires_at))
+        current = decision(row, current_inspection, rules)
         if current["decision"] != "confirm" or current["decision_reasons"] != ["caution"]:
             raise held()
         row, item = await prior_evidence(db, link, row, rules)
@@ -320,6 +330,9 @@ async def verify(
         raise held() from None
     if actual != item.content_hash:
         raise held()
+    expires = utc(item.expires_at)
+    if renewal_expiry is not None:
+        expires = min(expires, renewal_expiry)
     return Evidence(
         link.id,
         rev.id,
@@ -330,6 +343,9 @@ async def verify(
         item.report_digest,
         result["decision_digest"],
         actual,
+        row.id,
+        expires,
+        link.hold_state,
     )
 
 

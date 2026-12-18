@@ -83,6 +83,10 @@ async def test_replay_tamper_and_rescan(client, db, tmp_path, monkeypatch):
     ctx = unit_context(TEST_USER_ID)
     evidence = await verify(db, ctx, skill, required=True)
     assert evidence is not None
+    assert evidence.intake_id == UUID(view["id"])
+    assert evidence.expires_at > workflow.now()
+    assert evidence.hold_state == "active"
+    assert evidence.version_pin == str(skill.current_revision_id)
     assert evidence.plan()["inspection"]["decision_digest"] == proof["decision_digest"]
     assert files(skill) == [("SKILL.md", TEXT["content"].encode())]
     content = f"/api/skills/{skill.id}/content"
