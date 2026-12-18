@@ -7,7 +7,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from langchain_core.tools import StructuredTool
-from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from app.agent_runtime.delegated_child_control import active_child, current_delegation_id
 from app.chat_recovery.fence import current_run_fence, open_run_session
@@ -25,7 +25,7 @@ class Members(BaseModel):
 
 
 class Send(Members):
-    to: UUID
+    to: UUID = Field(description="Exact id from your own list_teammates result.")
     kind: Literal["question", "share", "report"]
     text: str
     required: StrictBool = False
@@ -33,8 +33,15 @@ class Send(Members):
 
 class StartTask(Members):
     subagent_type: str
-    description: str
-    await_question: StrictBool = False
+    description: str = Field(description="The work and relevant roles. Omit catalog and task IDs.")
+    await_question: StrictBool = Field(
+        default=False,
+        description=(
+            "True only for a specialist who already HAS the information a peer needs. "
+            "This specialist cannot act until asked. False for whoever NEEDS information "
+            "and for anyone consulting the parent."
+        ),
+    )
 
 
 class WaitTask(Members):
