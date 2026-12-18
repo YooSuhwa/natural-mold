@@ -79,7 +79,7 @@ agent_runtime/identity.py	AgentRunSource	CHAT = 'chat'	origin
 agent_runtime/identity.py	resolve_agent_run_identity	AgentRunSource.require(source)	mapper
 agent_runtime/identity.py	resolve_agent_run_identity	source in _HUMAN_STARTED and caller_user_id is not None	origin
 agent_runtime/langgraph_stream_execution.py	_stream_langgraph_body	{'room_controls_enabled': True} if cfg.room_controls_enabled else {}	room-runtime
-agent_runtime/langgraph_stream_execution.py	_stream_langgraph_with_secrets	isinstance(stream_input, Command) and (isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig) or (moldy_source == 'resume' and cfg.room_execution is None and (fence is not None) and (fence.contract_version == 1) and (fence.resume_parent is not None) and fence.matches_chat_resume(cfg, run_id) and (stream_input.resume is not None) and (stream_input.update is None) and (not stream_input.goto)) or (moldy_source == 'resume' and cfg.room_execution is not None and (str(cfg.room_execution.run_id) == run_id)))	room-resume
+agent_runtime/langgraph_stream_execution.py	_stream_langgraph_with_secrets	isinstance(stream_input, Command) and (isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig) or (moldy_source == 'resume' and cfg.room_execution is None and matches_resume(cfg, run_id, stream_input) and (fence is not None) and (fence.contract_version == 1) and (fence.resume_parent is not None) and fence.matches_chat_resume(cfg, run_id) and (stream_input.resume is not None) and (stream_input.update is None) and (not stream_input.goto)) or (moldy_source == 'resume' and cfg.room_execution is not None and (str(cfg.room_execution.run_id) == run_id)))	room-resume
 agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.__init__	RecoveryToolMiddleware() if lease.binding.room_context else None	room-recovery
 agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.awrap_tool_call	await self._room_receipts.awrap_tool_call(request, handler)	switch
 agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.awrap_tool_call	self._room_receipts is not None	room-recovery
@@ -1060,10 +1060,11 @@ authz/tuple_types.py	<module>	RUN_SOURCES: Final = ('CHAT', 'TRIGGER', 'CHANNEL'
 chat_recovery/fence.py	fence_for_run	run.execution_contract_version is not None and run.source == 'resume' and (run.parent_run_id is not None) and bool(run.interrupt_id)	room-resume
 chat_recovery/fence.py	fence_for_run	run.source == 'resume'	room-resume
 chat_recovery/identity.py	recovery_runtime_digest	(room := cfg.room_execution)	room-recovery
-chat_recovery/identity.py	recovery_runtime_digest	cfg.runtime_profile != 'standard' or cfg.run_path != 'chat' or cfg.room_resume_signature is not None or (not cfg.guardrail_resolved) or (not cfg.agent_id) or (cfg.user_id != str(cfg.org_context.user_id)) or (not cfg.model_id) or (not cfg.resolved_model_credential_id) or (not cfg.api_key) or (attachments is not None and (attachments.files or attachments.load is None)) or cfg.agent_skills or cfg.workflow_tools or cfg.past_conversations or cfg.conversation_messages or any((not never_runs(str(config.get('type'))) for config in cfg.middleware_configs or ())) or cfg.model_fallback_chain or any((t.get('definition_key') == 'mcp' or t.get('mcp_server_url') for t in cfg.tools_config))	room-lineage
+chat_recovery/identity.py	recovery_runtime_digest	cfg.runtime_profile != 'standard' or cfg.run_path != 'chat' or cfg.room_resume_signature is not None or (not cfg.guardrail_resolved) or (not cfg.agent_id) or (cfg.user_id != str(cfg.org_context.user_id)) or (not cfg.model_id) or (not cfg.resolved_model_credential_id) or (not cfg.api_key) or (attachments is not None and (attachments.files or attachments.load is None)) or (not _skills_bound(cfg)) or (version != 2 and cfg.agent_skills) or cfg.workflow_tools or cfg.past_conversations or cfg.conversation_messages or any((not never_runs(str(config.get('type'))) for config in cfg.middleware_configs or ())) or cfg.model_fallback_chain or any((t.get('definition_key') == 'mcp' or t.get('mcp_server_url') for t in cfg.tools_config))	room-lineage
 chat_recovery/identity.py	recovery_runtime_digest	not children or cfg.room_execution	no-child
 chat_recovery/identity.py	recovery_runtime_digest	version != 2 or not settings.team_messaging_enabled or (not settings.inbox_agent_sources_enabled) or (cfg.run_path != 'chat') or cfg.independent_job or cfg.goal_context or cfg.goal_followup	no-child
 chat_recovery/identity.py	verify_prepared_recovery_inputs	cfg.thread_id != str(fence.conversation_id) or cfg.org_context.tenant_id != fence.tenant.tenant_id or cfg.org_context.org_id != fence.tenant.org_id or (cfg.org_context.user_id != fence.tenant.user_id) or (cfg.room_execution is not None and cfg.room_execution.run_id != fence.run_id)	room-recovery
+chat_recovery/identity.py	_skills_bound	cfg.room_execution or not links or len(links) != len(skills)	no-child
 child_tasks/persistence.py	_locked_child	Conversation.source != INDEPENDENT_JOB_SOURCE	no-child
 child_tasks/persistence.py	_resume_lineage	lineage.c.source == 'resume'	no-child
 child_tasks/persistence.py	begin_child_task	Conversation.source != INDEPENDENT_JOB_SOURCE	no-child
@@ -1404,6 +1405,7 @@ services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume' and isinstan
 services/ag_ui_deferred_delivery.py	_start_delivery	run.source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source == 'resume'	private-write
 services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source not in DELIVERY_SOURCES or not checkpoint_id or (source == 'resume') != (parent_run_id is not None)	private-write
+services/ag_ui_deferred_delivery.py	_start_delivery	run.source == 'resume' and run.execution_contract_version == 1	private-write
 services/ag_ui_delivery_resume.py	prepare_resume_delivery	cfg.run_path = await origin_run_path(db, parent)	mapper
 services/ag_ui_delivery_resume.py	prepare_resume_delivery	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
 services/ag_ui_delivery_resume.py	prepare_resume_delivery	run.source != 'resume' or run.parent_run_id is None or run.status != 'queued' or (not run.is_active) or (run.cancel_requested_at is not None) or (run.conversation_id != conversation.id) or (run.agent_id != conversation.agent_id) or ((run.user_id, run.org_id, run.tenant_id) != scope) or ((conversation.user_id, conversation.org_id, conversation.tenant_id) != scope) or (cfg.independent_job != (conversation.source == INDEPENDENT_JOB_SOURCE)) or (cfg.checkpoint_id != checkpoint_id) or (cfg.thread_id != str(conversation.id)) or (not isinstance(payload, dict))	private-write
@@ -1535,6 +1537,7 @@ services/audit_service.py	record_event	conversation = target_id if target_type =
 services/audit_service.py	record_event	references_room_execution(db, conversation, run_id)	room-audit-feed
 services/audit_service.py	record_event	target_type = ROOM_EXECUTION_TARGET	switch
 services/authorized_runtime.py	<module>	RunPath = Literal['chat', 'trigger', 'api', 'subagent']	origin
+services/authorized_runtime.py	bind_authorized_runtime	path in ('chat', 'subagent') and (not preview)	credential
 services/builder_conversation.py	bind_builder_conversation	source=AGENT_BUILDER_SOURCE	panel
 services/builder_conversation.py	require_builder_conversation	conversation.source != AGENT_BUILDER_SOURCE or conversation.agent_id != carrier_id	panel
 services/builder_conversation.py	resolve_builder_graph_config	run_path='agent_builder'	panel
