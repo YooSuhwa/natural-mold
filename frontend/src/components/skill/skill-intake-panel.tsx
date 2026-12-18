@@ -102,7 +102,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
           {info.recommendation && <p>{t('recommendation', { value: info.recommendation })}</p>}
           {row.fingerprint && (
             <details>
-              <summary className="cursor-pointer">{t('evidence')}</summary>
+              <summary className="min-h-7 cursor-pointer">{t('evidence')}</summary>
               <p>
                 {t('origin', {
                   kind: row.source.origin ?? row.source.kind,
@@ -151,7 +151,7 @@ export function IntakeCard({ row, done }: { row: Intake; done?: (skillId: string
           )}
           {info.findings.length > 0 && (
             <details>
-              <summary className="cursor-pointer">{t('findings')}</summary>
+              <summary className="min-h-7 cursor-pointer">{t('findings')}</summary>
               <ul className="space-y-1">
                 {info.findings.map((item, i) => (
                   <li key={i}>
@@ -238,7 +238,7 @@ export function SkillIntakes() {
       className="moldy-muted-panel mb-3 max-h-96 shrink-0 overflow-auto p-3"
       open={setupRequired || rows.length > 0 || !!requestId || undefined}
     >
-      <summary className="cursor-pointer text-body font-medium">
+      <summary className="min-h-7 cursor-pointer text-body font-medium">
         {t('title', { count: rows.length })}
       </summary>
       <div className="mt-3 grid min-w-0 gap-3">
@@ -260,7 +260,7 @@ export function SkillIntakes() {
               undefined
             }
           >
-            <summary className="cursor-pointer text-body">{t('closedRequests')}</summary>
+            <summary className="min-h-7 cursor-pointer text-body">{t('closedRequests')}</summary>
             <div className="mt-2 grid gap-2">
               {data
                 .filter((row) => ['canceled', 'committed', 'expired'].includes(row.state))
@@ -296,7 +296,7 @@ export function SkillIntakes() {
         ) : (
           options.data?.sources.includes('github') && (
             <details>
-              <summary className="cursor-pointer text-body">{t('github')}</summary>
+              <summary className="min-h-7 cursor-pointer text-body">{t('github')}</summary>
               <div className="grid gap-2">
                 <label className="grid gap-2 text-body">
                   {t('github')}
@@ -378,7 +378,7 @@ export function InstalledInspection({ skillId }: { skillId: string }) {
       )}
       {!!data.history?.length && (
         <details>
-          <summary className="cursor-pointer">{t('history')}</summary>
+          <summary className="min-h-7 cursor-pointer">{t('history')}</summary>
           {data.history.map((v) => (
             <p key={v.revision_id}>
               #{v.number} · {t(v.state)}

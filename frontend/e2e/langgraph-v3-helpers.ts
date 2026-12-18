@@ -150,8 +150,17 @@ export async function setupLangGraphV3Agent(
   signedIn?: CsrfHeaders,
 ): Promise<LangGraphV3Setup> {
   const csrfHeaders = signedIn ?? (await loginApi(request))
-  const modelId = await scriptedModelId(request)
   const { skillId, installationId } = await installDocxSkill(request, csrfHeaders)
+  return { installationId, ...(await setupChatAgents(request, csrfHeaders, [skillId])) }
+}
+
+export async function setupChatAgents(
+  request: APIRequestContext,
+  signedIn?: CsrfHeaders,
+  skillIds: string[] = [],
+): Promise<Omit<LangGraphV3Setup, 'installationId'>> {
+  const csrfHeaders = signedIn ?? (await loginApi(request))
+  const modelId = await scriptedModelId(request)
   const child = await createAgent(request, csrfHeaders, {
     name: '자료 조사원',
     description: '보고서에 필요한 자료를 조사하고 출처를 정리합니다.',
@@ -173,7 +182,7 @@ export async function setupLangGraphV3Agent(
     model_id: modelId,
     tool_ids: [],
     mcp_tool_ids: [],
-    skill_ids: [skillId],
+    skill_ids: skillIds,
     sub_agent_ids: [stringField(child, 'id', 'child agent')],
     middleware_configs: [],
   })
@@ -185,7 +194,6 @@ export async function setupLangGraphV3Agent(
   )
   if (!isRecord(conversation)) throw new Error('conversation create did not return an object')
   return {
-    installationId,
     parentAgentId: stringField(parent, 'id', 'parent agent'),
     childAgentId: stringField(child, 'id', 'child agent'),
     childRuntimeName: stringField(child, 'runtime_name', 'child agent'),
