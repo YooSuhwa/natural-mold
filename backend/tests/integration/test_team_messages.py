@@ -499,3 +499,15 @@ async def test_retry_settlement_and_refund_across_fresh_sessions(
         last = await prepare(db, root, mid, Quote(Decimal(50), "v1", "fixture"))
         assert last.reservation_id != receipt.reservation_id
         await db.commit()
+
+
+async def test_decision_during_model_authorization_with_rls(engines, monkeypatch):
+    from tests.test_team_history import decision_during_authorization
+
+    sessions, root, children = await _batch_team(engines, monkeypatch)
+
+    def readers():
+        return tenant_session(root.fence.tenant, maker=sessions)
+
+    async with readers() as db:
+        await decision_during_authorization(db, root, children[0], readers, monkeypatch, None)

@@ -547,3 +547,57 @@ async def test_earlier_report_in_same_input_as_reply_still_checks_its_author(db)
     await db.commit()
     with pytest.raises(ExecutionPermissionChanged):
         await authorize_boundary(db, root.fence, "model")
+
+
+@pytest.mark.parametrize("fault", [None, "missing", "revoked"])
+async def test_decision_during_model_authorization(
+    concurrent_sqlite_sessions, db, monkeypatch, fault
+):
+    from tests.sqlite_test_engine import TestSession
+
+    root, child, _ = await setup(db)
+    await decision_during_authorization(db, root, child, TestSession, monkeypatch, fault)
+
+
+async def decision_during_authorization(db, root, child, readers, monkeypatch, fault):
+    from app.chat_recovery.fence import ExecutionPermissionChanged
+    from app.models.organization import Organization
+    from app.models.team import Team
+    from app.team import context
+    from app.team.access import clock
+
+    fence = root.fence
+    q = await send(
+        db, child, "ask", "question", "외부도 포함할까요?", to=root.task_id, required=True
+    )
+    q.state = "consumed"
+    q.read_at = await clock(db)
+    q.consuming_run_id = fence.run_id
+    q.consuming_checkpoint = "original"
+    await request_user_decision(db, root, q.id, "집계 범위를 확인해 주세요.")
+    await db.commit()
+    find = context.context_teams
+
+    async def with_decision(reader, ctx, conversation_id):
+        teams = await find(reader, ctx, conversation_id)
+        assert len(teams) == 1 and teams[0].sequence == 1
+        choice = Choice(version=q.version, action="answer", text="내부만 포함")
+        await decide(db, ctx, conversation_id, root.team_id, q.id, choice)
+        team = await db.get_one(Team, root.team_id)
+        assert team.sequence == 2
+        if fault == "missing":
+            team.sequence += 1
+        if fault == "revoked":
+            org = await db.get_one(Organization, ctx.org_id)
+            org.settings = {**org.settings, "features": {"agents.team_parent": False}}
+        await db.commit()
+        assert teams[0].sequence == 1
+        return teams
+
+    monkeypatch.setattr(context, "context_teams", with_decision)
+    async with readers() as reader:
+        if fault:
+            with pytest.raises(ExecutionPermissionChanged):
+                await context.require_current_context(reader, fence)
+        else:
+            await context.require_current_context(reader, fence)

@@ -87,12 +87,28 @@ async def check_context(
 ) -> None:
     if not consumer:
         await returned_outputs(db, ctx, team)
-    rows = list(
-        await db.scalars(
-            select(Message).filter_by(**owner(ctx), team_id=team.id).order_by(Message.sequence)
+    snapshot = (
+        await db.execute(
+            select(Team.sequence, Message)
+            .select_from(Team)
+            .filter_by(**owner(ctx), id=team.id)
+            .outerjoin(
+                Message,
+                (Message.team_id == Team.id)
+                & (Message.tenant_id == Team.tenant_id)
+                & (Message.org_id == Team.org_id)
+                & (Message.user_id == Team.user_id),
+            )
+            .order_by(Message.sequence)
+            .execution_options(populate_existing=True)
         )
-    )
-    if len(rows) != team.sequence or any(row.sequence != n for n, row in enumerate(rows, start=1)):
+    ).all()
+    rows = [row for _, row in snapshot if row is not None]
+    if (
+        not snapshot
+        or len(rows) != snapshot[0][0]
+        or any(row.sequence != n for n, row in enumerate(rows, start=1))
+    ):
         raise deny()
     wanted = (
         dependencies(rows, sender, before)
