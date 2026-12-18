@@ -92,10 +92,42 @@ async def _persist_question(
     await db.commit()
 
 
+async def _plan_goal_approval(
+    db: AsyncSession, run: ConversationRun, payload: dict[str, Any]
+) -> None:
+    from app.chat_recovery.fence import claim_run_owner
+    from app.skills.execution import execution_plans as plans
+
+    await runs.transition_run(db, run, "running", worker_instance_id="goal-worker")
+    fence = claim_run_owner(run, "goal-worker")
+    await db.commit()
+    actor, request, epoch = await plans.authorize(db, fence, "prepare")
+    call = {**payload["action_requests"][0], "id": "goal-command"}
+    plan = await plans.prepare(
+        db,
+        fence,
+        actor,
+        request,
+        epoch,
+        "goal:0:0",
+        call,
+        plans.Target({"profile": None}, trusted=False),
+        ["explicit_execution"],
+        company=await plans.policy_key(db, fence.tenant.tenant_id),
+        parallel=True,
+    )
+    assert plan.state == "waiting"
+    payload["review_configs"][0].update(
+        skill_call_id=plan.call_id, skill_plan=[str(plan.plan_id), plan.plan_digest]
+    )
+    await db.flush()
+
+
 async def _interrupt_and_reconcile(
     db: AsyncSession, conversation: Conversation, run: ConversationRun
 ) -> None:
-    await runs.transition_run(db, run, "running", worker_instance_id="goal-worker")
+    if run.status != "running":
+        await runs.transition_run(db, run, "running", worker_instance_id="goal-worker")
     await runs.transition_run(db, run, "interrupted", interrupt_id=IID)
     await db.commit()
     for _ in range(2):
@@ -123,6 +155,7 @@ async def test_only_tool_approval_uses_approval_inbox_and_every_answer_continues
         answer = {"decisions": [{"type": "respond", "message": "retry", "attempt": 1}]}
     else:
         payload = approval_payload()
+        await _plan_goal_approval(db, run, payload)
         answer = {"decisions": [{"type": "reject"}, {"type": "reject"}]}
         await service.record_pending(
             db, run, [service.PendingInterrupt(IID, payload)], origin=service.RunOrigin("Test")
@@ -170,6 +203,14 @@ async def test_only_tool_approval_uses_approval_inbox_and_every_answer_continues
     [resumed] = await resume_runs(db, conversation)
     attempt = (await db.scalars(select(GoalAttempt).where(GoalAttempt.run_id == resumed.id))).one()
     assert resumed.parent_run_id == run.id
+    if prompt == "approval":
+        from app.models.skill_execution import SkillAction, SkillPlan
+
+        action = (await db.scalars(select(SkillAction))).one()
+        assert action.position == 0
+        assert (
+            await db.get_one(SkillPlan, action.plan_id, populate_existing=True)
+        ).state == "rejected"
     assert (attempt.goal_id, attempt.goal_version) == (goal.id, goal.version)
     active = (await client.get(goal_url)).json()["goal"]
     assert (active["status"], active["blocked_reason"]) == ("active", None)
