@@ -321,8 +321,6 @@ async def _run_conversation(
             error_code = "authority_revoked"
             error_message = "실행 권한이 변경되어 작업을 중단했습니다."
     except RunOwnershipLost:
-        # A stop can invalidate a checkpoint read before the heartbeat sees it.
-        # Only the locked terminal transition may distinguish this from takeover.
         require_owned_cancel = (
             fence is not None and registry.cancel_reason(run_id) != "ownership_lost"
         )

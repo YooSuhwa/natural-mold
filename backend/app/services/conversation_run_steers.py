@@ -618,8 +618,6 @@ def _require_worker_ownership(run: ConversationRun) -> None:
     fence = current_run_fence()
     if fence is None:
         return
-    # Runtime pins and delegation paths are not stored on the run row. Keep the
-    # original fence intact for the authorization checks at dispatch.
     owner = replace(fence, credentials=(), child_credentials=(), child_paths=())
     if fence_for_run(run) != owner:
         raise RunOwnershipLost("Chat run ownership has changed")
