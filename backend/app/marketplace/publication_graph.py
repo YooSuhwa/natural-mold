@@ -51,7 +51,6 @@ def _direct_tool(ctx: OrgContext, kind: str, target: Any) -> tuple[str, tuple[st
         return pin.version, ("read",)
     if risk.risk_level == ToolRiskLevel.WRITE_INTERNAL:
         return pin.version, ("read", "write")
-    # Never present an unclassified remote operation as read-only.
     return pin.version, ("read", "write", "send", "delete")
 
 
@@ -88,7 +87,6 @@ async def build_graph(
             db, ctx, source.id, [link.sub_agent_id for link in source.sub_agent_links]
         )
         if not settings.tool_installation_v2:
-            # A nested v2 skill still requires intake, even when new v2 publishing is off.
             required_revision = await db.scalar(
                 select(SkillToolRequirement.skill_revision_id)
                 .join(Skill, Skill.current_revision_id == SkillToolRequirement.skill_revision_id)
@@ -106,8 +104,6 @@ async def build_graph(
             return None
     nodes = [Node(logical_key="root", kind=kind, version=digest(content_hash))]
     edges: list[Edge] = []
-    # Aliases live only during this publication. Two resources with the same name
-    # are unrelated. One shared resource can be reached under different scopes.
     aliases: dict[tuple[str, UUID, str], str] = {}
     keys = {"root"}
     queue: deque[tuple[str, Agent | Skill]] = deque([("root", source)])

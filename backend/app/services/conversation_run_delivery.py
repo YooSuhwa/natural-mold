@@ -306,8 +306,6 @@ async def _backfill_turn_attachments(
                 allow_terminal=True,
             )
         if fence is not None and fence.contract_version == 1:
-            # The publish check locked this conversation before the run row.
-            # Recheck readership without re-entering the parent lock sequence.
             conversation = await require_private_conversation(
                 session, target.conversation_id, target.context
             )

@@ -304,8 +304,6 @@ class RunMetricsAccumulator:
             usage = tuple(accepted)
         if not usage:
             return (None, None, None, None, None), within_capacity
-        # Protocol projections can omit the gateway price. Use one complete set
-        # of physical receipts only when it covers exactly the same token pairs.
         prices = usage
         if (
             within_capacity

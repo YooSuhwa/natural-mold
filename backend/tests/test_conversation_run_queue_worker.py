@@ -149,8 +149,6 @@ async def test_worker_metrics_baseline_excludes_pre_input_checkpoint_usage(
     assert snapshot.completion_tokens == 5
     baseline = metrics.baseline_completed_tool_call_source_identities
     assert ((), "assistant-old", "call-old") in baseline
-    # An interrupted tool gets a synthetic result when the user starts a new turn.
-    # An approval resume must still show the pending call.
     messages: list[AIMessage | ToolMessage | HumanMessage] = [
         pending,
         ToolMessage(content="result", tool_call_id="call-pending"),

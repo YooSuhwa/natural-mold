@@ -104,7 +104,6 @@ async def test_completed_or_uncertain_mcp_write_never_resends(db, monkeypatch, l
             assert log.truncated == int(loss == "socket")
             requests = len(log.headers)
             assert requests > 0
-            # The checkpoint owns the response. A write receipt never replays tool content.
             stored = (await db.scalars(select(ConversationRunToolReceipt))).one()
             assert stored.status == ("started" if lost else "completed")
             assert stored.result_json is None

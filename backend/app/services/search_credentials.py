@@ -198,8 +198,6 @@ async def reserve_dispatch(
         != (ctx.user_id, ctx.tenant_id, ctx.org_id)
     ):
         raise SearchPolicyError("execution_path_unsupported")
-    # Serialize this organization's quota at the execution prefix, before the agent lock.
-    # Upgrading parent locks later can deadlock with another chat reader.
     mark_org_writer(db)
     actor = await _authorize_claim(db, fence, None, call)
     if subject.agent_id != actor.actor_agent_id:

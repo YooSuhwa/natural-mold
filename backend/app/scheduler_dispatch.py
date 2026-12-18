@@ -10,8 +10,6 @@ from apscheduler.executors.asyncio import AsyncIOExecutor
 from apscheduler.job import Job
 from apscheduler.schedulers.background import BackgroundScheduler
 
-# Trigger jobs coalesce to one occurrence. call_soon_threadsafe copies this context
-# into the serving loop without changing the persisted job signature.
 scheduled_instant: ContextVar[datetime | None] = ContextVar("scheduled_instant", default=None)
 
 

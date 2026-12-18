@@ -196,7 +196,6 @@ async def run_tool_node(node: ToolNode, values: dict[str, Any]) -> StepOutcome:
     from app.agent_runtime.basic_tools import basic_tools_scope
     from app.agent_runtime.tool_factory import create_builtin_tool
 
-    # Saved ToolNodes use the workflow schema, independent of a calling chat.
     with basic_tools_scope(None):
         tool = create_builtin_tool(f"builtin:{node.tool}")
     if tool is None:

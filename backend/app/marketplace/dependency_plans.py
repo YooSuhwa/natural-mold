@@ -307,7 +307,6 @@ async def create_plan(
                 db.add(plan)
                 await db.flush()
         except IntegrityError:
-            # A different item has a separate row lock but shares this actor's request IDs.
             if await db.scalar(select(InstallationPlan.plan_id).filter_by(**identity)):
                 raise conflict() from None
             raise
@@ -422,6 +421,4 @@ async def require_evidence(
     for row in locked:
         if row.kind == "skill" and row.path not in omitted:
             verify_locked(row, None, datetime.now(UTC))
-    # The intake service must re-lock and verify both digests in the commit transaction.
-    # Never derive inspection evidence or a successful installation from the client's DTO.
     raise pending(plan.plan_id)

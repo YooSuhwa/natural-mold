@@ -138,8 +138,6 @@ def _build_runtime_args_schema(
             require_managed_connection,
         )
 
-        # Validate before Pydantic can discard extra fields. Keep the published
-        # schema and old approval inputs identical for supported calls.
         class SearchArguments(BaseModel):
             @model_validator(mode="before")
             @classmethod

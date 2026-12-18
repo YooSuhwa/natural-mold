@@ -46,8 +46,6 @@ class _Recorder:
 
         async def cut_response(message: Message) -> None:
             if self.truncate and self.truncate in message.get("body", b""):
-                # Leave the declared Content-Length unsatisfied. Uvicorn closes the
-                # socket when the app returns before its final response body.
                 self.log.truncated += 1
                 message = {**message, "body": b"{", "more_body": True}
             await send(message)

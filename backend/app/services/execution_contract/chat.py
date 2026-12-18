@@ -76,8 +76,6 @@ async def _resume(
     )
     if not wait or not pending or pending.input_revision != request.revision:
         raise ContractError("stale")
-    # The original interrupt is classified before the asynchronous wait exists.
-    # Replace its provisional classification atomically with consuming the lease.
     pending.wait_kind = "connection"
     pending.wait_ref = str(wait_id)
     await db.flush()

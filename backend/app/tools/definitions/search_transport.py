@@ -22,8 +22,6 @@ class ResearchSearchError(ValueError):
         self.http_status = http_status
 
 
-# Neither approved legacy connector can guarantee an exact calendar range.
-# A silently dropped field would turn the call into a broader, billable search.
 CALENDAR_FIELDS = frozenset(
     {
         "period_id",

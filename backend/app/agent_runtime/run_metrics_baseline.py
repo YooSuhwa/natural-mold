@@ -56,8 +56,6 @@ def baseline_tool_call_source_identities(
             if isinstance(tool_call_id, str) and tool_call_id:
                 pending_sources[tool_call_id].append(((), message.id, tool_call_id))
     if new_turn:
-        # PatchToolCallsMiddleware can fill a missing result after the next input.
-        # That repair belongs to the original assistant, even if the call ID is reused.
         for pending in pending_sources.values():
             identities.update(pending)
     return frozenset(identities)

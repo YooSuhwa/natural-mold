@@ -51,8 +51,6 @@ def _price(value: object) -> Decimal | None:
 
 
 def _preserve_cost(message: object, raw: object) -> None:
-    # LangChain keeps token counts but discards LiteLLM's usage.cost. Its chunk
-    # merger adds integers, so keep the same eight decimal places as SpendEvent.
     usage = getattr(message, "usage_metadata", None)
     if isinstance(usage, dict) and isinstance(raw, dict):
         cost = _price(raw.get("cost"))

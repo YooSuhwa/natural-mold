@@ -82,7 +82,6 @@ def test_backfill_adds_definition_hosts_and_keeps_existing_ones(
 
 def test_backfill_snapshot_matches_the_definitions() -> None:
     declared = {d.key: d.hosts for d in registry.all() if d.hosts}
-    # F-11 predates company-only search. It must not authorize pre-existing keys.
     historical = _load().DEFINITION_HOSTS
     assert "tavily" not in historical
     assert declared == {**historical, "tavily": ("api.tavily.com",)}

@@ -80,7 +80,6 @@ async def system_catalog_model(
 async def claim_suggestion(
     db: AsyncSession, context: OrgContext, conversation_id: UUID, run_id: UUID
 ) -> bool:
-    # Recheck the tip after reading the checkpoint. Never hold locks over network I/O.
     run = await latest_turn(db, context, conversation_id, lock=True)
     if run is None or run.id != run_id:
         return False
@@ -148,7 +147,6 @@ async def settle_suggestion(
     usage = system_model_usage(result, model)
     event_id = uuid5(run_id, _KEY)
     price = usage["estimated_cost"] if usage else None
-    # A gateway can report a total even when the seed has placeholder zero rates.
     cost = Decimal(str(price)) if price is not None else None
     if gateway_cost is not None and not cost:
         cost = gateway_cost

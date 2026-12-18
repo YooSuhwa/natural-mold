@@ -228,8 +228,6 @@ def _redact_sensitive_string(data: str) -> str:
         redacted = _redact_sensitive_keys(parsed, drop_private_channels=False)
         if redacted != parsed:
             return json.dumps(redacted, ensure_ascii=False, separators=(",", ":"))
-    # Also protect historical events that predate result filtering. Redact
-    # the signed leaf, leaving the call id and the other evidence intact.
     if ("?" in data or "%3f" in data.lower()) and has_signed_link(data):
         return OMITTED
     masked = SENSITIVE_ASSIGNMENT_RE.sub(_redact_assignment_match, data)

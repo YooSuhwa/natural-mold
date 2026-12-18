@@ -582,7 +582,6 @@ async def load_ag_ui_snapshot(
             )
             merged = insert_legacy_transcript(merged, old, accepted)
         started = {str(run.id): run.created_at for run in accepted.values()}
-        # A later turn can replace the thread-level failure without resolving the effect.
         unconfirmed = {
             str(run.id)
             for run in full_runs.values()

@@ -158,7 +158,6 @@ const scenarios = [
   ['source', '지난주 Jira에서 완료된 건수를 알려 주세요.', '', 'Jira'],
 ] as const
 
-// Live model requests require explicit opt-in even when basic tools are enabled by default.
 if (process.env.MOLDY_LIVE_BASIC_TOOLS === '1') {
   for (const [id, prompt, wanted, expected] of scenarios) {
     test('basic tools and source limits — ' + id, async ({ request, page }) => {
@@ -188,7 +187,6 @@ if (process.env.MOLDY_LIVE_BASIC_TOOLS === '1') {
         if (id === 'change' || id === 'translate')
           await page.setViewportSize({ width: 390, height: 844 })
         await page.goto('/agents/' + agentId + '/conversations/' + cid)
-        // Isolate agent calls from the separate system model used for composer suggestions.
         const followups: string[] = []
         page.on('request', (req) => {
           if (req.method() === 'POST' && req.url().endsWith('/followup-suggestion'))
