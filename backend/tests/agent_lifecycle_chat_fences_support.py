@@ -81,6 +81,7 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
     basis = [str(request.request_id), utc(request.accepted_at).isoformat(), request.timezone, True]
     assert parent_run.metadata_json["basic_tools_v2"] == basis
     assert parent_run.metadata_json["search_version"] == 2
+    assert parent_run.metadata_json["skill_policy_mode"] == "enforce"
     assert (run.source, run.parent_run_id, run.interrupt_id, run.metadata_json) == (
         "resume",
         parent.run_id,
@@ -90,6 +91,7 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
             FEATURE_SNAPSHOT: parent_run.metadata_json[FEATURE_SNAPSHOT],
             "basic_tools_v2": basis,
             "search_version": 2,
+            "skill_policy_mode": parent_run.metadata_json["skill_policy_mode"],
         },
     )
     assert {item.agent_id_snapshot for item in participants} == {root.id, child.id}
