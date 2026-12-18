@@ -226,6 +226,25 @@ async def test_split_returns_once(
 async def test_required_roundtrip(
     concurrent_sqlite_sessions, db, tmp_path, monkeypatch, dynamic, decision, defaults
 ):
+    await required_roundtrip(db, tmp_path, monkeypatch, dynamic, decision, defaults)
+
+
+@pytest.mark.parametrize("decision", [None, "answer"])
+async def test_intermediate_lookup_preserves_consumed_answer(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch, decision
+):
+    await required_roundtrip(db, tmp_path, monkeypatch, False, decision, "personal", lookup=True)
+
+
+async def test_directory_and_glob_before_required_question(
+    concurrent_sqlite_sessions, db, tmp_path, monkeypatch
+):
+    await required_roundtrip(db, tmp_path, monkeypatch, False, None, "personal", directory=True)
+
+
+async def required_roundtrip(
+    db, tmp_path, monkeypatch, dynamic, decision, defaults, *, lookup=False, directory=False
+):
     import asyncio
     import re
 
@@ -235,6 +254,24 @@ async def test_required_roundtrip(
     from app.team.split import child_scope
 
     registry, seed, prepare = await prepare_team(db, tmp_path, monkeypatch, defaults=defaults)
+    if lookup:
+        from app.services.execution_contract.identity import ContractError
+        from app.team import live
+
+        restore = live.restore_answers
+
+        async def check_revocation(db, session, team, history):
+            if "verify" in completed:
+                with monkeypatch.context() as patch:
+                    patch.setattr(settings, "inbox_agent_sources_enabled", False)
+                    with pytest.raises(ContractError):
+                        await restore(db, session, team, history)
+                    assert not any(history.values())
+                completed.append("denied")
+            await restore(db, session, team, history)
+
+        monkeypatch.setattr(live, "restore_answers", check_revocation)
+    completed = []
     role = "temporary-researcher" if dynamic else seed.child_name
     seen = []
     choices = {}
@@ -258,9 +295,23 @@ async def test_required_roundtrip(
 
         if child:
             if not tools:
-                return respond(call("list_teammates", "team"))
-            if tools[-1].name == "list_teammates":
-                parent = json.loads(str(tools[-1].content))[0]
+                listing = call("list_teammates", "team")
+                if directory:
+                    listing.tool_calls.extend(call("glob", "files", pattern="*").tool_calls)
+                return respond(listing)
+            if tools[-1].tool_call_id == "verify":
+                assert lookup and "서울 조사" not in content
+                prior = [m for m in messages if "서울 조사" in str(m.content)]
+                assert len(prior) == 1 and prior[0].type == "human"
+                assert messages.index(prior[0]) < len(messages) - 2
+                assert "already consumed" in prior[0].content
+                return respond(AIMessage("지역 확인 완료", id="after-lookup"))
+            if tools[-1].name in ("list_teammates", "glob"):
+                if directory:
+                    assert {t.tool_call_id for t in tools} == {"team", "files"}
+                parent = json.loads(
+                    str(next(t for t in tools if t.name == "list_teammates").content)
+                )[0]
                 return respond(
                     call(
                         "send_team_message",
@@ -272,6 +323,9 @@ async def test_required_roundtrip(
                     )
                 )
             assert "서울 조사" in content, seen
+            if lookup:
+                completed.append("verify")
+                return respond(call("list_teammates", "verify"))
             return respond(AIMessage("지역 확인 완료", id="after-reply"))
         if not tools:
             return respond(
@@ -361,6 +415,8 @@ async def test_required_roundtrip(
         assert all(r.state == "consumed" and r.read_at and r.consuming_checkpoint for r in rows)
         assert rows[0].sender_id == rows[1].recipient_id
         assert rows[0].consuming_checkpoint != rows[1].consuming_checkpoint
+        if lookup:
+            assert completed == ["verify", "denied"]
     finally:
         await registry.terminalize(seed.run_id)
 

@@ -331,7 +331,8 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
             [
                 make(
                     "list_teammates",
-                    "List current recipients. Match the public scope and use the ID.",
+                    "List current recipients. Call alone and read the result before sending. "
+                    "Match the public scope and copy the exact ID.",
                     Members,
                 ),
                 make(
@@ -343,11 +344,13 @@ def tools(*, child: bool, independent: bool = False, split: bool = False) -> lis
         )
     if child and split:
         common[-1].description = (
-            "Send a report, share or question. In collaborative assignments set "
+            "Send a report, share or question to an ID from a prior list_teammates "
+            "result. Never guess an ID. In collaborative assignments set "
             "required=true for a question that pauses this assignment until answered. "
             "Call a required question alone. Select only the requested recipient, never "
             "contact another teammate to confirm a scope listed in the directory. "
-            "After a reply or decision, return your final answer directly. "
+            "A received reply or decision resolves the question immediately. "
+            "Use it to return your final answer directly. "
             "Do not send a duplicate report."
         )
     if independent:
