@@ -5,12 +5,14 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import Mock, patch
 
 from app.models.approval_request import (
     APPROVAL_KINDS,
     APPROVAL_SOURCES,
     KIND_CHECK,
     SHAPE_CHECK,
+    SOURCE_CHECK,
     _in,
 )
 
@@ -32,8 +34,27 @@ def test_chain_and_checks_match_the_model() -> None:
     assert i38._SOURCES_BEFORE == i29._SOURCES_AFTER
     assert i38._SHAPE_BEFORE == i29._SHAPE
     assert (*i29._SOURCES_AFTER, "registration") == i38._SOURCES_AFTER
-    assert (*i38._SOURCES_AFTER, "room") == APPROVAL_SOURCES
-    assert i38._SHAPE_AFTER == SHAPE_CHECK
+    assert (*i38._SOURCES_AFTER, "room", "skill_intake") == APPROVAL_SOURCES
+    intake_clause = (
+        " OR (kind='skill_intake_review' AND source='skill_intake' AND resource_id IS NOT NULL "
+        "AND org_id IS NOT NULL AND run_id IS NULL)"
+    )
+    assert SHAPE_CHECK.count(intake_clause) == 1
+    assert SHAPE_CHECK.replace(intake_clause, "") == i38._SHAPE_AFTER
     assert i38._in("source", i38._SOURCES_AFTER) == _in("source", i38._SOURCES_AFTER)
-    assert APPROVAL_KINDS == ("tool", "business", "registration")
-    assert KIND_CHECK == "kind IN ('tool','business','registration')"
+    assert APPROVAL_KINDS == ("tool", "business", "registration", "skill_intake_review")
+    assert KIND_CHECK == "kind IN ('tool','business','registration','skill_intake_review')"
+
+    migration = _load("i119d_skill_intake")
+    operations = Mock()
+    with patch.object(migration, "op", operations):
+        migration.upgrade()
+    constraints = {
+        name: " ".join(expression.split())
+        for entry in operations.create_check_constraint.call_args_list
+        for name, table, expression in [entry.args]
+        if table == "approval_requests"
+    }
+    assert constraints["ck_approval_requests_source"] == SOURCE_CHECK
+    assert constraints["ck_approval_requests_kind"] == KIND_CHECK
+    assert constraints["ck_approval_requests_shape"] == SHAPE_CHECK

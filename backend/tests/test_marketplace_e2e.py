@@ -308,8 +308,9 @@ class TestScenario_10_3_PublishThenInstallByPeer:
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("legacy_skill_policy")
     async def test_publisher_b_can_install_a_published_skill(
-        self, db_session: AsyncSession, tmp_path: Path
+        self, db_session: AsyncSession, tmp_path: Path, monkeypatch
     ) -> None:
+        monkeypatch.setattr(skill_service.settings, "tool_installation_v2", False)
         user_a = uuid.uuid4()
         user_b = uuid.uuid4()
         await _seed_user(db_session, user_a)

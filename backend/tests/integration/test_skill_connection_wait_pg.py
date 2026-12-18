@@ -32,6 +32,7 @@ from app.marketplace.skill_runtime import (
 )
 from app.models.conversation_run import ConversationRun
 from app.models.credential import Credential
+from app.models.organization import Tenant
 from app.models.skill import AgentSkillLink, Skill
 from app.services import ag_ui_server_submission
 from app.services import conversation_run_queue_worker as queue_worker
@@ -158,10 +159,42 @@ async def lane(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator
         await lane.engine.dispose()
 
 
+@pytest.fixture
+async def legacy_skill_lane(lane: _SkillLane) -> AsyncIterator[_SkillLane]:
+    async with lane.sessions() as db:
+        tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+        original = tenant.settings
+        tenant.settings = {**(original or {}), "skill_intake": {"mode": "off"}}
+        await db.commit()
+    try:
+        yield lane
+    finally:
+        async with lane.sessions() as db:
+            tenant = await db.get_one(Tenant, TEST_TENANT_ID)
+            tenant.settings = original
+            await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_uninspected_package_cannot_start_a_credential_request(lane: _SkillLane) -> None:
+    await _enqueue(
+        lane.sessions,
+        user_id=lane.user_id,
+        conversation_id=lane.conversation_id,
+        request_id="crm-unverified",
+    )
+    run = await lane.launched()
+    assert run.status == "failed"
+    assert run.error_code == "queue_rehydrate_failed"
+    assert not (run.metadata_json or {}).get(requirements.CONNECTION_KEY)
+    assert not lane.executed
+
+
 @pytest.mark.asyncio
 async def test_a_skill_key_failure_waits_and_its_binding_save_retries_the_question_once(
-    lane: _SkillLane,
+    legacy_skill_lane: _SkillLane,
 ) -> None:
+    lane = legacy_skill_lane
     failed_id = await _enqueue(
         lane.sessions,
         user_id=lane.user_id,

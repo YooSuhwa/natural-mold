@@ -501,7 +501,7 @@ approvals/room_waits.py	link_room_resume	ConversationRun.source == 'resume'	room
 approvals/room_waits.py	link_room_resume	row is None or row.source != 'room' or row.run_id is None or (row.room_assignment_id is None)	room-resume
 approvals/room_waits.py	load_room_resume	ApprovalRequest.source == 'room'	room-resume
 approvals/room_waits.py	load_room_resume	room_context_for_approval(db, row.id, stage='resume')	room-resume
-approvals/service.py	<module>	_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(('registration',))	mapper
+approvals/service.py	<module>	_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(('registration', 'skill_intake'))	mapper
 approvals/service.py	_audit	row.room_assignment_id is None and row.source != ROOM_SOURCE	room-audit
 approvals/service.py	_inherited	(row.source, row.conversation_id, row.org_id, row.tenant_id, row.subject_user_id, row.room_assignment_id) != (source, run.conversation_id, run.org_id, run.tenant_id, run.user_id, room_assignment_id)	approval
 approvals/service.py	claim	row.source == 'chat' and row.org_id	approval-plan
@@ -1340,7 +1340,7 @@ mcp/apps.py	is_ui_resource_uri	parsed.scheme == 'ui' and bool(parsed.netloc or p
 mcp/apps_binding_store.py	authorize_binding	current_meta is None or current_meta['ui'].get('resourceUri') != binding.resource_uri	other
 mcp/apps_binding_store.py	mint_invocation_binding	tool_meta is None or not is_ui_resource_uri(draft.resource_uri) or tool_meta['ui'].get('resourceUri') != draft.resource_uri or (not tool_allows_visibility(tool_meta, 'model'))	other
 mcp/decisions.py	record	execution_conversation_id=context.conversation_id	room-audit-feed
-models/approval_request.py	<module>	APPROVAL_SOURCES: Final = ('chat', 'trigger', 'api', 'subagent', 'workflow', 'registration', 'room')	approval
+models/approval_request.py	<module>	APPROVAL_SOURCES: Final = ('chat', 'trigger', 'api', 'subagent', 'workflow', 'registration', 'room', 'skill_intake')	approval
 models/approval_request.py	<module>	_in('source', APPROVAL_SOURCES)	switch
 models/approval_request.py	ApprovalRequest	CheckConstraint(SOURCE_CHECK, name='ck_approval_requests_source')	switch
 models/conversation.py	<module>	AGENT_BUILDER_SOURCE = 'agent_builder'	panel
@@ -2562,6 +2562,7 @@ services/share_service.py	create_or_get_active_share	conversation.source in PRIV
 services/share_service.py	load_share_with_conversation_and_agent	conversation is None or conversation.agent_id is None or conversation.source in PRIVATE_CHAT_SOURCES or (conversation.source == ROOM_SOURCE)	no-share
 services/share_service.py	load_share_with_conversation_and_agent	conversation.source == INDEPENDENT_JOB_SOURCE	no-share
 services/skill_builder_service.py	attach_chat_runtime	Conversation.source != ROOM_SOURCE	panel
+services/skill_evaluation_worker_tenants.py	_open_evaluations	Participant.run_source == 'skill_evaluation'	separate-queue
 services/tool_connection_wait_cleanup.py	_target_gone	Conversation.source.in_(('draft', 'ui'))	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRun.source == 'resume'	web
 services/tool_connection_wait_cleanup.py	_target_gone	ConversationRunInput.source == 'chat'	web
@@ -2581,6 +2582,7 @@ services/trace_storage.py	get_readable_conversation_traces	conversation.source !
 services/workflow_editor_conversation.py	bind_workflow_editor	source=WORKFLOW_EDIT_SOURCE	panel
 services/workflow_editor_conversation.py	require_workflow_editor	conversation.source != WORKFLOW_EDIT_SOURCE or conversation.agent_id != carrier_id(context, 'workflow-editor') or workflow_id is None or (conversation.id != _conversation_id(context, workflow_id))	panel
 services/workflow_editor_conversation.py	resolve_workflow_editor	run_path=WORKFLOW_EDIT_SOURCE	panel
+skills/intake/attachments.py	access	not conv or conv.user_id != ctx.user_id or conv.source in {'room', 'independent_job'}	private-only
 tenancy/attribution.py	<module>	ExecutionSource = Literal['chat', 'trigger', 'api', 'workflow']	billing
 tenancy/attribution.py	<module>	_SOURCES: dict[str, tuple[str, InvokerType]] = {'chat': ('CHAT', 'user'), 'trigger': ('TRIGGER', 'schedule'), 'api': ('API', 'api'), 'workflow': ('WORKFLOW', 'user')}	billing
 tenancy/attribution.py	attribute_run	_SOURCES[source]	billing

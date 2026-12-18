@@ -31,6 +31,7 @@ import { useCredentials } from '@/lib/hooks/use-credentials'
 import type { Credential } from '@/lib/types/credential'
 import type {
   CredentialRequirement,
+  InstallationReview,
   MarketplaceInstallation,
   MarketplaceItem,
   MarketplaceVersionDetail,
@@ -50,9 +51,14 @@ interface InstallWizardProps {
 export function InstallWizard({ item, open, onOpenChange }: InstallWizardProps) {
   const t = useTranslations('marketplace.installWizard')
   const versionId = item?.latest_version?.id ?? null
-  const { data: versionDetail, isLoading, error, refetch } = useMarketplaceVersion(versionId)
+  const {
+    data: versionDetail,
+    isLoading,
+    error,
+    refetch,
+  } = useMarketplaceVersion(open ? versionId : null)
 
-  if (!item) return null
+  if (!item || !open) return null
 
   if (versionId && isLoading) {
     return (
@@ -93,6 +99,7 @@ export function InstallWizard({ item, open, onOpenChange }: InstallWizardProps) 
         key={versionDetail.id}
         item={item}
         version={versionDetail.id}
+        detail={versionDetail}
         open={open}
         onOpenChange={onOpenChange}
       />
@@ -153,13 +160,20 @@ function getInstalledResourceHref(
 }
 
 interface InstallWizardInnerProps {
+  review?: InstallationReview
   item: MarketplaceItem
   versionDetail: MarketplaceVersionDetail | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-function InstallWizardInner({ item, versionDetail, open, onOpenChange }: InstallWizardInnerProps) {
+function InstallWizardInner({
+  review,
+  item,
+  versionDetail,
+  open,
+  onOpenChange,
+}: InstallWizardInnerProps) {
   const t = useTranslations('marketplace.installWizard')
   const requirements = useMemo(
     () => parseRequirements(versionDetail?.credential_requirements),
@@ -200,8 +214,10 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
       if (inspect) {
         await intake.mutateAsync({
           path: '/marketplace',
+          key: review?.client_request_id,
           body: {
             item_id: item.id,
+            review,
             version_id: item.latest_version?.id,
             install_mode: 'reuse_or_update',
           },
@@ -212,6 +228,8 @@ function InstallWizardInner({ item, versionDetail, open, onOpenChange }: Install
         return
       }
       const installation = await install.mutateAsync({
+        ...review,
+        version_id: review ? versionDetail?.id : undefined,
         name_override: nameOverride || undefined,
         credential_bindings: bindings,
         install_missing_credentials: 'needs_setup',
@@ -658,7 +676,12 @@ function DoneStep({
   )
 }
 
-function PlanReview({
+export function PlanReview({
+  detail,
+  installationId,
+  onApprove,
+  busy,
+  problem,
   item,
   version,
   open,
@@ -666,6 +689,11 @@ function PlanReview({
 }: {
   item: MarketplaceItem
   version: string
+  detail: MarketplaceVersionDetail
+  installationId?: string
+  onApprove?: (review: InstallationReview) => void
+  busy?: boolean
+  problem?: string | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -673,26 +701,111 @@ function PlanReview({
   const plan = useReviewInstallation(item.id, version)
   const [token, setToken] = useState(() => crypto.randomUUID())
   const [excludedPaths, setExcludedPaths] = useState<string[]>([])
+  const [targets, setTargets] = useState<Record<string, string>>({})
+  const [approved, setApproved] = useState<InstallationReview>()
   const options = plan.data?.dependencies.filter((dep) => dep.can_exclude) ?? []
   const reviewed = plan.variables?.excludedPaths ?? []
   const changed =
+    JSON.stringify(targets) !== JSON.stringify(plan.variables?.bindings ?? {}) ||
     reviewed.length !== excludedPaths.length ||
     reviewed.some((path) => !excludedPaths.includes(path))
   const currentPlan = changed ? undefined : plan.data
   function review() {
-    plan.mutate({ token, excludedPaths })
+    plan.mutate({
+      token,
+      excludedPaths,
+      ...(Object.keys(targets).length ? { bindings: targets } : {}),
+      ...(installationId ? { installationId } : {}),
+    })
   }
   function setExcluded(path: string, checked: boolean) {
     setToken(crypto.randomUUID())
+    if (checked)
+      setTargets((old) =>
+        Object.fromEntries(
+          Object.entries(old).filter(([key]) => key !== path && !key.startsWith(path + '/')),
+        ),
+      )
     setExcludedPaths((current) =>
       checked ? [...current, path] : current.filter((value) => value !== path),
     )
+  }
+  if (approved)
+    return (
+      <InstallWizardInner
+        key={approved.plan_id}
+        item={item}
+        versionDetail={detail}
+        open={open}
+        onOpenChange={onOpenChange}
+        review={approved}
+      />
+    )
+  const active = currentPlan?.dependencies.filter((p) => p.status !== 'excluded') ?? []
+  const ready =
+    currentPlan?.enabled &&
+    active.length > 0 &&
+    active.every(
+      (p) => p.status !== 'depth_exceeded' && (p.path === 'root' || currentPlan.bindings[p.path]),
+    )
+  function approve() {
+    if (!currentPlan || !ready) return
+    const proof = {
+      plan_id: currentPlan.plan_id,
+      digest: currentPlan.digest,
+      client_request_id: currentPlan.client_request_id,
+      consents: active.map((p) => p.path),
+      bindings: currentPlan.bindings,
+      excluded_paths: excludedPaths,
+    }
+    if (onApprove) onApprove(proof)
+    else setApproved(proof)
   }
   return (
     <DialogShell open={open} onOpenChange={onOpenChange} size="lg" height="fixed">
       <DialogShell.Header title={t('title', { name: item.name })} />
       <DialogShell.Body>
-        <p className="text-sm">{t('plan.pending')}</p>
+        <p className="text-sm">
+          {t(plan.data?.enabled === false ? 'plan.disabled' : 'plan.pending')}
+        </p>
+        {problem && <p role="alert">{problem}</p>}
+        {Object.entries(plan.data?.choices ?? {}).map(([path, choices]) =>
+          excludedPaths.some(
+            (excluded) => path === excluded || path.startsWith(excluded + '/'),
+          ) ? null : (
+            <div key={path} className="mt-3 space-y-1 break-all text-sm">
+              <p>{path}</p>
+              {Object.keys(choices).length ? (
+                <Select
+                  value={targets[path] ?? ''}
+                  onValueChange={(v) => {
+                    if (v) {
+                      setToken(crypto.randomUUID())
+                      setTargets((old) => ({ ...old, [path]: v }))
+                    }
+                  }}
+                >
+                  <SelectTrigger aria-label={t('plan.choose', { path })}>
+                    <SelectValue placeholder={t('plan.select')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(choices).map(([id, name]) => (
+                      <SelectItem key={id} value={id}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <p>{t('plan.missing')}</p>
+              )}
+              {currentPlan?.accounts[path] && (
+                <p>{t('plan.account', { name: currentPlan.accounts[path] })}</p>
+              )}
+            </div>
+          ),
+        )}
+
         {plan.isPending && <p role="status">{t('plan.checking')}</p>}
         {plan.isError && <p role="alert">{t('plan.error')}</p>}
         {options.length > 0 && (
@@ -755,7 +868,12 @@ function PlanReview({
         <Button variant="outline" onClick={() => onOpenChange(false)}>
           {t('actions.close')}
         </Button>
-        {(!plan.data || options.length > 0) && (
+        {ready && (
+          <Button onClick={approve} disabled={busy || plan.isPending}>
+            {t('plan.approve')}
+          </Button>
+        )}
+        {(!plan.data || changed || (!ready && options.length > 0)) && (
           <Button disabled={plan.isPending || (!!plan.data && !changed)} onClick={review}>
             {t(plan.data ? 'plan.apply' : 'plan.check')}
           </Button>

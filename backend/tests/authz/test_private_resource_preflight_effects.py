@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent
 from app.models.message_attachment import MessageAttachment
+from app.models.organization import Tenant
 from app.models.skill import AgentSkillLink, Skill
 from app.schemas.chat_resource_context import ChatResourceContextRequest, ChatResourceReference
 from app.services import chat_resource_context
@@ -45,6 +46,10 @@ async def test_foreign_resource_denied_without_private_sql_effect(
     kind: Kind,
 ) -> None:
     own = private_scopes.first
+    if kind == "skill":
+        tenant = await db.get_one(Tenant, own.tenant_id)
+        tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
+        await db.flush()
     conversation = await create_conversation(db, api_case.first.agent_id, context=own)
     foreign_conversation = await create_conversation(
         db, api_case.second.agent_id, context=private_scopes.second

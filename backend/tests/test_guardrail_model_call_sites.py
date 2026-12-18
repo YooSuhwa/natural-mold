@@ -39,7 +39,7 @@ REVIEWED: dict[str, str] = {
     "agent_runtime/builder_v3/image_gen.py": "left out: agent image generation prompt",
     "services/image_service.py": "left out: agent image generation prompt",
     "routers/skill_evaluations_support.py": "left out: skill evaluation availability check",
-    "marketplace/evaluation_preparation.py": "left out: skill evaluation (author's test cases)",
+    "skills/intake/paid.py": "approved private evaluation with a cost reservation",
     "services/model_test.py": "left out: fixed test prompt, no user content",
     "agent_runtime/prepared_run_inputs.py": "lease runs: a guardrail falls back to default",
     "services/memory_consolidation.py": "left out: the person's own checked memories in, "

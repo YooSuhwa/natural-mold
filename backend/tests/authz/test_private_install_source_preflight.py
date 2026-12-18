@@ -18,6 +18,7 @@ from app.marketplace.schemas import InstallMarketplaceItemIn
 from app.models.agent_blueprint import AgentBlueprint
 from app.models.tool import Tool
 from app.models.user import User
+from tests.authz.reviewed_install import reviewed_root
 
 if TYPE_CHECKING:
     from tests.authz.org_context_fixture import OrgFixture
@@ -52,6 +53,7 @@ async def test_private_source_item_cannot_be_installed_across_current_company(
     )
     assert published.status_code == 201, published.text
     item_id = published.json()["id"]
+    review = await reviewed_root(agent_case.client, item_id, headers)
     await db.execute(update(User).where(User.id == own.user_id).values(is_super_user=operator))
     await db.commit()
     actor = await agent_case.client.get("/api/auth/me")
@@ -72,7 +74,7 @@ async def test_private_source_item_cannot_be_installed_across_current_company(
     assert detail.status_code == (404 if foreign else 200), detail.text
     installed = await agent_case.client.post(
         f"/api/marketplace/items/{item_id}/install",
-        json={},
+        json=review,
         headers=headers,
     )
     rows = list((await db.scalars(select(AgentBlueprint))).all())

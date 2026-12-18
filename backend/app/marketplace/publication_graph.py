@@ -177,15 +177,9 @@ async def build_graph(
                 if target is None or edge.link_status != "active":
                     raise conflict()
                 if category in ("agent", "skill"):
-                    version = digest(
-                        [
-                            category,
-                            target.name,
-                            str(target.updated_at),
-                            getattr(target, "content_hash", None),
-                            str(getattr(target, "current_revision_id", None)),
-                        ]
-                    )
+                    from app.marketplace.installation_pins import resource_version
+
+                    version = resource_version(category, target)
                     operations = ("delegate",) if category == "agent" else ("read",)
                 else:
                     version, operations = _direct_tool(ctx, category, target)

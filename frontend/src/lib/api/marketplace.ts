@@ -70,9 +70,23 @@ export const marketplaceApi = {
   getVersion: (versionId: string) =>
     apiFetch<MarketplaceVersionDetail>(`/api/marketplace/versions/${versionId}`),
 
-  plan: (itemId: string, versionId: string, token: string, excludedPaths: string[] = []) =>
+  plan: (
+    itemId: string,
+    versionId: string,
+    token: string,
+    excludedPaths: string[] = [],
+    bindings?: Record<string, string>,
+    installationId?: string,
+  ) =>
     apiFetch<{
       plan_id: string
+      client_request_id: string
+      enabled: boolean
+      digest: string
+      expires_at: string
+      choices: Record<string, Record<string, string>>
+      accounts: Record<string, string>
+      bindings: Record<string, string>
       bindings_required: {
         paths: string[]
         required: boolean
@@ -91,6 +105,8 @@ export const marketplaceApi = {
         version_id: versionId,
         client_request_id: token,
         excluded_paths: excludedPaths,
+        bindings,
+        installation_id: installationId,
       }),
     }),
   install: (itemId: string, body: InstallMarketplaceItemBody) =>

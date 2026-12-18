@@ -43,6 +43,7 @@ def as_service(test_app: FastAPI) -> Any:
     test_app.dependency_overrides.pop(get_authz, None)
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_required_link_ids_set_and_clear_the_link_flag(
     client: AsyncClient, db: AsyncSession
 ) -> None:

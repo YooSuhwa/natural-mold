@@ -24,7 +24,6 @@ from app.agent_runtime.runtime_policy import (
 )
 from app.agent_runtime.spend_callback import SpendCallback
 from app.agent_runtime.streaming import StreamErrorRecord
-from app.marketplace.skill_runtime import SkillToolContext
 from app.tools.risk import default_deepagents_interrupt_policy
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -116,17 +115,77 @@ def _deep_research_skill(dependency: str = "tavily_search") -> dict[str, object]
     }
 
 
-def _stub_skill_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(
-        "app.agent_runtime.runtime_component_builder.build_skill_runtime_context",
-        lambda *_args, **_kwargs: SkillToolContext(
-            thread_id="t-1",
-            tenant_id=uuid.uuid4(),
-            output_dir=tmp_path / "outputs",
-            runtime_root=tmp_path / "runtime",
-            descriptors={},
-        ),
+async def inspected_runtime_skill(db, client, monkeypatch, tmp_path, slug, dependency=None):
+    """Pass real installation evidence and mountable bytes through runtime preparation."""
+    from app.config import settings
+    from app.models.organization import Tenant
+    from app.models.skill import Skill
+    from app.skills.intake import evidence, scanner, workflow
+    from app.skills.runtime_dict import to_runtime_dict
+    from tests.authz.unit_scope_fixture import ensure_unit_scope
+    from tests.conftest import override_get_current_user
+    from tests.skill_intake.test_workflow import KEY, ROOT, run_job, safe
+    from tests.sqlite_test_engine import TestSession
+
+    ctx = await ensure_unit_scope(db, await override_get_current_user())
+    tenant = await db.get_one(Tenant, ctx.tenant_id)
+    assert "skill_intake" not in (tenant.settings or {})
+    await db.commit()
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    monkeypatch.setattr(scanner, "scan", safe)
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    monkeypatch.setattr("app.agent_runtime.runtime_component_builder._DATA_DIR", tmp_path / "data")
+    entries = [("SKILL.md", f"---\nname: {slug}\ndescription: Example\n---\nExample".encode())]
+    if dependency:
+        entries.append(("agents/moldy.yaml", f"tool_dependencies: [{dependency}]".encode()))
+    submitted = await client.post(
+        ROOT, headers=KEY, files={"file": (f"{slug}.skill", workflow.pack(entries))}
     )
+    assert submitted.status_code == 202, submitted.text
+    url = ROOT + "/" + submitted.json()["id"]
+    await run_job()
+    view = (await client.get(url)).json()
+    assert "commit" in view["allowed_actions"], view
+    result = await client.post(
+        url + "/commit",
+        headers={"Idempotency-Key": "install"},
+        json={k: view[k] for k in ("report_digest", "decision_digest")},
+    )
+    assert result.status_code == 201, result.text
+    skill = await db.get_one(Skill, uuid.UUID(result.json()["skill_id"]))
+    assert skill.slug == slug
+    proof = await evidence.verify(db, unit_context(TEST_USER_ID), skill, required=True)
+    assert proof is not None
+    return {
+        **to_runtime_dict(skill),
+        "execution_profile": skill.execution_profile or {},
+        "inspection": proof.plan(),
+    }
+
+
+@pytest.mark.parametrize("missing", ["id", "inspection"])
+async def test_preparation_rejects_incomplete_skill_before_model_or_mount(
+    db, client, monkeypatch, tmp_path, missing
+):
+    from app.agent_runtime import runtime_component_builder as executor
+    from app.exceptions import AppError
+
+    raw = await inspected_runtime_skill(db, client, monkeypatch, tmp_path, "memo")
+    del raw[missing]
+    model = MagicMock()
+    mount = MagicMock()
+    monkeypatch.setattr(executor, "_build_model_candidates", model)
+    monkeypatch.setattr(executor, "build_skill_runtime_context", mount)
+    with pytest.raises(AppError) as denied:
+        await executor._prepare_runtime_components(
+            _cfg(agent_skills=[raw]),
+            is_trigger_mode=False,
+            include_ask_user=False,
+            include_agent_memory_file=False,
+        )
+    assert denied.value.code == "skill_held"
+    model.assert_not_called()
+    mount.assert_not_called()
 
 
 def _capture_runtime_tool_configs(captured: list[dict[str, object]]):
@@ -1049,13 +1108,17 @@ async def test_execute_stream_injects_skill_tool_dependency(
     mock_stream: MagicMock,
     mock_checkpointer: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
+    db,
+    client,
     tmp_path: Path,
     dependency: str,
     description: str,
 ):
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
 
-    _stub_skill_context(monkeypatch, tmp_path)
+    skill = await inspected_runtime_skill(
+        db, client, monkeypatch, tmp_path, "deep-research", dependency
+    )
     mock_model_factory.return_value = MagicMock()
     mock_convert.return_value = []
     mock_build.return_value = MagicMock()
@@ -1066,7 +1129,7 @@ async def test_execute_stream_injects_skill_tool_dependency(
         yield "done"
 
     mock_stream.return_value = fake_stream()
-    cfg = _cfg(agent_skills=[_deep_research_skill(dependency)])
+    cfg = _cfg(agent_skills=[skill])
 
     async for _ in execute_agent_stream(cfg, []):
         pass
@@ -1105,11 +1168,15 @@ async def test_execute_stream_dedupes_exact_skill_dependency_name(
     mock_stream: MagicMock,
     mock_checkpointer: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
+    db,
+    client,
     tmp_path: Path,
 ):
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
 
-    _stub_skill_context(monkeypatch, tmp_path)
+    skill = await inspected_runtime_skill(
+        db, client, monkeypatch, tmp_path, "deep-research", "tavily_search"
+    )
     mock_model_factory.return_value = MagicMock()
     mock_convert.return_value = []
     mock_build.return_value = MagicMock()
@@ -1131,7 +1198,7 @@ async def test_execute_stream_dedupes_exact_skill_dependency_name(
     }
 
     async for _ in execute_agent_stream(
-        _cfg(tools_config=[explicit_tool], agent_skills=[_deep_research_skill()]),
+        _cfg(tools_config=[explicit_tool], agent_skills=[skill]),
         [],
     ):
         pass
@@ -1154,11 +1221,15 @@ async def test_execute_stream_keeps_stable_dependency_alias_when_explicit_tool_h
     mock_stream: MagicMock,
     mock_checkpointer: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
+    db,
+    client,
     tmp_path: Path,
 ):
     from app.agent_runtime.agent_stream_runner import execute_agent_stream
 
-    _stub_skill_context(monkeypatch, tmp_path)
+    skill = await inspected_runtime_skill(
+        db, client, monkeypatch, tmp_path, "deep-research", "tavily_search"
+    )
     mock_model_factory.return_value = MagicMock()
     mock_convert.return_value = []
     mock_build.return_value = MagicMock()
@@ -1180,7 +1251,7 @@ async def test_execute_stream_keeps_stable_dependency_alias_when_explicit_tool_h
     }
 
     async for _ in execute_agent_stream(
-        _cfg(tools_config=[explicit_tool], agent_skills=[_deep_research_skill()]),
+        _cfg(tools_config=[explicit_tool], agent_skills=[skill]),
         [],
     ):
         pass
@@ -1645,6 +1716,9 @@ async def test_execute_stream_passes_skills_and_memory(
     mock_build: MagicMock,
     mock_stream: MagicMock,
     mock_checkpointer: MagicMock,
+    db,
+    client,
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ):
     """Skills and memory params are forwarded to build_agent when provided."""
@@ -1659,7 +1733,7 @@ async def test_execute_stream_passes_skills_and_memory(
 
     mock_stream.return_value = fake_stream()
 
-    agent_skills = [{"skill_id": "s1", "storage_path": "/data/skills/s1"}]
+    agent_skills = [await inspected_runtime_skill(db, client, monkeypatch, tmp_path, "memo")]
 
     mock_data_dir = tmp_path / "data"
     mock_data_dir.mkdir(exist_ok=True)
@@ -1793,6 +1867,8 @@ async def test_prepare_stored_filesystem_profile_omits_skill_execution_capabilit
     mode: str,
     expects_artifact_prompt: bool,
     monkeypatch: pytest.MonkeyPatch,
+    db,
+    client,
     tmp_path: Path,
 ) -> None:
     from app.agent_runtime import runtime_component_builder as executor
@@ -1813,9 +1889,7 @@ async def test_prepare_stored_filesystem_profile_omits_skill_execution_capabilit
         configured_tools[tool.name] = tool
         return tool
 
-    skill_source = tmp_path / "selected"
-    skill_source.mkdir()
-    (skill_source / "SKILL.md").write_text("# Selected\n")
+    skill = await inspected_runtime_skill(db, client, monkeypatch, tmp_path, "selected")
 
     monkeypatch.setattr(executor, "_build_model_candidates", lambda _cfg: [model])
     monkeypatch.setattr(executor, "_build_mcp_tools", AsyncMock(return_value=[mcp_todo_tool]))
@@ -1832,18 +1906,6 @@ async def test_prepare_stored_filesystem_profile_omits_skill_execution_capabilit
         "_create_skill_execute_tool",
         MagicMock(return_value=execute_tool),
     )
-    monkeypatch.setattr(
-        executor,
-        "build_skill_runtime_context",
-        lambda *_args, **_kwargs: SkillToolContext(
-            thread_id="t-1",
-            tenant_id=uuid.uuid4(),
-            output_dir=tmp_path / "outputs",
-            runtime_root=tmp_path / "runtime",
-            descriptors={},
-        ),
-    )
-
     components = await executor._prepare_runtime_components(
         _cfg(
             runtime_policy=_stored_policy(mode),
@@ -1860,13 +1922,7 @@ async def test_prepare_stored_filesystem_profile_omits_skill_execution_capabilit
                 ],
                 {"name": "mcp-write-todos", "mcp_server_url": "https://mcp.invalid"},
             ],
-            agent_skills=[
-                {
-                    "slug": "selected",
-                    "name": "Selected",
-                    "storage_path": str(skill_source),
-                }
-            ],
+            agent_skills=[skill],
         ),
         is_trigger_mode=False,
         include_ask_user=False,

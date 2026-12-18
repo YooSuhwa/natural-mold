@@ -51,6 +51,7 @@ async def _delegators(model: type, column: object, agent_id: uuid.UUID) -> set[o
         return set(await db.scalars(select(model.delegated_by).where(column == agent_id)))  # type: ignore[attr-defined]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_create_writes_one_grant_per_link_and_mcp_server_once(
     client: AsyncClient, db: AsyncSession
 ) -> None:
