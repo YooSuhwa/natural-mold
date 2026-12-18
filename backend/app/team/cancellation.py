@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.exceptions import AppError
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.execution_contract import Participant
@@ -25,9 +26,7 @@ async def lock_question_child(
             .join(Participant, Participant.participant_id == Task.participant_id)
             .join(Message, Message.sender_id == Task.id)
             .where(
-                Task.tenant_id == ctx.tenant_id,
-                Task.org_id == ctx.org_id,
-                Task.user_id == ctx.user_id,
+                private_scope_predicate(Task, ctx),
                 Task.mode.in_(("delegated", "independent", "dynamic")),
                 Team.conversation_id == cid,
                 Task.team_id == team_id,

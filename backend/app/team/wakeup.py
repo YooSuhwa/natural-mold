@@ -67,7 +67,6 @@ async def queue_reply(db: AsyncSession, ctx: OrgContext, mid: UUID) -> UUID | No
     sender = await stored_pins(db, ctx, team, row.sender_id)
     _, _, _, plan, body = await inspect_pending(db, team, target, mid, {row.sender_id: sender})
     quote = await price(db, team, run)
-    # Admission takes the company rate slot. Only the collaboration streak is checked here.
     if team.automatic >= 10 or await automatic_limit_reached(
         db, team.conversation_id, ctx, team_price=quote.maximum
     ):

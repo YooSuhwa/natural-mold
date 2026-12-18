@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import utc
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
+from app.authz.team_scope import participant_matches_team
 from app.models.execution_contract import Effect, Participant, Reservation
 from app.models.team import Delivery, Message, Task, Team
 from app.services.execution_contract.budget import release
@@ -59,8 +61,6 @@ async def settle(
             for t in tasks.values()
         )
     ):
-        # The chat turn ended, but its registered background jobs have their
-        # own requests. Do not revoke their waiting rights or accepted replies.
         root.state = "idle"
         for t in tasks.values():
             if t.mode == "delegated" and t.state == "running":
@@ -87,7 +87,6 @@ async def settle(
     ).all()
     replies = {r.question_id: r for r in rows if r.question_id}
     questions = [q for q in rows if q.kind == "question"]
-    # Normal completion of the answering job does not recall a posted reply.
     retained = {
         reply.id
         for q in questions
@@ -216,9 +215,7 @@ async def close_request(
             .where(
                 Team.request_id == origin,
                 Participant.request_id == request_id,
-                Participant.caller_user_id == Team.user_id,
-                Participant.tenant_id == Team.tenant_id,
-                Participant.org_id == Team.org_id,
+                participant_matches_team(),
                 Task.mode == "independent",
                 Team.closed.is_(False),
             )
@@ -245,9 +242,7 @@ async def revoke_pending(db: AsyncSession, ctx: OrgContext, agent_id: UUID) -> N
         .join(Task, Task.team_id == Team.id)
         .join(job, job.id == Task.delegation_id)
         .where(
-            Team.tenant_id == ctx.tenant_id,
-            Team.org_id == ctx.org_id,
-            Team.user_id == ctx.user_id,
+            private_scope_predicate(Team, ctx),
             Team.closed.is_(False),
             Task.mode == "independent",
             Task.state == "waiting",
@@ -275,9 +270,7 @@ async def revoke_assignments(db: AsyncSession, ctx: OrgContext, agent_id: UUID) 
         .join(Split, Split.team_id == Team.id)
         .join(ConversationRun, ConversationRun.id == Split.run_id)
         .where(
-            Team.tenant_id == ctx.tenant_id,
-            Team.org_id == ctx.org_id,
-            Team.user_id == ctx.user_id,
+            private_scope_predicate(Team, ctx),
             Team.closed.is_(False),
             Split.state.in_(("queued", "running", "waiting", "done")),
             (ConversationRun.agent_id == agent_id) | (Split.child_agent_id == agent_id),

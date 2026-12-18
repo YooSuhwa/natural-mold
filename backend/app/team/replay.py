@@ -8,6 +8,7 @@ from langchain_core.messages import ToolMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunFence, open_run_session
 from app.chat_recovery.identity import recovery_digest
 from app.chat_recovery.receipts import ToolDispatch, ToolRecoveryBlocked
@@ -217,9 +218,7 @@ async def recovery_results(db: AsyncSession, fence: RunFence) -> frozenset[str]:
             Participant.request_id == Team.request_id,
             Team.conversation_id == fence.conversation_id,
             Team.closed.is_(False),
-            Team.tenant_id == ctx.tenant_id,
-            Team.org_id == ctx.org_id,
-            Team.user_id == ctx.user_id,
+            private_scope_predicate(Team, ctx),
         )
     )
     actors = {task.delegation_id if task.number else None: (task, actor) for task, actor in rows}

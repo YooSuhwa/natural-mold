@@ -284,8 +284,6 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
         if not children or cfg.room_execution:
             return None
         if cfg.async_subagents:
-            # AgentConfig contains dataclasses. Pin only the server-selected
-            # subset of this exact managed tree and every delivery option.
             if (
                 version != 2
                 or not settings.team_messaging_enabled

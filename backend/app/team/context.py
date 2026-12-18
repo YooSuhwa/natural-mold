@@ -6,6 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.scoping import same_private_scope
 from app.chat_recovery.fence import ExecutionPermissionChanged, RunFence
 from app.conversation_gate.decisions import GateRejected
 from app.models.conversation import Conversation
@@ -31,7 +32,6 @@ def dependencies(
             continue
         if (row.read_at is None or not row.consuming_checkpoint) and row.id not in batch:
             raise deny()
-        # A wall-clock comparison cannot exclude a source after skew or delayed commit.
         wanted.add(row.id)
     return wanted
 
@@ -94,10 +94,7 @@ async def check_context(
             .filter_by(**owner(ctx), id=team.id)
             .outerjoin(
                 Message,
-                (Message.team_id == Team.id)
-                & (Message.tenant_id == Team.tenant_id)
-                & (Message.org_id == Team.org_id)
-                & (Message.user_id == Team.user_id),
+                (Message.team_id == Team.id) & same_private_scope(Message, Team),
             )
             .order_by(Message.sequence)
             .execution_options(populate_existing=True)

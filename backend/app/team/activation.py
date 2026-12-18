@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_access import Pins, check_access
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate, same_private_scope
 from app.chat_recovery.fence import RunFence
 from app.conversation_runs.automatic import automatic_limit_reached
 from app.conversation_runs.inbox import StartedInput, admit_inbox_post
@@ -95,7 +96,6 @@ async def activate(db: AsyncSession, ctx: OrgContext, row: Message) -> UUID | No
         or actor.actor_agent_id != root.run.agent_id
     ):
         raise deny()
-    # The private text is injected only after the receipt and model are rechecked.
     token = posting.set(run.id)
     try:
         posted = await admit_inbox_post(
@@ -253,9 +253,7 @@ async def valid_input(db: AsyncSession, ctx: OrgContext, item: ConversationRunIn
         .join(Participant, Participant.run_id == Delivery.run_id)
         .where(
             Team.conversation_id == run.conversation_id,
-            Team.tenant_id == ctx.tenant_id,
-            Team.org_id == ctx.org_id,
-            Team.user_id == ctx.user_id,
+            private_scope_predicate(Team, ctx),
             Team.closed.is_(False),
             Task.team_id == Team.id,
             Task.delegation_id == item.sender_task_id,
@@ -288,9 +286,7 @@ async def retire(db: AsyncSession, run: ConversationRun) -> None:
                 Delivery.run_id == run.id,
                 Delivery.active.is_(True),
                 Team.conversation_id == run.conversation_id,
-                Team.user_id == run.user_id,
-                Team.org_id == run.org_id,
-                Team.tenant_id == run.tenant_id,
+                same_private_scope(Team, run),
             )
             .with_for_update(of=Team)
         )

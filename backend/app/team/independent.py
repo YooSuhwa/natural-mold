@@ -10,7 +10,7 @@ from app.authz.execution_mode import enroll_new_chat
 from app.authz.independent_job_history import readable_job_conversations
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import live_proof
-from app.authz.scoping import private_scope_predicate
+from app.authz.scoping import private_scope_predicate, same_private_scope
 from app.chat_recovery.fence import RunFence, current_run_fence
 from app.config import settings
 from app.models.agent import Agent
@@ -190,9 +190,7 @@ async def registered(
                 ExecutionRequest.source_id == str(job.id),
                 ExecutionRequest.root_run_id == root_run.id,
                 ExecutionRequest.conversation_id == job.child_conversation_id,
-                Team.tenant_id == ctx.tenant_id,
-                Team.org_id == ctx.org_id,
-                Team.user_id == ctx.user_id,
+                private_scope_predicate(Team, ctx),
                 Team.conversation_id == job.parent_conversation_id,
             )
         )
@@ -321,9 +319,7 @@ async def original(db: AsyncSession, run: ConversationRun) -> ConversationRun:
             Continuation.consumed_at.is_not(None),
             ConversationRun.agent_id == run.agent_id,
             ConversationRun.conversation_id == run.conversation_id,
-            ConversationRun.tenant_id == run.tenant_id,
-            ConversationRun.org_id == run.org_id,
-            ConversationRun.user_id == run.user_id,
+            same_private_scope(ConversationRun, run),
             ConversationRun.source == "start",
         )
     )

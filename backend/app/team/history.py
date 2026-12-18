@@ -192,8 +192,6 @@ async def history(
             int(now.timestamp()) // 3600,
         ]
     )
-    # Chain only the visible projection. A changed decision, masking, policy
-    # or missing prefix replaces the cache instead of disclosing a hidden gap.
     offset = 0 if cursor == after else None
     events = []
     for i, entry in enumerate(visible, start=1):

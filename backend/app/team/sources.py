@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_input_scope import owned_input_predicate
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.conversation_reference.lineage import KEY, matches_object, recheck
@@ -91,7 +92,7 @@ async def authorized(
     items = await db.execute(
         select(ConversationRunInput.agent_id, ConversationRunInput.input_payload).where(
             ConversationRunInput.conversation_id == conversation_id,
-            ConversationRunInput.user_id == ctx.user_id,
+            owned_input_predicate(ctx),
             ConversationRunInput.status == "claimed",
         )
     )

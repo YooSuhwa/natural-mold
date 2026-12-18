@@ -473,12 +473,8 @@ async def split_count(
             Team.conversation_id == conversation_id,
             Team.closed.is_(False),
             Split.state.in_(states),
-            Split.tenant_id == context.tenant_id,
-            Split.org_id == context.org_id,
-            Split.user_id == context.user_id,
-            Team.tenant_id == context.tenant_id,
-            Team.org_id == context.org_id,
-            Team.user_id == context.user_id,
+            private_scope_predicate(Split, context),
+            private_scope_predicate(Team, context),
         )
     )
     return int(count or 0)

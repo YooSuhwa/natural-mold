@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useSetAtom } from 'jotai'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
-import type { ChildTask } from '@/lib/api/child-tasks'
+import type { ChildTask } from '@/lib/hooks/use-child-tasks'
 import {
   type InfiniteData,
   useInfiniteQuery,
@@ -66,7 +66,6 @@ async function readPage(path: string, before: string | null, signal: AbortSignal
       return true
     })
   if (!contiguous || cursor !== next.cursor) {
-    // Rebuild from the authorized snapshot once. Hidden rows have no public sequence number.
     params.delete('after')
     return read()
   }

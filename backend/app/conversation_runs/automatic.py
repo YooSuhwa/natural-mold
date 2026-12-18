@@ -19,6 +19,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.conversation_runs.sources import AGENT_SOURCES
 from app.feature_settings import ASYNC_PARENT_AUTO_RUNS, effective_limit
@@ -58,17 +59,13 @@ async def _streak(
     if collaboration:
         from app.models.team import Delivery, Team
 
-        # Only a receipt under the private parent counts. An approval resume or
-        # user-provided metadata must never add to (or reset) this streak.
         linked = (
             select(ConversationRun.id, literal("team_message"), ConversationRun.created_at)
             .join(Delivery, Delivery.run_id == ConversationRun.id)
             .join(Team, Team.id == Delivery.team_id)
             .where(
                 Team.conversation_id == conversation_id,
-                Team.tenant_id == context.tenant_id,
-                Team.org_id == context.org_id,
-                Team.user_id == context.user_id,
+                private_scope_predicate(Team, context),
                 private_run_predicate(context),
                 ConversationRun.source == "resume",
                 ConversationRun.metadata_json["team_reply_resume"]["question"]
@@ -146,13 +143,10 @@ async def automatic_limit_reached(
             .join(Reservation, Reservation.reservation_id == Delivery.reservation_id)
             .where(
                 Delivery.run_id.in_(streak),
-                Delivery.tenant_id == context.tenant_id,
-                Delivery.org_id == context.org_id,
-                Delivery.user_id == context.user_id,
+                private_scope_predicate(Delivery, context),
                 Reservation.state != "released",
             )
         ):
-            # Reserved or uncertain usage retains the ceiling until reconciled.
             totals[key] = max(totals.get(key, Decimal(0)), maximum if actual is None else actual)
         return sum(totals.values(), team_price) > Decimal(str(ceiling))
     if not streak or ceiling <= 0:

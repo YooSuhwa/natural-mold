@@ -4,6 +4,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.authz.scoping import same_private_scope
+from app.authz.team_scope import spend_matches_run
 from app.hooks.base import ModelCharge
 from app.models.conversation_run import ConversationRun
 from app.models.execution_contract import Attempt, Effect, Participant, Reservation
@@ -35,9 +37,7 @@ def _consumed(run):
         .join(measured, measured.spend_event_id == Message.model_event_id)
         .join(Effect, Effect.effect_id == measured.effect_id)
         .where(
-            Delivery.tenant_id == run.tenant_id,
-            Delivery.org_id == run.org_id,
-            Delivery.user_id == run.user_id,
+            same_private_scope(Delivery, run),
             Delivery.run_id == run.id,
             Delivery.state == "consumed",
             Delivery.active.is_(False),
@@ -104,9 +104,7 @@ def preposted(tenant, period, start, end, exclude):
             SpendEvent.cost_usd > 0,
             SpendEvent.spent_on >= start,
             SpendEvent.spent_on < end,
-            SpendEvent.user_id == run.user_id,
-            SpendEvent.org_id == run.org_id,
-            SpendEvent.agent_id == run.agent_id,
+            spend_matches_run(),
             func.replace(Effect.item_key, "-", "") == expected,
             ~select(ChargeLink.charge_id)
             .where(ChargeLink.tenant_id == tenant, ChargeLink.event_id == SpendEvent.event_id)
@@ -149,5 +147,4 @@ async def settle_reply(
         try:
             await reconcile(db, attempt, Evidence("charged", str(event)), (Line.measured(call),))
         except ContractError:
-            # Preserve the original usage and the unknown hold for manual reconciliation.
             continue

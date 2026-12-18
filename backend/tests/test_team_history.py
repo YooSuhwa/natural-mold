@@ -36,7 +36,6 @@ async def test_user_decision_is_exclusive_and_scoped(db, required, choice, outco
             await decide(
                 db, ctx, conv.id, root.team_id, q.id, Choice(version=q.version, action="skip")
             )
-    # A rejected HTTP decision ends its transaction and any proof acquired in it.
     await db.rollback()
     await db.refresh(conv)
     await db.refresh(q)

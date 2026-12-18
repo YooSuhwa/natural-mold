@@ -154,7 +154,6 @@ async def exercise_slot(
 
                 from tests.test_team_runtime import answer_in_active_graph
 
-                # The parent answers after send committed, before this model emits its wait.
                 await asyncio.create_task(
                     answer_in_active_graph(owner, UUID(qid)), context=Context()
                 )
