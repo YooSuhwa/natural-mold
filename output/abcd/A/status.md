@@ -3,6 +3,21 @@
 - 전용 db34, codex/a-tools-search-mcp-app. 2026-12-17 origin/main = FETCH_HEAD = d7471e6d4de409a0e4ba7143ef67b38e5bd205ea. S0-1 포함, enforce 유지.
 - 공용 환경/데이터 링크만 확인. MOLDY_DISABLE_ENV_FILE, 별도 DATA_ROOT와 db34-abcd-a 전용 PostgreSQL moldy_abcd_a. 빈 DB에서 i118_execution_contract 적용 후 SELECT 확인. 기준 tests/execution_contract 68 passed (12.67s).
 
+## PR #618 · D 연동과 병합 뒤 회귀 · 2026-12-18
+
+- A 단독 수정 d94a3d066, 8a0f29009를 먼저 확정했다. D #617의 5f48209cb를 5796eaa9f로 병합하고 첫 병합 SHA를 /tmp/moldy-merge-1218/A-merged에 기록했다. 이후 D f58e69061을 2d79fc6ae로 병합했다. 회사 API는 기존 100개에 A의 검색 설정 3개와 D의 검사 7개를 모두 유지해 110개다. 프런트 권한 대역은 두 팀의 읽기 요청을 모두 처리한다.
+- 83747a152와 fb4f97a2a에서 설치 계획과 화면을 연결했다. backend/app/marketplace/dependency_plans.py, installation_pins.py, install_service.py와 skills/intake/sources.py에서 버전과 계획을 잠그고 경로별 필수·선택, 대상, 계정과 동의를 재검증한다. D가 발급한 검사·결정 요약, 유효 기간, 보류, 버전 고정값을 확인하고 마켓 설치 ID와 D의 설치 ID를 구분한다. 동의 누락, 검사 변경, 계정 철회와 바뀐 연결은 전체 확정을 차단한다.
+- TOOL_INSTALLATION_V2 기본값을 꺼짐에서 켜짐으로 변경했다. backend/app/config.py와 backend/.env.example, docs/operator-setup.md, 설치 마법사와 업데이트 대화상자에 반영했다. 사용자가 끄면 새 형식의 설치·갱신과 설계도 사용이 중지된다. 구형 데이터도 D의 회사 정책을 따르며 새 형식에 구형 호출을 허용하지 않는다. 승인·비용 한도와 별도 도구 설정은 유지한다.
+- 9c5c2c31a에서 중복 확정 시 감사 기록이 두 번 생기는 문제, 갱신에서 삭제된 도구 요구사항이 남는 문제와 사전 조회가 호출자의 쓰기를 앞당기는 문제를 재현하고 수정했다. 같은 확정의 재요청은 기존 결과를 돌려주며 권한 등록·평가 준비·감사 기록을 반복하지 않는다. 기존 접근 제어 테스트도 실제 계획을 발급받고 회사·버전을 바꾼 뒤 거부를 검증한다.
+- fb62a5137에서 계정 이름 조회를 공통 private_scope_predicate로 통일했다. 권한 검사 신규 조건 0개. 검색 전송 PostgreSQL 모듈을 scripts/postgres_company_suite.py에 등록하고 scripts/rooms_contract/source_inventory.tsv에서 재개, 검색, 비용, 메모리 등 10곳의 판정을 검토했다. 기준선과 검사 코드는 완화하지 않았다.
+- PostgreSQL 16 전용 DB에서 빈 DB와 i118_execution_contract의 기존 회사 데이터가 있는 DB 모두 i121d_github_window → a_db34_tool_plans → a_db34_search → a_db34_install 단일 헤드로 올렸다. 회사 격리·잠금 경합·검색 전송·D 검사·연결 대기 81건과 공통 실행 계약 7건 통과. 마지막 필터 수정 후 설치 경합·버전 연결·검색 전송 16건을 다시 실행했다.
+- A·D 마켓/검사/기본값 512건, A 변경분 및 트리거 회귀 847건 통과. LangGraph 실험 기능과 websockets 의존성 경고 3건이 있었다. 마지막 설치·권한 재검증 134건 통과. 테스트 묶음은 일부 겹친다. tests/test_ad_installation.py는 네트워크가 차단된 로컬 SkillSpector 2.14.0 이미지와 D 워커로 검사·설치·갱신·재사용·무효화·중복을 검증했다. 별도 실패 조건 단위 테스트는 검사기·공급자 대역을 쓴다.
+- 프런트 타입, 다국어, 디자인, 접근성, 아키텍처와 E2E 규칙을 두 기준에서 확인했다. ESLint 오류 0, 경고 10. 관련 Vitest 50건과 첫 D 병합 후 Chromium scripted-smoke 46건 통과. 실제 브라우저와 격리된 로컬 API·DB를 사용하고 모델은 대역을 사용했다. 스킬 반입 확정은 API·워커에서 확인했고 브라우저 자동화는 에이전트 설계도 설치·갱신 경로다.
+- 최종 Chromium 실행 bc5e60e8a837에서 데스크톱 설치 → 360px 갱신 1건 통과. 같은 설치 ID와 변경된 버전 ID, 활성 상태, 콘솔·네트워크 오류 0건, 격리 환경 정리를 확인했다. 증거는 output/e2e-captures/20261218-scripted-full-bc5e60e8a837/results/junit.xml에 있다. 첫 D 병합 스모크 실행은 ee0f1c681b74다.
+- D에서 바뀐 추가 회귀 11개 파일 177건 통과. Rooms source/system, PostgreSQL 회사 검사 목록, 회사 라우트, 기본 이미지 스킬과 가드레일 호출부 6개 파일은 첫 실행에서 목록 불일치 2건을 발견했다. 수정 후 전체 재실행 1,229건 통과. Python 2,601개 지점과 프런트 133개 항목을 대조했다.
+- origin/main d7471e6d4 대비 Python 401개, D f58e69061 대비 213개를 테스트·마이그레이션·저장소 스크립트까지 직접 Pyright로 검사해 각각 오류·경고 0건이다. 두 기준의 변경 타입·포맷·주석 검사, 주석 단위 18건, Ruff, 브라우저 경로, 권한 조건, 문서 검사와 git diff --check 통과.
+- 새 유료 외부 호출은 없었다. 공유 환경 파일과 DB는 변경하지 않았고 전용 PostgreSQL 컨테이너는 종료했다. 이번 판정은 A와 D 로컬 통합까지다. 전체 저장소 커버리지, B·C 순차 통합과 원격 CI 최종 통과는 별도 확인 대상이다. 원격 푸시, PR 편집, 원격 병합과 배포는 하지 않았다.
+
 ## PR #618 단독 CI 재검증 · 2026-12-18
 
 - 원격 1de077994, 기준 d7471e6d4. 주석 검사에 걸린 설명 47줄을 정리하고 판단 근거는 ADR-024에 기록했다(d94a3d066). 보호 주석은 보존했다. 주석 단위 검사 18건과 lint, 문서, Ruff, 인증·브라우저 경로, 트리거 56상태 통과.
