@@ -89,7 +89,8 @@ async def _restart(
     saver = checkpointer.get_checkpointer()
     calls = []
 
-    scripts = install_model(monkeypatch, calls, dynamic, seed, state)
+    source_replied = asyncio.Event()
+    scripts = install_model(monkeypatch, calls, dynamic, seed, state, source_replied)
     if interrupt:
         calls.extend(await interrupt(seed))
         if state == "before":
@@ -333,7 +334,19 @@ async def _restart(
                 await lease.checkpointer.aput_writes(head.config, [("messages", [])], "old")
     task = tasks.get(seed.run_id)
     assert task
-    await asyncio.wait_for(task, 20)
+    if state == "listening":
+        try:
+            await asyncio.wait_for(source_replied.wait(), 20)
+            assert calls[:4] == ["parent", "writer", "writer", "source"], calls
+            finished, _ = await asyncio.wait({task}, timeout=20)
+            assert task in finished, calls
+            await task
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+    else:
+        await asyncio.wait_for(task, 20)
     current = await db.get_one(ConversationRun, seed.run_id, populate_existing=True)
     if state == "listening":
         assert current.status == "completed", (current.error_code, calls)
@@ -449,7 +462,7 @@ async def test_worker_admits_split_with_real_child_config(
         await release_unclaimed(start)
 
 
-def install_model(monkeypatch, calls, dynamic, seed, state):
+def install_model(monkeypatch, calls, dynamic, seed, state, source_replied=None):
     def step(self, messages, *args, **kwargs):
         last = messages[-1]
         tools = [m for m in messages if isinstance(m, ToolMessage)]
@@ -517,7 +530,15 @@ def install_model(monkeypatch, calls, dynamic, seed, state):
     if state in {"listening", "listener_changed"}:
         from tests.test_team_split import peer_model
 
-        step = peer_model(seed, not dynamic, calls)
+        peer = peer_model(seed, not dynamic, calls)
+
+        def peer_step(self, messages, *args, **kwargs):
+            result = peer(self, messages, *args, **kwargs)
+            if source_replied and calls[-1] == "source":
+                source_replied.set()
+            return result
+
+        step = peer_step
     monkeypatch.setattr(kit.GuardedScriptedModel, "_generate", step)
     return {name: [AIMessage("unused")] for name in (seed.root_model, seed.child_model)}
 
