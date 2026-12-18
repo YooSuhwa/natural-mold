@@ -3,6 +3,19 @@
 - 전용 db34, codex/a-tools-search-mcp-app. 2026-12-17 origin/main = FETCH_HEAD = d7471e6d4de409a0e4ba7143ef67b38e5bd205ea. S0-1 포함, enforce 유지.
 - 공용 환경/데이터 링크만 확인. MOLDY_DISABLE_ENV_FILE, 별도 DATA_ROOT와 db34-abcd-a 전용 PostgreSQL moldy_abcd_a. 빈 DB에서 i118_execution_contract 적용 후 SELECT 확인. 기준 tests/execution_contract 68 passed (12.67s).
 
+## PR #618 · D 90c5d6137 통합과 전체 회귀 보완 · 2026-12-18
+
+- D 90c5d6137을 cc284c886으로 병합했다. 83ea25820에서 중복된 검사 정책 픽스처를 정리하고 Market.review, ReviewedPaths, PlanRequest.bindings와 PlanView의 연결·선택·활성 상태를 OpenAPI 기준에 반영했다. D의 신규 정책·Rooms·읽기 순서 검사를 함께 실행했다.
+- 기존 검색 이력 테스트 4건의 실패를 재현했다. backend/app/guardrails/history.py는 과거 read_file의 본문만 있는 텍스트를 보존한다. 검색·외부 도구의 서명 링크, 서명된 첨부 정보와 차단된 결과는 계속 가린다. 모델과 열람자 투영의 호출 ID 보존과 원본 불변을 확인했다. 실시간 결과와 공유 응답의 마스킹은 그대로다.
+- 등록 규칙의 모듈 검사 실패를 재현했다. tests/test_registration.py는 services/prompt_preview.py의 임시 생성 지점 한 곳만 구별한다. 새 초안과 기존 편집을 실제 HTTP 요청으로 확인했고 SQLAlchemy 객체가 세션에 등록되지 않으며 저장 행 수와 기존 본문이 유지됨을 검증했다.
+- 검색·등록·도구 회귀 116건, D 통합 후 API·미리보기·권한·프로토콜·정리 검사를 합친 357건 통과. E2E 정리 검사 파일은 단독 78건과 xdist 워커 1개 및 커버리지 환경 78건 모두 통과했다. 세 집합에는 중복이 있다.
+- D 스모크 CI 154886715783의 테스트와 내보내기·정리는 성공했다. 이후 scripts/check-isolation-cleanup.py가 매니페스트 또는 내보낸 파일에 적용하는 secret_material 검사에서 실패했다. 해당 단계가 실패하면 ci.yml이 아티팩트 업로드를 막는다. 제공된 ZIP은 테스트 자체가 실패한 별개 실행이어서 해당 탐지 위치와 실제 민감값 여부를 확정할 수 없다. 검사 조건과 내보내기 코드는 변경하지 않았다.
+
+- A-suite는 2d79fc6ae에서 21,955건 통과, 28건 실패, 61건 건너뜀이다. test_validate_payload_accepts_exporter_smoke_receipt_without_playwright_dotfile은 이 실패 목록에 없다. B-suite에서 698행의 Node 내보내기가 source_topology로 1을 반환했다. 이는 Python의 secret_material 판정 전이다. A·B·D의 해당 검사기와 내보내기 코드 차이는 없었다. 이 범주에는 준비 경로 검증과 네이티브 파일 검사 실패 등 여러 조건이 있어 정확한 하위 원인은 로그만으로 확정할 수 없다.
+- d35cfb0db에서 추가로 맡은 네 영역을 보완했다. 에이전트 갱신과 미리보기의 하위 연결 사전 검사를 no_autoflush로 감쌌다. 존재하지 않거나 다른 회사에 속한 연결을 거부해도 별도 수정 사항은 원래 세션에만 남는다. 권한이 없을 때와 없는 도구를 요청할 때 같은 응답을 주고, 권한 부여 전후 연결 행의 부재와 생성을 각각 확인했다.
+- HTTP 503은 실제 MCP SDK와 모의 전송에서 신뢰한 읽기 도구만 2회, 쓰기와 미신뢰 읽기는 1회였다. 인증 오류 분리도 유지했다. 채팅 재개가 부모와 동일한 실행 요청, 시각·시간대·계산기, 검색 버전, 기능 설정, 프로토콜, 참여자와 중단 ID를 보존하는지 검증했다.
+- 네 영역 집중 검사 56건, 미리보기·기본 도구·권한·MCP 등을 포함한 확장 검사 217건 통과. 의존성 폐기 예정 경고 2건이 있었다. 해당 7개 파일 직접 Pyright 오류·경고 0건, Ruff 검사·포맷 통과. origin/main 대비 414개와 D 90c5d6137 대비 226개의 변경 타입·포맷과 두 기준의 주석 검사를 통과했다. 다른 담당자가 동시에 수정하는 라우터·경계·게이트 검사 파일은 포함하지 않았다. 최신 전체 실행과 원격 CI 통과 여부는 통합 담당자가 확인한다.
+
 ## PR #618 · D 연동과 병합 뒤 회귀 · 2026-12-18
 
 - A 단독 수정 d94a3d066, 8a0f29009를 먼저 확정했다. D #617의 5f48209cb를 5796eaa9f로 병합하고 첫 병합 SHA를 /tmp/moldy-merge-1218/A-merged에 기록했다. 이후 D f58e69061을 2d79fc6ae로 병합했다. 회사 API는 기존 100개에 A의 검색 설정 3개와 D의 검사 7개를 모두 유지해 110개다. 프런트 권한 대역은 두 팀의 읽기 요청을 모두 처리한다.
