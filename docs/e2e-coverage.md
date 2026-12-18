@@ -164,6 +164,38 @@ cancellation. The worker rechecks permissions and cancellation after release.
 The browser tests check UI and persisted history. Review model events,
 checkpoint identities, delegation IDs and charges separately before accepting a run.
 
+### Local candidate review, 2026-12-18
+
+The product candidate was `f7f7e769464a26743e1530f6d501ef4f0ac83ad0`.
+The final isolated run passed all 11 browser tests with one worker and no
+retries. Cleanup passed. All 18 new conversations on `claude-sonnet-4-6`
+had matching consumption, checkpoint and settlement records. An earlier run
+passed the browser checks but only 17 conversations met the evidence check.
+A report after the recipient's last model call remained in history. The
+repeat used 18 fresh conversations and kept the earlier failure record.
+
+The messaging cases accounted for 190 measured calls and an estimated
+USD 4.575744 at the test rates. Across the full lane, the proxy counted 194
+requests and the database recorded 193 spend events. The aggregate receipt
+cannot identify the unmatched request. Provider billing remains unverified.
+
+Q35 matched 41 functional cases, 12 regression cases and 18 model rounds.
+Q36 used simulated failure signals and a manual stop. A late answer returned
+HTTP 409, all 40 messages remained readable, and cancelling one child left
+six running. Separate service tests verified the disabled control organization,
+release of an undispatched reservation and retention of an uncertain charge
+after dispatch. The final local index covers 43 functional cases, 12 regression
+cases and 18 model rounds. It records automated evidence and local review.
+Independent approval, cross-branch integration and remote CI remain separate.
+
+Local evidence lives under `output/e2e-captures/20261218-agent-messages/<candidate>/`.
+The index files have these SHA-256 digests.
+
+| File | SHA-256 |
+| --- | --- |
+| `Q35.json` | `8bad5493fb3c4f157111dfc433871358a76be749371da7eb4b266c150bdbf2c2` |
+| `index.json` | `8b0723293894be33f8f7af4ea497dde3b945544350b96abfa2e094b7cb0ea9f6` |
+
 ## Member spending limits, 2026-12-04
 
 The personal usage page now reports the current organization's billing month. Its cost,
