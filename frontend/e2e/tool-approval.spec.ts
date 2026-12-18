@@ -321,7 +321,7 @@ test.describe('tool approval modes', () => {
           r.request().method() === 'PATCH' &&
           r.url() === API + '/api/agents/' + agentId + '/tool-approval',
       ),
-      form.getByRole('button', { name: '저장', exact: true }).click(),
+      form.getByRole('button', { name: '승인 설정 저장', exact: true }).click(),
     ])
     expect(saved.ok()).toBe(true)
     await expect(effective).toContainText('채팅 · 자동', SLOW)
