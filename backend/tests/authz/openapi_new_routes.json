@@ -31620,7 +31620,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyView"
+                }
               }
             },
             "description": "Successful Response"
@@ -31656,7 +31658,7 @@
           },
           {
             "in": "header",
-            "name": "if-match",
+            "name": "If-Match",
             "required": false,
             "schema": {
               "anyOf": [
@@ -31685,7 +31687,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyView"
+                }
               }
             },
             "description": "Successful Response"
@@ -31726,7 +31730,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExceptionRule"
+                  },
+                  "title": "Response List Intake Exceptions Api Tenants  Tenant Id  Guardrails Skill Intake Exceptions Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -31762,7 +31772,7 @@
           },
           {
             "in": "header",
-            "name": "if-match",
+            "name": "If-Match",
             "required": false,
             "schema": {
               "anyOf": [
@@ -31791,7 +31801,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExceptionRule"
+                }
               }
             },
             "description": "Successful Response"
@@ -31839,7 +31851,7 @@
           },
           {
             "in": "header",
-            "name": "if-match",
+            "name": "If-Match",
             "required": false,
             "schema": {
               "anyOf": [
@@ -31894,7 +31906,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeOperations"
+                }
               }
             },
             "description": "Successful Response"
@@ -31956,7 +31970,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeState"
+                }
               }
             },
             "description": "Successful Response"
@@ -50667,6 +50683,31 @@
       "title": "ExitResolution",
       "type": "object"
     },
+    "FailedIntake": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "created_at"
+      ],
+      "title": "FailedIntake",
+      "type": "object"
+    },
     "FeatureChange": {
       "properties": {
         "actor_email": {
@@ -53801,6 +53842,64 @@
       "title": "InstallationResponse",
       "type": "object"
     },
+    "IntakeOperations": {
+      "properties": {
+        "failed": {
+          "items": {
+            "$ref": "#/components/schemas/FailedIntake"
+          },
+          "title": "Failed",
+          "type": "array"
+        },
+        "failures": {
+          "title": "Failures",
+          "type": "integer"
+        },
+        "held": {
+          "items": {
+            "$ref": "#/components/schemas/IntakeState"
+          },
+          "title": "Held",
+          "type": "array"
+        },
+        "holds": {
+          "title": "Holds",
+          "type": "integer"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "holds",
+        "failures",
+        "held",
+        "failed"
+      ],
+      "title": "IntakeOperations",
+      "type": "object"
+    },
+    "IntakeState": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state"
+      ],
+      "title": "IntakeState",
+      "type": "object"
+    },
     "Interrupt": {
       "additionalProperties": true,
       "description": "Something a run needs from outside before it can continue, such as an\napproval or a missing value.",
@@ -54714,6 +54813,16 @@
           "format": "uuid",
           "title": "Item Id",
           "type": "string"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReviewedPaths"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "version_id": {
           "format": "uuid",
@@ -63707,6 +63816,15 @@
     "PlanRequest": {
       "additionalProperties": false,
       "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
         "client_request_id": {
           "format": "uuid",
           "title": "Client Request Id",
@@ -63750,12 +63868,40 @@
     },
     "PlanView": {
       "properties": {
+        "accounts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Accounts",
+          "type": "object"
+        },
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Bindings",
+          "type": "object"
+        },
         "bindings_required": {
           "items": {
             "$ref": "#/components/schemas/BindingGroup"
           },
           "title": "Bindings Required",
           "type": "array"
+        },
+        "choices": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object"
+          },
+          "title": "Choices",
+          "type": "object"
         },
         "client_request_id": {
           "format": "uuid",
@@ -63772,6 +63918,10 @@
         "digest": {
           "title": "Digest",
           "type": "string"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
         },
         "expires_at": {
           "format": "date-time",
@@ -63790,7 +63940,11 @@
         "digest",
         "expires_at",
         "dependencies",
-        "bindings_required"
+        "bindings_required",
+        "enabled",
+        "choices",
+        "accounts",
+        "bindings"
       ],
       "title": "PlanView",
       "type": "object"
@@ -64158,6 +64312,147 @@
         }
       },
       "title": "Policy",
+      "type": "object"
+    },
+    "PolicyView": {
+      "additionalProperties": false,
+      "properties": {
+        "always_block_rules": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Always Block Rules",
+          "type": "array"
+        },
+        "caution": {
+          "default": "confirm",
+          "enum": [
+            "confirm",
+            "review",
+            "block"
+          ],
+          "title": "Caution",
+          "type": "string"
+        },
+        "do_not_install": {
+          "default": "review",
+          "enum": [
+            "review",
+            "block"
+          ],
+          "title": "Do Not Install",
+          "type": "string"
+        },
+        "domains": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Domains",
+          "type": "array"
+        },
+        "evaluation_enabled": {
+          "default": true,
+          "title": "Evaluation Enabled",
+          "type": "boolean"
+        },
+        "execution_stopped": {
+          "default": false,
+          "title": "Execution Stopped",
+          "type": "boolean"
+        },
+        "github_scope": {
+          "default": "any_public",
+          "enum": [
+            "listed",
+            "any_public"
+          ],
+          "title": "Github Scope",
+          "type": "string"
+        },
+        "invalid": {
+          "default": false,
+          "title": "Invalid",
+          "type": "boolean"
+        },
+        "mode": {
+          "default": "enforce",
+          "enum": [
+            "off",
+            "observe",
+            "enforce"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "network": {
+          "default": "allow",
+          "enum": [
+            "allow",
+            "listed",
+            "block"
+          ],
+          "title": "Network",
+          "type": "string"
+        },
+        "repositories": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Repositories",
+          "type": "array"
+        },
+        "rescan_auto_hold": {
+          "default": true,
+          "title": "Rescan Auto Hold",
+          "type": "boolean"
+        },
+        "review_all": {
+          "default": false,
+          "title": "Review All",
+          "type": "boolean"
+        },
+        "scripts": {
+          "default": "allow",
+          "enum": [
+            "allow",
+            "review",
+            "block"
+          ],
+          "title": "Scripts",
+          "type": "string"
+        },
+        "sources": {
+          "default": [
+            "text",
+            "upload",
+            "builder",
+            "marketplace",
+            "existing",
+            "attachment",
+            "github"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "stopped": {
+          "default": false,
+          "title": "Stopped",
+          "type": "boolean"
+        },
+        "version": {
+          "default": 1,
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "title": "PolicyView",
       "type": "object"
     },
     "PreparedImages": {
@@ -67036,6 +67331,73 @@
         "purges_last_24h"
       ],
       "title": "RetentionStats",
+      "type": "object"
+    },
+    "ReviewedPaths": {
+      "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "title": "Bindings",
+          "type": "object"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Client Request Id"
+        },
+        "consents": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Consents",
+          "type": "array"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Digest"
+        },
+        "excluded_paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 512,
+          "title": "Excluded Paths",
+          "type": "array"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Id"
+        }
+      },
+      "title": "ReviewedPaths",
       "type": "object"
     },
     "RevocationStats": {
