@@ -33,6 +33,7 @@ class Resume:
     target_run_id: UUID
     decisions: tuple[str, ...]
     revision: int
+    wait_ref: str
 
 
 def validate_origin(db: AsyncSession, origin: Origin, proof: ExecutionTransactionProof) -> str:
@@ -123,6 +124,8 @@ async def consume(
                 **fields,
                 request_id=request.request_id,
                 wait_kind=resume.kind,
+                wait_ref=resume.wait_ref,
+                input_revision=resume.revision,
                 target_run_id=resume.target_run_id,
             )
             .with_for_update()

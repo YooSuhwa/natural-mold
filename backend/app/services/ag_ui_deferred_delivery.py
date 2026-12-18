@@ -373,7 +373,9 @@ async def _start_delivery(
             try:
                 with (
                     delivery_scope(prepared.private_inputs),
-                    admitted_resume(run.id, prepared.cfg, prepared.input_payload)
+                    admitted_resume(
+                        run.id, prepared.cfg, prepared.input_payload, parent=run.parent_run_id
+                    )
                     if run.source == "resume" and run.execution_contract_version == 1
                     else nullcontext(),
                 ):

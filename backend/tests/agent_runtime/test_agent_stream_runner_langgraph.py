@@ -331,7 +331,9 @@ async def test_v1_approval_resumes_only_parent_bound_conversation(monkeypatch):
 
     async def resume(f):
         with (
-            admitted_resume(fence.run_id, cfg, {"decisions": [{"type": "reject"}]}),
+            admitted_resume(
+                fence.run_id, cfg, {"decisions": [{"type": "reject"}]}, parent=fence.resume_parent
+            ),
             run_fence_scope(f),
         ):
             return [
@@ -345,6 +347,7 @@ async def test_v1_approval_resumes_only_parent_bound_conversation(monkeypatch):
     for other in [
         replace(fence, run_id=uuid.uuid4()),
         replace(fence, resume_parent=None),
+        replace(fence, resume_parent=uuid.uuid4()),
         replace(fence, chat_resume=False),
         replace(fence, conversation_id=uuid.uuid4()),
     ]:
@@ -402,7 +405,10 @@ async def test_only_admitted_chat_resume_passes_decision_under_fence(monkeypatch
     decision = {"decisions": [{"type": "approve"}]}
     from app.chat_recovery.admitted_resume import admitted_resume
 
-    with admitted_resume(run.id, cfg, decision), run_fence_scope(fence_for_run(run)):
+    with (
+        admitted_resume(run.id, cfg, decision, parent=run.parent_run_id),
+        run_fence_scope(fence_for_run(run)),
+    ):
         chunks = runner.resume_agent_stream_langgraph(
             cfg, decision, run_id=str(uuid.uuid4() if mismatch == "run" else run.id)
         )

@@ -261,7 +261,7 @@ async def test_fenced_resume_requires_the_exact_approved_command(
             await invoke(command)
         from app.chat_recovery.admitted_resume import admitted_resume
 
-        with admitted_resume(owner.run_id, cfg, response):
+        with admitted_resume(owner.run_id, cfg, response, parent=owner.resume_parent):
             assert await invoke(command) == ["resumed"]
             with pytest.raises(RecoveryCheckpointBlocked):
                 await invoke(command, uuid.uuid4())

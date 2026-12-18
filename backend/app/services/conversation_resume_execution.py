@@ -279,7 +279,7 @@ async def resume_conversation(
     await db.commit()
 
     if not handed:
-        with admitted_resume(run_id, cfg, input_payload):
+        with admitted_resume(run_id, cfg, input_payload, parent=parent_run.id):
             await (start_run or conversation_run_worker.start_conversation_run)(
                 run_id=run_id,
                 conversation_id=conversation.id,

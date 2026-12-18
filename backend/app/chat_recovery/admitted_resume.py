@@ -17,6 +17,7 @@ from app.services.ag_ui_request_digest import ag_ui_request_digest
 @dataclass(frozen=True, slots=True)
 class _Admission:
     run_id: UUID
+    parent: UUID | None
     context: OrgContext
     thread: str
     agent: str | None
@@ -28,10 +29,13 @@ _current = ContextVar[_Admission | None]("admitted_chat_resume", default=None)
 
 
 @contextmanager
-def admitted_resume(run_id: UUID, cfg: AgentConfig, response: object) -> Iterator[None]:
+def admitted_resume(
+    run_id: UUID, cfg: AgentConfig, response: object, *, parent: UUID | None
+) -> Iterator[None]:
     """Enter only after the response and approval ownership have been validated."""
     admission = _Admission(
         run_id,
+        parent,
         cfg.org_context,
         cfg.thread_id,
         cfg.agent_id,
@@ -52,6 +56,8 @@ def matches_resume(cfg: AgentConfig, run_id: str | None, command: Command) -> bo
         admission
         and fence
         and fence.contract_version == 1
+        and admission.parent is not None
+        and admission.parent == fence.resume_parent
         and admission.run_id == fence.run_id
         and str(fence.run_id) == run_id
         and admission.thread == cfg.thread_id == str(fence.conversation_id)
