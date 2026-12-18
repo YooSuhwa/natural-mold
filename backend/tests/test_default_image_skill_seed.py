@@ -205,6 +205,7 @@ async def test_seed_default_deep_research_skill_is_idempotent(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_installed_deep_research_keeps_tavily_until_explicit_update(
     client: AsyncClient, db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -280,5 +281,9 @@ async def test_installed_deep_research_keeps_tavily_until_explicit_update(
     assert skill.version == "0.2.0"
     assert skill.execution_profile is not None
     assert skill.execution_profile["tool_dependencies"] == ["research_search"]
-    assert "`research_search`" in await asyncio.to_thread(installed_file.read_text)
+    assert skill.storage_path is not None
+    updated_file = resolve_data_path(skill.storage_path) / "SKILL.md"
+    assert updated_file != installed_file
+    assert await asyncio.to_thread(installed_file.read_text) == legacy_prompt
+    assert "`research_search`" in await asyncio.to_thread(updated_file.read_text)
     assert await asyncio.to_thread(legacy_file.read_text) == legacy_prompt

@@ -615,7 +615,7 @@
   },
   {
     "file": "frontend/src/lib/types/approval.ts",
-    "expression": "export type ApprovalSource = | 'chat' | 'room' | 'trigger' | 'api' | 'subagent' | 'workflow' | 'registration'",
+    "expression": "export type ApprovalSource = | 'chat' | 'room' | 'trigger' | 'api' | 'subagent' | 'workflow' | 'registration' | 'skill_intake'",
     "rooms": "Room is a distinct approval source with public room and assignment IDs. The internal assignment's run provenance remains CHAT."
   },
   {

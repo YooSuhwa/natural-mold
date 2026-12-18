@@ -102,8 +102,6 @@ async def bound(
     goals, attempts = goal_tables
     graph = await seed_graph(db)
     actor = graph.context
-    # These synthetic operator grants predate intake revisions. seed_graph creates
-    # a fresh company, not the unit tenant configured by legacy_skill_policy.
     tenant = await db.get_one(Tenant, actor.tenant_id)
     tenant.settings = {**(tenant.settings or {}), "skill_intake": {"mode": "off"}}
     org = await db.get(Organization, actor.org_id)

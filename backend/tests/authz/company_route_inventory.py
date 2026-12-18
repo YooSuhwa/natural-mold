@@ -164,6 +164,15 @@ GUARDRAIL_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"POST {_GR}/templates/{{template_id}}/archive": CompanyRoute("GOVERNANCE", 200, True),
     f"GET {_GR}/templates/{{template_id}}/versions": CompanyRoute("SELF", 200, False),
     f"POST {_GR}/templates/{{template_id}}/revert": CompanyRoute("GOVERNANCE", 200, True),
+    f"GET {_GR}/skill-intake": CompanyRoute("SELF", 200, False),
+    f"PUT {_GR}/skill-intake": CompanyRoute("GOVERNANCE", 200, True),
+    f"GET {_GR}/skill-intake/exceptions": CompanyRoute("GOVERNANCE", 200, False),
+    f"POST {_GR}/skill-intake/exceptions": CompanyRoute("GOVERNANCE", 201, True),
+    f"DELETE {_GR}/skill-intake/exceptions/{{exception_id}}": CompanyRoute("GOVERNANCE", 204, True),
+    f"GET {_GR}/skill-intake/operations": CompanyRoute("GOVERNANCE", 200, False),
+    f"POST {_GR}/skill-intake/operations/{{intake_id}}/retry": CompanyRoute(
+        "GOVERNANCE", 202, False
+    ),
     f"GET {_GR}/registration": CompanyRoute("SELF", 200, False),
     f"PUT {_GR}/registration": CompanyRoute("GOVERNANCE", 200, True),
     f"GET {_GR}/tool-policies": CompanyRoute("SELF", 200, False),

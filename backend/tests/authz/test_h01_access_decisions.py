@@ -34,6 +34,7 @@ async def _request(client: AsyncClient, authz: AuthzSwitch, kind: str, rid, leve
     return response.json()["id"]
 
 
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_owner_sees_the_inbox_approves_and_the_requester_gets_the_grant(
     client: AsyncClient, db: AsyncSession, authz: AuthzSwitch, test_app: FastAPI
 ) -> None:

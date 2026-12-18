@@ -481,6 +481,7 @@ async def test_mcp_import_writes_audit_with_error_metadata(client, db: AsyncSess
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_skill_mutations_write_audit_without_content(
     client,
     db: AsyncSession,
@@ -810,6 +811,7 @@ async def test_system_llm_setting_update_writes_audit(client, db: AsyncSession) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("legacy_skill_policy")
 async def test_marketplace_management_writes_audit_without_release_notes(
     client,
     db: AsyncSession,
