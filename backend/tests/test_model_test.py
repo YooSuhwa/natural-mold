@@ -581,3 +581,28 @@ async def test_router_tests_an_embedding_model_by_embedding(
     )
     assert preview.status_code == 200, preview.text
     assert (seen["model_name"], seen["dimensions"]) == ("text-embedding-3-small", 512)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("during_creation", [True, False])
+async def test_model_probe_logs_exception_type_without_provider_text(
+    caplog: pytest.LogCaptureFixture, during_creation: bool
+) -> None:
+    caplog.set_level("INFO", logger=model_test.__name__)
+    problem = TypeError("Missing credentials. Pass api_key=example-provider-marker.")
+    failure = (
+        patch.object(model_test, "create_chat_model_for_test", side_effect=problem)
+        if during_creation
+        else _raise_ainvoke(problem)
+    )
+    with failure:
+        result = await run_model_test(
+            provider="openai",
+            model_name="gpt-4o-mini",
+            base_url=None,
+            credential_data={"api_key": "test-only"},
+        )
+    assert not result.success and result.error is not None
+    assert "TypeError" in caplog.text
+    assert "api_key=" not in caplog.text
+    assert "example-provider-marker" not in caplog.text
