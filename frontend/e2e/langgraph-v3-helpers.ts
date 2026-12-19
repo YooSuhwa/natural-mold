@@ -242,6 +242,32 @@ export async function expectPlainScriptedReply(
   await expect(reply.getByTestId('run-summary')).toHaveCount(0)
 }
 
+export async function expectStoredTurnReply(
+  page: Page,
+  request: APIRequestContext,
+  conversationId: string,
+  runId: string,
+  text: string,
+) {
+  const result = await apiGetJson(
+    request,
+    `${API_BASE}/api/conversations/${conversationId}/ag-ui/history-page`,
+  )
+  if (!isRecord(result) || !isRecord(result.history)) throw new Error('Missing saved history')
+  const tip = stringField(result.history, 'activeTipMessageId', 'saved history')
+  const links = records(result.history.messageLinks, 'saved history links').filter(
+    (link) => link.messageId === tip && link.physicalRunId === runId,
+  )
+  expect(links).toHaveLength(1)
+  const storedId = stringField(links[0], 'uiMessageId', 'saved turn')
+  await expect(page.locator('[data-moldy-message-role="assistant"]').last()).toHaveAttribute(
+    'data-moldy-message-id',
+    storedId,
+    { timeout: 30_000 },
+  )
+  return expectSavedScriptedReply(page, request, conversationId, runId, text)
+}
+
 export async function expectSavedScriptedReply(
   page: Page,
   request: APIRequestContext,
