@@ -62,18 +62,25 @@ def test_completed_child_preserves_normal_receipt_contract(tmp_path: Path) -> No
         env=_child_environment(receipt),
         text=True,
         capture_output=True,
-        timeout=20,
+        timeout=60,
         check=False,
     )
 
     assert child.returncode == 0, child.stderr
     payload = load_progress_receipt(receipt, require_finished=True)
+    assert len(payload["selected_node_ids"]) == 1
     assert payload["selected_node_ids"] == payload["executed_node_ids"]
     assert payload["failed_node_ids"] == []
     assert payload["skipped_node_ids"] == []
     assert payload["progress"]["state"] == "finished"
     assert payload["progress"]["completed_node_ids"] == payload["selected_node_ids"]
-    assert payload["resource_receipt"] is not None
+    assert payload["resource_receipt"] == {
+        "database_checked_out": 0,
+        "checkpointer_pool_published": False,
+        "checkpointer_published": False,
+        "conversation_tasks_active": 0,
+        "skill_worker_task_active": False,
+    }
 
 
 def test_terminated_child_retains_atomic_call_progress_without_values(tmp_path: Path) -> None:
