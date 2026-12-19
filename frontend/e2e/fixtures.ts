@@ -189,6 +189,15 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         const path = '/api/conversations/' + conversationId
         await expect
           .poll(
+            async () => {
+              const detail = await apiGetJson(page.request, API_BASE + path)
+              return isRecord(detail) ? detail.unread_count : null
+            },
+            { message: 'Expected the visible conversation to be marked read', timeout: 15_000 },
+          )
+          .toBe(0)
+        await expect
+          .poll(
             () =>
               [...reloadRequests.values()].filter(
                 (key) =>

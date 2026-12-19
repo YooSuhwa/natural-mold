@@ -77,7 +77,14 @@ async function observe(run: (page: EventEmitter, codes: () => string[]) => void)
 
 it('drains only this chat and main-frame chunks without hiding a failed script', async () => {
   if (!fixture.errors) throw new Error('Expected the real errors fixture.')
-  const page = Object.assign(new EventEmitter(), { mainFrame: () => mainFrame, url: () => pageUrl })
+  const get = vi.fn()
+    .mockResolvedValueOnce({ ok: () => true, json: async () => ({ unread_count: 1 }) })
+    .mockResolvedValue({ ok: () => true, json: async () => ({ unread_count: 0 }) })
+  const page = Object.assign(new EventEmitter(), {
+    mainFrame: () => mainFrame,
+    url: () => pageUrl,
+    request: { get },
+  })
   const chunk = {
     ...fetchRun(),
     url: () => new URL('/_next/static/chunks/chat.js', pageUrl).href,
@@ -103,7 +110,10 @@ it('drains only this chat and main-frame chunks without hiding a failed script',
       const poll = vi.spyOn(expect, 'poll')
       try {
         const ready = errors.expectReadyForReload('thread-a')
-        const pending = poll.mock.calls[0][0]
+        await vi.waitFor(() => expect(poll).toHaveBeenCalledTimes(2))
+        expect(get).toHaveBeenCalledTimes(2)
+        expect(get).toHaveBeenLastCalledWith(API_BASE + path)
+        const pending = poll.mock.calls[1][0]
         expect(pending()).toEqual(['chunk', path + '/read', path + '/ag-ui/snapshot'])
         page.emit('requestfinished', read)
         page.emit('requestfinished', snapshot)
