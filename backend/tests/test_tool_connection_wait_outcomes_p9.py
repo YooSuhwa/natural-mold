@@ -336,6 +336,7 @@ def _owner_repair(tool_id: UUID, name: str, owner: UUID, credential_id: UUID | N
 def notices(monkeypatch: pytest.MonkeyPatch) -> list[set[str]]:
     """The real owner notice writer, counted per call."""
     monkeypatch.setattr("app.authz.notification_events.async_session", TestSession)
+    monkeypatch.setattr(guard_items, "OWNER_NOTIFY_TIMEOUT", 15.0)
     real = guard_items.owner_needed
     calls: list[set[str]] = []
 
