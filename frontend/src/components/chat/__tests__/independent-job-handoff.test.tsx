@@ -70,3 +70,50 @@ it('hides the handoff for a source task without a proven registered agent or eli
   await waitFor(() => expect(list).toHaveBeenCalled())
   expect(screen.queryByRole('button', { name: '별도 작업으로 계속' })).toBeNull()
 })
+
+it('keeps late job listings scoped to their run and aborts requests on organization switch', async () => {
+  const { beginOrgSwitch, finishOrgSwitch } = await import('@/lib/org-scope/org-scope-signal')
+  const target = '67013891-0907-4529-a633-5a1ae9299196'
+  const pending = new Map<string, { signal: AbortSignal; resolve: (r: Response) => void }>()
+  vi.stubGlobal('fetch', (input: string, options: RequestInit) => {
+    const run = new URL(input, 'https://test.invalid').searchParams.get('run_id')
+    const signal = options.signal
+    if (!run || !signal) throw new Error('Expected a run and organization-scoped request')
+    return new Promise<Response>((resolve, reject) => {
+      pending.set(run, { signal, resolve })
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+  })
+  const handoff = (runId: string) => (
+    <IndependentJobHandoff
+      conversationId="chat"
+      runId={runId}
+      childTaskId="task"
+      childAgentId={target}
+    />
+  )
+  const view = render(handoff('initial'))
+  await waitFor(() => expect(pending.has('initial')).toBe(true))
+  view.rerender(handoff('resumed'))
+  await waitFor(() => expect(pending.has('resumed')).toBe(true))
+  const initial = pending.get('initial')
+  expect(initial?.signal.aborted).toBe(false)
+  const empty = { enabled: true, jobs: [], targets: [], parent_job: null }
+  pending
+    .get('resumed')
+    ?.resolve(Response.json({ ...empty, targets: [{ id: target, name: '담당자' }] }))
+  const button = await screen.findByRole('button', { name: '별도 작업으로 계속' })
+  const late = Response.json(empty)
+  initial?.resolve(late)
+  await waitFor(() => expect(late.bodyUsed).toBe(true))
+  expect(button).toBeVisible()
+  view.rerender(handoff('next'))
+  await waitFor(() => expect(pending.has('next')).toBe(true))
+  expect(screen.queryByRole('button', { name: '별도 작업으로 계속' })).toBeNull()
+  try {
+    beginOrgSwitch()
+    expect(pending.get('next')?.signal.aborted).toBe(true)
+  } finally {
+    finishOrgSwitch()
+  }
+})

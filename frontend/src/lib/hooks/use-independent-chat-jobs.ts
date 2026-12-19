@@ -16,6 +16,7 @@ import { conversationRunsApi } from '@/lib/api/conversation-runs'
 import { conversationRunKeys } from '@/lib/hooks/use-conversation-runs'
 import { conversationRuntimeStatusAtom } from '@/lib/stores/chat-navigator-store'
 
+const JOB_LIST_TIMEOUT_MS = 30_000
 const listKey = (id: string | null) => ['conversations', id, 'independent-jobs'] as const
 const progressKey = (conversationId: string, jobId: string, status: string) =>
   [...listKey(conversationId), 'progress', jobId, status] as const
@@ -52,7 +53,8 @@ export function useIndependentJobListing(
   const query = useQuery({
     queryKey: key,
     queryFn: conversationId
-      ? ({ signal }) => independentJobsApi.list(conversationId, runId, signal)
+      ? () =>
+          independentJobsApi.list(conversationId, runId, AbortSignal.timeout(JOB_LIST_TIMEOUT_MS))
       : skipToken,
     enabled: !!conversationId,
     refetchInterval: ({ state: { data } }) =>

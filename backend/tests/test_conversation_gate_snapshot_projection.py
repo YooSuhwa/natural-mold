@@ -504,3 +504,27 @@ async def test_protected_web_preserves_only_public_quota_recovery(
         link.quota_stop = stop
     protected = await protect_snapshot(historical_snapshot, policy)
     assert [link.quota_stop for link in protected.message_links] == [None, stop]
+
+
+async def test_decision_keeps_graph_slot_without_exempting_tool_ids(
+    historical_snapshot: AgUiSnapshot,
+) -> None:
+    from app.schemas.ag_ui_snapshot import AgUiApprovalDecision
+
+    policy = GatePolicy(tenant_id=uuid4(), mode="enforce", surface="web_chat")
+    decision = AgUiApprovalDecision(
+        message_id=_public_id(3),
+        tool_call_id="call_fruit",
+        physical_run_id=_public_id(1),
+        interrupt_id="262663d89735babbdec0632251285bd1",
+        action_index=0,
+        decision="approve",
+    )
+    historical_snapshot.approval_decisions = [decision]
+    result = await protect_snapshot(historical_snapshot, policy)
+    assert result.approval_decisions == [decision]
+    historical_snapshot.approval_decisions = [
+        decision.model_copy(update={"tool_call_id": decision.interrupt_id})
+    ]
+    with pytest.raises(GateRejected):
+        await protect_snapshot(historical_snapshot, policy)

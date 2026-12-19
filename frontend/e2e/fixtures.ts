@@ -192,10 +192,13 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
             () =>
               [...reloadRequests.values()].filter(
                 (key) =>
-                  key === 'chunk' || key === path + '/read' || key === path + '/ag-ui/snapshot',
+                  key === 'chunk' ||
+                  key === path + '/read' ||
+                  key === path + '/independent-jobs' ||
+                  key === path + '/ag-ui/snapshot',
               ),
             {
-              message: 'Expected chat scripts, read receipts and snapshots to finish before reload',
+              message: 'Expected chat scripts, read receipts, job lists and snapshots to finish before reload',
             },
           )
           .toEqual([])
@@ -269,7 +272,8 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         if (
           url.origin === new URL(API_BASE).origin &&
           ((request.method() === 'POST' && url.pathname.endsWith('/read')) ||
-            (request.method() === 'GET' && url.pathname.endsWith('/ag-ui/snapshot')))
+            (request.method() === 'GET' &&
+              (url.pathname.endsWith('/ag-ui/snapshot') || url.pathname.endsWith('/independent-jobs'))))
         )
           reloadRequests.set(request, url.pathname)
       }

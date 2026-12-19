@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Page, Request } from '@playwright/test'
 import { companyPolicyUrl } from './helpers/company-guardrails'
 import {
   API_BASE,
@@ -492,6 +492,16 @@ test('S1 S3 @protected-webkit expired access renews once and ends only the start
     await loginApi(b.request)
     const page = await a.newPage()
     await dismissWelcomeDialogs(page)
+    const pendingReads = new Set<Request>()
+    let readGeneration = 0
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname.startsWith('/api/')) {
+        readGeneration++
+        pendingReads.add(request)
+      }
+    })
+    page.on('requestfinished', (request) => pendingReads.delete(request))
+    page.on('requestfailed', (request) => pendingReads.delete(request))
     const current = page.waitForResponse(
       (r) => new URL(r.url()).pathname === '/api/auth/me' && r.status() === 200,
     )
@@ -521,17 +531,26 @@ test('S1 S3 @protected-webkit expired access renews once and ends only the start
     })
     const logout = page.getByRole('menuitem', { name: '로그아웃' })
     await expect(logout).toBeEnabled()
-    const firstLogout = page.waitForResponse(
-      (r) => new URL(r.url()).pathname === '/api/auth/logout',
-    )
-    await page.route('**/api/**', async (route) => {
-      if (!new URL(route.request().url()).pathname.startsWith('/api/auth/')) await firstLogout
-      await route.continue()
-    })
+    let settledGeneration = -1
+    await expect
+      .poll(() => {
+        const settled = pendingReads.size === 0 && settledGeneration === readGeneration
+        settledGeneration = pendingReads.size === 0 ? readGeneration : -1
+        return settled
+      }, { intervals: [500], timeout: 15_000 })
+      .toBe(true)
     await a.clearCookies({ name: 'moldy_at' })
-    await logout.click()
-    expect((await firstLogout).status()).toBe(401)
-    await page.unroute('**/api/**')
+    const [first, renewed, confirmed] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/logout'),
+      page.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/refresh'),
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/auth/logout' && r.status() === 200,
+      ),
+      logout.click(),
+    ])
+    expect(first.status()).toBe(401)
+    expect(renewed.status()).toBe(200)
+    expect(await confirmed.finished()).toBeNull()
     await expect(page.locator('#login-email')).toBeVisible({ timeout: 15000 })
     expect(acknowledged).toBe(true)
     expect(actions).toEqual(['/api/auth/logout', '/api/auth/refresh', '/api/auth/logout'])

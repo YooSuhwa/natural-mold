@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import inspect_text
+from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.policy import Direction, GatePolicy
 from app.conversation_gate.stream_text import checked_message_text
 from app.schemas.chat_resource_context import FrozenChatResourceContext
@@ -168,6 +168,15 @@ async def checked_web_channel(policy: GatePolicy, key: str, value: Any, names: s
     raise GateRejected(GateReason.UNSUPPORTED_FIELD)
 
 
+def is_graph_interrupt_id(value: object) -> bool:
+    """Only for the graph's own interrupt slot, never user or model identifiers."""
+    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{32}", value):
+        return False
+    if is_private_egress_identifier(value):
+        raise GateRejected(GateReason.POLICY_BLOCKED)
+    return True
+
+
 async def checked_interrupt(policy: GatePolicy, raw: Any) -> dict[str, Any]:
     """Recheck an authorized public approval without changing the resume token."""
     from ag_ui.core import Interrupt
@@ -182,7 +191,7 @@ async def checked_interrupt(policy: GatePolicy, raw: Any) -> dict[str, Any]:
     data = item.model_dump(
         mode="json", by_alias=True, exclude_none=True, include=set(Interrupt.model_fields)
     )
-    if re.fullmatch("[0-9a-f]{32}", item.id):
+    if is_graph_interrupt_id(item.id):
         data.pop("id")
     checked = await checked_json(policy, data, direction="egress")
     if checked.get("id", item.id) != item.id:
