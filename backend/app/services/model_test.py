@@ -134,10 +134,9 @@ async def run_model_test(
         )
     except Exception as exc:
         logger.warning(
-            "create_chat_model_for_test failed: provider=%s model=%s err=%r",
+            "create_chat_model_for_test failed: provider=%s error_type=%s",
             provider,
-            model_name,
-            exc,
+            type(exc).__name__,
         )
         return ModelTestResult(
             success=False,
@@ -292,8 +291,8 @@ async def _invoke_with_timeout(
     except Exception as exc:
         latency_ms = int((time.monotonic() - started) * 1000)
         logger.info(
-            "model test failed: provider_error=%r latency_ms=%s",
-            exc,
+            "model test failed: provider_error_type=%s latency_ms=%s",
+            type(exc).__name__,
             latency_ms,
         )
         return ModelTestResult(
