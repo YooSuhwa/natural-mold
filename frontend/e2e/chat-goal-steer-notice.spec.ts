@@ -280,6 +280,20 @@ test('a goal edited during a tool call delivers one verified result after a fres
       cid,
       `E2E_LANGGRAPH_V3 slow_subagent=true subagent=${stringField(child, 'runtime_name', 'child')}`,
     )
+    const proofIds = {
+      conversationId: cid,
+      homeOrgId: homeId,
+      goalId: stringField(created.goal, 'id', 'goal'),
+      originalRun: runId,
+    }
+    const delegation = runningDelegation(chat, delegatedBrief)
+    await chat.bringToFront()
+    try {
+      await expect(delegation).toBeVisible({ timeout: 30_000 })
+    } catch (error) {
+      await collectChildProof(chat, request, testInfo, proofIds)
+      throw error
+    }
     const revised = await saveGoal(editor)
     expect(revised.goal).toMatchObject({
       id: created.goal.id,
@@ -288,19 +302,7 @@ test('a goal edited during a tool call delivers one verified result after a fres
       last_evidence: null,
     })
     await editor.close()
-    const proofIds = {
-      conversationId: cid,
-      homeOrgId: homeId,
-      goalId: stringField(created.goal, 'id', 'goal'),
-      originalRun: runId,
-    }
-    const delegation = runningDelegation(chat, delegatedBrief)
-    try {
-      await expect(delegation).toBeVisible()
-    } catch (error) {
-      await collectChildProof(chat, request, testInfo, proofIds)
-      throw error
-    }
+    await expect(delegation).toBeVisible()
     const steerUrl = `${base}/runs/${runId}/steers`
     const [{ receipt: submitted }] = await Promise.all([
       submitSteer(chat, request, steerUrl, 'E2E_DAILY_GREETING use the latest brief.'),
