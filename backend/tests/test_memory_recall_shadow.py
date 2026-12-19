@@ -286,6 +286,7 @@ async def test_latency_windows_are_isolated_by_trial_and_outages_keep_the_same_t
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    monkeypatch.setattr(memory_recall.settings, "memory_recall_statement_timeout_ms", 10_000)
     agent_id, conversation_id = await _seed_agent(db)
     keyword = await _save(db, KEYWORD_FACT)
     await _embed(db, keyword, [1.0, 0.0, 0.0], memory_embedder.vector_model_key(approved))
@@ -304,6 +305,7 @@ async def test_latency_windows_are_isolated_by_trial_and_outages_keep_the_same_t
         result = await memory_recall.timed_recall_for_run(
             UnitSession, CONTEXT, run_id=str(run.id), filters=Filters("both", agent_id)
         )
+        assert result.mode == "fresh"
         assert [row.id for row in result.records] == [keyword.id]
         await _drain_shadow()
 
