@@ -12,7 +12,7 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import {
-  expectSavedScriptedReply,
+  expectStoredTurnReply,
   sendMessage,
   sendMessageForRun,
   stringField,
@@ -299,7 +299,7 @@ test.describe('Auto-compaction marker', () => {
       )
       await waitForRunStatus(request, setup.conversationId, runId, 'completed')
 
-      const reply = await expectSavedScriptedReply(
+      const reply = await expectStoredTurnReply(
         page,
         request,
         setup.conversationId,
@@ -337,7 +337,7 @@ test.describe('Auto-compaction marker', () => {
       })
       const openEvidence = async () => {
         const button = marker.getByRole('button', { name: '요약 전 대화 보기' })
-        await expect(button).toBeVisible()
+        await expect(button).toBeVisible({ timeout: 30_000 })
         const [response] = await Promise.all([
           page.waitForResponse(
             (res) =>

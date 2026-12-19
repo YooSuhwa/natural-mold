@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
 import { API_BASE, apiDeleteOk, apiPostJson, expect, loginApi, test } from './fixtures'
-import { sendMessageForRun, waitForRunStatus } from './langgraph-v3-helpers'
+import { expectStoredTurnReply, sendMessageForRun, waitForRunStatus } from './langgraph-v3-helpers'
 
 test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -170,9 +170,17 @@ test('opens short and long histories and restores every message across history p
         const next = 'Continue after reading the history'
         const run = await sendMessageForRun(page, conversation.id, next)
         await waitForRunStatus(request, conversation.id, run, 'completed')
+        await expect(users).toHaveCount(101, { timeout: 30_000 })
         await expect(users.last()).toContainText(next)
-        await expect(assistants).toHaveCount(101)
-        await expect(assistants.last()).toBeInViewport()
+        await expect(assistants).toHaveCount(101, { timeout: 30_000 })
+        const reply = await expectStoredTurnReply(
+          page,
+          request,
+          conversation.id,
+          run,
+          'E2E scripted document model is ready.',
+        )
+        await expect(reply).toBeInViewport()
       } finally {
         await page.close()
       }
