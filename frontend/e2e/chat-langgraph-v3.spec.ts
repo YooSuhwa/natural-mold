@@ -35,12 +35,22 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
     .toBe(true)
 }
 
-async function expectRestoredSubagentResult(page: Page): Promise<void> {
+async function expectRestoredSubagentResult(
+  page: Page,
+  restored?: { conversationId: string; originalRunId: string },
+): Promise<void> {
   const details = page
     .getByRole('button', { name: /하위 에이전트 세부 정보 열기|Open sub-agent details/ })
     .first()
   await expect(details).toBeVisible({ timeout: 15_000 })
-  await details.click()
+  if (restored) {
+    await Promise.all([
+      expectJobList(page, restored.conversationId, restored.originalRunId),
+      details.click(),
+    ])
+  } else {
+    await details.click()
+  }
   const childRail = page
     .getByRole('complementary')
     .and(page.locator('[data-slot="chat-right-rail"]'))
@@ -186,7 +196,7 @@ test.describe('AG-UI chat runtime', () => {
         .poll(reportArtifactIsOpenOrListed, { timeout: 20_000, intervals: [500, 1000] })
         .toBe(true)
       await test.step('restore the delegated result after a completed conversation reload', () =>
-        expectRestoredSubagentResult(page))
+        expectRestoredSubagentResult(page, { conversationId: setup.conversationId, originalRunId }))
       expect(runStartCommands).toHaveLength(1)
 
       const history = await apiGetJson(
