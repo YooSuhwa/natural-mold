@@ -285,7 +285,7 @@ export default function ChatPage({
 
   function handleNewConversation() {
     clearChatRouteReplacement()
-    router.push(`/agents/${agentId}/conversations/new`)
+    router.push(agent?.moldy_home ? '/?moldy=separate' : `/agents/${agentId}/conversations/new`)
   }
   const handleOpenTrace = useCallback(() => {
     router.push(`/agents/${agentId}/conversations/${resolvedSideEffectConversationId}/traces`)

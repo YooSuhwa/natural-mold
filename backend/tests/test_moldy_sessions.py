@@ -71,6 +71,13 @@ async def test_separate_request_and_generation_are_independent(db, client, confi
     assert (await client.post(SESSIONS, json=separate)).json() == first.json()
     second = await client.post(SESSIONS, json={**separate, "request_id": str(uuid4())})
     assert first.json()["conversation_id"] != second.json()["conversation_id"]
+    access = await client.get(f"/api/agents/{first.json()['agent_id']}")
+    assert access.status_code == 200
+    runner = access.json()
+    assert runner["moldy_home"] is True
+    assert runner["view"] == "runner"
+    assert runner["my_permissions"] == ["can_run"]
+    assert not {"tools", "system_prompt", "model", "access", "access_revision"}.intersection(runner)
     assert (await client.get(HOME)).json()["main_conversation_id"] is None
     assert await db.scalar(select(func.count()).select_from(Conversation)) == 2
 

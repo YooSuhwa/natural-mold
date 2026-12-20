@@ -44972,6 +44972,18 @@
           "title": "Is Favorite",
           "type": "boolean"
         },
+        "moldy_home": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Moldy Home"
+        },
         "my_level": {
           "anyOf": [
             {

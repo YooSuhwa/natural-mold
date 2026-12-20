@@ -78,11 +78,11 @@
   }
 
   .surface [data-main-settings] > :first-child {
-    max-inline-size: 43%;
+    max-inline-size: 39%;
   }
 
   .surface [data-main-settings] > [data-slot='select-trigger'] {
-    max-inline-size: 43%;
+    max-inline-size: 39%;
   }
 
   .surface [data-main-settings] [data-slot='dropdown-menu-trigger'] {

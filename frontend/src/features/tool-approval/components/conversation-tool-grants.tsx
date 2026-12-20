@@ -1,12 +1,12 @@
 'use client'
 
-import { useParams } from 'next/navigation'
+import { useContext } from 'react'
 import { ShieldCheckIcon, XIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { permissionToolName } from '@/lib/display/tool-labels'
 import { toast } from 'sonner'
 
-import { useChatConversationId } from '@/components/chat/conversation-context'
+import { ToolApprovalAgent, useChatConversationId } from '@/components/chat/conversation-context'
 import { ApiError } from '@/lib/api/client'
 import {
   useToolApproval,
@@ -14,13 +14,8 @@ import {
   useToolGrants,
 } from '@/lib/hooks/use-tool-approval'
 
-function useAgentId(): string | undefined {
-  const params = useParams<{ agentId?: string }>()
-  return typeof params?.agentId === 'string' ? params.agentId : undefined
-}
-
 export function ConversationGrantButton({ tool }: { tool: string | undefined }) {
-  const agentId = useAgentId()
+  const agentId = useContext(ToolApprovalAgent) ?? undefined
   const conversationId = useChatConversationId() ?? undefined
   if (!agentId || !conversationId || !tool) return null
   return <GrantButton agentId={agentId} conversationId={conversationId} tool={tool} />
@@ -65,7 +60,7 @@ function GrantButton({
 
 export function ConversationToolGrantChips() {
   const conversationId = useChatConversationId()
-  const agentId = useAgentId()
+  const agentId = useContext(ToolApprovalAgent) ?? undefined
   return conversationId ? <GrantChips conversationId={conversationId} agentId={agentId} /> : null
 }
 

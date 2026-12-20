@@ -27,6 +27,7 @@ class AgentRunnerView(BaseModel):
     """Runner summary: name, description, icon, opener questions, owner, my level."""
 
     view: Literal["runner"] = "runner"
+    moldy_home: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     id: uuid.UUID
     name: str
     description: str | None = None

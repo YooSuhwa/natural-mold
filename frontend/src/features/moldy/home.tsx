@@ -97,7 +97,7 @@ function mainFor(address: Address) {
   })
 }
 
-export function MoldyHome() {
+export function MoldyHome({ initialSeparate = false }: { initialSeparate?: boolean }) {
   const { data: user } = useSession()
   const org = useActiveOrganization()
   const orgId = org.activeOrganization?.id
@@ -106,6 +106,7 @@ export function MoldyHome() {
   return (
     <ScopedHome
       key={user.id + orgId}
+      initialSeparate={initialSeparate}
       owner={user.id}
       orgId={orgId}
       label={user.display_name || user.name || ''}
@@ -163,6 +164,7 @@ function useMainUpdates(execution: string | null | undefined, refresh: () => Pro
 }
 
 function ScopedHome({
+  initialSeparate,
   owner,
   orgId,
   label,
@@ -172,6 +174,7 @@ function ScopedHome({
   orgId: string
   label: string
   organization: string
+  initialSeparate: boolean
 }) {
   const t = useTranslations('moldyHome')
   const [editing, setEditing] = useState(false)
@@ -184,7 +187,13 @@ function ScopedHome({
     agent: string
     revision: number
   } | null>(null)
-  const [topic, setTopic] = useState<'main' | 'separate'>()
+  const [topic, setTopic] = useState<'main' | 'separate' | undefined>(
+    initialSeparate ? 'separate' : undefined,
+  )
+  const returnHome = () => {
+    setTopic('main')
+    if (initialSeparate) window.history.replaceState(null, '', '/')
+  }
   const separate = topic === 'separate'
   const newTopic = () => setTopic('separate')
   const [sending, setSending] = useState(false)
@@ -332,7 +341,7 @@ function ScopedHome({
         <Button
           variant="outline"
           disabled={!ready || sending || keepDraft}
-          onClick={() => setTopic(separate ? 'main' : 'separate')}
+          onClick={separate ? returnHome : newTopic}
         >
           {!separate && <PlusIcon aria-hidden />}
           {separate ? t('main') : t('new')}

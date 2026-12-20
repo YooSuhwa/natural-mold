@@ -19,19 +19,22 @@ import {
   queueList,
 } from '@/lib/chat/message-queue/__tests__/server-message-queue-test-fixtures'
 import { MoldyAgUiAgent } from '@/lib/ag-ui/moldy-agent'
+import { ToolApprovalAgent } from '../conversation-context'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 
-function openChat() {
+function openChat(approvalAgent: string | null = 'synthetic-agent') {
   return render(
-    <AgUiRuntimeSection
-      agentId="synthetic-agent"
-      conversationId={threadId}
-      serverMessages={[]}
-      serverLatestRun={null}
-      onRuntimeStatusChange={vi.fn()}
-      onStreamEnd={vi.fn()}
-      threadProps={{ conversationId: threadId, emptyContent: '대화를 시작하세요' }}
-    />,
+    <ToolApprovalAgent value={approvalAgent}>
+      <AgUiRuntimeSection
+        agentId="synthetic-agent"
+        conversationId={threadId}
+        serverMessages={[]}
+        serverLatestRun={null}
+        onRuntimeStatusChange={vi.fn()}
+        onStreamEnd={vi.fn()}
+        threadProps={{ conversationId: threadId, emptyContent: '대화를 시작하세요' }}
+      />
+    </ToolApprovalAgent>,
   )
 }
 
@@ -569,6 +572,37 @@ it('rejects the captured execute_in_skill request only after confirmation', asyn
   expect(await screen.findByText(answer)).toBeVisible()
   expect(screen.queryByText('거절됨')).not.toBeInTheDocument()
   expect(api.commands).toHaveLength(2)
+})
+
+it('keeps runner grants revocable without fetching configuration from the route', async () => {
+  csrfStore.set('synthetic-csrf')
+  vi.spyOn(navigation, 'useParams').mockReturnValue({ agentId: 'synthetic-agent' })
+  installChatApi()
+  const original = globalThis.fetch
+  const called: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+      .pathname
+    called.push(path)
+    if (path.endsWith('/tool-grants'))
+      return Response.json([
+        {
+          id: 'ca703cb1-3781-4256-af8a-39a4b994bb6c',
+          tool_name: 'execute_in_skill',
+          created_at: '2026-11-27T03:00:00Z',
+        },
+      ])
+    return original(input, init)
+  })
+  openChat(null)
+  const region = await screen.findByRole('region', { name: '이 대화에서 허용한 도구' })
+  expect(within(region).getByRole('button')).toBeEnabled()
+  await userEvent.setup().type(await screen.findByRole('textbox'), question + '{Enter}')
+  expect(await screen.findByRole('button', { name: '승인' })).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: '이 대화 동안 이 도구는 묻지 않기' }),
+  ).not.toBeInTheDocument()
+  expect(called.filter((path) => path.endsWith('/tool-approval'))).toEqual([])
 })
 
 it('grants later calls only on explicit request and approves the current tool call separately', async () => {

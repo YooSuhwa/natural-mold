@@ -3882,6 +3882,8 @@
       "loadOlderHistory": "Load older messages",
       "loadingOlderHistory": "Loading older messages",
       "olderHistoryFailed": "Could not load older messages. Try again.",
+      "backToMain": "Back to main",
+      "newSeparate": "Separate chat",
       "draftStartFailed": "Could not start a new chat.",
       "retryDraft": "Try again",
       "sourceUnavailable": "The chat type could not be verified.",
