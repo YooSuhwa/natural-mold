@@ -1,4 +1,5 @@
 from dataclasses import replace
+from typing import Literal
 from uuid import UUID
 
 import pytest
@@ -20,7 +21,7 @@ from tests.test_conversations_router import _seed_agent
 
 @pytest.mark.parametrize("action", ["redact", "block"])
 async def test_chat_profile_waits_for_pinned_policy(
-    db: AsyncSession, client: AsyncClient, action: str
+    db: AsyncSession, client: AsyncClient, action: Literal["redact", "block"]
 ) -> None:
     agent_id, _ = await _seed_agent(with_credential=True)
     response = await client.post(f"/api/agents/{agent_id}/conversations", json={"title": "Agenda"})
@@ -28,7 +29,9 @@ async def test_chat_profile_waits_for_pinned_policy(
     await _assert_pinned_profile(db, UUID(response.json()["id"]), action)
 
 
-async def _assert_pinned_profile(db: AsyncSession, conversation_id: UUID, action: str) -> None:
+async def _assert_pinned_profile(
+    db: AsyncSession, conversation_id: UUID, action: Literal["redact", "block"]
+) -> None:
     user = replace(await override_get_current_user(), display_name="김서윤")
     ctx = unit_context(user.id)
     await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation_id, ctx))
