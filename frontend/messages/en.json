@@ -3528,6 +3528,7 @@
       "conversation": "Conversation"
     },
     "toolGroup": {
+      "notStarted": "{notStarted} of {count} not started",
       "count": "{count} calls",
       "sourceCount": "{count} sources",
       "labels": {
@@ -4424,6 +4425,8 @@
     },
     "toolCall": {
       "pageNotFound": "Page not found (404)",
+      "notStarted": "Not started",
+      "notStartedDetail": "The tool did not run because its input was invalid.",
       "pageReadError": "Could not read the source",
       "pageReadErrorStatus": "Could not read the source ({code})",
       "calling": "Calling",
@@ -4996,6 +4999,18 @@
     "catalog": {
       "categoriesLabel": "Categories",
       "builtins": {
+        "moldy_propose_work": {
+          "name": "Work proposal",
+          "description": "Prepare a task or schedule for review before starting it."
+        },
+        "moldy_platform_read": {
+          "name": "Information lookup",
+          "description": "Look up accessible resources, conversations, and work status."
+        },
+        "moldy_visualize": {
+          "name": "Tables and charts",
+          "description": "Show values from the conversation as a table or chart."
+        },
         "unknown": {
           "name": "Tool action",
           "description": "Review the request before running this tool."

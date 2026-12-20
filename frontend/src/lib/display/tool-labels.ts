@@ -3,6 +3,9 @@ import { redactSensitiveText } from '@/lib/chat/sensitive-display'
 type Catalog = (key: string) => string
 
 const fields = {
+  moldy_propose_work: [],
+  moldy_platform_read: [],
+  moldy_visualize: [],
   send_to_conversation: [],
   gmail_send: ['to', 'subject'],
   confirm_private_arguments: ['destination', 'arguments'],

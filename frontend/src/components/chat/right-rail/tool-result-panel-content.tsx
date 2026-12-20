@@ -3,7 +3,13 @@
 import { useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { toolResultTitle } from '@/lib/display/tool-labels'
-import { Loader2Icon, CheckCircle2Icon, AlertCircleIcon, WrenchIcon } from 'lucide-react'
+import {
+  Loader2Icon,
+  CheckCircle2Icon,
+  AlertCircleIcon,
+  CircleSlashIcon,
+  WrenchIcon,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatImage } from '@/components/chat/chat-image'
 import type { ToolResultPayload } from '@/lib/stores/chat-right-rail'
@@ -108,6 +114,7 @@ function ResultRenderer({ value }: { value: unknown }) {
 
 function StatusBadge({ status }: { status: ToolResultPayload['status'] }) {
   const t = useTranslations('chat.rightRail.status')
+  const call = useTranslations('chat.toolCall')
   if (!status) return null
 
   const config = {
@@ -121,6 +128,12 @@ function StatusBadge({ status }: { status: ToolResultPayload['status'] }) {
       Icon: CheckCircle2Icon,
       label: t('complete'),
       className: 'bg-status-success/10 text-status-success',
+      iconClassName: '',
+    },
+    notStarted: {
+      Icon: CircleSlashIcon,
+      label: call('notStarted'),
+      className: 'bg-muted text-muted-foreground',
       iconClassName: '',
     },
     incomplete: {

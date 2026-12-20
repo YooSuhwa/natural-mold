@@ -1,5 +1,8 @@
+import { createStore, Provider } from 'jotai'
+import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
+import { ToolResultPanelContent } from '../../right-rail/tool-result-panel-content'
 import { describe, expect, it } from 'vitest'
-import { render, screen } from '../../../../../tests/test-utils'
+import { render, screen, userEvent } from '../../../../../tests/test-utils'
 import { GenericToolFallback } from '../generic-tool-ui'
 
 describe('chat tool results', () => {
@@ -116,4 +119,63 @@ it('shows a localized retry message on a temporary provider error', () => {
     />,
   )
   expect(screen.getByText('지금은 검색할 수 없습니다. 잠시 후 다시 시도해 주세요.')).toBeVisible()
+})
+
+describe('main conversation tool attempts', () => {
+  const rejected = { error: 'invalid_main_arguments', started: false, hint: 'Do not repeat' }
+
+  it.each([
+    ['moldy_propose_work', '업무 제안', JSON.stringify(rejected)],
+    ['moldy_platform_read', '정보 조회', rejected],
+    ['moldy_visualize', '표와 차트 만들기', JSON.stringify(rejected)],
+  ] as const)(
+    'marks a rejected %s as not started in the chat and details',
+    async (toolName, name, result) => {
+      const store = createStore()
+      const user = userEvent.setup()
+      const { unmount } = render(
+        <Provider store={store}>
+          <GenericToolFallback
+            toolName={toolName}
+            toolCallId="attempt"
+            args={{ kind: 'self', local_time: '17:00' }}
+            result={result}
+            status={{ type: 'complete' }}
+          />
+        </Provider>,
+      )
+      expect(screen.getByText(name)).toBeVisible()
+      expect(screen.getByText('실행 안 함')).toBeVisible()
+      expect(screen.queryByText('완료')).not.toBeInTheDocument()
+      await user.click(screen.getByText(name))
+      expect(await screen.findByText(/입력 형식이 맞지 않아/)).toBeVisible()
+      expect(screen.queryByText(/Do not repeat/)).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: '패널에서 열기' }))
+      const rail = store.get(chatRightRailAtom)
+      if (rail.mode !== 'tool-result') throw new Error('missing tool result')
+      unmount()
+      render(<ToolResultPanelContent payload={rail.toolResult} />)
+      expect(screen.getByText(name)).toBeVisible()
+      expect(screen.getByText('실행 안 함')).toBeVisible()
+      expect(screen.queryByText('완료')).not.toBeInTheDocument()
+    },
+  )
+  it.each([
+    ['moldy_propose_work', { started: false, proposal: { kind: 'self' } }],
+    ['moldy_propose_work', { ...rejected, started: true }],
+    ['moldy_visualize', { data: rejected }],
+    ['moldy_platform_read', 'invalid_main_arguments'],
+    ['another_tool', JSON.stringify(rejected)],
+  ] as const)('keeps unrelated completed results for %s', (toolName, result) => {
+    render(
+      <GenericToolFallback
+        toolName={toolName}
+        args={{}}
+        result={result}
+        status={{ type: 'complete' }}
+      />,
+    )
+    expect(screen.getByText('완료')).toBeVisible()
+    expect(screen.queryByText('실행 안 함')).not.toBeInTheDocument()
+  })
 })

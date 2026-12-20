@@ -1,7 +1,11 @@
 'use client'
 
 import { useMemo } from 'react'
-import { toolResultFailed, webPageReadFailure } from '@/lib/chat/tool-result-status'
+import {
+  mainToolNotStarted,
+  toolResultFailed,
+  webPageReadFailure,
+} from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { PanelRightOpenIcon, PlugIcon } from 'lucide-react'
 import { useSetAtom } from 'jotai'
@@ -149,11 +153,13 @@ function ToolFallbackBody({
 export function ToolFallbackPanel({
   toolName,
   args,
-  result,
-  status,
+  result: rawResult,
+  status: transportStatus,
   toolCallId,
 }: ToolFallbackPanelProps) {
   const t = useTranslations('chat.toolCall')
+  const status = mainToolNotStarted(toolName, rawResult) ? 'notStarted' : transportStatus
+  const result = status === 'notStarted' ? t('notStartedDetail') : rawResult
   const setRail = useSetAtom(chatRightRailAtom)
   const conversationId = useChatConversationId()
   const leadingIcon = useToolIcon(toolName)
@@ -161,7 +167,7 @@ export function ToolFallbackPanel({
   const isGroupChild = useIsToolGroupChild()
   const catalog = useTranslations('tool.catalog')
   const pillTitle =
-    (isGroupChild ? toolCallChildLabel(args, result) : null) ??
+    (isGroupChild && status !== 'notStarted' ? toolCallChildLabel(args, result) : null) ??
     describeTool(toolName, catalog).display_name
   const hasArgs = args && Object.keys(args).length > 0
   const hasResult = result !== undefined && result !== null
@@ -173,16 +179,14 @@ export function ToolFallbackPanel({
       : sourceError.code
         ? t('pageReadErrorStatus', { code: sourceError.code })
         : t('pageReadError')
-  const outcome =
-    status === 'running'
-      ? t('calling')
-      : status === 'error'
-        ? errorLabel
-        : status === 'incomplete'
-          ? t('skillExecution.cancelled')
-          : t('completed')
-  const railStatus =
-    status === 'running' ? 'running' : status === 'complete' ? 'complete' : 'incomplete'
+  const outcome = {
+    running: t('calling'),
+    error: errorLabel,
+    incomplete: t('skillExecution.cancelled'),
+    complete: t('completed'),
+    notStarted: t('notStarted'),
+  }[status]
+  const railStatus = status === 'error' ? 'incomplete' : status
 
   const handleExpandToPanel = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -217,7 +221,7 @@ export function ToolFallbackPanel({
       <CollapsiblePill
         kind="tool"
         leadingIcon={leadingIcon}
-        status={pillStatusFromAssistantUi(status)}
+        status={status === 'notStarted' ? 'cancelled' : pillStatusFromAssistantUi(status)}
         title={pillTitle}
         meta={
           mcpServerName ? (

@@ -1,6 +1,7 @@
 'use client'
 
 import { type ReactNode, useMemo } from 'react'
+import { mainToolNotStarted } from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { useAuiState } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
@@ -80,6 +81,11 @@ export function ToolGroupContainer({
   const t = useTranslations('chat.toolGroup')
   const headerIcon = useToolIcon(toolName)
   const search = isSearchTool(toolName)
+  const notStarted = useAuiState((s) => {
+    if (running || !toolName.startsWith('moldy_')) return 0
+    const parts = (s as MessagePartsState).message?.parts ?? []
+    return indices.filter((i) => mainToolNotStarted(toolName, parts[i]?.result)).length
+  })
   const collectSources = search && !running
   const sourcesSig = useAuiState((s) => {
     if (!collectSources) return ''
@@ -107,6 +113,8 @@ export function ToolGroupContainer({
       <SourceBadges domains={domains} />
       <span className="shrink-0">{t('sourceCount', { count: sourceCount })}</span>
     </span>
+  ) : notStarted ? (
+    t('notStarted', { count, notStarted })
   ) : (
     t('count', { count })
   )
@@ -115,7 +123,7 @@ export function ToolGroupContainer({
     <CollapsiblePill
       kind="tool"
       leadingIcon={headerIcon}
-      status={running ? 'loading' : 'success'}
+      status={running ? 'loading' : notStarted ? 'cancelled' : 'success'}
       title={label}
       meta={meta}
       defaultExpanded={running}

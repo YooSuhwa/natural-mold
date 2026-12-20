@@ -149,3 +149,14 @@ describe('ToolGroupContainer', () => {
     })
   })
 })
+
+it('counts only rejected requests in this group without marking the whole group complete', () => {
+  const skipped = { result: JSON.stringify({ error: 'invalid_main_arguments', started: false }) }
+  setParts([skipped, { result: { started: false } }, skipped])
+  render(
+    <ToolGroupContainer toolName="moldy_platform_read" count={2} running={false} indices={[1, 2]}>
+      <span />
+    </ToolGroupContainer>,
+  )
+  expect(screen.getByText('2회 중 1회 실행 안 함')).toBeInTheDocument()
+})
