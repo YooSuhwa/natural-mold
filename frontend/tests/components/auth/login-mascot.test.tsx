@@ -70,28 +70,25 @@ describe('Login mascot', () => {
   it('covers both eyes during ordinary password entry without WebGL', async () => {
     vi.stubEnv('NEXT_PUBLIC_MOLDY_LOGIN_3D', 'false')
     const { container } = render(
-      <OfficeSproutFrame officeLogin={false}>
+      <OfficeSproutFrame>
         <LoginForm onSubmit={vi.fn()} isLoading={false} error={null} />
       </OfficeSproutFrame>,
     )
     const password = container.querySelector<HTMLInputElement>('#login-password')
     const reveal = container.querySelector<HTMLButtonElement>('[data-login-password-toggle]')
     if (!password || !reveal) throw new Error('Missing login password controls')
+    const shown = () =>
+      container.querySelector('[data-office-sprout] img[data-shown]')?.getAttribute('src')
     act(() => password.focus())
-    const hands = () =>
-      Array.from(container.querySelectorAll('[data-hand] path:last-of-type'), (path) =>
-        path.getAttribute('d'),
-      )
-    const covered = hands()
-    expect(covered).toHaveLength(2)
+    expect(shown()).toBe('/moldy-login/covered.webp')
     expect(container.querySelector('[data-pose=covered]')).toBeInTheDocument()
     fireEvent.click(reveal)
-    expect(hands()[0]).toEqual(covered[0])
-    expect(hands()[1]).not.toEqual(covered[1])
+    expect(shown()).toBe('/moldy-login/revealed.webp')
     fireEvent.click(reveal)
-    expect(hands()).toEqual(covered)
+    expect(shown()).toBe('/moldy-login/covered.webp')
     act(() => password.blur())
     expect(container.querySelector('[data-pose=covered]')).toBeNull()
+    expect(shown()).toBe('/moldy-login/idle.webp')
     expect(container.querySelector('canvas')).toBeNull()
     expect(moldy.createStage).not.toHaveBeenCalled()
   })

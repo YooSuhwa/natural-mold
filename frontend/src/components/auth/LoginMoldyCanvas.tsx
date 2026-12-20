@@ -2,21 +2,12 @@
 
 import { useEffect, useRef } from 'react'
 import type { GazeTarget, MoldyCharacter, MoldyStage } from '@moldy/moldy-character'
+import { LOGIN_APPEARANCE, LOGIN_ID } from '@moldy/moldy-character/login-poses'
 
 export type LoginMoldyPose = 'idle' | 'email' | 'typing' | 'covered' | 'revealed'
 export type LoginMoldyGaze = GazeTarget | null
 export type LoginMoldyReaction = { kind: 'failure' | 'success'; count: number } | null
 
-const LOGIN_ID = 'moldy-login'
-const LOGIN_APPEARANCE = {
-  tint: '#97e1ca',
-  shape: 'normal',
-  top: 'sprout',
-  head: 'none',
-  face: 'none',
-  neck: 'none',
-  hand: 'none',
-} as const
 const GAZE_GAIN = 1.25
 
 type ProbedWindow = Window & { __moldyLoginProbe?: (character: MoldyCharacter) => void }

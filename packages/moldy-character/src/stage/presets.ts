@@ -48,6 +48,7 @@ export interface StageOptions {
   failIfMajorPerformanceCaveat?: boolean;
   size?: { width: number; height: number };
   time?: number;
+  clock?: () => number;
   onContextLoss?: (lost: boolean) => void;
 }
 
@@ -148,7 +149,7 @@ export function createStage(
   let disposed = false;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const onDemand = options.onDemand ?? spec.onDemand;
-  const live = preset === "login" && options.time === undefined;
+  const live = preset === "login" && options.time === undefined && !options.clock;
   let waking = false;
   let wakeUntil = 0;
   let blinkTimer: ReturnType<typeof setTimeout> | undefined;
@@ -168,7 +169,10 @@ export function createStage(
   }
   function draw(milliseconds: number) {
     if (lost || disposed || (!options.size && document.hidden)) return;
-    const time = options.time ?? (live ? milliseconds / 1000 : motion.matches ? 0.5 : milliseconds / 1000);
+    const time =
+      options.clock?.() ??
+      options.time ??
+      (live ? milliseconds / 1000 : motion.matches ? 0.5 : milliseconds / 1000);
     character?.update(time);
     renderer.render(scene, camera);
   }
@@ -257,7 +261,11 @@ export function createStage(
         turntable,
         id,
         appearance,
-        live ? { clock, reducedMotion: () => motion.matches } : {},
+        live
+          ? { clock, reducedMotion: () => motion.matches }
+          : options.clock
+            ? { clock: options.clock }
+            : {},
       );
       fitShape(character, appearance);
       unsubscribe = live ? character.onMotion(() => wake()) : null;

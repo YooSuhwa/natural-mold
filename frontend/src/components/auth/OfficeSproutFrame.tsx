@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import Image from 'next/image'
 
 import styles from './LoginMascot.module.css'
 import { LoginStudioRenderer } from './LoginStudioRenderer'
@@ -11,11 +10,9 @@ import { OfficeSproutSignals } from './office-sprout-signals'
 
 export function OfficeSproutFrame({
   children,
-  officeLogin = true,
   signedIn = false,
 }: {
   children: ReactNode
-  officeLogin?: boolean
   signedIn?: boolean
 }) {
   const frame = useRef<HTMLDivElement>(null)
@@ -113,19 +110,7 @@ export function OfficeSproutFrame({
             failures={failures}
             pointer={pointer}
           >
-            {officeLogin || pose.mode === 'covered' || pose.mode === 'revealed' ? (
-              <OfficeSproutPortrait pose={pose} />
-            ) : (
-              <Image
-                src="/moldy-mascot.webp"
-                alt=""
-                width={280}
-                height={280}
-                className={styles.image}
-                draggable={false}
-                priority
-              />
-            )}
+            <OfficeSproutPortrait pose={pose} pointer={pointer} />
           </LoginStudioRenderer>
         </div>
         {children}

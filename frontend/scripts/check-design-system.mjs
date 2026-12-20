@@ -471,11 +471,6 @@ const TYPOGRAPHY_UTILITY_ALLOWLIST = [
 const INLINE_SVG_ALLOWLIST = [
   {
     ...legacyReview,
-    filePath: 'src/components/auth/OfficeSproutPortrait.tsx',
-    reason: 'first-party layered login mascot with independently posed hands and eyes',
-  },
-  {
-    ...legacyReview,
     filePath: 'src/components/shared/health-history-chart.tsx',
     reason: 'data-driven health history chart',
   },

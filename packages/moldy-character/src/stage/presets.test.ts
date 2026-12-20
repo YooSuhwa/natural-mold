@@ -240,6 +240,22 @@ describe("editor stage", () => {
     }
   });
 
+  it("draws a login stage on a caller clock without a frame loop", () => {
+    let time = 0;
+    const { canvas } = fakeCanvas();
+    const stage = createStage("login", canvas, { size: { width: 64, height: 64 }, clock: () => time });
+    const [renderer] = renderers;
+    const moldy = stage.show("agent");
+    moldy.setEyesCovered(true);
+    expect(renderer.loop).toBeNull();
+    expect(moldy.busy()).toBe(true);
+    for (; time < 1.6; time += 1 / 60) moldy.update(time);
+    stage.render();
+    expect(renderer.loop).toBeNull();
+    expect(moldy.busy()).toBe(false);
+    stage.dispose();
+  });
+
   it("cancels the typing bounce when the page gets hidden", () => {
     const { canvas } = fakeCanvas();
     const stage = createStage("login", canvas);
