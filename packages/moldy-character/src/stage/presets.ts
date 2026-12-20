@@ -181,8 +181,10 @@ export function createStage(
   function scheduleBlink(seconds: number) {
     clearTimeout(blinkTimer);
     if (!live || lost || disposed || document.hidden) return;
-    const next = (Math.floor(seconds / BLINK_PERIOD) + 1) * BLINK_PERIOD;
-    blinkTimer = setTimeout(() => wake(BLINK_FRAMES), Math.max(0, (next - seconds) * 1000));
+    const blink = (Math.floor(seconds / BLINK_PERIOD) + 1) * BLINK_PERIOD;
+    const settle = character?.wakeAt() ?? Infinity;
+    const next = Math.min(blink, settle > seconds ? settle : blink);
+    blinkTimer = setTimeout(() => wake(next === blink ? BLINK_FRAMES : 0), Math.max(0, (next - seconds) * 1000));
   }
   function tick(milliseconds: number) {
     draw(milliseconds);

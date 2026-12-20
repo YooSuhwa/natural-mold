@@ -18,6 +18,7 @@ import {
   type GestureCurve,
 } from "../motion/gestures";
 import { createLoginMotion, RESTING_FRAME, type LoginFrame, type LoginReaction } from "../motion/login";
+import { createGaze, quantize, type GazeTarget } from "../motion/gaze";
 
 export interface CharacterOptions {
   clock?: () => number;
@@ -84,6 +85,8 @@ export function createEmployee(
   let armsPosed = false;
   let loginStill = true;
   let loginGaze = false;
+  let gazeDriven = false;
+  const tracker = createGaze(options.reducedMotion);
   const now = () => options.clock?.() ?? lastUpdate;
   function moved() {
     for (const listener of listeners) listener();
@@ -333,12 +336,24 @@ export function createEmployee(
       body.rotation.z = frame.tilt - 0.024 * frame.dip + 0.071 * frame.reveal;
       body.scale.y =
         1 - compression + Math.sin(elapsed * 2.1) * 0.014 + frame.squash - 0.03 * frame.dip;
-      if (frame.dip > 0 || loginGaze) {
+      let look: ReturnType<typeof tracker.step> | null = null;
+      if (tracker.used || gazeDriven) {
+        look = tracker.step(elapsed);
+        gazeDriven = tracker.used;
+        const reading = 1 - frame.dip;
+        body.rotation.z -= 0.028 * look.rawX * reading;
+        body.scale.y -= 0.013 * Math.max(0, -look.rawY) * reading;
+      }
+      if (look || frame.dip > 0 || loginGaze) {
         loginGaze = frame.dip > 0;
-        const x = loginGaze ? Math.round(T.MathUtils.clamp(0.74 * frame.reveal, -1, 1) * 3) / 3 : 0;
+        const third = (value: number) => Math.round(T.MathUtils.clamp(value, -1, 1) * 3) / 3 || 0;
+        const reading = 1 - frame.dip;
+        const blend = (gaze: number, peek: number) =>
+          T.MathUtils.clamp(quantize(gaze * reading) + third(peek), -1, 1) || 0;
+        const x = loginGaze ? blend(look?.rawX ?? 0, 0.74 * frame.reveal) : (look?.x ?? 0);
         const y = loginGaze
-          ? Math.round(T.MathUtils.clamp(-0.18 * frame.dip + 0.67 * frame.reveal, -1, 1) * 3) / 3
-          : 0;
+          ? blend(look?.rawY ?? 0, -0.18 * frame.dip + 0.67 * frame.reveal)
+          : (look?.y ?? 0);
         if (x !== gazeX || y !== gazeY) {
           gazeX = x;
           gazeY = y;
@@ -373,7 +388,10 @@ export function createEmployee(
     setEyesCovered(covered: boolean, revealed = false) {
       const entering = covered && !login.covered;
       if (!login.setEyesCovered(covered, revealed, now())) return;
-      if (entering) release();
+      if (entering) {
+        release();
+        tracker.clear();
+      }
       moved();
     },
     cancelTyping() {
@@ -394,8 +412,15 @@ export function createEmployee(
       }
       moved();
     },
+    setGaze(target: GazeTarget | null) {
+      if (login.covered || login.finished) return;
+      if (tracker.set(target, now())) moved();
+    },
     busy(at = now()) {
-      return gestures.playing || releasing || (armsPosed && loginStill) || login.busy(at);
+      return gestures.playing || releasing || (armsPosed && loginStill) || login.busy(at) || tracker.busy(at);
+    },
+    wakeAt() {
+      return tracker.wakeAt();
     },
     onMotion(listener: () => void) {
       listeners.add(listener);

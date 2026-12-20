@@ -17,3 +17,4 @@ export {
 export { capture, type CaptureItem, type CaptureSpec } from "./capture";
 export { GESTURES, type Gesture, type GestureCurve } from "./motion/gestures";
 export { type LoginReaction } from "./motion/login";
+export { type GazeSource, type GazeTarget } from "./motion/gaze";

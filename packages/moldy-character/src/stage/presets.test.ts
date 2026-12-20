@@ -11,6 +11,7 @@ interface FakeRenderer {
   ratio: number;
   lost: boolean;
   loop: unknown;
+  starts: number;
   draws: number;
   disposed: boolean;
   forcedLoss: boolean;
@@ -22,6 +23,7 @@ vi.mock("three", async (load) => {
     ratio = 1;
     lost = false;
     loop: unknown = null;
+    starts = 0;
     draws = 0;
     disposed = false;
     forcedLoss = false;
@@ -37,6 +39,7 @@ vi.mock("three", async (load) => {
     }
     setSize() {}
     setAnimationLoop(loop: unknown) {
+      if (loop && !this.loop) this.starts++;
       this.loop = loop;
     }
     render() {
@@ -231,6 +234,65 @@ describe("editor stage", () => {
       expect(renderer.draws - blinked).toBeGreaterThan(20);
       stage.dispose();
       expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels the typing bounce when the page gets hidden", () => {
+    const { canvas } = fakeCanvas();
+    const stage = createStage("login", canvas);
+    stage.show("agent");
+    const cancel = vi.spyOn(stage.character!, "cancelTyping");
+    page.dispatch("visibilitychange");
+    expect(cancel).not.toHaveBeenCalled();
+    (document as { hidden: boolean }).hidden = true;
+    page.dispatch("visibilitychange");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    stage.dispose();
+  });
+
+  it("asks for at most one frame loop for a burst of gaze input and stops three seconds after it ends", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const { canvas } = fakeCanvas();
+      const stage = createStage("login", canvas);
+      const [renderer] = renderers;
+      const frames = (until: number) => {
+        while (renderer.loop && now < until) {
+          now += 1000 / 60;
+          (renderer.loop as (time: number) => void)(now);
+        }
+      };
+      stage.show("agent");
+      frames(1500);
+      expect(renderer.loop).toBeNull();
+      const starts = renderer.starts;
+      const wait = (ms: number) => {
+        now += ms;
+        vi.advanceTimersByTime(ms);
+      };
+      const heard = now;
+      const before = renderer.draws;
+      for (let i = 0; i < 30; i++) stage.character!.setGaze({ x: i / 30, y: 0, source: "pointer" });
+      expect(renderer.starts).toBe(starts + 1);
+      expect(renderer.draws).toBe(before);
+      frames(heard + 1000);
+      expect(renderer.loop).toBeNull();
+      const looking = renderer.draws;
+      wait(heard + 2900 - now);
+      expect(renderer.loop).toBeNull();
+      expect(renderer.draws).toBe(looking);
+      wait(heard + 3000 - now);
+      expect(renderer.loop).not.toBeNull();
+      frames(heard + 4500);
+      expect(renderer.loop).toBeNull();
+      expect(stage.character!.busy(now / 1000)).toBe(false);
+      expect(stage.character!.wakeAt()).toBeNull();
+      stage.dispose();
     } finally {
       clock.mockRestore();
       vi.useRealTimers();
