@@ -747,6 +747,39 @@ async def test_selection_drops_unknown_values_and_avoids_taken_outfits(monkeypat
     assert pending["appearance"] == {**hand_only, "face": "glasses"}
 
 
+def test_avatar_pick_drops_items_that_cannot_be_worn_together(monkeypatch):
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    monkeypatch.setattr(
+        phase6_avatar,
+        "INCOMPATIBLE",
+        {
+            "top/flower": ("head/crown",),
+            "head/crown": ("top/flower",),
+            "face/glasses": ("hand/mug",),
+            "hand/mug": ("face/glasses",),
+        },
+    )
+    fallback = {"tint": "#68c9a6", "shape": "normal", "top": "sprout", "head": "none"}
+    fallback |= {"face": "none", "neck": "none", "hand": "none"}
+    look = {"tint": "#5fd6b4", "shape": "tall", "top": "flower", "head": "crown"}
+    look |= {"face": "none", "neck": "scarf", "hand": "none"}
+    picked = phase6_avatar._pick(look, fallback)
+    assert picked is not None
+    outfit, _reason = picked
+    assert outfit == {**look, "head": "none"}
+
+    hand_only = {"tint": "#9aa3ad", "shape": "mini", "top": "none", "head": "none"}
+    hand_only |= {"face": "none", "neck": "none", "hand": "mug"}
+    picked = phase6_avatar._pick(hand_only, fallback)
+    assert picked is not None
+    outfit, _reason = picked
+    assert outfit == {**hand_only, "face": "sunglasses"}
+    assert "함께 고를 수 없는 조합: face/glasses + hand/mug, head/crown + top/flower" in (
+        phase6_avatar._catalog_text()
+    )
+
+
 @pytest.mark.asyncio
 async def test_router_image_revision_reaches_the_avatar_step(monkeypatch, builder_images):
     from app.agent_runtime.builder_v3.nodes import router

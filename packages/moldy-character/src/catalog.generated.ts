@@ -80,3 +80,5 @@ export const ITEM_LABELS = {
 export const TINT_PRESETS = ["#5fd6b4", "#4cc3c9", "#8fd36a", "#7cbcf0", "#b49ce0", "#ffaf85", "#f6a3c6", "#f0d264", "#9aa3ad"] as const;
 
 export const EMPLOYEE_TINTS = ["#68c9a6", "#74b8ca", "#a9bd76", "#dba877", "#b098ce", "#efa8ad"] as const;
+
+export const INCOMPATIBLE: Readonly<Record<string, readonly string[]>> = {};

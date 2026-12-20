@@ -3,6 +3,7 @@ import {
   buildCompanionProp,
   releaseCompanionProp,
 } from "./wardrobe-companions";
+import { OFFICE_FINISHES } from "../props/finishes";
 
 const geometry = (key, make) => ({ key, make });
 function primitive(Type, ...args) {
@@ -17,15 +18,15 @@ const G = {
 
 export function createWardrobe(kit, body) {
   const mount = new THREE.Group();
-  function finish(color, { side, transparent, opacity } = {}) {
-    if (!side && !transparent) return color;
+  function finish(color, { side, glass } = {}) {
+    if (!side && !glass) return color;
     return kit.surface(
-      "wardrobe:" + [color, side, opacity].join("/"),
+      "wardrobe:" + [color, side, glass ? "glass" : ""].join("/"),
       () =>
         new THREE.MeshStandardMaterial({
           color,
+          ...(glass ? OFFICE_FINISHES.glass : OFFICE_FINISHES.plain),
           ...(side && { side }),
-          ...(transparent && { transparent, opacity }),
         }),
     );
   }
@@ -234,7 +235,7 @@ export function createWardrobe(kit, body) {
           }
           const map = new THREE.CanvasTexture(canvas);
           map.colorSpace = THREE.SRGBColorSpace;
-          return new THREE.MeshStandardMaterial({ map });
+          return new THREE.MeshStandardMaterial({ map, ...OFFICE_FINISHES.plain });
         });
         const cone = mesh(
           primitive(THREE.ConeGeometry, 0.15, 0.36, 18),
@@ -490,7 +491,7 @@ export function createWardrobe(kit, body) {
             [0.065, 0.005, 0.065],
             [0, 0.12, 0],
             [Math.PI / 2, 0, 0],
-            { outline: false, transparent: true, opacity: 0.6 },
+            { outline: false, glass: true },
           ),
         );
         g.add(part(G.cyl, "#7a4a24", [0.02, 0.14, 0.02], [0, 0, 0]));

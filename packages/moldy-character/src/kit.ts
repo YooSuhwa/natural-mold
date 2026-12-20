@@ -1,14 +1,17 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { OFFICE_FINISHES } from "./props/finishes";
+import { PropGeometryCache } from "./props/recipe-adapter";
 
 export type HolidaySkin = "default" | "christmas" | "halloween";
 
 export class MoldyKit {
   private geometry = new Map<string, T.BufferGeometry>();
   private paint = new Map<string, T.MeshStandardMaterial>();
+  readonly propGeometry = new PropGeometryCache();
 
   protected createPaint(color: string): T.MeshStandardMaterial {
-    return new T.MeshStandardMaterial({ color, roughness: 0.83, metalness: 0, map: null });
+    return new T.MeshStandardMaterial({ color, ...OFFICE_FINISHES.paint, map: null });
   }
 
   group(parent: T.Object3D, x = 0, y = 0, z = 0) {
@@ -124,6 +127,7 @@ export class MoldyKit {
     }
     for (const texture of textures) texture.dispose();
     this.geometry.clear();
+    this.propGeometry.dispose();
 
     this.paint.clear();
   }

@@ -30,7 +30,12 @@ from app.database import async_session as async_session_factory
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.agent import Agent
-from app.schemas.office_appearance_catalog import ITEM_LABELS, TINT_PRESETS, OfficeShape
+from app.schemas.office_appearance_catalog import (
+    INCOMPATIBLE,
+    ITEM_LABELS,
+    TINT_PRESETS,
+    OfficeShape,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +74,17 @@ def _catalog_text() -> str:
             f"{item}({label}, {category})" for item, (label, category) in ITEM_LABELS[slot].items()
         )
         lines.append(f"{slot}: {items}, none(없음)")
+    pairs = sorted(
+        {tuple(sorted((key, other))) for key, others in INCOMPATIBLE.items() for other in others}
+    )
+    if pairs:
+        lines.append("함께 고를 수 없는 조합: " + ", ".join(f"{a} + {b}" for a, b in pairs))
     return "\n".join(lines)
+
+
+def _blocked(worn: dict[str, str], slot: str, item: str) -> bool:
+    others = INCOMPATIBLE.get(f"{slot}/{item}", ())
+    return any(f"{other}/{value}" in others for other, value in worn.items() if other != slot)
 
 
 def _task(state: BuilderState, taken: list[dict[str, str]], hint: str | None) -> str:
@@ -102,9 +117,14 @@ def _pick(raw: Any, fallback: dict[str, str]) -> tuple[dict[str, str], str | Non
         value = raw.get(slot)
         value = value.lower() if isinstance(value, str) else None
         outfit[slot] = value if value in choices[slot] else fallback[slot]
+    for index, slot in enumerate(_ITEM_SLOTS):
+        if _blocked({other: outfit[other] for other in _ITEM_SLOTS[:index]}, slot, outfit[slot]):
+            outfit[slot] = "none"
     accessories = (outfit["head"], outfit["face"], outfit["neck"])
     if outfit["hand"] != "none" and all(item == "none" for item in accessories):
-        outfit["face"] = _FALLBACK_FACE
+        faces = [_FALLBACK_FACE, *(face for face in ITEM_LABELS["face"] if face != _FALLBACK_FACE)]
+        worn = {slot: outfit[slot] for slot in _ITEM_SLOTS}
+        outfit["face"] = next((face for face in faces if not _blocked(worn, "face", face)), "none")
     reason = raw.get("reason")
     text = reason.strip()[:_REASON_LIMIT] if isinstance(reason, str) and reason.strip() else None
     return outfit, text

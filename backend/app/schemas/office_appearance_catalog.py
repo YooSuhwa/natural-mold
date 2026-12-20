@@ -116,3 +116,5 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
 }
 
 CAPTURE_VERSION: Final = 1
+
+INCOMPATIBLE: Final[dict[str, tuple[str, ...]]] = {}

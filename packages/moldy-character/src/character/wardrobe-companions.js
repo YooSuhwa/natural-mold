@@ -1,18 +1,14 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-const felt = {
-  roughness: 0.96,
-  sheen: 0.36,
-  sheenColor: "#c5cd98",
-  sheenRoughness: 0.91,
-};
+import { OFFICE_FINISHES } from "../props/finishes";
+const felt = OFFICE_FINISHES.felt;
 export function buildCompanionProp(kit, id) {
   if (id !== "pea-pod-cushion" && id !== "leaf-coaster") return null;
   function surface(color, finish) {
     return kit.surface(
       "wardrobe-companion:" + color,
       () =>
-        new THREE.MeshPhysicalMaterial({ color, roughness: 0.8, ...finish }),
+        new THREE.MeshPhysicalMaterial({ color, ...finish }),
     );
   }
   function add(parent, geo, material, x = 0, y = 0, z = 0) {
@@ -137,7 +133,6 @@ export function buildCompanionProp(kit, id) {
     geometry.computeVertexNormals();
     const cloth = new THREE.MeshPhysicalMaterial({
       color: "#ffffff",
-      roughness: 0.96,
       ...felt,
       vertexColors: true,
     });

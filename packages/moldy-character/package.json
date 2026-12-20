@@ -10,7 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p .",
     "generate": "node catalog/generate.mjs",
-    "check": "node catalog/generate.mjs --check"
+    "check": "node catalog/generate.mjs --check && node scripts/check-excluded.mjs"
   },
   "dependencies": {
     "three": "0.187.0",

@@ -397,7 +397,7 @@ function EditSession({
                       edit({ ...look, [key]: event.target.value })
                     }
                   >
-                    {selectableOptions(key, look[key]).map((option) => (
+                    {selectableOptions(key, look[key], look).map((option) => (
                       <option key={option} value={option}>
                         {t("items." + key + "." + option)}
                       </option>

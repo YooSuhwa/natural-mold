@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { APPEARANCE_OPTIONS, CATALOG_ITEMS, EMPLOYEE_TINTS, TINT_PRESETS } from './catalog.generated'
+import { APPEARANCE_OPTIONS, CATALOG_ITEMS, EMPLOYEE_TINTS, INCOMPATIBLE, TINT_PRESETS } from './catalog.generated'
 
 export const appearanceOptions = APPEARANCE_OPTIONS
 
@@ -28,10 +28,27 @@ const hiddenItems = new Set<string>(
 )
 
 type Choices = typeof appearanceOptions
+export const itemSlots = ['top', 'head', 'face', 'neck', 'hand'] as const
+export type ItemSlot = (typeof itemSlots)[number]
+type Outfit = Partial<Record<keyof Choices, string>>
 
-export function selectableOptions<K extends keyof Choices>(slot: K, current?: Choices[K][number]) {
+export function conflictingSlots(look: Outfit, slot: keyof Choices, id: string): ItemSlot[] {
+  const blocked = INCOMPATIBLE[slot + '/' + id]
+  if (!blocked) return []
+  return itemSlots.filter((other) => other !== slot && blocked.includes(other + '/' + look[other]))
+}
+
+export function isCompatible(look: Outfit) {
+  return itemSlots.every((slot) => !look[slot] || conflictingSlots(look, slot, look[slot]).length === 0)
+}
+
+export function selectableOptions<K extends keyof Choices>(slot: K, current?: Choices[K][number], look?: Outfit) {
   const values: readonly Choices[K][number][] = appearanceOptions[slot]
-  return values.filter((id) => id === current || !hiddenItems.has(slot + '/' + id))
+  return values.filter(
+    (id) =>
+      id === current ||
+      (!hiddenItems.has(slot + '/' + id) && !(look && conflictingSlots(look, slot, id).length)),
+  )
 }
 
 function pick<T>(values: readonly T[]): T {
@@ -39,11 +56,15 @@ function pick<T>(values: readonly T[]): T {
 }
 
 export function randomAppearance(): Appearance {
-  return {
-    tint: pick(tints), shape: pick(selectableOptions('shape')), top: pick(selectableOptions('top')),
-    head: pick(selectableOptions('head')), face: pick(selectableOptions('face')),
-    neck: pick(selectableOptions('neck')), hand: pick(selectableOptions('hand')),
-  }
+  const tint = pick(tints)
+  const shape = pick(selectableOptions('shape'))
+  const look: Outfit = { top: 'none', head: 'none', face: 'none', neck: 'none', hand: 'none' }
+  const top = (look.top = pick(selectableOptions('top', undefined, look)))
+  const head = (look.head = pick(selectableOptions('head', undefined, look)))
+  const face = (look.face = pick(selectableOptions('face', undefined, look)))
+  const neck = (look.neck = pick(selectableOptions('neck', undefined, look)))
+  const hand = pick(selectableOptions('hand', undefined, look))
+  return { tint, shape, top, head, face, neck, hand }
 }
 
 export interface AppearanceRecord {

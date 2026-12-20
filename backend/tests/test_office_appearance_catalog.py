@@ -3,6 +3,7 @@ from typing import get_args
 from app.schemas.office_appearance import OfficeAppearance
 from app.schemas.office_appearance_catalog import (
     EMPLOYEE_TINTS,
+    INCOMPATIBLE,
     ITEM_LABELS,
     TINT_PRESETS,
     OfficeFace,
@@ -77,3 +78,14 @@ def test_item_labels_cover_every_choice_except_none() -> None:
         choices = tuple(choice for choice in PREVIOUS[slot] if choice != "none")
         assert tuple(ITEM_LABELS[slot]) == choices
         assert all(name and category == "office" for name, category in ITEM_LABELS[slot].values())
+
+
+def test_incompatible_pairs_name_listed_items_on_both_sides() -> None:
+    for key, others in INCOMPATIBLE.items():
+        slot, item = key.split("/")
+        assert item in ITEM_LABELS[slot]
+        for other in others:
+            other_slot, other_item = other.split("/")
+            assert other_slot != slot
+            assert other_item in ITEM_LABELS[other_slot]
+            assert key in INCOMPATIBLE[other]

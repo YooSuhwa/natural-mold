@@ -98,7 +98,7 @@ export function AppearanceEditorPanel({
               value={appearance[slot]}
               onChange={(event) => onChange({ ...appearance, [slot]: event.target.value })}
             >
-              {selectableOptions(slot, appearance[slot]).map((option) => (
+              {selectableOptions(slot, appearance[slot], appearance).map((option) => (
                 <option key={option} value={option}>
                   {t(`items.${slot}.${option}`)}
                 </option>

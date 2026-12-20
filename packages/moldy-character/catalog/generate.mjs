@@ -6,6 +6,13 @@ const CATEGORIES = ["office", "work", "marker", "general"];
 const SOURCES = ["office", "studio", "new"];
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const COLOR = /^#[0-9a-f]{6}$/;
+export const DEFAULT_LOOK_CHOICES = {
+  top: ["sprout"],
+  head: ["none"],
+  face: ["none"],
+  neck: ["none", "bowtie"],
+  hand: ["none"],
+};
 
 const packageRoot = new URL("../", import.meta.url);
 const repositoryRoot = new URL("../../", packageRoot);
@@ -51,6 +58,16 @@ export function validate(catalog, aliases) {
     if (item.review !== null && typeof item.review !== "string") fail(key + ": review must be an id or null");
     if (item.hidden !== undefined && typeof item.hidden !== "boolean") fail(key + ": hidden must be boolean");
   }
+  const blocked = incompatible(catalog);
+  for (const [key, others] of Object.entries(blocked)) {
+    if (new Set(others).size !== others.length) fail(key + ": incompatible has duplicates");
+    for (const other of others) {
+      if (!seen.has(other)) fail(key + ": incompatible " + other + " is not a listed slot/id");
+      if (other.split("/")[0] === key.split("/")[0]) fail(key + ": incompatible " + other + " is in the same slot");
+      if (!(blocked[other] ?? []).includes(key)) fail(key + ": incompatible " + other + " does not list " + key + " back");
+    }
+  }
+  checkDefaultLooks(blocked);
   for (const alias of aliases) {
     const key = alias.slot + "/" + alias.id;
     if (!SLOTS.includes(alias.slot) || !KEBAB.test(alias.id)) fail("alias " + key + ": invalid slot or id");
@@ -59,6 +76,34 @@ export function validate(catalog, aliases) {
     if (typeof alias.studio !== "string" || !alias.studio.includes("/"))
       fail("alias " + key + ": studio key must be slot/key");
   }
+}
+
+export function defaultLooks() {
+  return SLOTS.reduce(
+    (looks, slot) => looks.flatMap((look) => DEFAULT_LOOK_CHOICES[slot].map((id) => ({ ...look, [slot]: id }))),
+    [{}],
+  );
+}
+
+function checkDefaultLooks(blocked) {
+  for (const look of defaultLooks()) {
+    const worn = SLOTS.filter((slot) => look[slot] !== "none").map((slot) => slot + "/" + look[slot]);
+    for (const key of worn)
+      for (const other of blocked[key] ?? [])
+        if (worn.includes(other)) fail("default look wears " + key + " with " + other + ", which is listed as incompatible");
+  }
+}
+
+export function incompatible(catalog) {
+  const result = {};
+  for (const item of catalog.items) {
+    if (item.incompatible === undefined) continue;
+    const key = item.slot + "/" + item.id;
+    if (!Array.isArray(item.incompatible) || !item.incompatible.every((entry) => typeof entry === "string"))
+      fail(key + ": incompatible must be a list of slot/id");
+    if (item.incompatible.length) result[key] = [...item.incompatible].sort();
+  }
+  return result;
 }
 
 export function options(catalog) {
@@ -112,7 +157,15 @@ export function renderTypeScript(catalog) {
   }
   lines.push("} as const;", "");
   lines.push("export const TINT_PRESETS = [" + catalog.tints.map(literal).join(", ") + "] as const;", "");
-  lines.push("export const EMPLOYEE_TINTS = [" + catalog.employeeTints.map(literal).join(", ") + "] as const;");
+  lines.push("export const EMPLOYEE_TINTS = [" + catalog.employeeTints.map(literal).join(", ") + "] as const;", "");
+  const blocked = Object.entries(incompatible(catalog));
+  const head = "export const INCOMPATIBLE: Readonly<Record<string, readonly string[]>> = {";
+  if (!blocked.length) lines.push(head + "};");
+  else {
+    lines.push(head);
+    for (const [key, others] of blocked) lines.push("  " + literal(key) + ": [" + others.map(literal).join(", ") + "],");
+    lines.push("};");
+  }
   return lines.join("\n") + "\n";
 }
 
@@ -145,6 +198,13 @@ export function renderPython(catalog, version) {
   });
   blocks.push("ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = " + pythonSequence("{", "}", slots, 0));
   blocks.push("CAPTURE_VERSION: Final = " + version);
+  const blocked = Object.entries(incompatible(catalog)).map(([key, others]) => {
+    const values = others.map(pythonString);
+    const row = pythonString(key) + ": (" + values.join(", ") + (values.length === 1 ? ",)" : ")");
+    return row.length + 4 + 1 <= 100 ? row : pythonString(key) + ": " + pythonSequence("(", ")", values, 4);
+  });
+  const head = "INCOMPATIBLE: Final[dict[str, tuple[str, ...]]] = ";
+  blocks.push(head + (blocked.length ? pythonSequence("{", "}", blocked, 0) : "{}"));
   return blocks.join("\n\n") + "\n";
 }
 
