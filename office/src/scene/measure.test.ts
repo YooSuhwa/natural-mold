@@ -91,7 +91,7 @@ it("counts completed scene renders when browser callbacks run more often", async
   expect(scene.dispose).toHaveBeenCalledOnce();
 });
 
-it("rejects an incomplete cast even when the room renderer still produces frames", async () => {
+it("rejects a scene whose WebGL context was lost even when frames still arrive", async () => {
   const { result, scene } = startMeasurement(false);
   await expect(result).rejects.toThrow("Incomplete rendered scene");
   expect(scene.dispose).toHaveBeenCalledOnce();

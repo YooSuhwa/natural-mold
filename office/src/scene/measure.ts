@@ -1,7 +1,7 @@
 import { defaultAppearance } from "@moldy/room-client/appearance";
 import { mountOffice, staff, studioShapes } from "./view";
 
-export type MeasureMode = "mesh" | "props" | "portrait";
+export type MeasureMode = "mesh" | "props";
 
 export const MEASURE_PROPS = {
   top: "flower",
@@ -50,12 +50,8 @@ export async function measureScene(
   signal: AbortSignal,
   dispatcherLabel: string,
 ) {
-  const portrait =
-    mode === "portrait"
-      ? (await import("../characters/portrait/actor")).createPortrait
-      : undefined;
   signal.throwIfAborted();
-  const scene = mountOffice(canvas, () => {}, portrait, false, dispatcherLabel);
+  const scene = mountOffice(canvas, () => {}, dispatcherLabel);
   if (mode === "props")
     staff.forEach((id, index) =>
       scene.setEmployeeAppearance(id, {

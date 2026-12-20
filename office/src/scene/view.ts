@@ -119,8 +119,6 @@ export function mountRealRoomScene(
   return mountOffice(
     canvas,
     onSelect,
-    undefined,
-    false,
     dispatcherLabel,
     null,
     initial,
@@ -150,10 +148,6 @@ export const studioShapes: readonly MoldyShape[] = [
 export function mountOffice(
   canvas: HTMLCanvasElement,
   onSelect: (id: string, key?: string) => void,
-  portrait:
-    | typeof import("../characters/portrait/actor").createPortrait
-    | undefined,
-  compare: boolean,
   dispatcherLabel: string,
   pose?: string | null,
   initialRoom?: RoomSceneState,
@@ -203,17 +197,13 @@ export function mountOffice(
   const fittedAppearances = samples.map((appearance) => ({ ...appearance }));
   const pendingFits = new Map<number, Appearance>();
   const cast: Array<
-    | ReturnType<typeof createEmployee>
-    | ReturnType<NonNullable<typeof portrait>>
-    | ReturnType<typeof emptyDesk>
+    ReturnType<typeof createEmployee> | ReturnType<typeof emptyDesk>
   > = [];
   try {
     for (const [i, id] of seatIds.entries()) {
       const member = seats
         ? emptyDesk()
-        : portrait && (!compare || i % 2 === 1)
-          ? portrait(room.root, id)
-          : createEmployee(kit, room.root, id, samples[i]);
+        : createEmployee(kit, room.root, id, samples[i]);
       member.root.position.copy(room.workstations[i].point("seat"));
       const { widthScale, heightScale } = bodyDimensions(fittedShapes[i]);
       member.root.scale.set(widthScale, heightScale, widthScale);
@@ -1507,7 +1497,7 @@ export function mountOffice(
     }
     overlay?.draw();
     cast.forEach((c, i) =>
-      c.update(reduced.matches ? 0.5 : elapsed + i * 0.71, camera),
+      c.update(reduced.matches ? 0.5 : elapsed + i * 0.71),
     );
     if (roomState && traffic) {
       for (const [i, actor] of cast.entries()) {
@@ -2089,11 +2079,7 @@ export function mountOffice(
     },
     diagnostics() {
       return {
-        contextsIntact:
-          !renderer.getContext().isContextLost() &&
-          cast.every(
-            (member) => !("contextIntact" in member) || member.contextIntact(),
-          ),
+        contextsIntact: !renderer.getContext().isContextLost(),
         daypart,
         weather,
         memory: { ...renderer.info.memory },

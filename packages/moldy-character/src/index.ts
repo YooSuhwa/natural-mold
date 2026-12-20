@@ -6,3 +6,12 @@ export * from "./character/wardrobe";
 export { createEmployee as createMoldy } from "./character/model";
 export { MoldyKit, type HolidaySkin } from "./kit";
 export { itemsFor, type CatalogItem, type Slot } from "./catalog";
+export {
+  createStage,
+  stageEnvironment,
+  type MoldyCharacter,
+  type MoldyStage,
+  type StageOptions,
+  type StagePreset,
+} from "./stage/presets";
+export { capture, type CaptureItem, type CaptureSpec } from "./capture";

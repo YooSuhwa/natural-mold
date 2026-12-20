@@ -133,31 +133,19 @@ export default function Studio() {
   }
   useEffect(() => {
     if (!canvas.current) return;
-    let active = true;
-    const mode = new URLSearchParams(window.location.search).get("render");
-    async function start() {
-      const portrait =
-        mode === "portrait" || mode === "compare"
-          ? (await import("./characters/portrait/actor")).createPortrait
-          : undefined;
-      if (active && canvas.current) {
-        office.current = mountOffice(
-          canvas.current,
-          focus,
-          portrait,
-          mode === "compare",
-          t("dispatcher"),
-          new URLSearchParams(window.location.search).get("pose"),
-        );
-        setReady(true);
-      }
-    }
-    void start().catch((e) => {
+    try {
+      office.current = mountOffice(
+        canvas.current,
+        focus,
+        t("dispatcher"),
+        new URLSearchParams(window.location.search).get("pose"),
+      );
+      setReady(true);
+    } catch (e) {
       console.error(e);
-      if (active) setFailed(true);
-    });
+      setFailed(true);
+    }
     return () => {
-      active = false;
       office.current?.dispose();
       office.current = null;
       applied.current.clear();

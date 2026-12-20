@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { measureScene, type MeasureMode } from "./scene/measure";
 
-const MODES: readonly MeasureMode[] = ["mesh", "props", "portrait"];
+const MODES: readonly MeasureMode[] = ["mesh", "props"];
 
 export default function Measurement() {
   const t = useTranslations();

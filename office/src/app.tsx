@@ -89,7 +89,7 @@ const homeRoute = createRoute({
   component: () => {
     const params = new URLSearchParams(location.search);
     if (
-      ["measure", "render", "pose", "studioRoom"].some((key) => params.has(key))
+      ["measure", "pose", "studioRoom"].some((key) => params.has(key))
     )
       return <StudioPage />;
     return (

@@ -1,0 +1,190 @@
+import * as T from "three";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultAppearance } from "../appearance";
+import { bodyDimensions } from "../character/shape";
+import { MoldyKit } from "../kit";
+
+const renderers = vi.hoisted(() => [] as FakeRenderer[]);
+
+interface FakeRenderer {
+  lost: boolean;
+  loop: unknown;
+  draws: number;
+  disposed: boolean;
+  forcedLoss: boolean;
+}
+
+vi.mock("three", async (load) => {
+  const real = await load<typeof import("three")>();
+  class WebGLRenderer implements FakeRenderer {
+    lost = false;
+    loop: unknown = null;
+    draws = 0;
+    disposed = false;
+    forcedLoss = false;
+    shadowMap = { enabled: false, type: 0 };
+    toneMapping = 0;
+    toneMappingExposure = 1;
+    constructor() {
+      renderers.push(this);
+    }
+    setClearColor() {}
+    setPixelRatio() {}
+    setSize() {}
+    setAnimationLoop(loop: unknown) {
+      this.loop = loop;
+    }
+    render() {
+      this.draws++;
+    }
+    getContext() {
+      return { isContextLost: () => this.lost };
+    }
+    dispose() {
+      this.disposed = true;
+    }
+    forceContextLoss() {
+      this.forcedLoss = true;
+    }
+  }
+  return { ...real, WebGLRenderer };
+});
+
+const { createStage } = await import("./presets");
+
+class Listeners {
+  readonly active = new Map<string, Set<EventListener>>();
+  addEventListener(type: string, listener: EventListener) {
+    if (!this.active.has(type)) this.active.set(type, new Set());
+    this.active.get(type)!.add(listener);
+  }
+  removeEventListener(type: string, listener: EventListener) {
+    this.active.get(type)?.delete(listener);
+  }
+  dispatch(type: string, event: object = {}) {
+    for (const listener of this.active.get(type) ?? []) listener(event as Event);
+  }
+  count() {
+    return [...this.active.values()].reduce((sum, set) => sum + set.size, 0);
+  }
+}
+
+let page: Listeners;
+let motion: Listeners;
+let observers: { observed: number; disconnected: number }[];
+
+beforeEach(() => {
+  renderers.length = 0;
+  page = new Listeners();
+  motion = new Listeners();
+  observers = [];
+  const gradient = { addColorStop() {} };
+  const paint = new Proxy(
+    { createLinearGradient: () => gradient, createRadialGradient: () => gradient },
+    { get: (context, key) => Reflect.get(context, key) ?? (() => undefined) },
+  );
+  vi.stubGlobal("document", {
+    hidden: false,
+    createElement: () => ({ width: 0, height: 0, getContext: () => paint }),
+    addEventListener: page.addEventListener.bind(page),
+    removeEventListener: page.removeEventListener.bind(page),
+  });
+  vi.stubGlobal("window", {
+    devicePixelRatio: 2,
+    matchMedia: () => ({
+      matches: false,
+      addEventListener: motion.addEventListener.bind(motion),
+      removeEventListener: motion.removeEventListener.bind(motion),
+    }),
+  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      state = { observed: 0, disconnected: 0 };
+      constructor() {
+        observers.push(this.state);
+      }
+      observe() {
+        this.state.observed++;
+      }
+      disconnect() {
+        this.state.disconnected++;
+      }
+    },
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function fakeCanvas() {
+  const events = new Listeners();
+  const canvas = Object.assign(events, {
+    getBoundingClientRect: () => ({ width: 320, height: 320 }),
+  });
+  return { canvas: canvas as unknown as HTMLCanvasElement, events };
+}
+
+describe("editor stage", () => {
+  it("removes every listener and observer it added and leaves a borrowed kit and environment alone", () => {
+    const { canvas, events } = fakeCanvas();
+    const kit = new MoldyKit();
+    const environment = new T.Texture();
+    const released = vi.fn();
+    environment.addEventListener("dispose", released);
+    const kitDispose = vi.spyOn(kit, "dispose");
+    for (let round = 0; round < 3; round++) {
+      const stage = createStage("editor", canvas, { kit, environment });
+      stage.show("agent");
+      expect(events.count()).toBe(2);
+      expect(page.count()).toBe(1);
+      expect(motion.count()).toBe(1);
+      stage.dispose();
+      stage.dispose();
+      expect(events.count()).toBe(0);
+      expect(page.count()).toBe(0);
+      expect(motion.count()).toBe(0);
+      expect(stage.character).toBeNull();
+    }
+    expect(observers).toEqual(Array(3).fill({ observed: 1, disconnected: 1 }));
+    expect(renderers.every((renderer) => renderer.disposed && renderer.forcedLoss && renderer.loop === null)).toBe(true);
+    expect(kitDispose).not.toHaveBeenCalled();
+    expect(released).not.toHaveBeenCalled();
+    kit.dispose();
+  });
+
+  it("stops drawing while the context is lost and draws again once it is restored", () => {
+    const { canvas, events } = fakeCanvas();
+    const onContextLoss = vi.fn();
+    const stage = createStage("editor", canvas, { size: { width: 64, height: 64 }, onContextLoss });
+    const [renderer] = renderers;
+    stage.show("agent");
+    expect(stage.contextLost).toBe(false);
+    const preventDefault = vi.fn();
+    events.dispatch("webglcontextlost", { preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(onContextLoss).toHaveBeenLastCalledWith(true);
+    expect(renderer.loop).toBeNull();
+    expect(stage.contextLost).toBe(true);
+    const lostDraws = renderer.draws;
+    stage.render();
+    stage.setExpression("happy");
+    expect(renderer.draws).toBe(lostDraws);
+    events.dispatch("webglcontextrestored");
+    expect(onContextLoss).toHaveBeenLastCalledWith(false);
+    expect(stage.contextLost).toBe(false);
+    expect(renderer.draws).toBeGreaterThan(lostDraws);
+    renderer.lost = true;
+    expect(stage.contextLost).toBe(true);
+    stage.dispose();
+    expect(observers).toEqual([]);
+  });
+
+  it("draws the body shape of the appearance it is shown with", () => {
+    const { canvas } = fakeCanvas();
+    const stage = createStage("editor", canvas, { size: { width: 64, height: 64 } });
+    const tall = { ...defaultAppearance("agent"), shape: "tall" } as const;
+    const size = bodyDimensions("tall");
+    const character = stage.show("agent", tall);
+    expect(character.root.scale.toArray()).toEqual([size.widthScale, size.heightScale, size.widthScale]);
+    stage.dispose();
+  });
+});
