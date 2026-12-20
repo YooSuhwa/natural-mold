@@ -13,19 +13,22 @@ export default function AgentPage({ params }: { params: Promise<{ agentId: strin
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    const entryPath = `/agents/${agentId}`
     let cancelled = false
+    const isCurrentEntry = () => !cancelled && window.location.pathname === entryPath
+
     async function redirect() {
       try {
         const page = await conversationsApi.page(agentId, { limit: 1 })
-        if (cancelled) return
+        if (!isCurrentEntry()) return
         if (page.items.length > 0) {
           const latest = page.items[0]
-          router.replace(`/agents/${agentId}/conversations/${latest.id}`)
+          router.replace(`${entryPath}/conversations/${latest.id}`)
         } else {
-          router.replace(`/agents/${agentId}/conversations/new`)
+          router.replace(`${entryPath}/conversations/new`)
         }
       } catch {
-        if (!cancelled) {
+        if (isCurrentEntry()) {
           setError(t('loadFailed'))
         }
       }
