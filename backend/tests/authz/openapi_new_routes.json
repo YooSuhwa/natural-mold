@@ -66514,7 +66514,14 @@
             "bowtie",
             "scarf",
             "tie",
-            "bell"
+            "bell",
+            "library-pass",
+            "film-camera",
+            "field-binoculars",
+            "postal-satchel",
+            "watercolour-apron",
+            "clinic-stethoscope",
+            "pocket-watch"
           ],
           "title": "Neck",
           "type": "string"

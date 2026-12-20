@@ -2671,7 +2671,14 @@
             "bowtie": "보타이",
             "scarf": "목도리",
             "tie": "넥타이",
-            "bell": "방울"
+            "bell": "방울",
+            "library-pass": "도서관 출입증",
+            "film-camera": "필름 카메라",
+            "field-binoculars": "탐조 쌍안경",
+            "postal-satchel": "우편 배달 가방",
+            "watercolour-apron": "물감 앞치마",
+            "clinic-stethoscope": "청진기",
+            "pocket-watch": "회중시계"
           },
           "hand": {
             "none": "없음",

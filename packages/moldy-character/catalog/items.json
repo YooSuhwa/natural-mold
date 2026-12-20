@@ -279,6 +279,69 @@
       "review": null
     },
     {
+      "slot": "neck",
+      "id": "library-pass",
+      "ko": "도서관 출입증",
+      "en": "Library pass",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "film-camera",
+      "ko": "필름 카메라",
+      "en": "Film camera",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "field-binoculars",
+      "ko": "탐조 쌍안경",
+      "en": "Birding binoculars",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "postal-satchel",
+      "ko": "우편 배달 가방",
+      "en": "Postal satchel",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "watercolour-apron",
+      "ko": "물감 앞치마",
+      "en": "Paint apron",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "clinic-stethoscope",
+      "ko": "청진기",
+      "en": "Stethoscope",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
+      "slot": "neck",
+      "id": "pocket-watch",
+      "ko": "회중시계",
+      "en": "Pocket watch",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-2"
+    },
+    {
       "slot": "hand",
       "id": "book",
       "ko": "책",

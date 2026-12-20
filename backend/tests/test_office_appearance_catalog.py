@@ -49,7 +49,15 @@ PORTED: dict[str, tuple[str, ...]] = {
     "top": (),
     "head": ("tassel-square",),
     "face": ("halfmoon", "labshield", "lapidary", "stage-mic"),
-    "neck": (),
+    "neck": (
+        "library-pass",
+        "film-camera",
+        "field-binoculars",
+        "postal-satchel",
+        "watercolour-apron",
+        "clinic-stethoscope",
+        "pocket-watch",
+    ),
     "hand": (),
 }
 

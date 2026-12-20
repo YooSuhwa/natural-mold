@@ -80,7 +80,14 @@
       "bowtie": "Bow tie",
       "scarf": "Scarf",
       "tie": "Tie",
-      "bell": "Bell"
+      "bell": "Bell",
+      "library-pass": "Library pass",
+      "film-camera": "Film camera",
+      "field-binoculars": "Birding binoculars",
+      "postal-satchel": "Postal satchel",
+      "watercolour-apron": "Paint apron",
+      "clinic-stethoscope": "Stethoscope",
+      "pocket-watch": "Pocket watch"
     },
     "hand": {
       "none": "None",

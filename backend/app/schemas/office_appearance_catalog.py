@@ -46,6 +46,13 @@ OfficeNeck = Literal[
     "scarf",
     "tie",
     "bell",
+    "library-pass",
+    "film-camera",
+    "field-binoculars",
+    "postal-satchel",
+    "watercolour-apron",
+    "clinic-stethoscope",
+    "pocket-watch",
 ]
 
 OfficeHand = Literal[
@@ -113,6 +120,13 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "scarf": ("목도리", "office"),
         "tie": ("넥타이", "office"),
         "bell": ("방울", "office"),
+        "library-pass": ("도서관 출입증", "work"),
+        "film-camera": ("필름 카메라", "work"),
+        "field-binoculars": ("탐조 쌍안경", "work"),
+        "postal-satchel": ("우편 배달 가방", "work"),
+        "watercolour-apron": ("물감 앞치마", "work"),
+        "clinic-stethoscope": ("청진기", "work"),
+        "pocket-watch": ("회중시계", "work"),
     },
     "hand": {
         "book": ("책", "office"),

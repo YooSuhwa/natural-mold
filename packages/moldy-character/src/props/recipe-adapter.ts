@@ -11,6 +11,7 @@ export const TOP_SLOT_Y = 0.97;
 export const HAND_OFFSET = [0, 0, 0] as const;
 export const STUDIO_FACE = { eyeY: 0.58, centerX: 0.02, radius: 0.634 } as const;
 export const FACE_SPREAD = radiusAt(eyeHeight) / (STUDIO_FACE.radius * STUDIO_SCALE);
+export const NECK_DROP = 0.06;
 
 export const STUDIO_SLOTS: Readonly<Record<string, Slot>> = {
   hat: "head",
@@ -40,7 +41,7 @@ export function placement(slot: Slot): { position: Triple; scale: Triple } {
       scale: [spread, STUDIO_SCALE, spread],
     };
   }
-  const y = -STUDIO_BODY.base * STUDIO_SCALE - (slot === "top" ? TOP_SLOT_Y : 0);
+  const y = -STUDIO_BODY.base * STUDIO_SCALE - (slot === "top" ? TOP_SLOT_Y : slot === "neck" ? NECK_DROP : 0);
   return { position: [0, y, 0], scale: even };
 }
 

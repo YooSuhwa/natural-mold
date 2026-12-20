@@ -9,6 +9,7 @@ import {
   createRecipeProp,
   FACE_SPREAD,
   HAND_OFFSET,
+  NECK_DROP,
   packageId,
   packageSlot,
   placement,
@@ -164,6 +165,26 @@ describe("recipe adapter", () => {
     expect(FACE_SPREAD).toBeGreaterThan(1.1);
     expect(FACE_SPREAD).toBeLessThan(1.2);
     expect(FACE_SPREAD).toBeCloseTo(1.1418, 4);
+  });
+
+  it("lowers the neck slot to where the studio chest cone lies on the office body", () => {
+    const { position, scale } = placement("neck");
+    expect(position[1]).toBeCloseTo(-STUDIO_BODY.base * STUDIO_SCALE - NECK_DROP, 12);
+    const slope = (0.795 - 0.705) / 0.622;
+    const chest = (y: number) => (0.795 - slope * (y + 0.35)) / Math.sqrt(1 - slope * slope);
+    for (let y = -0.3; y <= 0.2; y += 0.05) {
+      const office = y * scale[1] + position[1];
+      expect(Math.abs(chest(y) * scale[0] - radiusAt(office))).toBeLessThan(0.01);
+    }
+    const misfit = (drop: number) => {
+      const gaps = [];
+      for (let y = -0.3; y <= 0.2; y += 0.05)
+        gaps.push(chest(y) * STUDIO_SCALE - radiusAt((y - STUDIO_BODY.base) * STUDIO_SCALE - drop));
+      return Math.hypot(...gaps) / Math.sqrt(gaps.length);
+    };
+    const drops = Array.from({ length: 13 }, (_, step) => step / 100);
+    expect(drops.reduce((best, drop) => (misfit(drop) < misfit(best) ? drop : best))).toBe(NECK_DROP);
+    expect(NECK_DROP).toBe(0.06);
   });
 
   it("converts studio keys to package slot and kebab-case ids", () => {
