@@ -201,6 +201,60 @@
       "review": "5c-2"
     },
     {
+      "slot": "top",
+      "id": "top-windkey",
+      "ko": "태엽 열쇠",
+      "en": "Wind-up key",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-paper-crane",
+      "ko": "종이학",
+      "en": "Paper crane",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-pinwheel",
+      "ko": "색종이 바람개비",
+      "en": "Paper pinwheel",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-shell",
+      "ko": "진주 조개",
+      "en": "Pearl shell",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-mushroom",
+      "ko": "버섯 정원",
+      "en": "Mushroom garden",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
+      "slot": "top",
+      "id": "top-feather",
+      "ko": "깃펜 장식",
+      "en": "Quill feather",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-3"
+    },
+    {
       "slot": "head",
       "id": "mailcap",
       "ko": "우편모자",

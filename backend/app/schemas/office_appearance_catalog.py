@@ -25,6 +25,12 @@ OfficeTop = Literal[
     "top-acorn",
     "top-peach",
     "top-strawberry",
+    "top-windkey",
+    "top-paper-crane",
+    "top-pinwheel",
+    "top-shell",
+    "top-mushroom",
+    "top-feather",
     "none",
 ]
 
@@ -133,6 +139,12 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "top-acorn": ("토실한 도토리", "marker"),
         "top-peach": ("복숭아", "marker"),
         "top-strawberry": ("딸기", "marker"),
+        "top-windkey": ("태엽 열쇠", "marker"),
+        "top-paper-crane": ("종이학", "marker"),
+        "top-pinwheel": ("색종이 바람개비", "marker"),
+        "top-shell": ("진주 조개", "marker"),
+        "top-mushroom": ("버섯 정원", "marker"),
+        "top-feather": ("깃펜 장식", "marker"),
     },
     "head": {
         "mailcap": ("우편모자", "office"),

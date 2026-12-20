@@ -28,16 +28,22 @@ import * as topAcorn from "./top/top-acorn";
 import * as topBells from "./top/top-bells";
 import * as topCherries from "./top/top-cherries";
 import * as topClover from "./top/top-clover";
+import * as topFeather from "./top/top-feather";
 import * as topFern from "./top/top-fern";
 import * as topGinkgo from "./top/top-ginkgo";
 import * as topLavender from "./top/top-lavender";
 import * as topLotusLeaf from "./top/top-lotus-leaf";
 import * as topMandarin from "./top/top-mandarin";
 import * as topMaple from "./top/top-maple";
+import * as topMushroom from "./top/top-mushroom";
+import * as topPaperCrane from "./top/top-paper-crane";
 import * as topPeach from "./top/top-peach";
+import * as topPinwheel from "./top/top-pinwheel";
+import * as topShell from "./top/top-shell";
 import * as topStrawberry from "./top/top-strawberry";
 import * as topSunflower from "./top/top-sunflower";
 import * as topTulip from "./top/top-tulip";
+import * as topWindkey from "./top/top-windkey";
 
 export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "top/top-clover": topClover.recipe,
@@ -54,6 +60,12 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "top/top-acorn": topAcorn.recipe,
   "top/top-peach": topPeach.recipe,
   "top/top-strawberry": topStrawberry.recipe,
+  "top/top-windkey": topWindkey.recipe,
+  "top/top-paper-crane": topPaperCrane.recipe,
+  "top/top-pinwheel": topPinwheel.recipe,
+  "top/top-shell": topShell.recipe,
+  "top/top-mushroom": topMushroom.recipe,
+  "top/top-feather": topFeather.recipe,
   "head/tassel-square": headTasselSquare.recipe,
   "face/halfmoon": faceHalfmoon.recipe,
   "face/labshield": faceLabshield.recipe,
