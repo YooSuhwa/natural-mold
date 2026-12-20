@@ -4,7 +4,7 @@ export const APPEARANCE_OPTIONS = {
   head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", "tassel-square"],
   face: ["none", "glasses", "sunglasses", "monocle", "heart", "halfmoon", "labshield", "lapidary", "stage-mic"],
   neck: ["none", "bowtie", "scarf", "tie", "bell", "library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch"],
-  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster"],
+  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule"],
 } as const;
 
 export const CATALOG_ITEMS = [
@@ -47,6 +47,12 @@ export const CATALOG_ITEMS = [
   { slot: "hand", id: "pencil", ko: "연필", en: "Pencil", category: "office", source: "office", review: null, hidden: false },
   { slot: "hand", id: "pea-pod-cushion", ko: "완두 꼬투리 쿠션", en: "Pea pod cushion", category: "office", source: "office", review: null, hidden: false },
   { slot: "hand", id: "leaf-coaster", ko: "두 잎 펠트 컵받침", en: "Felt leaf coaster", category: "office", source: "office", review: null, hidden: false },
+  { slot: "hand", id: "field-journal", ko: "책갈피 수첩", en: "Bookmarked notebook", category: "work", source: "studio", review: "5b-3", hidden: false },
+  { slot: "hand", id: "fountain-pen", ko: "잉크 만년필", en: "Fountain pen", category: "work", source: "studio", review: "5b-3", hidden: false },
+  { slot: "hand", id: "paint-palette", ko: "나무 팔레트", en: "Wooden palette", category: "work", source: "studio", review: "5b-3", hidden: false },
+  { slot: "hand", id: "pocket-cassette", ko: "포켓 카세트", en: "Pocket cassette recorder", category: "work", source: "studio", review: "5b-3", hidden: false },
+  { slot: "hand", id: "wooden-stamp", ko: "나무 도장", en: "Wooden stamp", category: "work", source: "studio", review: "5b-3", hidden: false },
+  { slot: "hand", id: "folding-rule", ko: "접는 나무 자", en: "Folding ruler", category: "work", source: "studio", review: "5b-3", hidden: false },
 ] as const;
 
 export const ITEM_LABELS = {
@@ -98,6 +104,12 @@ export const ITEM_LABELS = {
     "pencil": { ko: "연필", category: "office" },
     "pea-pod-cushion": { ko: "완두 꼬투리 쿠션", category: "office" },
     "leaf-coaster": { ko: "두 잎 펠트 컵받침", category: "office" },
+    "field-journal": { ko: "책갈피 수첩", category: "work" },
+    "fountain-pen": { ko: "잉크 만년필", category: "work" },
+    "paint-palette": { ko: "나무 팔레트", category: "work" },
+    "pocket-cassette": { ko: "포켓 카세트", category: "work" },
+    "wooden-stamp": { ko: "나무 도장", category: "work" },
+    "folding-rule": { ko: "접는 나무 자", category: "work" },
   },
 } as const;
 

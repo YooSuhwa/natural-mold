@@ -97,7 +97,13 @@
       "magnifier": "Magnifier",
       "pencil": "Pencil",
       "pea-pod-cushion": "Pea pod cushion",
-      "leaf-coaster": "Felt leaf coaster"
+      "leaf-coaster": "Felt leaf coaster",
+      "field-journal": "Bookmarked notebook",
+      "fountain-pen": "Fountain pen",
+      "paint-palette": "Wooden palette",
+      "pocket-cassette": "Pocket cassette recorder",
+      "wooden-stamp": "Wooden stamp",
+      "folding-rule": "Folding ruler"
     }
   },
   "random": "Randomize",

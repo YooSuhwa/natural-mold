@@ -8,7 +8,7 @@ import { buildMesh, RECIPE_FINISHES, type Recipe, type RecipeArrays } from "./re
 export const STUDIO_BODY = { base: -0.586, top: 0.977 } as const;
 export const STUDIO_SCALE = 1 / (STUDIO_BODY.top - STUDIO_BODY.base);
 export const TOP_SLOT_Y = 0.97;
-export const HAND_OFFSET = [0, 0, 0] as const;
+export const HAND_OFFSET = [0, 0, -0.04] as const;
 export const STUDIO_FACE = { eyeY: 0.58, centerX: 0.02, radius: 0.634 } as const;
 export const FACE_SPREAD = radiusAt(eyeHeight) / (STUDIO_FACE.radius * STUDIO_SCALE);
 export const NECK_DROP = 0.06;

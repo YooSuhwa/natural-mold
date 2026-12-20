@@ -403,6 +403,60 @@
       "category": "office",
       "source": "office",
       "review": null
+    },
+    {
+      "slot": "hand",
+      "id": "field-journal",
+      "ko": "책갈피 수첩",
+      "en": "Bookmarked notebook",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "fountain-pen",
+      "ko": "잉크 만년필",
+      "en": "Fountain pen",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "paint-palette",
+      "ko": "나무 팔레트",
+      "en": "Wooden palette",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "pocket-cassette",
+      "ko": "포켓 카세트",
+      "en": "Pocket cassette recorder",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "wooden-stamp",
+      "ko": "나무 도장",
+      "en": "Wooden stamp",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "folding-rule",
+      "ko": "접는 나무 자",
+      "en": "Folding ruler",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-3"
     }
   ]
 }

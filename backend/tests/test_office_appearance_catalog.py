@@ -58,7 +58,14 @@ PORTED: dict[str, tuple[str, ...]] = {
         "clinic-stethoscope",
         "pocket-watch",
     ),
-    "hand": (),
+    "hand": (
+        "field-journal",
+        "fountain-pen",
+        "paint-palette",
+        "pocket-cassette",
+        "wooden-stamp",
+        "folding-rule",
+    ),
 }
 
 

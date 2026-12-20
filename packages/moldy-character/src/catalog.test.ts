@@ -9,7 +9,7 @@ const PORTED = {
   head: ["tassel-square"],
   face: ["halfmoon", "labshield", "lapidary", "stage-mic"],
   neck: ["library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch"],
-  hand: [],
+  hand: ["field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule"],
 } as const;
 
 describe("generated catalog", () => {

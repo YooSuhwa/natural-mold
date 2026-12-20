@@ -12,7 +12,7 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const recipes = join(here, "../../legacy/recipes");
 const slotFiles = ["hats.js", "faces.js", "necks.js", "tops.js", "hands.js"];
 const ARRAYS = ["positions", "normals", "colors", "materials"];
-const REVISED = new Set(["face/halfmoon", "face/labshield"]);
+const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/folding-rule"]);
 
 function legacyWardrobe() {
   const window = {};
@@ -67,6 +67,8 @@ function arrayBox(arrays) {
 const REVISED_SHAPES = {
   "face/halfmoon": [3076, "c2162995d99f48e9150274c5dc6f905daaf3124ac8ae0b2d07c40ca21365d906"],
   "face/labshield": [4604, "9070864126be7d74480b5894c48e4932db3579186cc671856173cb345b35b525"],
+  "hand/fountain-pen": [1100, "d144e99bff0333b1bd35a30e6d47f1eb2c94d0e4c3414efc0eecc85772d581fa"],
+  "hand/folding-rule": [4452, "8bbf491d78abcc2f6e3a2ceadf7c63c618d5cd50c98a3c493545f591f0938efb"],
 };
 
 const legacy = legacyWardrobe();

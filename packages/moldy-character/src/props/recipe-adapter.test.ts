@@ -124,6 +124,7 @@ describe("recipe adapter", () => {
   it("places the studio wrist origin on the office hand slot with the body scale and no extra turn", () => {
     expect(STUDIO_SCALE).toBeCloseTo(1 / 1.563, 12);
     expect(placement("hand")).toEqual({ position: [...HAND_OFFSET], scale: [STUDIO_SCALE, STUDIO_SCALE, STUDIO_SCALE] });
+    expect(HAND_OFFSET).toEqual([0, 0, -0.04]);
     expect(placement("head").position[1]).toBeCloseTo(-STUDIO_BODY.base * STUDIO_SCALE, 12);
     expect(placement("top").position[1]).toBeCloseTo(-STUDIO_BODY.base * STUDIO_SCALE - TOP_SLOT_Y, 12);
     vi.stubGlobal("document", { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) });

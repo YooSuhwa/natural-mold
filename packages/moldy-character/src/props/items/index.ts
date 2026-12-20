@@ -3,6 +3,12 @@ import * as faceHalfmoon from "./face/halfmoon";
 import * as faceLabshield from "./face/labshield";
 import * as faceLapidary from "./face/lapidary";
 import * as faceStageMic from "./face/stage-mic";
+import * as handFieldJournal from "./hand/field-journal";
+import * as handFoldingRule from "./hand/folding-rule";
+import * as handFountainPen from "./hand/fountain-pen";
+import * as handPaintPalette from "./hand/paint-palette";
+import * as handPocketCassette from "./hand/pocket-cassette";
+import * as handWoodenStamp from "./hand/wooden-stamp";
 import * as headTasselSquare from "./head/tassel-square";
 import * as neckClinicStethoscope from "./neck/clinic-stethoscope";
 import * as neckFieldBinoculars from "./neck/field-binoculars";
@@ -25,4 +31,10 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "neck/pocket-watch": neckPocketWatch.recipe,
   "neck/postal-satchel": neckPostalSatchel.recipe,
   "neck/watercolour-apron": neckWatercolourApron.recipe,
+  "hand/field-journal": handFieldJournal.recipe,
+  "hand/folding-rule": handFoldingRule.recipe,
+  "hand/fountain-pen": handFountainPen.recipe,
+  "hand/paint-palette": handPaintPalette.recipe,
+  "hand/pocket-cassette": handPocketCassette.recipe,
+  "hand/wooden-stamp": handWoodenStamp.recipe,
 };
