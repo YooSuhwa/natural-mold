@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.authz.independent_job_authority import require_job_authority
 from app.models.independent_chat_job import IndependentChatJob
-from app.models.memory import AgentMemorySettings
+from app.models.memory import AgentMemorySettings, MemoryRecallRun
 from app.models.skill import AgentSkillLink, Skill
 from tests.authz.d04_support import authz as authz
 from tests.authz.unit_scope_fixture import unit_context
@@ -56,6 +56,7 @@ async def pair(db, client, main_run, configured, monkeypatch, tmp_path):
     return agents[0], request(agents[0]), request(agents[1])
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_pair_is_bound_and_separate_from_delegation(
     db, client, main_run, pair, monkeypatch, tmp_path
 ):
@@ -110,13 +111,22 @@ async def test_pair_is_bound_and_separate_from_delegation(
     await require_job_authority(db, job, unit_context(TEST_USER_ID))
     launch.assert_awaited_once()
     from app.exceptions import AppError
+    from tests.sqlite_test_engine import TestSession
     from tests.test_moldy_linked_self import isolated_preparation
 
     await db.commit()
     cfg = await isolated_preparation(db, job, tmp_path / "work")
     assert cfg.agent_skills
     assert [s["id"] for s in cfg.agent_skills] == [body["target_id"]]
+    receipt = select(MemoryRecallRun.agent_id).where(
+        MemoryRecallRun.run_id == str(job.child_run_id)
+    )
+    assert (await db.scalars(receipt)).one() == target.id
+    async with TestSession() as observer:
+        assert not (await observer.scalars(receipt)).all()
     await db.commit()
+    async with TestSession() as observer:
+        assert (await observer.scalars(receipt)).one() == target.id
     skill = await db.get_one(Skill, UUID(body["target_id"]))
     skill.is_dirty = True
     await db.commit()
