@@ -1,10 +1,13 @@
 import json
+from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
+from httpx import AsyncClient
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.prepared_run_tool_inputs import prepared_tool_set
 from app.chat_recovery.fence import claim_run_owner, run_fence_scope
@@ -464,3 +467,76 @@ def test_old_contract_blocked_tool_parallel_or_late_proposal_never_routes():
         },
         call,
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "valid"),
+    [
+        (
+            TOOL,
+            {
+                "kind": "self",
+                "researcher": "wrong-target",
+                "recurrence": "daily",
+                "local_time": "16:00",
+            },
+            False,
+        ),
+        (TOOL, {"kind": "briefing", "recurrence": "daily"}, False),
+        ("moldy_platform_read", {"kind": "usage", "since": "wrong-target"}, False),
+        ("moldy_visualize", {"kind": "bar", "points": []}, False),
+        (TOOL, {"kind": "self"}, True),
+    ],
+)
+async def test_main_schema_errors_before_dispatch(
+    db: AsyncSession,
+    client: AsyncClient,
+    main_run: dict,
+    name: str,
+    arguments: dict,
+    valid: bool,
+) -> None:
+    from langchain.agents import create_agent
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+
+    from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
+    from app.models.conversation_run import ConversationRunToolReceipt
+    from app.models.moldy import MoldyRequest
+
+    class Scripted(FakeMessagesListChatModel):
+        def bind_tools(self, tools: Any, **kwargs: Any) -> "Scripted":
+            return self
+
+    text = "도서를 심층 조사해 줘." if valid else "수요일 오후 4시 독서 모임 안내문을 써 줘."
+    run, fence = await begin(db, main_run, text)
+    answer = "제안을 확인해 주세요." if valid else "수요일 오후 4시에 독서 모임이 열립니다."
+    call = {"id": "tool-1", "name": name, "args": arguments}
+    agent = create_agent(
+        Scripted(responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content=answer)]),
+        tools=[tools_for(run)[name]],
+        middleware=[RecoveryToolMiddleware()],
+    )
+    with run_fence_scope(fence):
+        result = await agent.ainvoke({"messages": [HumanMessage(content=text)]})
+    (response,) = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+    assert response.tool_call_id == "tool-1" and response.name == name
+    assert response.status == ("success" if valid else "error")
+    assert isinstance(response.content, str) and "wrong-target" not in response.content
+    data = json.loads(response.content)
+    assert data["started"] is False
+    assert result["messages"][-1].content == answer
+    receipt = await db.scalar(
+        select(ConversationRunToolReceipt).where(ConversationRunToolReceipt.run_id == run.id)
+    )
+    request = await db.scalar(select(MoldyRequest).where(MoldyRequest.request_id == run.id))
+    if valid:
+        assert data["status"] == "confirmation_required"
+        assert request is not None and receipt is not None and receipt.status == "completed"
+    else:
+        assert data["error"] == "invalid_main_arguments"
+        assert request is None and receipt is None
+    await finish(db, run)
+    assert bool((await client.get(HOME)).json().get("proposal")) is valid
+    assert not await db.scalar(select(IndependentChatJob.id))
+    assert not await db.scalar(select(MoldyWork.id))
+    assert not await db.scalar(select(AgentTrigger.id))

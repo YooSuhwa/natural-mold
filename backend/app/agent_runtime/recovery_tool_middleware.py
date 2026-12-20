@@ -190,7 +190,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
             raise ToolRecoveryBlocked("tool_receipt_conflict")
         from app.agent_runtime import moldy_proposals
         from app.agent_runtime.delegated_child_control import active_child
-        from app.agent_runtime.moldy_platform import PlatformRead
+        from app.agent_runtime.moldy_platform import PlatformRead, invalid_main_arguments
         from app.agent_runtime.room_peer_tool import RoomPeerTool
         from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL
 
@@ -267,6 +267,20 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 await _require_owner(fence)
                 return await handler(request)
         call = _dispatch(request, fence)
+        if type(request.tool) is PlatformRead and invalid_main_arguments(
+            request.tool, call.tool_name, request.tool_call.get("args")
+        ):
+            await _require_owner(fence)
+            return ToolMessage(
+                name=call.tool_name,
+                tool_call_id=call.call_id,
+                status="error",
+                content=(
+                    '{"error":"invalid_main_arguments","started":false,'
+                    '"hint":"This call did not run. Do not repeat it. For drafting or editing, '
+                    'write the requested text directly. If information is missing, ask the user."}'
+                ),
+            )
         from app.team.tools import TeamTool, team_call
         from app.workflows.chat_tool import WorkflowChatTool, finished_chat_result
 

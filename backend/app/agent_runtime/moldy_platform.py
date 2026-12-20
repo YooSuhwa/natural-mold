@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from langchain_core.tools import StructuredTool
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PrivateAttr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as DatabaseTimeout
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -141,6 +141,17 @@ class ReadRequest(BaseModel):
         max_length=96,
         description="Omit on first search. Use only a cursor returned for the same search.",
     )
+
+
+def invalid_main_arguments(tool: PlatformRead, name: str, args: object) -> bool:
+    schema = {NAME: ReadRequest, VISUAL: VisualRequest, PROPOSE: ProposalRequest}.get(name)
+    if schema is None or tool.name != name or tool.args_schema is not schema:
+        return False
+    try:
+        schema.model_validate(args)
+    except ValidationError:
+        return True
+    return False
 
 
 Reader = Callable[
@@ -303,7 +314,11 @@ def proposal_tool(read: Reader) -> StructuredTool:
     return PlatformRead.from_function(
         coroutine=suggest,
         name=PROPOSE,
-        description="Propose one action for this message without authorizing or executing it.",
+        description=(
+            "Suggest background research, delegation, or a recurring briefing for review. "
+            "This does not execute anything. For writing or editing, answer the user directly. "
+            "For self or monitor send only kind. Never invent an agent or a schedule."
+        ),
         args_schema=ProposalRequest,
         metadata={RISK_METADATA_KEY: risk_metadata_dict(ToolRiskLevel.READ_ONLY)},
     )

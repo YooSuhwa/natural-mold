@@ -8,10 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 NAME = "moldy_propose_work"
 
 PROMPT = """Choose how to handle the current user's request in your first response.
-Answer greetings, explanations and edits directly. Use available lookup tools for weather and
+Answer greetings, explanations, drafting, translation, summaries and edits directly.
+Write invitations or announcements yourself, even when they mention a date, place or time.
+Use available lookup tools for weather and
 short queries. Do not propose background work for these or for an introduction or history.
 For stop, status, edits or additional instructions, check existing work and clarify the target.
-For new work use moldy_propose_work alone, once, in your first response:
+Only for the following requests, use moldy_propose_work alone, once, in your first response.
+Omit all unrelated fields. Only delegate takes researcher. Only briefing takes schedule fields:
 - self for deep research, long comparisons or explicit background research without a named agent.
 - delegate for a named researcher. Copy only the exact name in the user's request or omit
   researcher for one explicitly selected @agent. Ask if ambiguous. Never switch agents.
@@ -26,9 +29,21 @@ If unavailable, explain that nothing was started. Do not retry it or silently ch
 class ProposalRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     kind: Literal["self", "delegate", "briefing", "monitor"]
-    researcher: str | None = Field(default=None, min_length=1, max_length=120)
-    recurrence: Literal["daily", "weekdays"] | None = None
-    local_time: str | None = Field(default=None, pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    researcher: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=120,
+        description="Only for delegate. Exact agent name supplied by the user, otherwise null.",
+    )
+    recurrence: Literal["daily", "weekdays"] | None = Field(
+        default=None,
+        description="Only for a recurring briefing, otherwise null.",
+    )
+    local_time: str | None = Field(
+        default=None,
+        description="Only for a recurring briefing, otherwise null.",
+        pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+    )
 
     @model_validator(mode="after")
     def shape(self):
