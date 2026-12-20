@@ -525,3 +525,35 @@ it('keeps the initial draft through loss of every model and manual recovery', as
   expect(api.mock.calls.filter(([path]) => path.endsWith('/sessions'))).toHaveLength(1)
   expect(chat.submitDraftMessage).not.toHaveBeenCalled()
 })
+
+it('keeps a missing-key draft and reuses the session only on deliberate retry', async () => {
+  const id = crypto.randomUUID()
+  const api = vi.spyOn(client, 'apiFetch').mockImplementation(async (path) => ({
+    status: 'ready',
+    models: [],
+    main_generation: 0,
+    context_revision: 1,
+    checkpoint_id: null,
+    main_conversation_id: path.endsWith('/home') ? null : id,
+    execution_conversation_id: path.endsWith('/home') ? null : id,
+    capabilities: { main_context_v1: true, protected_text_actions: [] },
+  }))
+  const submit = vi.mocked(chat.submitDraftMessage)
+  submit.mockRejectedValueOnce(new client.ApiError(422, 'llm_credential_required', 'internal'))
+  const user = userEvent.setup()
+  render(<MoldyHome />)
+  const text = await screen.findByRole('textbox')
+  await user.type(text, 'draft{Enter}')
+  const link = await screen.findByRole('link', { name: 'API 키 등록' })
+  expect(link).toHaveAttribute('href', '/settings/credentials')
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  expect(screen.getByRole('alert')).toHaveTextContent(/API 키.*새 탭/)
+  expect(screen.queryByText('internal')).toBeNull()
+  expect(text).toHaveValue('draft')
+  expect(submit).toHaveBeenCalledTimes(1)
+  await user.click(screen.getByRole('button', { name: '이 메시지 다시 보내기' }))
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2))
+  expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0])
+  expect(api.mock.calls.filter(([path]) => path.endsWith('/sessions'))).toHaveLength(1)
+})

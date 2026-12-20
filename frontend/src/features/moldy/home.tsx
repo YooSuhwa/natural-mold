@@ -518,6 +518,7 @@ function FirstMessage({
   refresh: () => Promise<unknown>
 }) {
   const t = useTranslations('moldyHome')
+  const chatText = useTranslations('chat.page')
   const gateText = useTranslations('chat.page.recovery')
   const router = useRouter()
   const firstQuestions = useFirstQuestions(
@@ -852,6 +853,23 @@ function FirstMessage({
             >
               {t('reload')}
             </Button>
+          </div>
+        ) : error instanceof ApiError && error.code === 'llm_credential_required' ? (
+          <div role="alert" className="space-y-2 text-body">
+            <p>{t('firstMessageKey')}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                className="text-primary-strong-text underline"
+                href="/settings/credentials"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {chatText('addKey')}
+              </a>
+              <Button variant="outline" disabled={sending} onClick={() => void send()}>
+                {chatText('retryMessage')}
+              </Button>
+            </div>
           </div>
         ) : error != null ? (
           <ApiErrorState error={error} onRetry={() => void send()} />

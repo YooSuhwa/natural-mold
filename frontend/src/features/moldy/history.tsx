@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiErrorState } from '@/components/shared/api-error-state'
-import { apiFetch } from '@/lib/api/client'
+import { ApiError, apiFetch } from '@/lib/api/client'
 import { moldyQueryKeys } from '@/lib/query-keys/moldy'
 import type { MainContext } from '@/lib/ag-ui/moldy-agent-input'
 
@@ -108,7 +108,11 @@ export function HistoryPanel({ owner, orgId, conversation, main }: Props) {
         </Button>
       )}
       {enabled &&
-        (result.isError ? (
+        (result.isError && result.error instanceof ApiError && result.error.status === 404 ? (
+          <p role="alert" className="text-sm text-muted-foreground">
+            {t('unavailable')}
+          </p>
+        ) : result.isError ? (
           <ApiErrorState error={result.error} onRetry={() => void result.refetch()} />
         ) : result.isPending || result.isRefetching ? (
           <Skeleton className="h-16 w-full" />

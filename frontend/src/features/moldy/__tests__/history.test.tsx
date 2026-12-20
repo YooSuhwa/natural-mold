@@ -78,3 +78,28 @@ it('opens the latest timeline across executions and clears it on editing', async
   await user.type(screen.getByRole('textbox'), '행사')
   expect(screen.queryByText('이전 보고서')).toBeNull()
 })
+
+it('gives the same policy guidance for inaccessible history without exposing previous text', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(client, 'apiFetch')
+    .mockResolvedValueOnce({
+      items: [
+        { ref: 'old', role: 'user', at: null, seq: 1, text: '예전 회의 자료', partial: false },
+      ],
+    })
+    .mockRejectedValueOnce(new client.ApiError(404, 'NOT_FOUND', 'internal'))
+  const main = {
+    main_generation: 1,
+    context_revision: 3,
+    checkpoint_id: null,
+    main_conversation_id: crypto.randomUUID(),
+  }
+  render(<HistoryPanel owner="member" orgId="org" conversation="chat" main={main} />)
+  const recent = screen.getByRole('button', { name: '최근 대화 보기' })
+  await user.click(recent)
+  await screen.findByText('예전 회의 자료')
+  await user.click(recent)
+  await screen.findByText(/과거 대화 참조.*권한/)
+  expect(screen.queryByText('예전 회의 자료')).toBeNull()
+  expect(screen.queryByText('internal')).toBeNull()
+})

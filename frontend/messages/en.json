@@ -10716,8 +10716,9 @@
     "applyModel": "Change model",
     "chooseReplacement": "The previous model is unavailable. Choose a model for your next reply.",
     "busyModel": "Wait for outstanding work and approvals to finish before changing models.",
+    "firstMessageKey": "This model needs an API key. Add one in the new tab, then return here to resend your message.",
     "handover": "Continue chat",
-    "handoverHelp": "This chat has grown long or protection settings have changed. Your draft text will carry over. Select files and references again after continuing. You can search earlier messages.",
+    "handoverHelp": "This chat has grown long or protection settings have changed. Your draft text will carry over. Select files and references again after continuing. You can search earlier messages if your settings allow it.",
     "handoverDraft": "Continue the chat before sending.",
     "handoverError": "Could not continue the chat. Try again when pending requests have finished.",
     "resourceLink": {
@@ -10751,6 +10752,7 @@
       "retry": "Check result"
     },
     "history": {
+      "unavailable": "Could not open this history. Check the past conversation setting and your access to the conversation.",
       "resources": "Resources",
       "open": "Main chat",
       "help": "Search this chat and read nearby messages.",
