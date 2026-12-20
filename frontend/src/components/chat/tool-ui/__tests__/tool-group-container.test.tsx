@@ -1,12 +1,17 @@
+import { fireEvent } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '../../../../../tests/test-utils'
 
-type ToolPart = { readonly result?: unknown }
+type ToolPart = { readonly result?: unknown; readonly toolCallId?: string }
 type AuiState = { readonly message?: { readonly parts?: readonly ToolPart[] } }
 
 const mocks = vi.hoisted(() => ({
   state: { message: { parts: [] as readonly ToolPart[] } } as {
-    message: { parts: readonly ToolPart[] }
+    message: {
+      id?: string
+      metadata?: { custom: { agui?: { messageId: string } } }
+      parts: readonly ToolPart[]
+    }
   },
 }))
 
@@ -14,7 +19,7 @@ vi.mock('@assistant-ui/react', () => ({
   useAuiState: <T,>(selector: (state: AuiState) => T): T => selector(mocks.state),
 }))
 
-const { ToolGroupContainer } = await import('../tool-group-container')
+const { ToolGroupContainer, ToolGroupExpansionScope } = await import('../tool-group-container')
 
 function tavilyResult(urls: readonly string[]): unknown {
   return { results: urls.map((url, i) => ({ title: `r${i}`, url })) }
@@ -159,4 +164,70 @@ it('counts only rejected requests in this group without marking the whole group 
     </ToolGroupContainer>,
   )
   expect(screen.getByText('2회 중 1회 실행 안 함')).not.toHaveClass('truncate')
+})
+
+describe('tool group state during snapshot replacement', () => {
+  function renderGroup(
+    mount: string,
+    messageId: string,
+    firstCall = 'call-1',
+    running = false,
+    conversation = 'thread-1',
+    wireId?: string,
+  ) {
+    mocks.state.message = {
+      id: messageId,
+      metadata: { custom: wireId ? { agui: { messageId: wireId } } : {} },
+      parts: [{ toolCallId: firstCall }, { toolCallId: 'call-2' }],
+    }
+    return (
+      <ToolGroupExpansionScope key={conversation}>
+        <ToolGroupContainer
+          key={mount}
+          toolName="tavily_search"
+          count={2}
+          running={running}
+          indices={[0, 1]}
+        >
+          <span>search details</span>
+        </ToolGroupContainer>
+      </ToolGroupExpansionScope>
+    )
+  }
+
+  it('keeps the group open when the wire message replaces its streaming placeholder', () => {
+    const view = render(renderGroup('stream', 'temporary', 'call-1', false, 'thread-1', 'stored'))
+    fireEvent.click(screen.getByRole('button', { name: '펼치기' }))
+    expect(screen.getByText('search details')).toBeVisible()
+    view.rerender(renderGroup('snapshot', 'stored'))
+    expect(screen.getByText('search details')).toBeVisible()
+    expect(screen.getByRole('button', { name: '접기' })).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('button', { name: '접기' }))
+    view.rerender(renderGroup('refetched', 'stored'))
+    expect(screen.queryByText('search details')).toBeNull()
+  })
+
+  it('preserves a manual collapse and does not store automatic streaming defaults', () => {
+    const view = render(renderGroup('running', 'answer', 'call-1', true))
+    fireEvent.click(screen.getByRole('button', { name: '접기' }))
+    view.rerender(renderGroup('resumed', 'answer', 'call-1', true))
+    expect(screen.queryByText('search details')).toBeNull()
+    view.rerender(renderGroup('another', 'answer', 'call-3', true))
+    expect(screen.getByText('search details')).toBeVisible()
+    view.rerender(renderGroup('done', 'answer', 'call-3'))
+    expect(screen.queryByText('search details')).toBeNull()
+  })
+
+  it('isolates other groups, later messages, and switched conversations', () => {
+    const view = render(renderGroup('first', 'answer'))
+    fireEvent.click(screen.getByText('2회'))
+    view.rerender(renderGroup('second', 'answer', 'call-3'))
+    expect(screen.queryByText('search details')).toBeNull()
+    view.rerender(renderGroup('third', 'answer-2'))
+    expect(screen.queryByText('search details')).toBeNull()
+    view.rerender(renderGroup('first-again', 'answer'))
+    expect(screen.getByText('search details')).toBeVisible()
+    view.rerender(renderGroup('fourth', 'answer', 'call-1', false, 'thread-2'))
+    expect(screen.queryByText('search details')).toBeNull()
+  })
 })

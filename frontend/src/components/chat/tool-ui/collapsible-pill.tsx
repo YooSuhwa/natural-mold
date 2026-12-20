@@ -38,6 +38,7 @@ interface CollapsiblePillProps {
   children?: ReactNode
   renderBody?: () => ReactNode
   defaultExpanded?: boolean
+  onExpandedChange?: (expanded: boolean) => void
   trailing?: ReactNode
   onClick?: () => void
   className?: string
@@ -97,6 +98,7 @@ export function CollapsiblePill({
   children,
   renderBody,
   defaultExpanded = false,
+  onExpandedChange,
   trailing,
   onClick,
   className,
@@ -116,6 +118,7 @@ export function CollapsiblePill({
   const toggleExpanded = () => {
     userToggledRef.current = true
     setExpanded((value) => !value)
+    onExpandedChange?.(!expanded)
   }
   const { Icon: StatusIcon, iconClass, containerClass, spin } = STATUS_META[status]
   const HeaderIcon = leadingIcon ?? (kind ? KIND_ICON[kind] : null)

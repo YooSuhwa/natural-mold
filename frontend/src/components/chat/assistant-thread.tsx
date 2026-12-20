@@ -30,6 +30,7 @@ import { ExcludedCapabilitiesBanner } from '@/components/chat/excluded-capabilit
 import { ConversationToolGrantChips } from '@/features/tool-approval/components/conversation-tool-grants'
 import { ReconnectIndicator } from '@/components/chat/reconnect-indicator'
 import { ThreadScope } from '@/components/chat/approval-navigation'
+import { ToolGroupExpansionScope } from './tool-ui/tool-group-container'
 import {
   AssistantThreadDynamicContext,
   type AssistantThreadDynamicContextValue,
@@ -330,18 +331,20 @@ export function AssistantThread({
                   )}
                 </div>
               )}
-              <ThreadPrimitive.Messages>
-                {({ message }) => {
-                  if (isRoom) return <>{renderRoomMessage?.(message.id)}</>
-                  const Component =
-                    message.composer.isEditing && enableBranchActions && !readOnlyConversation
-                      ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserEditComposer
-                      : message.role === 'user'
-                        ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserMessage
-                        : ASSISTANT_THREAD_MESSAGE_COMPONENTS.AssistantMessage
-                  return <Component />
-                }}
-              </ThreadPrimitive.Messages>
+              <ToolGroupExpansionScope key={conversationId}>
+                <ThreadPrimitive.Messages>
+                  {({ message }) => {
+                    if (isRoom) return <>{renderRoomMessage?.(message.id)}</>
+                    const Component =
+                      message.composer.isEditing && enableBranchActions && !readOnlyConversation
+                        ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserEditComposer
+                        : message.role === 'user'
+                          ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserMessage
+                          : ASSISTANT_THREAD_MESSAGE_COMPONENTS.AssistantMessage
+                    return <Component />
+                  }}
+                </ThreadPrimitive.Messages>
+              </ToolGroupExpansionScope>
               {!isRoom && !isBuilder && !readOnlyConversation && (
                 <ThreadToolProgress actor={agentName} activities={activities} />
               )}
