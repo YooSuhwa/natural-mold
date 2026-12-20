@@ -754,6 +754,51 @@
       "category": "work",
       "source": "new",
       "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "clipboard",
+      "ko": "클립보드",
+      "en": "Clipboard",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "desk-calendar",
+      "ko": "탁상 달력",
+      "en": "Desk calendar",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "megaphone",
+      "ko": "확성기",
+      "en": "Megaphone",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "folded-newspaper",
+      "ko": "접은 신문",
+      "en": "Folded newspaper",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
+    },
+    {
+      "slot": "hand",
+      "id": "laptop",
+      "ko": "노트북",
+      "en": "Laptop",
+      "category": "work",
+      "source": "new",
+      "review": "5d-2"
     }
   ]
 }

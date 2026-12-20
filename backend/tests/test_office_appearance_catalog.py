@@ -102,7 +102,18 @@ MADE: dict[str, tuple[str, ...]] = {
     "head": (),
     "face": (),
     "neck": ("coin-pouch",),
-    "hand": ("chart-board", "calculator", "globe", "padlock", "smartphone"),
+    "hand": (
+        "chart-board",
+        "calculator",
+        "globe",
+        "padlock",
+        "smartphone",
+        "clipboard",
+        "desk-calendar",
+        "megaphone",
+        "folded-newspaper",
+        "laptop",
+    ),
 }
 
 PORTED_CATEGORY = {"top": "marker", "head": "work", "face": "work", "neck": "work", "hand": "work"}

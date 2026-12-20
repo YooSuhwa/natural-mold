@@ -103,6 +103,11 @@ OfficeHand = Literal[
     "globe",
     "padlock",
     "smartphone",
+    "clipboard",
+    "desk-calendar",
+    "megaphone",
+    "folded-newspaper",
+    "laptop",
 ]
 
 TINT_PRESETS: Final = (
@@ -214,6 +219,11 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "globe": ("지구본", "work"),
         "padlock": ("자물쇠", "work"),
         "smartphone": ("스마트폰", "work"),
+        "clipboard": ("클립보드", "work"),
+        "desk-calendar": ("탁상 달력", "work"),
+        "megaphone": ("확성기", "work"),
+        "folded-newspaper": ("접은 신문", "work"),
+        "laptop": ("노트북", "work"),
     },
 }
 

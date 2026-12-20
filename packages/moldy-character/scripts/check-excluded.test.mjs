@@ -34,17 +34,17 @@ const studioRecord = {
 };
 const newRecord = {
   slot: "hand",
-  id: "laptop",
-  ko: "노트북",
+  id: "abacus",
+  ko: "주판",
   category: "work",
   source: "new",
-  file: "props/excluded/hand/laptop.ts",
+  file: "props/excluded/hand/abacus.ts",
   commit: COMMIT,
   review,
   captures,
   reintroduce: "손 위치 조정",
 };
-const problems = (items, files = ["props/excluded/hand/laptop.ts"]) =>
+const problems = (items, files = ["props/excluded/hand/abacus.ts"]) =>
   excludedProblems({ records: { items }, catalog, studio, files });
 
 const temporary = [];
@@ -85,9 +85,9 @@ describe("excluded prop records", () => {
   });
 
   it("refuse a new record whose file is missing and a file without a record", () => {
-    expect(problems([newRecord], [])).toEqual(["hand/laptop: props/excluded/hand/laptop.ts is missing"]);
-    expect(problems([], ["props/excluded/hand/laptop.ts"])).toEqual([
-      "props/excluded/hand/laptop.ts: no record in props/excluded.json",
+    expect(problems([newRecord], [])).toEqual(["hand/abacus: props/excluded/hand/abacus.ts is missing"]);
+    expect(problems([], ["props/excluded/hand/abacus.ts"])).toEqual([
+      "props/excluded/hand/abacus.ts: no record in props/excluded.json",
     ]);
   });
 
@@ -115,7 +115,7 @@ describe("excluded prop records", () => {
     expect(failed.status).toBe(1);
     expect(failed.stderr).toContain("studio key hat/missing is not built by legacy/recipes/");
     expect(failed.stderr).toContain("props/excluded/hand/stray.ts: no record in props/excluded.json");
-    const good = packageCopy([studioRecord, newRecord], ["props/excluded/hand/laptop.ts"]);
+    const good = packageCopy([studioRecord, newRecord], ["props/excluded/hand/abacus.ts"]);
     expect(spawnSync(process.execPath, [script, "--root", good], { encoding: "utf8" }).status).toBe(0);
     expect(spawnSync(process.execPath, [script], { encoding: "utf8" }).status).toBe(0);
   });

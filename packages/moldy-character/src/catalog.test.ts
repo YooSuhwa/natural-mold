@@ -17,7 +17,7 @@ const MADE = {
   head: [],
   face: [],
   neck: ["coin-pouch"],
-  hand: ["chart-board", "calculator", "globe", "padlock", "smartphone"],
+  hand: ["chart-board", "calculator", "globe", "padlock", "smartphone", "clipboard", "desk-calendar", "megaphone", "folded-newspaper", "laptop"],
 } as const;
 
 describe("generated catalog", () => {

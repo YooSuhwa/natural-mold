@@ -2727,7 +2727,12 @@
             "calculator": "Calculator",
             "globe": "Globe",
             "padlock": "Padlock",
-            "smartphone": "Smartphone"
+            "smartphone": "Smartphone",
+            "clipboard": "Clipboard",
+            "desk-calendar": "Desk calendar",
+            "megaphone": "Megaphone",
+            "folded-newspaper": "Folded newspaper",
+            "laptop": "Laptop"
           }
         }
       },

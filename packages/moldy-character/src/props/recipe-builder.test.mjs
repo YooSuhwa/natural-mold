@@ -91,6 +91,11 @@ const NEW_SHAPES = {
   "hand/globe": [2596, "25e961e462c42a835dd52e3b354a497d46297121866dc954604df7843c7e55e1"],
   "hand/padlock": [1160, "014b3cb95497bb18981953228eead5c59c32f67b618fb92f19a8529d05df6123"],
   "hand/smartphone": [912, "facef90812e60584a9807d22a22cb111a801fec3191db2a95ac6920c6c304adb"],
+  "hand/clipboard": [1412, "5641bb19c464be5bbdd6660d99e11ccb9e3426da44c24bd9cb634ce48771fb31"],
+  "hand/desk-calendar": [1480, "5a5c43f1516a265a2fb66877ead36d1613345e5142cd21557e6c2dc3073806d7"],
+  "hand/megaphone": [1764, "890c6f2fdfc3a83f8528e7d98e329620ee0fc8e54749ee7e807121b8879e7f20"],
+  "hand/folded-newspaper": [356, "94e0fefb86bbd931b103203d6ba2458673e074a1fa68e43f34b10fb49975b618"],
+  "hand/laptop": [968, "c04dc9584968751e4311df8515ef49372e9d170c1020857c64853d2a2286fa6d"],
 };
 
 const LIMIT_TRIANGLES = 9032;

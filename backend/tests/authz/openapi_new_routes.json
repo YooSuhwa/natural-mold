@@ -66504,7 +66504,12 @@
             "calculator",
             "globe",
             "padlock",
-            "smartphone"
+            "smartphone",
+            "clipboard",
+            "desk-calendar",
+            "megaphone",
+            "folded-newspaper",
+            "laptop"
           ],
           "title": "Hand",
           "type": "string"

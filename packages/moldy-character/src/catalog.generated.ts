@@ -4,7 +4,7 @@ export const APPEARANCE_OPTIONS = {
   head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", "tassel-square"],
   face: ["none", "glasses", "sunglasses", "monocle", "heart", "halfmoon", "labshield", "lapidary", "stage-mic"],
   neck: ["none", "bowtie", "scarf", "tie", "bell", "library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch", "coin-pouch"],
-  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer", "chart-board", "calculator", "globe", "padlock", "smartphone"],
+  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer", "chart-board", "calculator", "globe", "padlock", "smartphone", "clipboard", "desk-calendar", "megaphone", "folded-newspaper", "laptop"],
 } as const;
 
 export const CATALOG_ITEMS = [
@@ -86,6 +86,11 @@ export const CATALOG_ITEMS = [
   { slot: "hand", id: "globe", ko: "지구본", en: "Globe", category: "work", source: "new", review: "5d-1", hidden: false },
   { slot: "hand", id: "padlock", ko: "자물쇠", en: "Padlock", category: "work", source: "new", review: "5d-1", hidden: false },
   { slot: "hand", id: "smartphone", ko: "스마트폰", en: "Smartphone", category: "work", source: "new", review: "5d-1", hidden: false },
+  { slot: "hand", id: "clipboard", ko: "클립보드", en: "Clipboard", category: "work", source: "new", review: "5d-2", hidden: false },
+  { slot: "hand", id: "desk-calendar", ko: "탁상 달력", en: "Desk calendar", category: "work", source: "new", review: "5d-2", hidden: false },
+  { slot: "hand", id: "megaphone", ko: "확성기", en: "Megaphone", category: "work", source: "new", review: "5d-2", hidden: false },
+  { slot: "hand", id: "folded-newspaper", ko: "접은 신문", en: "Folded newspaper", category: "work", source: "new", review: "5d-2", hidden: false },
+  { slot: "hand", id: "laptop", ko: "노트북", en: "Laptop", category: "work", source: "new", review: "5d-2", hidden: false },
 ] as const;
 
 export const ITEM_LABELS = {
@@ -176,6 +181,11 @@ export const ITEM_LABELS = {
     "globe": { ko: "지구본", category: "work" },
     "padlock": { ko: "자물쇠", category: "work" },
     "smartphone": { ko: "스마트폰", category: "work" },
+    "clipboard": { ko: "클립보드", category: "work" },
+    "desk-calendar": { ko: "탁상 달력", category: "work" },
+    "megaphone": { ko: "확성기", category: "work" },
+    "folded-newspaper": { ko: "접은 신문", category: "work" },
+    "laptop": { ko: "노트북", category: "work" },
   },
 } as const;
 

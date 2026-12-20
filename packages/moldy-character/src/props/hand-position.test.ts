@@ -37,6 +37,11 @@ const CENTER: Record<string, [number, number, number]> = {
   globe: [-0.016, 0.122, 0.094],
   padlock: [-0.019, 0.074, 0.081],
   smartphone: [-0.012, 0.075, 0.06],
+  clipboard: [-0.026, 0.106, 0.06],
+  "desk-calendar": [-0.018, 0.076, 0.078],
+  megaphone: [0.09, 0.108, 0.117],
+  "folded-newspaper": [-0.021, 0.091, 0.058],
+  laptop: [-0.143, 0.072, 0.09],
 };
 
 beforeEach(() => {

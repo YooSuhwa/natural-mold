@@ -2727,7 +2727,12 @@
             "calculator": "계산기",
             "globe": "지구본",
             "padlock": "자물쇠",
-            "smartphone": "스마트폰"
+            "smartphone": "스마트폰",
+            "clipboard": "클립보드",
+            "desk-calendar": "탁상 달력",
+            "megaphone": "확성기",
+            "folded-newspaper": "접은 신문",
+            "laptop": "노트북"
           }
         }
       },

@@ -6,10 +6,15 @@ import * as faceStageMic from "./face/stage-mic";
 import * as handBrassBell from "./hand/brass-bell";
 import * as handCalculator from "./hand/calculator";
 import * as handChartBoard from "./hand/chart-board";
+import * as handClipboard from "./hand/clipboard";
+import * as handDeskCalendar from "./hand/desk-calendar";
 import * as handFieldJournal from "./hand/field-journal";
+import * as handFoldedNewspaper from "./hand/folded-newspaper";
 import * as handFoldingRule from "./hand/folding-rule";
 import * as handFountainPen from "./hand/fountain-pen";
 import * as handGlobe from "./hand/globe";
+import * as handLaptop from "./hand/laptop";
+import * as handMegaphone from "./hand/megaphone";
 import * as handPadlock from "./hand/padlock";
 import * as handPaintPalette from "./hand/paint-palette";
 import * as handPocketCassette from "./hand/pocket-cassette";
@@ -103,4 +108,9 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "hand/globe": handGlobe.recipe,
   "hand/padlock": handPadlock.recipe,
   "hand/smartphone": handSmartphone.recipe,
+  "hand/clipboard": handClipboard.recipe,
+  "hand/desk-calendar": handDeskCalendar.recipe,
+  "hand/megaphone": handMegaphone.recipe,
+  "hand/folded-newspaper": handFoldedNewspaper.recipe,
+  "hand/laptop": handLaptop.recipe,
 };
