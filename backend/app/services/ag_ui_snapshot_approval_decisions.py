@@ -16,6 +16,7 @@ from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation, public_tool_ca
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.approvals.service import digest
 from app.authz.org_context import OrgContext
+from app.conversation_gate.approval_ids import ApprovalIssuance
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.schemas.ag_ui_snapshot import AgUiApprovalDecision
@@ -177,7 +178,10 @@ def match_approval_decisions(
     continuations: Mapping[UUID, tuple[ToolContinuation, ...]],
     interrupt_owners: Mapping[UUID, Mapping[str, str | None]] | None = None,
     approval_arguments: Mapping[UUID, Mapping[str, str]] | None = None,
+    issuances: dict[str, ApprovalIssuance] | None = None,
 ) -> list[AgUiApprovalDecision]:
+    if issuances is not None:
+        issuances.clear()
     if not ledger or not interrupt_owners:
         return []
     needs = {call.public_id for row in ledger for call in continuations.get(row.resumed_run_id, ())}
@@ -222,7 +226,20 @@ def match_approval_decisions(
                 candidates.append(issuer)
         for decision in _match_batch(item, candidates):
             identified[decision.tool_call_id].append(decision)
-    return [rows[0] for rows in identified.values() if all(row == rows[0] for row in rows)]
+    matched = [rows[0] for rows in identified.values() if all(row == rows[0] for row in rows)]
+    if issuances is not None:
+        for decision in matched:
+            issuer = issued[decision.tool_call_id]
+            run = runs[issuer.physical]
+            if issuer.owner is None and run.tenant_id and str(run.conversation_id) == thread_id:
+                issuances[issuer.call_id] = ApprovalIssuance(
+                    run.tenant_id,
+                    thread_id,
+                    public_run_ids[issuer.physical],
+                    issuer.name,
+                    decision.model_copy(),
+                )
+    return matched
 
 
 async def snapshot_approval_decisions(
@@ -238,7 +255,10 @@ async def snapshot_approval_decisions(
     continuations: Mapping[UUID, tuple[ToolContinuation, ...]],
     interrupt_owners: Mapping[UUID, Mapping[str, str | None]] | None = None,
     approval_arguments: Mapping[UUID, Mapping[str, str]] | None = None,
+    issuances: dict[str, ApprovalIssuance] | None = None,
 ) -> list[AgUiApprovalDecision]:
+    if issuances is not None:
+        issuances.clear()
     if not interrupt_owners or not continuations:
         return []
     branch_runs = {
@@ -265,4 +285,5 @@ async def snapshot_approval_decisions(
         continuations=continuations,
         interrupt_owners=interrupt_owners,
         approval_arguments=approval_arguments,
+        issuances=issuances,
     )

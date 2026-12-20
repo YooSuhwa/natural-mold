@@ -3,6 +3,8 @@ import { renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/lib/api/errors'
+import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 import * as assistant from '@/lib/api/assistant'
 import * as childrenApi from '@/lib/api/child-tasks'
 import { conversationInboxApi } from '@/lib/api/conversation-inbox'
@@ -64,4 +66,32 @@ it('sends each conversation read once across Strict Mode subscription replay', a
     for (const read of [tasks, inbox, steers]) expect(read).toHaveBeenCalled()
   })
   expect([tasks, inbox, steers].map((read) => read.mock.calls.length)).toEqual([1, 1, 1])
+})
+
+it.each([
+  new ApiError(404, 'NOT_FOUND', 'hidden'),
+  new ApiError(409, 'no_organization', 'hidden'),
+  new ApiError(503, 'CONVERSATION_GATE_STALE_POLICY', 'hidden'),
+])('clears private pages on a refused history refresh (%s)', async (error) => {
+  const client = new QueryClient()
+  const keys = [
+    conversationQueryKeys.steers('c'),
+    conversationQueryKeys.steersBefore('c', 100),
+    conversationQueryKeys.inbox('c'),
+  ]
+  const other = conversationQueryKeys.steers('other')
+  for (const key of [...keys, other]) client.setQueryData(key, [{ id: 'old', text: 'previous' }])
+  vi.spyOn(conversationRunSteersApi, 'list').mockRejectedValueOnce(error).mockResolvedValue([])
+  const { result, unmount } = renderHook(() => useRunSteerHistory('c'), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+  await waitFor(() => expect(result.current.history.isError).toBe(true))
+  for (const key of keys) expect(client.getQueryData(key)).toEqual([])
+  expect(client.getQueryData(other)).toHaveLength(1)
+  await result.current.history.refetch()
+  await waitFor(() => expect(result.current.history.isSuccess).toBe(true))
+  unmount()
+  client.clear()
 })

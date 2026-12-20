@@ -1,13 +1,13 @@
 import type { RunAgentInput } from '@ag-ui/core'
 import { RunAgentInputSchema } from '@ag-ui/core/schemas'
 import type { APIRequestContext, Page, Request, Response } from '@playwright/test'
-import { randomUUID } from 'node:crypto'
 
 import {
   QUEUE_RECEIPT_MEDIA_TYPE,
   readAcceptance,
   type MoldyAgUiAcceptance,
 } from '../../src/lib/ag-ui/moldy-agent-receipt'
+import { newWebCommandId } from '../../src/lib/ag-ui/web-command-id'
 import { API_BASE, apiGetJson, expect, isRecord } from '../fixtures'
 import { acceptedAgUiStream, agUiCommandThread } from './ag-ui-stream-acceptance'
 
@@ -19,12 +19,13 @@ export function fixtureRunInput(
   text: string,
   forwardedProps: Record<string, unknown> = {},
 ): RunAgentInput {
+  const runId = newWebCommandId()
   return {
     threadId: conversationId,
-    runId: randomUUID(),
+    runId,
     protocolVersion: '1.0',
     state: {},
-    messages: [{ role: 'user', id: randomUUID(), content: text }],
+    messages: [{ role: 'user', id: runId, content: text }],
     tools: [],
     context: [],
     forwardedProps,

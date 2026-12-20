@@ -9,8 +9,13 @@ import pytest
 from app.agent_runtime import ag_ui_v1_children, ag_ui_v1_issuance
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.approvals.service import digest
+from app.conversation_gate.approval_ids import ApprovalIssuance
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.message_tools import checked_tool_block
+from app.conversation_gate.policy import CompanyMinimum, GatePolicy
+from app.conversation_gate.snapshot import protect_snapshot
 from app.models.conversation_run import ConversationRun
-from app.schemas.ag_ui_snapshot import AgUiSnapshotMessageLink
+from app.schemas.ag_ui_snapshot import AgUiSnapshot, AgUiSnapshotMessageLink
 from app.services.ag_ui_snapshot_approval_decisions import match_approval_decisions
 from app.services.ag_ui_snapshot_assembly import AssembledSnapshot, Row
 from app.services.ag_ui_snapshot_decision_ledger import (
@@ -115,6 +120,7 @@ class Transcript:
         self,
         *items: ConsumedApprovalDecision,
         revoked: bool = False,
+        issuances: dict[str, ApprovalIssuance] | None = None,
         evidence: dict[UUID, dict[str, str]] | None = None,
     ) -> list[Row]:
         visibility = ChildVisibility(
@@ -130,6 +136,7 @@ class Transcript:
             continuations={self.resumed.id: tuple(self.continuations)},
             interrupt_owners={self.parent.id: self.owners},
             approval_arguments=evidence,
+            issuances=issuances,
         )
         return [row.model_dump(mode="json", by_alias=True, exclude_none=True) for row in result]
 
@@ -239,6 +246,7 @@ def test_identical_parallel_candidates_are_ambiguous_even_with_one_tool_name_and
     "mismatch",
     [
         "wrong-public-binding",
+        "wrong-raw-id",
         "wrong-physical-binding",
         "missing-source",
         "other-branch",
@@ -258,6 +266,10 @@ def test_mismatched_ownership_or_proposal_never_attaches_a_decision(
     link = transcript.merged.message_links[0]
     if mismatch == "wrong-public-binding":
         link.run_id = "another-public-run"
+    elif mismatch == "wrong-raw-id":
+        transcript.continuations[0] = replace(
+            transcript.continuations[0], raw_id="another-raw-call"
+        )
     elif mismatch == "wrong-physical-binding":
         link.physical_run_id = str(transcript.resumed.id)
     elif mismatch == "missing-source":
@@ -276,7 +288,9 @@ def test_mismatched_ownership_or_proposal_never_attaches_a_decision(
         transcript.merged.messages[0]["role"] = "user"
     elif mismatch == "proposal-digest":
         consumed = replace(consumed, args_digest=digest([[NAME, {"value": "different proposal"}]]))
-    assert transcript.decisions(consumed) == []
+    proofs: dict[str, ApprovalIssuance] = {}
+    assert transcript.decisions(consumed, issuances=proofs) == []
+    assert not proofs
 
 
 def test_revoked_child_and_sibling_namespace_do_not_authorize_historical_decision(
@@ -352,3 +366,179 @@ def test_only_a_consistently_typed_observed_approval_can_supply_a_root_or_child_
     )
     observed.bind(replay, "thread", {})
     assert replay.approval_interrupt_owners == {"root": None, "child": child}
+
+
+@pytest.mark.parametrize("parentless", [False, True])
+async def test_only_the_matched_approval_can_disambiguate_a_public_id(
+    transcript: Transcript, parentless: bool
+) -> None:
+    args = {"text": PRIVATE}
+    call = transcript.issuer("proposal", args, raw="note-bzda")
+    if parentless:
+        call = ag_ui_v1_issuance.public_tool_call_id(SOURCE, None, None, "note-ekea")
+        row = transcript.merged.messages[0]
+        row["id"] = call
+        row["toolCalls"][0]["id"] = call
+        transcript.merged.message_links[0].message_id = call
+        transcript.continuations[0] = replace(
+            transcript.continuations[0],
+            parent_message_id=None,
+            source_message_id=None,
+            public_id=call,
+            raw_id="note-ekea",
+        )
+    consumed = transcript.ledger("approval", [(NAME, args, "approve")])
+    proofs: dict[str, ApprovalIssuance] = {}
+    decisions = transcript.decisions(consumed, issuances=proofs)
+    assert len(decisions) == 1 and set(proofs) == {call}
+    snap = AgUiSnapshot.model_validate(
+        {
+            "thread_id": transcript.thread,
+            "messages": transcript.merged.messages,
+            "message_links": transcript.merged.message_links,
+            "approval_decisions": decisions,
+        }
+    )
+    assert transcript.parent.tenant_id
+    policy = GatePolicy(transcript.parent.tenant_id, "enforce", surface="web_chat")
+    verified = {transcript.thread, str(transcript.parent.id)}
+
+    async def read(
+        snapshot: AgUiSnapshot = snap,
+        current: GatePolicy = policy,
+        ids: set[str] = verified,
+        evidence: dict[str, ApprovalIssuance] = proofs,
+    ) -> AgUiSnapshot:
+        return await protect_snapshot(
+            snapshot, current, verified_server_ids=ids, approval_issuances=evidence
+        )
+
+    result = await read()
+    assert result.approval_decisions == snap.approval_decisions
+    assert PRIVATE not in result.model_dump_json()
+    assert call in result.model_dump_json()
+    with pytest.raises(GateRejected):
+        await checked_tool_block(policy, {"type": "tool_call", "id": call, "name": NAME})
+    with pytest.raises(GateRejected):
+        await read(evidence={})
+    stale = proofs.copy()
+    transcript.owners.clear()
+    assert transcript.decisions(consumed, issuances=stale) == []
+    assert not stale
+    with pytest.raises(GateRejected):
+        await read(evidence=stale)
+    for missing in verified:
+        with pytest.raises(GateRejected):
+            await read(ids=verified - {missing})
+    for other in (
+        replace(policy, tenant_id=uuid4()),
+        replace(policy, action="block"),
+        replace(policy, entity_actions=(("BUSINESS_REG", "block"),)),
+        replace(policy, entity_actions=(("BUSINESS_REG", "redact"),)),
+        replace(policy, minimums=(CompanyMinimum("egress", ("kr",), ("BUSINESS_REG",), "redact"),)),
+        replace(policy, minimums=(CompanyMinimum("egress", ("kr",), ("BUSINESS_REG",), "block"),)),
+    ):
+        with pytest.raises(GateRejected) as denial:
+            await read(current=other)
+        assert denial.value.reason == GateReason.POLICY_BLOCKED
+    with pytest.raises(GateRejected):
+        await protect_snapshot(
+            snap,
+            policy,
+            verified_server_ids=verified,
+            approval_issuances=proofs,
+            secret_values={call},
+        )
+    for changes in (
+        {"message_id": "unrelated"},
+        {"physical_run_id": str(uuid4())},
+        {"action_index": 1},
+        {"decision": "reject"},
+        {"interrupt_id": "other"},
+        {"tool_call_id": call[:-1] + ("a" if call[-1] != "a" else "b")},
+    ):
+        altered = snap.model_copy(deep=True)
+        altered.approval_decisions[0] = altered.approval_decisions[0].model_copy(update=changes)
+        with pytest.raises(GateRejected):
+            await read(altered)
+    for mismatch in (
+        "thread",
+        "public",
+        "physical",
+        "missing",
+        "duplicate",
+        "different-tool",
+        "duplicate-link",
+    ):
+        altered = snap.model_copy(deep=True)
+        if mismatch == "thread":
+            altered.thread_id = str(uuid4())
+        elif mismatch == "public":
+            altered.message_links[0].run_id = "other"
+        elif mismatch == "physical":
+            altered.message_links[0].physical_run_id = str(uuid4())
+        elif mismatch == "missing":
+            altered.messages.clear()
+        elif mismatch == "duplicate":
+            altered.approval_decisions *= 2
+        elif mismatch == "different-tool":
+            from ag_ui.core import AssistantMessage
+
+            issuer = altered.messages[0]
+            assert isinstance(issuer, AssistantMessage) and issuer.tool_calls
+            issuer.tool_calls[0].function.name = "other"
+        else:
+            altered.message_links *= 2
+        with pytest.raises(GateRejected):
+            await read(altered)
+
+
+@pytest.mark.parametrize(
+    ("raw", "entity"),
+    [
+        ("note-ecaa", "CORP_REG"),
+        ("note-gcaa", "CARD"),
+        ("note-ifaa", "RRN"),
+        ("note-siaa", "PHONE"),
+        ("note-pvaa", "PNU"),
+        ("note-ktfa", "FRN"),
+        ("note-ldka", "PHONE"),
+    ],
+)
+async def test_numeric_collisions_are_only_disambiguated_for_bound_issuances(
+    transcript: Transcript, raw: str, entity: str
+) -> None:
+    from app.guardrails.detectors import detect
+
+    args = {"text": PRIVATE}
+    call = transcript.issuer("proposal", args, raw=raw)
+    assert entity in [f.entity for f in detect(call, ["common", "kr"])]
+    proof: dict[str, ApprovalIssuance] = {}
+    consumed = transcript.ledger("approval", [(NAME, args, "approve")])
+    decisions = transcript.decisions(consumed, issuances=proof)
+    snapshot = AgUiSnapshot.model_validate(
+        {
+            "thread_id": transcript.thread,
+            "messages": transcript.merged.messages,
+            "message_links": transcript.merged.message_links,
+            "approval_decisions": decisions,
+        }
+    )
+    assert transcript.parent.tenant_id
+    policy = GatePolicy(transcript.parent.tenant_id, "enforce", surface="web_chat")
+    ids = {transcript.thread, str(transcript.parent.id)}
+    with pytest.raises(GateRejected):
+        await protect_snapshot(snapshot, policy, verified_server_ids=ids)
+    with pytest.raises(GateRejected):
+        await checked_tool_block(policy, {"type": "tool_call", "id": call, "name": NAME})
+    with pytest.raises(GateRejected):
+        await protect_snapshot(
+            snapshot,
+            replace(policy, entity_actions=((entity, "block"),)),
+            verified_server_ids=ids,
+            approval_issuances=proof,
+        )
+    result = await protect_snapshot(
+        snapshot, policy, verified_server_ids=ids, approval_issuances=proof
+    )
+    assert result.approval_decisions[0].tool_call_id == call

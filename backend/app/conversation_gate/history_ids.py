@@ -7,14 +7,18 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
+from app.conversation_gate.ingress import (
+    inspect_text,
+    is_private_egress_identifier,
+    local_scan_scope,
+)
 from app.conversation_gate.policy import Direction, GatePolicy
 
 
 @dataclass(slots=True)
 class _InputOrigin:
     tenant_id: UUID
-    prove: Callable[[UUID], Awaitable[bool]]
+    prove: Callable[[UUID], Awaitable[bool]] | None
     verified: set[UUID] = field(default_factory=set)
 
 
@@ -25,10 +29,14 @@ _origin: ContextVar[_InputOrigin | None] = ContextVar("historical_web_input_orig
 def historical_input_scope(
     prove: Callable[[UUID], Awaitable[bool]], *, tenant_id: UUID
 ) -> Iterator[None]:
-    token = _origin.set(_InputOrigin(tenant_id, prove))
+    origin = _InputOrigin(tenant_id, prove)
+    token = _origin.set(origin)
     try:
-        yield
+        with local_scan_scope(tenant_id):
+            yield
     finally:
+        origin.prove = None
+        origin.verified.clear()
         _origin.reset(token)
 
 
@@ -42,6 +50,7 @@ async def checked_history_input_id(policy: GatePolicy, value: str, *, direction:
         if (
             rejection.reason != GateReason.POLICY_BLOCKED
             or origin is None
+            or origin.prove is None
             or origin.tenant_id != policy.tenant_id
         ):
             raise
@@ -52,7 +61,10 @@ async def checked_history_input_id(policy: GatePolicy, value: str, *, direction:
         if str(ident) != value or ident.version != 5:
             raise
         if ident not in origin.verified:
-            if not await origin.prove(ident):
+            if not await origin.prove(ident) or origin.prove is None:
                 raise
             origin.verified.add(ident)
-    return await inspect_text(policy, value, identifier="server", direction=direction)
+        checked = await inspect_text(policy, value, identifier="server", direction=direction)
+        if origin.prove is None:
+            raise
+        return checked

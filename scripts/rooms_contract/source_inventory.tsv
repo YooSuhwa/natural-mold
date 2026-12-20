@@ -1088,7 +1088,10 @@ conversation_gate/egress.py	execution_output_policy	moldy_source == 'api' or not
 conversation_gate/egress.py	protect_storage_event	not protects_storage_path(run_path)	web
 conversation_gate/egress.py	protects_storage_path	run_path in ('chat', 'channel')	web
 conversation_gate/history_messages.py	safe_history_message	policy.surface == 'room_text' and (isinstance(message, ToolMessage) or (isinstance(message, AIMessage) and message.tool_calls))	privacy
+conversation_gate/ingress.py	_local_findings	policy.surface != 'room_text' and ('표식' in text or '용' in text)	privacy
 conversation_gate/ingress.py	admit	scope.purpose != 'inbox' or scope.source != 'chat' or scope.path != 'web_ingress'	web
+conversation_gate/ingress.py	admit_queue_change	scope.tenant_id != policy.tenant_id or scope.path != 'web_ingress' or scope.source != 'chat'	web
+conversation_gate/ingress.py	inspect_with_observations	policy.surface != 'room_text' and policy.action == 'redact'	privacy
 conversation_gate/message_tools.py	checked_message_tool_calls	policy.surface == 'room_text' and calls	room-runtime
 conversation_gate/metadata.py	VisibleTitles.for_list	web_input_path('ui', profile) != 'web_ingress'	web
 conversation_gate/model_messages.py	safe_message	policy.surface == 'room_text'	privacy
@@ -1213,6 +1216,16 @@ conversation_gate/room_text.py	inspect_room_text	policy.surface != 'room_text' o
 conversation_gate/room_text.py	recheck_room_policy	not isinstance(tenant, Tenant) or policy.tenant_id != tenant_id or policy.surface != 'room_text' or (not policy.matches_ingress_read(policy.version)) or (policy.tenant_etag != etag(tenant.updated_at))	room-version
 conversation_gate/room_text.py	require_room_control_workers	require_room_control_capable_workers(_session_factory())	room-version
 conversation_gate/snapshot.py	_HistoryProjection.display	envelope.conversation_source in ('ui', 'draft')	web
+conversation_gate/web_changes.py	_basis	conversation.source != INDEPENDENT_JOB_SOURCE	independent
+conversation_gate/web_changes.py	_basis	not conversation.agent_id or not profile or (conversation.source != INDEPENDENT_JOB_SOURCE if change.independent else web_input_path(conversation.source, profile) != 'web_ingress') or (profile != 'standard') or (row and row.agent_id != conversation.agent_id) or (run and run.agent_id != conversation.agent_id)	web
+conversation_gate/web_changes.py	_basis	web_input_path(conversation.source, profile) != 'web_ingress'	web
+conversation_gate/web_changes.py	prepare_change	'user_steer' if run else 'chat'	web
+conversation_gate/web_changes.py	prepare_change	change.independent != (conversation.source == INDEPENDENT_JOB_SOURCE)	independent
+conversation_gate/web_changes.py	prepare_change	conversation.source == INDEPENDENT_JOB_SOURCE	independent
+conversation_gate/web_changes.py	prepare_change	not change.independent and conversation.source not in ('ui', 'draft') or not conversation.agent_id	web
+conversation_gate/web_changes.py	prepare_change	row.source != 'chat' or row.attachment_ids or row.image_description_admission or row.checkpoint_id	separate-queue
+conversation_gate/web_delivery.py	verify_queue_delivery	receipt.input_id != row.id or receipt.operation not in ('queue_edit', 'promote') or (not receipt.revision) or (receipt.revision > row.revision) or (receipt.source_version != row.admission_policy_version) or row.attachment_ids or row.checkpoint_id or row.image_description_admission or (row.source != 'chat') or (row.status == 'pending' and receipt.branch_digest != ag_ui_request_digest(branch))	separate-queue
+conversation_gate/web_work.py	parent_policy	Conversation.source.in_(('ui', 'draft'))	independent
 conversation_messages/service.py	_resume_chain	chain.c.source == 'resume'	private-only
 conversation_messages/service.py	_resume_chain	run.source != 'resume' or run.parent_run_id is None	private-only
 conversation_messages/service.py	recover_replies	Conversation.source == 'ui'	private-only
@@ -1327,7 +1340,7 @@ guardrails/pinning.py	_latest_pinned	where: private_run_predicate(context)	room-
 guardrails/pinning.py	_latest_pinned	where: private_run_predicate(context)	room-lineage
 guardrails/pinning.py	queue_admission_policy	conversation_source != 'room' or not isinstance(context, RoomExecutionContext)	separate-queue
 guardrails/pinning.py	queue_admission_policy	conversation_source == 'room' or isinstance(context, RoomExecutionContext)	separate-queue
-guardrails/pinning.py	queue_admission_policy	row.source == 'chat' and conversation_source in {'draft', 'ui'}	web
+guardrails/pinning.py	queue_admission_policy	row.source in {'chat', 'steer'} and conversation_source in {'draft', 'ui'}	web
 guardrails/pinning.py	queue_admission_policy	row.source == 'resume' and row.status == 'claimed'	separate-queue
 guardrails/pinning.py	queue_admission_policy	web_input_path(conversation_source, profile) == 'web_ingress' and (await current_web_ingress_policy(db, context.tenant_id)).mode != 'off'	web
 jobs/service.py	owned_job	Conversation.source != ROOM_SOURCE	private-read
@@ -1421,6 +1434,7 @@ services/ag_ui_historical_child_visibility.py	historical_child_visibility	len(su
 services/ag_ui_history_input_ids.py	_verified_inputs	Conversation.source.in_(('ui', 'draft'))	private-only
 services/ag_ui_history_input_ids.py	_verified_inputs	queued.source == 'chat'	private-only
 services/ag_ui_history_input_ids.py	_verified_inputs	run.source == 'chat'	private-only
+services/ag_ui_history_input_ids.py	verified_steer_ids	Conversation.source.in_(('ui', 'draft'))	private-only
 services/ag_ui_history_pages.py	HistoryWindow.select	any((r.id not in runs.branch_verified or r.run_source != 'CHAT' or (r.is_active and r.id != candidates[-1].id) for r in candidates))	private-read
 services/ag_ui_history_pages.py	HistoryWindow.select	i and pos > last and (pos > 0) and (candidates[pos].source != 'resume') and (candidates[pos - 1].status == 'completed') and (msg['role'] == 'user') and (msg.get('name') not in (STEER_AUTHOR, INBOX_STEER_AUTHOR)) and (entries[i - 1][1]['role'] == 'assistant') and (not entries[i - 1][1].get('toolCalls')) and entries[i - 1][1]['id'] and (len(msg['id']) <= 512)	private-read
 services/ag_ui_history_pages.py	HistoryWindow.select	not any((r.source == 'resume' for r in candidates))	private-read
@@ -1611,7 +1625,7 @@ services/conversation_agent_context.py	resolve_agent_context	room and user.id !=
 services/conversation_agent_context.py	resolve_agent_context	room_text_policy is not None and (not room or room_text_policy.surface != 'room_text' or room_text_policy.tenant_id != context.tenant_id)	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	specs_for_agent(db, context, agent.id)	switch
 services/conversation_agent_context.py	resolve_agent_context	str(agent.model.default_credential_id) if room and agent.model.default_credential_id else None	credential
-services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')(effective_prompt, user)	switch
+services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')('', user)	switch
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source == 'chat'	retain
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source.in_(('start', 'chat', 'edit'))	retain
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRunInput.source == 'chat'	retain
@@ -1623,6 +1637,7 @@ services/conversation_gate_admin.py	_view	require_room_control_capable_workers(q
 services/conversation_gate_admin.py	update	require_room_control_capable_workers(queue_sessions())	capable-worker
 services/conversation_gate_preview.py	preview	conversation_gate_admin.require_room_control_capable_workers(conversation_gate_admin.queue_sessions())	capable-worker
 services/conversation_gate_diagnostics.py	allow_unprojected_history	conversation.source not in {'ui', 'draft'}	web
+services/conversation_gate_queue_display.py	_queue_capabilities	item.admission_inspection_status == 'complete' and item.status == 'pending' and (item.source == 'chat')	separate-queue
 services/conversation_goal_service.py	_continue_blocked_goal_from_steer	run.source != 'chat' or not isinstance(input_id, str)	no-goal
 services/conversation_goal_service.py	_resume_work	ConversationRun.run_source == 'CHAT'	no-goal
 services/conversation_goal_service.py	_resume_work	ConversationRun.source.in_(('chat', 'start', 'edit', 'regenerate', 'resume'))	no-goal
@@ -1730,6 +1745,7 @@ services/conversation_run_queue_persistence.py	enqueue_input_with_result	convers
 services/conversation_run_queue_persistence.py	enqueue_input_with_result	submitted_checkpoint is not None and existing.source == 'chat' and await db.scalar(select(bound_ag_ui_input(context, conversation.id, existing.id)))	separate-queue
 services/conversation_run_queue_persistence.py	persist_direct_input	source='chat'	separate-queue
 services/conversation_run_queue_promotion.py	apply_pending_input	queued.source != 'chat' or queued.priority >= _INTERRUPT_PRIORITY or queued.checkpoint_id is not None or queued.input_payload.keys() - {'messages', INTERNAL_RESOURCE_CONTEXT_KEY} or (not isinstance(messages, list)) or (len(messages) != 1)	separate-queue
+services/conversation_run_queue_promotion.py	promote_pending_input	queued.source == 'chat' and (frozen := frozen_resource_context_from_payload(queued.input_payload))	separate-queue
 services/conversation_run_queue_worker.py	dispatch_next_for_conversation	CHAT_JOBS	capable-worker
 services/conversation_run_queue_worker.py	dispatch_next_for_conversation	ROOM_CONTROL_METADATA_KEY in run_metadata	capable-worker
 services/conversation_run_queue_worker.py	dispatch_next_for_conversation	room_context_for_input(db, room_input_id, conversation_id=conversation_id)	separate-queue
@@ -1754,10 +1770,12 @@ services/conversation_run_service.py	readable_conversation_run_ids	conversation.
 services/conversation_run_state.py	transition_run	Conversation.source == 'ui'	notification
 services/conversation_run_state.py	transition_run	status == 'completed' and run.run_source == 'CHAT' and (run.source in {'chat', 'start', 'resume'}) and run.org_id and run.tenant_id	notification
 services/conversation_run_steer_events.py	RunSteerReceiptFeed.for_chat	source not in {'chat', 'start', 'resume', 'edit', 'regenerate', 'recovery'}	room-steer
+services/conversation_run_steers.py	_check_unreceipted_web_steers	conversation.source in ('ui', 'draft') and any((row.source == USER_STEER and row.web_change_id is None for row in rows))	room-steer
 services/conversation_run_steers.py	_completed_rollover_resume	run.source == 'resume'	room-steer
 services/conversation_run_steers.py	_require_chat_origin	profile != 'standard' or first is None or first.conversation_id != run.conversation_id or (first.user_id != context.user_id) or (first.run_source not in (None, 'CHAT')) or (first.source not in ('chat', 'start', 'edit', 'regenerate'))	room-steer
 services/conversation_run_steers.py	_resumed_from	run.source == 'resume'	room-steer
 services/conversation_run_steers.py	_resumed_from	run.source == 'resume'	room-steer
+services/conversation_run_steers.py	admit_steer	conversation.source in ('ui', 'draft')	room-steer
 services/conversation_run_steers.py	claim_steers_for_model	room.source == INDEPENDENT_JOB_SOURCE	room-steer
 services/conversation_run_steers.py	get_conversation_steer_watermarks	and_(steer_queue_input_scope(), queued.status == 'claimed', queued.source.in_(('chat', 'steer')))	room-steer
 services/conversation_run_steers.py	get_conversation_steer_watermarks	and_(steer_queue_successor_scope(), run.source == 'chat')	room-steer

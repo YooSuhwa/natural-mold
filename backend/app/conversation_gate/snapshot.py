@@ -16,8 +16,13 @@ from app.agent_runtime.ag_ui_v1_activity_payloads import public_usage
 from app.agent_runtime.ag_ui_v1_outcomes import PUBLIC_RUN_ERROR_CODES
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
+from app.conversation_gate.approval_ids import ApprovalIssuance, bound_approvals
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
+from app.conversation_gate.ingress import (
+    inspect_text,
+    inspect_with_observations,
+    is_private_egress_identifier,
+)
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.snapshot_children import project_snapshot_children
 from app.conversation_gate.web_content import is_graph_interrupt_id
@@ -180,6 +185,7 @@ class _HistoryProjection:
         self.verified_input_ids = frozenset(verified_input_ids)
         self.verified_checkpoint_ids = frozenset(verified_checkpoint_ids)
         self.verified_server_ids = frozenset(verified_server_ids)
+        self.approvals: dict[str, ApprovalIssuance] = {}
         self.withheld_checkpoints: set[str] = set()
         self.checked: set[tuple[str, Literal[True, "runtime", "server", "scoped"]]] = set()
 
@@ -201,6 +207,12 @@ class _HistoryProjection:
                 await self._identifier(value, "scoped")
             else:
                 await self._identifier(value, "runtime" if runtime else True)
+
+    async def root_message_id(self, mid: str) -> None:
+        proof = self.approvals.get(mid)
+        if proof and proof.decision.message_id == mid:
+            return
+        await self.identifiers(mid, runtime=True)
 
     async def user_identifier(self, value: str | None) -> None:
         await self._identifier(value, "server" if value in self.verified_input_ids else True)
@@ -435,6 +447,7 @@ class _HistoryProjection:
             snapshot,
             self.policy,
             identifiers=self.identifiers,
+            root_message_id=self.root_message_id,
             unfinished_run_ids=unfinished,
             authorized_children=authorized_children,
             sealed_messages=sealed_messages,
@@ -523,7 +536,7 @@ class _HistoryProjection:
             if message.role == "user":
                 await self.user_identifier(message.id)
             elif message.role != "activity":
-                await self.identifiers(message.id, runtime=True)
+                await self.root_message_id(message.id)
 
         kept = {message.id for message in messages}
         verified_user_rows = {
@@ -611,7 +624,14 @@ class _HistoryProjection:
             decisions = []
             for decision in snapshot.approval_decisions:
                 if decision.subagent_run_id is None:
-                    await self.identifiers(decision.message_id, decision.tool_call_id, runtime=True)
+                    proof = self.approvals.get(decision.tool_call_id)
+                    if proof:
+                        if decision.message_id != decision.tool_call_id:
+                            await self.identifiers(decision.message_id, runtime=True)
+                    else:
+                        await self.identifiers(
+                            decision.message_id, decision.tool_call_id, runtime=True
+                        )
                     if not is_graph_interrupt_id(decision.interrupt_id):
                         await self.identifiers(decision.interrupt_id, runtime=True)
                     await self._identifier(decision.physical_run_id, "scoped")
@@ -671,6 +691,7 @@ async def protect_snapshot(
     unfinished_run_ids: Collection[str] = (),
     authorized_children: Collection[tuple[str, str]] = (),
     verified_server_ids: Collection[str] = (),
+    approval_issuances: Mapping[str, ApprovalIssuance] | None = None,
     verified_input_ids: Collection[str] = (),
     verified_checkpoint_ids: Collection[str] = (),
     base_checkpoint: str | None = None,
@@ -684,6 +705,14 @@ async def protect_snapshot(
         projection = _HistoryProjection(
             policy, verified_server_ids, verified_input_ids, verified_checkpoint_ids
         )
+        if approval_issuances and policy.surface == "web_chat":
+            projection.approvals = bound_approvals(
+                snapshot, policy.tenant_id, projection.verified_server_ids, approval_issuances
+            )
+            for call_id, proof in projection.approvals.items():
+                await inspect_with_observations(
+                    policy, call_id, identifier=proof, direction="egress"
+                )
         return await projection.snapshot(
             snapshot, unfinished_run_ids, authorized_children, base_checkpoint, sealed_messages
         )

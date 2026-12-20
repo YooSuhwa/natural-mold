@@ -9,6 +9,8 @@ import {
   type PendingAttachment,
   type ThreadMessage,
 } from '@assistant-ui/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { conversationRunKeys } from '@/lib/hooks/use-conversation-runs'
 import { act } from '@testing-library/react'
 import { useState, type PropsWithChildren } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -212,6 +214,28 @@ beforeEach(() => {
 })
 
 describe('same-run instructions', () => {
+  it('refreshes the previous idle result before the next running draft', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30000 } } })
+    client.setQueryData(conversationRunKeys.active(conversationId), null)
+    const user = userEvent.setup()
+    render(
+      <QueryClientProvider client={client}>
+        <Runtime>
+          <ComposerPrimitive.Input />
+          <Send />
+        </Runtime>
+      </QueryClientProvider>,
+    )
+    await user.type(screen.getByRole('textbox'), receipt.text)
+    await waitFor(() => expect(steer()).toBeEnabled(), { timeout: 1000 })
+    await user.click(steer())
+    expect(conversationRunSteersApi.submit).toHaveBeenCalledWith(
+      conversationId,
+      expect.objectContaining({ runId: activeRun.id }),
+    )
+    client.clear()
+  })
+
   it('offers a confirmed restart for a run created before steering was enabled', async () => {
     vi.mocked(conversationRunsApi.active).mockResolvedValue({ ...activeRun, steer_enabled: false })
     const user = userEvent.setup()
@@ -250,30 +274,37 @@ describe('same-run instructions', () => {
     expect(onInterrupt).not.toHaveBeenCalled()
   })
 
-  it('retries an uncertain response against its original run and request ID', async () => {
-    const user = userEvent.setup()
-    vi.mocked(conversationRunSteersApi.submit).mockImplementationOnce(async () => {
-      vi.mocked(conversationRunsApi.active).mockResolvedValue({ ...activeRun, id: 'new-run' })
-      throw new TypeError('lost response')
-    })
-    renderSend()
-    const draft = screen.getByRole('textbox')
-    await user.type(draft, receipt.text)
-    await user.click(steer())
-    await user.click(await screen.findByRole('button', { name: '보충 지시 다시 보내기' }))
-    await waitFor(() => expect(draft).toHaveValue(''))
-    const attempts = vi.mocked(conversationRunSteersApi.submit).mock.calls
-    expect(attempts).toHaveLength(2)
-    expect(attempts[0]).toEqual([
-      conversationId,
-      { runId: activeRun.id, requestId: expect.any(String), text: receipt.text },
-    ])
-    expect(attempts[1]).toEqual(attempts[0])
-    expect(queue.enqueue).not.toHaveBeenCalled()
-    expect(queue.steer).not.toHaveBeenCalled()
-    expect(onNew).not.toHaveBeenCalled()
-    expect(onCancel).not.toHaveBeenCalled()
-  })
+  it.each([false, true])(
+    'retries an uncertain response against its original run and request ID (protected lookup failed: %s)',
+    async (failedLookup) => {
+      const user = userEvent.setup()
+      vi.mocked(conversationRunSteersApi.submit).mockImplementationOnce(async () => {
+        vi.mocked(conversationRunsApi.active).mockResolvedValue({ ...activeRun, id: 'new-run' })
+        if (failedLookup)
+          vi.mocked(conversationRunSteersApi.list).mockRejectedValueOnce(
+            new ApiError(503, 'CONVERSATION_GATE_STALE_POLICY', 'hidden'),
+          )
+        throw new TypeError('lost response')
+      })
+      renderSend()
+      const draft = screen.getByRole('textbox')
+      await user.type(draft, receipt.text)
+      await user.click(steer())
+      await user.click(await screen.findByRole('button', { name: '보충 지시 다시 보내기' }))
+      await waitFor(() => expect(draft).toHaveValue(''))
+      const attempts = vi.mocked(conversationRunSteersApi.submit).mock.calls
+      expect(attempts).toHaveLength(2)
+      expect(attempts[0]).toEqual([
+        conversationId,
+        { runId: activeRun.id, requestId: expect.any(String), text: receipt.text },
+      ])
+      expect(attempts[1]).toEqual(attempts[0])
+      expect(queue.enqueue).not.toHaveBeenCalled()
+      expect(queue.steer).not.toHaveBeenCalled()
+      expect(onNew).not.toHaveBeenCalled()
+      expect(onCancel).not.toHaveBeenCalled()
+    },
+  )
 
   it('reconciles a lost acknowledgment against the server ledger before offering a retry', async () => {
     const user = userEvent.setup()

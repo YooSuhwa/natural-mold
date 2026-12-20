@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_input_scope import owned_input_predicate
+from app.authz.conversation_scope import require_private_conversation
 from app.authz.conversation_steer_scope import steer_owned_by
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
@@ -32,6 +33,7 @@ from app.services.conversation_run_queue_mutations import (
     require_unprotected_input,
 )
 from app.services.conversation_run_queue_payload import refused_payload
+from app.services.queue_result_access import hidden_results, queued_skills_readable, result_origins
 from app.services.steer_inputs import SteerExtras
 from app.services.tool_connection_wait_queue import is_held, require_not_waiting
 
@@ -42,6 +44,7 @@ _INTERRUPT_PRIORITY = 100
 class PromotedConversationInput:
     input: ConversationRunInput
     predecessor_run_id: uuid.UUID | None
+    replayed: bool = False
 
 
 def _conflict(message: str) -> HTTPException:
@@ -92,12 +95,22 @@ async def apply_pending_input(
     context: OrgContext,
     expected_revision: int,
     run_id: uuid.UUID,
+    action_id: uuid.UUID | None = None,
 ) -> ConversationRunInput:
     """Transfer an ordinary queue item to the selected run in its admission transaction."""
-    from app.conversation_runs.inbox import UserSteer, admit_inbox_post
+    from app.conversation_gate.web_changes import Change, Replay, prepare_change, save_receipt
+    from app.conversation_runs.inbox import UserSteer, admit_inbox_post, post_to_inbox
     from app.models.conversation_run_steer import ConversationRunSteer
     from app.services.conversation_run_steers import lock_steer_conversation
 
+    checked = None
+    if action_id:
+        change = Change("apply", conversation_id, action_id, input_id, expected_revision, run_id)
+        checked = await prepare_change(db, context, change)
+        if isinstance(checked, Replay):
+            if not checked.row:
+                raise queue_input_not_found()
+            return checked.row
     agent_id = await lock_steer_conversation(db, conversation_id, context)
     queued = await db.scalar(
         select(ConversationRunInput)
@@ -109,7 +122,7 @@ async def apply_pending_input(
         )
         .execution_options(populate_existing=True)
     )
-    if queued is None:
+    if queued is None or await hidden_results(db, context, result_origins([queued])):
         raise queue_input_not_found()
     await require_not_waiting(db, queued.id)
     request_id = uuid.uuid5(input_id, f"apply:{expected_revision}:{run_id}")
@@ -125,7 +138,8 @@ async def apply_pending_input(
             return queued
     if queued.status != "pending" or queued.revision != expected_revision:
         raise _conflict("The queued input has changed")
-    await require_unprotected_input(db, queued, context)
+    if not checked:
+        await require_unprotected_input(db, queued, context)
     messages = queued.input_payload.get("messages")
     if (
         queued.source != "chat"
@@ -152,18 +166,27 @@ async def apply_pending_input(
         if queued.attachment_ids or frozen is not None
         else None
     )
-    await admit_inbox_post(
-        db,
-        UserSteer(
-            conversation_id=conversation_id,
-            run_id=run_id,
-            context=context,
-            client_request_id=request_id,
-            text=text,
-            check_current_policy=True,
-            queued_extras=queued_extras,
-        ),
-    )
+    if checked and checked.steer:
+        result = await post_to_inbox(
+            db,
+            checked.steer,
+            admitted=checked.proof,
+            policy_version=checked.proof.policy_version,
+            checked_change=checked,
+        )
+    else:
+        await admit_inbox_post(
+            db,
+            UserSteer(
+                conversation_id=conversation_id,
+                run_id=run_id,
+                context=context,
+                client_request_id=request_id,
+                text=text,
+                check_current_policy=True,
+                queued_extras=queued_extras,
+            ),
+        )
     if mask_secret_spans(text) != text:
         queued.input_payload = refused_payload(queued.id, queued.input_payload)
     from app.services.execution_contract.chat import close_input
@@ -171,6 +194,8 @@ async def apply_pending_input(
     await close_input(db, queued, context, "superseded")
     queued.status = "canceled"
     queued.revision += 1
+    if checked:
+        save_receipt(db, context, checked, row=queued, steer=result.given)
     await db.flush()
     return queued
 
@@ -182,8 +207,28 @@ async def promote_pending_input(
     input_id: uuid.UUID,
     context: OrgContext,
     expected_revision: int,
+    action_id: uuid.UUID | None = None,
+    expected_predecessor_run_id: uuid.UUID | None = None,
 ) -> PromotedConversationInput:
     """Promote one pending input and persist predecessor cancellation in one transaction."""
+    from app.conversation_gate.decisions import GateReason, GateRejected
+    from app.conversation_gate.web_changes import Change, Replay, prepare_change, save_receipt
+
+    checked = None
+    if action_id:
+        change = Change(
+            "promote",
+            conversation_id,
+            action_id,
+            input_id,
+            expected_revision,
+            expected_predecessor_run_id,
+        )
+        checked = await prepare_change(db, context, change)
+        if isinstance(checked, Replay):
+            if not checked.row:
+                raise queue_input_not_found()
+            return PromotedConversationInput(checked.row, None, True)
     await require_queue_executable(db, conversation_id, context)
     conversation = await lock_owned_conversation(
         db,
@@ -217,7 +262,7 @@ async def promote_pending_input(
         )
         .with_for_update(),
     )
-    if queued is None:
+    if queued is None or await hidden_results(db, context, result_origins([queued])):
         raise queue_input_not_found()
     await require_not_waiting(db, queued.id)
     if queued.source == "goal_followup":
@@ -239,10 +284,28 @@ async def promote_pending_input(
     if interrupted is not None:
         raise _conflict("Resolve the pending approval before steering")
 
+    if action_id and (active.id if active else None) != expected_predecessor_run_id:
+        raise _conflict("The preceding run has changed")
     if active is not None:
-        await queue_admission_policy(db, queued, context, conversation_source=conversation.source)
+        policy = await queue_admission_policy(
+            db, queued, context, conversation_source=conversation.source
+        )
+        if policy and not checked:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if checked:
+        checked.verify(context, change, queued.input_payload)
+    if queued.source == "chat" and (
+        frozen := frozen_resource_context_from_payload(queued.input_payload)
+    ):
+        if not await queued_skills_readable(db, context, conversation_id, frozen):
+            raise queue_input_not_found()
+        for resource in frozen.resources:
+            if resource.kind == "conversation":
+                await require_private_conversation(db, resource.id, context)
     queued.priority = _INTERRUPT_PRIORITY
     queued.revision += 1
+    if checked:
+        save_receipt(db, context, checked, row=queued)
     await db.flush()
     if active is not None and await is_held(db, queued.id):
         active = None

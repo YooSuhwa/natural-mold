@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict, deque
-from collections.abc import Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -160,6 +160,7 @@ async def project_snapshot_children(
     *,
     identifiers: CheckIdentifiers,
     unfinished_run_ids: Collection[str],
+    root_message_id: Callable[[str], Awaitable[None]] | None = None,
     authorized_children: Collection[tuple[str, str]] = (),
     sealed_messages: Mapping[tuple[str, str], str] | None = None,
 ) -> SnapshotChildren:
@@ -198,7 +199,10 @@ async def project_snapshot_children(
         owner = message.subagent_run_id
         if owner is None:
             if safe_calls:
-                await identifiers(message.id, runtime=True)
+                if root_message_id:
+                    await root_message_id(message.id)
+                else:
+                    await identifiers(message.id, runtime=True)
                 await identifiers(link.physical_run_id, runtime=True, server=True)
                 if link.run_id != link.physical_run_id:
                     await identifiers(link.run_id)

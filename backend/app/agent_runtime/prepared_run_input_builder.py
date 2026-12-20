@@ -290,7 +290,7 @@ def _collaboration_inputs(sources: PreparedRunSources) -> str:
             cfg.identity_mode,
             cfg.credential_subject_user_id,
             str(credential_pins(cfg)),
-            cfg.system_prompt,
+            cfg.model_system_prompt,
             sources.memory_prompt,
             str(sources.references),
             *([sources.team_memory] if sources.team_memory else []),
@@ -320,7 +320,7 @@ def build_preparation_inputs(
     builder = SnapshotCatalogBuilder()
     skills_prefix = None if cfg.goal_followup else _freeze_skills(cfg, builder)
     memory = _freeze_agents_md(cfg, sources.data_dir, builder)
-    prompt = _prompt(cfg.system_prompt, cfg, bindings)
+    prompt = _prompt(cfg.model_system_prompt, cfg, bindings)
     from app.agent_runtime.tools.room_question import (
         room_ask_user,
         room_ask_user_with_multiple_choices,

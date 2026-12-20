@@ -236,6 +236,25 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
         if not receipt or not receipt["staged"]:
             return await handler(request)
         staged_message_ids = {steer_message_id(UUID(raw)) for raw in receipt["staged"]}
+        verify = getattr(self._store, "verify_dispatch", None)
+        if verify is not None:
+            visible = {
+                message.id: text_digest(message.content)
+                for message in request.state["messages"]
+                if isinstance(message, HumanMessage)
+                and message.id in staged_message_ids
+                and isinstance(message.content, str)
+            }
+            async with tenant_session(SessionTenant(run.tenant_id)) as db:
+                await verify(
+                    db,
+                    conversation_id=run.conversation_id,
+                    run_id=run.run_id,
+                    staged={
+                        UUID(raw): (digest, visible.get(steer_message_id(UUID(raw))))
+                        for raw, digest in receipt["staged"].items()
+                    },
+                )
         if any(
             message.id in staged_message_ids and ATTACHMENT_REFS_KEY in message.additional_kwargs
             for message in request.state["messages"]

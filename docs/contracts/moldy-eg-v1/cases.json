@@ -1,0 +1,1800 @@
+[
+  {
+    "id": "legacy",
+    "kind": "send",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": null,
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "moldy-bcdrfghjkl",
+      "protocolVersion": "1.0",
+      "messages": [
+        {
+          "role": "user",
+          "id": "81000000-0000-4000-8000-000000000007",
+          "content": "서울 지점 자료만 사용해 주세요."
+        }
+      ],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "send"
+        }
+      }
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "legacy-blocked",
+    "kind": "send",
+    "initial": {
+      "owner": true,
+      "policy": "block",
+      "main": null,
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "moldy-bcdrfghjkl",
+      "protocolVersion": "1.0",
+      "messages": [
+        {
+          "role": "user",
+          "id": "81000000-0000-4000-8000-000000000007",
+          "content": "서울 지점 자료만 사용해 주세요."
+        }
+      ],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "send"
+        }
+      }
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "main",
+    "kind": "send",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "moldy-bcdrfghjkl",
+      "protocolVersion": "1.0",
+      "messages": [
+        {
+          "role": "user",
+          "id": "81000000-0000-4000-8000-000000000007",
+          "content": "서울 지점 자료만 사용해 주세요."
+        }
+      ],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "send",
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "main-blocked",
+    "kind": "send",
+    "initial": {
+      "owner": true,
+      "policy": "block",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "moldy-bcdrfghjkl",
+      "protocolVersion": "1.0",
+      "messages": [
+        {
+          "role": "user",
+          "id": "81000000-0000-4000-8000-000000000007",
+          "content": "서울 지점 자료만 사용해 주세요."
+        }
+      ],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "send",
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "steer",
+    "kind": "steer",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "mctl1:steer:81000000-0000-4000-8000-000000000002",
+      "protocolVersion": "1.0",
+      "messages": [],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "steer",
+          "requestId": "81000000-0000-4000-8000-000000000002",
+          "targetRunId": "81000000-0000-4000-8000-000000000003",
+          "text": "서울 지점 자료만 사용해 주세요.",
+          "queueIfCompleted": false,
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      },
+      "sse": {
+        "name": "moldy.command_receipt",
+        "value": {
+          "operation": "steer",
+          "requestId": "81000000-0000-4000-8000-000000000002",
+          "receiptId": "81000000-0000-4000-8000-000000000009",
+          "status": "pending",
+          "receipt": {
+            "id": "81000000-0000-4000-8000-000000000009",
+            "run_id": "81000000-0000-4000-8000-000000000003",
+            "conversation_id": "81000000-0000-4000-8000-000000000004",
+            "client_request_id": "81000000-0000-4000-8000-000000000002",
+            "sequence": 1,
+            "text": "서울 지점 자료만 사용해 주세요.",
+            "source": "user_steer",
+            "status": "pending",
+            "created_at": "2026-12-19T12:00:00Z",
+            "applied_at": null,
+            "queued_input_id": null,
+            "attachment_ids": [],
+            "resources": []
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "steer-blocked",
+    "kind": "steer",
+    "initial": {
+      "owner": true,
+      "policy": "block",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "mctl1:steer:81000000-0000-4000-8000-000000000002",
+      "protocolVersion": "1.0",
+      "messages": [],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "steer",
+          "requestId": "81000000-0000-4000-8000-000000000002",
+          "targetRunId": "81000000-0000-4000-8000-000000000003",
+          "text": "서울 지점 자료만 사용해 주세요.",
+          "queueIfCompleted": false,
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "card",
+    "kind": "work_update",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/moldy/work/81000000-0000-4000-8000-000000000008/actions",
+    "request": {
+      "action": "update",
+      "action_id": "81000000-0000-4000-8000-000000000002",
+      "expected_revision": 7,
+      "step_id": "81000000-0000-4000-8000-000000000005",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "change_text": "서울 지점 자료만 사용해 주세요."
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      },
+      "work_id": "81000000-0000-4000-8000-000000000008",
+      "revision": 8,
+      "step_state": "running",
+      "receipt_id": "81000000-0000-4000-8000-000000000009"
+    }
+  },
+  {
+    "id": "card-blocked",
+    "kind": "work_update",
+    "initial": {
+      "owner": true,
+      "policy": "block",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/moldy/work/81000000-0000-4000-8000-000000000008/actions",
+    "request": {
+      "action": "update",
+      "action_id": "81000000-0000-4000-8000-000000000002",
+      "expected_revision": 7,
+      "step_id": "81000000-0000-4000-8000-000000000005",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "change_text": "서울 지점 자료만 사용해 주세요."
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "edit",
+    "kind": "queue_edit",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 4,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "PATCH",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007",
+    "request": {
+      "action_id": "81000000-0000-4000-8000-000000000006",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "expected_revision": 4,
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "id": "81000000-0000-4000-8000-000000000007",
+            "content": "서울 지점 자료만 사용해 주세요."
+          }
+        ]
+      }
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      },
+      "revision": 5
+    }
+  },
+  {
+    "id": "edit-blocked",
+    "kind": "queue_edit",
+    "initial": {
+      "owner": true,
+      "policy": "block",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 4,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "PATCH",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007",
+    "request": {
+      "action_id": "81000000-0000-4000-8000-000000000006",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "expected_revision": 4,
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "id": "81000000-0000-4000-8000-000000000007",
+            "content": "서울 지점 자료만 사용해 주세요."
+          }
+        ]
+      }
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "apply",
+    "kind": "apply",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007/promote",
+    "request": {
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "action_id": "81000000-0000-4000-8000-000000000011",
+      "expected_revision": 5,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "apply-blocked",
+    "kind": "apply",
+    "initial": {
+      "owner": true,
+      "policy": "block",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007/promote",
+    "request": {
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "action_id": "81000000-0000-4000-8000-000000000011",
+      "expected_revision": 5,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "promote",
+    "kind": "promote",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007/promote",
+    "request": {
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "action_id": "81000000-0000-4000-8000-000000000010",
+      "expected_revision": 5,
+      "expected_predecessor_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 1,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "promote-blocked",
+    "kind": "promote",
+    "initial": {
+      "owner": true,
+      "policy": "block",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007/promote",
+    "request": {
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "action_id": "81000000-0000-4000-8000-000000000010",
+      "expected_revision": 5,
+      "expected_predecessor_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "retry",
+    "kind": "retry",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "moldy-bcdrfghjkl",
+      "protocolVersion": "1.0",
+      "messages": [],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "retry",
+          "retryInputId": "81000000-0000-4000-8000-000000000007",
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "retry-blocked",
+    "kind": "retry",
+    "initial": {
+      "owner": true,
+      "policy": "block",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "moldy-bcdrfghjkl",
+      "protocolVersion": "1.0",
+      "messages": [],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "retry",
+          "retryInputId": "81000000-0000-4000-8000-000000000007",
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "edit-mask",
+    "kind": "queue_edit",
+    "initial": {
+      "owner": true,
+      "policy": "mask",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 4,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "mask_result": "[가림] 자료만 사용해 주세요."
+    },
+    "method": "PATCH",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007",
+    "request": {
+      "action_id": "81000000-0000-4000-8000-000000000006",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "expected_revision": 4,
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "id": "81000000-0000-4000-8000-000000000007",
+            "content": "서울 지점 자료만 사용해 주세요."
+          }
+        ]
+      }
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      },
+      "revision": 5,
+      "display": "[가림] 자료만 사용해 주세요."
+    }
+  },
+  {
+    "id": "edit-replay",
+    "kind": "queue_edit",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "prior": "edit"
+    },
+    "method": "PATCH",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007",
+    "request": {
+      "action_id": "81000000-0000-4000-8000-000000000006",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "expected_revision": 4,
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "id": "81000000-0000-4000-8000-000000000007",
+            "content": "서울 지점 자료만 사용해 주세요."
+          }
+        ]
+      }
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      },
+      "revision": 5
+    }
+  },
+  {
+    "id": "edit-stale",
+    "kind": "queue_edit",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 4,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "PATCH",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007",
+    "request": {
+      "action_id": "81000000-0000-4000-8000-000000000006",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "expected_revision": 3,
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "id": "81000000-0000-4000-8000-000000000007",
+            "content": "서울 지점 자료만 사용해 주세요."
+          }
+        ]
+      }
+    },
+    "expected": {
+      "http": 409,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "edit-mixed",
+    "kind": "queue_edit",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 4,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "PATCH",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007",
+    "request": {
+      "action_id": "81000000-0000-4000-8000-000000000006",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "expected_revision": 4,
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "id": "81000000-0000-4000-8000-000000000007",
+            "content": "서울 지점 자료만 사용해 주세요."
+          }
+        ]
+      },
+      "unknown": true
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "no-predecessor",
+    "kind": "promote",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "predecessor": null
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007/promote",
+    "request": {
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "action_id": "81000000-0000-4000-8000-000000000010",
+      "expected_revision": 5,
+      "expected_predecessor_run_id": null
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "changed-predecessor",
+    "kind": "promote",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "predecessor": "81000000-0000-4000-8000-000000000012"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007/promote",
+    "request": {
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "action_id": "81000000-0000-4000-8000-000000000010",
+      "expected_revision": 5,
+      "expected_predecessor_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "expected": {
+      "http": 409,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "both-targets",
+    "kind": "apply",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007/promote",
+    "request": {
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "action_id": "81000000-0000-4000-8000-000000000011",
+      "expected_revision": 5,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "expected_predecessor_run_id": null
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "missing-main",
+    "kind": "send",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "moldy-bcdrfghjkl",
+      "protocolVersion": "1.0",
+      "messages": [
+        {
+          "role": "user",
+          "id": "81000000-0000-4000-8000-000000000007",
+          "content": "서울 지점 자료만 사용해 주세요."
+        }
+      ],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "send"
+        }
+      }
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "stale-context",
+    "kind": "work_update",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/moldy/work/81000000-0000-4000-8000-000000000008/actions",
+    "request": {
+      "action": "update",
+      "action_id": "81000000-0000-4000-8000-000000000002",
+      "expected_revision": 7,
+      "step_id": "81000000-0000-4000-8000-000000000005",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 2,
+        "checkpoint_id": "cp8"
+      },
+      "change_text": "서울 지점 자료만 사용해 주세요."
+    },
+    "expected": {
+      "http": 409,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "revoked",
+    "kind": "work_update",
+    "initial": {
+      "owner": false,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "prior": "card"
+    },
+    "method": "POST",
+    "path": "/api/moldy/work/81000000-0000-4000-8000-000000000008/actions",
+    "request": {
+      "action": "update",
+      "action_id": "81000000-0000-4000-8000-000000000002",
+      "expected_revision": 7,
+      "step_id": "81000000-0000-4000-8000-000000000005",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "change_text": "서울 지점 자료만 사용해 주세요."
+    },
+    "expected": {
+      "http": 404,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "same-key-different-text",
+    "kind": "work_update",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "prior": "card"
+    },
+    "method": "POST",
+    "path": "/api/moldy/work/81000000-0000-4000-8000-000000000008/actions",
+    "request": {
+      "action": "update",
+      "action_id": "81000000-0000-4000-8000-000000000002",
+      "expected_revision": 7,
+      "step_id": "81000000-0000-4000-8000-000000000005",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "change_text": "다른 지점"
+    },
+    "expected": {
+      "http": 409,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "mixed-card",
+    "kind": "work_update",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/moldy/work/81000000-0000-4000-8000-000000000008/actions",
+    "request": {
+      "action": "update",
+      "action_id": "81000000-0000-4000-8000-000000000002",
+      "expected_revision": 7,
+      "step_id": "81000000-0000-4000-8000-000000000005",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "change_text": "서울 지점 자료만 사용해 주세요.",
+      "input_ref": "81000000-0000-4000-8000-000000000007"
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "outage",
+    "kind": "steer",
+    "initial": {
+      "owner": true,
+      "policy": "unavailable",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "mctl1:steer:81000000-0000-4000-8000-000000000002",
+      "protocolVersion": "1.0",
+      "messages": [],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "steer",
+          "requestId": "81000000-0000-4000-8000-000000000002",
+          "targetRunId": "81000000-0000-4000-8000-000000000003",
+          "text": "서울 지점 자료만 사용해 주세요.",
+          "queueIfCompleted": false,
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 503,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "completed",
+    "kind": "steer",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "completed": true
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "mctl1:steer:81000000-0000-4000-8000-000000000002",
+      "protocolVersion": "1.0",
+      "messages": [],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "steer",
+          "requestId": "81000000-0000-4000-8000-000000000002",
+          "targetRunId": "81000000-0000-4000-8000-000000000003",
+          "text": "서울 지점 자료만 사용해 주세요.",
+          "queueIfCompleted": false,
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 409,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "steer-off",
+    "kind": "steer",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "enabled": false
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "mctl1:steer:81000000-0000-4000-8000-000000000002",
+      "protocolVersion": "1.0",
+      "messages": [],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "steer",
+          "requestId": "81000000-0000-4000-8000-000000000002",
+          "targetRunId": "81000000-0000-4000-8000-000000000003",
+          "text": "서울 지점 자료만 사용해 주세요.",
+          "queueIfCompleted": false,
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 404,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "retry-text",
+    "kind": "retry",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "moldy-bcdrfghjkl",
+      "protocolVersion": "1.0",
+      "messages": [
+        {
+          "role": "user",
+          "id": "81000000-0000-4000-8000-000000000007",
+          "content": "서울 지점 자료만 사용해 주세요."
+        }
+      ],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "retry",
+          "retryInputId": "81000000-0000-4000-8000-000000000007",
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 2,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 422,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "legacy-steer",
+    "kind": "steer",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": null,
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "protected": false
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "mctl1:steer:81000000-0000-4000-8000-000000000002",
+      "protocolVersion": "1.0",
+      "messages": [],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "steer",
+          "requestId": "81000000-0000-4000-8000-000000000002",
+          "targetRunId": "81000000-0000-4000-8000-000000000003",
+          "text": "서울 지점 자료만 사용해 주세요.",
+          "queueIfCompleted": false
+        }
+      }
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      },
+      "sse": {
+        "name": "moldy.command_receipt",
+        "value": {
+          "operation": "steer",
+          "requestId": "81000000-0000-4000-8000-000000000002",
+          "receiptId": "81000000-0000-4000-8000-000000000009",
+          "status": "pending",
+          "receipt": {
+            "id": "81000000-0000-4000-8000-000000000009",
+            "run_id": "81000000-0000-4000-8000-000000000003",
+            "conversation_id": "81000000-0000-4000-8000-000000000004",
+            "client_request_id": "81000000-0000-4000-8000-000000000002",
+            "sequence": 1,
+            "text": "서울 지점 자료만 사용해 주세요.",
+            "source": "user_steer",
+            "status": "pending",
+            "created_at": "2026-12-19T12:00:00Z",
+            "applied_at": null,
+            "queued_input_id": null,
+            "attachment_ids": [],
+            "resources": []
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "legacy-edit",
+    "kind": "queue_edit",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": null,
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 4,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "protected": false
+    },
+    "method": "PATCH",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007",
+    "request": {
+      "expected_revision": 4,
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "id": "81000000-0000-4000-8000-000000000007",
+            "content": "서울 지점 자료만 사용해 주세요."
+          }
+        ]
+      }
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      },
+      "revision": 5
+    }
+  },
+  {
+    "id": "legacy-apply",
+    "kind": "apply",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": null,
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "protected": false
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007/promote",
+    "request": {
+      "expected_revision": 5,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "legacy-promote",
+    "kind": "promote",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": null,
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "protected": false
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007/promote",
+    "request": {
+      "expected_revision": 5
+    },
+    "expected": {
+      "http": 200,
+      "delta": {
+        "stored": 1,
+        "applied": 0,
+        "canceled": 1,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "same-mask-conflict",
+    "kind": "queue_edit",
+    "initial": {
+      "owner": true,
+      "policy": "mask",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003",
+      "mask_result": "[가림] 자료만 사용해 주세요.",
+      "prior": "edit-mask"
+    },
+    "method": "PATCH",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/run-inputs/81000000-0000-4000-8000-000000000007",
+    "request": {
+      "action_id": "81000000-0000-4000-8000-000000000006",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "expected_revision": 4,
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "id": "81000000-0000-4000-8000-000000000007",
+            "content": "부산 지점 자료만 사용해 주세요."
+          }
+        ]
+      }
+    },
+    "expected": {
+      "http": 409,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  },
+  {
+    "id": "stale-generation",
+    "kind": "send",
+    "initial": {
+      "owner": true,
+      "policy": "allow",
+      "main": {
+        "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+        "main_generation": 2,
+        "context_revision": 3,
+        "checkpoint_id": "cp8"
+      },
+      "execution_conversation_id": "81000000-0000-4000-8000-000000000004",
+      "queue_revision": 5,
+      "work_revision": 7,
+      "target_run_id": "81000000-0000-4000-8000-000000000003"
+    },
+    "method": "POST",
+    "path": "/api/conversations/81000000-0000-4000-8000-000000000004/ag-ui/runs",
+    "request": {
+      "threadId": "81000000-0000-4000-8000-000000000004",
+      "runId": "moldy-bcdrfghjkl",
+      "protocolVersion": "1.0",
+      "messages": [
+        {
+          "role": "user",
+          "id": "81000000-0000-4000-8000-000000000007",
+          "content": "서울 지점 자료만 사용해 주세요."
+        }
+      ],
+      "tools": [],
+      "context": [],
+      "state": {},
+      "forwardedProps": {
+        "moldy": {
+          "operation": "send",
+          "main": {
+            "main_conversation_id": "81000000-0000-4000-8000-000000000001",
+            "main_generation": 1,
+            "context_revision": 3,
+            "checkpoint_id": "cp8"
+          }
+        }
+      }
+    },
+    "expected": {
+      "http": 409,
+      "delta": {
+        "stored": 0,
+        "applied": 0,
+        "canceled": 0,
+        "cost": 0
+      }
+    }
+  }
+]

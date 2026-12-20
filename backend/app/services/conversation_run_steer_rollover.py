@@ -86,6 +86,9 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
 
 
 async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: OrgContext) -> None:
+    if steer.web_change_id is not None:
+        steer.status = "needs_review"
+        return
     typed = steer.source == USER_STEER
     try:
         result = await enqueue_input_with_result(

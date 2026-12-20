@@ -36,7 +36,21 @@ from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunOwnershipLost, current_run_fence, fence_for_run
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_runs.sources import INBOX_DELIVERY, PARENT_INSTRUCTION, USER_STEER
+from app.conversation_gate.runtime_ids import new_inbox_id, new_web_steer_id
+from app.conversation_gate.web_changes import (
+    Change,
+    CheckedChange,
+    Replay,
+    prepare_change,
+    save_receipt,
+    verify_locked,
+)
+from app.conversation_runs.sources import (
+    INBOX_DELIVERY,
+    PARENT_INSTRUCTION,
+    SUBAGENT_RESULT,
+    USER_STEER,
+)
 from app.feature_settings import CHAT_STEER, effective_setting
 from app.guardrails.pinning import admission_policy_for_run
 from app.models.agent import Agent
@@ -61,6 +75,7 @@ from app.services.conversation_run_queue_payload import matches_refused_text
 from app.services.conversation_run_queue_persistence import InputSender
 from app.services.conversation_run_steer_events import RunSteerReceiptFeed
 from app.services.conversation_steer_approval import pending_approval_batch, resumed_approval_batch
+from app.services.queue_result_access import hidden_results, result_origins
 from app.services.run_feature_settings import run_feature
 
 
@@ -338,6 +353,30 @@ async def review_held_steers(db: AsyncSession, run_id: UUID | None, interrupt_id
             )
 
 
+async def accept_checked_steer(
+    db: AsyncSession, context: OrgContext, checked: CheckedChange | Replay
+) -> ConversationRunSteer:
+    """Stage only. The caller commits the work revision and receipt together."""
+    from app.conversation_runs.inbox import post_to_inbox
+
+    if isinstance(checked, Replay):
+        if not checked.steer:
+            raise _not_found()
+        return checked.steer
+    if not checked.steer or checked.change.operation != "steer":
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    result = await post_to_inbox(
+        db,
+        checked.steer,
+        admitted=checked.proof,
+        policy_version=checked.proof.policy_version,
+        checked_change=checked,
+    )
+    save_receipt(db, context, checked, steer=result.given)
+    await db.flush()
+    return result.given
+
+
 async def submit_user_steer(
     db: AsyncSession,
     conversation_id: UUID,
@@ -347,6 +386,27 @@ async def submit_user_steer(
 ) -> ConversationRunSteerResponse:
     from app.conversation_runs.inbox import UserSteer, admit_inbox_post
 
+    change = Change(
+        "steer",
+        conversation_id,
+        payload.client_request_id,
+        run_id=run_id,
+        queue_if_completed=payload.queue_if_completed,
+    )
+    checked = await prepare_change(
+        db,
+        context,
+        change,
+        text=payload.text,
+        extras=bool(payload.attachments or payload.resource_context),
+    )
+    if checked:
+        row = await accept_checked_steer(db, context, checked)
+        receipt = ConversationRunSteerResponse.model_validate(row)
+        await db.commit()
+        from app.services.conversation_gate_queue_display import visible_steers
+
+        return (await visible_steers(db, context, conversation_id, [receipt]))[0]
     resources = None
     if payload.resource_context:
         try:
@@ -391,20 +451,47 @@ async def admit_steer(
     attachment_ids: Sequence[UUID] = (),
     resources: ChatResourceContextRequest | None = None,
     queued_extras: steer_inputs_module.SteerExtras | None = None,
+    checked_change: CheckedChange | None = None,
 ) -> ConversationRunSteer:
     """Return the original receipt on retry even after its run ends."""
     steer_inputs = steer_inputs_module
     text = text.strip()
     if not 1 <= len(text) <= 12000 or "\x00" in text:
         raise HTTPException(status_code=422, detail="Steer text must contain 1 to 12000 characters")
-    agent_id = await lock_steer_conversation(db, conversation_id, context)
+    work = checked_change.change.work if checked_change else None
+    child = work is not None and work.job_id is not None
+    agent_id = await lock_steer_conversation(db, conversation_id, context, job_child=child)
     conversation = await lock_owned_conversation(
         db, conversation_id=conversation_id, context=context
     )
     run = await _lock_target_run(db, conversation_id, run_id, agent_id, context)
     if run is None:
         raise _not_found()
-    _require_steer_admission(run, context)
+    if checked_change:
+        post = checked_change.steer
+        if (
+            not post
+            or post.text != text
+            or post.client_request_id != client_request_id
+            or post.queue_if_completed != queue_if_completed
+            or attachment_ids
+            or resources
+            or queued_extras
+        ):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        queued = (
+            await db.get(ConversationRunInput, checked_change.change.input_id)
+            if checked_change.change.input_id
+            else None
+        )
+        await verify_locked(db, context, checked_change, conversation, queued, run)
+    else:
+        _require_steer_admission(run, context)
+        if conversation.source in ("ui", "draft"):
+            from app.conversation_gate.policy import current_web_ingress_policy
+
+            if (await current_web_ingress_policy(db, context.tenant_id)).mode != "off":
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
 
     existing = await db.scalar(
         select(ConversationRunSteer).where(
@@ -414,6 +501,8 @@ async def admit_steer(
         )
     )
     if existing is not None:
+        if checked_change:
+            raise _conflict("STEER_IDEMPOTENCY_CONFLICT")
         same_run = existing.run_id == run_id or await _resumed_from(db, existing.run_id, run_id)
         same_text = (
             matches_refused_text(existing.id, existing.refused_text_digest, text)
@@ -445,6 +534,8 @@ async def admit_steer(
     ):
         raise HTTPException(status_code=404, detail="Run steering is disabled")
     late = queue_if_completed and not run.is_active and run.status == "completed"
+    if late and checked_change:
+        raise _conflict("STEER_RUN_INACTIVE")
     if late:
         latest = await conversation_run_service.latest_run_for_conversation(
             db, conversation_id=conversation_id, context=context
@@ -490,6 +581,19 @@ async def admit_steer(
         image_description_admission=extras.image_description_admission,
         resource_context=extras.resource_context,
     )
+    if checked_change:
+        row.id = new_web_steer_id()
+    if work and child:
+        if run_feature(run, INBOX_DELIVERY) is not True:
+            raise _conflict("STEER_RUN_INACTIVE")
+        row.source = PARENT_INSTRUCTION
+        row.sender_conversation_id = work.parent_conversation_id
+        row.sender_run_id = work.parent_run_id
+        row.sender_task_id = work.job_id
+        row.delivery_key = f"web-work:{client_request_id}"
+        conversation.memory_external_content_at = (
+            conversation.memory_external_content_at or utc_now_naive()
+        )
     db.add(row)
     await db.flush()
     if late:
@@ -550,6 +654,7 @@ async def admit_agent_steer(
         )
     )
     row = ConversationRunSteer(
+        id=new_inbox_id(steer=True),
         conversation_id=conversation.id,
         run_id=run.id,
         user_id=context.user_id,
@@ -631,6 +736,23 @@ def _takes_now(row: ConversationRunSteer, attachments_ready: bool) -> bool:
     return attachments_ready or not row.attachment_ids
 
 
+async def _check_unreceipted_web_steers(
+    db: AsyncSession,
+    context: OrgContext,
+    conversation: Conversation,
+    run: ConversationRun,
+    rows: Sequence[ConversationRunSteer],
+) -> None:
+    from app.conversation_gate.policy import current_web_ingress_policy
+
+    if conversation.source in ("ui", "draft") and any(
+        row.source == USER_STEER and row.web_change_id is None for row in rows
+    ):
+        _require_steer_admission(run, context)
+        if (await current_web_ingress_policy(db, context.tenant_id)).mode != "off":
+            raise GateRejected(GateReason.ROLLOUT_PAUSED)
+
+
 async def claim_steers_for_model(
     db: AsyncSession,
     *,
@@ -669,6 +791,9 @@ async def claim_steers_for_model(
         return []
     context = await resolve_private_actor(db, PrivateResourceActor(*actor))
     try:
+        from app.conversation_gate.web_work import lock_job_authority
+
+        await lock_job_authority(db, context, conversation_id)
         with fresh_run_decision_scope():
             agent_id = await lock_steer_conversation(db, conversation_id, context, job_child=True)
         run = await _lock_target_run(db, conversation_id, run_id, agent_id, context)
@@ -705,6 +830,17 @@ async def claim_steers_for_model(
         return []
     fresh = [row for row in rows if row.delivery_started_at is None and row.id not in proven]
     fresh = list(takewhile(lambda row: _takes_now(row, attachments_ready), fresh))
+    from app.conversation_gate.web_delivery import verify_steer_delivery
+
+    try:
+        await _check_unreceipted_web_steers(db, context, room, run, fresh)
+        for row in fresh:
+            if row.web_change_id:
+                await verify_steer_delivery(db, context, room, run, row)
+    except GateRejected:
+        return []
+    denied = await hidden_results(db, context, result_origins(fresh))
+    fresh = [row for row in fresh if row.id not in denied]
     now = utc_now_naive()
     for row in fresh:
         row.delivery_started_at = now
@@ -927,7 +1063,66 @@ async def stage_steer_extras(
     )
 
 
+async def verify_staged_steers(
+    db: AsyncSession,
+    *,
+    conversation_id: UUID,
+    run_id: UUID,
+    staged: dict[UUID, tuple[str, str | None]],
+) -> None:
+    from app.agent_runtime.model_input_receipt import text_digest
+    from app.conversation_gate.web_delivery import verify_steer_delivery
+
+    rows = list(
+        await db.scalars(
+            select(ConversationRunSteer)
+            .where(
+                ConversationRunSteer.conversation_id == conversation_id,
+                ConversationRunSteer.run_id == run_id,
+                ConversationRunSteer.id.in_(staged),
+            )
+            .execution_options(populate_existing=True)
+        )
+    )
+    if len(rows) != len(staged):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    web_rows = [
+        row for row in rows if row.web_change_id or row.source in (USER_STEER, SUBAGENT_RESULT)
+    ]
+    if not web_rows:
+        return
+    actor = web_rows[0]
+    context = await resolve_private_actor(
+        db, PrivateResourceActor(actor.user_id, actor.org_id, actor.tenant_id)
+    )
+    if actor.source == PARENT_INSTRUCTION:
+        from app.conversation_gate.web_work import lock_job_authority
+
+        await lock_job_authority(db, context, conversation_id, actor.sender_task_id)
+    with fresh_run_decision_scope():
+        agent_id = await lock_steer_conversation(db, conversation_id, context, job_child=True)
+    run = await _lock_target_run(db, conversation_id, run_id, agent_id, context)
+    if not run or not run.is_active or run.status != "running" or run.cancel_requested_at:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    _require_worker_ownership(run)
+    room = await lock_owned_conversation(db, conversation_id=conversation_id, context=context)
+    await _check_unreceipted_web_steers(db, context, room, run, web_rows)
+    if await hidden_results(db, context, result_origins(web_rows)):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    for row in web_rows:
+        if not row.web_change_id:
+            continue
+        if (
+            row.status != "pending"
+            or row.delivery_started_at is None
+            or staged[row.id] != (text_digest(row.text), text_digest(row.text))
+        ):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        await verify_steer_delivery(db, context, room, run, row)
+
+
 class ConversationSteerStore:
+    verify_dispatch = staticmethod(verify_staged_steers)
     claim = staticmethod(claim_steers_for_model)
     stage = staticmethod(stage_steer_extras)
     confirm = staticmethod(confirm_applied_steers)

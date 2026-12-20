@@ -15,7 +15,7 @@ from app.agent_runtime.offload_protocol_string_projection import contains_intern
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD, redact_protocol_data
 from app.agent_runtime.run_secrets import get_run_secrets
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import inspect_text
+from app.conversation_gate.ingress import inspect_model_system, inspect_text
 from app.conversation_gate.policy import Direction, GatePolicy
 from app.guardrails.actions import LABELS, label
 from app.marketplace.redaction import prepare_secret_values
@@ -87,15 +87,21 @@ def _project_text(text: str, secrets: tuple[str, ...]) -> str:
 
 
 async def checked_message_text(
-    policy: GatePolicy, raw: str, *, direction: Direction, secrets: tuple[str, ...] | None = None
+    policy: GatePolicy,
+    raw: str,
+    *,
+    direction: Direction,
+    secrets: tuple[str, ...] | None = None,
+    model_system: bool = False,
 ) -> str:
     """Apply both PII and run-secret policies to one assembled string."""
     if secrets is None:
         secrets = prepare_secret_values(get_run_secrets())
-    safe = await inspect_text(policy, raw, direction=direction)
+    inspect = inspect_model_system if model_system else inspect_text
+    safe = await inspect(policy, raw, direction=direction)
     projected = _project_text(raw, secrets)
     if projected != raw:
-        display = await inspect_text(policy, projected, direction=direction)
+        display = await inspect(policy, projected, direction=direction)
         if safe != raw:
             protected_first = _project_text(
                 _PII_PLACEHOLDER.sub(REDACTED_SENSITIVE_FIELD, safe), secrets

@@ -33,6 +33,7 @@ from app.schemas.conversation_graph_input import (
     INBOX_INPUT_MARKER,
     OMITTED_MEDIA_KEY,
     STEER_INPUT_MARKER,
+    validated_steer_metadata,
 )
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
@@ -139,7 +140,12 @@ async def _refusal_metadata(
 
 
 async def safe_message(
-    policy: GatePolicy, message: BaseMessage, *, direction: Direction, server_metadata: bool = True
+    policy: GatePolicy,
+    message: BaseMessage,
+    *,
+    direction: Direction,
+    server_metadata: bool = True,
+    model_system: bool = False,
 ) -> AnyMessage:
     extra = {}
     if policy.surface == "web_chat":
@@ -170,8 +176,25 @@ async def safe_message(
             )
     if type(message) not in (AIMessage, HumanMessage, SystemMessage):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if STEER_INPUT_MARKER in message.response_metadata:
+        try:
+            if not (
+                policy.surface == "web_chat"
+                and server_metadata
+                and type(message) is HumanMessage
+                and message.id
+                and str(UUID(message.id)) == message.id
+                and UUID(message.id).version == 5
+                and validated_steer_metadata(message.response_metadata)
+                and isinstance(message.content, str)
+                and not extra
+                and not message.additional_kwargs
+            ):
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        except ValueError:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     if (
-        {CHECKPOINT_BLOCK_MARKER, CHECKPOINT_TOOL_BLOCK_MARKER, STEER_INPUT_MARKER}.intersection(
+        {CHECKPOINT_BLOCK_MARKER, CHECKPOINT_TOOL_BLOCK_MARKER}.intersection(
             message.response_metadata
         )
         or {ATTACHMENT_REFS_KEY, OMITTED_MEDIA_KEY}.intersection(message.additional_kwargs)
@@ -181,7 +204,12 @@ async def safe_message(
         and (message.tool_calls or message.invalid_tool_calls)
     ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    text = await checked_message_text(policy, message_text(message), direction=direction)
+    text = await checked_message_text(
+        policy,
+        message_text(message),
+        direction=direction,
+        model_system=model_system and type(message) is SystemMessage,
+    )
     ident = message.id
     if ident is not None:
         if is_private_egress_identifier(ident):

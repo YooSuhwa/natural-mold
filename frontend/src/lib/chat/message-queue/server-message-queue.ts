@@ -1,5 +1,6 @@
 import type { AppendMessage, ExternalThreadQueueAdapter } from '@assistant-ui/react'
 import { ApiError } from '@/lib/api/errors'
+import { conversationAccessDenied } from '@/lib/chat-runs/conversation-access'
 import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 import {
   CONNECTION_REQUIRED_OPERATION,
@@ -51,6 +52,7 @@ export function createServerMessageQueue(
   let callbacks: Parameters<ServerMessageQueueController['updateCallbacks']>[0] = options
   let serverInputs: readonly ConversationRunInput[] = []
   let latestListRequest = 0
+  let visibilityVersion = 0
   let queuePaused = false
   let lastOperation: QueueOperationState = { kind: 'idle' }
   let reconciliationError: string | null = null
@@ -85,6 +87,8 @@ export function createServerMessageQueue(
   const failUnknownInput = (inputId: string): void => {
     setOperation({ kind: 'failed', requestId: inputId, message: `Unknown queue item ${inputId}` })
   }
+  const unsupported = (requestId: string) =>
+    setOperation({ kind: 'failed', requestId, message: 'CONVERSATION_GATE_UNSUPPORTED_FIELD' })
   const applyInputs = (inputs: readonly ConversationRunInput[]): void => {
     serverInputs = inputs
     const pending = inputs.filter((input) => input.status === 'pending')
@@ -92,6 +96,21 @@ export function createServerMessageQueue(
     adapter.steerItems = pending.filter((input) => input.priority >= 100).map(queueItemFromInput)
     lastOperation = claimedRuns.observeInputs(inputs, lastOperation)
     emit()
+  }
+  const clearIfRefused = (error: unknown, reading = false): boolean => {
+    if (
+      !(error instanceof ApiError) ||
+      (!conversationAccessDenied(error) &&
+        !((reading || error.status >= 500) && conversationGateFailure(error.code)))
+    )
+      return false
+    ++visibilityVersion
+    ++latestListRequest
+    rejectedSubmission = null
+    reconciliationError = null
+    lastOperation = { kind: 'failed', message: errorMessage(error) }
+    applyInputs([])
+    return true
   }
   const applyList = (list: ConversationRunInputList): void => {
     queuePaused = list.queue_paused
@@ -102,11 +121,18 @@ export function createServerMessageQueue(
     const version = ++latestListRequest
     const operation = lastOperation
     const resolving = operation.kind === 'reconciling'
-    const inputId =
-      resolving && callbacks.resolveRequestInputId
-        ? await callbacks.resolveRequestInputId(operation.requestId)
-        : undefined
-    const list = await options.api.list(options.conversationId)
+    let inputId: string | null | undefined
+    let list: ConversationRunInputList
+    try {
+      inputId =
+        resolving && callbacks.resolveRequestInputId
+          ? await callbacks.resolveRequestInputId(operation.requestId)
+          : undefined
+      list = await options.api.list(options.conversationId)
+    } catch (error) {
+      if (version === latestListRequest) clearIfRefused(error, true)
+      throw error
+    }
     let accepted: ConversationRunInput | undefined
     if (resolving) {
       accepted = list.items.find((row) =>
@@ -127,9 +153,11 @@ export function createServerMessageQueue(
     strategy: 'enqueue' | 'interrupt',
     requestId = callbacks.createRequestId(),
   ): Promise<void> => {
+    const version = visibilityVersion
     setOperation({ kind: 'sending', requestId })
     try {
       const accepted = await callbacks.submit(message, { strategy, requestId })
+      if (version !== visibilityVersion) return
       rejectedSubmission = null
       recordAcceptance(requestId, accepted)
       try {
@@ -139,6 +167,8 @@ export function createServerMessageQueue(
         emit()
       }
     } catch (error) {
+      if (version !== visibilityVersion) return
+      if (clearIfRefused(error)) return
       const gate = error instanceof ApiError && conversationGateFailure(error.code)
       if (gate) {
         rejectedSubmission = null
@@ -169,9 +199,19 @@ export function createServerMessageQueue(
     operation: () => Promise<ConversationRunInput>,
     inputId?: string,
   ): Promise<void> => {
+    const version = visibilityVersion
     try {
-      applyInputs(replaceInput(serverInputs, await operation()))
+      const result = await operation()
+      if (version !== visibilityVersion) return
+      if (result.conversation_id !== options.conversationId || (inputId && result.id !== inputId))
+        throw new Error('Unexpected queue receipt')
+      ++latestListRequest
+      applyInputs(replaceInput(serverInputs, result))
     } catch (error) {
+      if (version !== visibilityVersion || clearIfRefused(error)) return
+      if (!(error instanceof ApiError) || error.status === 409 || error.status >= 500) {
+        await controller.refresh()
+      }
       setOperation({
         kind: 'failed',
         ...(inputId ? { requestId: inputId } : {}),
@@ -203,9 +243,16 @@ export function createServerMessageQueue(
         failUnknownInput(inputId)
         return
       }
+      if (input.protected_text_actions && !input.protected_text_actions.includes('queue_edit')) {
+        unsupported(inputId)
+        return
+      }
       await mutate(
         () =>
           options.api.edit(options.conversationId, inputId, {
+            ...(input.protected_text_actions?.includes('queue_edit')
+              ? { actionId: crypto.randomUUID() }
+              : {}),
             expectedRevision: input.revision,
             input: editableInputFromMessage(message, input.input_payload, input.resource_context),
           }),
@@ -220,23 +267,45 @@ export function createServerMessageQueue(
         return
       }
       if (placement.lane === 'steer') {
+        if (
+          input.protected_text_actions &&
+          (!input.protected_text_actions.includes('promote') ||
+            input.expected_predecessor_run_id === undefined)
+        ) {
+          unsupported(inputId)
+          return
+        }
         await mutate(
-          () => options.api.promote(options.conversationId, inputId, input.revision),
+          () =>
+            input.protected_text_actions?.includes('promote') &&
+            input.expected_predecessor_run_id !== undefined
+              ? options.api.promote(options.conversationId, inputId, input.revision, undefined, {
+                  actionId: crypto.randomUUID(),
+                  expectedPredecessorRunId: input.expected_predecessor_run_id,
+                })
+              : options.api.promote(options.conversationId, inputId, input.revision),
           inputId,
         )
         return
       }
+      const version = visibilityVersion
       try {
         const reordered = reorderedInputs(pending, inputId, placement)
-        applyInputs([
-          ...serverInputs.filter((item) => item.status !== 'pending'),
-          ...(await options.api.reorder(
-            options.conversationId,
-            reordered.map((item) => ({ id: item.id, revision: item.revision })),
-          )),
-        ])
+        const result = await options.api.reorder(
+          options.conversationId,
+          reordered.map((item) => ({ id: item.id, revision: item.revision })),
+        )
+        if (version !== visibilityVersion) return
+        ++latestListRequest
+        applyInputs([...serverInputs.filter((item) => item.status !== 'pending'), ...result])
       } catch (error) {
-        setOperation({ kind: 'failed', requestId: inputId, message: errorMessage(error) })
+        if (version !== visibilityVersion || clearIfRefused(error)) return
+        await controller.refresh()
+        setOperation({
+          kind: 'failed',
+          requestId: inputId,
+          message: errorMessage(error),
+        })
       }
     },
     remove: async (inputId) => {
@@ -269,9 +338,14 @@ export function createServerMessageQueue(
       emit()
     },
     resume: async () => {
+      const version = visibilityVersion
       try {
-        applyList(await options.api.resume(options.conversationId))
+        const list = await options.api.resume(options.conversationId)
+        if (version !== visibilityVersion) return
+        ++latestListRequest
+        applyList(list)
       } catch (error) {
+        if (version !== visibilityVersion || clearIfRefused(error, true)) return
         setOperation({ kind: 'failed', message: errorMessage(error) })
       }
     },

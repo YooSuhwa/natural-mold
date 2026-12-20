@@ -7,6 +7,7 @@ import copy
 import re
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 from uuid import UUID
@@ -28,7 +29,7 @@ from langgraph.types import Overwrite
 
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message
-from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
+from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
 from app.conversation_gate.model_messages import safe_message
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_approval_checkpoint import (
@@ -61,8 +62,16 @@ from app.conversation_gate.room_question_checkpoint import (
 from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 from app.conversation_gate.stream_text import checked_message_text
 from app.conversation_gate.web_content import checked_web_channel
+from app.schemas.conversation_graph_input import (
+    STEER_INPUT_MARKER,
+    STEER_POSITION,
+    STEER_RECEIPTS_CHANNEL,
+    public_steer_metadata,
+)
 
 _MAX_ITEMS = 512
+_PROGRESS_BYTES = 256 * 1024
+_MAX_INSPECTION_WINDOWS = 4
 _TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads"}
 _MEMORY_NODE = "MemoryMiddleware.before_agent"
 _TODO_NODE = "TodoListMiddleware.after_model"
@@ -76,6 +85,29 @@ def _require(condition: bool) -> None:
 def _bounded(items: Any) -> None:
     if len(items) > _MAX_ITEMS:
         raise GateRejected(GateReason.LIMIT_EXCEEDED)
+
+
+def _checked_steer_receipt(value: Any, run_id: str | None) -> dict[str, Any]:
+    _require(type(value) is dict and value.keys() == {"run_id", "ids", "staged"})
+    _require(_uuid(value["run_id"]) == run_id)
+    ids, staged = value["ids"], value["staged"]
+    if type(ids) is not list or type(staged) is not dict:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    _bounded(ids)
+    _bounded(staged)
+    applied = [_uuid(raw) for raw in ids]
+    _require(len(set(applied)) == len(applied) and not set(applied).intersection(staged))
+    _require(
+        all(
+            type(digest) is str and re.fullmatch("[0-9a-f]{64}", digest) is not None
+            for digest in staged.values()
+        )
+    )
+    return {
+        "run_id": run_id,
+        "ids": applied,
+        "staged": {_uuid(key): digest for key, digest in staged.items()},
+    }
 
 
 def _uuid(value: Any) -> str:
@@ -107,7 +139,7 @@ def _approval_dispatch_paths(graph: Any, approval_nodes: set[str]) -> frozenset[
 def _previous_run_state(
     saved: CheckpointTuple, nodes: set[str]
 ) -> tuple[Checkpoint, list[PendingWrite]]:
-    omitted = _TOOL_WORKING_STATE | {"memory_contents"}
+    omitted = _TOOL_WORKING_STATE | {"memory_contents", STEER_RECEIPTS_CHANNEL}
     retired_memory = _MEMORY_NODE not in nodes
     if retired_memory:
         omitted.add(f"branch:to:{_MEMORY_NODE}")
@@ -128,11 +160,38 @@ def _previous_run_state(
     return checkpoint, [item for item in saved.pending_writes or [] if item[1] not in omitted]
 
 
+@dataclass(slots=True)
+class _InspectionBudget:
+    """Renew the short deadline only after a verified volume of local web history."""
+
+    deadline: asyncio.Timeout
+    hard_stop: float
+    verified_bytes: int = 0
+
+    def check(self) -> float:
+        now = asyncio.get_running_loop().time()
+        stop = self.deadline.when()
+        if stop is not None and now >= stop:
+            raise TimeoutError
+        return now
+
+    def verified(self, content: str) -> None:
+        self.verified_bytes += len(content.encode())
+        if self.verified_bytes >= _PROGRESS_BYTES:
+            self.verified_bytes %= _PROGRESS_BYTES
+            self.deadline.reschedule(min(self.check() + INSPECTION_TIMEOUT_SECONDS, self.hard_stop))
+
+
 @asynccontextmanager
-async def _inspection() -> AsyncIterator[None]:
+async def _inspection() -> AsyncIterator[_InspectionBudget]:
+    start = asyncio.get_running_loop().time()
     try:
-        async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
-            yield
+        async with asyncio.timeout_at(start + INSPECTION_TIMEOUT_SECONDS) as deadline:
+            budget = _InspectionBudget(
+                deadline, start + _MAX_INSPECTION_WINDOWS * INSPECTION_TIMEOUT_SECONDS
+            )
+            yield budget
+            budget.check()
     except TimeoutError:
         raise GateRejected(GateReason.TIMEOUT) from None
 
@@ -278,13 +337,15 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             result["counters_since_delta_snapshot"] = counts
         return cast(CheckpointMetadata, result)
 
-    async def _messages(self, values: Any, *, history: bool = False) -> Any:
+    async def _messages(
+        self, values: Any, budget: _InspectionBudget, *, history: bool = False
+    ) -> Any:
         if (
             self.policy.surface == "web_chat"
             and type(values) is Overwrite
             and type(values.value) is list
         ):
-            return Overwrite(await self._messages(values.value, history=True))
+            return Overwrite(await self._messages(values.value, budget, history=True))
         if not isinstance(values, (list, tuple)):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         _bounded(values)
@@ -314,20 +375,54 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                     )
             direction = "egress" if isinstance(item, (AIMessage, ToolMessage)) else "ingress"
             project = safe_history_message if history else safe_message
-            messages.append(await project(self.policy, item, direction=direction))
+            checked = await project(self.policy, item, direction=direction)
+            if self.policy.surface == "web_chat" and public_steer_metadata(item.response_metadata):
+                position = item.response_metadata[STEER_POSITION]
+                previous = position["message_id"]
+                if previous is not None:
+                    _require(0 < len(previous) <= 255)
+                    await inspect_text(
+                        self.policy, previous, identifier="runtime", direction="ingress"
+                    )
+                _require(position["offset"] < 2**53)
+                checked.response_metadata.update(
+                    {
+                        STEER_INPUT_MARKER: True,
+                        STEER_POSITION: dict(position),
+                    }
+                )
+            if (
+                self.policy.surface == "web_chat"
+                and self.policy.required_detector == "common"
+                and isinstance(checked.content, str)
+            ):
+                budget.verified(checked.content)
+            messages.append(checked)
         return messages
 
     async def _value(
-        self, key: str, value: Any, *, history: bool = False, task_id: str | None = None
+        self,
+        key: str,
+        value: Any,
+        budget: _InspectionBudget,
+        *,
+        history: bool = False,
+        task_id: str | None = None,
     ) -> Any:
         _require(key in self._channels)
         snapshot = isinstance(value, _DeltaSnapshot)
         if snapshot:
             value = value.value
         if key == "messages":
-            safe = await self._messages(value, history=history or snapshot)
+            safe = await self._messages(value, budget, history=history or snapshot)
+        elif (
+            key == STEER_RECEIPTS_CHANNEL
+            and self.policy.surface == "web_chat"
+            and value is not None
+        ):
+            safe = _checked_steer_receipt(value, self.run_id)
         elif key == "__start__" and isinstance(value, dict) and value.keys() == {"messages"}:
-            safe = {"messages": await self._messages(value["messages"])}
+            safe = {"messages": await self._messages(value["messages"], budget)}
         elif (
             self.policy.surface == "web_chat"
             and key
@@ -410,7 +505,9 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             )
         return versions
 
-    async def _checkpoint(self, checkpoint: Checkpoint, *, history: bool = False) -> Checkpoint:
+    async def _checkpoint(
+        self, checkpoint: Checkpoint, budget: _InspectionBudget, *, history: bool = False
+    ) -> Checkpoint:
         _uuid(checkpoint["id"])
         _require(type(checkpoint["v"]) is int and not checkpoint.get("pending_sends"))
         try:
@@ -432,7 +529,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             id=checkpoint["id"],
             ts=checkpoint["ts"],
             channel_values={
-                k: await self._value(k, v, history=history)
+                k: await self._value(k, v, budget, history=history)
                 for k, v in checkpoint["channel_values"].items()
             },
             channel_versions=self._versions(checkpoint["channel_versions"]),
@@ -442,10 +539,12 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             updated_channels=updated,
         )
 
-    async def _writes(self, writes: Sequence[PendingWrite]) -> list[PendingWrite]:
+    async def _writes(
+        self, writes: Sequence[PendingWrite], budget: _InspectionBudget
+    ) -> list[PendingWrite]:
         _bounded(writes)
         return [
-            (_uuid(task), key, await self._value(key, value, history=True, task_id=task))
+            (_uuid(task), key, await self._value(key, value, budget, history=True, task_id=task))
             for task, key, value in writes
         ]
 
@@ -455,11 +554,11 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         metadata = self._metadata(saved.metadata)
         if self.run_id is None or metadata.get("moldy_run_id") != self.run_id:
             checkpoint, pending = _previous_run_state(saved, self._nodes)
-        async with _inspection():
+        async with _inspection() as budget:
             safe = saved._replace(
-                checkpoint=await self._checkpoint(checkpoint, history=True),
+                checkpoint=await self._checkpoint(checkpoint, budget, history=True),
                 metadata=metadata,
-                pending_writes=await self._writes(pending),
+                pending_writes=await self._writes(pending, budget),
             )
         self._committed.add(safe.checkpoint["id"])
         return safe
@@ -490,11 +589,11 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             config=self._config(config), channels=channels
         )
         result: dict[str, DeltaChannelHistory] = {}
-        async with _inspection():
+        async with _inspection() as budget:
             for key, row in rows.items():
-                entry: DeltaChannelHistory = {"writes": await self._writes(row["writes"])}
+                entry: DeltaChannelHistory = {"writes": await self._writes(row["writes"], budget)}
                 if "seed" in row:
-                    entry["seed"] = await self._value(key, row["seed"], history=True)
+                    entry["seed"] = await self._value(key, row["seed"], budget, history=True)
                 result[key] = entry
         return result
 
@@ -510,8 +609,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         _require(checkpoint_id not in self._pending)
         done = self._pending[checkpoint_id] = asyncio.Event()
         try:
-            async with _inspection():
-                safe = await self._checkpoint(checkpoint)
+            async with _inspection() as budget:
+                safe = await self._checkpoint(checkpoint, budget)
             owned = cast(dict[str, Any], self._metadata(metadata))
             owned["moldy_tenant_id"] = str(self.policy.tenant_id)
             if self.run_id is not None:
@@ -577,8 +676,11 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 _require(self._room_peer and (key == TASKS or task_path == QUESTION_TASK_PATH))
             elif not self._web_tools and key in (INTERRUPT, RESUME):
                 _require(self._room_question and task_path == QUESTION_TASK_PATH)
-        async with _inspection():
-            safe = [(key, await self._value(key, value, task_id=task_id)) for key, value in writes]
+        async with _inspection() as budget:
+            safe = [
+                (key, await self._value(key, value, budget, task_id=task_id))
+                for key, value in writes
+            ]
         checkpoint_id = checked.get("configurable", {}).get("checkpoint_id", "")
         if pending := self._pending.get(checkpoint_id):
             await pending.wait()

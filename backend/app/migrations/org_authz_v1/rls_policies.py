@@ -199,6 +199,10 @@ def _table_policy(quote: Quote, name: str) -> TablePolicy:
         return _independent_job_policy(quote, name)
     from .rls_manifest import SKILL_PLAN_TABLES
 
+    if (name.startswith("moldy_") or name == "web_change_receipts") and name in DIRECT_TENANT:
+        org = "nullif(current_setting('app.org_id', true), '')::uuid"
+        owner = f"tenant_id = {TENANT} AND org_id = {org} AND user_id = {USER}"
+        return TablePolicy(name, *_scoped(owner, owner))
     if name in SKILL_PLAN_TABLES:
         org = "nullif(current_setting('app.org_id', true), '')::uuid"
         own = f"tenant_id = {TENANT} AND org_id = {org}"

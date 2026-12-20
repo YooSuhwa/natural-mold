@@ -6,6 +6,7 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 from datetime import datetime
+from uuid import UUID
 
 from app.agent_runtime.ag_ui_v1_activity_payloads import canonical_uuid
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_custom_protocol_event
@@ -158,6 +159,30 @@ class NativeOutputGate:
             or not event["id"]
         ):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        if (
+            event["method"] == "custom"
+            and isinstance(event["data"], dict)
+            and event["data"].get("name") == "moldy.run_steer"
+        ):
+            from app.agent_runtime.chat_steer_protocol import valid_stored_steer
+
+            if (
+                self.policy.surface != "web_chat"
+                or not canonical_uuid(self.thread_id)
+                or event["checkpoint_id"] is not None
+                or event["checkpoint_ns"] is not None
+                or not valid_stored_steer(
+                    event, conversation_id=UUID(self.thread_id), run_id=self.run_id
+                )
+            ):
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            await inspect_text(
+                self.policy,
+                event["data"]["payload"]["steer_id"],
+                identifier="scoped",
+                direction="egress",
+            )
+            return [event]
         coordinate = event["checkpoint_ns"]
         if (
             not namespace

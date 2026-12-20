@@ -364,7 +364,7 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         "ROOM_CONTROL_VERSION: Final = 6": "Stamp the verified v6 protocol on new Room runs.",
     },
     ("services/conversation_agent_context.py", "resolve_agent_context"): {
-        "stream_attr('with_user_display_name_context')(effective_prompt, user)": (
+        "stream_attr('with_user_display_name_context')('', user)": (
             "Skip the private account display-name prompt on room starts and resumes."
         ),
         "archive_days = 0": (

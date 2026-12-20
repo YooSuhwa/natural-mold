@@ -39,7 +39,18 @@ async def verified_transcript_input_ids(
         and row.id.version == 5
         and row.runtime_message_id == str(row.id)
     }
-    return await _verified_inputs(db, conversation_id, context, candidates, contents=candidates)
+    verified = await _verified_inputs(db, conversation_id, context, candidates, contents=candidates)
+    steers = {
+        str(row.id)
+        for row in messages
+        if row.conversation_id == conversation_id
+        and row.role == "user"
+        and row.is_steer
+        and counts[row.id] == 1
+        and row.id.version == 5
+        and row.runtime_message_id == str(row.id)
+    }
+    return verified | await verified_steer_ids(db, context, conversation_id, steers)
 
 
 async def is_receipted_input(
@@ -48,7 +59,50 @@ async def is_receipted_input(
     """Verify a historical physical ID, independently of a claimed message or its metadata."""
     if value.version != 5:
         return False
-    return bool(await _verified_inputs(db, conversation_id, context, (value,), completed=True))
+    if await _verified_inputs(db, conversation_id, context, (value,), completed=True):
+        return True
+    return bool(await verified_steer_ids(db, context, conversation_id, {str(value)}))
+
+
+async def verified_steer_ids(
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: UUID,
+    candidates: set[str],
+) -> set[str]:
+    """Only the server-generated message ID of an owned, claimed steer is a runtime ID."""
+    from app.agent_runtime.chat_steer_model_delivery import steer_message_id
+    from app.models.conversation_run_steer import ConversationRunSteer
+    from app.models.web_change_receipt import WebChangeReceipt
+
+    if not candidates:
+        return set()
+    steer, receipt = ConversationRunSteer, WebChangeReceipt
+    query = (
+        select(steer.id)
+        .join(
+            receipt,
+            and_(
+                receipt.steer_id == steer.id,
+                receipt.conversation_id == steer.conversation_id,
+                receipt.action_id == steer.web_change_id,
+            ),
+        )
+        .join(Conversation, Conversation.id == steer.conversation_id)
+        .where(
+            steer.conversation_id == conversation_id,
+            steer.delivery_started_at.is_not(None),
+            steer.source == "user_steer",
+            steer.status.in_(("pending", "applied")),
+            receipt.operation.in_(("steer", "apply")),
+            Conversation.source.in_(("ui", "draft")),
+            private_scope_predicate(Conversation, context),
+            private_scope_predicate(steer, context),
+            private_scope_predicate(receipt, context),
+        )
+        .execution_options(autoflush=False)
+    )
+    return {mid for sid in await db.scalars(query) if (mid := steer_message_id(sid)) in candidates}
 
 
 async def _verified_inputs(

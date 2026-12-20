@@ -37,6 +37,8 @@ export interface ServerMessageQueueApi {
     conversationId: string,
     inputId: string,
     expectedRevision: number,
+    targetRunId?: string,
+    action?: { readonly actionId: string; readonly expectedPredecessorRunId?: string | null },
   ): Promise<ConversationRunInput>
   resume(conversationId: string): Promise<ConversationRunInputList>
 }

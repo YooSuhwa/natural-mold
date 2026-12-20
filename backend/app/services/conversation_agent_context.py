@@ -256,8 +256,9 @@ async def resolve_agent_context(
     )
 
     effective_prompt = chat_service.build_effective_prompt(agent)
+    profile = ""
     if not room:
-        effective_prompt = stream_attr("with_user_display_name_context")(effective_prompt, user)
+        profile = stream_attr("with_user_display_name_context")("", user)
 
     steerable = not room and (
         settings.inbox_agent_sources_enabled
@@ -285,6 +286,7 @@ async def resolve_agent_context(
         api_key=api_key,
         base_url=base_url,
         system_prompt=effective_prompt,
+        user_profile_context=profile,
         room_instructions=await read_run_instructions(db, context) if room else None,
         tools_config=runtime.tools_config,
         conversation_gate=room_text_policy,

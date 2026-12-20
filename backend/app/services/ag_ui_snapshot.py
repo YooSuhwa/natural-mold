@@ -23,6 +23,7 @@ from app.agent_runtime.protocol_events import ProtocolInterrupt
 from app.agent_runtime.runtime.connection_guard import GUARD_PIN_KEY
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
+from app.conversation_gate.approval_ids import ApprovalIssuance
 from app.conversation_gate.snapshot import protect_snapshot, verified_display_run_ids
 from app.credentials import connection_requirements as requirements
 from app.error_codes import resume_not_found
@@ -706,6 +707,7 @@ async def load_ag_ui_snapshot(
                         for item in slots
                     )
             children.append(row)
+        approval_issuances: dict[str, ApprovalIssuance] = {}
         decisions = await snapshot_approval_decisions(
             db,
             conversation=conversation,
@@ -719,6 +721,7 @@ async def load_ag_ui_snapshot(
             interrupt_owners={
                 ident: evidence[ident].approval_interrupt_owners for ident in full_runs
             },
+            issuances=approval_issuances,
             approval_arguments={ident: evidence[ident].approval_arguments for ident in full_runs},
         )
         display = (
@@ -867,6 +870,23 @@ async def load_ag_ui_snapshot(
                 verified_checkpoints.update(ref.sibling_checkpoint_ids)
             if target and target.input_id:
                 verified_ids.add(str(target.input_id))
+            from langchain_core.messages import HumanMessage
+
+            from app.schemas.conversation_graph_input import public_steer_metadata
+            from app.services.ag_ui_history_input_ids import verified_steer_ids
+
+            steer_ids = await verified_steer_ids(
+                db,
+                context,
+                conversation.id,
+                {
+                    ref.message.id
+                    for ref in history.messages
+                    if isinstance(ref.message, HumanMessage)
+                    and ref.message.id
+                    and public_steer_metadata(ref.message.response_metadata)
+                },
+            )
             snapshot = await protect_snapshot(
                 snapshot,
                 policy,
@@ -875,10 +895,12 @@ async def load_ag_ui_snapshot(
                 },
                 base_checkpoint=after_checkpoint,
                 verified_server_ids=verified_ids,
+                approval_issuances=approval_issuances,
                 sealed_messages=sealed_messages,
                 verified_checkpoint_ids=verified_checkpoints,
                 secret_values=secrets,
-                verified_input_ids={
+                verified_input_ids=steer_ids
+                | {
                     str(recovered.input_id)
                     for physical, recovered in evidence.items()
                     if recovered.input_id

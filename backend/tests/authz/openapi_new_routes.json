@@ -47636,7 +47636,20 @@
       "type": "object"
     },
     "ConversationRunInputEditRequest": {
+      "additionalProperties": false,
       "properties": {
+        "action_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action Id"
+        },
         "expected_revision": {
           "minimum": 1.0,
           "title": "Expected Revision",
@@ -47679,7 +47692,32 @@
       "type": "object"
     },
     "ConversationRunInputPromoteRequest": {
+      "additionalProperties": false,
       "properties": {
+        "action_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action Id"
+        },
+        "expected_predecessor_run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Predecessor Run Id"
+        },
         "expected_revision": {
           "minimum": 1.0,
           "title": "Expected Revision",
@@ -47788,6 +47826,18 @@
           "title": "Created At",
           "type": "string"
         },
+        "expected_predecessor_run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Predecessor Run Id"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -47807,6 +47857,20 @@
         "priority": {
           "title": "Priority",
           "type": "integer"
+        },
+        "protected_text_actions": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Protected Text Actions"
         },
         "resource_context": {
           "items": {

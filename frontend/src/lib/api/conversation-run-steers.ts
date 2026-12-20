@@ -65,6 +65,7 @@ export const conversationRunSteersApi = {
       row.id !== accepted.receiptId ||
       row.client_request_id !== accepted.requestId ||
       row.conversation_id !== conversationId ||
+      row.run_id !== request.runId ||
       row.status !== accepted.status
     ) {
       throw new Error('Steer receipt does not match the accepted instruction.')

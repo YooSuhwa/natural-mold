@@ -47,6 +47,17 @@ SEPARATE_READ_TABLES: Final = ACCOUNTING_READ_TABLES | {
 
 DIRECT_TENANT: Final = frozenset(
     {
+        "moldy_confirmations",
+        "moldy_context_summaries",
+        "moldy_contexts",
+        "moldy_decisions",
+        "moldy_deliveries",
+        "moldy_outbox",
+        "moldy_profiles",
+        "moldy_requests",
+        "moldy_search_items",
+        "moldy_steps",
+        "moldy_work",
         "team_settings",
         "team_sessions",
         "team_tasks",
@@ -70,6 +81,7 @@ DIRECT_TENANT: Final = frozenset(
         "execution_reservations",
         "access_requests",
         "ag_ui_command_receipts",
+        "web_change_receipts",
         "agent_api_keys",
         "agent_api_runs",
         "agent_blueprints",
