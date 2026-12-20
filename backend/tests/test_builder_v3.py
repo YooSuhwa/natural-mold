@@ -780,6 +780,28 @@ def test_avatar_pick_drops_items_that_cannot_be_worn_together(monkeypatch):
     )
 
 
+def test_avatar_pick_accepts_ported_work_items_in_the_raw_answer():
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    assert phase6_avatar.ITEM_LABELS["head"]["tassel-square"] == ("학사모", "work")
+    fallback = {"tint": "#68c9a6", "shape": "normal", "top": "sprout", "head": "none"}
+    fallback |= {"face": "none", "neck": "none", "hand": "none"}
+    look = {"tint": "#5fd6b4", "shape": "tall", "top": "none", "head": "tassel-square"}
+    look |= {"face": "halfmoon", "neck": "none", "hand": "none"}
+    picked = phase6_avatar._pick(
+        {**look, "head": "Tassel-Square", "reason": " 졸업 담당 "}, fallback
+    )
+    assert picked == (look, "졸업 담당")
+
+    headset = {**look, "head": "headphones", "face": "stage-mic"}
+    picked = phase6_avatar._pick(headset, fallback)
+    assert picked is not None
+    assert picked[0] == {**headset, "face": "none"}
+    text = phase6_avatar._catalog_text()
+    assert "tassel-square(학사모, work)" in text
+    assert "face/stage-mic + head/headphones" in text
+
+
 @pytest.mark.asyncio
 async def test_router_image_revision_reaches_the_avatar_step(monkeypatch, builder_images):
     from app.agent_runtime.builder_v3.nodes import router

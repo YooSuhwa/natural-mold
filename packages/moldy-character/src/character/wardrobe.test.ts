@@ -2,6 +2,7 @@ import * as T from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appearanceOptions, defaultAppearance } from "../appearance";
 import { MoldyKit as ModelKit } from "../kit";
+import { createEmployee } from "./model";
 import { createWardrobe } from "./wardrobe";
 import { bodyDimensions } from "./shape";
 
@@ -67,6 +68,36 @@ describe("employee wardrobe", () => {
     expect(right.visible).toBe(true);
     expect(right.children.map((child) => child.name)).toEqual(["leaf-coaster"]);
     wardrobe.dispose();
+    kit.dispose();
+  });
+});
+
+describe("recipe props worn by an employee", () => {
+  it("returns each recipe shape to the kit cache when it is replaced and when the employee is disposed", () => {
+    const gradient = { addColorStop() {} };
+    const paint = new Proxy(
+      { createLinearGradient: () => gradient, createRadialGradient: () => gradient },
+      { get: (context, key) => Reflect.get(context, key) ?? (() => undefined) },
+    );
+    vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => paint }) });
+    const kit = new ModelKit();
+    const look = { ...defaultAppearance("recipe"), head: "tassel-square", face: "halfmoon" } as const;
+    const worn = () => ({
+      cap: kit.propGeometry.mounted("head/tassel-square"),
+      halfmoon: kit.propGeometry.mounted("face/halfmoon"),
+      labshield: kit.propGeometry.mounted("face/labshield"),
+      ...kit.propGeometry.size,
+    });
+    const employee = createEmployee(kit, new T.Group(), "recipe", look);
+    expect(worn()).toEqual({ cap: 1, halfmoon: 1, labshield: 0, mounted: 2, idle: 0 });
+    employee.setAppearance({ ...look, face: "labshield" });
+    expect(worn()).toEqual({ cap: 1, halfmoon: 0, labshield: 1, mounted: 2, idle: 1 });
+    employee.setAppearance({ ...look, face: "labshield", tint: "#ffcc11" });
+    expect(worn()).toEqual({ cap: 1, halfmoon: 0, labshield: 1, mounted: 2, idle: 1 });
+    employee.dispose();
+    expect(worn()).toEqual({ cap: 0, halfmoon: 0, labshield: 0, mounted: 0, idle: 3 });
+    employee.dispose();
+    expect(worn()).toEqual({ cap: 0, halfmoon: 0, labshield: 0, mounted: 0, idle: 3 });
     kit.dispose();
   });
 });

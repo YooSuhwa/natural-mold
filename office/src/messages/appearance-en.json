@@ -61,14 +61,19 @@
       "ribbon": "Ribbon",
       "beanie": "Beanie",
       "party": "Party hat",
-      "chef": "Chef’s hat"
+      "chef": "Chef’s hat",
+      "tassel-square": "Graduation cap"
     },
     "face": {
       "none": "None",
       "glasses": "Round glasses",
       "sunglasses": "Sunglasses",
       "monocle": "Monocle",
-      "heart": "Heart glasses"
+      "heart": "Heart glasses",
+      "halfmoon": "Half-moon reading glasses",
+      "labshield": "Lab safety goggles",
+      "lapidary": "Jeweller’s loupe",
+      "stage-mic": "Headset microphone"
     },
     "neck": {
       "none": "None",

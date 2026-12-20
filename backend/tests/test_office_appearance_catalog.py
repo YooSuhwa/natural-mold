@@ -44,6 +44,23 @@ PREVIOUS = {
 }
 
 
+PORTED: dict[str, tuple[str, ...]] = {
+    "shape": (),
+    "top": (),
+    "head": ("tassel-square",),
+    "face": ("halfmoon", "labshield", "lapidary", "stage-mic"),
+    "neck": (),
+    "hand": (),
+}
+
+
+def expected_choices(slot: str) -> tuple[str, ...]:
+    previous = PREVIOUS[slot]
+    if previous[-1] == "none":
+        return previous[:-1] + PORTED[slot] + ("none",)
+    return previous + PORTED[slot]
+
+
 def test_generated_choices_keep_the_previous_values_and_order() -> None:
     generated = {
         "shape": OfficeShape,
@@ -53,7 +70,9 @@ def test_generated_choices_keep_the_previous_values_and_order() -> None:
         "neck": OfficeNeck,
         "hand": OfficeHand,
     }
-    assert {slot: get_args(kind) for slot, kind in generated.items()} == PREVIOUS
+    assert {slot: get_args(kind) for slot, kind in generated.items()} == {
+        slot: expected_choices(slot) for slot in PREVIOUS
+    }
     for slot, kind in generated.items():
         assert OfficeAppearance.model_fields[slot].annotation is kind
 
@@ -75,9 +94,11 @@ def test_generated_colors_keep_the_client_order() -> None:
 
 def test_item_labels_cover_every_choice_except_none() -> None:
     for slot in ("top", "head", "face", "neck", "hand"):
-        choices = tuple(choice for choice in PREVIOUS[slot] if choice != "none")
+        choices = tuple(choice for choice in expected_choices(slot) if choice != "none")
         assert tuple(ITEM_LABELS[slot]) == choices
-        assert all(name and category == "office" for name, category in ITEM_LABELS[slot].values())
+        for item, (name, category) in ITEM_LABELS[slot].items():
+            assert name
+            assert category == ("work" if item in PORTED[slot] else "office")
 
 
 def test_incompatible_pairs_name_listed_items_on_both_sides() -> None:

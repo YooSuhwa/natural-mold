@@ -4,7 +4,10 @@ import {
   releaseCompanionProp,
 } from "./wardrobe-companions";
 import { OFFICE_FINISHES } from "../props/finishes";
+import { RECIPE_ITEMS } from "../props/items";
+import { createRecipeProp } from "../props/recipe-adapter";
 
+const CROWN_REACH = 0.02;
 const geometry = (key, make) => ({ key, make });
 function primitive(Type, ...args) {
   return geometry(Type.name + "/" + args.join("/"), () => new Type(...args));
@@ -559,32 +562,80 @@ export function createWardrobe(kit, body) {
     }),
   );
   slots.hand.position.set(0.56, 0.24, 0.19);
-  function replace(slot, item, object) {
+  function replace(slot, item, object, prop = null) {
     if (slot === slots.hand && slot.children[0])
       releaseCompanionProp(slot.children[0]);
+    slot.userData.prop?.release();
     slot.clear();
     if (object && item !== "none") slot.add(object);
     slot.userData.item = item;
+    slot.userData.prop = prop;
+  }
+  function recipeProp(name, item) {
+    const recipe = RECIPE_ITEMS[name + "/" + item];
+    return recipe ? createRecipeProp(kit, name, item, recipe) : null;
+  }
+  function crown(object) {
+    return object.geometry.boundingBox.max.y * object.scale.y + object.position.y;
+  }
+  function recipeCrown(object) {
+    const position = object.geometry.getAttribute("position");
+    const reach = CROWN_REACH / object.scale.x;
+    const [x0, z0] = [-object.position.x / object.scale.x, -object.position.z / object.scale.z];
+    const probes = [[x0, z0]];
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      probes.push([x0 + reach * Math.cos(a), z0 + reach * Math.sin(a)]);
+    }
+    let top = -Infinity;
+    for (let i = 0; i + 2 < position.count; i += 3) {
+      const [ax, ay, az] = [position.getX(i), position.getY(i), position.getZ(i)];
+      const [bx, by, bz] = [position.getX(i + 1), position.getY(i + 1), position.getZ(i + 1)];
+      const [cx, cy, cz] = [position.getX(i + 2), position.getY(i + 2), position.getZ(i + 2)];
+      const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (det === 0) continue;
+      for (const [x, z] of probes) {
+        const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+        const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+        if (u >= 0 && v >= 0 && u + v <= 1)
+          top = Math.max(top, u * ay + v * by + (1 - u - v) * cy);
+      }
+    }
+    return Number.isFinite(top)
+      ? top * object.scale.y + object.position.y
+      : crown(object);
   }
   let headTop = 1;
   return {
     apply(app) {
       if (slots.head.userData.item !== app.head) {
-        const head = buildHead(app.head);
+        const prop = recipeProp("head", app.head);
+        const head = prop
+          ? { g: prop.object, top: recipeCrown(prop.object) }
+          : buildHead(app.head);
         headTop = head.top;
-        replace(slots.head, app.head, head.g);
+        replace(slots.head, app.head, head.g, prop);
       }
       if (slots.top.userData.item !== app.top)
         replace(slots.top, app.top, buildTop(app.top));
       slots.top.position.y = ["none", "headphones", "ribbon"].includes(app.head)
         ? 0.97
         : headTop - 0.02;
-      if (slots.face.userData.item !== app.face)
-        replace(slots.face, app.face, buildFace(app.face));
-      if (slots.neck.userData.item !== app.neck)
-        replace(slots.neck, app.neck, buildNeck(app.neck));
+      for (const name of ["face", "neck"]) {
+        if (slots[name].userData.item === app[name]) continue;
+        const prop = recipeProp(name, app[name]);
+        const object = prop
+          ? prop.object
+          : name === "face"
+            ? buildFace(app.face)
+            : buildNeck(app.neck);
+        replace(slots[name], app[name], object, prop);
+      }
       if (slots.hand.userData.item !== app.hand) {
-        const object = buildHandProp(app.hand);
+        const prop = recipeProp("hand", app.hand);
+        const object = prop
+          ? new THREE.Group().add(prop.object)
+          : buildHandProp(app.hand);
         object.rotation.x = -0.3;
         if (app.hand === "pea-pod-cushion")
           object.position.set(-0.095, 0.035, 0.036);
@@ -592,7 +643,7 @@ export function createWardrobe(kit, body) {
           object.rotation.set(Math.PI * 0.48, -0.12, -0.75);
           object.position.set(-0.035, 0.028, 0.035);
         }
-        replace(slots.hand, app.hand, object);
+        replace(slots.hand, app.hand, object, prop);
       }
     },
     sway(angle) {
@@ -606,6 +657,7 @@ export function createWardrobe(kit, body) {
     },
     dispose() {
       if (slots.hand.children[0]) releaseCompanionProp(slots.hand.children[0]);
+      for (const slot of Object.values(slots)) slot.userData.prop?.release();
     },
   };
 }

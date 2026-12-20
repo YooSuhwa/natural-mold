@@ -1,11 +1,13 @@
 import * as T from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultAppearance } from "../appearance";
+import { eyeHeight, radiusAt } from "../character/surface";
 import { createWardrobe } from "../character/wardrobe";
 import { MoldyKit } from "../kit";
 import { OFFICE_FINISHES, RECIPE_FINISH_PRESETS } from "./finishes";
 import {
   createRecipeProp,
+  FACE_SPREAD,
   HAND_OFFSET,
   packageId,
   packageSlot,
@@ -13,6 +15,7 @@ import {
   PropGeometryCache,
   recipeGeometry,
   STUDIO_BODY,
+  STUDIO_FACE,
   STUDIO_SCALE,
   TOP_SLOT_Y,
 } from "./recipe-adapter";
@@ -119,7 +122,7 @@ describe("recipe adapter", () => {
 
   it("places the studio wrist origin on the office hand slot with the body scale and no extra turn", () => {
     expect(STUDIO_SCALE).toBeCloseTo(1 / 1.563, 12);
-    expect(placement("hand")).toEqual({ position: [...HAND_OFFSET], scale: STUDIO_SCALE });
+    expect(placement("hand")).toEqual({ position: [...HAND_OFFSET], scale: [STUDIO_SCALE, STUDIO_SCALE, STUDIO_SCALE] });
     expect(placement("head").position[1]).toBeCloseTo(-STUDIO_BODY.base * STUDIO_SCALE, 12);
     expect(placement("top").position[1]).toBeCloseTo(-STUDIO_BODY.base * STUDIO_SCALE - TOP_SLOT_Y, 12);
     vi.stubGlobal("document", { createElement: () => ({ getContext: () => ({ fillRect() {} }) }) });
@@ -147,6 +150,20 @@ describe("recipe adapter", () => {
     prop.release();
     expect(slot.children).toHaveLength(0);
     kit.dispose();
+  });
+
+  it("puts the studio eye line and face centre on the office eyes and spreads the face to the office head", () => {
+    const { position, scale } = placement("face");
+    const office = (point: readonly number[]) => point.map((value, axis) => value * scale[axis] + position[axis]);
+    const [x, y] = office([STUDIO_FACE.centerX, STUDIO_FACE.eyeY, 0]);
+    expect(x).toBeCloseTo(0, 12);
+    expect(y).toBeCloseTo(eyeHeight, 12);
+    const front = office([STUDIO_FACE.centerX, STUDIO_FACE.eyeY, STUDIO_FACE.radius]);
+    expect(front[2]).toBeCloseTo(radiusAt(eyeHeight), 12);
+    expect(scale[1]).toBe(STUDIO_SCALE);
+    expect(FACE_SPREAD).toBeGreaterThan(1.1);
+    expect(FACE_SPREAD).toBeLessThan(1.2);
+    expect(FACE_SPREAD).toBeCloseTo(1.1418, 4);
   });
 
   it("converts studio keys to package slot and kebab-case ids", () => {

@@ -1,16 +1,18 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as T from "three";
 import { describe, expect, it } from "vitest";
-import { recipeGeometry } from "./recipe-adapter";
+import { eyeHeight } from "../character/surface";
+import { placement, recipeGeometry, STUDIO_FACE } from "./recipe-adapter";
 import { buildMesh, finishIndex, RECIPE_FINISHES } from "./recipe-builder";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const recipes = join(here, "../../legacy/recipes");
 const slotFiles = ["hats.js", "faces.js", "necks.js", "tops.js", "hands.js"];
 const ARRAYS = ["positions", "normals", "colors", "materials"];
-const REVISED = new Set([]);
+const REVISED = new Set(["face/halfmoon", "face/labshield"]);
 
 function legacyWardrobe() {
   const window = {};
@@ -37,6 +39,12 @@ function sameArrays(actual, expected) {
   });
 }
 
+function shapeHash(arrays) {
+  const hash = createHash("sha256");
+  for (const key of ARRAYS) hash.update(Buffer.from(arrays[key].buffer, arrays[key].byteOffset, arrays[key].byteLength));
+  return hash.digest("hex");
+}
+
 function itemFiles() {
   const root = join(here, "items");
   if (!existsSync(root)) return [];
@@ -55,6 +63,11 @@ function arrayBox(arrays) {
   for (let i = 0; i < arrays.positions.length; i += 3) box.expandByPoint(point.fromArray(arrays.positions, i));
   return box;
 }
+
+const REVISED_SHAPES = {
+  "face/halfmoon": [3076, "c2162995d99f48e9150274c5dc6f905daaf3124ac8ae0b2d07c40ca21365d906"],
+  "face/labshield": [4604, "9070864126be7d74480b5894c48e4932db3579186cc671856173cb345b35b525"],
+};
 
 const legacy = legacyWardrobe();
 const builds = legacyRecipes();
@@ -121,11 +134,41 @@ describe("recipe builder", () => {
     for (const key of REVISED) expect(files.map((file) => file.key), key).toContain(key);
     for (const file of files) {
       const item = await import(file.path);
-      if (REVISED.has(file.key) || !item.studio) continue;
+      if (file.key in REVISED_SHAPES || !item.studio) continue;
       expect(typeof item.recipe, file.key).toBe("function");
       expect(builds.has(item.studio), item.studio).toBe(true);
       const [slot, id] = item.studio.split("/");
       expect(sameArrays(buildMesh(item.recipe), legacy.mesh(slot, id)), file.key).toBe(true);
+    }
+  });
+
+  it("keeps the revised shape of each revised item apart from its studio recipe", async () => {
+    expect(Object.keys(REVISED_SHAPES).sort()).toEqual([...REVISED].sort());
+    for (const [key, [triangles, sha256]] of Object.entries(REVISED_SHAPES)) {
+      const item = await import(join(here, "items", key + ".ts"));
+      const arrays = buildMesh(item.recipe);
+      expect(arrays.positions.length / 9, key).toBe(triangles);
+      expect(shapeHash(arrays), key).toBe(sha256);
+      const [slot, id] = item.studio.split("/");
+      expect(sameArrays(arrays, legacy.mesh(slot, id)), key).toBe(false);
+    }
+  });
+});
+
+describe("studio face placement", () => {
+  it("puts the default studio glasses eyes on the two office eyes", () => {
+    const studio = readFileSync(join(recipes, "faces.js"), "utf8");
+    const number = (pattern) => Number(studio.match(pattern)[1]);
+    const faceX = number(/var faceX = ([\d.]+);/);
+    const space = number(/opts\.space \|\| ([\d.]+)/);
+    const eyeY = number(/opts\.y \|\| ([\d.]+)/);
+    const skin = new Function(studio.match(/function skin\(x, y\) \{[\s\S]*?\n  \}/)[0] + "\nreturn skin;")();
+    expect([STUDIO_FACE.centerX, STUDIO_FACE.eyeY]).toEqual([faceX, eyeY]);
+    expect(STUDIO_FACE.radius).toBeCloseTo(skin(0, eyeY), 3);
+    const { position, scale } = placement("face");
+    for (const side of [-1, 1]) {
+      expect((faceX + side * space) * scale[0] + position[0]).toBeCloseTo(side * 0.17, 2);
+      expect(eyeY * scale[1] + position[1]).toBeCloseTo(eyeHeight, 12);
     }
   });
 });

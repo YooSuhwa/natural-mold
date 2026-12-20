@@ -61,14 +61,19 @@
       "ribbon": "리본",
       "beanie": "털모자",
       "party": "고깔모자",
-      "chef": "셰프모자"
+      "chef": "셰프모자",
+      "tassel-square": "학사모"
     },
     "face": {
       "none": "없음",
       "glasses": "동그란 안경",
       "sunglasses": "선글라스",
       "monocle": "외눈 안경",
-      "heart": "하트 안경"
+      "heart": "하트 안경",
+      "halfmoon": "반달 독서경",
+      "labshield": "실험실 보안경",
+      "lapidary": "세공사 루페",
+      "stage-mic": "무대용 헤드 마이크"
     },
     "neck": {
       "none": "없음",

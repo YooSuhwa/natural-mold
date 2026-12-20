@@ -4,15 +4,23 @@ import aliases from "../catalog/aliases.json";
 import { itemsFor } from "./catalog";
 import { CATALOG_ITEMS, EMPLOYEE_TINTS, ITEM_LABELS } from "./catalog.generated";
 
+const PORTED = {
+  top: [],
+  head: ["tassel-square"],
+  face: ["halfmoon", "labshield", "lapidary", "stage-mic"],
+  neck: [],
+  hand: [],
+} as const;
+
 describe("generated catalog", () => {
-  it("keeps the office choices and their order", () => {
+  it("keeps the office choices and their order and adds the ported items after them", () => {
     expect(appearanceOptions).toEqual({
       shape: ["normal", "tall", "chubby", "mini"],
-      top: ["sprout", "flower", "antenna", "none"],
-      head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef"],
-      face: ["none", "glasses", "sunglasses", "monocle", "heart"],
-      neck: ["none", "bowtie", "scarf", "tie", "bell"],
-      hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster"],
+      top: ["sprout", "flower", "antenna", ...PORTED.top, "none"],
+      head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", ...PORTED.head],
+      face: ["none", "glasses", "sunglasses", "monocle", "heart", ...PORTED.face],
+      neck: ["none", "bowtie", "scarf", "tie", "bell", ...PORTED.neck],
+      hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", ...PORTED.hand],
     });
     expect(tints).toEqual([
       "#5fd6b4", "#4cc3c9", "#8fd36a", "#7cbcf0", "#b49ce0", "#ffaf85", "#f6a3c6", "#f0d264", "#9aa3ad",
@@ -22,13 +30,19 @@ describe("generated catalog", () => {
     expect(defaultAppearance("00000000-0000-0000-0000-000000000003")).toMatchObject({ tint: "#68c9a6", neck: "bowtie" });
   });
 
-  it("lists the 27 office items per slot with Korean names and categories", () => {
-    expect(CATALOG_ITEMS).toHaveLength(27);
+  it("lists the 27 office items and the ported work items per slot with Korean names and categories", () => {
+    const ported = Object.values(PORTED).flat().length;
+    expect(CATALOG_ITEMS).toHaveLength(27 + ported);
+    expect(CATALOG_ITEMS.filter((item) => item.source === "office")).toHaveLength(27);
     for (const slot of ["top", "head", "face", "neck", "hand"] as const) {
       const items = itemsFor(slot);
       expect(items.map((item) => item.id)).toEqual(appearanceOptions[slot].filter((id) => id !== "none"));
       for (const item of items) {
-        expect(item).toMatchObject({ category: "office", source: "office" });
+        const studio = (PORTED[slot] as readonly string[]).includes(item.id);
+        expect(item).toMatchObject(
+          studio ? { category: "work", source: "studio" } : { category: "office", source: "office", review: null },
+        );
+        if (studio) expect(item.review).toMatch(/^5b-[1-4]$/);
         expect(ITEM_LABELS[slot][item.id as keyof (typeof ITEM_LABELS)[typeof slot]]).toEqual({
           ko: item.ko, category: item.category,
         });

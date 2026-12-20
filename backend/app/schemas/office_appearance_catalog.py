@@ -25,6 +25,7 @@ OfficeHead = Literal[
     "beanie",
     "party",
     "chef",
+    "tassel-square",
 ]
 
 OfficeFace = Literal[
@@ -33,6 +34,10 @@ OfficeFace = Literal[
     "sunglasses",
     "monocle",
     "heart",
+    "halfmoon",
+    "labshield",
+    "lapidary",
+    "stage-mic",
 ]
 
 OfficeNeck = Literal[
@@ -91,12 +96,17 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "beanie": ("털모자", "office"),
         "party": ("고깔모자", "office"),
         "chef": ("셰프모자", "office"),
+        "tassel-square": ("학사모", "work"),
     },
     "face": {
         "glasses": ("동그란 안경", "office"),
         "sunglasses": ("선글라스", "office"),
         "monocle": ("외눈 안경", "office"),
         "heart": ("하트 안경", "office"),
+        "halfmoon": ("반달 독서경", "work"),
+        "labshield": ("실험실 보안경", "work"),
+        "lapidary": ("세공사 루페", "work"),
+        "stage-mic": ("무대용 헤드 마이크", "work"),
     },
     "neck": {
         "bowtie": ("보타이", "office"),
@@ -117,4 +127,7 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
 
 CAPTURE_VERSION: Final = 1
 
-INCOMPATIBLE: Final[dict[str, tuple[str, ...]]] = {}
+INCOMPATIBLE: Final[dict[str, tuple[str, ...]]] = {
+    "head/headphones": ("face/stage-mic",),
+    "face/stage-mic": ("head/headphones",),
+}

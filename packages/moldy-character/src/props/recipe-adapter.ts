@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Slot } from "../catalog";
+import { eyeHeight, radiusAt } from "../character/surface";
 import type { MoldyKit } from "../kit";
 import { recipeMaterials } from "./finishes";
 import { buildMesh, RECIPE_FINISHES, type Recipe, type RecipeArrays } from "./recipe-builder";
@@ -8,6 +9,8 @@ export const STUDIO_BODY = { base: -0.586, top: 0.977 } as const;
 export const STUDIO_SCALE = 1 / (STUDIO_BODY.top - STUDIO_BODY.base);
 export const TOP_SLOT_Y = 0.97;
 export const HAND_OFFSET = [0, 0, 0] as const;
+export const STUDIO_FACE = { eyeY: 0.58, centerX: 0.02, radius: 0.634 } as const;
+export const FACE_SPREAD = radiusAt(eyeHeight) / (STUDIO_FACE.radius * STUDIO_SCALE);
 
 export const STUDIO_SLOTS: Readonly<Record<string, Slot>> = {
   hat: "head",
@@ -25,10 +28,20 @@ export function packageId(studioId: string) {
   return studioId.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
 }
 
-export function placement(slot: Slot) {
-  if (slot === "hand") return { position: [...HAND_OFFSET] as [number, number, number], scale: STUDIO_SCALE };
+type Triple = [number, number, number];
+
+export function placement(slot: Slot): { position: Triple; scale: Triple } {
+  const even: Triple = [STUDIO_SCALE, STUDIO_SCALE, STUDIO_SCALE];
+  if (slot === "hand") return { position: [...HAND_OFFSET], scale: even };
+  if (slot === "face") {
+    const spread = STUDIO_SCALE * FACE_SPREAD;
+    return {
+      position: [-STUDIO_FACE.centerX * spread, eyeHeight - STUDIO_FACE.eyeY * STUDIO_SCALE, 0],
+      scale: [spread, STUDIO_SCALE, spread],
+    };
+  }
   const y = -STUDIO_BODY.base * STUDIO_SCALE - (slot === "top" ? TOP_SLOT_Y : 0);
-  return { position: [0, y, 0] as [number, number, number], scale: STUDIO_SCALE };
+  return { position: [0, y, 0], scale: even };
 }
 
 const linear = (value: number) =>
@@ -135,7 +148,7 @@ export function createRecipeProp(kit: MoldyKit, slot: Slot, key: string, recipe:
   const object = new T.Mesh(geometry, recipeMaterials(kit));
   const { position, scale } = placement(slot);
   object.position.set(...position);
-  object.scale.setScalar(scale);
+  object.scale.set(...scale);
   object.castShadow = object.receiveShadow = true;
   object.name = "prop-recipe:" + cacheKey;
   let released = false;

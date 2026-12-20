@@ -66468,7 +66468,11 @@
             "glasses",
             "sunglasses",
             "monocle",
-            "heart"
+            "heart",
+            "halfmoon",
+            "labshield",
+            "lapidary",
+            "stage-mic"
           ],
           "title": "Face",
           "type": "string"
@@ -66498,7 +66502,8 @@
             "ribbon",
             "beanie",
             "party",
-            "chef"
+            "chef",
+            "tassel-square"
           ],
           "title": "Head",
           "type": "string"
