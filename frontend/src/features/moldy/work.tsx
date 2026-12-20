@@ -195,9 +195,9 @@ function WorkList({
         <Button disabled={busy || checking || accepted} onClick={() => void submit()}>
           {accepted ? t('accepted') : t('startWork')}
         </Button>
-      ) : (
+      ) : rows.length === 0 ? (
         <p className="text-body text-muted-foreground">{t('workUnavailable')}</p>
-      )}
+      ) : null}
       {failure != null && <ApiErrorState error={failure} onRetry={() => void work.refetch()} />}
       {rows.length === 0 && <p role="status">{t('emptyWork')}</p>}
       {rows.map((row) => (

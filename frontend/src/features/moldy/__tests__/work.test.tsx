@@ -324,6 +324,8 @@ it('distinguishes collapsed tasks without reading their progress or revealing in
     await user.click(screen.getByRole('button', { name: '맡긴 일' }))
     const cards = await screen.findAllByRole('article')
     expect(cards).toHaveLength(3)
+    expect(screen.queryByText(/별도 업무를 지원하는 모델/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '마지막 요청을 별도 업무로 시작' })).toBeNull()
     for (const [index, card] of cards.entries()) {
       expect(card).toHaveAccessibleName(titles[index] ?? '별도 업무')
       expect(card.querySelector('time')).toHaveAttribute('datetime', rows[index].created_at)
