@@ -1,0 +1,269 @@
+'use client'
+
+import { useEffect, useId, useRef, useState } from 'react'
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  LockKeyholeIcon,
+  ShieldCheckIcon,
+  ShieldIcon,
+} from 'lucide-react'
+import { useLocale, useTranslations } from 'next-intl'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { actions, type MainAccess, type Mode, type Preview } from './main-access'
+
+const icons = { read_only: LockKeyholeIcon, standard: ShieldIcon, full: ShieldCheckIcon }
+function explanation(reason?: string | null) {
+  switch (reason) {
+    case 'first':
+    case 'standard_required':
+    case 'model':
+    case 'login':
+    case 'policy':
+    case 'busy':
+      return reason
+    default:
+      return 'unavailable'
+  }
+}
+
+export function AccessNotice({ access }: { access: MainAccess }) {
+  const t = useTranslations('moldyHome.access')
+  const reason = access.view?.reason
+  const text = access.failedCheck
+    ? access.expiry?.expired
+      ? 'expired'
+      : 'error'
+    : (access.notice ??
+      (access.expiry ? 'soon' : reason === 'revoked' || reason === 'expired' ? reason : null))
+  if (!text) return null
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex w-full min-w-0 flex-wrap items-center gap-1 px-2 text-xs text-muted-foreground"
+    >
+      <span>{t(text)}</span>
+      {access.failedCheck || text === 'error' ? (
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-11"
+          onClick={() => {
+            access.clear()
+            void access.refresh()
+          }}
+        >
+          {t('retry')}
+        </Button>
+      ) : (
+        access.notice && (
+          <Button variant="ghost" className="min-h-11" type="button" onClick={access.clear}>
+            {t('close')}
+          </Button>
+        )
+      )}
+    </div>
+  )
+}
+type Prompt =
+  | { mode: 'standard'; revision: string }
+  | { mode: 'full'; revision: string; preview: Preview }
+
+export function AccessChoice({
+  access,
+  organization,
+  user,
+  disabled,
+}: {
+  access: MainAccess
+  organization: string
+  user: string
+  disabled: boolean
+}) {
+  const t = useTranslations('moldyHome.access')
+  const locale = useLocale()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [prompt, setPrompt] = useState<Prompt>()
+  const [accepted, setAccepted] = useState(false)
+  const [expired, setExpired] = useState(false)
+  const preview = prompt?.mode === 'full' ? prompt.preview : undefined
+  const id = useId()
+  const { view, mode, failedCheck } = access
+  const time = (value: string) =>
+    new Date(value).toLocaleTimeString(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+  useEffect(() => {
+    if (!preview) return
+    const handle = window.setTimeout(
+      () => setExpired(true),
+      Math.max(0, Date.parse(preview.preview_expires_at) - Date.now()),
+    )
+    return () => window.clearTimeout(handle)
+  }, [preview])
+  if (!access.supported)
+    return <span className="text-xs text-muted-foreground">{t('unsupported')}</span>
+  if (!view || !mode) return null
+  const Icon = icons[mode]
+  const until =
+    view.expires_at && mode === 'full' ? t('expires', { time: time(view.expires_at) }) : undefined
+  const allowed = view.eligible_actions.includes(actions[0]) && view.options.full.enabled
+  const why =
+    view.reason === 'policy_error'
+      ? 'error'
+      : mode === 'read_only'
+        ? 'standard_required'
+        : explanation(view.options.full.reason)
+  const busy = access.pending || access.modelSaving
+  const changed =
+    prompt &&
+    (prompt.revision !== view.revision ||
+      (prompt.mode === 'full' && (!allowed || mode !== 'standard')))
+  async function choose(next: Mode) {
+    if (!view || next === mode || busy) return
+    setAccepted(false)
+    setExpired(false)
+    if (next === 'standard' && mode === 'read_only') {
+      setPrompt({ mode: 'standard', revision: view.revision })
+      return
+    }
+    const record = await access.update(next)
+    if (record) setPrompt({ mode: 'full', revision: record.revision, preview: record })
+  }
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          ref={trigger}
+          render={
+            <Button type="button" variant="ghost" className="min-h-11 min-w-0 gap-1 px-2 text-sm" />
+          }
+          disabled={busy}
+          aria-describedby={id}
+          aria-label={t('name') + ' · ' + t(mode)}
+        >
+          <Icon aria-hidden />
+          <span>{failedCheck && mode === 'full' ? t('checking') : t(mode)}</span>
+          <ChevronDownIcon aria-hidden />
+        </DropdownMenuTrigger>
+        <span id={id} className="sr-only">
+          {t(`${mode}Help`)} {until || (!allowed && t(why))}
+        </span>
+        <DropdownMenuContent side="top" className="w-72 max-w-full p-1">
+          {(['read_only', 'standard', 'full'] as const).map((next) => {
+            const ItemIcon = icons[next]
+            const raising = next === 'full' || (next === 'standard' && mode === 'read_only')
+            const unavailable = next === 'full' && !allowed
+            return (
+              <DropdownMenuItem
+                key={next}
+                disabled={
+                  next === mode ||
+                  !view.options[next].enabled ||
+                  unavailable ||
+                  (raising && (access.blocked || disabled))
+                }
+                onClick={() => void choose(next)}
+                className="min-h-11 items-start gap-2 whitespace-normal p-2"
+              >
+                <ItemIcon aria-hidden className="mt-0.5" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{t(next)}</span>
+                  <span className="block text-xs leading-relaxed text-muted-foreground">
+                    {t(`${next}Help`)}
+                  </span>
+                  {next === 'full' && (until || unavailable) && (
+                    <span className="mt-1 block text-xs">{until || t(why)}</span>
+                  )}
+                </span>
+                {next === mode && <CheckIcon aria-hidden />}
+              </DropdownMenuItem>
+            )
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog
+        open={!!prompt}
+        onOpenChange={(open) => {
+          if (!open) setPrompt(undefined)
+        }}
+      >
+        {prompt && (
+          <DialogContent finalFocus={trigger} className="max-h-dvh overflow-y-auto sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t(preview ? 'review' : 'toStandard')}</DialogTitle>
+              <DialogDescription className="break-words">
+                {t('scope', { organization, user })}
+              </DialogDescription>
+            </DialogHeader>
+            {preview ? (
+              <div className="grid gap-3">
+                <label className="moldy-muted-panel flex min-h-11 items-center gap-3 p-3 font-medium">
+                  <Checkbox
+                    checked={accepted}
+                    onCheckedChange={setAccepted}
+                    disabled={expired || !!changed || failedCheck}
+                  />
+                  {t('draft')}
+                </label>
+                <p className="text-sm leading-relaxed">{t('draftHelp')}</p>
+                <div>
+                  <p className="font-medium">{t('duration', { time: time(preview.expires_at) })}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t('deadline', { time: time(preview.preview_expires_at) })}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p>{t('standardDetail')}</p>
+            )}
+            {(expired || changed || failedCheck) && (
+              <p role="alert">{t(expired ? 'expired' : changed ? 'changed' : 'error')}</p>
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                className="min-h-11"
+                variant="outline"
+                onClick={() => setPrompt(undefined)}
+              >
+                {t('cancel')}
+              </Button>
+              <Button
+                type="button"
+                className="min-h-11"
+                disabled={
+                  !!changed || expired || access.blocked || disabled || (!!preview && !accepted)
+                }
+                onClick={() => {
+                  setPrompt(undefined)
+                  void access.update(prompt.mode, preview)
+                }}
+              >
+                {t(preview ? 'confirm' : 'switch')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
+    </>
+  )
+}

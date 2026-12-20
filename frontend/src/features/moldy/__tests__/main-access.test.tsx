@@ -1,0 +1,322 @@
+import { it, expect, vi, afterEach } from 'vitest'
+import { act, fireEvent } from '@testing-library/react'
+import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
+import * as client from '@/lib/api/client'
+import * as chat from '@/lib/ag-ui/use-chat-session'
+import { useMainBinding } from '@/lib/ag-ui/main-conversation'
+import { MoldyHome } from '../home'
+import { actions, type Mode } from '../main-access'
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'me', name: '미나' } }) }))
+vi.mock('@/lib/hooks/use-organizations', () => ({
+  useActiveOrganization: () => ({ activeOrganization: { id: 'org', name: '독서 모임' } }),
+}))
+vi.mock('@/lib/chat/use-document-uploads', () => ({
+  useDocumentUploads: () => ({ accept: 'text/plain' }),
+}))
+vi.mock('@/components/chat/moldy-chat', () => ({
+  MoldyChat: ({ conversationId }: { conversationId: string }) => {
+    const current = useMainBinding(conversationId)
+    return (
+      <div>
+        <textarea aria-label="editor" />
+        <button disabled={current?.blockSubmission}>submit</button>
+        <output data-testid="revision">{current?.accessRevision}</output>
+        {current?.composerControls}
+      </div>
+    )
+  },
+}))
+vi.mock('@/lib/ag-ui/use-chat-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof chat>()),
+  submitDraftMessage: vi.fn(),
+}))
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+})
+const id = crypto.randomUUID()
+const models = [
+  { id: crypto.randomUUID(), display_name: 'Reader' },
+  { id: crypto.randomUUID(), display_name: 'Editor' },
+]
+const home = '/api/moldy/home'
+const sessions = '/api/moldy/sessions'
+const put = '/api/moldy/access'
+const preview = put + '/preview'
+
+const time = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString()
+function view(mode: Mode = 'standard', initial = false, reason?: string) {
+  const restriction = initial ? 'first' : mode === 'read_only' ? 'standard_required' : reason
+  return {
+    status: 'ready',
+    models: initial ? models : models.slice(0, 1),
+    agent_id: initial ? null : id,
+    main_generation: 0,
+    context_revision: 1,
+    checkpoint_id: null,
+    main_conversation_id: initial ? null : id,
+    execution_conversation_id: initial ? null : id,
+    capabilities: { access_v1: true, main_context_v1: true, protected_text_actions: [] },
+    access: {
+      preferred: mode === 'read_only' ? 'read_only' : 'standard',
+      effective: mode,
+      revision: (mode === 'full' ? 'f' : mode === 'read_only' ? 'c' : 'a').repeat(64),
+      ...(mode === 'full' && { expires_at: time(1800) }),
+      options: {
+        standard: { enabled: true },
+        read_only: { enabled: true },
+        full: { enabled: !restriction, reason: restriction },
+      },
+      eligible_actions: restriction ? [] : actions,
+    },
+  }
+}
+function arrange(initial = view(), fail?: 'stale' | 'offline' | 'expired') {
+  let current = initial
+  const previewId = crypto.randomUUID()
+  const calls = vi.spyOn(client, 'apiFetch').mockImplementation(async (path, request) => {
+    if (path === home) return current
+    if (path === sessions) {
+      const command = JSON.parse(String(request?.body))
+      current = view(command.initial_access ?? 'standard')
+      return { ...current, access_revision: current.access.revision }
+    }
+    if (path === preview)
+      return {
+        preview_id: previewId,
+        revision: current.access.revision,
+        action_ids: actions,
+        preview_expires_at: time(fail === 'expired' ? -1 : 300),
+        expires_at: time(1800),
+      }
+    if (path === put) {
+      if (fail === 'stale') {
+        current = view('read_only')
+        throw new client.ApiError(409, 'ACCESS_CHANGED', 'Changed')
+      }
+      if (fail === 'offline') throw new TypeError('offline')
+      const command = JSON.parse(String(request?.body))
+      current = view(command.mode)
+      return { request_id: command.request_id, access: current.access }
+    }
+    return {}
+  })
+  render(<MoldyHome />)
+  return {
+    user: userEvent.setup(),
+    previewId,
+    writes: (to: string) =>
+      calls.mock.calls
+        .filter(([path]) => path === to)
+        .map(([, request]) => JSON.parse(String(request?.body))),
+    replace: (next: typeof current) => {
+      current = next
+      fireEvent.focus(window)
+    },
+  }
+}
+const menu = (name: RegExp = /메인 대화 액세스/) => screen.findByRole('button', { name })
+async function pick(user: ReturnType<typeof userEvent.setup>, label: RegExp) {
+  await user.click(await menu())
+  await user.click(await screen.findByRole('menuitem', { name: label }))
+}
+it('sets a local preference without creating a main until the committed first send, including Korean composition', async () => {
+  const { user, writes } = arrange(view('standard', true))
+  const input = await screen.findByRole('textbox')
+  expect(
+    screen.getByText(/다음 답변에 사용할 모델은 Reader/, { selector: '.order-last' }),
+  ).toBeInTheDocument()
+  await user.type(input, '독서 모임')
+  fireEvent.compositionStart(input)
+  fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, isComposing: true })
+  fireEvent.compositionEnd(input)
+  expect(writes(sessions)).toHaveLength(0)
+  await pick(user, /읽기 전용/)
+  expect(writes(put)).toHaveLength(0)
+  expect(screen.getByRole('button', { name: '파일 첨부' })).toBeDisabled()
+  const trigger = await menu(/액세스 · 읽기 전용/)
+  trigger.focus()
+  await user.keyboard('{ArrowDown}')
+  expect(await screen.findByRole('menuitem', { name: /^전체 액세스/ })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await user.keyboard('{Escape}')
+  await user.click(input)
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(chat.submitDraftMessage).toHaveBeenCalledTimes(1))
+  expect(writes(sessions)).toEqual([
+    expect.objectContaining({ model_id: models[0].id, initial_access: 'read_only' }),
+  ])
+  expect(vi.mocked(chat.submitDraftMessage).mock.calls[0][2]).toMatchObject({
+    text: '독서 모임',
+    accessRevision: 'c'.repeat(64),
+  })
+  expect(await screen.findByTestId('revision')).toHaveTextContent('c'.repeat(64))
+  expect(screen.getAllByRole('button', { name: /메인 대화 액세스/ })).toHaveLength(1)
+})
+
+it('requires a separate explicit return from read-only, allows cancel and never replays a prompt', async () => {
+  const { user, writes } = arrange(view('read_only'))
+  await pick(user, /^기본 액세스/)
+  await user.click(await screen.findByRole('button', { name: '취소' }))
+  expect(writes(put)).toHaveLength(0)
+  await pick(user, /^기본 액세스/)
+  await user.click(await screen.findByRole('button', { name: '기본으로 전환' }))
+  await menu(/액세스 · 기본 액세스/)
+  expect(writes(put)).toEqual([
+    expect.objectContaining({ mode: 'standard', expected_revision: 'c'.repeat(64) }),
+  ])
+  expect(writes(preview)).toHaveLength(0)
+  expect(chat.submitDraftMessage).not.toHaveBeenCalled()
+})
+
+it('scopes the preview, starts unchecked even after cancel, confirms once and can revoke directly', async () => {
+  const { user, writes, previewId } = arrange()
+  const input = await screen.findByRole('textbox')
+  await user.type(input, '남을 문장')
+  for (const cancel of [true, false]) {
+    await pick(user, /전체 액세스/)
+    const allow = await screen.findByRole('button', { name: '선택한 작업 허용' })
+    const checkbox = screen.getByRole('checkbox')
+    expect(allow).toBeDisabled()
+    expect(checkbox).not.toBeChecked()
+    expect(screen.getByText(/독서 모임 · 미나/)).toBeVisible()
+    expect(writes(put)).toHaveLength(0)
+    await user.click(checkbox)
+    expect(allow).toBeEnabled()
+    if (cancel) await user.click(screen.getByRole('button', { name: '취소' }))
+    else await user.click(allow)
+  }
+  await menu(/액세스 · 전체 액세스/)
+  expect(writes(preview)).toHaveLength(2)
+  expect(writes(preview)[0]).toEqual({
+    expected_revision: 'a'.repeat(64),
+    main: {
+      main_generation: 0,
+      context_revision: 1,
+      checkpoint_id: null,
+      main_conversation_id: id,
+    },
+    conversation_id: id,
+    action_ids: actions,
+  })
+  expect(writes(put)).toEqual([
+    expect.objectContaining({ mode: 'full', preview_id: previewId, action_ids: actions }),
+  ])
+  expect(screen.getByTestId('revision')).toHaveTextContent('f'.repeat(64))
+  expect(input).toHaveValue('남을 문장')
+  await pick(user, /읽기 전용/)
+  await menu(/액세스 · 읽기 전용/)
+  expect(writes(put)[1]).toMatchObject({ mode: 'read_only', expected_revision: 'f'.repeat(64) })
+  expect(writes(put)[1]).not.toHaveProperty('preview_id')
+  expect(chat.submitDraftMessage).not.toHaveBeenCalled()
+})
+
+it.each(['stale', 'offline'] as const)(
+  'preserves text on %s with no automatic second update',
+  async (reason) => {
+    const { user, writes } = arrange(view(), reason)
+    const input = await screen.findByRole('textbox')
+    await user.type(input, '초안')
+    await pick(user, /전체 액세스/)
+    await user.click(await screen.findByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: '선택한 작업 허용' }))
+    await screen.findByText(
+      reason === 'stale' ? /다른 창에서 설정이 바뀌었어요/ : /설정을 확인할 수 없어요/,
+    )
+    await menu(reason === 'stale' ? /액세스 · 읽기 전용/ : /액세스 · 기본 액세스/)
+    expect(input).toHaveValue('초안')
+    expect(writes(put)).toHaveLength(1)
+  },
+)
+
+it('does not open a stale preview and keeps a restricted policy explanatory', async () => {
+  const { user, writes, replace } = arrange(view(), 'expired')
+  await pick(user, /전체 액세스/)
+  await screen.findByText(/허용 시간이 끝났어요/)
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  replace(view('standard', false, 'policy'))
+  await waitFor(() =>
+    expect(screen.getByText(/현재 승인 정책/, { selector: '.sr-only' })).toBeInTheDocument(),
+  )
+  await user.click(await menu())
+  expect(await screen.findByRole('menuitem', { name: /현재 승인 정책/ })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  expect(writes(put)).toHaveLength(0)
+})
+
+it('blocks an unsupported mode on a capable server but never exposes elevation on legacy servers', async () => {
+  const invalid = view()
+  invalid.access.revision = 'invalid'
+  const { replace } = arrange(invalid)
+  await screen.findByText(/설정을 확인할 수 없어요/)
+  expect(screen.getByRole('button', { name: 'submit' })).toBeDisabled()
+  const legacy = view()
+  legacy.capabilities.access_v1 = false
+  replace(legacy)
+  expect(await screen.findByText(/이 서버에서는/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: /메인 대화 액세스/ })).toBeNull()
+})
+
+it('announces the final five minutes once and blocks at expiration until the refreshed state arrives', async () => {
+  const { writes } = arrange(view('full'))
+  await menu(/액세스 · 전체 액세스/)
+  vi.useFakeTimers()
+  const next = view('full')
+  next.access.expires_at = time(301)
+  const handle = vi.spyOn(client, 'apiFetch')
+  handle.mockResolvedValueOnce(next)
+  await act(async () => {
+    fireEvent.focus(window)
+    await vi.advanceTimersByTimeAsync(20)
+  })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000)
+  })
+  expect(screen.getAllByText(/전체 액세스가 5분 안에/)).toHaveLength(1)
+  handle.mockImplementationOnce(() => new Promise(() => {}))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300000)
+  })
+  expect(screen.getByRole('button', { name: 'submit' })).toBeDisabled()
+  expect(writes(put)).toHaveLength(0)
+})
+
+it('reuses exactly the same session receipt after a dropped response across an intervening refresh', async () => {
+  const { user, replace, writes } = arrange(view('standard', true))
+  const input = await screen.findByRole('textbox')
+  await user.type(input, '정리해 줘')
+  vi.spyOn(client, 'apiFetch').mockRejectedValueOnce(new TypeError('lost reply'))
+  await user.click(screen.getByRole('button', { name: '보내기' }))
+  expect(writes(sessions)).toHaveLength(1)
+  replace(view())
+  await waitFor(() => expect(screen.queryByRole('combobox', { name: '대화 모델' })).toBeNull())
+  expect(input).toHaveValue('정리해 줘')
+  expect(chat.submitDraftMessage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: '보내기' }))
+  await waitFor(() => expect(chat.submitDraftMessage).toHaveBeenCalledTimes(1))
+  expect(writes(sessions)).toHaveLength(2)
+  expect(writes(sessions)[1]).toEqual(writes(sessions)[0])
+})
+
+it('preserves the first typed question and blocks send when another tab creates the main and changes access', async () => {
+  const { user, replace, writes } = arrange(view('standard', true))
+  const input = await screen.findByRole('textbox')
+  await user.type(input, '작성하던 첫 질문')
+  replace(view('read_only'))
+  expect(await screen.findByText(/다른 창에서 첫 대화를/)).toBeVisible()
+  expect(input).toHaveValue('작성하던 첫 질문')
+  await menu(/액세스 · 읽기 전용/)
+  expect(writes(sessions)).toHaveLength(0)
+  expect(chat.submitDraftMessage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: '보내기' }))
+  await screen.findByText(/다른 창에서 설정이 바뀌었어요/)
+  expect(chat.submitDraftMessage).not.toHaveBeenCalled()
+  expect(input).toHaveValue('작성하던 첫 질문')
+})

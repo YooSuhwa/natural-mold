@@ -1,0 +1,181 @@
+'use client'
+
+import { useId } from 'react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@/components/ui/button'
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  PopoverDescription,
+} from '@/components/ui/popover'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import type { MainContext } from '@/lib/ag-ui/moldy-agent-input'
+import { AccessChoice, AccessNotice } from './access-choice'
+import type { MainAccess } from './main-access'
+import { MainModelChoice } from './model-choice'
+
+export type ComposerSettings = {
+  access: MainAccess
+  main?: MainContext
+  organization: string
+  user: string
+  home: {
+    models: { id: string; display_name: string }[]
+    model_options?: { id: string; display_name: string }[]
+    execution_conversation_id: string | null
+    model_selection?: string
+  }
+  disabled: boolean
+}
+
+function Model({
+  home,
+  access,
+  main,
+  disabled,
+  initial,
+  separate,
+}: ComposerSettings & {
+  initial?: { model: string; choose: (value: string) => void }
+  separate?: boolean
+}) {
+  const t = useTranslations('moldyHome')
+  const copy = useTranslations('moldyHome.access')
+  const hint = useId()
+  const conversation = home.execution_conversation_id
+  const current = home.models[0]
+  if (!separate && main && conversation && home.model_options?.length && home.model_selection) {
+    return (
+      <MainModelChoice
+        key={JSON.stringify([conversation, main, home.model_selection])}
+        current={current?.id}
+        options={home.model_options}
+        selection={home.model_selection}
+        conversation={conversation}
+        main={main}
+        disabled={disabled || access.pending}
+        refresh={access.refresh}
+        onSaving={access.setModelSaving}
+        onChange={access.changed}
+      />
+    )
+  }
+  if (!current) return null
+  const auto = !!initial && !conversation
+  const selected = initial && home.models.find((item) => item.id === initial.model)
+  const name = (selected || current).display_name
+  const description = copy(auto ? 'next' : 'current', { name })
+  if (auto && home.models.length > 1) {
+    return (
+      <>
+        <span id={hint} className="sr-only">
+          {description}
+        </span>
+        <Select
+          value={selected ? initial.model : 'auto'}
+          disabled={disabled}
+          onValueChange={(value) => {
+            if (value) initial.choose(value)
+          }}
+          items={[
+            { value: 'auto', label: copy('auto') },
+            ...home.models.map((item) => ({ value: item.id, label: item.display_name })),
+          ]}
+        >
+          <SelectTrigger
+            aria-label={t('model')}
+            aria-describedby={hint}
+            className="min-h-11 min-w-0 max-w-40 border-transparent bg-transparent px-2 hover:bg-accent dark:bg-transparent"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent
+            side="top"
+            align="start"
+            alignItemWithTrigger={false}
+            className="w-fit max-w-full"
+          >
+            <SelectItem value="auto" className="min-h-11 whitespace-normal break-words">
+              {copy('auto')} · {current.display_name}
+            </SelectItem>
+            {home.models.map((item) => (
+              <SelectItem
+                key={item.id}
+                value={item.id}
+                className="min-h-11 whitespace-normal break-all"
+              >
+                {item.display_name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </>
+    )
+  }
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label={copy('fixed', { name })}
+            className="min-h-11 min-w-0 max-w-40 px-2"
+          />
+        }
+      >
+        <span className="truncate">
+          {auto ? copy('auto') + ' · ' : ''}
+          {name}
+        </span>
+      </PopoverTrigger>
+      <PopoverContent className="w-60 p-3">
+        <PopoverDescription className="text-sm break-all">{description}</PopoverDescription>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export function ComposerControls(
+  props: ComposerSettings & {
+    initial?: { model: string; choose: (value: string) => void }
+    separate?: boolean
+  },
+) {
+  const { access, organization, user, home, disabled, separate } = props
+  const t = useTranslations('moldyHome.access')
+  return (
+    <>
+      <div
+        data-main-settings
+        className="flex min-w-0 max-w-full flex-wrap items-center gap-0.5 text-muted-foreground"
+      >
+        <Model {...props} />
+        {!separate && (
+          <AccessChoice
+            access={access}
+            organization={organization}
+            user={user}
+            disabled={disabled}
+          />
+        )}
+      </div>
+      {props.initial &&
+        !home.execution_conversation_id &&
+        props.initial.model === 'auto' &&
+        home.models.length > 1 && (
+          <span className="order-last w-full px-2 text-xs break-all text-muted-foreground">
+            {t('next', { name: home.models[0].display_name })}
+          </span>
+        )}
+      {!separate && <AccessNotice access={access} />}
+    </>
+  )
+}

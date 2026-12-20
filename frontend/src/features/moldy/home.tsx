@@ -19,7 +19,8 @@ import {
 import { useInlineChoices } from '@/components/chat/context/inline-choices'
 import { ResourceLink, type SkillPair } from './resource-link'
 import { SearchSheet } from './search'
-import { MainModelChoice } from './model-choice'
+import { ComposerControls, type ComposerSettings } from './composer-controls'
+import { accessNotice, useMainAccess } from './main-access'
 import { PrivateDialog } from './private'
 import { WorkSheet } from './work'
 import { Activity, useMemo, useRef, useState, useCallback, useEffect } from 'react'
@@ -36,13 +37,6 @@ import { conversationAccessDenied } from '@/lib/chat-runs/conversation-access'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { Button, buttonVariants } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { moldyQueryKeys } from '@/lib/query-keys/moldy'
@@ -66,12 +60,14 @@ type Address = {
   context_revision: number | null
   checkpoint_id: string | null
   capabilities: {
+    access_v1?: boolean
     composer_refs_v1?: boolean
     main_context_v1: boolean
     protected_text_actions: string[]
   }
 }
 type Home = Address & {
+  access?: unknown
   handover_required?: boolean
   skill_pair?: SkillPair
   proposal?: Proposal
@@ -87,7 +83,7 @@ type Home = Address & {
   model_options?: { id: string; display_name: string }[]
   model_selection?: string
 }
-type Session = Address & { conversation_id: string; url: string }
+type Session = Address & { access_revision?: string; conversation_id: string; url: string }
 
 function mainFor(address: Address) {
   if (!address.capabilities.main_context_v1) throw new Error('Missing main context support')
@@ -106,7 +102,15 @@ export function MoldyHome() {
   const orgId = org.activeOrganization?.id
   if (org.isError) return <ApiErrorState error={org.error} onRetry={() => void org.refetch()} />
   if (!user || !orgId) return <Skeleton className="h-24 w-full" />
-  return <ScopedHome key={user.id + orgId} owner={user.id} orgId={orgId} />
+  return (
+    <ScopedHome
+      key={user.id + orgId}
+      owner={user.id}
+      orgId={orgId}
+      label={user.display_name || user.name || ''}
+      organization={org.activeOrganization?.name ?? ''}
+    />
+  )
 }
 
 function useMainUpdates(execution: string | null | undefined, refresh: () => Promise<unknown>) {
@@ -157,8 +161,19 @@ function useMainUpdates(execution: string | null | undefined, refresh: () => Pro
   }
 }
 
-function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
+function ScopedHome({
+  owner,
+  orgId,
+  label,
+  organization,
+}: {
+  owner: string
+  orgId: string
+  label: string
+  organization: string
+}) {
   const t = useTranslations('moldyHome')
+  const [editing, setEditing] = useState(false)
   const [keepDraft, setKeepDraft] = useState(false)
   const [recovery, setRecovery] = useState<{
     text: string
@@ -188,7 +203,7 @@ function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
     if (denied || !home?.execution_conversation_id || home.status === 'restricted')
       handoverDraft.take()
   }, [denied, home, handoverDraft])
-  const binding = useMemo(
+  const currentBinding = useMemo(
     () =>
       home?.execution_conversation_id && home.capabilities.main_context_v1
         ? {
@@ -245,21 +260,60 @@ function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
         : null,
     [home, refreshHome, recovery, handoverDraft],
   )
+  const access = useMainAccess({
+    supported: home?.capabilities.access_v1,
+    value: home?.access,
+    generation: home?.main_generation,
+    main: currentBinding?.main,
+    conversation: home?.execution_conversation_id,
+    failed: query.isError,
+    fetching: query.isFetching,
+    refresh: refreshHome,
+  })
   const updates = useMainUpdates(home?.execution_conversation_id, refreshHome)
   if (query.isError && (!home || denied))
     return <ApiErrorState error={query.error} onRetry={() => void query.refetch()} />
   if (!home) return <Skeleton className="h-24 w-full" />
+  const settings: ComposerSettings = {
+    home,
+    main: currentBinding?.main,
+    access,
+    organization,
+    user: label,
+    disabled: sending,
+  }
+  const binding = currentBinding && {
+    ...currentBinding,
+    accessRevision: access.supported ? access.view?.revision : undefined,
+    readOnlyAccess: access.readOnly,
+    blockSubmission: access.blocked || home.status !== 'ready',
+    composerControls: home.status === 'ready' ? <ComposerControls {...settings} /> : undefined,
+    onAccessConflict: (code: string, text?: string) => {
+      access.conflict(code)
+      if (text && home.agent_id)
+        setRecovery({
+          text,
+          execution: currentBinding.executionId,
+          mainId: currentBinding.main.main_conversation_id,
+          generation: currentBinding.main.main_generation,
+          agent: home.agent_id,
+          revision: currentBinding.main.context_revision,
+        })
+    },
+  }
   const execution = home.execution_conversation_id
   const ready = home.status === 'ready' && home.capabilities.main_context_v1
   const keepEditor =
-    home.status === 'setup_required' && (keepDraft || (execution && binding && !separate))
+    home.status === 'setup_required' &&
+    (editing || keepDraft || (execution && binding && !separate))
   const composer = {
     scope: JSON.stringify([orgId, owner, home.main_generation]),
     home,
+    settings,
     sending,
     setSending,
     setKeepDraft,
-    refresh: () => query.refetch(),
+    refresh: refreshHome,
   }
   return (
     <section
@@ -371,17 +425,10 @@ function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
             />
           </div>
         )}
-      {execution && binding && !separate && home.model_options && home.model_selection && (
-        <MainModelChoice
-          key={JSON.stringify([execution, binding.main, home.model_selection])}
-          current={home.models[0]?.id}
-          options={home.model_options}
-          selection={home.model_selection}
-          conversation={execution}
-          main={binding.main}
-          disabled={sending}
-          refresh={refreshHome}
-        />
+      {home.status === 'setup_required' && !separate && !keepDraft && home.model_selection && (
+        <div className="flex flex-wrap items-center gap-1">
+          <ComposerControls {...settings} />
+        </div>
       )}
       {ready &&
         execution &&
@@ -426,7 +473,7 @@ function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
       {(ready || keepEditor) && (
         <>
           <Activity mode={separate ? 'hidden' : 'visible'}>
-            {execution && binding && home.agent_id && (separate || !keepDraft) ? (
+            {execution && binding && home.agent_id && !editing && (separate || !keepDraft) ? (
               <JotaiProvider key={JSON.stringify([orgId, owner, execution, binding.main])}>
                 <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -458,6 +505,7 @@ function ScopedHome({ owner, orgId }: { owner: string; orgId: string }) {
               <FirstMessage
                 {...composer}
                 separate={false}
+                setEditing={setEditing}
                 onNew={keepDraft ? undefined : newTopic}
                 keepDraft={!separate && keepDraft}
               />
@@ -495,8 +543,17 @@ function useFirstQuestions(scope: string, enabled: boolean) {
   return [...suggestions, ...(['summary', 'report', 'help'] as const)].slice(0, 3)
 }
 
-type Attempt = { requestId: string; commandId: string; session?: Session; attachmentId?: string }
+type Attempt = {
+  body?: string
+  initialMode?: string
+  requestId: string
+  commandId: string
+  session?: Session
+  attachmentId?: string
+}
 function FirstMessage({
+  settings,
+  setEditing,
   onNew,
   scope,
   home,
@@ -507,6 +564,8 @@ function FirstMessage({
   keepDraft,
   refresh,
 }: {
+  settings: ComposerSettings
+  setEditing?: (value: boolean) => void
   onNew?: () => void
   home: Home
   separate: boolean
@@ -518,6 +577,10 @@ function FirstMessage({
   refresh: () => Promise<unknown>
 }) {
   const t = useTranslations('moldyHome')
+  const { access } = settings
+  const accessText = useTranslations('moldyHome.access')
+  const readOnly = !separate && access.readOnly
+  const blocked = !separate && access.blocked
   const chatText = useTranslations('chat.page')
   const gateText = useTranslations('chat.page.recovery')
   const router = useRouter()
@@ -552,10 +615,13 @@ function FirstMessage({
   const draft = useCommandDraft(text, Boolean(file) || references.length > 0)
   const [commandError, setCommandError] = useState<string>()
   const [help, setHelp] = useState<string>()
-  const openFilePicker = () => picker?.click()
+  const canAttach = !!adapter && !readOnly && !blocked
+  const openFilePicker = () => {
+    if (canAttach) picker?.click()
+  }
   const commands = createChatCommands(
     {
-      openFilePicker,
+      openFilePicker: canAttach ? openFilePicker : undefined,
       createNewConversation: onNew,
       openHelp: setHelp,
     },
@@ -563,6 +629,8 @@ function FirstMessage({
     tCommands('unavailable'),
   )
   function edit() {
+    setEditing?.(true)
+    if (!separate) access.clear()
     setCommandError(undefined)
     setHelp(undefined)
     attempt.current = undefined
@@ -579,7 +647,7 @@ function FirstMessage({
     onRefs: () => {},
     resources: references.length,
     picker: {
-      attach: adapter ? openFilePicker : undefined,
+      attach: canAttach ? openFilePicker : undefined,
       addReference: (value) => {
         const result = addResourceContextReference(references, value)
         if (result.kind === 'added') {
@@ -592,7 +660,16 @@ function FirstMessage({
     suppressTriggers: draft.hidden || (draft.recognized && !file),
   })
   async function send(plain = false) {
-    if (home.status !== 'ready' || !text.trim() || busy.current || mustEdit || changed) return
+    if (
+      blocked ||
+      (readOnly && file) ||
+      home.status !== 'ready' ||
+      !text.trim() ||
+      busy.current ||
+      mustEdit ||
+      changed
+    )
+      return
     if (!plain && draft.leading && !choices.refs) {
       if (!draft.recognized) {
         draft.askPlain()
@@ -615,31 +692,67 @@ function FirstMessage({
     busy.current = true
     setSending(true)
     setError(undefined)
+    setEditing?.(true)
+    if (
+      !separate &&
+      access.first &&
+      attempt.current &&
+      attempt.current.initialMode !== access.initialMode
+    )
+      attempt.current = undefined
     const current: Attempt = attempt.current ?? {
+      initialMode: access.initialMode,
       requestId: crypto.randomUUID(),
       commandId: newWebCommandId(),
     }
     attempt.current = current
     try {
+      current.body ??= JSON.stringify({
+        request_id: current.requestId,
+        mode: separate ? 'separate' : 'main',
+        intent: file ? 'upload' : 'send',
+        ...(!separate && { expected_generation: home.main_generation }),
+        ...(!separate &&
+          access.supported &&
+          !home.execution_conversation_id && { initial_access: access.initialMode }),
+        ...(!home.execution_conversation_id &&
+          (model !== 'auto' || access.supported) && {
+            model_id: model !== 'auto' ? model : home.models[0]?.id,
+          }),
+      })
       current.session ??= await apiFetch<Session>('/api/moldy/sessions', {
         method: 'POST',
-        body: JSON.stringify({
-          request_id: current.requestId,
-          mode: separate ? 'separate' : 'main',
-          intent: file ? 'upload' : 'send',
-          ...(!separate && { expected_generation: home.main_generation }),
-          ...(model !== 'auto' && !home.execution_conversation_id && { model_id: model }),
-        }),
+        body: current.body,
       })
       if (!isOrgScopeCurrent(scope)) return
       const session = current.session
-      if (file && !current.attachmentId) current.attachmentId = (await uploadFile(file)).id
-      if (!isOrgScopeCurrent(scope)) return
       const conversationId = separate ? session.conversation_id : session.execution_conversation_id
       if (!conversationId) throw new Error('Missing execution conversation')
+      const revision = !separate && access.supported ? session.access_revision : undefined
+      if (!separate && access.supported && home.main_generation !== session.main_generation)
+        throw new ApiError(409, 'ACCESS_CHANGED', accessText('changed'))
+      if (
+        !separate &&
+        access.supported &&
+        (!session.capabilities.access_v1 ||
+          !revision ||
+          (home.execution_conversation_id &&
+            (conversationId !== home.execution_conversation_id ||
+              revision !== access.view?.revision)))
+      ) {
+        throw new ApiError(409, 'ACCESS_CHANGED', accessText('changed'))
+      }
+      if (file && !current.attachmentId)
+        current.attachmentId = (
+          revision
+            ? await uploadFile(file, undefined, { conversationId, accessRevision: revision })
+            : await uploadFile(file)
+        ).id
+      if (!isOrgScopeCurrent(scope)) return
       if ((choices.refs || references.length) && !session.capabilities.composer_refs_v1)
         throw new Error('Selection unavailable')
       await submitDraftMessage(conversationId, separate ? undefined : mainFor(session), {
+        ...(revision && { accessRevision: revision }),
         ...(choices.refs ? { composerRefs: choices.refs } : {}),
         ...(references.length ? { resourceContext: { resources: references } } : {}),
         id: current.commandId,
@@ -648,12 +761,19 @@ function FirstMessage({
       })
       if (!isOrgScopeCurrent(scope)) return
       if (separate) router.push(session.url)
-      else await refresh()
+      else {
+        await refresh()
+        setEditing?.(false)
+      }
       setKeepDraft(false)
     } catch (reason) {
       if (isOrgScopeCurrent(scope)) {
         setKeepDraft(true)
         setError(reason)
+        if (reason instanceof ApiError && reason.code?.startsWith('ACCESS_')) {
+          attempt.current = undefined
+          await refresh()
+        }
         const gate = conversationGateFailureFromError(reason)
         if (gate && gate.notice !== 'gate_unavailable')
           setRejected({ text: text.trim(), file, error: reason })
@@ -663,12 +783,25 @@ function FirstMessage({
       setSending(false)
     }
   }
-  const changed = !failure && error instanceof ApiError && [404, 409].includes(error.status)
+  const accessError =
+    error instanceof ApiError && error.code?.startsWith('ACCESS_')
+      ? accessNotice(error.code)
+      : undefined
+  const changed =
+    !accessError && !failure && error instanceof ApiError && [404, 409].includes(error.status)
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto my-auto flex w-full max-w-2xl flex-col gap-4 py-6">
+      <div className="mx-auto my-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 py-6">
         <h2 className="text-heading">{t('title')}</h2>
-        <div className="flex flex-col gap-3 rounded-lg border bg-card p-3">
+        {!separate && home.execution_conversation_id && !keepDraft && !sending && (
+          <p role="status" className="text-body">
+            {accessText('newDraft')}
+          </p>
+        )}
+        <div
+          data-moldy-first-composer
+          className="moldy-chat-card flex min-w-0 flex-col gap-2 p-2 @container"
+        >
           {choices.panel}
           <ResourceContextChips
             references={references}
@@ -686,6 +819,7 @@ function FirstMessage({
           />
           <Textarea
             ref={input}
+            className="min-h-16 resize-none border-0 bg-transparent px-3.5 py-2.5 shadow-none dark:bg-transparent"
             value={text}
             disabled={sending}
             aria-label={t('hint')}
@@ -763,7 +897,7 @@ function FirstMessage({
               accept={adapter?.accept}
               onChange={(event) => {
                 const selected = event.target.files?.[0]
-                if (selected) {
+                if (selected && canAttach) {
                   edit()
                   setFile(selected)
                 }
@@ -773,43 +907,41 @@ function FirstMessage({
             <Button
               className="transition-colors"
               variant="ghost"
-              disabled={sending || !adapter}
+              disabled={sending || !canAttach}
               onClick={openFilePicker}
             >
               <PaperclipIcon aria-hidden />
               {t('attach')}
             </Button>
-            {!home.execution_conversation_id && (
-              <Select
-                value={model}
-                disabled={sending}
-                onValueChange={(value) => {
-                  if (value) {
+            {!(
+              home.status === 'setup_required' &&
+              !separate &&
+              !keepDraft &&
+              home.model_selection
+            ) && (
+              <ComposerControls
+                {...settings}
+                separate={separate}
+                initial={{
+                  model,
+                  choose: (value) => {
                     edit()
                     setModel(value)
-                  }
+                  },
                 }}
-                items={[
-                  { value: 'auto', label: t('auto') },
-                  ...home.models.map((item) => ({ value: item.id, label: item.display_name })),
-                ]}
-              >
-                <SelectTrigger aria-label={t('model')} className="min-w-0 max-w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="auto">{t('auto')}</SelectItem>
-                  {home.models.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.display_name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
             )}
             <Button
               className="ml-auto transition-colors"
-              disabled={home.status !== 'ready' || sending || !text.trim() || changed || mustEdit}
+              disabled={
+                blocked ||
+                !!(readOnly && file) ||
+                home.status !== 'ready' ||
+                sending ||
+                !text.trim() ||
+                changed ||
+                mustEdit
+              }
               onClick={() => void send()}
             >
               <ArrowUpIcon aria-hidden />
@@ -817,7 +949,16 @@ function FirstMessage({
             </Button>
           </div>
         </div>
-        {failure ? (
+        {readOnly && file && (
+          <p role="status" className="text-body">
+            {accessText('readFile')}
+          </p>
+        )}
+        {accessError ? (
+          <p role="alert" className="text-body">
+            {accessText(accessError)}
+          </p>
+        ) : failure ? (
           <div role="alert" className="space-y-2 text-body">
             <p>{stalePolicy ? t('policyChanged') : gateText(failure.notice)}</p>
             {canRetry ? (
@@ -883,6 +1024,7 @@ function FirstMessage({
               setFile(undefined)
               setText('')
               setRejected(undefined)
+              setEditing?.(false)
               setKeepDraft(false)
               input.current?.focus()
             }}

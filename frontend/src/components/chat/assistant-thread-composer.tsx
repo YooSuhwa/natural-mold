@@ -168,6 +168,9 @@ export function ThreadComposer({
         }
       : undefined
   const hasAttachments = useAuiState((s) => !!s.composer.attachments?.length)
+  const canAttach = enableAttachments && !binding?.readOnlyAccess && !binding?.blockSubmission
+  const blocked = Boolean(binding?.blockSubmission || (binding?.readOnlyAccess && hasAttachments))
+  const canSteer = enableRunSteer && !binding?.readOnlyAccess && !blocked
   const resourceContext = useResourceContextComposer(
     resourceContextResetKey,
     isSideChat ? sideChat.draft.current?.references : undefined,
@@ -198,18 +201,20 @@ export function ThreadComposer({
     }
   }, [agUi, aui, tQueue])
   const sendToQueue = (steer: boolean) => {
+    if (blocked || (steer && !canSteer)) return
     if (serverQueueSend) void serverQueueSend(steer)
     else aui.composer.send({ steer })
   }
   const runSteer = useRunSteerSubmission(
     conversationId ?? '',
     resourceContext.references,
-    enableRunSteer && Boolean(conversationId) && steerAllowed,
+    canSteer && Boolean(conversationId) && steerAllowed,
     approvalRunId,
     { attachmentAdapter: agUi?.attachmentAdapter, clearReferences: resourceContext.clear },
   )
   const [applyNowOpen, setApplyNowOpen] = useState(false)
   const applyNow = () => {
+    if (!canSteer) return
     if (aui.composer.getState().runConfig.custom?.moldy_refs) {
       toast.error(tChoice('choiceQueue'))
       return
@@ -229,7 +234,7 @@ export function ThreadComposer({
     approvalRunId || steerOnly
       ? applyNow
       : serverQueueSend || runtimeQueue
-        ? (now: boolean) => (now && enableRunSteer ? applyNow() : sendToQueue(false))
+        ? (now: boolean) => (now && canSteer ? applyNow() : sendToQueue(false))
         : undefined
   const resourceCandidates = useResourceContextCandidates({
     conversationId: resourceConversationId,
@@ -277,7 +282,7 @@ export function ThreadComposer({
       {
         ...commandActions,
         openFilesRail: resourceConversationId ? openFilesPanel : undefined,
-        openFilePicker: enableAttachments ? openFilePicker : undefined,
+        openFilePicker: canAttach ? openFilePicker : undefined,
         retryLastFailedInput,
         stopRunAndPauseQueue: canStop ? stop : undefined,
         openHelp: (argument) => aui.composer.setText(`/${argument}`),
@@ -290,7 +295,7 @@ export function ThreadComposer({
     commandActions,
     commandCopy,
     resourceConversationId,
-    enableAttachments,
+    canAttach,
     canStop,
     stop,
     openFilesPanel,
@@ -300,6 +305,12 @@ export function ThreadComposer({
   ])
 
   function runCommand(): boolean {
+    if (blocked) {
+      toast.message(
+        tChoice(binding?.readOnlyAccess && hasAttachments ? 'access.readFile' : 'access.wait'),
+      )
+      return true
+    }
     const current = aui.composer.getState()
     if (
       !draft.leading ||
@@ -332,7 +343,7 @@ export function ThreadComposer({
     return true
   }
   function sendPlain() {
-    if (aui.composer.getState().text !== draftText) return
+    if (blocked || aui.composer.getState().text !== draftText) return
     draft.clearChoice()
     if (keySend) keySend(false)
     else aui.composer.send()
@@ -343,6 +354,7 @@ export function ThreadComposer({
     <ComposerPrimitive.Root
       className="moldy-chat-card relative z-20 overflow-visible @container"
       data-moldy-thread-composer
+      data-moldy-main-composer={binding ? true : undefined}
       onSubmit={(event) => {
         if (runCommand()) {
           event.preventDefault()
@@ -378,9 +390,7 @@ export function ThreadComposer({
       )}
       {enableMessageQueue && queueController ? (
         <ServerMessageQueuePanel
-          steerRunId={
-            enableRunSteer && steerAllowed ? (approvalRunId ?? steerTarget?.activeRunId) : null
-          }
+          steerRunId={canSteer && steerAllowed ? (approvalRunId ?? steerTarget?.activeRunId) : null}
           waitingForApproval={Boolean(approvalRunId)}
           conversationId={conversationId}
           watching={isRunning || Boolean(steerTarget?.approvalRunId)}
@@ -434,7 +444,7 @@ export function ThreadComposer({
               }
             />
           )}
-          {resourceConversationId && (
+          {resourceConversationId && !binding?.readOnlyAccess && !binding?.blockSubmission && (
             <DocumentEditor
               key={resourceConversationId}
               conversationId={resourceConversationId}
@@ -455,6 +465,11 @@ export function ThreadComposer({
       {enableAttachments && (
         <ComposerPrimitive.Attachments>{() => <AttachmentChip />}</ComposerPrimitive.Attachments>
       )}
+      {binding?.readOnlyAccess && hasAttachments && (
+        <p role="status" className="px-3 text-sm">
+          {tChoice('access.readFile')}
+        </p>
+      )}
       <div className="relative">
         <ChatComposerTriggers
           inline={
@@ -465,7 +480,7 @@ export function ThreadComposer({
                   picker: {
                     conversation: choiceScope,
                     main: binding?.main,
-                    attach: enableAttachments ? openFilePicker : undefined,
+                    attach: canAttach ? openFilePicker : undefined,
                     resourcesLoading: resourceCandidates.isLoading,
                     resourcesError: resourceCandidates.hasError,
                   },
@@ -492,12 +507,12 @@ export function ThreadComposer({
           <QuoteComposerBridge
             context={resourceContext}
             inputRef={composerTextareaRef}
-            queueSend={serverQueueSend}
+            queueSend={blocked ? undefined : serverQueueSend}
           />
           <ConnectionComposerBridge
             addReference={resourceContext.add}
-            queueSend={serverQueueSend}
-            sendQueued={agUi && enableMessageQueue ? sendQueued : undefined}
+            queueSend={blocked ? undefined : serverQueueSend}
+            sendQueued={!blocked && agUi && enableMessageQueue ? sendQueued : undefined}
           />
           {resourceContext.notes.length > 0 && (
             <DocumentAnnotationChip
@@ -522,6 +537,7 @@ export function ThreadComposer({
               enableRuntimeQueue={enableMessageQueue}
               queueSend={keySend}
               runningEnter={runningEnter}
+              addAttachmentOnPaste={!binding || canAttach}
               onPaste={draft.onPaste}
               onChange={draft.onChange}
               beforeTrigger={draft.beforeTrigger}
@@ -557,7 +573,7 @@ export function ThreadComposer({
             variant="outline"
             size="sm"
             type="button"
-            disabled={isSubmitting}
+            disabled={blocked || isSubmitting}
             onClick={sendPlain}
           >
             {tCommands('sendAsText')}
@@ -569,7 +585,7 @@ export function ThreadComposer({
         className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-1">
-          {enableAttachments && agUi?.attachmentAdapter ? (
+          {canAttach && agUi?.attachmentAdapter ? (
             <>
               <input
                 key={conversationId}
@@ -602,7 +618,7 @@ export function ThreadComposer({
               </IconButton>
             </>
           ) : (
-            enableAttachments && (
+            canAttach && (
               <ComposerPrimitive.AddAttachment asChild>
                 <IconButton
                   ref={setAttachmentButton}
@@ -617,6 +633,7 @@ export function ThreadComposer({
               </ComposerPrimitive.AddAttachment>
             )
           )}
+          {binding?.composerControls}
           <ComposerDictationControl
             availability={dictationAvailability}
             focusKey={focusKey}
@@ -667,7 +684,7 @@ export function ThreadComposer({
             </span>
           )}
           <AuiIf condition={(s) => !s.thread.isRunning && !serverQueueSend && !approvalRunId}>
-            <ComposerPrimitive.Send asChild>
+            <ComposerPrimitive.Send asChild disabled={blocked}>
               <IconButton
                 type="submit"
                 onClickCapture={(event) => {
@@ -693,17 +710,17 @@ export function ThreadComposer({
                   onSend={(steer) => {
                     if (!runCommand()) sendToQueue(steer)
                   }}
-                  pending={isSubmitting}
+                  pending={blocked || isSubmitting}
                 />
               )}
-              {enableRunSteer && (enableMessageQueue || runSteer.visible) && (
+              {canSteer && (enableMessageQueue || runSteer.visible) && (
                 <ApplyNowControl
                   allowRestart={enableMessageQueue && !approvalRunId}
                   open={applyNowOpen}
                   onOpenChange={setApplyNowOpen}
                   steer={runSteer}
                   onInterrupt={() => sendToQueue(true)}
-                  pending={isSubmitting}
+                  pending={blocked || isSubmitting}
                 />
               )}
             </>
