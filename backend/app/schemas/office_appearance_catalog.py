@@ -1,0 +1,116 @@
+from typing import Final, Literal
+
+OfficeShape = Literal[
+    "normal",
+    "tall",
+    "chubby",
+    "mini",
+]
+
+OfficeTop = Literal[
+    "sprout",
+    "flower",
+    "antenna",
+    "none",
+]
+
+OfficeHead = Literal[
+    "none",
+    "mailcap",
+    "headphones",
+    "hardhat",
+    "beret",
+    "crown",
+    "ribbon",
+    "beanie",
+    "party",
+    "chef",
+]
+
+OfficeFace = Literal[
+    "none",
+    "glasses",
+    "sunglasses",
+    "monocle",
+    "heart",
+]
+
+OfficeNeck = Literal[
+    "none",
+    "bowtie",
+    "scarf",
+    "tie",
+    "bell",
+]
+
+OfficeHand = Literal[
+    "none",
+    "book",
+    "mug",
+    "wrench",
+    "magnifier",
+    "pencil",
+    "pea-pod-cushion",
+    "leaf-coaster",
+]
+
+TINT_PRESETS: Final = (
+    "#5fd6b4",
+    "#4cc3c9",
+    "#8fd36a",
+    "#7cbcf0",
+    "#b49ce0",
+    "#ffaf85",
+    "#f6a3c6",
+    "#f0d264",
+    "#9aa3ad",
+)
+
+EMPLOYEE_TINTS: Final = (
+    "#68c9a6",
+    "#74b8ca",
+    "#a9bd76",
+    "#dba877",
+    "#b098ce",
+    "#efa8ad",
+)
+
+ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
+    "top": {
+        "sprout": ("새싹", "office"),
+        "flower": ("꽃", "office"),
+        "antenna": ("안테나", "office"),
+    },
+    "head": {
+        "mailcap": ("우편모자", "office"),
+        "headphones": ("헤드폰", "office"),
+        "hardhat": ("안전모", "office"),
+        "beret": ("베레모", "office"),
+        "crown": ("왕관", "office"),
+        "ribbon": ("리본", "office"),
+        "beanie": ("털모자", "office"),
+        "party": ("고깔모자", "office"),
+        "chef": ("셰프모자", "office"),
+    },
+    "face": {
+        "glasses": ("동그란 안경", "office"),
+        "sunglasses": ("선글라스", "office"),
+        "monocle": ("외눈 안경", "office"),
+        "heart": ("하트 안경", "office"),
+    },
+    "neck": {
+        "bowtie": ("보타이", "office"),
+        "scarf": ("목도리", "office"),
+        "tie": ("넥타이", "office"),
+        "bell": ("방울", "office"),
+    },
+    "hand": {
+        "book": ("책", "office"),
+        "mug": ("머그컵", "office"),
+        "wrench": ("렌치", "office"),
+        "magnifier": ("돋보기", "office"),
+        "pencil": ("연필", "office"),
+        "pea-pod-cushion": ("완두 꼬투리 쿠션", "office"),
+        "leaf-coaster": ("두 잎 펠트 컵받침", "office"),
+    },
+}

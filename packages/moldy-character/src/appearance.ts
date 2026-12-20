@@ -1,17 +1,9 @@
 import { z } from 'zod'
+import { APPEARANCE_OPTIONS, CATALOG_ITEMS, EMPLOYEE_TINTS, TINT_PRESETS } from './catalog.generated'
 
-export const appearanceOptions = {
-  shape: ['normal', 'tall', 'chubby', 'mini'],
-  top: ['sprout', 'flower', 'antenna', 'none'],
-  head: ['none', 'mailcap', 'headphones', 'hardhat', 'beret', 'crown', 'ribbon', 'beanie', 'party', 'chef'],
-  face: ['none', 'glasses', 'sunglasses', 'monocle', 'heart'],
-  neck: ['none', 'bowtie', 'scarf', 'tie', 'bell'],
-  hand: ['none', 'book', 'mug', 'wrench', 'magnifier', 'pencil', 'pea-pod-cushion', 'leaf-coaster'],
-} as const
+export const appearanceOptions = APPEARANCE_OPTIONS
 
-export const tints = [
-  '#5fd6b4', '#4cc3c9', '#8fd36a', '#7cbcf0', '#b49ce0', '#ffaf85', '#f6a3c6', '#f0d264', '#9aa3ad',
-] as const
+export const tints = TINT_PRESETS
 export const expressions = [
   'neutral', 'focus', 'think', 'happy', 'surprised', 'nervous', 'sad', 'error', 'sleep', 'loading', 'wink',
 ] as const
@@ -20,7 +12,7 @@ export type Appearance = {
   [K in keyof typeof appearanceOptions]: (typeof appearanceOptions)[K][number]
 } & { tint: string }
 
-const employeeTints = ['#68c9a6', '#74b8ca', '#a9bd76', '#dba877', '#b098ce', '#efa8ad'] as const
+const employeeTints = EMPLOYEE_TINTS
 export function defaultAppearance(agentId: string): Appearance {
   let hash = 2166136261
   for (const letter of agentId) hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619)
@@ -31,15 +23,26 @@ export function defaultAppearance(agentId: string): Appearance {
   }
 }
 
+const hiddenItems = new Set<string>(
+  CATALOG_ITEMS.filter((item) => item.hidden).map((item) => item.slot + '/' + item.id),
+)
+
+type Choices = typeof appearanceOptions
+
+export function selectableOptions<K extends keyof Choices>(slot: K, current?: Choices[K][number]) {
+  const values: readonly Choices[K][number][] = appearanceOptions[slot]
+  return values.filter((id) => id === current || !hiddenItems.has(slot + '/' + id))
+}
+
 function pick<T>(values: readonly T[]): T {
   return values[Math.floor(Math.random() * values.length)]
 }
 
 export function randomAppearance(): Appearance {
   return {
-    tint: pick(tints), shape: pick(appearanceOptions.shape), top: pick(appearanceOptions.top),
-    head: pick(appearanceOptions.head), face: pick(appearanceOptions.face),
-    neck: pick(appearanceOptions.neck), hand: pick(appearanceOptions.hand),
+    tint: pick(tints), shape: pick(selectableOptions('shape')), top: pick(selectableOptions('top')),
+    head: pick(selectableOptions('head')), face: pick(selectableOptions('face')),
+    neck: pick(selectableOptions('neck')), hand: pick(selectableOptions('hand')),
   }
 }
 

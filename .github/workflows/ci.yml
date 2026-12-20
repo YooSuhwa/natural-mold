@@ -347,6 +347,7 @@ jobs:
       - run: bun run --cwd office test
       - run: bun run --cwd packages/moldy-character typecheck
       - run: bun run --cwd packages/moldy-character test
+      - run: bun run --cwd packages/moldy-character check
       - name: Build the Office gateway image
         run: docker build -f office/gateway/Dockerfile .
 

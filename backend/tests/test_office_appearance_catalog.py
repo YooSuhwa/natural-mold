@@ -1,0 +1,79 @@
+from typing import get_args
+
+from app.schemas.office_appearance import OfficeAppearance
+from app.schemas.office_appearance_catalog import (
+    EMPLOYEE_TINTS,
+    ITEM_LABELS,
+    TINT_PRESETS,
+    OfficeFace,
+    OfficeHand,
+    OfficeHead,
+    OfficeNeck,
+    OfficeShape,
+    OfficeTop,
+)
+
+PREVIOUS = {
+    "shape": ("normal", "tall", "chubby", "mini"),
+    "top": ("sprout", "flower", "antenna", "none"),
+    "head": (
+        "none",
+        "mailcap",
+        "headphones",
+        "hardhat",
+        "beret",
+        "crown",
+        "ribbon",
+        "beanie",
+        "party",
+        "chef",
+    ),
+    "face": ("none", "glasses", "sunglasses", "monocle", "heart"),
+    "neck": ("none", "bowtie", "scarf", "tie", "bell"),
+    "hand": (
+        "none",
+        "book",
+        "mug",
+        "wrench",
+        "magnifier",
+        "pencil",
+        "pea-pod-cushion",
+        "leaf-coaster",
+    ),
+}
+
+
+def test_generated_choices_keep_the_previous_values_and_order() -> None:
+    generated = {
+        "shape": OfficeShape,
+        "top": OfficeTop,
+        "head": OfficeHead,
+        "face": OfficeFace,
+        "neck": OfficeNeck,
+        "hand": OfficeHand,
+    }
+    assert {slot: get_args(kind) for slot, kind in generated.items()} == PREVIOUS
+    for slot, kind in generated.items():
+        assert OfficeAppearance.model_fields[slot].annotation is kind
+
+
+def test_generated_colors_keep_the_client_order() -> None:
+    assert TINT_PRESETS == (
+        "#5fd6b4",
+        "#4cc3c9",
+        "#8fd36a",
+        "#7cbcf0",
+        "#b49ce0",
+        "#ffaf85",
+        "#f6a3c6",
+        "#f0d264",
+        "#9aa3ad",
+    )
+    assert EMPLOYEE_TINTS == ("#68c9a6", "#74b8ca", "#a9bd76", "#dba877", "#b098ce", "#efa8ad")
+
+
+def test_item_labels_cover_every_choice_except_none() -> None:
+    for slot in ("top", "head", "face", "neck", "hand"):
+        choices = tuple(choice for choice in PREVIOUS[slot] if choice != "none")
+        assert tuple(ITEM_LABELS[slot]) == choices
+        assert all(name and category == "office" for name, category in ITEM_LABELS[slot].values())

@@ -8,7 +8,9 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "generate": "node catalog/generate.mjs",
+    "check": "node catalog/generate.mjs --check"
   },
   "dependencies": {
     "three": "0.187.0",

@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { appearanceOptions, defaultAppearance, tints } from "./appearance";
+import aliases from "../catalog/aliases.json";
+import { itemsFor } from "./catalog";
+import { CATALOG_ITEMS, EMPLOYEE_TINTS, ITEM_LABELS } from "./catalog.generated";
+
+describe("generated catalog", () => {
+  it("keeps the office choices and their order", () => {
+    expect(appearanceOptions).toEqual({
+      shape: ["normal", "tall", "chubby", "mini"],
+      top: ["sprout", "flower", "antenna", "none"],
+      head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef"],
+      face: ["none", "glasses", "sunglasses", "monocle", "heart"],
+      neck: ["none", "bowtie", "scarf", "tie", "bell"],
+      hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster"],
+    });
+    expect(tints).toEqual([
+      "#5fd6b4", "#4cc3c9", "#8fd36a", "#7cbcf0", "#b49ce0", "#ffaf85", "#f6a3c6", "#f0d264", "#9aa3ad",
+    ]);
+    expect(EMPLOYEE_TINTS).toEqual(["#68c9a6", "#74b8ca", "#a9bd76", "#dba877", "#b098ce", "#efa8ad"]);
+    expect(defaultAppearance("00000000-0000-0000-0000-000000000000")).toMatchObject({ tint: "#dba877", neck: "none" });
+    expect(defaultAppearance("00000000-0000-0000-0000-000000000003")).toMatchObject({ tint: "#68c9a6", neck: "bowtie" });
+  });
+
+  it("lists the 27 office items per slot with Korean names and categories", () => {
+    expect(CATALOG_ITEMS).toHaveLength(27);
+    for (const slot of ["top", "head", "face", "neck", "hand"] as const) {
+      const items = itemsFor(slot);
+      expect(items.map((item) => item.id)).toEqual(appearanceOptions[slot].filter((id) => id !== "none"));
+      for (const item of items) {
+        expect(item).toMatchObject({ category: "office", source: "office" });
+        expect(ITEM_LABELS[slot][item.id as keyof (typeof ITEM_LABELS)[typeof slot]]).toEqual({
+          ko: item.ko, category: item.category,
+        });
+      }
+    }
+  });
+
+  it("maps every duplicated studio item to an office item in the same slot", () => {
+    expect(aliases.map((alias) => alias.slot + "/" + alias.id)).toEqual([
+      "head/ribbed-beanie", "head/post-cap", "head/party-fanfare", "face/heartwire",
+      "face/watchmaker", "neck/regimental-tie", "neck/gingko-bell", "hand/field-loupe",
+    ]);
+    for (const alias of aliases)
+      expect(Object.keys(ITEM_LABELS[alias.slot as keyof typeof ITEM_LABELS])).toContain(alias.target);
+  });
+});

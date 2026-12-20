@@ -5,6 +5,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.office_appearance_catalog import (
+    OfficeFace,
+    OfficeHand,
+    OfficeHead,
+    OfficeNeck,
+    OfficeShape,
+    OfficeTop,
+)
 from app.schemas.room import RoomAgentRole, RoomTimestamp
 from app.schemas.room_authors import RoomRosterEntry
 
@@ -13,25 +21,12 @@ class OfficeAppearance(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     tint: Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$", min_length=7, max_length=7)]
-    shape: Literal["normal", "tall", "chubby", "mini"]
-    top: Literal["sprout", "flower", "antenna", "none"]
-    head: Literal[
-        "none",
-        "mailcap",
-        "headphones",
-        "hardhat",
-        "beret",
-        "crown",
-        "ribbon",
-        "beanie",
-        "party",
-        "chef",
-    ]
-    face: Literal["none", "glasses", "sunglasses", "monocle", "heart"]
-    neck: Literal["none", "bowtie", "scarf", "tie", "bell"]
-    hand: Literal[
-        "none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster"
-    ]
+    shape: OfficeShape
+    top: OfficeTop
+    head: OfficeHead
+    face: OfficeFace
+    neck: OfficeNeck
+    hand: OfficeHand
 
 
 class SaveOfficeAppearance(BaseModel):

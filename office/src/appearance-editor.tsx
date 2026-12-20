@@ -16,6 +16,7 @@ import {
   randomAppearance,
   readAppearance,
   saveAppearance,
+  selectableOptions,
   tints,
   type Appearance,
   type AppearanceRecord,
@@ -368,9 +369,9 @@ function EditSession({
                       edit({ ...look, [key]: event.target.value })
                     }
                   >
-                    {appearanceOptions[key].map((option) => (
+                    {selectableOptions(key, look[key]).map((option) => (
                       <option key={option} value={option}>
-                        {t("options." + option)}
+                        {t("items." + key + "." + option)}
                       </option>
                     ))}
                   </select>

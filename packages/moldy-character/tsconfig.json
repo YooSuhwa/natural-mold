@@ -6,6 +6,7 @@
     "strict": true,
     "skipLibCheck": true,
     "allowJs": true,
+    "resolveJsonModule": true,
     "noEmit": true
   },
   "include": ["src"]
