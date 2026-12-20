@@ -9,6 +9,7 @@ import {
   type Expression,
 } from "../appearance";
 import { createWardrobe } from "./wardrobe";
+import { createGesturePlayer, type Gesture } from "../motion/gestures";
 
 export function defaultLook(id: string) {
   const look = defaultAppearance(id);
@@ -45,6 +46,14 @@ export function createEmployee(
     hand.update(new T.Vector3(side * REST_PALM.x, REST_PALM.y, REST_PALM.z));
     return hand;
   });
+  const home: [T.Vector3, T.Vector3] = [
+    new T.Vector3(-REST_PALM.x, REST_PALM.y, REST_PALM.z),
+    new T.Vector3(REST_PALM.x, REST_PALM.y, REST_PALM.z),
+  ];
+  const homeGrip: [[boolean, number], [boolean, number]] = [[false, 0], [false, 0]];
+  const shown: [T.Vector3, T.Vector3] = [home[0].clone(), home[1].clone()];
+  const gestureTips: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
+  const gestures = createGesturePlayer();
   const wardrobe = createWardrobe(kit, body);
   wardrobe.apply(initial);
   let blink = false;
@@ -186,6 +195,10 @@ export function createEmployee(
         const tip = target
           ? arm.mount.worldToLocal(target.clone())
           : new T.Vector3((i ? 1 : -1) * REST_PALM.x, REST_PALM.y, REST_PALM.z);
+        home[i].copy(tip);
+        homeGrip[i] = [contact === "typing", cradle?.[i] ?? 0];
+        if (gestures.playing) continue;
+        shown[i].copy(tip);
         arm.update(tip, root.scale.x, contact === "typing", cradle?.[i] ?? 0);
         if (i === 1) {
           wardrobe.moveHand(body.worldToLocal(arm.tipWorld(wanted)));
@@ -212,6 +225,16 @@ export function createEmployee(
         if (root.scale.y !== root.scale.x) refitHands();
       }
       lastUpdate = elapsed;
+      if (gestures.playing && gestures.step(elapsed, home, shown, gestureTips)) {
+        const playing = gestures.playing;
+        for (const [i, arm] of hands.entries()) {
+          shown[i].copy(gestureTips[i]);
+          const [typing, cradle] = playing ? [false, 0] : homeGrip[i];
+          arm.update(gestureTips[i], root.scale.x, typing, cradle);
+        }
+        wardrobe.moveHand(body.worldToLocal(hands[1].tipWorld(wanted)));
+        shadeHands();
+      }
       body.scale.y = 1 - compression + Math.sin(elapsed * 2.1) * 0.014;
       for (const arm of hands) {
         arm.mount.scale.y = 1 / body.scale.y;
@@ -232,7 +255,11 @@ export function createEmployee(
         redraw(elapsed);
       }
     },
+    play(gesture: Gesture) {
+      return gestures.play(gesture);
+    },
     dispose() {
+      gestures.stop();
       wardrobe.dispose();
       for (const hand of hands) hand.mesh.geometry.dispose();
       skin.dispose();
