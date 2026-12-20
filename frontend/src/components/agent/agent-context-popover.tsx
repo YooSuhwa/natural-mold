@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { InfoIcon, Settings2Icon, SquarePenIcon } from 'lucide-react'
+import { ChartNoAxesCombinedIcon, InfoIcon, Settings2Icon, SquarePenIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
 import { Button } from '@/components/ui/button'
@@ -25,6 +25,7 @@ interface AgentContextPopoverProps {
 
 export function AgentContextPopover({ agent, agentId }: AgentContextPopoverProps) {
   const t = useTranslations('agent.context')
+  const analytics = useTranslations('dashboard.analytics')
   const toolCount = (agent?.tools?.length ?? 0) + (agent?.mcp_tools?.length ?? 0)
   const skillCount = agent?.skills?.length ?? 0
   const canViewConfig = !!agent && agentCan(agent, 'can_view_config')
@@ -78,6 +79,12 @@ export function AgentContextPopover({ agent, agentId }: AgentContextPopoverProps
           <SquarePenIcon />
           {t('newChat')}
         </DropdownMenuItem>
+        {agent?.status === 'active' && agentCan(agent, 'can_run') && (
+          <DropdownMenuItem render={<Link href={`/agents/${agentId}/performance`} />}>
+            <ChartNoAxesCombinedIcon />
+            {analytics('performance')}
+          </DropdownMenuItem>
+        )}
         {canViewConfig ? (
           <DropdownMenuItem render={<Link href={`/agents/${agentId}/settings`} />}>
             <Settings2Icon />

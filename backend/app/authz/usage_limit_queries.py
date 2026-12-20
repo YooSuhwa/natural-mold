@@ -18,20 +18,27 @@ from app.authz.org_permissions import organization_permissions
 from app.models.daily_spend_user import DailySpendUser
 from app.models.organization import OrganizationMember, TenantMember, TenantRoleGrant
 from app.models.user import User
+from app.tenancy.context import TenantContext
 
 _OVERSIGHT = frozenset({"admin", "auditor"})
 
 
-def billed_user_rows(user_id: UUID, context: OrgContext | None) -> ColumnElement[bool]:
-    """Select personal ledger rows, optionally within the active organization."""
+def billed_user_rows(
+    user_id: UUID, context: OrgContext | TenantContext | None
+) -> ColumnElement[bool]:
+    """Select personal ledger rows in the requested company or organization."""
     own = DailySpendUser.user_id == user_id
     if context is None:
         return own
-    return (
+    rows = (
         own
         & (DailySpendUser.user_id == context.user_id)
         & (DailySpendUser.tenant_id == context.tenant_id)
-        & (DailySpendUser.org_id == context.org_id)
+    )
+    return (
+        rows & (DailySpendUser.org_id == context.org_id)
+        if isinstance(context, OrgContext)
+        else rows
     )
 
 

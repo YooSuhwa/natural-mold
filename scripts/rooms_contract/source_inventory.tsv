@@ -1529,6 +1529,11 @@ services/agent_invocation_service.py	build_agent_config_for_conversation	source=
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	run_path=source	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source == 'api' and agent.identity_mode != AGENT_IDENTITY_FIXED	origin
 services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source in ('trigger', 'workflow')	origin
+services/analytics/metrics.py	resumed_web_turn	chain.c.source == 'resume'	private-read
+services/analytics/metrics.py	user_initiated	and_(run.run_source == 'CHAT', run.invoker_type == 'user', run.source.in_(RUN_OPERATIONS), run.metadata_json[INBOX_SOURCE_KEY].as_string().is_(None), run.metadata_json['goal_followup_input_id'].as_string().is_(None), run.metadata_json['team_reply_resume'].as_string().is_(None))	private-read
+services/analytics/metrics.py	web_runs	Chat.source.in_(('ui', 'draft'))	private-only
+services/analytics/metrics.py	web_runs	or_(Run.parent_run_id.is_(None), and_(Run.source == 'resume', resumed_web_turn()))	private-read
+services/analytics/metrics.py	web_runs	terms = [*access.agents(), Organization.tenant_id == Agent.tenant_id, Organization.status == 'active', Run.org_id == Agent.org_id, Run.tenant_id == Agent.tenant_id, Run.started_at.is_not(None), Chat.org_id == Run.org_id, Chat.tenant_id == Run.tenant_id, Chat.agent_id == Run.agent_id, Chat.source.in_(('ui', 'draft')), access.run_actor(), Chat.agent_lifecycle_state == 'active', user_initiated(Run), Run.status.in_(get_args(Outcome)), or_(Run.parent_run_id.is_(None), and_(Run.source == 'resume', resumed_web_turn()))]	private-read
 services/artifacts/chat_revisions.py	active	Conversation.source == 'side_chat'	private-only
 services/artifacts/chat_revisions.py	active	row.source != 'resume'	private-only
 services/artifacts/chat_revisions.py	active	row.user_id != ctx.user_id or row.run_source != 'CHAT' or row.credential_subject_user_id not in (None, ctx.user_id)	private-only

@@ -26,6 +26,7 @@ from app.models.daily_spend_user import DailySpendUser
 from app.models.model import Model
 from app.models.user import User
 from app.services.usage_caller_breakdown import own_daily_rows
+from app.tenancy.context import TenantContext
 
 TargetKind = Literal["user", "agent", "model"]
 GroupBy = Literal["date", "target"]
@@ -94,7 +95,7 @@ async def _user_rows(
     from_date: date_type,
     to_date: date_type,
     group_by: GroupBy,
-    context: OrgContext | None,
+    context: OrgContext | TenantContext | None,
 ) -> list[Any]:
     """``daily_spend_user`` rows for the current user (the billed requester)."""
     table = DailySpendUser
@@ -127,7 +128,7 @@ async def get_daily_spend(
     from_date: date_type | None = None,
     to_date: date_type | None = None,
     group_by: GroupBy = "date",
-    context: OrgContext | None = None,
+    context: OrgContext | TenantContext | None = None,
 ) -> list[dict[str, Any]]:
     """Return aggregated daily spend rows.
 

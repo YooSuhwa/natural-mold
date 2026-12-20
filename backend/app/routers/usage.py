@@ -13,10 +13,11 @@ from app.authz.policies import RES, SELF, authz_policy
 from app.authz.room_access import authorize_room
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
-from app.dependencies import CurrentUser, get_company_db, get_current_user, get_db, get_org_context
+from app.dependencies import get_db, get_org_context, get_tenant_context
 from app.schemas.token_usage import RoomUsageResponse
 from app.services import usage_aggregate, usage_service
 from app.services.room_usage import room_spend
+from app.tenancy.context import TenantContext
 
 router = APIRouter(prefix="/api", tags=["usage"])
 
@@ -39,7 +40,7 @@ async def get_room_usage(
 @authz_policy(RES("agent", "can_view_config", param="agent_id", min_visible="can_run"))
 async def get_agent_usage(
     agent_id: uuid.UUID,
-    period: str | None = None,
+    period: usage_service.UsagePeriod | None = None,
     db: AsyncSession = Depends(get_db),
     own_usage_of: uuid.UUID | None = Depends(agent_usage_gate),
 ):
@@ -49,11 +50,11 @@ async def get_agent_usage(
 @router.get("/usage/summary")
 @authz_policy(SELF)
 async def get_usage_summary(
-    period: str | None = None,
-    db: AsyncSession = Depends(get_company_db),
-    user: CurrentUser = Depends(get_current_user),
+    period: usage_service.UsagePeriod | None = None,
+    db: AsyncSession = Depends(get_db),
+    company: TenantContext = Depends(get_tenant_context),
 ):
-    return await usage_service.get_usage_summary(db, user.id, period)
+    return await usage_service.get_usage_summary(db, company.user_id, period, context=company)
 
 
 class DailyFilters(TypedDict):
@@ -90,11 +91,13 @@ def daily_filters(
 @authz_policy(SELF)
 async def get_daily_spend(
     filters: DailyFilters = Depends(daily_filters),
-    db: AsyncSession = Depends(get_company_db),
-    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    company: TenantContext = Depends(get_tenant_context),
 ) -> list[dict[str, Any]]:
     """Daily spend aggregates for the current user across organizations."""
-    return await usage_aggregate.get_daily_spend(db, user_id=user.id, **filters)
+    return await usage_aggregate.get_daily_spend(
+        db, user_id=company.user_id, context=company, **filters
+    )
 
 
 @router.get("/me/usage/daily")

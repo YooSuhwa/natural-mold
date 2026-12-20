@@ -1,0 +1,14 @@
+.bar {
+  appearance: none;
+  border: none;
+  background: transparent;
+}
+.bar::-webkit-progress-bar {
+  background: transparent;
+}
+.bar::-webkit-progress-value {
+  background: currentColor;
+}
+.bar::-moz-progress-bar {
+  background: currentColor;
+}

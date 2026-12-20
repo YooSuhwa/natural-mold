@@ -57,6 +57,7 @@ import { useTriggerSummary } from '@/lib/hooks/use-triggers'
 export function SettingsSidebar() {
   const pathname = usePathname()
   const { setOpen, state } = useSidebar()
+  const analytics = useTranslations('dashboard.analytics')
   const tSidebar = useTranslations('sidebar')
   const tSettings = useTranslations('appSettings')
   const { data: user } = useSession()
@@ -110,6 +111,18 @@ export function SettingsSidebar() {
           items: solo
             ? [{ href: MAKE_TEAM_HREF, label: tSettings('nav.makeTeam'), icon: UserPlusIcon }]
             : [
+                ...(activeOrganization.tenant_kind !== 'personal' &&
+                (access.canViewUsage ||
+                  tenantOverview?.access === 'admin' ||
+                  tenantOverview?.access === 'auditor')
+                  ? [
+                      {
+                        href: '/settings/dashboard',
+                        label: analytics('admin'),
+                        icon: BarChart3Icon,
+                      },
+                    ]
+                  : []),
                 ...organizationNavItems(access, tSettings),
                 ...companyNavItems(tenantOverview?.access, tSettings),
               ],

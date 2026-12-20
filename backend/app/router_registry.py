@@ -19,6 +19,7 @@ def include_app_routers(app: FastAPI) -> None:
         agent_readiness,
         agent_runtime_api,
         agents,
+        analytics,
         approvals,
         artifacts,
         assistant,
@@ -114,6 +115,7 @@ def include_app_routers(app: FastAPI) -> None:
         workflows,
     )
 
+    app.include_router(analytics.router)
     app.include_router(audit.router)
     app.include_router(auth.router)
     app.include_router(auth.signup_router)
