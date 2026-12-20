@@ -229,3 +229,49 @@ it.each(['inline', 'directory'])(
     }
   },
 )
+
+it.each(['off', 'on', 'unknown', 'skills'])(
+  'explains omitted conversations only for general search with a confirmed restriction (%s)',
+  async (scope) => {
+    const api = vi.spyOn(client, 'apiFetch').mockImplementation(async (path) => {
+      if (path === '/api/me/settings') {
+        return {
+          settings:
+            scope === 'unknown' ? [] : [{ key: 'chat.past_conversations', value: scope === 'on' }],
+        }
+      }
+      return { items: [], next_cursor: null }
+    })
+    try {
+      const user = userEvent.setup()
+      render(
+        <Directory
+          owner="member"
+          orgId="current"
+          conversation="chat"
+          recipient={scope === 'skills' ? { id: 'agent', revision: '1' } : undefined}
+        />,
+      )
+      await screen.findByText('일치하는 항목이 없어요.')
+      expect(api.mock.calls.some(([path]) => path === '/api/me/settings')).toBe(false)
+      expect(screen.queryByRole('link', { name: '내 에이전트' })).toBeNull()
+      await user.type(screen.getByRole('searchbox'), '12월 주간회의')
+      await screen.findByText('일치하는 항목이 없어요.')
+      if (scope === 'off') {
+        await screen.findByText(/과거 대화 참조.*이전 대화/)
+        expect(await screen.findByRole('link', { name: '내 에이전트' })).toHaveAttribute(
+          'href',
+          '/agents',
+        )
+      } else {
+        expect(screen.queryByText(/과거 대화 참조.*이전 대화/)).toBeNull()
+        expect(screen.queryByRole('link', { name: '내 에이전트' })).toBeNull()
+      }
+      expect(api.mock.calls.filter(([path]) => path === '/api/me/settings')).toHaveLength(
+        scope === 'skills' ? 0 : 1,
+      )
+    } finally {
+      api.mockRestore()
+    }
+  },
+)

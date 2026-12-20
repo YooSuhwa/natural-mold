@@ -10881,6 +10881,7 @@
     "searchHelp": "Choose an item to open its original page.",
     "searchLabel": "Search names and descriptions",
     "searchEmpty": "No matches found.",
+    "pastSearchOff": "Past conversation search is off. Open the agent to view its earlier chats.",
     "searchMore": "Show more results",
     "approvals": "Approvals",
     "usage": "My usage",

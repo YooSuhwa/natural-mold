@@ -24,6 +24,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { MemberBudget } from '@/components/usage/member-budget'
 import { apiFetch } from '@/lib/api/client'
+import { CHAT_PAST_CONVERSATIONS, useMySettings } from '@/lib/hooks/use-feature-settings'
 import { useMyUsageBudget } from '@/lib/hooks/use-my-usage'
 import { moldyQueryKeys } from '@/lib/query-keys/moldy'
 
@@ -254,9 +255,10 @@ export function Directory({
       ) : search.isError ? (
         <ApiErrorState error={search.error} onRetry={() => void search.refetch()} />
       ) : !items?.length ? (
-        <p role="status" className="text-muted-foreground">
-          {t('searchEmpty')}
-        </p>
+        <div role="status" className="space-y-2 text-muted-foreground">
+          <p>{t('searchEmpty')}</p>
+          {!skillOnly && query.trim() && <PastConversationNote />}
+        </div>
       ) : (
         <ul className="divide-y">
           {items.map((item) => (
@@ -335,6 +337,21 @@ export function Directory({
       )}
       {!skillOnly && <DirectoryLinks />}
     </div>
+  )
+}
+
+function PastConversationNote() {
+  const t = useTranslations('moldyHome')
+  const settings = useMySettings()
+  const past = settings.data?.settings.find((row) => row.key === CHAT_PAST_CONVERSATIONS)
+  if (!settings.isSuccess || past?.value !== false) return null
+  return (
+    <p>
+      {t('pastSearchOff')}{' '}
+      <Link href="/agents" prefetch={false} className="underline">
+        {t('agents')}
+      </Link>
+    </p>
   )
 }
 
