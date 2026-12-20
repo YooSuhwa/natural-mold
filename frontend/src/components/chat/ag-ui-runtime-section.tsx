@@ -33,7 +33,7 @@ import { agUiAttachmentAdapter, agUiFeedbackAdapter } from '@/lib/ag-ui/chat-ada
 import { useAgUiChatActions } from '@/lib/ag-ui/chat-actions'
 import { useAgUiHitlActions } from '@/lib/ag-ui/chat-actions-interrupts'
 import { PreparedImages } from '@/components/approvals/prepared-images'
-import { LocalSendIssue } from './failed-message-retry'
+import { BlockedMainEdit, LocalSendIssue } from './failed-message-retry'
 import type { LocalSendFailure } from '@/lib/ag-ui/moldy-agent'
 import { useChatSession } from '@/lib/ag-ui/use-chat-session'
 import { useCanceledRunSummary } from '@/lib/ag-ui/use-canceled-run-summary'
@@ -99,6 +99,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const tReconnect = useTranslations('chat.reconnect')
   const gateNotice = useTranslations('chat.page.recovery')
   const [submissionNotice, setSubmissionNotice] = useState<ConversationGateNotice>()
+  const [blockedText, setBlockedText] = useState<string>()
   const [failures, setFailures] = useState<LocalSendFailure[]>([])
   const [retrying, setRetrying] = useState(false)
   const [denial, setDenial] = useState<BudgetRecovery>()
@@ -109,11 +110,17 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     ...props,
     gateNotice,
     onQuotaDenied: setDenial,
+    onMainBlocked: isDedicated ? undefined : setBlockedText,
+    onBeforeNewMessage: () => {
+      setBlockedText(undefined)
+      props.onBeforeNewMessage?.()
+    },
     onSendFailure: isDedicated
       ? undefined
       : (failure) =>
           setFailures((current) => [...current.filter((item) => item.id !== failure.id), failure]),
     onNewMessageAccepted: () => {
+      setBlockedText(undefined)
       setDenial(undefined)
       setSubmissionNotice(undefined)
       clearConnectionCard.current()
@@ -133,7 +140,10 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const historyWithheld = state.readPaused || state.readDenied
   useLayoutEffect(() => {
     if (historyWithheld) {
-      queueMicrotask(() => setFailures([]))
+      queueMicrotask(() => {
+        setFailures([])
+        setBlockedText(undefined)
+      })
       historyWasWithheld.current = true
       if (state.readDenied) previousPolicy.current = null
       return withholdConversationTitle(queryClient, agentId, conversationId)
@@ -146,6 +156,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     historyWasWithheld.current = false
     if (!recovered && (samePolicy || (!previous && policyVersion === null))) return
 
+    if (previous && !samePolicy) queueMicrotask(() => setBlockedText(undefined))
     void queryClient.resetQueries({ queryKey: conversationQueryKeys.prefix(conversationId) })
     for (const queryKey of [conversationKeys.list(agentId), conversationKeys.globalPagesRoot]) {
       if (recovered && samePolicy) void queryClient.invalidateQueries({ queryKey })
@@ -414,6 +425,27 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                 )}
               </ConnectionCardsArea>
             )}
+            {blockedText &&
+              submissionNotice === 'gate_blocked' &&
+              !historyWithheld &&
+              !isDedicated &&
+              !threadProps.readOnlyConversation &&
+              state.snapshot && (
+                <BlockedMainEdit
+                  text={blockedText}
+                  disabled={
+                    retrying ||
+                    isRunning ||
+                    !!props.sendDisabled ||
+                    !!state.activeRunId ||
+                    !!state.interrupts.length
+                  }
+                  dismiss={() => {
+                    setBlockedText(undefined)
+                    setSubmissionNotice(undefined)
+                  }}
+                />
+              )}
             {!historyWithheld &&
               !isDedicated &&
               !threadProps.readOnlyConversation &&

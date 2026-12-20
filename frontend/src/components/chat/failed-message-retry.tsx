@@ -1,4 +1,6 @@
 'use client'
+import { useAui, useAuiState } from '@assistant-ui/react'
+import { requestThreadComposerFocus } from './composer-focus'
 import { ModelReconnect } from '@/components/model/model-reconnect'
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
@@ -7,6 +9,55 @@ import { toast } from 'sonner'
 import type { LocalSendFailure } from '@/lib/ag-ui/moldy-agent'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api/client'
+
+export function BlockedMainEdit({
+  text,
+  disabled,
+  dismiss,
+}: {
+  text: string
+  disabled: boolean
+  dismiss: () => void
+}) {
+  const t = useTranslations('chat.input')
+  const aui = useAui()
+  const occupied = useAuiState(({ composer }) =>
+    Boolean(
+      !composer.isEmpty ||
+      composer.text ||
+      composer.attachments.length ||
+      composer.runConfig.custom?.moldy_refs,
+    ),
+  )
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={disabled || occupied}
+        onClick={() => {
+          const draft = aui.composer.getState()
+          if (
+            !draft.isEmpty ||
+            draft.text ||
+            draft.attachments.length ||
+            draft.runConfig.custom?.moldy_refs
+          )
+            return
+          aui.composer.setText(text)
+          dismiss()
+          requestThreadComposerFocus()
+        }}
+      >
+        {t('editBlockedMessage')}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={dismiss}>
+        {t('mainDraftDiscard')}
+      </Button>
+    </div>
+  )
+}
 
 export function LocalSendIssue({
   agentId,

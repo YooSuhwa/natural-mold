@@ -76,6 +76,7 @@ export interface LocalSendFailure {
 export interface MoldyAgUiAgentOptions {
   readonly main?: MainContext
   readonly onMainConflict?: (text: string) => void
+  readonly onMainBlocked?: (text: string) => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: () => number | undefined
@@ -397,12 +398,22 @@ export class MoldyAgUiAgent extends HttpAgent {
           session.options.main &&
           command.runId === this.webCommandId &&
           error instanceof ApiError &&
-          error.status === 409 &&
-          error.code === 'MOLDY_CONTEXT_CHANGED' &&
           command.messages[0]?.role === 'user'
         ) {
           const text = messageText(command.messages[0])
-          if (text.trim()) session.options.onMainConflict?.(text)
+          if (text.trim() && error.status === 409 && error.code === 'MOLDY_CONTEXT_CHANGED')
+            session.options.onMainConflict?.(text)
+          if (
+            text.trim() &&
+            error.status === 422 &&
+            error.code === 'CONVERSATION_GATE_POLICY_BLOCKED' &&
+            !command.forwardedProps?.moldy?.attachmentIds?.length &&
+            !command.forwardedProps?.moldy?.composerRefs &&
+            !command.forwardedProps?.moldy?.resourceContext &&
+            display === session.localInput
+          ) {
+            session.options.onMainBlocked?.(text)
+          }
         }
         announceLinkRequired(
           error,

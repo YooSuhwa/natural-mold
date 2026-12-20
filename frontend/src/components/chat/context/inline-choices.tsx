@@ -1,6 +1,6 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslations } from 'next-intl'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { PlusIcon, XIcon } from 'lucide-react'
@@ -132,10 +132,32 @@ export function useInlineChoices({
       : []
   const features = useMoldyFeatures(active?.query ?? '')
   const items = active?.trigger === '/' && !busy ? [...features, ...remote] : remote
+  const selectionFrame = useRef<number | null>(null)
+  const cancelSelection = useCallback(() => {
+    if (selectionFrame.current !== null) cancelAnimationFrame(selectionFrame.current)
+    selectionFrame.current = null
+  }, [])
+  useLayoutEffect(() => {
+    const node = input.current
+    if (!node || !scope || disabled) return
+    const events = ['keydown', 'pointerdown', 'compositionstart', 'input']
+    for (const event of events) node.addEventListener(event, cancelSelection, true)
+    return () => {
+      cancelSelection()
+      for (const event of events) node.removeEventListener(event, cancelSelection, true)
+    }
+  }, [input, scope, disabled, cancelSelection])
+  function scheduleSelection(restore: () => void) {
+    cancelSelection()
+    selectionFrame.current = window.requestAnimationFrame(() => {
+      selectionFrame.current = null
+      restore()
+    })
+  }
   function closeSheet() {
     setSaved(undefined)
     if (!sheet) return
-    requestAnimationFrame(() => {
+    scheduleSelection(() => {
       const node = input.current
       if (node?.value !== sheet.text) return
       node.focus({ preventScroll: true })
@@ -154,7 +176,7 @@ export function useInlineChoices({
     onRefs(compose(next.text, next.places))
     setEntry(null)
     write(next.text)
-    requestAnimationFrame(() => {
+    scheduleSelection(() => {
       const node = input.current
       if (node?.value === next.text) {
         node.focus({ preventScroll: true })

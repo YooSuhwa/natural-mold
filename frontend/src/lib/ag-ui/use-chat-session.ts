@@ -15,6 +15,7 @@ import { useMainBinding } from './main-conversation'
 interface ChatSessionOptions {
   readonly main?: MainContext
   readonly onMainConflict?: (text: string) => void
+  readonly onMainBlocked?: (text: string) => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly onQuotaDenied?: (stop: BudgetRecovery) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
@@ -35,6 +36,7 @@ function createChatConnection(initial: ChatSessionOptions) {
   const agent = new MoldyAgUiAgent({
     main: initial.main,
     onMainConflict: initial.onMainConflict,
+    onMainBlocked: (text) => current.onMainBlocked?.(text),
     conversationId,
     gateNotice: (notice) => current.gateNotice?.(notice) ?? notice,
     workflowDraftRevision: () => current.workflowDraftRevision,

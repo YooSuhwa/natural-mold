@@ -75,11 +75,15 @@ describe('Moldy main draft recovery', () => {
     [409, 'MOLDY_MAIN_REPLACED', true, true, 0],
     [404, 'NOT_FOUND', true, true, 0],
     [422, 'CONVERSATION_GATE_POLICY_BLOCKED', true, true, 0],
+    [422, 'CONVERSATION_GATE_POLICY_BLOCKED', false, true, 0],
+    [422, 'CONVERSATION_GATE_POLICY_BLOCKED', true, false, 0],
+    [422, 'CONVERSATION_GATE_INVALID_ADMISSION', true, true, 0],
   ] as const)('limits %s %s to main=%s and composer=%s', async (status, code, main, web, count) => {
     const calls = intercept(() =>
       Response.json({ error: { code, message: 'Unavailable' } }, { status }),
     )
     const onMainConflict = vi.fn()
+    const onMainBlocked = vi.fn()
     const agent = new MoldyAgUiAgent({
       conversationId: threadId,
       main: main
@@ -91,6 +95,7 @@ describe('Moldy main draft recovery', () => {
           }
         : undefined,
       onMainConflict,
+      onMainBlocked,
     })
     try {
       agent.messages = [{ role: 'user', id: inputId, content: question }]
@@ -100,6 +105,8 @@ describe('Moldy main draft recovery', () => {
       await expect(agent.runAgent({ runId, context })).rejects.toMatchObject({ status, code })
       expect(onMainConflict).toHaveBeenCalledTimes(count)
       if (count) expect(onMainConflict.mock.calls).toEqual([[question]])
+      const editable = main && web && status === 422 && code === 'CONVERSATION_GATE_POLICY_BLOCKED'
+      expect(onMainBlocked.mock.calls).toEqual(editable ? [[question]] : [])
       expect(calls).toHaveLength(1)
     } finally {
       agent.dispose()

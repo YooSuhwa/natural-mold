@@ -149,9 +149,22 @@ it('keeps the selected identity through keyboard delete, undo and redo without b
   const input = await screen.findByRole('textbox')
   await user.type(input, '계획 @리')
   await screen.findByText(candidates[1].id.slice(0, 6), { exact: false })
+  const frames = new Map<number, FrameRequestCallback>()
+  let serial = 0
+  const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    frames.set(++serial, callback)
+    return serial
+  })
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    frames.delete(id)
+  })
   await user.keyboard('{ArrowDown}{Enter}')
   expect(input).toHaveValue('계획 @리서처 ')
-  await user.keyboard('{End}{ArrowLeft}{Backspace}')
+  await user.keyboard('{End}{ArrowLeft}')
+  for (const run of [...frames.values()]) run(performance.now())
+  request.mockRestore()
+  cancel.mockRestore()
+  await user.keyboard('{Backspace}')
   expect(input).toHaveValue('계획  ')
   await user.keyboard('{Control>}z{/Control}')
   expect(input).toHaveValue('계획 @리서처 ')

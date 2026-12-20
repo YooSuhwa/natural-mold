@@ -3954,6 +3954,7 @@
       "mainDraftConflict": "이전 대화에서 보내지 못한 내용이 있어요. 첨부 파일과 대상을 다시 확인해 주세요.",
       "mainDraftPrepend": "앞에 추가",
       "mainDraftDiscard": "버리기",
+      "editBlockedMessage": "차단된 메시지 수정",
       "placeholder": "메시지 입력...",
       "sendButton": "전송",
       "scrollToBottom": "맨 아래로 이동",
