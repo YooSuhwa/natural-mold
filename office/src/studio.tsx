@@ -302,6 +302,7 @@ export default function Studio() {
               linked.deny();
               void linked.refresh();
             }}
+            onStored={linked.saved}
             onSaved={(record) => {
               linked.saved(record);
               edit(null);

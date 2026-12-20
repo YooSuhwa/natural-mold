@@ -24,6 +24,7 @@ import {
 } from "@moldy/room-client/appearance";
 const AppearancePreview = lazy(() => import("./appearance-preview"));
 import { mannerFor, manners, saveManner } from "./manner";
+import { syncAvatar } from "./avatar-sync";
 import "./appearance-editor.css";
 
 interface EditorProps {
@@ -35,13 +36,15 @@ interface EditorProps {
   showPreview?: boolean;
   sidePanel?: boolean;
   onSaved: (record: AppearanceRecord) => void;
+  onStored?: (record: AppearanceRecord) => void;
+  onAvatarSynced?: () => void;
   onDenied: () => void;
   onClose: () => void;
 }
 
 type Choice = keyof typeof appearanceOptions;
 const choices: Choice[] = ["shape", "top", "head", "face", "neck", "hand"];
-type Phase = "ready" | "saving" | "checking" | "uncertain";
+type Phase = "ready" | "saving" | "capturing" | "uploading" | "checking" | "uncertain";
 type Message = "notStored" | "invalid" | null;
 
 function sameAppearance(a: Appearance | null, b: Appearance | null) {
@@ -66,6 +69,8 @@ function EditSession({
   sidePanel = false,
   onClose,
   onSaved,
+  onStored,
+  onAvatarSynced,
   onDenied,
 }: EditorProps) {
   const t = useTranslations("appearanceEditor");
@@ -79,11 +84,12 @@ function EditSession({
   const [phase, setPhase] = useState<Phase>("ready");
   const [message, setMessage] = useState<Message>(null);
   const [readFailed, setReadFailed] = useState(false);
+  const [syncPending, setSyncPending] = useState(false);
   const writing = useRef(false);
   const responseLost = useRef(false);
   const readSequence = useRef(0);
   const look = draft ?? defaultAppearance(agentId);
-  const [original] = useState(() => mannerFor(agentId));
+  const [original, setOriginal] = useState(() => mannerFor(agentId));
   const [manner, setManner] = useState(original);
   const changedAppearance = !sameAppearance(draft, base.appearance);
   const dirty = changedAppearance || manner !== original;
@@ -91,6 +97,26 @@ function EditSession({
   function finish(record: AppearanceRecord) {
     if (manner !== original) saveManner(agentId, manner);
     onSaved(record);
+  }
+
+  async function store(record: AppearanceRecord, signal: AbortSignal) {
+    setBase(record);
+    setDraft(record.appearance);
+    onStored?.(record);
+    const result = await syncAvatar(roomId, record, signal, setPhase);
+    if (signal.aborted) return;
+    if (result.status === "denied") {
+      if (manner !== original) saveManner(agentId, manner);
+      return revoke();
+    }
+    if (result.status === "synced") onAvatarSynced?.();
+    if (result.status === "synced" || result.status === "kept") return finish(result.record);
+    if (manner !== original) {
+      saveManner(agentId, manner);
+      setOriginal(manner);
+    }
+    setSyncPending(true);
+    setPhase("ready");
   }
 
   function revoke() {
@@ -166,7 +192,7 @@ function EditSession({
         record.version > base.version &&
         sameAppearance(record.appearance, draft)
       ) {
-        finish(record);
+        await store(record, signal);
         return;
       }
       if (record.version > base.version) observe(record);
@@ -201,6 +227,7 @@ function EditSession({
     ++readSequence.current;
     setPhase("saving");
     setMessage(null);
+    setSyncPending(false);
     try {
       const record = await saveAppearance(
         roomId,
@@ -211,7 +238,7 @@ function EditSession({
       );
       if (!signal.aborted) {
         if (!record.can_edit) revoke();
-        else finish(record);
+        else await store(record, signal);
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -232,6 +259,7 @@ function EditSession({
 
   function edit(next: Appearance | null) {
     setMessage(null);
+    setSyncPending(false);
     setDraft(next);
   }
 
@@ -245,7 +273,7 @@ function EditSession({
     setMessage(null);
   }
 
-  const pending = phase === "saving" || phase === "checking";
+  const pending = phase !== "ready" && phase !== "uncertain";
   const locked = pending || phase === "uncertain";
   return (
     <dialog
@@ -428,6 +456,11 @@ function EditSession({
               {t(message)}
             </p>
           )}
+          {syncPending && !message && phase === "ready" && (
+            <p role="status" className="appearance-feedback">
+              {t("syncPending")}
+            </p>
+          )}
           {(!verified || readFailed) &&
             !message &&
             !latest &&
@@ -447,13 +480,7 @@ function EditSession({
                 className="appearance-save"
                 disabled={locked || !dirty || !verified || Boolean(latest)}
               >
-                {t(
-                  phase === "saving"
-                    ? "saving"
-                    : phase === "checking"
-                      ? "checking"
-                      : "save",
-                )}
+                {t(pending ? phase : "save")}
               </button>
             </div>
           </div>
