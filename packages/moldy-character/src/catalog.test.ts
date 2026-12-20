@@ -23,7 +23,7 @@ const MADE = {
 const GENERAL = {
   top: [],
   head: ["sailor-cup", "ribbon-boater", "velvet-topper", "silk-alice", "sleeping-tassel", "field-cap", "rain-bucket", "ranger-hat", "polar-aviator", "swim-cap", "skate-helmet", "midnight-wizard", "paper-skiff", "towel-coils", "hare-bonnet", "dragon-bonnet"],
-  face: [],
+  face: ["aviator", "cateye", "browline", "honeycomb", "swim-goggles", "peach-petals", "orbital", "gingham-patch"],
   neck: [],
   hand: [],
 } as const;

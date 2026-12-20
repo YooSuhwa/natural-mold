@@ -1,8 +1,16 @@
 import type { Recipe } from "../recipe-builder";
+import * as faceAviator from "./face/aviator";
+import * as faceBrowline from "./face/browline";
+import * as faceCateye from "./face/cateye";
+import * as faceGinghamPatch from "./face/gingham-patch";
 import * as faceHalfmoon from "./face/halfmoon";
+import * as faceHoneycomb from "./face/honeycomb";
 import * as faceLabshield from "./face/labshield";
 import * as faceLapidary from "./face/lapidary";
+import * as faceOrbital from "./face/orbital";
+import * as facePeachPetals from "./face/peach-petals";
 import * as faceStageMic from "./face/stage-mic";
+import * as faceSwimGoggles from "./face/swim-goggles";
 import * as handBrassBell from "./hand/brass-bell";
 import * as handCalculator from "./hand/calculator";
 import * as handChartBoard from "./hand/chart-board";
@@ -114,6 +122,14 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "face/labshield": faceLabshield.recipe,
   "face/lapidary": faceLapidary.recipe,
   "face/stage-mic": faceStageMic.recipe,
+  "face/aviator": faceAviator.recipe,
+  "face/cateye": faceCateye.recipe,
+  "face/browline": faceBrowline.recipe,
+  "face/honeycomb": faceHoneycomb.recipe,
+  "face/swim-goggles": faceSwimGoggles.recipe,
+  "face/peach-petals": facePeachPetals.recipe,
+  "face/orbital": faceOrbital.recipe,
+  "face/gingham-patch": faceGinghamPatch.recipe,
   "neck/clinic-stethoscope": neckClinicStethoscope.recipe,
   "neck/field-binoculars": neckFieldBinoculars.recipe,
   "neck/film-camera": neckFilmCamera.recipe,

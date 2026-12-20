@@ -822,6 +822,24 @@ def test_avatar_pick_adds_a_face_item_to_a_new_hand_prop():
     assert picked[0] == with_pouch
 
 
+def test_avatar_pick_accepts_ported_general_items_in_the_raw_answer():
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    assert phase6_avatar.ITEM_LABELS["head"]["hare-bonnet"] == ("산토끼 보닛", "general")
+    assert phase6_avatar.ITEM_LABELS["face"]["aviator"] == ("비행사 선글라스", "general")
+    fallback = {"tint": "#68c9a6", "shape": "normal", "top": "sprout", "head": "none"}
+    fallback |= {"face": "none", "neck": "none", "hand": "none"}
+    look = {"tint": "#b49ce0", "shape": "chubby", "top": "none", "head": "hare-bonnet"}
+    look |= {"face": "aviator", "neck": "none", "hand": "none"}
+    picked = phase6_avatar._pick(
+        {**look, "head": "Hare-Bonnet", "face": "AVIATOR", "reason": " 들판 안내 "}, fallback
+    )
+    assert picked == (look, "들판 안내")
+    text = phase6_avatar._catalog_text()
+    assert "hare-bonnet(산토끼 보닛, general)" in text
+    assert "aviator(비행사 선글라스, general)" in text
+
+
 @pytest.mark.asyncio
 async def test_router_image_revision_reaches_the_avatar_step(monkeypatch, builder_images):
     from app.agent_runtime.builder_v3.nodes import router

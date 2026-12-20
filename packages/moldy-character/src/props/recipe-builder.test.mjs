@@ -13,7 +13,7 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const recipes = join(here, "../../legacy/recipes");
 const slotFiles = ["hats.js", "faces.js", "necks.js", "tops.js", "hands.js"];
 const ARRAYS = ["positions", "normals", "colors", "materials"];
-const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "top/top-lavender", "top/top-cherries", "top/top-mandarin", "top/top-acorn", "top/top-peach", "top/top-strawberry", "top/top-paper-crane", "head/paper-skiff", "hand/folding-rule", "hand/sand-timer"]);
+const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "top/top-lavender", "top/top-cherries", "top/top-mandarin", "top/top-acorn", "top/top-peach", "top/top-strawberry", "top/top-paper-crane", "head/paper-skiff", "face/aviator", "face/cateye", "face/browline", "face/honeycomb", "face/swim-goggles", "face/peach-petals", "face/orbital", "face/gingham-patch", "hand/folding-rule", "hand/sand-timer"]);
 
 function legacyWardrobe() {
   const window = {};
@@ -83,6 +83,14 @@ const REVISED_SHAPES = {
   "top/top-strawberry": [2680, "3503df2ad90a409042a17cc144ed8dd9cffcf297de74b7f080f1d475f1eeecae"],
   "top/top-paper-crane": [480, "cd3d2fc4448e05d22ba0c8f90b497a9d257fc538204bcc4d62bbb0b90853b2ef"],
   "head/paper-skiff": [724, "b44e9ec09d5c40b7ff5769882cc53fdcb5c61cc4e48424bb6dbeac68163f1655"],
+  "face/aviator": [4248, "24a8caade7105f725d3a2c08adef8c7f8187cf81fe07c62703d239eedae49a45"],
+  "face/cateye": [4436, "d0034fb7e9278dcbe98a0ea4a4d070774c99723a9492778ae8878be04c653586"],
+  "face/browline": [4316, "6639a035a1079bf9c087c6d68bcffc88a19bece782fe5d073a35bece139efbb1"],
+  "face/honeycomb": [3276, "118d5cd4898d8fa95698f3993cba0d72e3744a3eface51e90784788735369b51"],
+  "face/swim-goggles": [8364, "b9804f4f09df23c35319212477495a1c3d2cbd4f0941843744adbaaf8894dd1d"],
+  "face/peach-petals": [1296, "f00ace0c3115aa7df71a0ffebcf50f981464e220cfc8c6fb7cb56d6dafdf551f"],
+  "face/orbital": [1244, "ed25e259d7d9af3cef24cd2c3aabfe0fd740872fb402ff6b0c5d5ea3e6ce0de5"],
+  "face/gingham-patch": [1332, "818e340dde1625884ed5b899ec8b34d6f0774be245bf32b956379b44f1d486a9"],
 };
 
 const NEW_SHAPES = {

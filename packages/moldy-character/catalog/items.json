@@ -567,6 +567,78 @@
       ]
     },
     {
+      "slot": "face",
+      "id": "aviator",
+      "ko": "비행사 선글라스",
+      "en": "Aviator sunglasses",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "cateye",
+      "ko": "고양이눈 안경",
+      "en": "Cat-eye glasses",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "browline",
+      "ko": "호박색 브로라인",
+      "en": "Amber browline glasses",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "honeycomb",
+      "ko": "육각 유리테",
+      "en": "Hexagon glasses",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "swim-goggles",
+      "ko": "물안경",
+      "en": "Swim goggles",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "peach-petals",
+      "ko": "살구꽃 볼 장식",
+      "en": "Apricot blossom cheek charm",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "orbital",
+      "ko": "궤도별 볼 장식",
+      "en": "Orbit star cheek charm",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
+      "slot": "face",
+      "id": "gingham-patch",
+      "ko": "격자 반창고",
+      "en": "Gingham bandage",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-3"
+    },
+    {
       "slot": "neck",
       "id": "bowtie",
       "ko": "보타이",

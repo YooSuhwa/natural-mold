@@ -66472,7 +66472,15 @@
             "halfmoon",
             "labshield",
             "lapidary",
-            "stage-mic"
+            "stage-mic",
+            "aviator",
+            "cateye",
+            "browline",
+            "honeycomb",
+            "swim-goggles",
+            "peach-petals",
+            "orbital",
+            "gingham-patch"
           ],
           "title": "Face",
           "type": "string"

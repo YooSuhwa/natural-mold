@@ -74,6 +74,14 @@ OfficeFace = Literal[
     "labshield",
     "lapidary",
     "stage-mic",
+    "aviator",
+    "cateye",
+    "browline",
+    "honeycomb",
+    "swim-goggles",
+    "peach-petals",
+    "orbital",
+    "gingham-patch",
 ]
 
 OfficeNeck = Literal[
@@ -210,6 +218,14 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "labshield": ("실험실 보안경", "work"),
         "lapidary": ("세공사 루페", "work"),
         "stage-mic": ("무대용 헤드 마이크", "work"),
+        "aviator": ("비행사 선글라스", "general"),
+        "cateye": ("고양이눈 안경", "general"),
+        "browline": ("호박색 브로라인", "general"),
+        "honeycomb": ("육각 유리테", "general"),
+        "swim-goggles": ("물안경", "general"),
+        "peach-petals": ("살구꽃 볼 장식", "general"),
+        "orbital": ("궤도별 볼 장식", "general"),
+        "gingham-patch": ("격자 반창고", "general"),
     },
     "neck": {
         "bowtie": ("보타이", "office"),

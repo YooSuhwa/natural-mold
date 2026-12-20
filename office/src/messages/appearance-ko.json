@@ -101,6 +101,14 @@
       "tassel-square": "학사모"
     },
     "face": {
+      "aviator": "비행사 선글라스",
+      "cateye": "고양이눈 안경",
+      "browline": "호박색 브로라인",
+      "honeycomb": "육각 유리테",
+      "swim-goggles": "물안경",
+      "peach-petals": "살구꽃 볼 장식",
+      "orbital": "궤도별 볼 장식",
+      "gingham-patch": "격자 반창고",
       "none": "없음",
       "glasses": "동그란 안경",
       "sunglasses": "선글라스",

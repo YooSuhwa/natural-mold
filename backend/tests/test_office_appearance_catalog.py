@@ -137,7 +137,16 @@ GENERAL: dict[str, tuple[str, ...]] = {
         "hare-bonnet",
         "dragon-bonnet",
     ),
-    "face": (),
+    "face": (
+        "aviator",
+        "cateye",
+        "browline",
+        "honeycomb",
+        "swim-goggles",
+        "peach-petals",
+        "orbital",
+        "gingham-patch",
+    ),
     "neck": (),
     "hand": (),
 }

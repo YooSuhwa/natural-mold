@@ -2692,6 +2692,14 @@
             "tassel-square": "Graduation cap"
           },
           "face": {
+            "aviator": "Aviator sunglasses",
+            "cateye": "Cat-eye glasses",
+            "browline": "Amber browline glasses",
+            "honeycomb": "Hexagon glasses",
+            "swim-goggles": "Swim goggles",
+            "peach-petals": "Apricot blossom cheek charm",
+            "orbital": "Orbit star cheek charm",
+            "gingham-patch": "Gingham bandage",
             "none": "None",
             "glasses": "Round glasses",
             "sunglasses": "Sunglasses",
