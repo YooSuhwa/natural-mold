@@ -1,5 +1,5 @@
 'use client'
-import { useAui, useAuiState } from '@assistant-ui/react'
+import { type ComposerState, useAui, useAuiState } from '@assistant-ui/react'
 import { requestThreadComposerFocus } from './composer-focus'
 import { ModelReconnect } from '@/components/model/model-reconnect'
 
@@ -9,6 +9,15 @@ import { toast } from 'sonner'
 import type { LocalSendFailure } from '@/lib/ag-ui/moldy-agent'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api/client'
+
+function hasDraft(composer: Pick<ComposerState, 'isEmpty' | 'text' | 'attachments' | 'runConfig'>) {
+  return Boolean(
+    !composer.isEmpty ||
+    composer.text ||
+    composer.attachments.length ||
+    composer.runConfig.custom?.moldy_refs,
+  )
+}
 
 export function BlockedMainEdit({
   text,
@@ -20,31 +29,21 @@ export function BlockedMainEdit({
   dismiss: () => void
 }) {
   const t = useTranslations('chat.input')
+  const notice = useTranslations('chat.page.recovery')
   const aui = useAui()
-  const occupied = useAuiState(({ composer }) =>
-    Boolean(
-      !composer.isEmpty ||
-      composer.text ||
-      composer.attachments.length ||
-      composer.runConfig.custom?.moldy_refs,
-    ),
-  )
+  const occupied = useAuiState(({ composer }) => hasDraft(composer))
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
+      <p role="status" className="text-muted-foreground">
+        {notice('gate_blocked')}
+      </p>
       <Button
         type="button"
         size="sm"
         variant="outline"
         disabled={disabled || occupied}
         onClick={() => {
-          const draft = aui.composer.getState()
-          if (
-            !draft.isEmpty ||
-            draft.text ||
-            draft.attachments.length ||
-            draft.runConfig.custom?.moldy_refs
-          )
-            return
+          if (hasDraft(aui.composer.getState())) return
           aui.composer.setText(text)
           dismiss()
           requestThreadComposerFocus()

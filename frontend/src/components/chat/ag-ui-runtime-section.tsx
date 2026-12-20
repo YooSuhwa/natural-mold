@@ -388,7 +388,19 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const stopped =
     !isRunning && state.snapshot?.messageLinks.find((link) => link.messageId === tip)?.quotaStop
   const quota = denial ?? stopped
-  const visibleFailureNotice = submissionNotice ?? selectedFailureNotice
+  const showLocalActions =
+    !historyWithheld && !isDedicated && !threadProps.readOnlyConversation && !!state.snapshot
+  const actionsDisabled =
+    retrying ||
+    isRunning ||
+    !!props.sendDisabled ||
+    !!state.activeRunId ||
+    !!state.interrupts.length
+  const editableText =
+    showLocalActions && submissionNotice === 'gate_blocked' ? blockedText : undefined
+  const visibleFailureNotice = editableText
+    ? undefined
+    : (submissionNotice ?? selectedFailureNotice)
   const waitCards = threadProps.readOnlyConversation
     ? []
     : composerConnectionWaits(connectionWaits.waits, currentFailure ?? null)
@@ -425,44 +437,24 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                 )}
               </ConnectionCardsArea>
             )}
-            {blockedText &&
-              submissionNotice === 'gate_blocked' &&
-              !historyWithheld &&
-              !isDedicated &&
-              !threadProps.readOnlyConversation &&
-              state.snapshot && (
-                <BlockedMainEdit
-                  text={blockedText}
-                  disabled={
-                    retrying ||
-                    isRunning ||
-                    !!props.sendDisabled ||
-                    !!state.activeRunId ||
-                    !!state.interrupts.length
-                  }
-                  dismiss={() => {
-                    setBlockedText(undefined)
-                    setSubmissionNotice(undefined)
-                  }}
-                />
-              )}
-            {!historyWithheld &&
-              !isDedicated &&
-              !threadProps.readOnlyConversation &&
-              state.snapshot &&
+            {editableText && (
+              <BlockedMainEdit
+                text={editableText}
+                disabled={actionsDisabled}
+                dismiss={() => {
+                  setBlockedText(undefined)
+                  setSubmissionNotice(undefined)
+                }}
+              />
+            )}
+            {showLocalActions &&
               failures.map((failure) => (
                 <LocalSendIssue
                   agentId={agentId}
                   key={failure.id}
                   failure={failure}
                   showText={policyVersion === null}
-                  disabled={
-                    retrying ||
-                    isRunning ||
-                    props.sendDisabled ||
-                    !!state.activeRunId ||
-                    !!state.interrupts.length
-                  }
+                  disabled={actionsDisabled}
                   setBusy={setRetrying}
                   dismiss={() => setFailures((list) => list.filter((item) => item !== failure))}
                   refresh={refreshPending}
