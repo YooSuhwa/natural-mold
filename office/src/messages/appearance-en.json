@@ -107,7 +107,8 @@
       "postal-satchel": "Postal satchel",
       "watercolour-apron": "Paint apron",
       "clinic-stethoscope": "Stethoscope",
-      "pocket-watch": "Pocket watch"
+      "pocket-watch": "Pocket watch",
+      "coin-pouch": "Coin pouch"
     },
     "hand": {
       "none": "None",
@@ -130,7 +131,12 @@
       "pocket-compass": "Brass compass",
       "stage-mic": "Stage microphone",
       "brass-bell": "Hand bell",
-      "sand-timer": "Small hourglass"
+      "sand-timer": "Small hourglass",
+      "chart-board": "Chart board",
+      "calculator": "Calculator",
+      "globe": "Globe",
+      "padlock": "Padlock",
+      "smartphone": "Smartphone"
     }
   },
   "random": "Randomize",

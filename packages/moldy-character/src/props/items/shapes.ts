@@ -125,3 +125,37 @@ export function grown(g: RecipeTools, origin: Vec3, k: number): RecipeTools {
     surface: (rows, hex, finish, thickness) => g.surface(rows.map((row) => row.map(at)), hex, finish, thickness === undefined ? undefined : thickness * k),
   };
 }
+
+export type Euler = [number, number, number];
+
+export function turn([x, y, z]: Euler) {
+  const cx = Math.cos(x),
+    sx = Math.sin(x),
+    cy = Math.cos(y),
+    sy = Math.sin(y),
+    cz = Math.cos(z),
+    sz = Math.sin(z);
+  return (v: Vec3): Point => {
+    const a = v[1] * cx - v[2] * sx,
+      b = v[1] * sx + v[2] * cx,
+      c = v[0] * cy + b * sy;
+    return [c * cz - a * sz, c * sz + a * cz, -v[0] * sy + b * cy];
+  };
+}
+
+export function held(origin: Vec3, rot: Euler) {
+  const r = turn(rot);
+  return (x: number, y: number, z: number): Point => {
+    const p = r([x, y, z]);
+    return [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
+  };
+}
+
+export function rect(halfWidth: number, halfHeight: number, x = 0, y = 0): Point[] {
+  return [
+    [x - halfWidth, y - halfHeight],
+    [x + halfWidth, y - halfHeight],
+    [x + halfWidth, y + halfHeight],
+    [x - halfWidth, y + halfHeight],
+  ];
+}

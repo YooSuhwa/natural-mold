@@ -32,6 +32,11 @@ const CENTER: Record<string, [number, number, number]> = {
   "stage-mic": [0.001, 0.093, 0.077],
   "brass-bell": [-0.064, -0.038, 0.173],
   "sand-timer": [-0.06, 0.058, 0.111],
+  "chart-board": [-0.034, 0.097, 0.063],
+  calculator: [-0.017, 0.075, 0.06],
+  globe: [-0.016, 0.122, 0.094],
+  padlock: [-0.019, 0.074, 0.081],
+  smartphone: [-0.012, 0.075, 0.06],
 };
 
 beforeEach(() => {
@@ -81,17 +86,18 @@ function measure(hand: (typeof appearanceOptions.hand)[number], shape: (typeof a
 }
 
 describe("hand props", () => {
-  const studio = new Set<string>(itemsFor("hand").filter((item) => item.source === "studio").map((item) => item.id));
-  it("checks the ported hand props", () => {
-    expect(studio.size).toBeGreaterThan(0);
+  const held = new Set<string>(itemsFor("hand").filter((item) => item.source !== "office").map((item) => item.id));
+  it("checks the ported and new hand props", () => {
+    expect(itemsFor("hand").filter((item) => item.source === "studio").length).toBeGreaterThan(0);
+    expect(itemsFor("hand").filter((item) => item.source === "new").length).toBeGreaterThan(0);
   });
   for (const hand of appearanceOptions.hand.filter((item) => item !== "none"))
-    it(`keeps ${hand} ${studio.has(hand) ? "against the palm and " : ""}outside the body for every shape and pose`, () => {
+    it(`keeps ${hand} ${held.has(hand) ? "against the palm and " : ""}outside the body for every shape and pose`, () => {
       for (const shape of appearanceOptions.shape)
         for (const holdUp of [false, true]) {
           const { palm, depth, center } = measure(hand, shape, holdUp);
           const label = `${hand} ${shape} ${holdUp ? "holdUp" : "rest"}`;
-          if (studio.has(hand)) expect(palm, label).toBeLessThanOrEqual(PALM_REACH);
+          if (held.has(hand)) expect(palm, label).toBeLessThanOrEqual(PALM_REACH);
           expect(depth, label).toBeLessThan(0);
           expect(CENTER, label).toHaveProperty([hand]);
           expect(center.distanceTo(new T.Vector3(...CENTER[hand])), label).toBeLessThanOrEqual(CENTER_DRIFT);

@@ -66499,7 +66499,12 @@
             "pocket-compass",
             "stage-mic",
             "brass-bell",
-            "sand-timer"
+            "sand-timer",
+            "chart-board",
+            "calculator",
+            "globe",
+            "padlock",
+            "smartphone"
           ],
           "title": "Hand",
           "type": "string"
@@ -66534,7 +66539,8 @@
             "postal-satchel",
             "watercolour-apron",
             "clinic-stethoscope",
-            "pocket-watch"
+            "pocket-watch",
+            "coin-pouch"
           ],
           "title": "Neck",
           "type": "string"

@@ -4,20 +4,26 @@ import * as faceLabshield from "./face/labshield";
 import * as faceLapidary from "./face/lapidary";
 import * as faceStageMic from "./face/stage-mic";
 import * as handBrassBell from "./hand/brass-bell";
+import * as handCalculator from "./hand/calculator";
+import * as handChartBoard from "./hand/chart-board";
 import * as handFieldJournal from "./hand/field-journal";
 import * as handFoldingRule from "./hand/folding-rule";
 import * as handFountainPen from "./hand/fountain-pen";
+import * as handGlobe from "./hand/globe";
+import * as handPadlock from "./hand/padlock";
 import * as handPaintPalette from "./hand/paint-palette";
 import * as handPocketCassette from "./hand/pocket-cassette";
 import * as handPocketCompass from "./hand/pocket-compass";
 import * as handSandTimer from "./hand/sand-timer";
 import * as handSealedLetter from "./hand/sealed-letter";
+import * as handSmartphone from "./hand/smartphone";
 import * as handStageMic from "./hand/stage-mic";
 import * as handTapeCutter from "./hand/tape-cutter";
 import * as handTrailMap from "./hand/trail-map";
 import * as handWoodenStamp from "./hand/wooden-stamp";
 import * as headTasselSquare from "./head/tassel-square";
 import * as neckClinicStethoscope from "./neck/clinic-stethoscope";
+import * as neckCoinPouch from "./neck/coin-pouch";
 import * as neckFieldBinoculars from "./neck/field-binoculars";
 import * as neckFilmCamera from "./neck/film-camera";
 import * as neckLibraryPass from "./neck/library-pass";
@@ -78,6 +84,7 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "neck/pocket-watch": neckPocketWatch.recipe,
   "neck/postal-satchel": neckPostalSatchel.recipe,
   "neck/watercolour-apron": neckWatercolourApron.recipe,
+  "neck/coin-pouch": neckCoinPouch.recipe,
   "hand/brass-bell": handBrassBell.recipe,
   "hand/field-journal": handFieldJournal.recipe,
   "hand/folding-rule": handFoldingRule.recipe,
@@ -91,4 +98,9 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "hand/tape-cutter": handTapeCutter.recipe,
   "hand/trail-map": handTrailMap.recipe,
   "hand/wooden-stamp": handWoodenStamp.recipe,
+  "hand/chart-board": handChartBoard.recipe,
+  "hand/calculator": handCalculator.recipe,
+  "hand/globe": handGlobe.recipe,
+  "hand/padlock": handPadlock.recipe,
+  "hand/smartphone": handSmartphone.recipe,
 };

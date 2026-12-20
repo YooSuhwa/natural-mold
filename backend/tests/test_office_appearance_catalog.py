@@ -96,14 +96,23 @@ PORTED: dict[str, tuple[str, ...]] = {
     ),
 }
 
+MADE: dict[str, tuple[str, ...]] = {
+    "shape": (),
+    "top": (),
+    "head": (),
+    "face": (),
+    "neck": ("coin-pouch",),
+    "hand": ("chart-board", "calculator", "globe", "padlock", "smartphone"),
+}
+
 PORTED_CATEGORY = {"top": "marker", "head": "work", "face": "work", "neck": "work", "hand": "work"}
 
 
 def expected_choices(slot: str) -> tuple[str, ...]:
     previous = PREVIOUS[slot]
     if previous[-1] == "none":
-        return previous[:-1] + PORTED[slot] + ("none",)
-    return previous + PORTED[slot]
+        return previous[:-1] + PORTED[slot] + MADE[slot] + ("none",)
+    return previous + PORTED[slot] + MADE[slot]
 
 
 def test_generated_choices_keep_the_previous_values_and_order() -> None:
@@ -143,7 +152,10 @@ def test_item_labels_cover_every_choice_except_none() -> None:
         assert tuple(ITEM_LABELS[slot]) == choices
         for item, (name, category) in ITEM_LABELS[slot].items():
             assert name
-            assert category == (PORTED_CATEGORY[slot] if item in PORTED[slot] else "office")
+            if item in MADE[slot]:
+                assert category == "work"
+            else:
+                assert category == (PORTED_CATEGORY[slot] if item in PORTED[slot] else "office")
 
 
 def test_incompatible_pairs_name_listed_items_on_both_sides() -> None:

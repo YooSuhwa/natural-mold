@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as T from "three";
 import { describe, expect, it } from "vitest";
+import { CATALOG_ITEMS } from "../catalog.generated";
 import { eyeHeight } from "../character/surface";
 import { placement, recipeGeometry, STUDIO_FACE } from "./recipe-adapter";
 import { buildMesh, finishIndex, RECIPE_FINISHES } from "./recipe-builder";
@@ -82,6 +83,17 @@ const REVISED_SHAPES = {
   "top/top-strawberry": [2680, "3503df2ad90a409042a17cc144ed8dd9cffcf297de74b7f080f1d475f1eeecae"],
   "top/top-paper-crane": [480, "cd3d2fc4448e05d22ba0c8f90b497a9d257fc538204bcc4d62bbb0b90853b2ef"],
 };
+
+const NEW_SHAPES = {
+  "neck/coin-pouch": [5524, "d8b1acfc8e7b07468d7809e14076570d479541448437e05094bf696d66452ec3"],
+  "hand/chart-board": [1152, "bf3f838714f887e4e6b5a792485fc078151c510dcd0c103b6d482d467e8ee85f"],
+  "hand/calculator": [828, "0a474885422554ea043fb2399bbee3ebfa9f08aca53df52f269a600ce9310bb5"],
+  "hand/globe": [2596, "25e961e462c42a835dd52e3b354a497d46297121866dc954604df7843c7e55e1"],
+  "hand/padlock": [1160, "014b3cb95497bb18981953228eead5c59c32f67b618fb92f19a8529d05df6123"],
+  "hand/smartphone": [912, "facef90812e60584a9807d22a22cb111a801fec3191db2a95ac6920c6c304adb"],
+};
+
+const LIMIT_TRIANGLES = 9032;
 
 const legacy = legacyWardrobe();
 const builds = legacyRecipes();
@@ -165,6 +177,22 @@ describe("recipe builder", () => {
       expect(shapeHash(arrays), key).toBe(sha256);
       const [slot, id] = item.studio.split("/");
       expect(sameArrays(arrays, legacy.mesh(slot, id)), key).toBe(false);
+    }
+  });
+});
+
+describe("new items", () => {
+  it("keeps the shape of each new item under the triangle limit", async () => {
+    const made = CATALOG_ITEMS.filter((item) => item.source === "new").map((item) => item.slot + "/" + item.id);
+    expect(Object.keys(NEW_SHAPES).sort()).toEqual([...made].sort());
+    for (const [key, [triangles, sha256]] of Object.entries(NEW_SHAPES)) {
+      const item = await import(join(here, "items", key + ".ts"));
+      expect(item.studio, key).toBeUndefined();
+      const arrays = buildMesh(item.recipe);
+      expect(arrays.positions.length / 9, key).toBe(triangles);
+      expect(triangles, key).toBeLessThanOrEqual(LIMIT_TRIANGLES);
+      expect(shapeHash(arrays), key).toBe(sha256);
+      expect(new Set(arrays.materials).size, key).toBeLessThanOrEqual(RECIPE_FINISHES.length);
     }
   });
 });

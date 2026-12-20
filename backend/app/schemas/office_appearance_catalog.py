@@ -73,6 +73,7 @@ OfficeNeck = Literal[
     "watercolour-apron",
     "clinic-stethoscope",
     "pocket-watch",
+    "coin-pouch",
 ]
 
 OfficeHand = Literal[
@@ -97,6 +98,11 @@ OfficeHand = Literal[
     "stage-mic",
     "brass-bell",
     "sand-timer",
+    "chart-board",
+    "calculator",
+    "globe",
+    "padlock",
+    "smartphone",
 ]
 
 TINT_PRESETS: Final = (
@@ -180,6 +186,7 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "watercolour-apron": ("물감 앞치마", "work"),
         "clinic-stethoscope": ("청진기", "work"),
         "pocket-watch": ("회중시계", "work"),
+        "coin-pouch": ("동전 주머니", "work"),
     },
     "hand": {
         "book": ("책", "office"),
@@ -202,6 +209,11 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "stage-mic": ("무대 마이크", "work"),
         "brass-bell": ("손잡이 종", "work"),
         "sand-timer": ("작은 모래시계", "work"),
+        "chart-board": ("차트판", "work"),
+        "calculator": ("계산기", "work"),
+        "globe": ("지구본", "work"),
+        "padlock": ("자물쇠", "work"),
+        "smartphone": ("스마트폰", "work"),
     },
 }
 

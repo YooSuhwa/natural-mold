@@ -802,6 +802,26 @@ def test_avatar_pick_accepts_ported_work_items_in_the_raw_answer():
     assert "face/stage-mic + head/headphones" in text
 
 
+def test_avatar_pick_adds_a_face_item_to_a_new_hand_prop():
+    from app.agent_runtime.builder_v3.nodes import phase6_avatar
+
+    assert phase6_avatar.ITEM_LABELS["hand"]["calculator"] == ("계산기", "work")
+    fallback = {"tint": "#68c9a6", "shape": "normal", "top": "sprout", "head": "none"}
+    fallback |= {"face": "none", "neck": "none", "hand": "none"}
+    hand_only = {"tint": "#ffaf85", "shape": "normal", "top": "none", "head": "none"}
+    hand_only |= {"face": "none", "neck": "none", "hand": "calculator"}
+    picked = phase6_avatar._pick(hand_only, fallback)
+    assert picked is not None
+    outfit, _reason = picked
+    assert outfit == {**hand_only, "face": "glasses"}
+    assert "calculator(계산기, work)" in phase6_avatar._catalog_text()
+
+    with_pouch = {**hand_only, "neck": "coin-pouch"}
+    picked = phase6_avatar._pick(with_pouch, fallback)
+    assert picked is not None
+    assert picked[0] == with_pouch
+
+
 @pytest.mark.asyncio
 async def test_router_image_revision_reaches_the_avatar_step(monkeypatch, builder_images):
     from app.agent_runtime.builder_v3.nodes import router

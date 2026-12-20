@@ -522,6 +522,15 @@
       "review": "5b-2"
     },
     {
+      "slot": "neck",
+      "id": "coin-pouch",
+      "ko": "동전 주머니",
+      "en": "Coin pouch",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
       "slot": "hand",
       "id": "book",
       "ko": "책",
@@ -700,6 +709,51 @@
       "category": "work",
       "source": "studio",
       "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "chart-board",
+      "ko": "차트판",
+      "en": "Chart board",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "calculator",
+      "ko": "계산기",
+      "en": "Calculator",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "globe",
+      "ko": "지구본",
+      "en": "Globe",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "padlock",
+      "ko": "자물쇠",
+      "en": "Padlock",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
+    },
+    {
+      "slot": "hand",
+      "id": "smartphone",
+      "ko": "스마트폰",
+      "en": "Smartphone",
+      "category": "work",
+      "source": "new",
+      "review": "5d-1"
     }
   ]
 }

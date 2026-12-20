@@ -12,15 +12,23 @@ const PORTED = {
   hand: ["field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer"],
 } as const;
 
+const MADE = {
+  top: [],
+  head: [],
+  face: [],
+  neck: ["coin-pouch"],
+  hand: ["chart-board", "calculator", "globe", "padlock", "smartphone"],
+} as const;
+
 describe("generated catalog", () => {
   it("keeps the office choices and their order and adds the ported items after them", () => {
     expect(appearanceOptions).toEqual({
       shape: ["normal", "tall", "chubby", "mini"],
-      top: ["sprout", "flower", "antenna", ...PORTED.top, "none"],
-      head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", ...PORTED.head],
-      face: ["none", "glasses", "sunglasses", "monocle", "heart", ...PORTED.face],
-      neck: ["none", "bowtie", "scarf", "tie", "bell", ...PORTED.neck],
-      hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", ...PORTED.hand],
+      top: ["sprout", "flower", "antenna", ...PORTED.top, ...MADE.top, "none"],
+      head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", ...PORTED.head, ...MADE.head],
+      face: ["none", "glasses", "sunglasses", "monocle", "heart", ...PORTED.face, ...MADE.face],
+      neck: ["none", "bowtie", "scarf", "tie", "bell", ...PORTED.neck, ...MADE.neck],
+      hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", ...PORTED.hand, ...MADE.hand],
     });
     expect(tints).toEqual([
       "#5fd6b4", "#4cc3c9", "#8fd36a", "#7cbcf0", "#b49ce0", "#ffaf85", "#f6a3c6", "#f0d264", "#9aa3ad",
@@ -30,21 +38,26 @@ describe("generated catalog", () => {
     expect(defaultAppearance("00000000-0000-0000-0000-000000000003")).toMatchObject({ tint: "#68c9a6", neck: "bowtie" });
   });
 
-  it("lists the 27 office items and the ported items per slot with Korean names and categories", () => {
+  it("lists the 27 office items and the ported and new items per slot with Korean names and categories", () => {
     const ported = Object.values(PORTED).flat().length;
-    expect(CATALOG_ITEMS).toHaveLength(27 + ported);
+    const made = Object.values(MADE).flat().length;
+    expect(CATALOG_ITEMS).toHaveLength(27 + ported + made);
     expect(CATALOG_ITEMS.filter((item) => item.source === "office")).toHaveLength(27);
     for (const slot of ["top", "head", "face", "neck", "hand"] as const) {
       const items = itemsFor(slot);
       expect(items.map((item) => item.id)).toEqual(appearanceOptions[slot].filter((id) => id !== "none"));
       for (const item of items) {
         const studio = (PORTED[slot] as readonly string[]).includes(item.id);
+        const made = (MADE[slot] as readonly string[]).includes(item.id);
         expect(item).toMatchObject(
           studio
             ? { category: slot === "top" ? "marker" : "work", source: "studio" }
-            : { category: "office", source: "office", review: null },
+            : made
+              ? { category: "work", source: "new" }
+              : { category: "office", source: "office", review: null },
         );
         if (studio) expect(item.review).toMatch(slot === "top" ? /^5c-[1-3]$/ : /^5b-[1-4]$/);
+        if (made) expect(item.review).toMatch(/^5d-[1-2]$/);
         expect(ITEM_LABELS[slot][item.id as keyof (typeof ITEM_LABELS)[typeof slot]]).toEqual({
           ko: item.ko, category: item.category,
         });

@@ -303,7 +303,7 @@ try {
     context.font = "13px sans-serif";
     context.fillText(
       [
-        `출처 ${target.kind === "office" && target.source !== "studio" ? "③" : target.kind === "item" ? "src/props/items" : "① " + target.studioKey}`,
+        `출처 ${target.kind === "office" && target.source === "new" ? "신규" : target.kind === "office" && target.source !== "studio" ? "③" : target.kind === "item" ? "src/props/items" : "① " + target.studioKey}`,
         `삼각형 ${report.triangles.toLocaleString()} / 기준 ${plan.limit.toLocaleString()}`,
         `재질 ${report.materials}`,
         `크기 ${report.size?.join(" × ") ?? "-"}`,

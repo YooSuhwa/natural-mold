@@ -3,8 +3,8 @@ export const APPEARANCE_OPTIONS = {
   top: ["sprout", "flower", "antenna", "top-clover", "top-ginkgo", "top-fern", "top-lotus-leaf", "top-maple", "top-bells", "top-sunflower", "top-tulip", "top-lavender", "top-cherries", "top-mandarin", "top-acorn", "top-peach", "top-strawberry", "top-windkey", "top-paper-crane", "top-pinwheel", "top-shell", "top-mushroom", "top-feather", "none"],
   head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", "tassel-square"],
   face: ["none", "glasses", "sunglasses", "monocle", "heart", "halfmoon", "labshield", "lapidary", "stage-mic"],
-  neck: ["none", "bowtie", "scarf", "tie", "bell", "library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch"],
-  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer"],
+  neck: ["none", "bowtie", "scarf", "tie", "bell", "library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch", "coin-pouch"],
+  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer", "chart-board", "calculator", "globe", "padlock", "smartphone"],
 } as const;
 
 export const CATALOG_ITEMS = [
@@ -60,6 +60,7 @@ export const CATALOG_ITEMS = [
   { slot: "neck", id: "watercolour-apron", ko: "물감 앞치마", en: "Paint apron", category: "work", source: "studio", review: "5b-2", hidden: false },
   { slot: "neck", id: "clinic-stethoscope", ko: "청진기", en: "Stethoscope", category: "work", source: "studio", review: "5b-2", hidden: false },
   { slot: "neck", id: "pocket-watch", ko: "회중시계", en: "Pocket watch", category: "work", source: "studio", review: "5b-2", hidden: false },
+  { slot: "neck", id: "coin-pouch", ko: "동전 주머니", en: "Coin pouch", category: "work", source: "new", review: "5d-1", hidden: false },
   { slot: "hand", id: "book", ko: "책", en: "Book", category: "office", source: "office", review: null, hidden: false },
   { slot: "hand", id: "mug", ko: "머그컵", en: "Mug", category: "office", source: "office", review: null, hidden: false },
   { slot: "hand", id: "wrench", ko: "렌치", en: "Wrench", category: "office", source: "office", review: null, hidden: false },
@@ -80,6 +81,11 @@ export const CATALOG_ITEMS = [
   { slot: "hand", id: "stage-mic", ko: "무대 마이크", en: "Stage microphone", category: "work", source: "studio", review: "5b-4", hidden: false },
   { slot: "hand", id: "brass-bell", ko: "손잡이 종", en: "Hand bell", category: "work", source: "studio", review: "5b-4", hidden: false },
   { slot: "hand", id: "sand-timer", ko: "작은 모래시계", en: "Small hourglass", category: "work", source: "studio", review: "5b-4", hidden: false },
+  { slot: "hand", id: "chart-board", ko: "차트판", en: "Chart board", category: "work", source: "new", review: "5d-1", hidden: false },
+  { slot: "hand", id: "calculator", ko: "계산기", en: "Calculator", category: "work", source: "new", review: "5d-1", hidden: false },
+  { slot: "hand", id: "globe", ko: "지구본", en: "Globe", category: "work", source: "new", review: "5d-1", hidden: false },
+  { slot: "hand", id: "padlock", ko: "자물쇠", en: "Padlock", category: "work", source: "new", review: "5d-1", hidden: false },
+  { slot: "hand", id: "smartphone", ko: "스마트폰", en: "Smartphone", category: "work", source: "new", review: "5d-1", hidden: false },
 ] as const;
 
 export const ITEM_LABELS = {
@@ -142,6 +148,7 @@ export const ITEM_LABELS = {
     "watercolour-apron": { ko: "물감 앞치마", category: "work" },
     "clinic-stethoscope": { ko: "청진기", category: "work" },
     "pocket-watch": { ko: "회중시계", category: "work" },
+    "coin-pouch": { ko: "동전 주머니", category: "work" },
   },
   "hand": {
     "book": { ko: "책", category: "office" },
@@ -164,6 +171,11 @@ export const ITEM_LABELS = {
     "stage-mic": { ko: "무대 마이크", category: "work" },
     "brass-bell": { ko: "손잡이 종", category: "work" },
     "sand-timer": { ko: "작은 모래시계", category: "work" },
+    "chart-board": { ko: "차트판", category: "work" },
+    "calculator": { ko: "계산기", category: "work" },
+    "globe": { ko: "지구본", category: "work" },
+    "padlock": { ko: "자물쇠", category: "work" },
+    "smartphone": { ko: "스마트폰", category: "work" },
   },
 } as const;
 
