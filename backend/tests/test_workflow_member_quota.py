@@ -21,10 +21,13 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.hooks import HookRegistry, SpendHook
 from app.hooks.builtin import spend_hook
 from app.models.daily_spend_user import DailySpendUser
+from app.models.notification import Notification
 from app.models.organization import OrganizationMember
+from app.models.spend_event import SpendEvent
 from app.services.spend_writer import DailySpendUpdateQueue
+from app.tenancy.limits import admit_run
 from tests.authz.h03_support import TEST_ORG_ID, TEST_USER_ID
-from tests.authz.h06_support import fresh_limits, spend
+from tests.authz.h06_support import attribution, fresh_limits, spend
 from tests.authz.test_h06_in_run_stop import FakeToolBindingChatModel
 from tests.conftest import TestSession
 from tests.test_workflow_runs import _job, _published, _start
@@ -50,16 +53,36 @@ class PaidReply:
         return SimpleNamespace(tasks=())
 
 
+async def _assert_single_chat_charge() -> None:
+    async with TestSession() as observer:
+        posted, requests = (
+            await observer.execute(
+                select(
+                    func.sum(DailySpendUser.total_cost_usd),
+                    func.sum(DailySpendUser.request_count),
+                ).filter_by(user_id=TEST_USER_ID, org_id=TEST_ORG_ID)
+            )
+        ).one()
+        assert posted == Decimal(10)
+        assert requests == 2
+        receipt = (await observer.scalars(select(SpendEvent))).one()
+        assert receipt.settled_at is not None
+        assert (receipt.user_id, receipt.org_id) == (TEST_USER_ID, TEST_ORG_ID)
+        assert (receipt.cost_usd, receipt.request_count) == (Decimal(2), 1)
+
+
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("fresh_limits")
+@pytest.mark.usefixtures("concurrent_sqlite_sessions", "fresh_limits")
 @pytest.mark.parametrize("charge", [True, False], ids=["settled-while-running", "invalid-output"])
 async def test_agent_step_records_the_guard_outcome(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, charge: bool
 ) -> None:
-    workflow_id, _ = await _published(client, db)
+    workflow_id, agent = await _published(client, db)
     member = await db.get_one(OrganizationMember, (TEST_ORG_ID, TEST_USER_ID))
     member.weekly_spend_limit = Decimal(10)
     await spend(db, "8")
+    await admit_run(db, attribution(agent.id), enforce=True)
+    await db.rollback()
     queue = DailySpendUpdateQueue()
     queue._session_factory = TestSession
     monkeypatch.setattr(usage_guard, "async_session", TestSession)
@@ -112,13 +135,9 @@ async def test_agent_step_records_the_guard_outcome(
             frames = [frame async for frame in agent_stream_runner.execute_agent_stream(payer, [])]
             assert any("paid response" in frame for frame in frames)
             await queue.stop()
-            async with TestSession() as observer:
-                posted = await observer.scalar(
-                    select(func.sum(DailySpendUser.total_cost_usd)).filter_by(
-                        user_id=TEST_USER_ID, org_id=TEST_ORG_ID
-                    )
-                )
-                assert posted == Decimal(10)
+            await _assert_single_chat_charge()
+            await queue.recover()
+            await _assert_single_chat_charge()
     finally:
         release_tool.set()
         outcome = await asyncio.wait_for(step, timeout=10)
@@ -135,3 +154,9 @@ async def test_agent_step_records_the_guard_outcome(
     )
     assert completed_tools == ["done"]
     assert step_model.calls == (1 if charge else 2)
+    warnings = await db.scalars(
+        select(Notification).filter_by(
+            kind="usage.limit_warning", user_id=TEST_USER_ID, org_id=TEST_ORG_ID
+        )
+    )
+    assert sorted(item.payload["threshold"] for item in warnings) == ([80, 100] if charge else [80])

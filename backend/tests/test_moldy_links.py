@@ -1,3 +1,5 @@
+import asyncio
+from collections.abc import AsyncIterator
 from uuid import UUID, uuid4
 
 import pytest
@@ -478,12 +480,26 @@ async def test_slash_skill_in_one_model_request_without_link(
         await prepare(before)
 
 
-async def test_slash_mcp_stops_before_admission_until_linked(db, client, resource, detached_reader):
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
+async def test_slash_mcp_stops_before_admission_until_linked(
+    db, client, resource, detached_reader, monkeypatch
+):
     from app.models.conversation_run import ConversationRun
     from app.models.conversation_run_input import ConversationRunInput
     from app.models.moldy import MoldyConfirmation
+    from app.services import conversation_run_queue_worker, conversation_run_worker
     from tests.test_ag_ui_command_http import _body, _endpoint
 
+    registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="moldy-mcp-link")
+    monkeypatch.setattr(conversation_run_worker, "_registry", registry)
+    started_run_ids: list[UUID] = []
+
+    async def executor(_cfg: object, _input: object, **kwargs: object) -> AsyncIterator[str]:
+        started_run_ids.append(UUID(str(kwargs["run_id"])))
+        for chunk in ():
+            yield chunk
+
+    monkeypatch.setattr(conversation_run_queue_worker, "execute_agent_stream_langgraph", executor)
     cid = UUID(resource["conversation_id"])
     body = _body(cid)
     body["messages"][0]["content"] = "/list_upcoming 내일"
@@ -517,8 +533,18 @@ async def test_slash_mcp_stops_before_admission_until_linked(db, client, resourc
     confirm = await decide(client, resource)
     assert (await client.post(URL, json=confirm)).json()["state"] == "connected"
     assert await db.scalar(select(func.count()).select_from(ConversationRun)) == starts
-    assert (await client.post(_endpoint(cid), json=body)).status_code == 200
-    assert (await client.post(_endpoint(cid), json=body)).status_code == 200
+    assert not started_run_ids
+    try:
+        assert (await client.post(_endpoint(cid), json=body)).status_code == 200
+        assert (await client.post(_endpoint(cid), json=body)).status_code == 200
+    finally:
+        tasks = (registry.get(run_id) for run_id in registry.active_run_ids())
+        async with asyncio.timeout(10):
+            await asyncio.gather(*(task for task in tasks if task is not None))
+    assert not registry.active_run_ids()
+    [started] = started_run_ids
+    completed = await db.get_one(ConversationRun, started)
+    assert completed.conversation_id == cid and completed.status == "completed"
     assert await db.scalar(select(func.count()).select_from(ConversationRunInput)) == before + 1
     assert await db.scalar(select(func.count()).select_from(ConversationRun)) == starts + 1
 

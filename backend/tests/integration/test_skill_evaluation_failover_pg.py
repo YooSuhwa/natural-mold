@@ -384,7 +384,17 @@ async def test_server_slot_shortage_defers_work_without_losing_the_queue(
         assert not lane.calls
         assert await lane.poll(job) == "queued"
         assert "Evaluation worker failed" not in caplog.text
+        lane.release.clear()
     finally:
         await set_slot_limit(pool, 3)
-    await wait_for_state(lane, job, "completed")
+    async with asyncio.timeout(8):
+        try:
+            await lane.entered.wait()
+            assert await lane.poll(job) == "grading"
+            assert len(leader._active_tasks) == 1
+        finally:
+            lane.release.set()
+        await asyncio.gather(*leader._active_tasks)
+        assert await lane.poll(job) == "completed"
+    assert "Evaluation worker failed" not in caplog.text
     await lane.check(2, 1)
