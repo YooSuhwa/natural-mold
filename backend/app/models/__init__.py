@@ -112,6 +112,7 @@ from app.models.moldy import (
     MoldyWork,
     PrivateTextSlot,
 )
+from app.models.moldy_access import AccessInput, AccessPreference, AccessSession, PrivateDraft
 from app.models.notification import Notification
 from app.models.organization import (
     Organization,
@@ -301,6 +302,10 @@ __all__ = [
     "MessageEventChunk",
     "MessageFeedback",
     "Model",
+    "AccessInput",
+    "AccessPreference",
+    "AccessSession",
+    "PrivateDraft",
     "MoldyConfirmation",
     "MoldyContext",
     "MoldyDecision",

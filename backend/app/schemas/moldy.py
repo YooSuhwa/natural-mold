@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.approvals.moldy_access import Mode, Preference
 from app.schemas.builder import BuilderStatus
 from app.schemas.conversation_run_steer import SteerText
 from app.schemas.timestamp import UtcDatetime
@@ -65,6 +66,7 @@ class SessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     request_id: UUID
     mode: Literal["main", "separate"]
+    initial_access: Preference | None = Field(default=None, exclude_if=lambda value: value is None)
     intent: Literal["send", "upload", "prepare_documents", "continue", "select_model"]
     previous: PreviousExecution | None = None
     expected_generation: int | None = Field(default=None, ge=0, strict=True)
@@ -75,7 +77,77 @@ class SessionRequest(BaseModel):
     )
 
 
+class DraftInfo(BaseModel):
+    id: UUID
+    created_at: UtcDatetime
+
+
+class DraftText(DraftInfo):
+    text: str
+
+
+class DraftPage(BaseModel):
+    items: list[DraftInfo]
+    next_cursor: UUID | None
+
+
+class AccessOption(BaseModel):
+    enabled: bool
+    reason: str | None = None
+
+
+class AccessState(BaseModel):
+    preferred: Preference
+    effective: Mode
+    revision: str
+    expires_at: UtcDatetime | None = None
+    reason: str | None = None
+    eligible_actions: list[str] = Field(default_factory=list)
+    options: dict[str, AccessOption]
+
+
+class AccessScope(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    conversation_id: UUID
+    main: MainContext
+    expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class AccessPreviewRequest(AccessScope):
+    action_ids: list[str] = Field(min_length=1, max_length=1)
+
+
+class AccessUpdate(AccessScope):
+    request_id: UUID
+    mode: Mode
+    preview_id: UUID | None = None
+    action_ids: list[str] = Field(default_factory=list, max_length=1)
+
+    @model_validator(mode="after")
+    def require_confirmed_selection(self) -> Self:
+        if self.mode == "full":
+            if not self.preview_id or not self.action_ids:
+                raise ValueError("권한을 적용할 작업을 선택해 주세요.")
+        elif self.model_fields_set & {"preview_id", "action_ids"}:
+            raise ValueError("전체 액세스에서만 작업을 선택할 수 있어요.")
+        return self
+
+
+class AccessPreview(BaseModel):
+    preview_id: UUID
+    action_ids: list[str]
+    preview_expires_at: UtcDatetime
+    expires_at: UtcDatetime
+    revision: str
+
+
+class AccessResult(BaseModel):
+    request_id: UUID
+    access: AccessState
+
+
 class Capabilities(BaseModel):
+    access_v1: bool = False
     main_context_v1: bool = True
     composer_refs_v1: bool = True
     protected_text_actions: list[
@@ -156,6 +228,7 @@ class SkillPair(BaseModel):
 
 
 class Home(Address):
+    access: AccessState | None = Field(default=None, exclude_if=lambda value: value is None)
     skill_pair: SkillPair | None = Field(default=None, exclude_if=lambda v: v is None)
     proposal: WorkProposal | None = Field(default=None, exclude_if=lambda v: v is None)
     model_options: list[ModelChoice] = Field(
@@ -176,6 +249,7 @@ class Home(Address):
 
 
 class Session(Address):
+    access_revision: str | None = Field(default=None, exclude_if=lambda value: value is None)
     agent_id: UUID
     conversation_id: UUID
     profile_revision: int

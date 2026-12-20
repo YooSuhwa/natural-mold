@@ -10,6 +10,7 @@ from app.authz.scoping import private_scope_predicate
 from app.error_codes import conversation_not_found
 from app.models.login_session import LoginSession
 from app.models.moldy import MoldyPrivateSession, PrivateTextSlot
+from app.models.moldy_access import AccessSession
 
 
 async def invalidate_private_tabs(db: AsyncSession, user_id: UUID, login_id: UUID | None) -> None:
@@ -65,7 +66,34 @@ async def owned_tab(
     return row
 
 
+async def expire_access(db: AsyncSession, now: datetime, *, all_logins: bool = False) -> None:
+    valid_login = (
+        select(LoginSession.id)
+        .where(
+            LoginSession.id == AccessSession.login_id,
+            LoginSession.user_id == AccessSession.user_id,
+            LoginSession.private_epoch == AccessSession.login_epoch,
+            LoginSession.revoked_at.is_(None),
+            LoginSession.expires_at > now,
+        )
+        .exists()
+    )
+    command = delete(AccessSession)
+    if not all_logins:
+        command = command.where(
+            or_(
+                AccessSession.revoked_at.is_not(None),
+                AccessSession.expires_at <= now,
+                AccessSession.confirmed_at.is_(None) & (AccessSession.preview_expires_at <= now),
+                ~valid_login,
+                ~private_actor_current_rows(AccessSession),
+            )
+        )
+    await db.execute(command.execution_options(synchronize_session=False))
+
+
 async def purge_closed_tabs(db: AsyncSession, now: datetime) -> int:
+    await expire_access(db, now)
     still_live = (
         select(LoginSession.id)
         .where(

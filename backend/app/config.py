@@ -363,6 +363,8 @@ class Settings(AuthzSettings):
     chat_run_stale_after_seconds: int = 300
     chat_run_stale_sweep_interval_seconds: int = 60
     chat_steer_enabled: bool = True
+    moldy_full_access_enabled: bool = True
+    moldy_access_ui_enabled: bool = True
     projects_rooms_enabled: bool = True
     projects_rooms_office_enabled: bool = True
     rooms_evaluated_routing_profiles: dict[UUID, str] = Field(default_factory=dict)

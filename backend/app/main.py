@@ -86,6 +86,11 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
 
     async with platform_session("seed.startup") as db:
         await _lock_seed_catalog(db)
+        if not settings.moldy_full_access_enabled or not settings.moldy_access_ui_enabled:
+            from app.authz.moldy_private import expire_access
+            from app.services.moldy_access_state import now
+
+            await expire_access(db, now(), all_logins=True)
         result = await db.execute(select(Model).limit(1))
         if not result.scalar_one_or_none():
             for model_data in DEFAULT_MODELS:
