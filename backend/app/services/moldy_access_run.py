@@ -346,3 +346,24 @@ async def untouched(
             )
         )
     )
+
+
+def draft_mode(run: ConversationRun) -> Mode | None:
+    meta = run.metadata_json or {}
+    if (
+        KEY not in meta
+        or not meta.get("moldy_platform_read")
+        or meta.get("moldy_main_tools_v1") is not True
+        or meta.get("inbox_source")
+        or meta.get("moldy_result_notice")
+        or meta.get("moldy_retry_origin")
+        or meta.get("moldy_fork_origin")
+        or run.run_source != "CHAT"
+        or run.source not in ("chat", "resume")
+        or run.execution_contract_version != 1
+    ):
+        return None
+    bound = ceiling(run)
+    if not bound.input_id or bound.mode == "read_only":
+        return None
+    return bound.mode if run.source == "chat" else "standard"

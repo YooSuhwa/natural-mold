@@ -14,6 +14,7 @@ from app.approvals.moldy_access import (
     DraftDecision,
     Preference,
     draft_decision,
+    observe,
 )
 from app.approvals.tool_modes import ToolApprovalPlan, legacy_always_from
 from app.authz.org_context import OrgContext
@@ -44,12 +45,14 @@ def utc(value: datetime) -> datetime:
 
 
 def changed(expired: bool = False) -> ConflictError:
+    observe("expired" if expired else "reconfirm")
     if expired:
         return ConflictError("ACCESS_EXPIRED", "허용 시간이 끝났어요. 액세스를 다시 확인해 주세요.")
     return ConflictError("ACCESS_CHANGED", "다른 창에서 설정이 바뀌었어요. 다시 확인해 주세요.")
 
 
 def unavailable() -> AppError:
+    observe("unavailable")
     return AppError(
         "ACCESS_UNAVAILABLE", "설정을 확인할 수 없어요. 다시 시도해 주세요.", status=503
     )

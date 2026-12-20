@@ -68,6 +68,7 @@ def append_main_tools(
     company_policy: ToolRiskPolicy | None,
     *,
     main_proposals: bool = False,
+    main_draft: bool = False,
 ) -> list[ToolOrigin]:
     """Use the same reviewed tools for prepared and document-capable main runs."""
     from app.agent_runtime import moldy_platform
@@ -82,11 +83,15 @@ def append_main_tools(
                 continue
             tools.append(public_tool)
             origins.append(ToolOrigin(public_tool.name, "builtin", key))
-    private_tools = [moldy_platform.tool(main_read)]
+    private_tools: list[BaseTool] = [moldy_platform.tool(main_read)]
     if main_tools:
         private_tools.append(moldy_platform.visual_tool(main_read))
         if main_proposals:
             private_tools.append(moldy_platform.proposal_tool(main_read))
+        if main_draft:
+            from app.agent_runtime import moldy_draft_tool
+
+            private_tools.append(moldy_draft_tool.tool())
     for private in private_tools:
         if private.name in {t.name for t in tools}:
             raise unsupported("moldy_main")
@@ -121,6 +126,7 @@ def prepared_tool_set(
     main_read: Reader | None = None,
     main_tools: bool = False,
     main_proposals: bool = False,
+    main_draft: bool = False,
     company_policy: ToolRiskPolicy | None = None,
     memory_tools: Sequence[BaseTool] = (),
 ) -> PreparedToolSet:
@@ -188,7 +194,12 @@ def prepared_tool_set(
             raise unsupported("moldy_main")
         origins.extend(
             append_main_tools(
-                tools, main_read, main_tools, company_policy, main_proposals=main_proposals
+                tools,
+                main_read,
+                main_tools,
+                company_policy,
+                main_proposals=main_proposals,
+                main_draft=main_draft,
             )
         )
     if references is not None:

@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.approvals.moldy_access import DRAFT
+from app.approvals.moldy_access import DRAFT, observe
 from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
@@ -95,6 +95,7 @@ def can_confirm(current: state.Snapshot, actions: list[str]) -> state.Login:
     if not current.login or not option.enabled or current.grant:
         if option.reason == "busy":
             raise state.changed()
+        observe("denied", "full")
         raise ForbiddenError("ACCESS_RESTRICTED", "지금은 전체 액세스를 허용할 수 없어요.")
     return current.login
 
@@ -140,6 +141,7 @@ async def preview(
         revision=data.expected_revision,
     )
     await db.commit()
+    observe("preview", "full")
     return result
 
 
@@ -214,6 +216,7 @@ async def change(
     if prior:
         if prior.request_hash != signature or prior.target_id != pref.id:
             raise state.changed()
+        observe("duplicate", data.mode)
         return AccessResult(request_id=data.request_id, access=current.view)
     current.check(data.expected_revision)
     if data.mode != "read_only" and not current.policy.valid:
@@ -264,4 +267,5 @@ async def change(
     if after.view.effective != data.mode:
         raise state.changed()
     await db.commit()
+    observe("changed", data.mode)
     return AccessResult(request_id=data.request_id, access=after.view)

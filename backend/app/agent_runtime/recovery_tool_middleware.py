@@ -205,7 +205,15 @@ class RecoveryToolMiddleware(AgentMiddleware):
 
         if denied := await denial(request):
             return denied
-        from app.agent_runtime import moldy_proposals
+        from app.agent_runtime import moldy_draft_tool, moldy_proposals
+
+        if type(request.tool) is moldy_draft_tool.DraftTool and not moldy_draft_tool.valid(request):
+            return ToolMessage(
+                name=moldy_draft_tool.DRAFT,
+                tool_call_id=str(request.tool_call.get("id") or ""),
+                status="error",
+                content='{"saved":false,"code":"ACCESS_CHANGED"}',
+            )
         from app.agent_runtime.delegated_child_control import active_child
         from app.agent_runtime.moldy_platform import PlatformRead, invalid_main_arguments
         from app.agent_runtime.room_peer_tool import RoomPeerTool
@@ -391,6 +399,7 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 dispatch_refusals() as refused,
                 pending_review(claim_reviewed if deferred else None),
                 search_dispatch_scope(call) as search,
+                moldy_draft_tool.dispatched(request, call),
             ):
                 response = await handler(request)
                 if deferred and not claimed:

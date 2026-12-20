@@ -1,4 +1,4 @@
-from typing import get_args
+from typing import cast, get_args
 from unittest.mock import AsyncMock
 
 import pytest
@@ -25,7 +25,7 @@ RELAXED = ToolRiskPolicy(actions_from_json({"write_internal": "approval_relaxabl
 
 
 def test_read_only_keeps_recovery_and_rejects_all_changes_including_unclassified():
-    for action in (*get_args(Action.__value__), "unknown"):
+    for action in (*get_args(Action.__value__), cast(Action, "unknown")):
         if action in ("chat", "read", "cancel", "mark_read", "reject", "pause"):
             require_action("read_only", action)
         else:

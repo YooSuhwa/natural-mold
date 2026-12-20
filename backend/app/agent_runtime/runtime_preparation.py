@@ -245,16 +245,23 @@ async def prepare_runtime_components_impl(
         and cfg.user_id == str(fence.tenant.user_id)
         and fence.matches_thread(cfg, run_id)
     ):
-        from app.agent_runtime import moldy_proposals
+        from app.agent_runtime import moldy_draft_tool, moldy_proposals
         from app.agent_runtime.moldy_platform import NAME, PROMPT, bound_reader
         from app.agent_runtime.prepared_run_tool_inputs import append_main_tools
 
         if reader := bound_reader(fence):
             available = append_main_tools(
-                langchain_tools, reader, True, cfg.tool_risk, main_proposals=fence.main_proposals
+                langchain_tools,
+                reader,
+                True,
+                cfg.tool_risk,
+                main_proposals=fence.main_proposals,
+                main_draft=fence.main_draft is not None,
             )
             if any(origin.name == NAME for origin in available):
                 system_prompt += "\n\n" + PROMPT
+            if any(origin.name == moldy_draft_tool.DRAFT for origin in available):
+                system_prompt += "\n\n" + moldy_draft_tool.PROMPT
             if any(origin.name == moldy_proposals.NAME for origin in available):
                 system_prompt += "\n\n" + moldy_proposals.PROMPT
     bindings.append_temporal_tools(langchain_tools)

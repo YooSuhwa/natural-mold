@@ -2,7 +2,7 @@ from langchain.agents.middleware.types import ModelRequest, ToolCallRequest
 from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
-from app.approvals.moldy_access import reviewed_read
+from app.approvals.moldy_access import observe, reviewed_read
 from app.chat_recovery.fence import current_run_fence, lock_run_fence, open_run_session
 
 READ_RULE = (
@@ -51,6 +51,7 @@ async def denial(request: ToolCallRequest) -> ToolMessage | None:
         return None
     if not await read_only():
         return None
+    observe("denied", "read_only")
     return ToolMessage(
         name=call.get("name"),
         tool_call_id=str(call.get("id") or ""),

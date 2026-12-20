@@ -482,6 +482,16 @@ def build_agent_impl(
                 middleware=list(compatible_middleware),
                 subagents=compatible_subagents,
             )
+    if main and unattended is None:
+        from app.agent_runtime.moldy_draft_tool import apply_access
+
+        interrupt_on = apply_access(
+            tools,
+            interrupt_on,
+            tool_approval,
+            tool_risk,
+            guard_approval=bool(guard and has_approval_rules(guard.rules)),
+        )
     from app.agent_runtime.room_clock_approval import settle_room_clock
     from app.agent_runtime.tools.room_question import is_room_question_tool
     from app.conversation_gate.room_news_approval import settle_room_news

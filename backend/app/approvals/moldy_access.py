@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import Final, Literal
 
@@ -37,8 +38,30 @@ DRAFT_RISK: Final = ToolRiskLevel.WRITE_INTERNAL
 READ_ACTIONS: Final = frozenset({"chat", "read", "cancel", "mark_read", "reject", "pause"})
 
 
+type Event = Literal[
+    "changed",
+    "denied",
+    "expired",
+    "reconfirm",
+    "duplicate",
+    "preview",
+    "approval",
+    "saved",
+    "unavailable",
+]
+
+
+def observe(event: Event, mode: Mode | None = None) -> None:
+    logging.getLogger(__name__).info(
+        "moldy_access event=%s mode=%s",
+        event,
+        mode if mode in ("standard", "read_only", "full") else "unspecified",
+    )
+
+
 def require_action(mode: Mode, action: Action) -> None:
     if mode == "read_only" and action not in READ_ACTIONS:
+        observe("denied", mode)
         raise ForbiddenError(
             "ACCESS_READ_ONLY",
             "읽기 전용이라 변경할 수 없어요. 수정안을 대화에 작성할 수 있어요.",

@@ -382,11 +382,13 @@ class PreparedRunResolver:
                 db, ReferenceScope(request.context, agent.id, run.conversation_id, run_id=run.id)
             )
         from app.agent_runtime.basic_tools import basic_tools_scope
+        from app.services.moldy_access_run import draft_mode
         from app.services.moldy_platform import authorized_source, read
 
         with basic_tools_scope(run.metadata_json):
             return build_preparation_inputs(
                 PreparedRunSources(
+                    main_draft=draft_mode(run) is not None,
                     main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True,
                     main_tools=(run.metadata_json or {}).get("moldy_main_tools_v1") is True,
                     main_read=read
