@@ -4,4 +4,4 @@ export * from "./character/shape";
 export * from "./character/surface";
 export * from "./character/wardrobe";
 export { createEmployee as createMoldy } from "./character/model";
-export type { HolidaySkin, MoldyKit } from "./kit";
+export { MoldyKit, type HolidaySkin } from "./kit";

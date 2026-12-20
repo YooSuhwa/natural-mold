@@ -1,11 +1,9 @@
 import * as T from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  appearanceOptions,
-  defaultAppearance,
-} from "@moldy/room-client/appearance";
-import { ModelKit } from "../scene/model";
-import { bodyDimensions, createWardrobe } from "./moldy";
+import { appearanceOptions, defaultAppearance } from "../appearance";
+import { MoldyKit as ModelKit } from "../kit";
+import { createWardrobe } from "./wardrobe";
+import { bodyDimensions } from "./shape";
 
 afterEach(() => vi.unstubAllGlobals());
 

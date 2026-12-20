@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { defaultLook } from "./model";
+import * as T from "three";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { appearanceOptions, defaultAppearance } from "../appearance";
+import { MoldyKit } from "../kit";
+import { createEmployee, defaultLook } from "./model";
 import { bodyDimensions, type MoldyShape } from "./shape";
 import { bodyGeometry } from "./surface";
 
@@ -50,5 +53,44 @@ describe("wardrobe body dimensions", () => {
       bodyDimensions("normal").heightScale,
     );
     mesh.dispose();
+  });
+});
+
+describe("characters sharing one kit", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the other character's geometry, materials and textures when one is disposed", () => {
+    const gradient = { addColorStop() {} };
+    const paint = new Proxy(
+      { createLinearGradient: () => gradient, createRadialGradient: () => gradient },
+      { get: (context, key) => Reflect.get(context, key) ?? (() => undefined) },
+    );
+    vi.stubGlobal("document", {
+      createElement: () => ({ width: 0, height: 0, getContext: () => paint }),
+    });
+    for (const hand of appearanceOptions.hand) {
+      const kit = new MoldyKit();
+      const parent = new T.Group();
+      const look = { ...defaultAppearance("a"), head: "crown", face: "glasses", neck: "scarf", hand } as const;
+      const first = createEmployee(kit, parent, "a", look);
+      const second = createEmployee(kit, parent, "b", look);
+      const released: string[] = [];
+      second.root.traverse((node) => {
+        if (!(node instanceof T.Mesh)) return;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        const resources: T.EventDispatcher<{ dispose: object }>[] = [node.geometry, ...materials];
+        for (const material of materials)
+          for (const value of Object.values(material))
+            if (value instanceof T.Texture) resources.push(value);
+        for (const resource of resources)
+          resource.addEventListener("dispose", () => released.push(node.name || node.type));
+      });
+      first.dispose();
+      expect(first.root.parent).toBeNull();
+      expect(second.root.parent).toBe(parent);
+      expect(released, hand).toEqual([]);
+      second.dispose();
+      kit.dispose();
+    }
   });
 });
