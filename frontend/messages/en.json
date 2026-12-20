@@ -2640,6 +2640,13 @@
             "sprout": "Sprout",
             "flower": "Flower",
             "antenna": "Antenna",
+            "top-clover": "Four-leaf clover",
+            "top-ginkgo": "Ginkgo leaf",
+            "top-fern": "Fern frond",
+            "top-lotus-leaf": "Dewy lotus leaf",
+            "top-maple": "Autumn maple leaf",
+            "top-bells": "Lily of the valley",
+            "top-sunflower": "Sunflower",
             "none": "None"
           },
           "head": {

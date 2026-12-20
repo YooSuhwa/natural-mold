@@ -5,7 +5,7 @@ import { itemsFor } from "./catalog";
 import { CATALOG_ITEMS, EMPLOYEE_TINTS, ITEM_LABELS } from "./catalog.generated";
 
 const PORTED = {
-  top: [],
+  top: ["top-clover", "top-ginkgo", "top-fern", "top-lotus-leaf", "top-maple", "top-bells", "top-sunflower"],
   head: ["tassel-square"],
   face: ["halfmoon", "labshield", "lapidary", "stage-mic"],
   neck: ["library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch"],
@@ -30,7 +30,7 @@ describe("generated catalog", () => {
     expect(defaultAppearance("00000000-0000-0000-0000-000000000003")).toMatchObject({ tint: "#68c9a6", neck: "bowtie" });
   });
 
-  it("lists the 27 office items and the ported work items per slot with Korean names and categories", () => {
+  it("lists the 27 office items and the ported items per slot with Korean names and categories", () => {
     const ported = Object.values(PORTED).flat().length;
     expect(CATALOG_ITEMS).toHaveLength(27 + ported);
     expect(CATALOG_ITEMS.filter((item) => item.source === "office")).toHaveLength(27);
@@ -40,9 +40,11 @@ describe("generated catalog", () => {
       for (const item of items) {
         const studio = (PORTED[slot] as readonly string[]).includes(item.id);
         expect(item).toMatchObject(
-          studio ? { category: "work", source: "studio" } : { category: "office", source: "office", review: null },
+          studio
+            ? { category: slot === "top" ? "marker" : "work", source: "studio" }
+            : { category: "office", source: "office", review: null },
         );
-        if (studio) expect(item.review).toMatch(/^5b-[1-4]$/);
+        if (studio) expect(item.review).toMatch(slot === "top" ? /^5c-[1-3]$/ : /^5b-[1-4]$/);
         expect(ITEM_LABELS[slot][item.id as keyof (typeof ITEM_LABELS)[typeof slot]]).toEqual({
           ko: item.ko, category: item.category,
         });

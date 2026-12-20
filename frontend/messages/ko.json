@@ -2640,6 +2640,13 @@
             "sprout": "새싹",
             "flower": "꽃",
             "antenna": "안테나",
+            "top-clover": "네잎클로버",
+            "top-ginkgo": "은행잎",
+            "top-fern": "고사리",
+            "top-lotus-leaf": "이슬 맺힌 연잎",
+            "top-maple": "가을 단풍잎",
+            "top-bells": "은방울꽃",
+            "top-sunflower": "해바라기",
             "none": "없음"
           },
           "head": {

@@ -75,6 +75,69 @@
       "review": null
     },
     {
+      "slot": "top",
+      "id": "top-clover",
+      "ko": "네잎클로버",
+      "en": "Four-leaf clover",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-ginkgo",
+      "ko": "은행잎",
+      "en": "Ginkgo leaf",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-fern",
+      "ko": "고사리",
+      "en": "Fern frond",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-lotus-leaf",
+      "ko": "이슬 맺힌 연잎",
+      "en": "Dewy lotus leaf",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-maple",
+      "ko": "가을 단풍잎",
+      "en": "Autumn maple leaf",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-bells",
+      "ko": "은방울꽃",
+      "en": "Lily of the valley",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
+      "slot": "top",
+      "id": "top-sunflower",
+      "ko": "해바라기",
+      "en": "Sunflower",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-1"
+    },
+    {
       "slot": "head",
       "id": "mailcap",
       "ko": "우편모자",

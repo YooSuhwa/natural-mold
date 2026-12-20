@@ -24,8 +24,22 @@ import * as neckLibraryPass from "./neck/library-pass";
 import * as neckPocketWatch from "./neck/pocket-watch";
 import * as neckPostalSatchel from "./neck/postal-satchel";
 import * as neckWatercolourApron from "./neck/watercolour-apron";
+import * as topBells from "./top/top-bells";
+import * as topClover from "./top/top-clover";
+import * as topFern from "./top/top-fern";
+import * as topGinkgo from "./top/top-ginkgo";
+import * as topLotusLeaf from "./top/top-lotus-leaf";
+import * as topMaple from "./top/top-maple";
+import * as topSunflower from "./top/top-sunflower";
 
 export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
+  "top/top-clover": topClover.recipe,
+  "top/top-ginkgo": topGinkgo.recipe,
+  "top/top-fern": topFern.recipe,
+  "top/top-lotus-leaf": topLotusLeaf.recipe,
+  "top/top-maple": topMaple.recipe,
+  "top/top-bells": topBells.recipe,
+  "top/top-sunflower": topSunflower.recipe,
   "head/tassel-square": headTasselSquare.recipe,
   "face/halfmoon": faceHalfmoon.recipe,
   "face/labshield": faceLabshield.recipe,

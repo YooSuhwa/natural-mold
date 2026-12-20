@@ -100,4 +100,33 @@ describe("recipe props worn by an employee", () => {
     expect(worn()).toEqual({ cap: 0, halfmoon: 0, labshield: 0, mounted: 0, idle: 3 });
     kit.dispose();
   });
+
+  it("returns each top recipe shape to the kit cache when it is replaced and when the employee is disposed", () => {
+    const gradient = { addColorStop() {} };
+    const paint = new Proxy(
+      { createLinearGradient: () => gradient, createRadialGradient: () => gradient },
+      { get: (context, key) => Reflect.get(context, key) ?? (() => undefined) },
+    );
+    vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => paint }) });
+    const kit = new ModelKit();
+    const look = { ...defaultAppearance("recipe"), head: "none", top: "top-ginkgo" } as const;
+    const worn = () => ({
+      ginkgo: kit.propGeometry.mounted("top/top-ginkgo"),
+      clover: kit.propGeometry.mounted("top/top-clover"),
+      ...kit.propGeometry.size,
+    });
+    const employee = createEmployee(kit, new T.Group(), "recipe", look);
+    expect(worn()).toEqual({ ginkgo: 1, clover: 0, mounted: 1, idle: 0 });
+    employee.setAppearance({ ...look, top: "top-clover" });
+    expect(worn()).toEqual({ ginkgo: 0, clover: 1, mounted: 1, idle: 1 });
+    employee.setAppearance({ ...look, top: "sprout" });
+    expect(worn()).toEqual({ ginkgo: 0, clover: 0, mounted: 0, idle: 2 });
+    employee.setAppearance({ ...look, top: "top-clover" });
+    expect(worn()).toEqual({ ginkgo: 0, clover: 1, mounted: 1, idle: 1 });
+    employee.dispose();
+    expect(worn()).toEqual({ ginkgo: 0, clover: 0, mounted: 0, idle: 2 });
+    employee.dispose();
+    expect(worn()).toEqual({ ginkgo: 0, clover: 0, mounted: 0, idle: 2 });
+    kit.dispose();
+  });
 });

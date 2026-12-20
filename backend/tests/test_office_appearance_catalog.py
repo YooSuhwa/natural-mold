@@ -46,7 +46,15 @@ PREVIOUS = {
 
 PORTED: dict[str, tuple[str, ...]] = {
     "shape": (),
-    "top": (),
+    "top": (
+        "top-clover",
+        "top-ginkgo",
+        "top-fern",
+        "top-lotus-leaf",
+        "top-maple",
+        "top-bells",
+        "top-sunflower",
+    ),
     "head": ("tassel-square",),
     "face": ("halfmoon", "labshield", "lapidary", "stage-mic"),
     "neck": (
@@ -74,6 +82,8 @@ PORTED: dict[str, tuple[str, ...]] = {
         "sand-timer",
     ),
 }
+
+PORTED_CATEGORY = {"top": "marker", "head": "work", "face": "work", "neck": "work", "hand": "work"}
 
 
 def expected_choices(slot: str) -> tuple[str, ...]:
@@ -120,7 +130,7 @@ def test_item_labels_cover_every_choice_except_none() -> None:
         assert tuple(ITEM_LABELS[slot]) == choices
         for item, (name, category) in ITEM_LABELS[slot].items():
             assert name
-            assert category == ("work" if item in PORTED[slot] else "office")
+            assert category == (PORTED_CATEGORY[slot] if item in PORTED[slot] else "office")
 
 
 def test_incompatible_pairs_name_listed_items_on_both_sides() -> None:

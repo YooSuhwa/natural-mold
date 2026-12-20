@@ -116,7 +116,8 @@ export function createWardrobe(kit, body) {
             ),
           );
         }
-        top = 1.02;
+        band.geometry.computeBoundingBox();
+        top = crown(band);
         break;
       }
       case "hardhat": {
@@ -616,11 +617,15 @@ export function createWardrobe(kit, body) {
         headTop = head.top;
         replace(slots.head, app.head, head.g, prop);
       }
-      if (slots.top.userData.item !== app.top)
-        replace(slots.top, app.top, buildTop(app.top));
-      slots.top.position.y = ["none", "headphones", "ribbon"].includes(app.head)
-        ? 0.97
-        : headTop - 0.02;
+      if (slots.top.userData.item !== app.top) {
+        const prop = recipeProp("top", app.top);
+        replace(slots.top, app.top, prop ? prop.object : buildTop(app.top), prop);
+      }
+      slots.top.position.y =
+        ["none", "ribbon"].includes(app.head) ||
+        (app.head === "headphones" && !slots.top.userData.prop)
+          ? 0.97
+          : headTop - 0.02;
       for (const name of ["face", "neck"]) {
         if (slots[name].userData.item === app[name]) continue;
         const prop = recipeProp(name, app[name]);
