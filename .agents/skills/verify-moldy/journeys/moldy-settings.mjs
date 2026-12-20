@@ -19,7 +19,9 @@ export default async function ({ page, api, step, expect, messages }) {
   };
   const toggle = await open();
   await expect(toggle).toBeChecked();
-  await step("default");
+  const row = page.getByText(feature.description, { exact: true }).locator("..");
+  await expect(row.getByRole("switch", { name: feature.label })).toBeChecked();
+  await step("default", "", row);
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await expect.poll(async () => (await home()).status).toBe("restricted");
@@ -46,5 +48,6 @@ export default async function ({ page, api, step, expect, messages }) {
       .getByRole("button", { name: t.reset.organization }),
   ).toHaveCount(0);
   expect((await home()).main_conversation_id).toBe(before.main_conversation_id);
-  await step("restored");
+  await expect(row.getByRole("switch", { name: feature.label })).toBeChecked();
+  await step("restored", "", row);
 }

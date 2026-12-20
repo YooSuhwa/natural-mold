@@ -71,7 +71,7 @@ export default async function ({
   const before = await completed.count();
   await composer.fill(example.meetingPrompt + " ");
   await page.getByRole("button", { name: t.choose, exact: true }).click();
-  const targetItem = page.getByRole("button", {
+  const targetItem = page.getByRole("option", {
     name: new RegExp(target.id.slice(0, 6)),
   });
   await expect(targetItem).toBeVisible();
