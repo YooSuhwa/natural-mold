@@ -185,6 +185,9 @@ documents:
   - path: docs/chat-ui-performance-triage-2026-06-01.md
     lifecycle: decision-record
     status: accepted
+  - path: docs/contracts/moldy-eg-v1/README.md
+    lifecycle: reference/spec
+    status: reference
   - path: docs/deepagents-runtime-source-audit.md
     lifecycle: historical
     status: archived
