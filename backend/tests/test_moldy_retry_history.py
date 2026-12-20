@@ -61,9 +61,11 @@ async def test_retry_replaces_only_its_unanswered_main_question(
     )
     worker = "moldy-eg-e-retry"
     before = await counts(db)
+    web_command_alphabet = str.maketrans("0123456789abcdef", "bcdfghjklmnpqrtv")
 
     async def send(original=None, failure=None):
-        payload = {**body, "runId": uuid4().hex}
+        command_id = "moldy-" + uuid4().hex.translate(web_command_alphabet)
+        payload = {**body, "runId": command_id}
         if original:
             payload.update(
                 messages=[],
