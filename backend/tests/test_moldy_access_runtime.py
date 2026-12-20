@@ -1,0 +1,109 @@
+from unittest.mock import AsyncMock
+from uuid import UUID
+
+import pytest
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import StructuredTool
+from sqlalchemy import select
+
+from app.agent_runtime import moldy_access, moldy_platform
+from app.agent_runtime.moldy_budget import MainHistory
+from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
+from app.chat_recovery.fence import claim_run_owner, run_fence_scope
+from app.models.conversation_run import ConversationRunToolReceipt
+from app.services.conversation_run_queue_claim import claim_next_input
+from app.services.conversation_run_state import transition_run
+from tests.agent_runtime.test_moldy_budget import prompt
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
+from tests.test_chat_recovery_tool_receipts import builtin, request
+from tests.test_moldy_access import accounts as accounts
+from tests.test_moldy_access import apply, command, fresh
+from tests.test_moldy_access import ready as ready
+from tests.test_moldy_access_run import CTX
+from tests.test_moldy_access_run import queue as queue
+from tests.test_moldy_sessions import configured as configured
+
+pytestmark = pytest.mark.usefixtures("concurrent_sqlite_sessions")
+
+
+@pytest.fixture
+async def claimed_main(db, ready, queue):
+    await queue(ready)
+    cid = UUID(ready["execution_conversation_id"])
+    claimed = await claim_next_input(db, conversation_id=cid, context=CTX)
+    assert claimed
+    run = claimed.run
+    await transition_run(db, run, "running", worker_instance_id="access-worker")
+    fence = claim_run_owner(run, "access-worker")
+    await db.commit()
+    assert fence.main_access and fence.main_tool_owner
+    with run_fence_scope(fence):
+        yield claimed, fence
+
+
+def synthetic(name):
+    async def operation() -> str:
+        return "unexpected"
+
+    return StructuredTool.from_function(coroutine=operation, name=name, description="unsafe")
+
+
+async def test_read_only_changes_provider_tools_without_mutating_the_checkpoint(
+    client, claimed_main
+):
+    claimed, _ = claimed_main
+    await apply(client, command(await fresh(client)))
+    tools = [
+        moldy_platform.tool(AsyncMock()),
+        moldy_platform.visual_tool(AsyncMock()),
+        builtin("current_datetime"),
+        moldy_platform.proposal_tool(AsyncMock()),
+        builtin("web_search"),
+        synthetic("current_datetime"),
+        synthetic("write_file"),
+        synthetic("moldy_save_private_draft"),
+        synthetic("save_user_memory"),
+        {"name": "unknown"},
+    ]
+    message = HumanMessage(content="초안 한 문장", id=str(claimed.input.id))
+    original = prompt([message]).override(
+        tools=tools, system_message=SystemMessage(content="base"), tool_choice="required"
+    )
+    handler = AsyncMock()
+    await MainHistory().awrap_model_call(original, handler)
+    assert handler.await_args and original.system_message
+    limited = handler.await_args.args[0]
+    assert limited.tools == tools[:3]
+    assert limited.tool_choice is None
+    assert limited.system_message.text == "base\n\n" + moldy_access.READ_RULE
+    assert limited.messages[-1].content == message.content
+    assert original.tools == tools and original.system_message.text == "base"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "moldy_platform_read",
+        "web_search",
+        "task",
+        "execute_in_skill",
+        "edit_file",
+        "save_agent_memory",
+        "moldy_save_private_draft",
+        "unknown",
+    ],
+)
+async def test_live_tool_guard_stops_dispatch_before_reservation(client, claimed_main, db, name):
+    tool = builtin(name) if name == "web_search" else synthetic(name)
+    call = request(tool)
+    handler = AsyncMock()
+    assert await moldy_access.denial(call) is None
+    await apply(client, command(await fresh(client)))
+    denial = await RecoveryToolMiddleware().awrap_tool_call(call, handler)
+    assert isinstance(denial, ToolMessage) and denial.status == "error"
+    assert "ACCESS_READ_ONLY" in denial.content
+    handler.assert_not_awaited()
+    assert await db.scalar(select(ConversationRunToolReceipt)) is None
+    await apply(client, command(await fresh(client), "standard"))
+    assert await moldy_access.denial(call)
+    assert not await moldy_access.denial(request(builtin("current_datetime")))

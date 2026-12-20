@@ -161,6 +161,10 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                 allowed_descriptors=self._allowed,
                 session_factory=self._session_factory,
             ) as permit:
+                from app.agent_runtime.moldy_access import denial
+
+                if denied := await denial(request):
+                    return denied
                 live = descriptor.access_class == "live_application_resource"
                 if live and descriptor.resource_arg in (
                     "__team_reference_scope",

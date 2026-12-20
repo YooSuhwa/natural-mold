@@ -64,6 +64,8 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
         digest = recovery_digest(fence.tenant.tenant_id, "tool-arguments", identity)
     except (TypeError, ValueError) as exc:
         raise ToolRecoveryBlocked("tool_receipt_conflict") from exc
+    from app.approvals.moldy_access import reviewed_read
+
     return ToolDispatch(
         call_id,
         name,
@@ -71,6 +73,12 @@ def _dispatch(request: ToolCallRequest, fence: RunFence) -> ToolDispatch:
         isinstance(request.tool, RecoverySafeReadTool),
         child_id=child.child_id if child else None,
         delegation_id=delegation,
+        main_read=bool(
+            fence.main_access
+            and request.tool
+            and request.tool.name == name
+            and reviewed_read(request.tool)
+        ),
         logical_digest=(
             recovery_digest(fence.tenant.tenant_id, "execution-arguments", identity[1:])
             if fence.contract_version
@@ -178,6 +186,11 @@ class RecoveryToolMiddleware(AgentMiddleware):
         await _require_owner(fence)
         if fence.result_notice is not None:
             request = request.override(tools=[], tool_choice=None)
+        elif fence.main_access and not fence.main_tool_owner:
+            from app.agent_runtime.moldy_access import limit_model, read_only
+
+            if await read_only():
+                request = limit_model(request)
         return await handler(request)
 
     async def awrap_tool_call(
@@ -188,6 +201,10 @@ class RecoveryToolMiddleware(AgentMiddleware):
         fence = _require_fence()
         if fence.result_notice is not None:
             raise ToolRecoveryBlocked("tool_receipt_conflict")
+        from app.agent_runtime.moldy_access import denial
+
+        if denied := await denial(request):
+            return denied
         from app.agent_runtime import moldy_proposals
         from app.agent_runtime.delegated_child_control import active_child
         from app.agent_runtime.moldy_platform import PlatformRead, invalid_main_arguments
@@ -363,6 +380,8 @@ class RecoveryToolMiddleware(AgentMiddleware):
             recorded = True
 
         await _require_owner(fence)
+        if denied := await denial(request):
+            return denied
         try:
             from app.chat_recovery.review_dispatch import dispatch_refusals
             from app.chat_recovery.search_dispatch import search_dispatch_scope

@@ -12,7 +12,7 @@ from app.authz.execution_access import Pins, check_access
 from app.chat_recovery.fence import RunFence, lock_run_fence
 from app.chat_recovery.receipts import ToolDispatch, ToolRecoveryBlocked, reserve_locked
 from app.models.conversation_child_task import ConversationChildTask
-from app.models.conversation_run import ConversationRunToolReceipt
+from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.models.execution_contract import Attempt, Effect, Participant, Reservation
 from app.services.execution_contract.identity import ContractError, Scope, digest
 
@@ -164,6 +164,13 @@ async def _authorize_claim(
         raise ExecutionAuthorityUnavailable("Execution authority temporarily unavailable")
     if not decision.allowed:
         raise ContractError("denied")
+    if fence.main_access and not (call and call.main_read):
+        from app.services.moldy_access_run import require_main_action
+
+        run = await db.get(ConversationRun, fence.run_id)
+        if not run:
+            raise ContractError("denied")
+        await require_main_action(db, fence.tenant, "tool", run=run)
     await lock_run_fence(db, fence)
     return actor
 

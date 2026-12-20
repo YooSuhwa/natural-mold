@@ -64,6 +64,7 @@ class RunFence:
     fork_source: str | None = None
     main_tool_owner: uuid.UUID | None = None
     main_proposals: bool = field(default=False, kw_only=True)
+    main_access: bool = field(default=False, kw_only=True)
     result_notice: str | None = None
     return_sources: tuple[str, ...] | None = None
     selection_input_id: str | None = field(default=None, kw_only=True)
@@ -186,6 +187,9 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         if "moldy_return_sources" in (run.metadata_json or {})
         else None,
         result_notice=(run.metadata_json or {}).get("moldy_result_notice"),
+        main_access=("moldy_access_v1" in metadata or "moldy_platform_read" in metadata)
+        and not metadata.get("moldy_result_notice")
+        and run.run_source == "CHAT",
         main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True
         and run.source == "chat",
         main_tool_owner=(

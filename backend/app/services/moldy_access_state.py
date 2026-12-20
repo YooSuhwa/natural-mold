@@ -23,7 +23,8 @@ from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.policy import read_private_text_policy
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError, ConflictError
-from app.guardrails.policy import GuardrailPolicyError, tool_risk_from_settings
+from app.guardrails.approval import has_approval_rules
+from app.guardrails.policy import GuardrailPolicyError, resolve, tool_risk_from_settings
 from app.models.agent import Agent
 from app.models.login_session import LoginSession
 from app.models.moldy import MoldyProfile
@@ -136,6 +137,7 @@ async def policy_for(
         company = await tool_risk_from_settings(
             db, ctx.tenant_id, company_settings, resource_key=DRAFT_REF.key
         )
+        rules = await resolve(db, ctx.tenant_id, agent.id, agent.runtime_profile)
         override = await overrides.read(db, ctx, agent.id)
         approval = overrides.overlay(tool_grants.settings_of(agent), override)
     except (GuardrailPolicyError, ValueError):
@@ -155,6 +157,8 @@ async def policy_for(
         legacy_always=legacy_always_from(agent.middleware_configs),
     )
     decision = draft_decision(plan)
+    if has_approval_rules(rules):
+        decision = DraftDecision(decision.existing, False)
     action_policy = company.tool_policy(DRAFT_REF) if company else None
     active = settings.moldy_full_access_enabled and settings.moldy_access_ui_enabled
     try:
@@ -168,6 +172,7 @@ async def policy_for(
             utc(tenant_at).isoformat(),
             utc(org_at).isoformat(),
             protection_version,
+            [rules.template, rules.version, has_approval_rules(rules)] if rules else None,
             dict(company.actions) if company else None,
             sorted(company.always_ask) if company else [],
             action_policy.to_json() if action_policy else None,

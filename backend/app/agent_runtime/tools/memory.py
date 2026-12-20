@@ -184,10 +184,10 @@ def build_memory_tools(
             return _json(body)
 
         async with tenant_session(context, maker=session_factory or async_session) as db:
-            if prepared:
-                from app.chat_recovery.fence import current_run_fence, lock_run_fence
+            from app.chat_recovery.fence import current_run_fence, lock_run_fence
 
-                fence = current_run_fence()
+            fence = current_run_fence()
+            if prepared or (fence and fence.main_access):
                 if (
                     not fence
                     or fence.tenant != context
@@ -197,6 +197,11 @@ def build_memory_tools(
                 run = await lock_run_fence(db, fence)
                 if run.agent_id != agent_uuid:
                     return payload("memory_rejected", reason_code="scope_not_allowed")
+                if fence.main_access:
+                    from app.services.moldy_access_run import live
+
+                    if (await live(db, context, run, lock=True)).mode == "read_only":
+                        return payload("memory_rejected", reason_code="scope_not_allowed")
             policy = await memory_service.resolve_effective_policy(
                 db, context=context, agent_id=agent_uuid
             )
