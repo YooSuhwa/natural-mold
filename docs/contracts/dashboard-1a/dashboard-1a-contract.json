@@ -1,0 +1,744 @@
+{
+  "contract": "dashboard-read-1a.v1",
+  "source_commit": "85ef03a2465caed5a8af935565fdc1e8aa9cddde",
+  "purpose": "Offline examples only. Expected product results are not yet implemented.",
+  "scope_of_change": "read-only, additive to the E/G v1 examples, no new command fields",
+  "owners": {
+    "E": "home, main context, API registration and shared output coordination",
+    "G": "web text policy, protected display, revalidation",
+    "1A": "read model, dashboard pages, metrics, date filter compatibility"
+  },
+  "when": [
+    "E M0 / G0 / 1A date fixture",
+    "E M0–M4 || G0–G2 || 1A standalone",
+    "M5 after both E M4 and G2 reach main",
+    "M8b delegation",
+    "M10 final acceptance"
+  ],
+  "period_probe": {
+    "age_days": [
+      0,
+      45
+    ],
+    "tokens": [
+      3,
+      100
+    ],
+    "cost_usd": [
+      "0.01",
+      "1.00"
+    ],
+    "expected_tokens": {
+      "7d": 3,
+      "30d": 3,
+      "90d": 103,
+      "all": 103,
+      "omitted": 103
+    },
+    "regression_test": {
+      "file": "tests/test_dashboard_period_d01.py",
+      "main_pass": 9,
+      "main_fail": 6,
+      "expected_after_fix": 15,
+      "failing_periods": [
+        "7d",
+        "30d"
+      ]
+    },
+    "paths": [
+      "/api/agents/{agent_id}/usage",
+      "/api/usage/summary"
+    ],
+    "include_in_assertions": [
+      "agent_total",
+      "user_summary",
+      "user_summary_by_agent"
+    ],
+    "matrix": [
+      "legacy",
+      "linked",
+      "mixed"
+    ],
+    "basis": "UTC calendar dates including today",
+    "expected_cost_usd": {
+      "7d": "0.0100",
+      "30d": "0.0100",
+      "90d": "1.0100",
+      "omitted": "1.0100",
+      "all": "1.0100"
+    },
+    "observed_main": {
+      "shapes": [
+        "legacy",
+        "linked",
+        "mixed"
+      ],
+      "common_results": {
+        "7d": {
+          "expected": 3,
+          "agent": [
+            103,
+            1.01
+          ],
+          "summary": [
+            103,
+            1.01
+          ],
+          "by_agent": 103,
+          "control": 3,
+          "agent_service": 103,
+          "usage_summary_service": 103
+        },
+        "30d": {
+          "expected": 3,
+          "agent": [
+            103,
+            1.01
+          ],
+          "summary": [
+            103,
+            1.01
+          ],
+          "by_agent": 103,
+          "control": 3,
+          "agent_service": 103,
+          "usage_summary_service": 103
+        },
+        "90d": {
+          "expected": 103,
+          "agent": [
+            103,
+            1.01
+          ],
+          "summary": [
+            103,
+            1.01
+          ],
+          "by_agent": 103,
+          "control": 103,
+          "agent_service": 103,
+          "usage_summary_service": 103
+        },
+        "omitted": {
+          "expected": 103,
+          "agent": [
+            103,
+            1.01
+          ],
+          "summary": [
+            103,
+            1.01
+          ],
+          "by_agent": 103,
+          "control": 103,
+          "agent_service": 103,
+          "usage_summary_service": 103
+        },
+        "all": {
+          "expected": 103,
+          "agent": [
+            103,
+            1.01
+          ],
+          "summary": [
+            103,
+            1.01
+          ],
+          "by_agent": 103,
+          "control": 103,
+          "agent_service": 103,
+          "usage_summary_service": 103
+        }
+      },
+      "tested_with": "FastAPI test client, SQLite, synthetic records only",
+      "result": "fails_7d_and_30d"
+    }
+  },
+  "viewer_probe": {
+    "caller_tokens": 3,
+    "remaining_tokens": 540,
+    "expected_new_self_only": 3,
+    "expected_authorized_total": 543
+  },
+  "projection_example": {
+    "operation": "GET",
+    "path": "/api/analytics/v1/agents/00000000-0000-4000-8000-000000000300/performance?scope=agent&period=7d",
+    "clock": "2026-12-19T11:00:00Z",
+    "unit": "one authorized physical run ID",
+    "input_defaults": {
+      "scope": {
+        "kind": "agent",
+        "tenant_id": "00000000-0000-4000-8000-000000000100",
+        "org_id": "00000000-0000-4000-8000-000000000200",
+        "agent_id": "00000000-0000-4000-8000-000000000300",
+        "path": "web_chat"
+      },
+      "inside_window": true,
+      "all_costs_on_single_utc_day": true
+    },
+    "input_runs": [
+      {
+        "id": "r1",
+        "status": "completed",
+        "started": true,
+        "elapsed_ms": 1100,
+        "ttft_ms": 225,
+        "cost_usd": "0.0100"
+      },
+      {
+        "id": "r2",
+        "status": "failed",
+        "started": true,
+        "elapsed_ms": 2600,
+        "ttft_ms": 500,
+        "cost_usd": "0.0200"
+      },
+      {
+        "id": "r3",
+        "status": "interrupted",
+        "started": true,
+        "elapsed_ms": 900,
+        "ttft_ms": null,
+        "cost_usd": null
+      },
+      {
+        "id": "r4",
+        "status": "completed",
+        "started": true,
+        "elapsed_ms": 5600,
+        "ttft_ms": null,
+        "cost_usd": "0.0400"
+      },
+      {
+        "id": "r5",
+        "status": "canceled",
+        "started": true,
+        "elapsed_ms": 300,
+        "ttft_ms": null,
+        "cost_usd": null
+      },
+      {
+        "id": "r6",
+        "status": "queued",
+        "started": false,
+        "elapsed_ms": null,
+        "ttft_ms": null,
+        "cost_usd": null
+      }
+    ],
+    "pending_approval_run_ids": [
+      "r3"
+    ],
+    "settled_event_run_ids": [
+      "r1",
+      "r2",
+      "r4"
+    ],
+    "response": {
+      "schema_version": "analytics.v1",
+      "scope": {
+        "kind": "agent",
+        "tenant_id": "00000000-0000-4000-8000-000000000100",
+        "org_id": "00000000-0000-4000-8000-000000000200",
+        "agent_id": "00000000-0000-4000-8000-000000000300",
+        "path": "web_chat"
+      },
+      "window": {
+        "period": "7d",
+        "timezone": "Asia/Seoul",
+        "from": "2026-12-13T00:00:00+09:00",
+        "to_exclusive": "2026-12-19T20:00:00+09:00",
+        "as_of": "2026-12-19T11:00:00Z"
+      },
+      "as_of": "2026-12-19T11:00:00Z",
+      "coverage": "partial",
+      "metric_version": "1A.1",
+      "started": 5,
+      "outcomes": {
+        "completed": 2,
+        "failed": 1,
+        "interrupted": 1,
+        "canceled": 1,
+        "running": 0,
+        "canceling": 0,
+        "stale": 0
+      },
+      "pending_approval_within_interrupted": 1,
+      "success": {
+        "value": 0.6666666666666666,
+        "numerator": 2,
+        "denominator": 3
+      },
+      "latency_ms": {
+        "status": "ready",
+        "p50": 2600,
+        "p95": 5600,
+        "sample_count": 3,
+        "missing_count": 0
+      },
+      "ttft_ms": {
+        "status": "partial",
+        "p50": 225,
+        "sample_count": 2,
+        "missing_count": 1
+      },
+      "settled": {
+        "currency": "USD",
+        "amount": "0.0700",
+        "day_basis": "UTC",
+        "sample_count": 3
+      },
+      "next_cursor": null
+    }
+  },
+  "checkpoints": [
+    {
+      "id": "D01",
+      "when": "1A",
+      "name": "사용량 기간 필터",
+      "given": "오늘 3토큰·45일 전 100토큰을 같은 호출자에게 기록",
+      "then": "두 API의 총계·해당 소계 모두 7일 3 · 30일 3 · 90일 103 · 생략과 all 103",
+      "participants": [
+        "1A"
+      ],
+      "related_checks": [],
+      "expected": {
+        "period_probe": "period_probe.expected_tokens",
+        "aggregate_rows_duplicated": 0
+      },
+      "state": "baseline_failure"
+    },
+    {
+      "id": "D02",
+      "when": "1A",
+      "name": "종료와 진행 상태",
+      "given": "실행 6행 중 시작 5행, 재개 전 중단 1행",
+      "then": "성공 2/3 · 대기 1은 중단 안에 포함 · p95 5,600ms",
+      "participants": [
+        "1A"
+      ],
+      "related_checks": [],
+      "expected": {
+        "source_rows": 6,
+        "started": 5,
+        "finished": 3,
+        "approval_pending_subset_of_interrupted": 1,
+        "p50_ms": 2600,
+        "p95_ms": 5600,
+        "ttft_missing": 1,
+        "settled_usd": "0.0700"
+      },
+      "state": "planned"
+    },
+    {
+      "id": "D03",
+      "when": "1A",
+      "name": "본인과 전체",
+      "given": "본인 3토큰과 나머지 540토큰이 있는 권한 예시",
+      "then": "새 조회의 viewer·consumer 3 · 전체가 허용된 담당자 543",
+      "participants": [
+        "1A"
+      ],
+      "related_checks": [],
+      "expected": {
+        "viewer_tokens": 3,
+        "consumer_tokens": 3,
+        "authorized_total_tokens": 543,
+        "unscoped_caller_rows_disclosed": 0
+      },
+      "state": "planned"
+    },
+    {
+      "id": "D04",
+      "when": "M5",
+      "name": "접수 전 거절",
+      "given": "웹 보호 검사에서 전송 차단 · G01",
+      "then": "신규 실행 0 · 신규 유료 호출 0 · 본문 표시 0",
+      "participants": [
+        "G",
+        "E",
+        "1A"
+      ],
+      "related_checks": [
+        "G01"
+      ],
+      "expected": {
+        "new_execution_attempts": 0,
+        "model_calls": 0,
+        "tool_transmissions": 0,
+        "new_user_text_writes": 0,
+        "raw_text_exposed": 0
+      },
+      "state": "planned"
+    },
+    {
+      "id": "D05",
+      "when": "M5",
+      "name": "재전송과 복원",
+      "given": "같은 허용 요청을 두 번 전송 후 복원 · A39·G03",
+      "then": "접수 1 · 같은 실행 ID와 같은 청구 근거는 한 번",
+      "participants": [
+        "E",
+        "G",
+        "1A"
+      ],
+      "related_checks": [
+        "A39",
+        "G03"
+      ],
+      "expected": {
+        "accepted_requests": 1,
+        "duplicate_run_rows": 0,
+        "duplicate_charges": 0,
+        "new_executions_on_restore": 0
+      },
+      "state": "planned"
+    },
+    {
+      "id": "D06",
+      "when": "M5",
+      "name": "대기 편집과 우선순위",
+      "given": "문장 수정·순서 변경만 한 뒤 새 실행을 한 번 시작 · G02·G03",
+      "then": "편집 시 0 · 실제 시작 시 1 · 이전 판본으로 덮어쓰기 0",
+      "participants": [
+        "G",
+        "E",
+        "1A"
+      ],
+      "related_checks": [
+        "G02",
+        "G03"
+      ],
+      "expected": {
+        "starts_from_edit_or_reorder_only": 0,
+        "newly_started_run_ids_after_start": 1,
+        "stale_writes": 0
+      },
+      "state": "planned"
+    },
+    {
+      "id": "D07",
+      "when": "M5",
+      "name": "권한과 판본",
+      "given": "선택 후 접근 회수 또는 판본 교체 · A38·G02",
+      "then": "기존 상세 표시 0 · 새 대상에 이전 수치 0",
+      "participants": [
+        "E",
+        "G",
+        "1A"
+      ],
+      "related_checks": [
+        "A38",
+        "G02"
+      ],
+      "expected": {
+        "stale_results_visible": 0,
+        "withdrawn_detail_links": 0,
+        "unexpected_new_runs": 0
+      },
+      "state": "planned"
+    },
+    {
+      "id": "D08",
+      "when": "M8b",
+      "name": "독립 업무와 지시",
+      "given": "동일 지시를 재전송하고 자식 회신을 재생 · A48·G01·G03",
+      "then": "업무 변경 1 · 회신 재생으로 추가 실행·추가 청구 0",
+      "participants": [
+        "E",
+        "G",
+        "1A"
+      ],
+      "related_checks": [
+        "A48",
+        "G01",
+        "G03"
+      ],
+      "expected": {
+        "applied_instructions": 1,
+        "starts_from_reply_replay": 0,
+        "charges_from_reply_replay": 0,
+        "child_rows_in_1a": 0
+      },
+      "state": "planned"
+    },
+    {
+      "id": "D09",
+      "when": "M8b",
+      "name": "회신 대기 중 권한 회수",
+      "given": "담당자 접근을 회수한 뒤 상세와 알림을 다시 열기 · G04",
+      "then": "이전 본문·이름·원문 링크 0 · 캐시에서 제거",
+      "participants": [
+        "G",
+        "E",
+        "1A"
+      ],
+      "related_checks": [
+        "G04"
+      ],
+      "expected": {
+        "revoked_text_or_names": 0,
+        "stale_detail_links": 0,
+        "exposed_cached_rows": 0
+      },
+      "state": "planned"
+    },
+    {
+      "id": "D10",
+      "when": "M10",
+      "name": "압축·재로그인·설정",
+      "given": "반복 압축과 복귀, 조직·보호 설정 변경 · A58·G04·G05",
+      "then": "복귀로 인한 신규 실행·청구 0 · 현재 권한 밖의 정보 0",
+      "participants": [
+        "E",
+        "G",
+        "1A"
+      ],
+      "related_checks": [
+        "A58",
+        "G04",
+        "G05"
+      ],
+      "expected": {
+        "compressions": 10,
+        "active_main_contexts": 1,
+        "new_runs_on_restore": 0,
+        "new_charges_on_restore": 0,
+        "denied_rows_visible": 0
+      },
+      "state": "planned"
+    }
+  ],
+  "metric_catalog": [
+    {
+      "id": "K01",
+      "label": "시작 실행 수",
+      "stage": "1A",
+      "source": "conversation_runs"
+    },
+    {
+      "id": "K02",
+      "label": "활성 사용자",
+      "stage": "1B",
+      "source": "실행 호출자"
+    },
+    {
+      "id": "K03",
+      "label": "활성 에이전트",
+      "stage": "1A",
+      "source": "agents · 실행"
+    },
+    {
+      "id": "K04",
+      "label": "휴면 에이전트",
+      "stage": "1B",
+      "source": "agents · 최근 실행"
+    },
+    {
+      "id": "K05",
+      "label": "성공률",
+      "stage": "1A",
+      "source": "status"
+    },
+    {
+      "id": "K06",
+      "label": "실패 사유 비중",
+      "stage": "1A",
+      "source": "error_code"
+    },
+    {
+      "id": "K07",
+      "label": "좋아요 비율",
+      "stage": "1B",
+      "source": "message_feedbacks"
+    },
+    {
+      "id": "K08",
+      "label": "판정 기반 해결률",
+      "stage": "4",
+      "source": "신규 평가"
+    },
+    {
+      "id": "K09",
+      "label": "실행 시간 p50·p95",
+      "stage": "1A",
+      "source": "elapsed_ms"
+    },
+    {
+      "id": "K10",
+      "label": "첫 토큰까지의 시간",
+      "stage": "1A",
+      "source": "ttft_ms"
+    },
+    {
+      "id": "K11",
+      "label": "도구 실패율·p95",
+      "stage": "2",
+      "source": "호출 기록 신설"
+    },
+    {
+      "id": "K12",
+      "label": "모델 오류율·폴백률",
+      "stage": "3",
+      "source": "모델 시도 신설"
+    },
+    {
+      "id": "K13",
+      "label": "비용",
+      "stage": "1A",
+      "source": "정산 원장·일별 합계"
+    },
+    {
+      "id": "K14",
+      "label": "실행당 비용",
+      "stage": "1B",
+      "source": "정산·실행 연결"
+    },
+    {
+      "id": "K15",
+      "label": "한도 소진율",
+      "stage": "1A",
+      "source": "limit_usage"
+    },
+    {
+      "id": "K16",
+      "label": "승인 요청 수·승인률",
+      "stage": "1B",
+      "source": "approval_requests"
+    },
+    {
+      "id": "K17",
+      "label": "승인 대기 시간",
+      "stage": "1B",
+      "source": "decided_at"
+    },
+    {
+      "id": "K18",
+      "label": "만료율",
+      "stage": "1B",
+      "source": "요청 상태"
+    },
+    {
+      "id": "K19",
+      "label": "자동 허용 건수",
+      "stage": "1B",
+      "source": "audit_events"
+    },
+    {
+      "id": "K20",
+      "label": "정책별 승인 부담",
+      "stage": "3",
+      "source": "정책 단계 신설"
+    },
+    {
+      "id": "K21",
+      "label": "가드레일 발동",
+      "stage": "1B",
+      "source": "guardrail_events"
+    },
+    {
+      "id": "K22",
+      "label": "차단 건수",
+      "stage": "1B",
+      "source": "guardrail.block"
+    },
+    {
+      "id": "K23",
+      "label": "검사 지연·시간 초과",
+      "stage": "3",
+      "source": "검사 지표 신설"
+    },
+    {
+      "id": "K24",
+      "label": "추정 절감 시간",
+      "stage": "4",
+      "source": "가치 설정 신설"
+    }
+  ],
+  "filters": {
+    "period": [
+      "7d",
+      "30d",
+      "90d"
+    ],
+    "default": "30d",
+    "scope": [
+      "self",
+      "agent",
+      "org",
+      "tenant"
+    ],
+    "org_filter": "org_id",
+    "path_1a": "web_chat",
+    "tabs_1a": [
+      "overview",
+      "agents",
+      "people",
+      "cost"
+    ],
+    "attention_1a": {
+      "fail": "agents",
+      "limit": "cost"
+    },
+    "sort_keys": [
+      "name",
+      "n",
+      "bad",
+      "sr",
+      "p95",
+      "cost",
+      "recent"
+    ],
+    "default_sort": "n",
+    "default_order": "desc",
+    "tie_breaker": "id asc",
+    "missing": "last",
+    "limit_default": 25,
+    "limit_max": 100,
+    "read_only": true
+  },
+  "shared_examples": "docs/contracts/moldy-eg-v1/",
+  "dashboard_examples": "docs/contracts/dashboard-1a/",
+  "handoff": {
+    "next_1B": "1A merged and M5 D04-D07 verified, delegation after M8b only",
+    "before_parallel": [
+      "E-M0 / G0 approve change examples",
+      "1A D01-D03 use existing data only"
+    ],
+    "M5": [
+      "E-M4 and G2 on main",
+      "A38",
+      "A39",
+      "G01",
+      "G02",
+      "G03"
+    ],
+    "M8b": [
+      "A48",
+      "G01",
+      "G03",
+      "G04"
+    ],
+    "M10": [
+      "A58",
+      "G04",
+      "G05",
+      "A01-A74",
+      "CI and 5 nightly jobs for the same main commit"
+    ]
+  },
+  "evidence_template": {
+    "checkpoint_id": null,
+    "main_sha": null,
+    "pr": null,
+    "scope": null,
+    "method": "actual / fixture / pending",
+    "as_of": null,
+    "observed": {},
+    "status": "pending",
+    "owner": null,
+    "evidence_ref": null,
+    "follow_up": null,
+    "privacy": "only synthetic data or authorized aggregate counts; no source messages, credentials, personal names or raw tool input"
+  }
+}

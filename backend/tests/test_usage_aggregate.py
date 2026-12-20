@@ -70,6 +70,8 @@ async def _seed_basic() -> dict[str, uuid.UUID]:
         ]:
             db.add(
                 DailySpendUser(
+                    tenant_id=TEST_TENANT_ID,
+                    org_id=TEST_ORG_ID,
                     date=d,
                     user_id=user.id,
                     total_tokens_in=ti,
@@ -186,6 +188,8 @@ async def test_user_isolation(client: AsyncClient) -> None:
         db.add(User(id=other_user, email="other@example.com", name="Other"))
         db.add(
             DailySpendUser(
+                tenant_id=TEST_TENANT_ID,
+                org_id=TEST_ORG_ID,
                 date=date_type.today(),
                 user_id=other_user,
                 total_tokens_in=99999,

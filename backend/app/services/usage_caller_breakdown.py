@@ -22,6 +22,7 @@ from app.authz.org_context import OrgContext
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.spend_event import SpendEvent
 from app.models.token_usage import TokenUsage
+from app.tenancy.context import TenantContext
 
 Axis = Literal["agent", "model"]
 
@@ -30,7 +31,7 @@ def _calls(
     user_id: uuid.UUID | None,
     *,
     authorized_agent: uuid.UUID | None = None,
-    context: OrgContext | None = None,
+    context: OrgContext | TenantContext | None = None,
     from_date: date_type | None = None,
     to_date: date_type | None = None,
 ) -> Subquery:
@@ -66,9 +67,14 @@ def _calls(
     if authorized_agent is not None:
         billed = billed.where(e.agent_id == authorized_agent)
         legacy = legacy.where(u.agent_id == authorized_agent)
-    if context is not None:
+    if isinstance(context, OrgContext):
         billed = billed.where(e.org_id == context.org_id, e.tenant_id == context.tenant_id)
         legacy = legacy.where(u.org_id == context.org_id, u.tenant_id == context.tenant_id)
+    elif context is not None:
+        billed = billed.where(e.tenant_id == context.tenant_id)
+        legacy = legacy.where(
+            (u.tenant_id == context.tenant_id) | (u.tenant_id.is_(None) & u.org_id.is_(None))
+        )
     if from_date is not None and to_date is not None:
         billed = billed.where(e.spent_on.between(from_date, to_date))
         legacy = legacy.where(
@@ -78,21 +84,36 @@ def _calls(
     calls = union_all(billed, legacy).subquery()
     if authorized_agent is not None:
         return calls
-    return (
+    named = (
         select(calls, Agent.name.label("agent_name"))
         .join(Agent, Agent.id == calls.c.agent_id)
         .where(Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD)
-        .subquery()
     )
+    if context is not None:
+        named = named.where(Agent.tenant_id == context.tenant_id)
+    return named.subquery()
 
 
-def agent_calls(agent_id: uuid.UUID, caller_user_id: uuid.UUID | None) -> Subquery:
+def agent_calls(
+    agent_id: uuid.UUID,
+    caller_user_id: uuid.UUID | None,
+    *,
+    from_date: date_type | None = None,
+    to_date: date_type | None = None,
+) -> Subquery:
     """The agent usage gate grants either the full agent or just the caller's share."""
-    return _calls(caller_user_id, authorized_agent=agent_id)
+    return _calls(caller_user_id, authorized_agent=agent_id, from_date=from_date, to_date=to_date)
 
 
-async def own_usage_by_agent(db: AsyncSession, user_id: uuid.UUID) -> list[dict[str, Any]]:
-    calls = _calls(user_id).c
+async def own_usage_by_agent(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    context: TenantContext | None = None,
+    from_date: date_type | None = None,
+    to_date: date_type | None = None,
+) -> list[dict[str, Any]]:
+    calls = _calls(user_id, context=context, from_date=from_date, to_date=to_date).c
     query = select(
         calls.agent_id,
         calls.agent_name,
@@ -119,7 +140,7 @@ async def own_daily_rows(
     from_date: date_type,
     to_date: date_type,
     by_target: bool,
-    context: OrgContext | None = None,
+    context: OrgContext | TenantContext | None = None,
 ) -> list[Row[Any]]:
     """``/usage/daily`` agent/model axes: rows labelled like the aggregate tables'."""
     calls = _calls(user_id, context=context, from_date=from_date, to_date=to_date).c

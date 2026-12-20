@@ -20,6 +20,8 @@ const ROUTE_LABELS: Record<string, string> = {
   models: 'nav.models',
   schedules: 'nav.schedules',
   usage: 'nav.usage',
+  performance: 'dashboard.analytics.performanceCrumb',
+  dashboard: 'dashboard.analytics.adminCrumb',
   settings: 'nav.settings',
   security: 'nav.security',
   appearance: 'nav.appearance',
@@ -221,6 +223,7 @@ export function BreadcrumbNav() {
     if (isId && parent === 'agents') agentId = segment
 
     if (SKIP_SEGMENTS.has(segment)) continue
+    if (parent === 'agents' && segments[i + 1] === 'performance') continue
     if (isId && parent === 'builder') continue
     if (parent === 'invite') continue
 

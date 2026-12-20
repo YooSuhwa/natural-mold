@@ -28,7 +28,9 @@ export function AssistantSideChatTrigger() {
       type="button"
       variant="ghost"
       size="icon-sm"
-      className="ml-auto"
+      className={
+        pathname === `/agents/${agentId}/performance` ? 'ml-auto pointer-coarse:size-11' : 'ml-auto'
+      }
       aria-label={t('title')}
       aria-controls="assistant-side-chat"
       aria-expanded={isOpen && target?.agentId === agent.id}

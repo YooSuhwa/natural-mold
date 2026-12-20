@@ -5,6 +5,7 @@ import { getMessages, getTimeZone } from 'next-intl/server'
 type Messages = Record<string, unknown>
 
 export const ROOT_MESSAGE_NAMESPACES = [
+  'dashboard',
   'agent',
   'chat',
   'model',

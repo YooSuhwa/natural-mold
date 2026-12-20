@@ -33,6 +33,24 @@ export const designRoutes = [
   { route: '/skills', ready: '[data-empty-kind="first-use"], table tbody tr' },
   { route: '/approvals', ready: '[role="tabpanel"] > :is(p, ul)' },
   { route: '/settings/organization', ready: '#org-name' },
+  { route: '/settings/dashboard', ready: '[data-analytics-ready="overview"]' },
+  {
+    route: '/agents/[agentId]/performance',
+    ready: '[data-analytics-ready="performance"]',
+    async prepare(page: Page) {
+      const { API_BASE, loginApi, apiPostJson, isRecord } = await import('../fixtures')
+      const { scriptedModelId } = await import('./scripted-model')
+      const request = page.request
+      const headers = await loginApi(request)
+      const agent = await apiPostJson(request, API_BASE + '/api/agents', headers, {
+        name: 'Performance',
+        model_id: await scriptedModelId(request),
+        system_prompt: 'Summarize documents.',
+      })
+      if (!isRecord(agent) || typeof agent.id !== 'string') throw new Error('Missing agent')
+      return `/agents/${agent.id}/performance`
+    },
+  },
   {
     route: '/agents/[agentId]/conversations/[conversationId]',
     states: [

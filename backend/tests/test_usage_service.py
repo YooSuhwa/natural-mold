@@ -142,6 +142,8 @@ async def _seed_usage(
     else:
         db.add(
             DailySpendUser(
+                tenant_id=TEST_TENANT_ID,
+                org_id=TEST_ORG_ID,
                 date=today,
                 user_id=user_id,
                 total_tokens_in=prompt,
