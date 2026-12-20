@@ -15,6 +15,9 @@ interface FakeRenderer {
   draws: number;
   disposed: boolean;
   forcedLoss: boolean;
+  clear: [unknown, number][];
+  scene: T.Scene | null;
+  camera: T.OrthographicCamera | null;
 }
 
 vi.mock("three", async (load) => {
@@ -33,7 +36,12 @@ vi.mock("three", async (load) => {
     constructor(readonly params: { failIfMajorPerformanceCaveat?: boolean }) {
       renderers.push(this);
     }
-    setClearColor() {}
+    clear: [unknown, number][] = [];
+    scene: T.Scene | null = null;
+    camera: T.OrthographicCamera | null = null;
+    setClearColor(color: unknown, alpha: number) {
+      this.clear.push([color, alpha]);
+    }
     setPixelRatio(ratio: number) {
       this.ratio = ratio;
     }
@@ -42,8 +50,10 @@ vi.mock("three", async (load) => {
       if (loop && !this.loop) this.starts++;
       this.loop = loop;
     }
-    render() {
+    render(scene: T.Scene, camera: T.OrthographicCamera) {
       this.draws++;
+      this.scene = scene;
+      this.camera = camera;
     }
     getContext() {
       return { isContextLost: () => this.lost };
@@ -58,7 +68,12 @@ vi.mock("three", async (load) => {
   return { ...real, WebGLRenderer };
 });
 
-const { createStage } = await import("./presets");
+const { AVATAR_FRAMING, createStage } = await import("./presets");
+const { HOLD_UP } = await import("../motion/hold-up");
+
+it("frames avatars with the margins recorded in ADR-040", () => {
+  expect(AVATAR_FRAMING).toEqual({ topMargin: 0.06, mouthAboveCenter: 0, minHalfHeight: 0.8 });
+});
 
 class Listeners {
   readonly active = new Map<string, Set<EventListener>>();
@@ -184,6 +199,20 @@ describe("editor stage", () => {
     expect(stage.contextLost).toBe(true);
     stage.dispose();
     expect(observers).toEqual([]);
+  });
+
+  it("draws the wooden base only when the caller keeps it", () => {
+    const bases = (turntable?: boolean) => {
+      const { canvas } = fakeCanvas();
+      const stage = createStage("editor", canvas, { size: { width: 64, height: 64 }, turntable });
+      const character = stage.show("agent");
+      const count = character.root.parent!.children.filter((node) => node !== character.root).length;
+      stage.dispose();
+      return count;
+    };
+    expect(bases()).toBe(2);
+    expect(bases(true)).toBe(2);
+    expect(bases(false)).toBe(0);
   });
 
   it("draws the body shape of the appearance it is shown with", () => {
@@ -313,5 +342,105 @@ describe("editor stage", () => {
       clock.mockRestore();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("avatar stage", () => {
+  function frameOf(stage: ReturnType<typeof createStage>, renderer: FakeRenderer) {
+    const camera = renderer.camera!;
+    const character = stage.character!;
+    character.root.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    let top = -Infinity;
+    const box = new T.Box3();
+    const corner = new T.Vector3();
+    character.root.traverseVisible((object) => {
+      const mesh = object as T.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.computeBoundingBox();
+      box.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
+      for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+        top = Math.max(top, corner.project(camera).y);
+      }
+    });
+    const mouth = character.mouthPoint(new T.Vector3()).project(camera).y;
+    return { top, mouth };
+  }
+
+  it("draws on an opaque background with a 1024 shadow map and fits each look in the circle", () => {
+    const { canvas } = fakeCanvas();
+    const stage = createStage("avatar", canvas, { size: { width: 512, height: 512 }, time: 0.5 });
+    const [renderer] = renderers;
+    stage.setBackground("#f4ede3");
+    expect(renderer.clear.at(-1)).toEqual(["#f4ede3", 1]);
+    const looks = [
+      defaultAppearance("a"),
+      { ...defaultAppearance("a"), shape: "tall" as const, head: "party" as const },
+      { ...defaultAppearance("a"), shape: "chubby" as const, head: "chef" as const },
+    ];
+    const tops: number[] = [];
+    for (const look of looks) {
+      stage.show("a", look);
+      stage.render();
+      const { top, mouth } = frameOf(stage, renderer);
+      expect(top).toBeCloseTo(1 - AVATAR_FRAMING.topMargin, 3);
+      expect(mouth).toBeCloseTo(AVATAR_FRAMING.mouthAboveCenter, 3);
+      tops.push(renderer.camera!.top);
+    }
+    expect(new Set(tops).size).toBe(3);
+    const mini = { ...defaultAppearance("a"), shape: "mini" as const, top: "none" as const };
+    stage.show("a", mini);
+    stage.render();
+    expect(renderer.camera!.top).toBeGreaterThanOrEqual(AVATAR_FRAMING.minHalfHeight * (bodyDimensions("mini").heightScale / 1.32));
+    const key = renderer.scene!.children.find((child) => (child as T.DirectionalLight).castShadow) as T.DirectionalLight;
+    expect(key.shadow.mapSize.x).toBe(1024);
+    stage.setBackground(null);
+    expect(renderer.clear.at(-1)).toEqual([0, 0]);
+    stage.dispose();
+  });
+
+  it("holds the hand item up in front of the body and lets go again", () => {
+    const { canvas } = fakeCanvas();
+    const stage = createStage("avatar", canvas, { size: { width: 64, height: 64 }, time: 0.5 });
+    const moldy = stage.show("a", { ...defaultAppearance("a"), hand: "book" });
+    const item = () => {
+      moldy.root.updateMatrixWorld(true);
+      const point = new T.Vector3();
+      let found: T.Object3D | null = null;
+      moldy.root.traverse((object) => {
+        if (object.userData.item === "book") found = object;
+      });
+      return (found as T.Object3D | null)!.getWorldPosition(point);
+    };
+    const rest = item().clone();
+    moldy.holdUp(true);
+    const held = item().clone();
+    const center = new T.Vector3(0, 0, 0);
+    moldy.root.localToWorld(center);
+    expect(Math.abs(held.x - center.x)).toBeLessThan(Math.abs(rest.x - center.x) * 0.6);
+    expect(held.z).toBeGreaterThan(rest.z);
+    moldy.update(1);
+    expect(item().distanceTo(held)).toBeLessThan(0.01);
+    moldy.holdUp(false);
+    const off = item();
+    expect(Math.abs(off.x - center.x)).toBeGreaterThan(Math.abs(held.x - center.x) * 1.5);
+    expect(off.z).toBeLessThan(held.z);
+    expect(HOLD_UP.hands[1][2]).toBeGreaterThan(0.7);
+    stage.dispose();
+  });
+
+  it("draws a manual stage only when asked to", () => {
+    const { canvas } = fakeCanvas();
+    const stage = createStage("avatar", canvas, { size: { width: 64, height: 64 }, time: 0.5, manual: true, onDemand: true });
+    const [renderer] = renderers;
+    stage.setBackground("#f4ede3");
+    stage.show("a", defaultAppearance("a"));
+    stage.setExpression("happy");
+    stage.setAppearance(defaultAppearance("a"));
+    expect(renderer.draws).toBe(0);
+    stage.render();
+    expect(renderer.draws).toBe(1);
+    stage.dispose();
   });
 });

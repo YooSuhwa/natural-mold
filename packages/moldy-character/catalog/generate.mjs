@@ -124,7 +124,13 @@ function pythonSequence(open, close, values, indent) {
   return [open, ...values.map((value) => pad + value + ","), " ".repeat(indent) + close].join("\n");
 }
 
-export function renderPython(catalog) {
+export function captureVersion(source) {
+  const match = /^export const CAPTURE_VERSION = (\d+);$/m.exec(source);
+  if (!match || Number(match[1]) < 1) fail("src/capture.ts must export CAPTURE_VERSION as a positive integer");
+  return Number(match[1]);
+}
+
+export function renderPython(catalog, version) {
   const choices = options(catalog);
   const blocks = ["from typing import Final, Literal"];
   for (const [slot, ids] of Object.entries(choices))
@@ -138,6 +144,7 @@ export function renderPython(catalog) {
     return pythonString(slot) + ": " + pythonSequence("{", "}", rows, 4);
   });
   blocks.push("ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = " + pythonSequence("{", "}", slots, 0));
+  blocks.push("CAPTURE_VERSION: Final = " + version);
   return blocks.join("\n\n") + "\n";
 }
 
@@ -179,7 +186,8 @@ export async function generate({ check = false } = {}) {
     ko: await readJson(messages.ko),
     en: await readJson(messages.en),
   });
-  const rendered = { typescript: renderTypeScript(catalog), python: renderPython(catalog) };
+  const version = captureVersion(await readFile(new URL("src/capture.ts", packageRoot), "utf8"));
+  const rendered = { typescript: renderTypeScript(catalog), python: renderPython(catalog, version) };
   const stale = [];
   for (const [kind, target] of Object.entries(outputs)) {
     if (check) {

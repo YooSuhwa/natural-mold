@@ -9,6 +9,7 @@ import {
   type Expression,
 } from "../appearance";
 import { createWardrobe } from "./wardrobe";
+import { HOLD_UP } from "../motion/hold-up";
 import {
   CHEER_CURVE,
   GESTURE_CARRY,
@@ -234,6 +235,20 @@ export function createEmployee(
     },
     mouthPoint(out: T.Vector3) {
       return body.localToWorld(out.set(0, mouthHeight, radiusAt(mouthHeight)));
+    },
+    holdUp(on: boolean) {
+      for (const i of [0, 1] as const) {
+        const side = i ? 1 : -1;
+        const point = HOLD_UP.hands[i];
+        home[i].set(...(on ? point : ([side * REST_PALM.x, REST_PALM.y, REST_PALM.z] as const)));
+        homeGrip[i] = [false, 0];
+        if (armsPosed || gestures.playing) continue;
+        shown[i].copy(home[i]);
+        hands[i].update(home[i], root.scale.x);
+      }
+      wardrobe.moveHand(body.worldToLocal(hands[1].tipWorld(wanted)));
+      shadeHands();
+      moved();
     },
     reach(
       button: T.Vector3 | null,

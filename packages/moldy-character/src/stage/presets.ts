@@ -4,7 +4,7 @@ import { bodyDimensions } from "../character/shape";
 import { createEmployee } from "../character/model";
 import { MoldyKit } from "../kit";
 
-export type StagePreset = "editor" | "login";
+export type StagePreset = "editor" | "login" | "avatar";
 
 interface PresetSpec {
   turntable: boolean;
@@ -14,6 +14,8 @@ interface PresetSpec {
   maxDpr: number;
   onDemand: boolean;
   failIfMajorPerformanceCaveat: boolean;
+  shadowMap: number;
+  framing?: boolean;
 }
 
 const PRESETS: Record<StagePreset, PresetSpec> = {
@@ -25,6 +27,7 @@ const PRESETS: Record<StagePreset, PresetSpec> = {
     maxDpr: 2,
     onDemand: false,
     failIfMajorPerformanceCaveat: false,
+    shadowMap: 512,
   },
   login: {
     turntable: false,
@@ -34,6 +37,18 @@ const PRESETS: Record<StagePreset, PresetSpec> = {
     maxDpr: 1.5,
     onDemand: true,
     failIfMajorPerformanceCaveat: true,
+    shadowMap: 512,
+  },
+  avatar: {
+    turntable: false,
+    camera: [0.5, 1.98, 4.2],
+    target: [0, 1.32, 0],
+    halfHeight: () => 1.19,
+    maxDpr: 1,
+    onDemand: true,
+    failIfMajorPerformanceCaveat: false,
+    shadowMap: 1024,
+    framing: true,
   },
 };
 
@@ -47,8 +62,12 @@ export interface StageOptions {
   onDemand?: boolean;
   failIfMajorPerformanceCaveat?: boolean;
   size?: { width: number; height: number };
+  background?: string;
   time?: number;
   clock?: () => number;
+  manual?: boolean;
+  /** Draw the wooden base under the character. Defaults to the preset (only the editor has one). */
+  turntable?: boolean;
   onContextLoss?: (lost: boolean) => void;
 }
 
@@ -61,6 +80,7 @@ export interface MoldyStage {
   show(id: string, appearance?: Appearance): MoldyCharacter;
   setAppearance(appearance: Appearance): void;
   setExpression(expression: Expression): void;
+  setBackground(color: string | null): void;
   render(): void;
   dispose(): void;
 }
@@ -80,6 +100,49 @@ export function stageEnvironment() {
   reflection.colorSpace = T.SRGBColorSpace;
   reflection.mapping = T.EquirectangularReflectionMapping;
   return reflection;
+}
+
+export const AVATAR_FRAMING = {
+  topMargin: 0.06,
+  mouthAboveCenter: 0,
+  minHalfHeight: 0.8,
+} as const;
+
+const framingCorner = new T.Vector3();
+const framingBox = new T.Box3();
+const framingMouth = new T.Vector3();
+
+function avatarFrame(character: MoldyCharacter, camera: T.OrthographicCamera, target: T.Vector3) {
+  character.root.updateMatrixWorld(true);
+  const up = new T.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  let top = -Infinity;
+  character.root.traverseVisible((object) => {
+    const mesh = object as T.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    framingBox.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
+    for (let corner = 0; corner < 8; corner++) {
+      framingCorner.set(
+        corner & 1 ? framingBox.max.x : framingBox.min.x,
+        corner & 2 ? framingBox.max.y : framingBox.min.y,
+        corner & 4 ? framingBox.max.z : framingBox.min.z,
+      );
+      top = Math.max(top, framingCorner.dot(up));
+    }
+  });
+  const mouth = character.mouthPoint(framingMouth).dot(up);
+  const scale = character.root.scale.y / 1.32;
+  const { topMargin, mouthAboveCenter, minHalfHeight } = AVATAR_FRAMING;
+  const halfHeight = Math.max(minHalfHeight * scale, (top - mouth) / (1 - topMargin - mouthAboveCenter));
+  const center = top - (1 - topMargin) * halfHeight;
+  const shift = center - target.dot(up);
+  camera.position.addScaledVector(up, shift);
+  target.addScaledVector(up, shift);
+  camera.left = -halfHeight;
+  camera.right = halfHeight;
+  camera.top = halfHeight;
+  camera.bottom = -halfHeight;
+  camera.updateProjectionMatrix();
 }
 
 function fitShape(character: MoldyCharacter, appearance: Appearance) {
@@ -104,7 +167,8 @@ export function createStage(
   const kit = options.kit ?? new MoldyKit();
   const ownsEnvironment = !options.environment;
   const environment = options.environment ?? stageEnvironment();
-  renderer.setClearColor(0x000000, 0);
+  if (options.background) renderer.setClearColor(options.background, 1);
+  else renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, options.maxDpr ?? spec.maxDpr));
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -119,7 +183,7 @@ export function createStage(
   const key = new T.DirectionalLight(0xfff4de, 2.6);
   key.position.set(-2.2, 4, 3.5);
   key.castShadow = true;
-  key.shadow.mapSize.set(512, 512);
+  key.shadow.mapSize.set(spec.shadowMap, spec.shadowMap);
   Object.assign(key.shadow.camera, {
     left: -2,
     right: 2,
@@ -136,13 +200,21 @@ export function createStage(
   rim.position.set(2, 3, -2);
   scene.add(new T.HemisphereLight(0xfff7e7, 0xd5ba99, 1.45), key, rim);
 
-  if (spec.turntable) {
+  if (options.turntable ?? spec.turntable) {
     kit.cylinder(turntable, "#bb9671", 1.12, 1.07, 0.09, 0, -0.105, 0);
     kit.cylinder(turntable, "#e7cbaa", 1.14, 1.14, 0.075, 0, -0.038, 0);
   }
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
+  const aim = new T.Vector3(...spec.target);
   camera.position.set(...spec.camera);
-  camera.lookAt(...spec.target);
+  camera.lookAt(aim);
+  function frame() {
+    if (!spec.framing || !character) return;
+    camera.position.set(...spec.camera);
+    aim.set(...spec.target);
+    camera.lookAt(aim);
+    avatarFrame(character, camera, aim);
+  }
 
   let character: MoldyCharacter | null = null;
   let lost = false;
@@ -174,7 +246,11 @@ export function createStage(
       options.time ??
       (live ? milliseconds / 1000 : motion.matches ? 0.5 : milliseconds / 1000);
     character?.update(time);
+    frame();
     renderer.render(scene, camera);
+  }
+  function changed() {
+    if (!options.manual) draw(performance.now());
   }
   function resize() {
     const { width, height } = canvas.getBoundingClientRect();
@@ -218,7 +294,7 @@ export function createStage(
     }
     const animate = !onDemand && !lost && !document.hidden && !motion.matches;
     renderer.setAnimationLoop(animate ? draw : null);
-    draw(performance.now());
+    changed();
   }
   function onLost(event: Event) {
     event.preventDefault();
@@ -269,7 +345,7 @@ export function createStage(
       );
       fitShape(character, appearance);
       unsubscribe = live ? character.onMotion(() => wake()) : null;
-      draw(performance.now());
+      changed();
       wake();
       return character;
     },
@@ -277,11 +353,16 @@ export function createStage(
       if (!character) return;
       fitShape(character, appearance);
       character.setAppearance(appearance);
-      draw(performance.now());
+      changed();
+    },
+    setBackground(color) {
+      if (color) renderer.setClearColor(color, 1);
+      else renderer.setClearColor(0x000000, 0);
+      changed();
     },
     setExpression(expression) {
       character?.setExpression(expression);
-      draw(performance.now());
+      changed();
     },
     render() {
       draw(performance.now());

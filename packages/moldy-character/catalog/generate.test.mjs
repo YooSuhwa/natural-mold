@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { messageProblems } from "./generate.mjs";
+import { readFileSync } from "node:fs";
+import { CAPTURE_VERSION } from "../src/capture";
+import { captureVersion, messageProblems } from "./generate.mjs";
 
 const item = (slot, id, ko) => ({ slot, id, ko, en: ko + " en" });
 const catalogOf = (...items) => ({ shapes: [], slots: [...new Set(items.map((entry) => entry.slot))].map((slot) => ({ slot, none: "first" })), items });
@@ -45,3 +47,18 @@ describe("office message check", () => {
     ]);
   });
 });
+
+describe("capture version", () => {
+  it("reads the package constant and refuses a source without it", () => {
+    expect(captureVersion(readFileSync(new URL("../src/capture.ts", import.meta.url), "utf8"))).toBe(CAPTURE_VERSION);
+    expect(captureVersion("export const CAPTURE_VERSION = 7;\n")).toBe(7);
+    expect(() => captureVersion("export const CAPTURE_VERSION = 0;\n")).toThrow("CAPTURE_VERSION");
+    expect(() => captureVersion("const CAPTURE_VERSION = 2;\n")).toThrow("CAPTURE_VERSION");
+  });
+
+  it("writes the same value into the backend catalog", () => {
+    const backend = readFileSync(new URL("../../../backend/app/schemas/office_appearance_catalog.py", import.meta.url), "utf8");
+    expect(backend).toContain("CAPTURE_VERSION: Final = " + CAPTURE_VERSION + "\n");
+  });
+});
+

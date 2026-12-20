@@ -114,3 +114,5 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "leaf-coaster": ("두 잎 펠트 컵받침", "office"),
     },
 }
+
+CAPTURE_VERSION: Final = 1
