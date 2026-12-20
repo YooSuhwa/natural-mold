@@ -142,7 +142,6 @@ def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
 
 
 def _pinned_value(cfg: AgentConfig, name: str) -> Any:
-    # Preserve existing pins for ordinary runs; never pin a suppressed display name.
     return cfg.model_system_prompt if name == "system_prompt" else getattr(cfg, name)
 
 
