@@ -1,5 +1,6 @@
 'use client'
 
+import { useMainBinding } from '@/lib/ag-ui/main-conversation'
 import { DocumentRetries } from '../context/document-retry'
 import { useDocumentStatus } from '@/lib/hooks/use-document-status'
 import { useCallback, useEffect, useMemo } from 'react'
@@ -98,7 +99,12 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
     (conversation && !draft && (failed || !source)),
   )
   const attachments = preset !== 'quote' && (props.features?.attachments ?? true)
-  const uploadAdapter = useDocumentUploads(attachments && conversation && !readOnly)
+  const binding = useMainBinding(conversationId ?? '')
+  const uploadAdapter = useDocumentUploads(
+    attachments && conversation && !readOnly,
+    binding?.executionId,
+    binding?.accessRevision,
+  )
   const { jobs, evidence } = useDocumentStatus(
     conversationId,
     runId,

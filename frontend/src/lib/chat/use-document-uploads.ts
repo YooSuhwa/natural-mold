@@ -15,17 +15,23 @@ export function useDocumentCapabilities(enabled: boolean) {
   })
 }
 
-export function useDocumentUploads(enabled: boolean) {
+export function useDocumentUploads(
+  enabled: boolean,
+  conversationId?: string,
+  accessRevision?: string,
+) {
   const { data, isPending } = useDocumentCapabilities(enabled)
   return useMemo(() => {
     if (enabled && isPending) return undefined
-    if (!enabled || !data || !Object.keys(data.formats).length) return moldyAttachmentAdapter
-    const adapter = new MoldyAttachmentAdapter()
+    const scope = conversationId && accessRevision ? { conversationId, accessRevision } : undefined
+    const adapter = new MoldyAttachmentAdapter(scope)
+    if (!enabled || !data || !Object.keys(data.formats).length)
+      return scope ? adapter : moldyAttachmentAdapter
     adapter.accept = [
       adapter.accept,
       ...Object.keys(data.formats).map((ext) => '.' + ext),
       ...Object.values(data.formats),
     ].join(',')
     return adapter
-  }, [data, enabled, isPending])
+  }, [data, enabled, isPending, conversationId, accessRevision])
 }

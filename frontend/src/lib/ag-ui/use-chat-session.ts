@@ -14,6 +14,8 @@ import { useMainBinding } from './main-conversation'
 
 interface ChatSessionOptions {
   readonly main?: MainContext
+  readonly accessRevision?: string
+  readonly onAccessConflict?: (errorCode: string, text?: string) => void
   readonly onMainConflict?: (text: string) => void
   readonly onMainBlocked?: (text: string) => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
@@ -35,6 +37,8 @@ function createChatConnection(initial: ChatSessionOptions) {
   const { conversationId } = initial
   const agent = new MoldyAgUiAgent({
     main: initial.main,
+    accessRevision: () => current.accessRevision,
+    onAccessConflict: (code, text) => current.onAccessConflict?.(code, text),
     onMainConflict: initial.onMainConflict,
     onMainBlocked: (text) => current.onMainBlocked?.(text),
     conversationId,
@@ -84,16 +88,17 @@ function createChatConnection(initial: ChatSessionOptions) {
 
 export function useChatSession(options: ChatSessionOptions) {
   const binding = useMainBinding(options.conversationId)
-  const [connection] = useState(() =>
-    createChatConnection({
-      ...options,
-      main: binding?.main,
-      onMainConflict: binding?.onMainConflict,
-    }),
-  )
+  const current = {
+    ...options,
+    main: binding?.main,
+    onMainConflict: binding?.onMainConflict,
+    accessRevision: binding?.accessRevision,
+    onAccessConflict: binding?.onAccessConflict,
+  }
+  const [connection] = useState(() => createChatConnection(current))
   useLayoutEffect(() => {
-    connection.update(options)
-  }, [connection, options])
+    connection.update(current)
+  }, [connection, current])
 
   const mounted = useRef(false)
   useEffect(() => {
@@ -115,6 +120,7 @@ export async function submitDraftMessage(
   conversationId: string,
   main: MainContext | undefined,
   input: {
+    accessRevision?: string
     composerRefs?: import('./composer-refs').ComposerRefs
     resourceContext?: {
       readonly resources: readonly import('@/lib/chat/context/resource-context').ResourceContextReference[]
@@ -124,7 +130,11 @@ export async function submitDraftMessage(
     attachmentIds: readonly string[]
   },
 ) {
-  const agent = new MoldyAgUiAgent({ conversationId, main })
+  const agent = new MoldyAgUiAgent({
+    conversationId,
+    main,
+    accessRevision: () => input.accessRevision,
+  })
   try {
     return await agent.submitQueuedInput(input, 'enqueue', input.id)
   } finally {

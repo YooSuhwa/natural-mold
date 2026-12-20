@@ -78,3 +78,39 @@ it('keeps inline order in a live turn and queue and refuses an unbound retry or 
     }),
   ).toThrow()
 })
+
+it('binds the displayed access revision only to validated main commands, never to a resume or untrusted config', () => {
+  const revision = 'af'.repeat(32)
+  for (const id of ['main', 'retry']) {
+    const request = example(id)
+    const { main, ...options } = request.forwardedProps.moldy
+    if (id === 'main') delete options.operation
+    const input = { ...request, forwardedProps: { moldy: options } }
+    const send = (props: object, address = main, version = revision) =>
+      moldyCommandInput(
+        { ...input, ...props },
+        request.threadId,
+        undefined,
+        undefined,
+        address,
+        version,
+      )
+    expect(send({}).forwardedProps).toEqual({
+      moldy: { ...options, main, accessRevision: revision },
+    })
+    expect(send({ resume: [{ status: 'resolved' }] }).forwardedProps).toEqual({})
+    expect(() => send({}, main, 'full')).toThrow()
+    expect(() =>
+      moldyCommandInput(input, request.threadId, undefined, undefined, undefined, revision),
+    ).toThrow()
+    for (const unsafe of [
+      { accessRevision: revision },
+      { access: 'full' },
+      { action_ids: ['moldy_save_private_draft'] },
+    ]) {
+      expect(() =>
+        send({ forwardedProps: { runConfig: { moldy: { ...options, ...unsafe } } } }),
+      ).toThrow()
+    }
+  }
+})

@@ -87,6 +87,7 @@ export function moldyCommandInput(
   workflowRevision?: number,
   webCommandId?: string,
   main?: MainContext,
+  accessRevision?: string,
 ): RunAgentInput {
   if (input.threadId !== conversationId) throw new Error('Chat thread changed during submission.')
   const command: RunAgentInput = {
@@ -144,8 +145,21 @@ export function moldyCommandInput(
     )
       throw new Error('Invalid composer selections')
   }
+  if (accessRevision !== undefined && !main)
+    throw new Error('Access requires the active main conversation.')
   if (main !== undefined)
-    command.forwardedProps = { moldy: { ...options, main: mainContextSchema.parse(main) } }
+    command.forwardedProps = {
+      moldy: {
+        ...options,
+        main: mainContextSchema.parse(main),
+        ...(accessRevision !== undefined && {
+          accessRevision: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/)
+            .parse(accessRevision),
+        }),
+      },
+    }
   else if (Object.keys(options).length) command.forwardedProps = { moldy: options }
   return command
 }
