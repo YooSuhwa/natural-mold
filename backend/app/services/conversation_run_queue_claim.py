@@ -39,6 +39,7 @@ from app.services.conversation_run_queue_mutations import (
     require_queue_executable,
 )
 from app.services.conversation_run_steer_branch import pin_steer_continuation
+from app.services.queue_result_access import hidden_results, result_origins
 from app.services.room_queue_binding import bind_room_queue_run, room_conversation_busy
 from app.services.tool_connection_wait_queue import held_input, record_continuation_run
 
@@ -148,6 +149,11 @@ async def claim_next_input(
         .with_for_update(),
     )
     if queued is None:
+        return None
+    if await hidden_results(db, context, result_origins([queued])):
+        queued.status = "canceled"
+        queued.revision += 1
+        await db.flush()
         return None
     if queued.execution_request_id:
         from app.authz.execution_mode import available

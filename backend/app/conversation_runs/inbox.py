@@ -39,6 +39,7 @@ from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import Admitted, admit_unenforced, require_admitted
 from app.conversation_gate.policy import GateScope
+from app.conversation_gate.runtime_ids import new_inbox_id
 from app.conversation_runs.labels import render
 from app.conversation_runs.sources import (
     AGENT_SOURCES,
@@ -65,6 +66,7 @@ from app.services.conversation_run_queue_persistence import (
 )
 
 if TYPE_CHECKING:
+    from app.conversation_gate.web_changes import CheckedChange
     from app.services.room_work_resume import RoomResumeInput
     from app.services.steer_inputs import SteerExtras
 
@@ -134,6 +136,7 @@ class UserSteer:
     attachment_ids: tuple[uuid.UUID, ...] = ()
     resources: ChatResourceContextRequest | None = None
     queued_extras: SteerExtras | None = None
+    change_binding: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,6 +220,9 @@ def inbox_gate_value(post: InboxPost) -> tuple[GateScope, dict[str, JsonValue]]:
             "details": dict(post.details),
         }
     path = post.gate_path if isinstance(post, UserMessage) else "unintegrated"
+    if isinstance(post, UserSteer) and post.change_binding is not None:
+        path = "web_ingress"
+        body["change_binding"] = post.change_binding
     return GateScope.from_context(post.context, target, "inbox", source, path=path), body
 
 
@@ -258,6 +264,7 @@ async def post_to_inbox(
     *,
     admitted: Admitted | None = None,
     policy_version: str | None = None,
+    checked_change: CheckedChange | None = None,
 ) -> InboxReceipt:
     """Record ``post`` for its conversation. The caller commits, then dispatches.
 
@@ -295,13 +302,17 @@ async def post_to_inbox(
         post = deepcopy(post)
     scope, body = inbox_gate_value(post)
     verified = require_admitted(admitted, scope, body, policy_version=policy_version)
-    receipt = await _record_post(db, post, verified)
+    if checked_change and (post != checked_change.steer or verified != checked_change.proof):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    receipt = await _record_post(db, post, verified, checked_change)
     if receipt.created and receipt.input is not None:
         pin_admission_guardrails(receipt.input, verified)
     return receipt
 
 
-async def _record_post(db: AsyncSession, post: InboxPost, admitted: Admitted) -> InboxReceipt:
+async def _record_post(
+    db: AsyncSession, post: InboxPost, admitted: Admitted, checked_change: CheckedChange | None
+) -> InboxReceipt:
     if isinstance(post, UserMessage):
         stored = await enqueue_input_with_result(
             db,
@@ -355,6 +366,7 @@ async def _record_post(db: AsyncSession, post: InboxPost, admitted: Admitted) ->
             attachment_ids=post.attachment_ids,
             resources=post.resources,
             queued_extras=post.queued_extras,
+            checked_change=checked_change,
         )
         return InboxReceipt(_steer_placement(row), True, steer=row)
     return await _post_agent_input(db, post)
@@ -459,7 +471,7 @@ async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
     )
     if steer is not None:
         return InboxReceipt(_steer_placement(steer), True, steer=steer)
-    input_id = uuid.uuid4()
+    input_id = new_inbox_id(steer=False)
     stored = await enqueue_input_with_result(
         db,
         conversation_id=post.conversation_id,
@@ -500,7 +512,7 @@ async def list_inbox(
     conversation_id: uuid.UUID,
     context: OrgContext,
     *,
-    input_text: Callable[[dict[str, JsonValue]], str | None] = input_preview,
+    input_text: Callable[[ConversationRunInput], str | None] | None = None,
 ) -> list[InboxItem]:
     """What waits in the conversation, in the order it will be taken.
 
@@ -584,7 +596,7 @@ async def list_inbox(
                 ),
                 status=queued.status,
                 placement="next_run",
-                text=input_text(queued.input_payload),
+                text=input_text(queued) if input_text else input_preview(queued.input_payload),
                 run_id=None,
                 sender_conversation_id=queued.sender_conversation_id,
                 sender_run_id=queued.sender_run_id,

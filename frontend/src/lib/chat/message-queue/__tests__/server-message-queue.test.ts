@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api/errors'
 import type { AppendMessage } from '@assistant-ui/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -29,6 +30,84 @@ describe('createServerMessageQueue mutations', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('never downgrades disabled protected edits or promotions to legacy requests', async () => {
+    vi.mocked(api.list).mockResolvedValue(queueList([queuedInput({ protected_text_actions: [] })]))
+    const queue = createServerMessageQueue({
+      conversationId: 'conversation-1',
+      api,
+      submit,
+      createRequestId: () => 'unused',
+      onClaimedRun,
+    })
+    await queue.refresh()
+    await queue.edit('input-1', message('change'))
+    await queue.move('input-1', { lane: 'steer', insertAfter: null })
+    expect(api.edit).not.toHaveBeenCalled()
+    expect(api.promote).not.toHaveBeenCalled()
+    expect(queue.getSnapshot().lastOperation).toMatchObject({
+      kind: 'failed',
+      message: 'CONVERSATION_GATE_UNSUPPORTED_FIELD',
+    })
+  })
+
+  it.each(['refresh', 'resume'] as const)(
+    'clears stale rows and ignores delayed writes after a denied %s',
+    async (operation) => {
+      const row = queuedInput({ protected_text_actions: ['queue_edit'] })
+      const denied = new ApiError(503, 'CONVERSATION_GATE_STALE_POLICY', 'hidden')
+      vi.mocked(api.list)
+        .mockResolvedValueOnce(queueList([row]))
+        .mockRejectedValue(denied)
+      if (operation === 'resume') vi.mocked(api.resume).mockRejectedValueOnce(denied)
+      let finish!: (result: typeof row) => void
+      vi.mocked(api.edit).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+      )
+      const queue = createServerMessageQueue({
+        conversationId: 'conversation-1',
+        api,
+        submit,
+        createRequestId: () => 'unused',
+        onClaimedRun,
+      })
+      await queue.refresh()
+      const editing = queue.edit('input-1', message('change'))
+      await queue[operation]()
+      expect(queue.getSnapshot().items).toEqual([])
+      expect(JSON.stringify(queue.getSnapshot())).not.toContain('hidden')
+      finish(row)
+      await editing
+      expect(queue.getSnapshot().items).toEqual([])
+      vi.mocked(api.list).mockResolvedValueOnce(queueList([row]))
+      await queue.refresh()
+      expect(queue.getSnapshot().items).toEqual([row])
+    },
+  )
+
+  it.each([
+    new ApiError(404, 'NOT_FOUND', 'hidden'),
+    new ApiError(409, 'no_organization', 'hidden'),
+  ])('drops old text on a denied edit without reflecting error bodies (%s)', async (denial) => {
+    vi.mocked(api.list).mockResolvedValue(
+      queueList([queuedInput({ protected_text_actions: ['queue_edit'] })]),
+    )
+    vi.mocked(api.edit).mockRejectedValueOnce(denial)
+    const queue = createServerMessageQueue({
+      conversationId: 'conversation-1',
+      api,
+      submit,
+      createRequestId: () => 'unused',
+      onClaimedRun,
+    })
+    await queue.refresh()
+    await queue.edit('input-1', message('change'))
+    expect(queue.getSnapshot().items).toEqual([])
+    expect(JSON.stringify(queue.getSnapshot())).not.toContain('hidden')
   })
 
   it('edits, reorders, and removes pending items with their current server revisions', async () => {

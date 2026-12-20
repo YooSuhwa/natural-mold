@@ -15,6 +15,11 @@ const conversationRunInputSchema = z
     source: z.string().min(1),
     status: runInputStatusSchema,
     priority: z.number().int(),
+    protected_text_actions: z
+      .array(z.enum(['queue_edit', 'apply', 'promote']))
+      .readonly()
+      .nullish(),
+    expected_predecessor_run_id: z.uuid().nullish(),
     position: z.number().int().positive(),
     revision: z.number().int().positive(),
     input_payload: jsonObjectSchema,
@@ -42,6 +47,7 @@ export type ConversationRunInput = z.infer<typeof conversationRunInputSchema>
 export type ConversationRunInputList = z.infer<typeof conversationRunInputListSchema>
 export type JsonValue = z.infer<ReturnType<typeof z.json>>
 export type ConversationRunInputEdit = {
+  readonly actionId?: string
   readonly expectedRevision: number
   readonly input: Readonly<Record<string, JsonValue>>
 }
@@ -88,6 +94,7 @@ export const conversationRunInputsApi = {
       apiFetch<unknown>(conversationQueueItemPath(conversationId, inputId), {
         method: 'PATCH',
         body: JSON.stringify({
+          action_id: request.actionId,
           expected_revision: request.expectedRevision,
           input: request.input,
         }),
@@ -120,11 +127,17 @@ export const conversationRunInputsApi = {
     inputId: string,
     expectedRevision: number,
     targetRunId?: string,
+    action?: { readonly actionId: string; readonly expectedPredecessorRunId?: string | null },
   ): Promise<ConversationRunInput> =>
     parseItem(
       apiFetch<unknown>(`${conversationQueueItemPath(conversationId, inputId)}/promote`, {
         method: 'POST',
-        body: JSON.stringify({ expected_revision: expectedRevision, target_run_id: targetRunId }),
+        body: JSON.stringify({
+          expected_revision: expectedRevision,
+          target_run_id: targetRunId,
+          action_id: action?.actionId,
+          expected_predecessor_run_id: action?.expectedPredecessorRunId,
+        }),
       }),
     ),
   resume: (conversationId: string): Promise<ConversationRunInputList> =>

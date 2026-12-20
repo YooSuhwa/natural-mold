@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from typing import Any, Literal
+from uuid import UUID
 
 import pytest
 from ag_ui.core import ResumeEntry
 from deepagents import create_deep_agent
 from httpx import AsyncClient
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -19,6 +20,7 @@ from app.agent_runtime.langgraph_streaming import stream_agent_response_langgrap
 from app.approvals import service as approvals
 from app.models.conversation_run import ConversationRun
 from app.services import ag_ui_resume, chat_service, conversation_run_service, trace_storage
+from app.services.ag_ui_commands import PROJECTION_VERSION, bind_command, find_or_reserve
 from app.services.conversation_resume_types import resume_decision_metadata
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.runtime_prototype import ScriptedModel
@@ -61,11 +63,38 @@ async def _journal_graph(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("second_wait", [False, True])
 async def test_mixed_root_tool_decisions_restore_only_exact_source_issuances(
-    raw_client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    raw_client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, second_wait: bool
 ) -> None:
     agent, conversation = await _seed_conversation(db)
     source = await _create_run(db, agent=agent, conversation=conversation)
+    first = "first-note"
+    if second_wait:
+        from app.config import settings
+        from app.conversation_gate.policy import current_web_ingress_policy
+        from app.guardrails.pinning import ADMISSION_METADATA_KEY
+        from app.schemas.conversation_gate import ConversationGateConfig
+        from tests.test_conversation_gate_web_input_shapes import _publish_policy
+
+        monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
+        source.id = UUID("abcdabcd-abcd-4acd-bacd-abcdabcdabcd")
+        first = "note-iiba"
+        await _publish_policy(
+            db,
+            ConversationGateConfig(
+                web_mode="enforce",
+                on_detection="redact",
+                prohibit_original=True,
+                required_detector="common",
+            ),
+        )
+        policy = await current_web_ingress_policy(db, unit_context(source.user_id).tenant_id)
+        source.metadata_json = {
+            **(source.metadata_json or {}),
+            ADMISSION_METADATA_KEY: policy.to_snapshot(),
+        }
+        await db.commit()
     effects: list[str] = []
 
     @tool
@@ -80,11 +109,19 @@ async def test_mixed_root_tool_decisions_restore_only_exact_source_issuances(
                 id="notes-assistant",
                 content="",
                 tool_calls=[
-                    {"name": "record_note", "id": "first-note", "args": {"title": "first draft"}},
+                    {"name": "record_note", "id": first, "args": {"title": "first draft"}},
                     {"name": "record_note", "id": "next-note", "args": {"title": "next draft"}},
                 ],
             ),
-            AIMessage(id="notes-done", content="Finished."),
+            AIMessage(
+                id="another-note",
+                content="",
+                tool_calls=[
+                    {"name": "record_note", "id": "later-note", "args": {"title": "later draft"}},
+                ],
+            )
+            if second_wait
+            else AIMessage(id="notes-done", content="Finished."),
         ]
     )
     saver = InMemorySaver()
@@ -97,9 +134,12 @@ async def test_mixed_root_tool_decisions_restore_only_exact_source_issuances(
     monkeypatch.setattr(checkpointer, "_checkpointer", saver)
     await _sign_in(raw_client)
     url = f"/api/conversations/{conversation.id}/ag-ui/snapshot"
-    state = await _journal_graph(
-        db, graph, source, {"messages": [("user", "Review both notes.")]}, "interrupted"
+    question = (
+        HumanMessage(id="review-request", content="Review both notes.")
+        if second_wait
+        else ("user", "Review both notes.")
     )
+    state = await _journal_graph(db, graph, source, {"messages": [question]}, "interrupted")
     (slot,) = state.interrupts
     assert len(slot.value["action_requests"]) == 2 and effects == []
     (request,) = await approvals.record_pending(
@@ -112,8 +152,14 @@ async def test_mixed_root_tool_decisions_restore_only_exact_source_issuances(
     [issuer] = [row for row in waiting.json()["messages"] if row.get("toolCalls")]
     calls = [call["id"] for call in issuer["toolCalls"]]
     assert len(calls) == len(set(calls)) == 2
-    assert not {"first-note", "next-note"}.intersection(calls)
+    assert not {first, "next-note"}.intersection(calls)
 
+    if second_wait:
+        from app.guardrails.detectors import detect
+
+        assert [(f.entity, f.start, f.end) for f in detect(calls[0], ["kr", "common"])] == [
+            ("BUSINESS_REG", 5, 15)
+        ]
     choices = [
         {
             "type": "edit",
@@ -121,8 +167,15 @@ async def test_mixed_root_tool_decisions_restore_only_exact_source_issuances(
         },
         {"type": "reject", "message": "private rejection note"},
     ]
+    if second_wait:
+        choices[0] = {"type": "approve"}
     context = unit_context(source.user_id)
     await chat_service.require_executable_conversation(db, conversation.id, context)
+    admission = (
+        await find_or_reserve(db, context, conversation.id, "approved-notes", "a" * 64)
+        if second_wait
+        else None
+    )
     verified = await ag_ui_resume.verify_ag_ui_resume(
         db,
         conversation=conversation,
@@ -131,6 +184,15 @@ async def test_mixed_root_tool_decisions_restore_only_exact_source_issuances(
             ResumeEntry(interrupt_id=slot.id, status="resolved", payload={"decisions": choices})
         ],
     )
+    meta = resume_decision_metadata(verified.resume, verified.pending_interrupts)
+    if admission:
+        meta.update(
+            {
+                "ag_ui_projection_version": PROJECTION_VERSION,
+                "parent_run_id": str(source.id),
+                **(source.metadata_json or {}),
+            }
+        )
     resumed = await conversation_run_service.create_run(
         db,
         conversation_id=conversation.id,
@@ -140,16 +202,34 @@ async def test_mixed_root_tool_decisions_restore_only_exact_source_issuances(
         parent_run_id=source.id,
         interrupt_id=slot.id,
         input_preview=None,
-        metadata=resume_decision_metadata(verified.resume, verified.pending_interrupts),
+        metadata=meta,
     )
     await ag_ui_resume.claim_verified_resume(
         db, verified=verified, actor_id=context.user_id, resumed_run_id=resumed.id
     )
+    if admission:
+        await bind_command(db, admission, run_id=resumed.id, checkpoint_id=verified.checkpoint_id)
     await db.commit()
-    await _journal_graph(db, graph, resumed, Command(resume=verified.input_payload), "completed")
+    again = await _journal_graph(
+        db,
+        graph,
+        resumed,
+        Command(resume=verified.input_payload),
+        "interrupted" if second_wait else "completed",
+    )
+    if second_wait:
+        (pending,) = again.interrupts
+        await approvals.record_pending(
+            db,
+            resumed,
+            [approvals.PendingInterrupt(pending.id, pending.value)],
+            origin=approvals.RunOrigin(),
+        )
+        await db.commit()
     await db.refresh(request)
-    assert (request.resumed_run_id, request.decisions) == (resumed.id, ["edit", "reject"])
-    assert effects == ["edited note"]
+    outcomes = ["approve" if second_wait else "edit", "reject"]
+    assert (request.resumed_run_id, request.decisions) == (resumed.id, outcomes)
+    assert effects == ["first draft" if second_wait else "edited note"]
 
     expected = [
         {
@@ -160,8 +240,31 @@ async def test_mixed_root_tool_decisions_restore_only_exact_source_issuances(
             "actionIndex": index,
             "decision": decision,
         }
-        for index, (call, decision) in enumerate(zip(calls, ["edit", "reject"], strict=True))
+        for index, (call, decision) in enumerate(zip(calls, outcomes, strict=True))
     ]
+    if second_wait:
+        paths = [url + "?display=" + flag for flag in ("true", "false")] + [
+            url.replace("snapshot", "history-page") + f"?turns={n}" for n in (1, 2, 3, 6, 30)
+        ]
+        results = [await raw_client.get(path) for path in paths]
+        assert [r.status_code for r in results] == [200] * len(paths), [
+            r.json().get("error", {}).get("code") for r in results
+        ]
+        for response in results:
+            dto = response.json()
+            data = dto.get("history", dto)
+            assert [
+                {k: v for k, v in item.items() if v is not None}
+                for item in data["approvalDecisions"]
+            ] == expected
+            assert [x["id"] for x in data["interrupts"]] == [pending.id]
+            assert "no-store" in response.headers["Cache-Control"]
+            assert all(
+                raw not in response.text
+                for raw in (first, "next-note", "later-note", "private rejection note")
+            )
+        assert effects == ["first draft"]
+        return
     for _tab in range(2):
         restored = await raw_client.get(url)
         assert restored.status_code == 200, restored.text

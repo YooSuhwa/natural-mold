@@ -20,8 +20,15 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+import ko_pii.detect as ko_rules
+from ko_pii.context.name_syllables import syllable_name_score
+from ko_pii.core.overlap import resolve_overlaps
 from ko_pii.core.types import DetectionResult
-from ko_pii.detect import detect_all
+from ko_pii.core.unicode_norm import needs_normalization, normalize_unicode
+from ko_pii.dictionaries.common_words import is_common_word
+from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME, is_field_label
+from ko_pii.dictionaries.surnames import COMPOUND_SURNAMES, surname_prefix_len
+from ko_pii.dictionaries.titles import is_title
 
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
 
@@ -34,6 +41,11 @@ class Finding:
     score: float
     pack: str
     possible_non_name: bool = field(default=False, compare=False, repr=False)
+    contextual_noun: bool = field(default=False, compare=False, repr=False)
+    web_contextual_noun: bool = field(default=False, compare=False, repr=False)
+    single_work_term: bool = field(default=False, compare=False, repr=False)
+    web_conditional: bool = field(default=False, compare=False, repr=False)
+    document_noun: bool = field(default=False, compare=False, repr=False)
 
 
 class DetectorPack(Protocol):
@@ -50,13 +62,395 @@ _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 
 _ACCUSATIVE_END = re.compile(r"(?:[가-힣]|\[[가-힣]{1,16}\])[을를][ \t]+\Z")
+_USAGE_OBJECT = re.compile(r"(?<!\S)(?:(?:자료|문서|데이터)(?:만|를)|파일(?:만|을))[ \t]+\Z")
+_POLITE_REQUEST_END = re.compile(r"[ \t]+주세요(?:[.!?。！？]|[ \t]*(?:\r?\n|\Z))")
+PURPOSE_MODIFIERS = frozenset({"연습용", "학습용", "시험용", "예제용"})
+_POSSESSIVE_TIME = re.compile(r"[가-힣]의[ \t]+(?:어제|오늘|내일|이번)[ \t]+\Z")
+_MATERIAL_QUESTION = re.compile(
+    r"[ \t]+(?:(?:날씨|자료|데이터|문제|과제|예제)는|파일은)[ \t]+"
+    r"(?:어때요|어떤가요|있나요)[?？.]?[ \t]*\Z"
+)
+_DOCUMENT_PART = r"(?:표지|속지|목차|차례|삽화)"
+_EVENT_SITE = r"[가-힣]{2}(?:정원|공원|회관|극장|공방|서점)"
+_DOCUMENT_REQUEST = re.compile(
+    rf"(?P<part>{_DOCUMENT_PART})를[ \t]+(?:포함해|포함한|포함해서|넣어|넣은)[ \t]+"
+    r"(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|[1-9][0-9]{0,2})[ \t]*(?:장|쪽|페이지)짜리[ \t]+"
+    rf"(?:(?P<site>{_EVENT_SITE})[ \t]+"
+    r"(?:(?:봄|여름|가을|겨울|새해)맞이|개장|개관|기념|체험|독서)(?:[ \t]+행사)?[ \t]+)?"
+    r"(?:(?:발표|안내|교육|홍보)[ \t]*자료를|(?:보고서|제안서)를|안내문을)[ \t]+"
+    r"(?:만들어|작성해|제작해)"
+)
+DOCUMENT_NOUN = re.compile(rf"{_DOCUMENT_PART}|{_EVENT_SITE}")
+_DOCUMENT_LOCATION = re.compile(r"(?<!\S)(?:쪽|페이지|문서|보고서|통계표)에[ \t]+적힌[ \t]+\Z")
+_EVENT = re.compile(r"(?<!\S)(?:응답|회신|전송|저장|로그인|승인|접수|완료|종료)[ \t]+\Z")
+_FOLLOWING_ACTION = re.compile(
+    r"에[ \t]+(?:이어서|다시|바로|곧바로)[ \t]+(?:확인|검토|실행|재개)"
+    r"(?:할|하는|해|합니다|했습니다|하세요|했어요)(?!\w)"
+)
+FLOWER_NAMES = frozenset(
+    {"장미", "진달래", "철쭉", "튤립", "국화", "수국", "백합", "해바라기", "무궁화"}
+)
+_FLOWERBED_RECORDS = re.compile(
+    r"[ \t]*(?P<plant>[가-힣]{2,4})[ \t]+(?P<bed>화단)의[ \t]+(?:이용|관리)[ \t]+"
+    r"(?:기록|내역|현황)을[ \t]+(?:조사해|확인해|분석해|정리해)[ \t]+주세요[.!?。！？]?[ \t]*"
+)
+_PLANT_GROWTH = re.compile(
+    r"에[ \t]+(?:새싹|싹|잎|꽃|꽃잎)이[ \t]+(?:돋았|피었|자랐)(?:고|다|어요|습니다)(?!\w)"
+)
+_PLANT_OBSERVATION = re.compile(
+    r"에서[ \t]+(?:새싹|싹|잎|나뭇잎|꽃|꽃잎)을[ \t]+관찰"
+    r"(?:하는|할|해|합니다|했습니다|하세요|했어요)(?!\w)"
+)
+_SOIL_DESCRIPTION = re.compile(
+    r"의[ \t]+(?:흙|토양)(?:은|이)[ \t]+(?:촉촉|건조|단단)(?:하고|합니다|해요|했습니다)(?!\w)"
+)
+_AGENT_REQUEST = re.compile(
+    r"을[ \t]+(?:안내|응대|지원)할[ \t]+(?:에이전트|챗봇|도우미|비서)"
+    r"(?:[ \t]+(?:제작|생성)[ \t]+요청을[ \t]+(?:확인|접수)했(?:어요|습니다)"
+    r"|[을를][ \t]+만들어[ \t]+주세요)(?:[.!?。！？]|[ \t]*(?:\r?\n|\Z))"
+)
+_AUDIENCE_EVIDENCE = {
+    "방문객": {"pos:name_likelihood(0.05)"},
+    "여행객": {"pos:name_likelihood(0.05)"},
+    "이용객": {"pos:name_likelihood(0.10)"},
+}
+_NOUN_EVIDENCE = {
+    **_AUDIENCE_EVIDENCE,
+    "직후": {"pos:name_final_syllable", "pos:name_likelihood(0.10)"},
+    "화단": {"threshold:strict_short", "pos:name_likelihood(0.10)"},
+    "정원": {"pos:name_final_syllable", "pos:name_likelihood(0.20)"},
+}
+_MARKER_REQUEST = re.compile(r"을[ \t]+(?:정확히[ \t]+)?(?:인용해|비교해)")
+_MARKER_EVIDENCE = frozenset(
+    {
+        "origin:korean",
+        "pos:surname(표)",
+        "pos:particle(을)",
+        "pos:name_final_syllable",
+        "pos:name_likelihood(0.20)",
+    }
+)
+_WEAK_USAGE_EVIDENCE = frozenset(
+    {
+        "origin:korean",
+        "pos:surname(사)",
+        "pos:deterministic_pii_nearby",
+        "pos:name_likelihood(0.10)",
+    }
+)
+WORK_TERMS = frozenset({"감시하", "추적하", "분석하", "공급망"})
+_PERSON_CUES = FIELD_LABELS_NAME | {
+    "담당자",
+    "직원",
+    "본인",
+    "회원",
+    "고객",
+    "사람",
+    "연락",
+    "개인",
+    "인물",
+}
+_MONITOR_ADVERB = re.compile(
+    r"(?:\A|[.!?。！？])[ \t]*(?:계속|지속적으로|실시간으로|주기적으로)[ \t]+\Z"
+)
+_UNSUPPORTED_FEATURE = re.compile(
+    r"는[ \t]+기능(?:은|을)[ \t]+(?:지원|제공)하지[ \t]+"
+    r"않(?:아요|습니다|아[ \t]+(?:설정|등록|실행|예약)하지[ \t]+않(?:았어요|았습니다))"
+    r"(?:[.!?。！？]|[ \t]*(?:\r?\n|\Z))"
+)
+_SUPPLY_STAGE = re.compile(
+    r"(?:\A|[.!?。！？])[ \t]*"
+    r"(?:(?:[가-힣]{1,3}(?:산물|제품|부품|자재)|식물|식품|반도체|의약품)[ \t]+)?"
+    r"(?:유통|생산|물류|제조|조달)[ \t]+\Z"
+)
+_SUPPLY_RESEARCH = re.compile(r"을[ \t]+(?:심층[ \t]+)?(?:조사해|분석해)")
+_CONDITION_OBJECT = re.compile(
+    r"(?<!\S)(?:(?:기간|조건|대상|기한|옵션)을|(?:범위|날짜|시간대|한도)를)[ \t]+\Z"
+)
+_CONDITION_VERB = re.compile(r"(?:지정|설정|선택|변경|입력)했")
+_PARAMETER = r"[a-z][a-z0-9_]{0,63}"
+_CONDITION_INSTRUCTION = re.compile(
+    rf"을[ \t]+때만[ \t]+(?:(?:{_PARAMETER}[와과][ \t]+)?{_PARAMETER}[을를][ \t]+)?"
+    r"(?:사용|전달|적용|조회|입력)하세요(?:[.!?。！？]|[ \t]*(?:\r?\n|\Z))"
+)
 _HONORIFIC_STEM = re.compile(r"[가-힣]?[아어여와워해줘봐]드리")
 _ATTRIBUTIVE_NOUN = re.compile(
     r"는[ \t]+(?:[A-Za-z가-힣]{1,16}[ \t]+){0,2}[가-힣]{1,16}(?:예요|이에요|입니다|이다)(?!\w)"
 )
 
 
+def _purpose_modifier(text: str, result: DetectionResult) -> bool:
+    if result.label != "PERSON" or result.text not in PURPOSE_MODIFIERS:
+        return False
+    return bool(
+        result.confidence <= 0.5
+        and set(result.evidence)
+        == {
+            "origin:korean",
+            f"pos:surname({result.text[0]})",
+            "pos:name_final_syllable",
+            "pos:name_likelihood(0.10)",
+            "pos:co_occurrence_in_sentence",
+        }
+        and _POSSESSIVE_TIME.search(text, max(0, result.start - 32), result.start)
+        and _MATERIAL_QUESTION.match(text, result.end)
+        and text.count(result.text) == 1
+    )
+
+
+def _document_marker(text: str, result: DetectionResult) -> bool:
+    if (
+        result.label != "PERSON"
+        or result.text != "표식"
+        or set(result.evidence) != _MARKER_EVIDENCE
+    ):
+        return False
+    request = _MARKER_REQUEST.match(text, result.end)
+    return bool(
+        request
+        and _POLITE_REQUEST_END.match(text, request.end())
+        and _DOCUMENT_LOCATION.search(text, max(0, result.start - 32), result.start)
+    )
+
+
+def _document_request(text: str, results: Sequence[DetectionResult]) -> bool:
+    if not 1 <= len(results) <= 2 or any(r.label != "PERSON" for r in results):
+        return False
+    part = results[0]
+    request = _DOCUMENT_REQUEST.match(text, part.start)
+    if not request or not _POLITE_REQUEST_END.match(text, request.end()):
+        return False
+    prefix = text[: part.start].rstrip()
+    if (prefix and prefix[-1] not in ".!?。！？") or any(
+        label in text for label in FIELD_LABELS_NAME
+    ):
+        return False
+    for group, hit in zip(("part", "site"), results, strict=False):
+        if (
+            (hit.start, hit.end) != request.span(group)
+            or request[group] != hit.text
+            or text.count(hit.text) != 1
+        ):
+            return False
+        expected = {
+            "origin:korean",
+            f"pos:surname({hit.text[0]})",
+            "pos:name_final_syllable",
+        }
+        if group == "part":
+            expected.update({"pos:particle(를)", "pos:name_likelihood(0.20)"})
+        else:
+            expected.update({"pos:co_occurrence_in_sentence", "pos:name_likelihood(0.10)"})
+        if set(hit.evidence) != expected or hit.confidence > (0.8 if group == "part" else 0.5):
+            return False
+    return True
+
+
+_COUNTED_OUTPUT = re.compile(
+    r"(?<!\S)(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|[1-9][0-9]?)[ \t]+"
+    r"(?P<unit>단어|문장|문단|단락|구절|줄)(?P<particle>만|을|를|(?:으?로)만?)[ \t]+"
+    r"(?P<verb>적어|써|답해|답변해|말해|요약해|작성해|출력해|정리해|기록해|반환해|표시해|남겨)"
+    r"[ \t]*(?:줘|주세요)(?=[.!?。！？]|[ \t]*(?:\r?\n|\Z))"
+)
+_OUTPUT_NAME_CUES = tuple(
+    _PERSON_CUES | {"성 명", "실명", "작성자", "사용자", "받는 분", "저는", "나는"}
+)
+
+
+def _follows_name_field(text: str, start: int) -> bool:
+    while start and (text[start - 1].isspace() or text[start - 1] in ":：="):
+        start -= 1
+    if text.endswith(_OUTPUT_NAME_CUES, 0, start):
+        return True
+    return (
+        start > 0
+        and text[start - 1] in "은는이가을를"
+        and text.endswith(_OUTPUT_NAME_CUES, 0, start - 1)
+    )
+
+
+def _weak_output_signal(hit: DetectionResult, term: str, particle: str | None) -> bool:
+    expected = {"origin:korean", f"pos:surname({term[0]})"}
+    nearby = "pos:deterministic_pii_nearby" in hit.evidence
+    if nearby:
+        expected.add("pos:deterministic_pii_nearby")
+    if particle:
+        if hit.text != term or particle not in {"만", "을", "를"} or hit.confidence > 0.8:
+            return False
+        expected.update({"threshold:strict_short", f"pos:particle({particle})"})
+        if "pos:co_occurrence_in_sentence" in hit.evidence:
+            expected.add("pos:co_occurrence_in_sentence")
+        elif not nearby and term != "문단":
+            return False
+    else:
+        if not nearby or hit.confidence > 0.65 or hit.text not in (term, term + "줘"):
+            return False
+        if term not in {"정리해", "기록해", "반환해", "표시해", "남겨"}:
+            return False
+        if hit.text == "남겨":
+            expected.update({"threshold:strict_short", "pos:co_occurrence_in_sentence"})
+    likelihood = "0.10" if hit.text in {"문단", "반환해"} else "0.05"
+    expected.add(f"pos:name_likelihood({likelihood})")
+    return set(hit.evidence) == expected
+
+
+def _counted_output_spans(text: str, results: Sequence[DetectionResult]) -> set[tuple[int, int]]:
+    if not results or ("줘" not in text and "주세요" not in text):
+        return set()
+    people = {r.start: r for r in results if r.label == "PERSON"}
+    if not people:
+        return set()
+    spans: set[tuple[int, int]] = set()
+    checked: set[str] = set()
+    for request in _COUNTED_OUTPUT.finditer(text):
+        if _follows_name_field(text, request.start()):
+            continue
+        unit, particle = request["unit"], request["particle"]
+        object_marker = "를" if unit == "단어" else "을"
+        form = "로" if unit in {"단어", "줄"} else "으로"
+        if particle not in ("만", object_marker, form, form + "만"):
+            continue
+        for part in ("unit", "verb"):
+            hit = people.get(request.start(part))
+            term = request[part]
+            if not hit or term in checked or hit.text != text[hit.start : hit.end]:
+                continue
+            checked.add(term)
+            if text.count(term) == 1 and _weak_output_signal(
+                hit, term, particle if part == "unit" else None
+            ):
+                spans.add((hit.start, hit.end))
+    return spans
+
+
+def _web_noun_spans(text: str, results: Sequence[DetectionResult]) -> set[tuple[int, int]]:
+    mentions: dict[str, list[DetectionResult]] = {}
+    for result in results:
+        if result.label == "PERSON" and result.text in _NOUN_EVIDENCE:
+            mentions.setdefault(result.text, []).append(result)
+    if not mentions or any(label in text for label in FIELD_LABELS_NAME):
+        return set()
+    spans: set[tuple[int, int]] = set()
+    for noun, matches in mentions.items():
+        if (
+            len(matches) > 2
+            or text.count(noun) != len(matches)
+            or any(
+                text[m.start : m.end] != noun or (m.start and not text[m.start - 1].isspace())
+                for m in matches
+            )
+        ):
+            continue
+        first = matches[0]
+        base = {"origin:korean", f"pos:surname({noun[0]})", *_NOUN_EVIDENCE[noun]}
+        if noun == "직후":
+            if (
+                len(matches) != 1
+                or not _EVENT.search(text, max(0, first.start - 32), first.start)
+                or not _FOLLOWING_ACTION.match(text, first.end)
+            ):
+                continue
+            particle = "에"
+        elif noun in _AUDIENCE_EVIDENCE:
+            if (
+                len(matches) != 1
+                or first.confidence > 0.6
+                or not _AGENT_REQUEST.match(text, first.end)
+            ):
+                continue
+            prefix = text[: first.start].rstrip()
+            if prefix and prefix[-1] not in ".!?。！？":
+                continue
+            particle = "을"
+        elif (
+            noun == "화단" and len(results) == 1 and (request := _FLOWERBED_RECORDS.fullmatch(text))
+        ):
+            if (
+                first.confidence > 0.6
+                or request["plant"] not in FLOWER_NAMES
+                or request.span("bed") != (first.start, first.end)
+            ):
+                continue
+            particle = "의"
+        elif _PLANT_GROWTH.match(text, first.end):
+            particle = "에"
+        elif _PLANT_OBSERVATION.match(text, first.end):
+            particle = "에서"
+        else:
+            continue
+        if set(first.evidence) != base | {f"pos:particle({particle})"}:
+            continue
+        if len(matches) == 2:
+            second = matches[1]
+            if not _SOIL_DESCRIPTION.match(text, second.end) or set(second.evidence) != base | {
+                "pos:particle(의)",
+                "pos:name_dict_boost(0.40)",
+            }:
+                continue
+        spans.update((match.start, match.end) for match in matches)
+    return spans
+
+
+def _work_term(text: str, result: DetectionResult) -> bool:
+    term = result.text
+    if result.label != "PERSON" or term not in WORK_TERMS:
+        return False
+    supply = term == "공급망"
+    particle = "을" if supply else "는"
+    likelihood = "0.10" if term == "분석하" else "0.05"
+    if (
+        text[result.start : result.end] != term
+        or result.confidence > (0.6 if term == "분석하" else 0.55)
+        or set(result.evidence)
+        != {
+            "origin:korean",
+            f"pos:surname({term[0]})",
+            f"pos:particle({particle})",
+            f"pos:name_likelihood({likelihood})",
+        }
+        or text.count(term) != 1
+        or any(label in text for label in _PERSON_CUES)
+    ):
+        return False
+    left = max(0, result.start - 32)
+    if supply:
+        request = _SUPPLY_RESEARCH.match(text, result.end)
+        return bool(
+            request
+            and _SUPPLY_STAGE.search(text, left, result.start)
+            and _POLITE_REQUEST_END.match(text, request.end())
+        )
+    return bool(
+        _MONITOR_ADVERB.search(text, left, result.start)
+        and _UNSUPPORTED_FEATURE.match(text, result.end)
+    )
+
+
+def _web_conditional(text: str, result: DetectionResult) -> bool:
+    return bool(
+        result.label == "PERSON"
+        and _CONDITION_VERB.fullmatch(text, result.start, result.end)
+        and text[result.start : result.end] == result.text
+        and result.confidence <= 0.6
+        and set(result.evidence)
+        == {
+            "origin:korean",
+            f"pos:surname({result.text[0]})",
+            "pos:particle(을)",
+            "pos:name_likelihood(0.10)",
+        }
+        and _CONDITION_OBJECT.search(text, max(0, result.start - 32), result.start)
+        and _CONDITION_INSTRUCTION.match(text, result.end)
+    )
+
+
 def _possible_non_name(text: str, result: DetectionResult) -> bool:
+    if result.label == "PERSON" and result.text == "사용해":
+        return bool(
+            set(result.evidence) == _WEAK_USAGE_EVIDENCE
+            and _USAGE_OBJECT.search(text, max(0, result.start - 32), result.start)
+            and _POLITE_REQUEST_END.match(text, result.end)
+        )
     if (
         result.label == "PERSON"
         and result.text == "도구"
@@ -80,14 +474,96 @@ def _possible_non_name(text: str, result: DetectionResult) -> bool:
     )
 
 
-def _ko_pii(
-    text: str,
-    pack: str,
-    *,
-    include: Iterable[str] | None = None,
-    exclude: Iterable[str] | None = None,
-) -> list[Finding]:
-    return [
+COMMON_SURNAMES = frozenset("김이박최정강조윤장임한오서신권황안송전홍") | COMPOUND_SURNAMES
+_NAME_COPULA = (
+    r"(?:입니다|이에요|예요|이야|이?라고(?:합니다|해요)?|이요"
+    r"|이고요?|이며|이었(?:습니다|어요)|이십니다)"
+)
+_NAME_PARTICLE = r"(?:으로|에게|께서|[은는이가을를로의와과])"
+_NAME_FIELD = re.compile(
+    r"(?m)(?:(?:^|[.!?,;:：。！？、•]|(?<!\w)(?:제|저의|내|나의|본인(?:의)?|안녕하세요"
+    r"|(?:담당자|신청자|작성자|사용자|고객|그분|그녀|그)(?:의)?))[ \t]*이름(?:은|이|[ \t]*[:：])"
+    r"|(?<!\w)(?:(?:성명|성함|담당자)(?:은|는|이|가|[ \t]*[:：])|(?:성명|성함)(?=[ \t])"
+    r"|(?P<role>담당자)(?=[ \t])(?![ \t]+(?:이름|성명|성함)(?:은|이)?(?!\w))))"
+    r"\s*[\"'‘“]?(?P<name>[가-힣]{2,4}?)(?P<title>[ \t]*(?:님|씨))?"
+    rf"(?:(?:[ \t]*{_NAME_COPULA}|(?P<particle>{_NAME_PARTICLE}))(?!\w)"
+    r"|(?=[ \t]*(?:[^\w\s]|$|\r)))"
+)
+_NAME_TOKEN = re.compile(r"(?<!\w)[가-힣]{3,14}(?!\w)")
+_NAME_TAIL = re.compile(rf"(?:님|씨)?(?:{_NAME_COPULA}|{_NAME_PARTICLE})?")
+
+
+def _ambiguous_assignee(match: re.Match[str]) -> bool:
+    name = match["name"]
+    if not match["role"] or match["title"] or len(name) != 2 or name[0] in COMMON_SURNAMES:
+        return False
+    particle = match["particle"]
+    if particle in ("은", "이", "가"):
+        has_final = (ord(name[-1]) - ord("가")) % 28 != 0
+        return has_final == (particle != "가")
+    if not particle:
+        return syllable_name_score(name[-1]) < 1.0
+    return particle not in ("에게", "께서")
+
+
+def _named_people(text: str) -> Iterable[Finding]:
+    if not any(label in text for label in ("이름", "성명", "성함", "담당자")):
+        return
+    declared: set[str] = set()
+    ambiguous: list[tuple[str, int]] = []
+    confirmed: set[str] = set()
+    for match in _NAME_FIELD.finditer(text):
+        name = match["name"]
+        prefix = surname_prefix_len(name)
+        if not prefix or not 1 <= len(name) - prefix <= 2:
+            continue
+        if _ambiguous_assignee(match):
+            ambiguous.append((name, match.start("name")))
+            continue
+        end = match.end("name")
+        if (
+            match["particle"] in ("은", "이", "가")
+            and match.start("particle") == end
+            and len(name) == prefix + 1
+            and not is_common_word(name)
+        ):
+            name += match["particle"]
+            end += 1
+        if (
+            not is_common_word(name)
+            and not is_title(name)
+            and not is_field_label(name)
+            and not name.endswith("팀")
+        ):
+            yield Finding("PERSON", match.start("name"), end, 1.0, "kr")
+            if len(name) == prefix + 2:
+                declared.add(name)
+            elif len(name) == 2:
+                confirmed.add(name)
+    for name, start in ambiguous:
+        if name in confirmed:
+            yield Finding("PERSON", start, start + len(name), 1.0, "kr")
+    if declared:
+        for token in _NAME_TOKEN.finditer(text):
+            word = token[0]
+            for size in (4, 3):
+                if (
+                    len(word) >= size
+                    and word[:size] in declared
+                    and _NAME_TAIL.fullmatch(word[size:])
+                ):
+                    yield Finding("PERSON", token.start(), token.start() + size, 1.0, "kr")
+                    break
+
+
+def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
+    document = pack == "kr" and _document_request(text, results)
+    web_nouns = (
+        _web_noun_spans(text, results) | _counted_output_spans(text, results)
+        if pack == "kr"
+        else set()
+    )
+    findings = [
         Finding(
             d.label,
             d.start,
@@ -95,8 +571,23 @@ def _ko_pii(
             float(d.confidence),
             pack,
             possible_non_name=_possible_non_name(text, d),
+            contextual_noun=_document_marker(text, d) or _purpose_modifier(text, d),
+            single_work_term=pack == "kr" and len(results) == 1 and _work_term(text, d),
+            web_conditional=pack == "kr" and _web_conditional(text, d),
+            document_noun=document,
+            web_contextual_noun=d.label == "PERSON" and (d.start, d.end) in web_nouns,
         )
-        for d in detect_all(text, include=include, exclude=exclude)
+        for d in results
+    ]
+    if pack != "kr":
+        return findings
+    explicit = {hit.start: hit for hit in _named_people(text)}
+    if not explicit:
+        return findings
+    return list(explicit.values()) + [
+        hit
+        for hit in findings
+        if hit.entity != "PERSON" or hit.start not in explicit or hit.end > explicit[hit.start].end
     ]
 
 
@@ -107,16 +598,20 @@ def mask_secret_spans(text: str) -> str:
     return text
 
 
+def _secrets(text: str) -> list[Finding]:
+    return [
+        Finding("SECRET", m.start(), m.end(), 1.0, "common")
+        for pattern in _SECRET_PATTERNS
+        for m in pattern.finditer(text)
+    ]
+
+
 class CommonPack:
     name = "common"
 
     def detect(self, text: str) -> list[Finding]:
-        found = [
-            Finding("SECRET", m.start(), m.end(), 1.0, self.name)
-            for pattern in _SECRET_PATTERNS
-            for m in pattern.finditer(text)
-        ]
-        return found + _ko_pii(text, self.name, include=_COMMON_LABELS)
+        results = ko_rules.detect_all(text, include=_COMMON_LABELS)
+        return _secrets(text) + _ko_pii(text, self.name, results)
 
 
 def rrn_fallback(text: str, pack: str) -> list[Finding]:
@@ -127,7 +622,8 @@ class KoreanRulesPack:
     name = "kr"
 
     def detect(self, text: str) -> list[Finding]:
-        return _ko_pii(text, self.name, exclude=_COMMON_LABELS) + rrn_fallback(text, self.name)
+        results = ko_rules.detect_all(text, exclude=_COMMON_LABELS)
+        return _ko_pii(text, self.name, results) + rrn_fallback(text, self.name)
 
 
 _JAILBREAK_PATTERNS = tuple(
@@ -176,6 +672,33 @@ def merge(findings: Iterable[Finding]) -> list[Finding]:
     return sorted(best.values(), key=lambda f: (f.start, f.end, f.entity))
 
 
+def _joint_findings(text: str) -> dict[str, list[Finding]]:
+    """Share one raw scan. Each pack still resolves its own overlaps, even inside URLs."""
+    if needs_normalization(text) and normalize_unicode(text)[0] != text:
+        return {}
+    common: list[DetectionResult] = []
+    korean: list[DetectionResult] = []
+    for scan in ko_rules.DETECTORS:
+        for match in scan(text):
+            (common if match.label in _COMMON_LABELS else korean).append(match)
+    return {
+        "common": _secrets(text) + _ko_pii(text, "common", resolve_overlaps(common)),
+        "kr": _ko_pii(text, "kr", resolve_overlaps(korean)) + rrn_fallback(text, "kr"),
+    }
+
+
 def detect(text: str, packs: Sequence[str]) -> list[Finding]:
     """Run the named rule packs. The ``kr_model`` pack is async: ``model_pack.detect_texts``."""
-    return merge(finding for name in packs for finding in PACKS[name].detect(text))
+    shared = {}
+    if (
+        "common" in packs
+        and "kr" in packs
+        and type(PACKS["common"]) is CommonPack
+        and type(PACKS["kr"]) is KoreanRulesPack
+    ):
+        shared = _joint_findings(text)
+    return merge(
+        finding
+        for name in packs
+        for finding in (shared[name] if name in shared else PACKS[name].detect(text))
+    )

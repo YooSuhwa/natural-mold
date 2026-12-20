@@ -1,5 +1,7 @@
 import type { ExternalThreadQueueAdapter } from '@assistant-ui/react'
 
+import { ApiError } from '@/lib/api/errors'
+import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 import type { ConversationRunInput } from '@/lib/api/conversation-run-inputs'
 import type { QueueOperationState } from './server-message-queue-contract'
 
@@ -11,6 +13,7 @@ export class QueueStateError extends Error {
 }
 
 export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return conversationGateFailure(error.code)?.code ?? error.code
   return error instanceof Error ? error.message : 'Queue operation failed'
 }
 

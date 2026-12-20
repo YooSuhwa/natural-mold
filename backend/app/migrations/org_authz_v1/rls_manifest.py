@@ -81,6 +81,7 @@ DIRECT_TENANT: Final = frozenset(
         "execution_reservations",
         "access_requests",
         "ag_ui_command_receipts",
+        "web_change_receipts",
         "agent_api_keys",
         "agent_api_runs",
         "agent_blueprints",

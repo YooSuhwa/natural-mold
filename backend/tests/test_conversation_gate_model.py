@@ -568,3 +568,27 @@ async def test_rejected_tool_uses_safe_id_before_graph_reduction(
     assert result["messages"][-1].content == "done"
     [rejection] = [m for m in result["messages"] if isinstance(m, ToolMessage)]
     assert rejection.status == "error" and rejection.id and rejection.id != _PHONE_UUID
+
+
+@pytest.mark.parametrize("private", [False, True])
+async def test_assignee_description_in_system_prompt_keeps_person_checks(private: bool) -> None:
+    policy = GatePolicy(
+        uuid4(), "enforce", action="block", prohibit_original=True, surface="web_chat"
+    )
+    prompt = "담당자 소개는 도구로 조회하세요."
+    if private:
+        prompt += " 담당자는 김서윤입니다."
+    model = _RecordingModel(responses=[AIMessage(content="확인했습니다.", id="answer")])
+    graph = _build_agent(model, [], prompt, conversation_gate=policy)
+    question = "안녕하세요."
+    request = {"messages": [HumanMessage(id="question", content=question)]}
+    if private:
+        with pytest.raises(GateRejected) as denied:
+            await graph.ainvoke(request, _config())
+        assert denied.value.reason == GateReason.POLICY_BLOCKED
+        assert model.seen == []
+    else:
+        await graph.ainvoke(request, _config())
+        [seen] = model.seen
+        assert prompt in str(seen[0].content)
+        assert seen[-1].content == question

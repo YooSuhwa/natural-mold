@@ -11,6 +11,7 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.authz.service import AuthzService
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
+from app.models.conversation_run_input import ConversationRunInput
 from app.schemas.conversation_refs import ConversationRef, conversation_ref
 from app.schemas.conversation_run_input import (
     ConversationRunInputEditRequest,
@@ -27,6 +28,18 @@ from app.services.message_origins import Origin
 from app.team.history import Choice, TeamDecisionResult, TeamHistory
 
 router = APIRouter(tags=["conversation-run-inputs"])
+
+
+async def _visible_input(
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: uuid.UUID,
+    item: ConversationRunInput,
+) -> ConversationRunInputResponse:
+    rows = await visible_queue_inputs(db, context, conversation_id, [item])
+    if not rows:
+        raise conversation_run_queue_service.queue_input_not_found()
+    return rows[0]
 
 
 async def _owned_conversation(
@@ -102,9 +115,10 @@ async def edit_conversation_run_input(
         context=context,
         expected_revision=payload.expected_revision,
         input_payload=payload.input,
+        action_id=payload.action_id,
     )
     await db.commit()
-    return (await visible_queue_inputs(db, context, conversation_id, [item]))[0]
+    return await _visible_input(db, context, conversation_id, item)
 
 
 @router.delete(
@@ -130,7 +144,7 @@ async def delete_conversation_run_input(
         expected_revision=expected_revision,
     )
     await db.commit()
-    return (await visible_queue_inputs(db, context, conversation_id, [item]))[0]
+    return await _visible_input(db, context, conversation_id, item)
 
 
 @router.post(
@@ -148,7 +162,13 @@ async def promote_conversation_run_input(
     _csrf: None = Depends(verify_csrf),
     _authz: AuthzService = Depends(request_authz_service),
 ) -> ConversationRunInputResponse:
-    await _executable_conversation(db, conversation_id, context)
+    confirmed = "expected_predecessor_run_id" in payload.model_fields_set
+    if confirmed and ("target_run_id" in payload.model_fields_set or payload.action_id is None):
+        raise HTTPException(422, "Invalid promotion target")
+    if payload.action_id is not None and not confirmed and payload.target_run_id is None:
+        raise HTTPException(422, "Missing promotion target")
+    if payload.action_id is None:
+        await _executable_conversation(db, conversation_id, context)
     if payload.target_run_id is not None:
         item = await apply_pending_input(
             db,
@@ -157,17 +177,22 @@ async def promote_conversation_run_input(
             context=context,
             expected_revision=payload.expected_revision,
             run_id=payload.target_run_id,
+            action_id=payload.action_id,
         )
         await db.commit()
-        return (await visible_queue_inputs(db, context, conversation_id, [item]))[0]
+        return await _visible_input(db, context, conversation_id, item)
     promoted = await promote_pending_input(
         db,
         conversation_id=conversation_id,
         input_id=input_id,
         context=context,
         expected_revision=payload.expected_revision,
+        action_id=payload.action_id,
+        expected_predecessor_run_id=payload.expected_predecessor_run_id,
     )
     await db.commit()
+    if promoted.replayed:
+        return await _visible_input(db, context, conversation_id, promoted.input)
     if promoted.predecessor_run_id is not None:
         from app.services.conversation_run_worker import get_run_task_registry
 
@@ -175,7 +200,7 @@ async def promote_conversation_run_input(
     else:
         await dispatch_next_for_conversation(conversation_id)
     await db.refresh(promoted.input)
-    return (await visible_queue_inputs(db, context, conversation_id, [promoted.input]))[0]
+    return await _visible_input(db, context, conversation_id, promoted.input)
 
 
 @router.post(

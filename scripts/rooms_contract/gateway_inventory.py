@@ -19,6 +19,7 @@ EXPECTED: dict[str, set[str]] = {
     "web_input_path": {
         "services/conversation_continuation_gate:fork_policy",
         "conversation_gate/metadata:VisibleTitles.for_list",
+        "conversation_gate/web_changes:_basis",
         "guardrails/pinning:queue_admission_policy",
         "services/ag_ui_read_target:resolve_web_read_policy",
         "services/ag_ui_start:accept_start",
@@ -28,6 +29,9 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_run_queue_persistence:enqueue_input_with_result",
     },
     "GateScope": {
+        "conversation_gate/web_changes:CheckedChange.verify",
+        "conversation_gate/web_changes:_inspect",
+        "conversation_gate/web_changes:prepare_change",
         "conversation_runs/inbox:inbox_gate_value",
         "security/ag_ui_delivery_envelope:_scope",
         "services/ag_ui_web_gate:prepare_web_intake",
@@ -46,6 +50,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_gate_preview:_result",
     },
     "require_admitted": {
+        "conversation_gate/web_changes:CheckedChange.verify",
         "conversation_runs/inbox:post_to_inbox",
         "security/ag_ui_delivery_envelope:seal_delivery",
         "services/agent_execution_acceptance:accept_owned_execution",
@@ -58,6 +63,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_run_queue_persistence:enqueue_input_with_result",
     },
     "require_gate_capable_workers": {
+        "conversation_gate/web_changes:_workers",
         "services/conversation_continuation_gate:fork_policy",
         "services/ag_ui_web_gate:check_new_web_post",
         "services/conversation_gate_admin:_view",
@@ -65,6 +71,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_gate_preview:preview",
     },
     "queue_admission_policy": {
+        "conversation_gate/web_changes:_basis",
         "services/conversation_run_queue_claim:claim_next_input",
         "services/conversation_run_queue_launch:_launch_claimed_input",
         "services/conversation_run_queue_mutations:require_unprotected_input",

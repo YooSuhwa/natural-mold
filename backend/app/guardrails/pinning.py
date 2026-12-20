@@ -139,10 +139,19 @@ async def queue_admission_policy(
         from app.conversation_gate.room_delivery import verify_room_input
 
         return await verify_room_input(db, context, row)
+    if row.status == "claimed":
+        from app.services.queue_result_access import hidden_results, result_origins
+
+        if await hidden_results(db, context, result_origins([row])):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
     admitted = admission_policy_for_input(row, context)
+    if row.web_change_id:
+        from app.conversation_gate.web_delivery import verify_queue_delivery
+
+        await verify_queue_delivery(db, context, row, admitted)
     if admitted is not None and admitted.mode != "off":
         return admitted
-    if row.source == "chat" and conversation_source in {"draft", "ui"}:
+    if row.source in {"chat", "steer"} and conversation_source in {"draft", "ui"}:
         profile = await db.scalar(select(Agent.runtime_profile).where(Agent.id == row.agent_id))
         if profile is None:
             raise GateRejected(GateReason.INVALID_ADMISSION)

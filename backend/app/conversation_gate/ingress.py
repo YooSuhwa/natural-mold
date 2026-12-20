@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import json
 import re
 import secrets
 import unicodedata
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Final, Literal
 from uuid import UUID
@@ -18,12 +22,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.agent_runtime.offload_protocol_string_projection import contains_internal_offload_marker
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.conversation_gate import policy as policies
+from app.conversation_gate.approval_ids import ApprovalIssuance
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.korean_detector import required_findings, uses_contextual_name_rules
 from app.conversation_gate.policy import LOCAL_DETECTOR_PACKS, Direction, GatePolicy, GateScope
+from app.conversation_gate.web_names import declared_names
 from app.exceptions import AppError
 from app.guardrails.actions import apply
-from app.guardrails.detectors import Finding, detect
+from app.guardrails.detectors import PURPOSE_MODIFIERS, Finding, detect
 from app.guardrails.rules import Rule, RuleSet, matches_pack
 from app.models.conversation_run_input import JsonValue
 from app.schemas.chat_resource_context import (
@@ -37,6 +43,11 @@ from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
 _PROOF_KEY: Final = secrets.token_bytes(32)
 INSPECTION_TIMEOUT_SECONDS: Final = 2.0
+_MAX_CLEAN_SCANS: Final = 2048
+_NOUN_AS_NAME = re.compile(
+    r"(?<!\w)(?:(?:이름|성명)(?:은|이|[ \t]*[:：])|저는|나는)[ \t]*"
+    rf"(표식|{'|'.join(sorted(PURPOSE_MODIFIERS))})(?:입니다|이에요|이야|이라고[ \t]+합니다)?(?!\w)"
+)
 _REDACT_RULES = RuleSet(
     "conversation-gate",
     1,
@@ -185,19 +196,69 @@ def _server_random_uuid(text: str) -> bool:
     return _canonical_runtime_uuid(text) and UUID(text).version != 5
 
 
+_APPROVAL_ID_COLLISIONS: Final = frozenset(
+    {
+        ("kr", "BUSINESS_REG"),
+        ("kr", "CORP_REG"),
+        ("kr", "PHONE"),
+        ("kr", "PNU"),
+        ("kr", "FRN"),
+        ("kr", "RRN"),
+        ("common", "CARD"),
+    }
+)
 _SERVER_UUID_COLLISIONS: Final = frozenset(
     {("kr", "POSTAL_CODE"), ("kr", "PHONE"), ("kr", "BUSINESS_REG"), ("common", "CARD")}
 )
 
 
+def _artifact_postal_offsets(policy: GatePolicy, text: str) -> set[int]:
+    from langchain_core.runnables.config import ensure_config
+
+    from app.agent_runtime.runtime.prompts import _artifact_file_instruction_prompt
+    from app.chat_recovery.fence import current_run_fence
+    from app.tenancy.checkpoint_audit import run_configurable
+
+    fence = current_run_fence()
+    if (
+        fence is None
+        or fence.generation <= 0
+        or fence.tenant.tenant_id != policy.tenant_id
+        or fence.conversation_id.version != 4
+    ):
+        return set()
+    thread = str(fence.conversation_id)
+    expected = run_configurable(thread, fence.run_id, policy.tenant_id)
+    actual = ensure_config().get("configurable", {})
+    if any(actual.get(key) != value for key, value in expected.items()):
+        return set()
+    template = _artifact_file_instruction_prompt(thread)
+    if text.count(template) != 1:
+        return set()
+    base = text.index(template)
+    end = base + len(template)
+    if (base and text[base - 1] != "\n") or (end < len(text) and text[end] != "\n"):
+        return set()
+    return {
+        base + path.start(1) + separator - 3
+        for path in re.finditer(rf"/conversations/({re.escape(thread)})/", template)
+        for separator, char in enumerate(thread)
+        if char == "-"
+    }
+
+
+def _legacy_postal(text: str, finding: Finding) -> bool:
+    return (
+        finding.pack == "kr"
+        and finding.entity == "POSTAL_CODE"
+        and 0 <= finding.score <= 0.85
+        and re.fullmatch(r"[0-9]{3}-[0-9]{3}", text[finding.start : finding.end]) is not None
+    )
+
+
 def _runtime_postal_collision(text: str, finding: Finding) -> bool:
     """A local legacy postal code can coincide with a canonical UUID group separator."""
-    if (
-        finding.pack != "kr"
-        or finding.entity != "POSTAL_CODE"
-        or not 0 <= finding.score <= 0.85
-        or not re.fullmatch(r"[0-9]{3}-[0-9]{3}", text[finding.start : finding.end])
-    ):
+    if not _legacy_postal(text, finding):
         return False
     for prefix in ("lc_run--", "chatcmpl-", "model:", "tools:", ""):
         if text.startswith(prefix):
@@ -228,13 +289,74 @@ def is_private_egress_identifier(value: str) -> bool:
     )
 
 
+@dataclass(slots=True)
+class _LocalScans:
+    tenant_id: UUID
+    clean: set[tuple[GatePolicy, tuple[str, ...], bytes]] = field(default_factory=set, repr=False)
+    active: bool = True
+
+
+_scans: ContextVar[_LocalScans | None] = ContextVar("web_history_scans", default=None)
+
+
+@contextmanager
+def local_scan_scope(tenant_id: UUID) -> Iterator[None]:
+    """Keep only digests of clean local scans for one actor's protected worker invocation."""
+    scope = _LocalScans(tenant_id)
+    token = _scans.set(scope)
+    try:
+        yield
+    finally:
+        scope.active = False
+        scope.clean.clear()
+        _scans.reset(token)
+
+
+async def _local_findings(policy: GatePolicy, text: str, packs: set[str]) -> list[Finding]:
+    names = sorted(packs - {"kr_model"})
+    scope = _scans.get()
+    key = None
+    if (
+        scope is not None
+        and scope.active
+        and policy.tenant_id == scope.tenant_id
+        and policy.surface == "web_chat"
+        and policy.mode == "enforce"
+        and policy.prohibit_original
+        and policy.required_detector == "common"
+    ):
+        key = (policy, tuple(names), hashlib.sha256(text.encode()).digest())
+        if key in scope.clean:
+            await asyncio.sleep(0)
+            if scope.active:
+                return []
+    found = await asyncio.to_thread(detect, text, names)
+    if policy.surface != "room_text" and ("표식" in text or "용" in text):
+        found.extend(
+            Finding("PERSON", match.start(1), match.end(1), 1.0, "kr")
+            for match in _NOUN_AS_NAME.finditer(text)
+        )
+    if policy.surface == "web_chat":
+        found.extend(declared_names(text))
+    if (
+        not found
+        and key is not None
+        and scope is not None
+        and scope.active
+        and len(scope.clean) < _MAX_CLEAN_SCANS
+    ):
+        scope.clean.add(key)
+    return found
+
+
 async def inspect_with_observations(
     policy: GatePolicy,
     text: str,
     *,
-    identifier: bool | Literal["runtime", "server", "scoped"] = False,
+    identifier: bool | Literal["runtime", "server", "scoped"] | ApprovalIssuance = False,
     direction: Direction = "ingress",
     source_id: str | None = None,
+    model_system: bool = False,
 ) -> tuple[str, tuple[tuple[str, int], ...]]:
     if policy.mode == "off":
         return text, ()
@@ -257,7 +379,7 @@ async def inspect_with_observations(
         return text, ()
     try:
         async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
-            found = await asyncio.to_thread(detect, text, sorted(packs - {"kr_model"}))
+            found = await _local_findings(policy, text, packs)
             if policy.required_detector == "kr_model":
                 found.extend(await required_findings(text, policy.detector_version))
             if any(
@@ -268,15 +390,54 @@ async def inspect_with_observations(
             contextual_names = not identifier and uses_contextual_name_rules(
                 policy.detector_version
             )
+            allow_contextual_nouns = policy.surface != "room_text" and policy.action == "redact"
+
+            document_request = policy.surface == "web_chat" and all(f.document_noun for f in found)
+
+            def possible_non_name(finding: Finding) -> bool:
+                if policy.surface == "web_chat" and (
+                    finding.web_conditional or (len(found) == 1 and finding.single_work_term)
+                ):
+                    return True
+                return finding.possible_non_name or (
+                    allow_contextual_nouns
+                    and (
+                        finding.contextual_noun
+                        or document_request
+                        or (policy.surface == "web_chat" and finding.web_contextual_noun)
+                    )
+                )
+
             corroborated_names = {
                 text[f.start : f.end]
                 for f in found
-                if f.entity == "PERSON" and not f.possible_non_name
+                if f.entity == "PERSON" and not possible_non_name(f)
             }
             overrides = dict(policy.entity_actions)
             redactions: list[Finding] = []
             observed: set[tuple[str, int, int]] = set()
             server_bound = identifier in ("server", "scoped") and _canonical_runtime_uuid(text)
+            artifact_offsets = (
+                _artifact_postal_offsets(policy, text)
+                if model_system
+                and source_id is None
+                and not identifier
+                and direction == "ingress"
+                and policy.surface == "web_chat"
+                and policy.mode == "enforce"
+                and "POSTAL_CODE" not in overrides
+                and any(_legacy_postal(text, hit) for hit in found)
+                else set()
+            )
+            approved_call = (
+                isinstance(identifier, ApprovalIssuance)
+                and policy.surface == "web_chat"
+                and direction == "egress"
+                and policy.mode == "enforce"
+                and policy.tenant_id == identifier.tenant_id
+                and policy.action == "redact"
+                and identifier.decision.tool_call_id == text
+            )
             for finding in found:
                 required = [
                     rule.action
@@ -290,12 +451,20 @@ async def inspect_with_observations(
                     finding.pack not in active_packs
                     or (
                         contextual_names
-                        and finding.possible_non_name
+                        and possible_non_name(finding)
                         and finding.entity not in overrides
                         and text[finding.start : finding.end] not in corroborated_names
                     )
+                    or (finding.start in artifact_offsets and _legacy_postal(text, finding))
                     or (identifier == "runtime" and _runtime_postal_collision(text, finding))
                     or (server_bound and (finding.pack, finding.entity) in _SERVER_UUID_COLLISIONS)
+                    or (
+                        approved_call
+                        and finding.entity not in overrides
+                        and (finding.pack, finding.entity) in _APPROVAL_ID_COLLISIONS
+                        and finding.start >= len("tool-")
+                        and text[finding.start : finding.end].isdigit()
+                    )
                     or (
                         server_bound
                         and identifier == "scoped"
@@ -345,6 +514,11 @@ async def inspect_text(
     return safe
 
 
+async def inspect_model_system(policy: GatePolicy, text: str, *, direction: Direction) -> str:
+    safe, _ = await inspect_with_observations(policy, text, direction=direction, model_system=True)
+    return safe
+
+
 async def inspect_public_run_id(
     policy: GatePolicy, run_id: str, *, direction: Direction = "ingress"
 ) -> None:
@@ -381,6 +555,48 @@ class _TextPost(_StrictFields):
     input_id: str | None
 
 
+class _TextSteer(_StrictFields):
+    client_request_id: str
+    run_id: str
+    text: str = Field(min_length=1, max_length=12000)
+    queue_if_completed: bool
+    check_current_policy: Literal[True]
+    attachment_ids: list[str] = Field(max_length=0)
+    resources: None
+    queued_extras: None
+    change_binding: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+async def _admit_steer(
+    policy: GatePolicy, scope: GateScope, value: dict[str, JsonValue]
+) -> tuple[dict[str, JsonValue], Admitted]:
+    try:
+        post = _TextSteer.model_validate(value)
+        if (
+            str(UUID(post.client_request_id)) != post.client_request_id
+            or str(UUID(post.run_id)) != post.run_id
+            or post.text.strip() != post.text
+            or "\x00" in post.text
+        ):
+            raise ValueError
+    except (ValidationError, ValueError):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
+    safe, observed = await inspect_with_observations(policy, post.text)
+    if len(safe) > 12000 or not safe.strip():
+        raise GateRejected(GateReason.LIMIT_EXCEEDED)
+    result = {**value, "text": safe}
+    return result, _proof(
+        scope,
+        result,
+        policy.version,
+        "allowed" if safe == post.text else "redacted",
+        "complete",
+        policy.detector_version,
+        policy,
+        observed,
+    )
+
+
 async def admit(
     policy: GatePolicy,
     scope: GateScope,
@@ -396,6 +612,8 @@ async def admit(
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     if policy.mode == "off":
         return value, _proof(scope, value, policy.version, "allowed", "not_required", None, policy)
+    if scope.purpose == "inbox" and scope.source == "user_steer" and scope.path == "web_ingress":
+        return await _admit_steer(policy, scope, value)
     if scope.purpose != "inbox" or scope.source != "chat" or scope.path != "web_ingress":
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     try:
@@ -480,6 +698,38 @@ async def admit(
         outcome,
         "complete",
         policy.detector_version,
+        policy,
+        observed,
+    )
+
+
+async def admit_queue_change(
+    policy: GatePolicy,
+    scope: GateScope,
+    binding: str,
+    input_id: UUID,
+    payload: dict[str, JsonValue],
+) -> tuple[dict[str, JsonValue], Admitted]:
+    """Bind a server-normalized single-message delta to its existing input."""
+    if scope.tenant_id != policy.tenant_id or scope.path != "web_ingress" or scope.source != "chat":
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    try:
+        parsed = _TextInput.model_validate(payload)
+    except ValidationError:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
+    message = parsed.messages[0]
+    if message.id != str(input_id) or not message.content.strip() or "\x00" in message.content:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    original = message.content
+    message.content, observed = await inspect_with_observations(policy, original)
+    result = parsed.model_dump(mode="json")
+    return result, _proof(
+        scope,
+        {"change_binding": binding, "input": result},
+        policy.version,
+        "allowed" if message.content == original else "redacted",
+        "complete" if policy.mode != "off" else "not_required",
+        policy.detector_version if policy.mode != "off" else None,
         policy,
         observed,
     )

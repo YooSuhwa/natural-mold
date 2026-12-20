@@ -1,6 +1,6 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { conversationInboxApi, type ConversationInboxItem } from '@/lib/api/conversation-inbox'
 import {
@@ -10,7 +10,7 @@ import {
 } from '@/lib/api/conversation-run-steers'
 import { isAgentInboxSource } from '@/lib/chat/inbox-message'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
-import { runSubscribedQuery } from './run-subscribed-query'
+import { readPrivatePage } from './private-conversation-read'
 import { useAgentInboxAccepting } from './use-feature-settings'
 
 const WAITING_MS = 1500
@@ -31,20 +31,26 @@ function mayHaveOutstandingAgentSteers(rows: RunSteerReceipt[]): boolean {
 }
 
 export function useAgentInboxSteers(conversationId: string | null | undefined, watching: boolean) {
+  const client = useQueryClient()
   const accepting = useAgentInboxAccepting()
   const history = useQuery({
     queryKey: conversationQueryKeys.steers(conversationId ?? ''),
-    queryFn: ({ signal }) =>
-      runSubscribedQuery(signal, () => conversationRunSteersApi.list(conversationId ?? '', signal)),
+    queryFn: ({ signal, queryKey }) =>
+      readPrivatePage(client, conversationId ?? '', queryKey, signal, () =>
+        conversationRunSteersApi.list(conversationId ?? '', signal),
+      ),
     enabled: false,
     select: mayHaveOutstandingAgentSteers,
   })
   const enabled = Boolean(conversationId) && (accepting || history.data === true)
   const query = useQuery({
     queryKey: conversationQueryKeys.inbox(conversationId ?? ''),
-    queryFn: ({ signal }) =>
-      runSubscribedQuery(signal, () => conversationInboxApi.list(conversationId ?? '', signal)),
+    queryFn: ({ signal, queryKey }) =>
+      readPrivatePage(client, conversationId ?? '', queryKey, signal, () =>
+        conversationInboxApi.list(conversationId ?? '', signal),
+      ),
     enabled,
+    staleTime: 0,
     select: agentSteers,
     refetchInterval: (state) =>
       agentSteers(state.state.data ?? []).length > 0

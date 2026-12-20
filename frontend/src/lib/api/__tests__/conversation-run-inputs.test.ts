@@ -150,3 +150,41 @@ describe('conversationRunInputsApi', () => {
     expect(result.queue_paused).toBe(false)
   })
 })
+
+it('binds the same action to retries and distinguishes null predecessor from apply', async () => {
+  apiFetch.mockReset()
+  apiFetch.mockResolvedValue(pendingInput)
+  const actionId = crypto.randomUUID()
+  const input = { messages: [{ role: 'user', id: pendingInput.id, content: 'updated' }] }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await conversationRunInputsApi.edit('conversation/one', pendingInput.id, {
+      actionId,
+      expectedRevision: 3,
+      input,
+    })
+    expect(JSON.parse(apiFetch.mock.calls[attempt][1].body)).toEqual({
+      action_id: actionId,
+      expected_revision: 3,
+      input,
+    })
+  }
+  const next = crypto.randomUUID()
+  await conversationRunInputsApi.promote('conversation/one', pendingInput.id, 4, undefined, {
+    actionId: next,
+    expectedPredecessorRunId: null,
+  })
+  expect(JSON.parse(apiFetch.mock.calls[2][1].body)).toEqual({
+    action_id: next,
+    expected_revision: 4,
+    expected_predecessor_run_id: null,
+  })
+  const apply = crypto.randomUUID()
+  await conversationRunInputsApi.promote('conversation/one', pendingInput.id, 4, 'current', {
+    actionId: apply,
+  })
+  expect(JSON.parse(apiFetch.mock.calls[3][1].body)).toEqual({
+    action_id: apply,
+    expected_revision: 4,
+    target_run_id: 'current',
+  })
+})

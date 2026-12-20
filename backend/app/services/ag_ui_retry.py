@@ -190,6 +190,7 @@ async def _eligible_retry_input(
             load_only(
                 ConversationRunInput.run_id,
                 ConversationRunInput.revision,
+                ConversationRunInput.web_change_id,
                 ConversationRunInput.input_payload,
                 ConversationRunInput.attachment_ids,
                 ConversationRunInput.admission_policy_version,
@@ -269,6 +270,7 @@ class CheckedRetrySource:
             [
                 str(row.run_id),
                 row.revision,
+                str(row.web_change_id),
                 row.admission_policy_version,
                 row.admission_inspection_status,
                 row.admission_detector_version,
@@ -328,6 +330,10 @@ async def read_protected_retry(
     prior = admission_policy_for_input(queued, context)
     if prior is None:
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    if queued.web_change_id:
+        from app.conversation_gate.web_delivery import verify_queue_delivery
+
+        await verify_queue_delivery(db, context, queued, prior, retry=True)
     if not isinstance(queued.input_payload, dict) or set(queued.input_payload) - {
         "messages",
         INTERNAL_RESOURCE_CONTEXT_KEY,

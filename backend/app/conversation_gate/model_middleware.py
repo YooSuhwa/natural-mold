@@ -185,7 +185,12 @@ async def _request(
             update={"content": [{"type": "text", "text": messages[index].content}, *media]}
         )
     if system is not None:
-        system = cast(SystemMessage, await safe_message(policy, system, direction="ingress"))
+        system = cast(
+            SystemMessage,
+            await safe_message(
+                policy, system, direction="ingress", model_system=web and room is None
+            ),
+        )
     return request.override(
         messages=messages, system_message=system, tools=list(tools), tool_choice=None
     )

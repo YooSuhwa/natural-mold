@@ -20,6 +20,8 @@ CALLERS = {
         "services/agent_execution_acceptance:admit_chat_execution",
     },
     "post_to_inbox": {
+        "services/conversation_run_steers:accept_checked_steer",
+        "services/conversation_run_queue_promotion:apply_pending_input",
         "conversation_runs/inbox:admit_inbox_post",
         "services/ag_ui_start:accept_start",
         "services/room_assignment_inbox:deliver_room_input",
@@ -126,6 +128,7 @@ FIRST_WRITERS = {
     "admit_steer": {"conversation_runs/inbox:_record_post"},
     "admit_agent_steer": {"conversation_runs/inbox:_post_agent_input"},
     "input_payload=": {
+        "services/conversation_gate_queue_display:_project_conversation_references",
         "services/conversation_gate_queue_display:visible_queue_inputs",
         "conversation_runs/commands:discard_command",
         "services/conversation_run_delivery:_forget_refused_input",

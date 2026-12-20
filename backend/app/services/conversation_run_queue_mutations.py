@@ -23,6 +23,7 @@ from app.models.conversation_run_input import ConversationRunInput
 from app.services.chat.conversations import require_executable_conversation
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_run_queue_payload import JsonValue, validate_queue_input_payload
+from app.services.queue_result_access import hidden_results, result_origins
 from app.services.tool_connection_wait_queue import cancel_input_waits, retry_basis_position
 
 
@@ -135,7 +136,7 @@ async def _pending_input_for_update(
         )
         .with_for_update(),
     )
-    if queued is None:
+    if queued is None or await hidden_results(db, context, result_origins([queued])):
         raise queue_input_not_found()
     if queued.source == "goal_followup":
         raise _conflict("Change the goal to update its automatic followup")
@@ -154,7 +155,20 @@ async def edit_pending_input(
     context: OrgContext,
     expected_revision: int,
     input_payload: dict[str, JsonValue],
+    action_id: uuid.UUID | None = None,
 ) -> ConversationRunInput:
+    from app.conversation_gate.web_changes import Change, Replay, prepare_change, save_receipt
+
+    checked = None
+    if action_id:
+        change = Change("queue_edit", conversation_id, action_id, input_id, expected_revision)
+        checked = await prepare_change(db, context, change, payload=input_payload)
+        if isinstance(checked, Replay):
+            if not checked.row:
+                raise queue_input_not_found()
+            return checked.row
+        if checked:
+            input_payload = checked.payload
     input_payload = validate_queue_input_payload(input_payload)
     if "attachments" in input_payload:
         raise _conflict("Queued attachments cannot be changed through input edit")
@@ -172,7 +186,8 @@ async def edit_pending_input(
 
     if queued.agent_id is None:
         raise queue_input_not_found()
-    await require_unprotected_input(db, queued, context)
+    if not checked:
+        await require_unprotected_input(db, queued, context)
     public = await public_queue_edit(db, context, queued, input_payload)
     frozen = await freeze_resource_context_payload(
         db,
@@ -183,8 +198,13 @@ async def edit_pending_input(
     )
     from app.services.execution_contract.chat import enqueue
 
-    queued.input_payload = validate_queue_input_payload(frozen)
+    validated = validate_queue_input_payload(frozen)
+    if checked:
+        checked.verify(context, change, validated)
+    queued.input_payload = validated
     queued.revision += 1
+    if checked:
+        save_receipt(db, context, checked, row=queued)
     await db.flush()
     await enqueue(db, queued, context, edit=True)
     return queued
@@ -240,7 +260,8 @@ async def reorder_pending_inputs(
         )
         .with_for_update(),
     )
-    by_id = {item.id: item for item in pending}
+    denied = await hidden_results(db, context, result_origins(pending))
+    by_id = {item.id: item for item in pending if item.id not in denied}
     if len(ordered_input_ids) != len(set(ordered_input_ids)) or set(ordered_input_ids) != set(
         by_id
     ):

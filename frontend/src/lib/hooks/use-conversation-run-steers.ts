@@ -21,6 +21,8 @@ import {
   type RunSteerRequest,
 } from '@/lib/api/conversation-run-steers'
 import { ApiError } from '@/lib/api/errors'
+import { conversationAccessDenied } from '@/lib/chat-runs/conversation-access'
+import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
 import {
   resourceContextMetadata,
   resourceContextReferenceKey,
@@ -35,7 +37,7 @@ import {
   useSteerAttachmentsEnabled,
 } from '@/lib/hooks/use-feature-settings'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
-import { runSubscribedQuery } from './run-subscribed-query'
+import { clearRefusedReads, readPrivatePage } from './private-conversation-read'
 
 export interface ChatSteerTarget {
   readonly activeRunId?: string | null
@@ -55,8 +57,22 @@ export function useApplyQueuedInstruction() {
   const client = useQueryClient()
   return async (item: ConversationRunInput, runId: string) => {
     try {
-      await conversationRunInputsApi.promote(item.conversation_id, item.id, item.revision, runId)
+      if (item.protected_text_actions && !item.protected_text_actions.includes('apply')) {
+        throw new ApiError(422, 'CONVERSATION_GATE_UNSUPPORTED_FIELD', 'Unsupported operation')
+      }
+      if (item.protected_text_actions?.includes('apply')) {
+        await conversationRunInputsApi.promote(
+          item.conversation_id,
+          item.id,
+          item.revision,
+          runId,
+          { actionId: crypto.randomUUID() },
+        )
+      } else {
+        await conversationRunInputsApi.promote(item.conversation_id, item.id, item.revision, runId)
+      }
     } catch (error) {
+      clearRefusedReads(client, item.conversation_id, error)
       if (error instanceof ApiError && error.code === 'STEER_ATTACHMENTS_DISABLED') {
         void client.invalidateQueries({ queryKey: featureSettingKeys.mine })
         return 'attachmentsDisabled'
@@ -69,6 +85,7 @@ export function useApplyQueuedInstruction() {
 }
 
 export function useRunSteerHistory(conversationId: string) {
+  const client = useQueryClient()
   const isRunning = useAuiState((state) => state.thread.isRunning)
   const steerAllowed = useFeatureEnabled(CHAT_STEER)
   const [cursors, setCursors] = useState<readonly number[]>([])
@@ -78,12 +95,13 @@ export function useRunSteerHistory(conversationId: string) {
     queryKey: latest
       ? conversationQueryKeys.steers(conversationId)
       : conversationQueryKeys.steersBefore(conversationId, before),
-    queryFn: ({ signal }) =>
-      runSubscribedQuery(signal, () =>
+    queryFn: ({ signal, queryKey }) =>
+      readPrivatePage(client, conversationId, queryKey, signal, () =>
         latest
           ? conversationRunSteersApi.list(conversationId, signal)
           : conversationRunSteersApi.listBefore(conversationId, before, signal),
       ),
+    staleTime: 0,
     select: (rows) => Array.from(new Map(rows.map((row) => [row.id, row])).values()),
     refetchInterval: (query) =>
       query.state.data?.some((row) => row.status === 'pending' || row.status === 'held')
@@ -94,8 +112,7 @@ export function useRunSteerHistory(conversationId: string) {
     refetchOnWindowFocus: true,
     retry: false,
   })
-  const inaccessible =
-    history.error instanceof ApiError && [401, 403, 404].includes(history.error.status)
+  const inaccessible = conversationAccessDenied(history.error)
   const queue = useOptionalServerMessageQueueController()
   const queuedInputs =
     latest && !inaccessible
@@ -119,6 +136,7 @@ export function useRunSteerHistory(conversationId: string) {
 }
 
 function isAmbiguous(error: unknown): boolean {
+  if (conversationGateFailureFromError(error)) return false
   return !(error instanceof ApiError) || error.status >= 500 || error.status === 408
 }
 
@@ -180,6 +198,7 @@ export function useRunSteerSubmission(
   const active = useQuery({
     queryKey: conversationRunKeys.active(conversationId),
     queryFn: () => conversationRunsApi.active(conversationId),
+    staleTime: 0,
     enabled: enabled && isRunning && hasDraft,
     refetchInterval: enabled && isRunning && hasDraft ? REFRESH_MS : false,
     retry: false,
@@ -231,9 +250,20 @@ export function useRunSteerSubmission(
         return await conversationRunSteersApi.submit(conversationId, request)
       } catch (error) {
         if (isAmbiguous(error)) {
-          const rows = await conversationRunSteersApi.list(conversationId).catch(() => [])
+          const rows = await conversationRunSteersApi
+            .list(conversationId)
+            .catch((failure: unknown) => {
+              clearRefusedReads(client, conversationId, failure)
+              if (conversationAccessDenied(failure)) throw failure
+              return []
+            })
           const received = rows.find((row) => row.client_request_id === request.requestId)
-          if (received) return received
+          if (
+            received &&
+            received.conversation_id === conversationId &&
+            received.run_id === request.runId
+          )
+            return received
         }
         throw error
       }
@@ -267,6 +297,7 @@ export function useRunSteerSubmission(
       }
     },
     onError: (error) => {
+      clearRefusedReads(client, conversationId, error)
       if (!mounted.current) return
       void client.invalidateQueries({ queryKey: conversationRunKeys.active(conversationId) })
       void client.invalidateQueries({ queryKey: receiptKey })
@@ -278,7 +309,7 @@ export function useRunSteerSubmission(
       busy.current = false
     },
   })
-  const activeRun = active.data
+  const activeRun = active.isError ? undefined : active.data
   const canSteer =
     activeRun?.conversation_id === conversationId &&
     activeRun.steer_enabled !== false &&
@@ -330,7 +361,7 @@ export function useRunSteerSubmission(
           ? 'attachmentsDisabled'
           : error instanceof ApiError && error.code === 'STEER_APPROVAL_PENDING'
             ? 'approvalPending'
-            : error instanceof ApiError && error.status === 404
+            : conversationAccessDenied(error)
               ? 'unavailable'
               : error instanceof ApiError && error.code === 'STEER_RUN_INACTIVE'
                 ? 'inactive'
@@ -347,6 +378,7 @@ export function useRunSteerSubmission(
     attachmentsNotReady,
     tooManyAttachments,
     overLimit,
+    gateNotice: errorMessage ? conversationGateFailureFromError(error)?.notice : undefined,
     errorMessage,
   } as const
 }

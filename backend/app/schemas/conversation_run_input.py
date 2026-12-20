@@ -35,6 +35,10 @@ class ConversationRunInputResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     connection_wait: QueueConnectionWait | None = None
+    protected_text_actions: list[str] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    expected_predecessor_run_id: uuid.UUID | None = None
 
     @computed_field
     @property
@@ -83,7 +87,9 @@ class ConversationRunInputListResponse(BaseModel):
 
 
 class ConversationRunInputEditRequest(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    action_id: uuid.UUID | None = None
 
     expected_revision: int = Field(ge=1)
     input: PublicGraphInput[JsonValue]
@@ -97,7 +103,10 @@ class ConversationRunInputReorderRequest(BaseModel):
 
 
 class ConversationRunInputPromoteRequest(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    action_id: uuid.UUID | None = None
+    expected_predecessor_run_id: uuid.UUID | None = None
 
     expected_revision: int = Field(ge=1)
     target_run_id: uuid.UUID | None = None

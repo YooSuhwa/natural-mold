@@ -179,6 +179,7 @@ from app.models.tool import AgentToolLink, Tool
 from app.models.tool_connection_wait import ToolConnectionWait, ToolConnectionWaitCredential
 from app.models.tool_request_plan import ToolRequestPlan
 from app.models.user import User
+from app.models.web_change_receipt import WebChangeReceipt
 from app.models.workflow import Workflow, WorkflowRun, WorkflowStepRun, WorkflowVersion
 from app.models.workflow_start import WorkflowSchedule, WorkflowWebhook
 
@@ -234,6 +235,7 @@ __all__ = [
     "AgentUserPreference",
     "AccessRequest",
     "AgUiCommandReceipt",
+    "WebChangeReceipt",
     "AuditEvent",
     "AuthzOutbox",
     "AuthzRevocation",

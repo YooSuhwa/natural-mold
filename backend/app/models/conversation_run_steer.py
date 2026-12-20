@@ -81,6 +81,7 @@ class ConversationRunSteer(RequiredOrgScope, Base):
     )
     run_id: Mapped[UUID] = mapped_column(ForeignKey("conversation_runs.id", ondelete="CASCADE"))
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    web_change_id: Mapped[UUID | None]
     client_request_id: Mapped[UUID]
     queue_if_completed: Mapped[bool | None]
     sequence: Mapped[int]
