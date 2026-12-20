@@ -21,6 +21,8 @@ export const moldyQueryKeys = {
   ) => ['moldy', org, user, 'recipientSkills', cid, id, revision, query] as const,
   createdSkills: (org: string, user: string, cid: string | null, work: string, query: string) =>
     ['moldy', org, user, 'createdSkills', cid, work, query] as const,
+  searchReturn: (org: string, user: string, scope: string, generation: number) =>
+    ['moldy', org, user, 'search-return', scope, generation] as const,
   search: (org: string, user: string, cid: string | null, query: string) =>
     ['moldy', org, user, 'search', cid, query] as const,
   work: (org: string, user: string, cid: string, revision: number) =>

@@ -1,6 +1,7 @@
 'use client'
 
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { useSearchReturn, useResultFocus } from './search-position'
 import { MainChangesLocked, type MenuPanel } from './home-panels'
 import Link from 'next/link'
 import { ResourceLink, type CreatedAgent, type LinkTarget } from './resource-link'
@@ -79,8 +80,13 @@ export function ConnectionSheet({ panel, ...props }: Props & { panel: MenuPanel 
 export function SearchSheet(props: Props) {
   const locked = useContext(MainChangesLocked)
   const t = useTranslations('moldyHome')
+  const back = useSearchReturn(
+    props.orgId,
+    props.owner,
+    JSON.stringify([props.conversation, props.main]),
+  )
   const [history, setHistory] = useState(false)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(!!back.position)
   const [required, setRequired] = useState<LinkRequired>()
   const { conversation, main } = props
   useEffect(
@@ -105,7 +111,10 @@ export function SearchSheet(props: Props) {
     <Sheet
       open={open}
       onOpenChange={(value) => {
-        if (!value) setRequired(undefined)
+        if (!value) {
+          back.reset()
+          setRequired(undefined)
+        }
         setOpen(value)
       }}
     >
@@ -158,7 +167,7 @@ export function SearchSheet(props: Props) {
           </div>
         )}
         {!required && props.conversation && props.main && (
-          <div className="flex gap-2 px-4 pb-2">
+          <div className="flex flex-wrap gap-2 px-4 pb-2">
             <Button
               aria-pressed={!history}
               variant={history ? 'outline' : 'default'}
@@ -169,7 +178,10 @@ export function SearchSheet(props: Props) {
             <Button
               aria-pressed={history}
               variant={!history ? 'outline' : 'default'}
-              onClick={() => setHistory(true)}
+              onClick={() => {
+                back.reset()
+                setHistory(true)
+              }}
             >
               {t('history.open')}
             </Button>
@@ -185,7 +197,12 @@ export function SearchSheet(props: Props) {
               conversation={props.conversation}
             />
           ) : (
-            <Directory orgId={props.orgId} owner={props.owner} conversation={props.conversation} />
+            <Directory
+              back={back}
+              orgId={props.orgId}
+              owner={props.owner}
+              conversation={props.conversation}
+            />
           ))}
       </SheetContent>
     </Sheet>
@@ -200,12 +217,18 @@ export function Directory({
   main,
   created,
   recipient,
-}: Props & { created?: CreatedAgent; recipient?: LinkTarget }) {
+  back,
+}: Props & {
+  created?: CreatedAgent
+  recipient?: LinkTarget
+  back?: ReturnType<typeof useSearchReturn>
+}) {
   const t = useTranslations('moldyHome')
   const [selected, select] = useState<Candidate>()
   const skillOnly = !!(created || recipient)
-  const [text, setText] = useState('')
-  const [query, setQuery] = useState('')
+  const root = useRef<HTMLDivElement>(null)
+  const [text, setText] = useState(back?.position?.query ?? '')
+  const [query, setQuery] = useState(back?.position?.query ?? '')
   const [composing, setComposing] = useState(false)
   useEffect(() => {
     if (composing) return
@@ -242,9 +265,12 @@ export function Directory({
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     retry: false,
     gcTime: 0,
   })
+  useResultFocus(pending ? undefined : back?.position, root, query, search)
   const items = search.data?.pages
     .flatMap((page) => page.items)
     .filter(
@@ -274,7 +300,7 @@ export function Directory({
       </>
     )
   return (
-    <div className="flex min-w-0 flex-col gap-4 px-4 pb-4">
+    <div ref={root} className="flex min-w-0 flex-col gap-4 px-4 pb-4">
       <Input
         type="search"
         aria-label={t(skillOnly ? 'resourceLink.findSkill' : 'searchLabel')}
@@ -283,22 +309,30 @@ export function Directory({
         value={text}
         onCompositionStart={() => setComposing(true)}
         onCompositionEnd={() => setComposing(false)}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          back?.reset()
+          setText(event.target.value)
+        }}
       />
-      {pending || search.isPending ? (
+      {pending || search.isPending || search.isRefetching ? (
         <Skeleton className="h-14 w-full" />
       ) : search.isError ? (
         <ApiErrorState error={search.error} onRetry={() => void search.refetch()} />
       ) : !items?.length ? (
         <div role="status" className="space-y-2 text-muted-foreground">
           <p>{t('searchEmpty')}</p>
-          {!skillOnly && query.trim() && <PastConversationNote />}
         </div>
       ) : (
         <ul className="divide-y">
           {items.map((item) => (
             <li key={item.kind + item.id}>
-              <Link prefetch={false} href={item.url} className="block py-3 hover:underline">
+              <Link
+                prefetch={false}
+                href={item.url}
+                data-result={item.kind + ':' + item.id}
+                onClick={(event) => back?.save(event, query, search.data?.pages.length ?? 1)}
+                className="block py-3 hover:underline"
+              >
                 <span className="block text-xs text-muted-foreground">
                   {t(`kinds.${item.kind}`)}
                 </span>
@@ -314,6 +348,8 @@ export function Directory({
                   prefetch={false}
                   className={buttonVariants({ variant: 'link' })}
                   data-slot="button"
+                  data-result={'title:' + item.id + ':' + item.evidence_ref}
+                  onClick={(event) => back?.save(event, query, search.data?.pages.length ?? 1)}
                   href={`/agents/${item.id}/conversations/${item.evidence_ref}`}
                 >
                   {t('matchingTitle')}
@@ -361,6 +397,7 @@ export function Directory({
           ))}
         </ul>
       )}
+      {!skillOnly && !pending && query.trim() && search.isSuccess && <PastConversationNote />}
       {!pending && !search.isError && search.hasNextPage && (
         <Button
           variant="outline"
@@ -378,7 +415,7 @@ export function Directory({
 function PastConversationNote() {
   const t = useTranslations('moldyHome')
   const settings = useMySettings()
-  const past = settings.data?.settings.find((row) => row.key === CHAT_PAST_CONVERSATIONS)
+  const past = settings.data?.settings?.find((row) => row.key === CHAT_PAST_CONVERSATIONS)
   if (!settings.isSuccess || past?.value !== false) return null
   return (
     <p>

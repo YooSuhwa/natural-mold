@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { scrollArea, useResultFocus, type SearchPosition } from './search-position'
 import { useTranslations, useFormatter } from 'next-intl'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -34,6 +35,8 @@ export function HistoryPanel({ owner, orgId, conversation, main }: Props) {
   const [text, setText] = useState('')
   const [query, setQuery] = useState('')
   const [timeline, setTimeline] = useState(false)
+  const [position, remember] = useState<SearchPosition>()
+  const root = useRef<HTMLDivElement>(null)
   const [anchor, setAnchor] = useState('')
   const scope = JSON.stringify([conversation, main, timeline])
   const enabled = timeline || Boolean(query && query === text.trim())
@@ -59,14 +62,16 @@ export function HistoryPanel({ owner, orgId, conversation, main }: Props) {
     retry: false,
     refetchOnWindowFocus: 'always',
   })
+  useResultFocus(!anchor && enabled ? position : undefined, root, query, result)
   const rows = result.data?.pages.flatMap((page) => page.items) ?? []
   return (
-    <div className="grid min-w-0 gap-3 px-4 pb-4">
+    <div ref={root} className="grid min-w-0 gap-3 px-4 pb-4">
       <form
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           if (!text.trim()) return
+          remember(undefined)
           if (enabled && !anchor) void result.refetch()
           setAnchor('')
           setTimeline(false)
@@ -75,7 +80,12 @@ export function HistoryPanel({ owner, orgId, conversation, main }: Props) {
       >
         <Input
           value={text}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229))
+              event.preventDefault()
+          }}
           onChange={(event) => {
+            remember(undefined)
             setTimeline(false)
             setText(event.target.value)
             setAnchor('')
@@ -93,6 +103,7 @@ export function HistoryPanel({ owner, orgId, conversation, main }: Props) {
         <Button
           variant="outline"
           onClick={() => {
+            remember(undefined)
             if (timeline) void result.refetch()
             setTimeline(true)
             setText('')
@@ -136,6 +147,7 @@ export function HistoryPanel({ owner, orgId, conversation, main }: Props) {
                         {format.dateTime(new Date(item.at), {
                           dateStyle: 'medium',
                           timeStyle: 'short',
+                          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                         })}
                       </time>
                     </>
@@ -146,7 +158,21 @@ export function HistoryPanel({ owner, orgId, conversation, main }: Props) {
                   {item.partial ? '…' : ''}
                 </p>
                 {!anchor && (
-                  <Button variant="outline" onClick={() => setAnchor(item.ref)}>
+                  <Button
+                    variant="outline"
+                    data-result={item.ref}
+                    onClick={(event) => {
+                      const area = scrollArea(event.currentTarget)
+                      remember({
+                        target: item.ref,
+                        query,
+                        pages: result.data?.pages.length ?? 1,
+                        top: area?.scrollTop ?? 0,
+                      })
+                      setAnchor(item.ref)
+                      if (area) area.scrollTop = 0
+                    }}
+                  >
                     {t('nearby')}
                   </Button>
                 )}

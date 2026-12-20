@@ -2,7 +2,14 @@ import { useRef, useState } from 'react'
 import { MainConversation } from '@/lib/ag-ui/main-conversation'
 import { useInlineChoices } from '@/components/chat/context/inline-choices'
 import { expect, it, vi } from 'vitest'
-import { render, screen, userEvent } from '../../../../tests/test-utils'
+import { QueryClientProvider } from '@tanstack/react-query'
+import {
+  createTestQueryClient,
+  render,
+  screen,
+  userEvent,
+  waitFor,
+} from '../../../../tests/test-utils'
 import * as client from '@/lib/api/client'
 import { act } from '@testing-library/react'
 import { ApiError } from '@/lib/api/errors'
@@ -272,6 +279,87 @@ it.each(['off', 'on', 'unknown', 'skills'])(
       )
     } finally {
       api.mockRestore()
+    }
+  },
+)
+
+it.each(['same', 'changed', 'revoked', 'logout'])(
+  'restores only verified search results and focus after Back (%s)',
+  async (variant) => {
+    const cache = createTestQueryClient()
+    const query = '사내 모임 일정'
+    const user = userEvent.setup()
+    const original = window.history.state
+    const id = crypto.randomUUID()
+    const entry = {
+      kind: 'agent',
+      id,
+      label: '독서 모임 정리',
+      revision: '2',
+      allowed_intents: ['view', 'review_link'],
+      url: '/agents/' + id,
+    }
+    let revoked = false
+    const fetch = vi.spyOn(client, 'apiFetch').mockImplementation(async (path, init) => {
+      if (path === '/api/me/settings')
+        return { settings: [{ key: 'chat.past_conversations', value: false }] }
+      expect(path).toBe('/api/moldy/candidates/search')
+      const body = JSON.parse(String(init?.body))
+      expect(body.intent_hint).toBe('view')
+      return { items: !revoked && body.query === query ? [entry] : [], next_cursor: null }
+    })
+    function mount(orgId: string) {
+      return render(
+        <QueryClientProvider client={cache}>
+          <SearchSheet orgId={orgId} owner="member" conversation="conversation" />
+        </QueryClientProvider>,
+      )
+    }
+    try {
+      const first = mount('org')
+      await user.click(screen.getByRole('button', { name: '통합 검색' }))
+      await user.type(await screen.findByRole('searchbox'), query)
+      const link = await screen.findByRole('link', { name: /독서 모임 정리/ })
+      expect(link).toHaveAttribute('href', entry.url)
+      expect(screen.queryByRole('button', { name: '담당자 스킬 관리' })).toBeNull()
+      expect(await screen.findByText(/과거 대화 참조.*이전 대화/)).toBeVisible()
+      const area = link.closest<HTMLElement>('[data-slot="sheet-content"]')
+      if (!area) throw Error('Expected the search panel')
+      area.scrollTop = 106
+      document.addEventListener('click', (event) => event.preventDefault(), { once: true })
+      await user.click(link)
+      expect(JSON.stringify(window.history.state)).not.toContain(query)
+      expect(JSON.stringify(window.history.state)).not.toContain(entry.label)
+      expect(location.href).not.toContain(encodeURIComponent(query))
+      first.unmount()
+      if (variant === 'logout') cache.clear()
+      if (variant === 'revoked') revoked = true
+      mount(variant === 'changed' ? 'other' : 'org')
+      if (variant === 'logout' || variant === 'changed') {
+        expect(screen.queryByRole('searchbox')).toBeNull()
+        expect(screen.queryByDisplayValue(query)).toBeNull()
+      } else {
+        expect(await screen.findByRole('searchbox')).toHaveValue(query)
+        if (variant === 'same') {
+          const result = await screen.findByRole('link', { name: /독서 모임 정리/ })
+          expect(result).toHaveAttribute('href', entry.url)
+          await waitFor(() => expect(result).toHaveFocus())
+          expect(result.closest('[data-slot="sheet-content"]')?.scrollTop).toBe(106)
+        } else {
+          await screen.findByText('일치하는 항목이 없어요.')
+          expect(screen.queryByText(entry.label)).toBeNull()
+          await waitFor(() => expect(screen.getByRole('searchbox')).toHaveFocus())
+        }
+      }
+      expect(
+        fetch.mock.calls.every(([path]) =>
+          ['/api/moldy/candidates/search', '/api/me/settings'].includes(path),
+        ),
+      ).toBe(true)
+    } finally {
+      fetch.mockRestore()
+      window.history.replaceState(original, '')
+      cache.clear()
     }
   },
 )
