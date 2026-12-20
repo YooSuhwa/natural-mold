@@ -6,6 +6,10 @@ import { useContext } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import {
+  conversationGateFailure,
+  conversationGateFailureFromError,
+} from '@/lib/chat-runs/conversation-gate-error'
+import {
   MAX_STEER_ATTACHMENTS,
   MAX_STEER_CHARS,
   useApplyQueuedInstruction,
@@ -65,6 +69,7 @@ export function ServerMessageQueuePanel({
   readonly conversationId?: string | null
   readonly watching?: boolean
 }) {
+  const gateNotice = useTranslations('chat.page.recovery')
   const t = useTranslations('chat.applyNow')
   const tSteer = useTranslations('chat.runSteer')
   const tInbox = useTranslations('chat.inboxMessage')
@@ -142,7 +147,11 @@ export function ServerMessageQueuePanel({
   function renderItem(id: string, text: string) {
     const index = ordinary.findIndex((item) => item.id === id)
     const item = ordinary[index]
+    const input = pending.find((row) => row.id === id)
+    const unavailable = input?.selection_unavailable === true
+    const allowed = unavailable ? [] : input?.protected_text_actions
     const steerable =
+      (!allowed || allowed.includes('apply')) &&
       steerRunId &&
       item?.source === 'chat' &&
       !item.checkpoint_id &&
@@ -157,15 +166,15 @@ export function ServerMessageQueuePanel({
             if ((await applyQueued(item, steerRunId)) === 'attachmentsDisabled') {
               toast.error(tSteer('attachmentsDisabled'))
             }
-          } catch {
-            toast.error(labels.failed)
+          } catch (error) {
+            const gate = conversationGateFailureFromError(error)
+            toast.error(gate ? gateNotice(gate.notice) : labels.failed)
           } finally {
             await controller.refresh()
           }
         }
       : undefined
     const sent = item ? agentInput(item.source, text) : null
-    const input = pending.find((row) => row.id === id)
     const connection =
       input && awaitsOwnConnection(input, connectionWaits)
         ? { waiting: true, label: connectionCopy.queueWaiting() }
@@ -174,22 +183,31 @@ export function ServerMessageQueuePanel({
           : undefined
     return (
       <ServerMessageQueueItem
-        key={`${id}:${item?.revision}:${steerRunId ?? ''}`}
+        key={`${id}:${item?.revision}:${steerRunId ?? ''}:${unavailable}`}
         apply={apply}
         sameRunLabel={t('sameRun')}
-        allowRestart={!waitingForApproval}
+        allowRestart={
+          !waitingForApproval &&
+          (!allowed ||
+            (allowed.includes('promote') && input?.expected_predecessor_run_id !== undefined))
+        }
+        allowEdit={!allowed || allowed.includes('queue_edit')}
         id={id}
-        text={sent?.body ?? text}
+        text={unavailable ? t('selectionUnavailable') : (sent?.body ?? text)}
         sourceLabel={sent?.label}
         labels={labels}
         previousId={index > 0 ? ordinary[index - 1].id : undefined}
         nextId={index >= 0 ? ordinary[index + 1]?.id : undefined}
-        actions={index < 0 ? 'promoted' : agUi ? 'server' : 'runtime'}
+        actions={index < 0 ? 'promoted' : agUi || unavailable ? 'server' : 'runtime'}
         connection={connection}
       />
     )
   }
 
+  const gate =
+    snapshot.lastOperation.kind === 'failed'
+      ? conversationGateFailure(snapshot.lastOperation.message)
+      : undefined
   const operationLabel =
     snapshot.lastOperation.kind === 'sending'
       ? labels.sending
@@ -200,7 +218,9 @@ export function ServerMessageQueuePanel({
           : snapshot.lastOperation.kind === 'applied'
             ? labels.applied
             : snapshot.lastOperation.kind === 'failed' && !connectionRefused
-              ? labels.failed
+              ? gate
+                ? gateNotice(gate.notice)
+                : labels.failed
               : null
 
   return (

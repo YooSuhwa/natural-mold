@@ -283,7 +283,7 @@ async def create_conversation(
     authz: AuthzService = Depends(get_authz),
 ):
     agent = await chat_service.get_run_agent_with_tools(db, agent_id, context)
-    if not agent:
+    if not agent or agent.is_moldy_managed:
         raise agent_not_found()
     await require_agent_run(context, agent_id, authz=authz)
     conv = await chat_service.create_conversation(db, agent_id, data.title, context=context)
@@ -361,7 +361,7 @@ async def create_draft_conversation(
     authz: AuthzService = Depends(get_authz),
 ):
     agent = await chat_service.get_run_agent_with_tools(db, agent_id, context)
-    if not agent:
+    if not agent or agent.is_moldy_managed:
         raise agent_not_found()
     await require_agent_run(context, agent_id, authz=authz)
     conv = await chat_service.create_conversation(db, agent_id, context=context, source="draft")

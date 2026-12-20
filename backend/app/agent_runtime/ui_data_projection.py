@@ -26,6 +26,7 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
+from app.agent_runtime import moldy_visuals
 from app.config import settings
 from app.schemas.ui_data import UIDataEvent
 
@@ -58,6 +59,7 @@ def _terminal_payload_from_execute_in_skill(result: str) -> list[dict[str, Any]]
 
 UI_DATA_TOOL_TRANSFORMERS: Final[dict[str, Callable[[str], list[dict[str, Any]]]]] = {
     "execute_in_skill": _terminal_payload_from_execute_in_skill,
+    moldy_visuals.NAME: moldy_visuals.project,
 }
 
 

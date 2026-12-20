@@ -2,6 +2,7 @@
 import codeStyle from '@/components/chat/code-block.module.css'
 
 import { useState } from 'react'
+import { toolCallFailed } from '@/lib/chat/tool-result-status'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import {
@@ -229,12 +230,15 @@ function FileToolPill({
   )
 }
 
-export function ReadFileToolUI({
-  args,
-  result,
-  status,
-}: ToolCallMessagePartProps<ReadFileArgs, unknown>) {
-  return <ReadFileToolView args={args} result={result} statusType={status.type} />
+export function ReadFileToolUI(props: ToolCallMessagePartProps<ReadFileArgs, unknown>) {
+  const { args, result, status } = props
+  return (
+    <ReadFileToolView
+      args={args}
+      result={result}
+      statusType={toolCallFailed(props) ? 'error' : status.type}
+    />
+  )
 }
 
 function ReadFileToolView({
@@ -273,12 +277,15 @@ function ReadFileToolView({
   )
 }
 
-export function WriteFileToolUI({
-  args,
-  result,
-  status,
-}: ToolCallMessagePartProps<WriteFileArgs, unknown>) {
-  return <WriteFileToolView args={args} result={result} statusType={status.type} />
+export function WriteFileToolUI(props: ToolCallMessagePartProps<WriteFileArgs, unknown>) {
+  const { args, result, status } = props
+  return (
+    <WriteFileToolView
+      args={args}
+      result={result}
+      statusType={toolCallFailed(props) ? 'error' : status.type}
+    />
+  )
 }
 
 function WriteFileToolView({
@@ -316,12 +323,15 @@ function WriteFileToolView({
   )
 }
 
-export function EditFileToolUI({
-  args,
-  result,
-  status,
-}: ToolCallMessagePartProps<EditFileArgs, unknown>) {
-  return <EditFileToolView args={args} result={result} statusType={status.type} />
+export function EditFileToolUI(props: ToolCallMessagePartProps<EditFileArgs, unknown>) {
+  const { args, result, status } = props
+  return (
+    <EditFileToolView
+      args={args}
+      result={result}
+      statusType={toolCallFailed(props) ? 'error' : status.type}
+    />
+  )
 }
 
 function EditFileToolView({

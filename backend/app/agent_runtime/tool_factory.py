@@ -195,14 +195,35 @@ def reset_tool_http_client_for_tests() -> None:
     _TOOL_HTTP_CLIENT = None
 
 
-def _build_web_search_tool() -> BaseTool:
+def _public_result(row: dict) -> bool:
+    url = row.get("link")
+    if not isinstance(url, str):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return bool(
+            parsed.hostname and parsed.scheme in ("http", "https") and parsed.username is None
+        )
+    except ValueError:
+        return False
+
+
+def _cited(text: str) -> str:
+    return f"retrieved_at={datetime.now(UTC).isoformat()}\n{text}"
+
+
+def _build_web_search_tool(*, cited: bool = False) -> BaseTool:
     from langchain_community.tools import DuckDuckGoSearchResults
     from langchain_community.utilities.duckduckgo_search import DuckDuckGoSearchAPIWrapper
 
     class PublicSearch(DuckDuckGoSearchAPIWrapper):
         def results(self, query: str, max_results: int, source: str | None = None):
             rows = super().results(query, max_results, source)
-            return [row for row in rows if not has_signed_link(row)]
+            return [
+                row
+                for row in rows
+                if not has_signed_link(row) and (not cited or _public_result(row))
+            ]
 
     class ReviewedSearch(ReviewedDispatch, DuckDuckGoSearchResults):
         async def _arun(self, query: str, **kwargs: Any) -> Any:
@@ -216,10 +237,12 @@ def _build_web_search_tool() -> BaseTool:
                 return "Private search cancelled.", None
             await before_transport()
             if not values:
-                return await super()._arun(query, **kwargs)
+                content, artifact = await super()._arun(query, **kwargs)
+                return (_cited(content) if cited else content), artifact
             try:
                 content, _ = await asyncio.to_thread(self._run, restore(payload, values)["query"])
-                return await scrub(content, values), None
+                safe = await scrub(content, values)
+                return (_cited(safe) if cited else safe), None
             except Exception:
                 raise ToolException("Private search failed") from None
 
@@ -232,7 +255,8 @@ def _build_web_search_tool() -> BaseTool:
             "반드시 결과의 link를 출처로 사용하세요. URL을 직접 만들지 마세요."
         ),
         num_results=5,
-        backend="news",
+        backend="text" if cited else "news",
+        output_format="json" if cited else "string",
     )
 
 
@@ -318,7 +342,7 @@ def _article_links(soup: Any, final_url: str) -> str:
     )
 
 
-async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
+async def scrape_web_page(client: httpx.AsyncClient, url: str, *, cited: bool = False) -> str:
     try:
         from bs4 import BeautifulSoup
     except ImportError:
@@ -345,13 +369,16 @@ async def scrape_web_page(client: httpx.AsyncClient, url: str) -> str:
         '[role="alertdialog"][aria-hidden="true" i]'
     ):
         tag.decompose()
-    return public_text(soup.get_text(separator="\n", strip=True)) + _article_links(soup, final_url)
+    text = public_text(soup.get_text(separator="\n", strip=True)) + _article_links(soup, final_url)
+    return _cited(f"url={final_url}\n{text}") if cited else text
 
 
-def _build_web_scraper_tool() -> BaseTool:
+def _build_web_scraper_tool(*, cited: bool = False) -> BaseTool:
     from app.tools.definitions.web_scraper import PAGE_READER_DESCRIPTION
 
     async def scrape_url(url: str) -> str:
+        if cited:
+            return await scrape_web_page(get_tool_http_client(), url, cited=True)
         return await scrape_web_page(get_tool_http_client(), url)
 
     return StructuredTool.from_function(
@@ -656,7 +683,7 @@ _BUILTIN_BUILDERS: dict[str, Callable[[], BaseTool]] = {
 }
 
 
-def create_builtin_tool(definition_key: str) -> BaseTool | None:
+def create_builtin_tool(definition_key: str, *, cited: bool = False) -> BaseTool | None:
     """Return a built-in helper tool if ``definition_key`` matches one."""
 
     from app.agent_runtime.basic_tools import basis_now, build_basic
@@ -676,7 +703,13 @@ def create_builtin_tool(definition_key: str) -> BaseTool | None:
     builder = _BUILTIN_BUILDERS.get(definition_key)
     if builder is None:
         return None
-    tool = attach_tool_risk(builder(), builtin_tool_risk(definition_key))
+    if cited and definition_key == "builtin:web_search":
+        selected = _build_web_search_tool(cited=True)
+    elif cited and definition_key == "builtin:web_scraper":
+        selected = _build_web_scraper_tool(cited=True)
+    else:
+        selected = builder()
+    tool = attach_tool_risk(selected, builtin_tool_risk(definition_key))
     key = (
         definition_key
         if definition_key == builtin_key(DEMO_UI_DATA_TOOL_NAME)

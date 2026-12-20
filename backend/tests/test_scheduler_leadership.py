@@ -134,6 +134,7 @@ async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
         "register_orphan_attachment_gc_job",
         "register_skill_draft_gc_job",
         "cleanup_skill_runtime_roots",
+        "register_skill_catalog_job",
         "register_skill_runtime_cleanup_job",
         "register_goal_sandbox_maintenance_job",
         "register_authz_jobs",

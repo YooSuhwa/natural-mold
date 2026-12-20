@@ -1,3 +1,4 @@
+import type { MainContext } from '@/lib/ag-ui/moldy-agent-input'
 import type { AppendMessage, ExternalThreadQueueAdapter } from '@assistant-ui/react'
 
 import type {
@@ -38,7 +39,11 @@ export interface ServerMessageQueueApi {
     inputId: string,
     expectedRevision: number,
     targetRunId?: string,
-    action?: { readonly actionId: string; readonly expectedPredecessorRunId?: string | null },
+    action?: {
+      readonly main?: MainContext
+      readonly actionId: string
+      readonly expectedPredecessorRunId?: string | null
+    },
   ): Promise<ConversationRunInput>
   resume(conversationId: string): Promise<ConversationRunInputList>
 }
@@ -91,6 +96,7 @@ export interface ServerMessageQueueController {
 }
 
 export type ServerMessageQueueOptions = {
+  readonly binding?: import('@/lib/ag-ui/main-conversation').MainBinding | null
   readonly conversationId: string
   readonly api: ServerMessageQueueApi
   readonly submit: (

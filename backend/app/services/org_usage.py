@@ -3,7 +3,7 @@
 Every query is pinned to ``org_id`` (``daily_spend_user``/``daily_spend_agent``), so no
 other organization's rows can appear. Totals and the member table come from
 ``daily_spend_user`` (the billed requester); the agent table from ``daily_spend_agent``,
-standard agents only (hidden builder/runtime agents are left out, as in ``/usage``).
+standard, unmanaged agents only, as in the personal agent breakdown.
 The caller has already checked ``can_view_usage``.
 """
 
@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.moldy_scope import unmanaged_agent
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.daily_spend_agent import DailySpendAgent
 from app.models.daily_spend_user import DailySpendUser
@@ -90,6 +91,7 @@ async def org_usage_by_agent(
         .where(
             *_window(DailySpendAgent, org_id, from_date, to_date),
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            unmanaged_agent(),
         )
         .group_by(DailySpendAgent.agent_id, Agent.name)
     )

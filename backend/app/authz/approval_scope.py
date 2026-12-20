@@ -15,9 +15,11 @@ from sqlalchemy import ColumnElement, SQLColumnExpression, and_, or_, select
 from app.authz.org_context import OrgContext
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
+from app.models.approval_request import ApprovalRequest
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.emergency_stop import EmergencyStop
+from app.models.skill_execution import SkillPlan, SkillPlanRun
 
 
 def active_agent_stop(
@@ -64,4 +66,26 @@ def runs_started_or_owned(context: OrgContext) -> ColumnElement[bool]:
     )
 
 
-__all__ = ["agents_of_person", "runs_started_or_owned", "schedules_of_person"]
+def skill_approval_scope(row: ApprovalRequest, call_id: str) -> ColumnElement[bool]:
+    """Constrain both the physical run link and its plan to the approving subject."""
+    return and_(
+        SkillPlanRun.run_id == row.run_id,
+        SkillPlanRun.call_id == call_id,
+        SkillPlanRun.tenant_id == row.tenant_id,
+        SkillPlanRun.org_id == row.org_id,
+        SkillPlanRun.user_id == row.subject_user_id,
+        SkillPlanRun.conversation_id == row.conversation_id,
+        SkillPlan.tenant_id == row.tenant_id,
+        SkillPlan.org_id == row.org_id,
+        SkillPlan.user_id == row.subject_user_id,
+        SkillPlan.conversation_id == row.conversation_id,
+        SkillPlan.call_id == call_id,
+    )
+
+
+__all__ = [
+    "agents_of_person",
+    "runs_started_or_owned",
+    "schedules_of_person",
+    "skill_approval_scope",
+]

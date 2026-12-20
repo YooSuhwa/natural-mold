@@ -21,6 +21,9 @@ documents:
   - path: .agents/skills/verify-moldy/features/hitl-approval.md
     lifecycle: reference/spec
     status: reference
+  - path: .agents/skills/verify-moldy/features/moldy-main.md
+    lifecycle: reference/spec
+    status: reference
   - path: .agents/skills/verify-trigger-admission/SKILL.md
     lifecycle: reference/spec
     status: reference

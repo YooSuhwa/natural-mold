@@ -448,7 +448,14 @@ class _TextProvider(ModelRefusalMiddleware):
             for k, v in request.model_settings.items()
         ):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        from app.agent_runtime.moldy_budget import is_main, prepare, recheck
+
+        main = self.room is None and self.policy.surface == "web_chat" and is_main(request.tools)
+        if main:
+            request = await prepare(request)
         checked = await _request(self.policy, request, self.blocks, self.room, provider=True)
+        if main:
+            recheck(checked)
         if checked.tools:
             model = checked.model
             if self._tool_model is None or self._tool_model[0] is not model:

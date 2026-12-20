@@ -162,7 +162,12 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                 session_factory=self._session_factory,
             ) as permit:
                 live = descriptor.access_class == "live_application_resource"
-                if live and descriptor.resource_arg in ("__team_reference_scope", "__team_memory"):
+                if live and descriptor.resource_arg in (
+                    "__team_reference_scope",
+                    "__team_memory",
+                    "__moldy_main",
+                ):
+                    from app.agent_runtime import moldy_platform, moldy_proposals
                     from app.agent_runtime.delegated_child_control import active_child
                     from app.agent_runtime.tools.memory import MEMORY_TOOL_NAMES, PreparedMemoryTool
                     from app.chat_recovery.fence import current_run_fence
@@ -170,6 +175,17 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                     from app.conversation_reference.tools import REFERENCE_TOOL_NAMES
 
                     memory = descriptor.resource_arg == "__team_memory"
+                    tool_type = PreparedMemoryTool if memory else ConversationReferenceTool
+                    names = MEMORY_TOOL_NAMES if memory else REFERENCE_TOOL_NAMES
+                    if descriptor.resource_arg == "__moldy_main":
+                        tool_type = moldy_platform.PlatformRead
+                        names = frozenset(
+                            {moldy_platform.NAME, moldy_platform.VISUAL, moldy_proposals.NAME}
+                        )
+                        if name == moldy_proposals.NAME and not moldy_proposals.first_choice(
+                            request.state, call
+                        ):
+                            return self._deny(request, LIVE_RESOURCE_NOT_PREPARED)
                     binding = self._lease.binding
                     fence = current_run_fence()
                     if (
@@ -179,10 +195,9 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                         or binding.room_context
                         or binding.independent_job
                         or self._census.participant != "root"
-                        or type(request.tool)
-                        is not (PreparedMemoryTool if memory else ConversationReferenceTool)
+                        or type(request.tool) is not tool_type
                         or request.tool.name != name
-                        or name not in (MEMORY_TOOL_NAMES if memory else REFERENCE_TOOL_NAMES)
+                        or name not in names
                         or not fence
                         or fence.contract_version != 1
                         or (fence.tenant.tenant_id, fence.tenant.org_id, fence.tenant.user_id)

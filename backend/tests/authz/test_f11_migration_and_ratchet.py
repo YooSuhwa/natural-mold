@@ -84,7 +84,14 @@ def test_backfill_snapshot_matches_the_definitions() -> None:
     declared = {d.key: d.hosts for d in registry.all() if d.hosts}
     historical = _load().DEFINITION_HOSTS
     assert "tavily" not in historical
-    assert declared == {**historical, "tavily": ("api.tavily.com",)}
+    calendar = "google_calendar_read_oauth2"
+    assert calendar not in historical
+    assert declared == {
+        **historical,
+        "tavily": ("api.tavily.com",),
+        calendar: ("oauth2.googleapis.com", "www.googleapis.com"),
+    }
+    assert next(d.scopes for d in registry.all() if d.key == calendar) == ("personal",)
     assert next(d.scopes for d in registry.all() if d.key == "tavily") == ("tenant",)
 
 

@@ -258,7 +258,22 @@ ENTRIES = {
     ),
     "services.independent_jobs._accept_authorized_job": (
         "personal",
-        "authorize_independent_target create_conversation admit_chat_execution admit_inbox_post",
+        "authorize_independent_target persist_authorized_job",
+    ),
+    "services.independent_jobs.persist_authorized_job": (
+        "personal",
+        "create_conversation admit_chat_execution admit_inbox_post",
+        "Only an authorized private delegation or a verified main task may write a child job.",
+    ),
+    "routers.moldy.start_work": (
+        "personal",
+        "start_task enqueue_run launch_claimed_input",
+        "Never submit a room conversation as the source of an independent main task.",
+    ),
+    "services.moldy_turns.assign": (
+        "personal",
+        "dispatch enqueue_run launch_claimed_input",
+        "Recheck the persisted private main parent and owner before dispatching a waiting turn.",
     ),
     "services.independent_job_cancellation.cancel_children_for_parent": (
         "personal",

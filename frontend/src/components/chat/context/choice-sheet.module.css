@@ -1,0 +1,17 @@
+.panel {
+  max-height: min(36rem, 86dvh, var(--composer-visible-height, 100dvh));
+  margin-bottom: var(--composer-keyboard-height, 0px);
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.results {
+  overscroll-behavior: contain;
+  scroll-padding-block: 0.5rem;
+  min-height: min(10rem, 24dvh, calc(var(--composer-visible-height, 100dvh) * 0.28));
+}
+
+@media (max-height: 420px) {
+  .panel {
+    max-height: min(100dvh, var(--composer-visible-height, 100dvh));
+  }
+}

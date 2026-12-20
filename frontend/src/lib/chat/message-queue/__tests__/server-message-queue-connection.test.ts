@@ -290,3 +290,15 @@ describe('server message queue: an input failed before a queue read saw it claim
     expect(onClaimedRun).toHaveBeenCalledExactlyOnceWith('run-retry')
   })
 })
+
+it('keeps an unlinked main tool request out of failed or replayable submissions', async () => {
+  const { queue, api } = queueWith(
+    new ApiError(409, 'MOLDY_LINK_REQUIRED', 'Review tool', { position: 0 }),
+  )
+  await queue.enqueue(message('/weather 내일 날씨'))
+  await expect(
+    waitForChatQueueReceipt(queue, 'request-1', new AbortController().signal),
+  ).rejects.toMatchObject({ code: CONNECTION_REQUIRED_OPERATION })
+  expect(queue.getSnapshot().rejectedSubmission).toBeNull()
+  expect(api.list).not.toHaveBeenCalled()
+})

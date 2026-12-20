@@ -7,6 +7,8 @@ import {
 } from '@assistant-ui/react'
 import { describe, expect, it, vi } from 'vitest'
 
+import { render as renderMain } from '../../../../../tests/test-utils'
+import * as client from '@/lib/api/client'
 import { ChatComposerTriggers } from '../chat-composer-triggers'
 import type { ChatCommandDefinition } from '@/lib/chat/commands/chat-command-types'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
@@ -49,8 +51,12 @@ function TriggerAwareInput() {
 function Harness({
   commands,
   onResourceSelect = () => {},
+  selectedCount = 0,
+  scope,
 }: {
+  readonly scope?: string
   readonly commands: readonly ChatCommandDefinition[]
+  readonly selectedCount?: number
   readonly onResourceSelect?: (reference: ResourceContextReference) => void
 }) {
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
@@ -62,6 +68,7 @@ function Harness({
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ChatComposerTriggers
+        inline={scope ? { scope, input: { current: null } } : undefined}
         commands={commands}
         commandAriaLabel="Commands"
         resourceCandidates={[
@@ -71,7 +78,7 @@ function Harness({
             label: '회의록',
           },
         ]}
-        selectedResourceCount={0}
+        selectedResourceCount={selectedCount}
         resourceCategoryLabels={categoryLabels}
         resourceAriaLabel="Resources"
         resourceLimitReason="Limit reached"
@@ -140,6 +147,39 @@ describe('ChatComposerTriggers official trigger integration', () => {
     expect(execute).not.toHaveBeenCalled()
   })
 
+  it('shows the limit only while a resource menu is open, including a filtered menu', async () => {
+    const onSelect = vi.fn()
+    render(<Harness commands={[]} selectedCount={8} onResourceSelect={onSelect} />)
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    expect(screen.queryByText('Limit reached')).not.toBeInTheDocument()
+    for (const value of ['@', '@회']) {
+      fireEvent.change(input, { target: { value, selectionStart: value.length } })
+      const menu = await screen.findByRole('listbox', { name: 'Resources' })
+      expect(menu).toContainElement(screen.getByText('Limit reached'))
+      expect(screen.getAllByRole('option').every((node) => node.matches(':disabled'))).toBe(true)
+      fireEvent.keyDown(input, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByText('Limit reached')).not.toBeInTheDocument())
+    }
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('keeps typing focus when choosing a category and a resource with the mouse', async () => {
+    const onSelect = vi.fn()
+    render(<Harness commands={[]} onResourceSelect={onSelect} />)
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    input.focus()
+    fireEvent.change(input, { target: { value: '@', selectionStart: 1 } })
+    for (const name of ['File', '회의록']) {
+      const row = await screen.findByRole('option', { name })
+      if (fireEvent.mouseDown(row)) row.focus()
+      fireEvent.mouseUp(row)
+      fireEvent.click(row)
+      expect(input).toHaveFocus()
+    }
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(input).toHaveValue(' ')
+  })
+
   it('selects a typed resource without leaving a prompt-only mention token', async () => {
     const onResourceSelect = vi.fn()
     render(<Harness commands={[]} onResourceSelect={onResourceSelect} />)
@@ -157,4 +197,41 @@ describe('ChatComposerTriggers official trigger integration', () => {
     })
     expect(input).toHaveValue(' ')
   })
+})
+
+it('selects a linked skill as resource data from an existing main without agent configuration', async () => {
+  const scope = crypto.randomUUID()
+  const skill = {
+    id: crypto.randomUUID(),
+    kind: 'skill',
+    label: 'docx-document',
+    revision: '7',
+    allowed_intents: ['view'],
+  }
+  const search = vi
+    .spyOn(client, 'apiFetch')
+    .mockResolvedValue({ items: [skill], next_cursor: null })
+  try {
+    const onResourceSelect = vi.fn()
+    renderMain(<Harness scope={scope} commands={[]} onResourceSelect={onResourceSelect} />)
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    fireEvent.change(input, { target: { value: '@docx', selectionStart: 5, selectionEnd: 5 } })
+    expect(await screen.findByRole('option', { name: /docx-document/ })).toBeVisible()
+    expect(JSON.parse(String(search.mock.calls[0][1]?.body))).toMatchObject({
+      conversation_id: scope,
+      trigger: '@',
+      kinds: ['agent', 'skill'],
+      intent_hint: 'view',
+    })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onResourceSelect).toHaveBeenCalledExactlyOnceWith({
+      kind: 'skill',
+      id: skill.id,
+      label: skill.label,
+    })
+    expect(input).toHaveValue(' ')
+  } finally {
+    search.mockRestore()
+  }
 })

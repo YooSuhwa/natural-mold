@@ -23,6 +23,8 @@ MODEL_ENTRY_POINTS = frozenset(
 )
 
 REVIEWED: dict[str, str] = {
+    "services/moldy_private_turn.py": "guarded: inspect_text on entry and reply, "
+    "session-bound policy rechecked before release, text only",
     "services/room_request_routing.py": "guarded: recipient scope and Room text gate",
     "services/room_routing_model.py": "guarded: checked input and a validated routing decision",
     "agent_runtime/runtime/models.py": "agent runs: GuardrailMiddleware + guarded summarizer",

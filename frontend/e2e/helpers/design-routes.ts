@@ -30,6 +30,12 @@ export function designUrl(pattern: string, url: string) {
 type StatefulRoute = { route: string; states: readonly string[] }
 
 export const designRoutes = [
+  { route: '/', ready: 'textarea[aria-label][placeholder], [data-moldy-composer-input="true"]' },
+  {
+    route: '/agents',
+    ready:
+      '[data-agents-ready="true"] [data-empty-kind], [data-agents-ready="true"] a[href^="/agents/"]:not([href^="/agents/new"])',
+  },
   { route: '/skills', ready: '[data-empty-kind="first-use"], table tbody tr' },
   { route: '/approvals', ready: '[role="tabpanel"] > :is(p, ul)' },
   { route: '/settings/organization', ready: '#org-name' },

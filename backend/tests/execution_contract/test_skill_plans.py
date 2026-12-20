@@ -180,13 +180,32 @@ async def resume_worker(db, run, ctx, *, actor_id=None):
         "session",
         "wrong_actor",
         "call_swap",
+        "wrong_binding",
+        "masked_legacy",
+        "wrong_digest",
         "held_during",
+        "engine_missing",
         "revoked_decision",
         "company_before_consent",
     ],
 )
 async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypatch, action):
+    from uuid import UUID
+
+    from langgraph.checkpoint.serde.types import INTERRUPT
+    from langgraph.types import Interrupt
+    from sqlalchemy import event
+
+    from app.conversation_gate.native_fields import _web_request, _web_slot
+    from app.conversation_gate.policy import GatePolicy
+    from app.conversation_gate.web_content import checked_web_channel
+    from app.guardrails.detectors import detect
     from app.skills.execution.skill_adapters import isolated
+
+    postal = UUID("abcde123-456a-4edc-aaaa-aaaaaaaaaaaa")
+
+    def pin_plan(_mapper: object, _connection: object, target: SkillPlan) -> None:
+        target.plan_id = postal
 
     run, fence, ctx, call, current = await fixture(db, tmp_path, monkeypatch)
     invocations = []
@@ -216,17 +235,57 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
             checkpointer=MemorySaver(),
             interrupt_on={"execute_in_skill": True},
         )
-        await graph.ainvoke({"messages": [("user", "clean")]}, config)
+        if action == "approved":
+            event.listen(SkillPlan, "before_insert", pin_plan)
+        try:
+            await graph.ainvoke({"messages": [("user", "clean")]}, config)
+        finally:
+            if action == "approved":
+                event.remove(SkillPlan, "before_insert", pin_plan)
         snapshot = await graph.aget_state(config)
         [interrupt] = [i for task in snapshot.tasks for i in task.interrupts]
         assert not await db.scalar(select(Effect))
         assert interrupt.value["review_configs"][0]["allowed_decisions"] == ["approve", "reject"]
-        if action in {"missing", "session", "call_swap"}:
-            config_row = interrupt.value["review_configs"][0]
+        config_row = interrupt.value["review_configs"][0]
+        issued = await db.scalar(select(SkillPlan))
+        assert issued and issued.call_id == config_row["skill_call_id"]
+        if action == "approved":
+            assert issued.plan_id == postal
+            assert run.tenant_id is not None
+            assert any(hit.entity == "POSTAL_CODE" for hit in detect(str(postal), ["common", "kr"]))
+            ident = "a" * 32
+            payload = {"review_configs": [config_row]}
+            for mode in ("redact", "block"):
+                policy = GatePolicy(run.tenant_id, "enforce", action=mode, surface="web_chat")
+                [saved] = await checked_web_channel(
+                    policy, INTERRUPT, [Interrupt(value=payload, id=ident)], set()
+                )
+                slot = await _web_slot(policy, {"id": ident, "value": payload})
+                public = await _web_request(policy, ident, {**payload, "interrupt_id": ident})
+                assert saved.value == slot["value"] == payload
+                assert public["payload"] == {**payload, "interrupt_id": ident}
+            assert isinstance(config_row["skill_plan"], str)
+            assert all(s not in str(config_row) for s in (str(postal), issued.plan_digest))
+        if action == "reject":
+            config_row["skill_plan"] = [str(issued.plan_id), issued.plan_digest]
+        if action in {
+            "missing",
+            "session",
+            "call_swap",
+            "wrong_binding",
+            "masked_legacy",
+            "wrong_digest",
+        }:
             if action == "missing":
                 del config_row["skill_plan"]
             elif action == "session":
                 config_row["session_consent_eligible"] = True
+            elif action == "wrong_binding":
+                config_row["skill_plan"] = "skill-plan-" + "g" * 64
+            elif action == "masked_legacy":
+                config_row["skill_plan"] = ["[개인정보]", issued.plan_digest]
+            elif action == "wrong_digest":
+                config_row["skill_plan"] = [str(issued.plan_id), "0" * 64]
             else:
                 config_row["skill_call_id"] = "swapped"
             with pytest.raises(service.ApprovalStale):
@@ -274,6 +333,14 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
         if action == "revoked_decision":
             rows[0].decisions = ["reject"]
             await db.commit()
+        if action == "engine_missing":
+            monkeypatch.setattr(isolated.document_images, "local_image_available", lambda _: False)
+        elif not os.getenv("TEST_STUDIO_IMAGE"):
+            monkeypatch.setattr(
+                isolated.document_images,
+                "local_image_available",
+                lambda pin: pin == settings.skill_sandbox_image,
+            )
         if action == "held":
             current[0] = replace(current[0], hold_state="held")
         if action == "tamper":
@@ -300,6 +367,11 @@ async def test_graph_requires_separate_execution_consent(db, tmp_path, monkeypat
                     request,
                     lambda req: pytest.fail("modified command ran"),
                 )
+        elif action == "engine_missing":
+            with pytest.raises(ToolRecoveryBlocked, match="^skill_engine_unavailable$"):
+                await graph.ainvoke(resume, config)
+            assert not invocations
+            assert not await db.scalar(select(Effect))
         elif action in {"held", "tamper", "off", "held_during", "revoked_decision"}:
             with pytest.raises(ToolRecoveryBlocked):
                 await graph.ainvoke(resume, config)

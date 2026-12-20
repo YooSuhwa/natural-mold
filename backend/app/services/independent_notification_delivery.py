@@ -17,7 +17,7 @@ async def lock_job_delivery(
 ) -> bool:
     if not await lock_active_notice_recipient(db, context):
         return False
-    eligible = job_history_candidates(context, current_authz()).with_only_columns(
+    eligible = job_history_candidates(context, current_authz(), lock=True).with_only_columns(
         IndependentChatJob, maintain_column_froms=True
     )
     job = await db.scalar(
@@ -25,9 +25,7 @@ async def lock_job_delivery(
             IndependentChatJob.id == job_id,
             IndependentChatJob.child_conversation_id == conversation_id,
             IndependentChatJob.cancel_requested_at.is_(None),
-        )
-        .with_for_update(read=True, nowait=True)
-        .execution_options(populate_existing=True)
+        ).execution_options(populate_existing=True)
     )
     if job is None:
         return False

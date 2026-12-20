@@ -24,9 +24,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.authz.execution_lock_cursor import LockClass
+from app.authz.moldy_tasks import uses_task_slot
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
-from app.authz.scoping import private_scope_predicate
+from app.authz.scoping import private_scope_predicate, same_private_scope
 from app.config import settings
 from app.conversation_runs.inbox import AgentInput, InboxReceipt, admit_inbox_post
 from app.conversation_runs.sources import PARENT_INSTRUCTION
@@ -125,9 +126,16 @@ async def deliver_result(
         return None
 
     can_post = job.notify_parent and not stopped
+    destination = job.parent_conversation_id
+    if can_post and job.origin == "user":
+        from app.authz.moldy_tasks import continued_execution
+
+        destination = (
+            await continued_execution(db, context, job.parent_conversation_id) or destination
+        )
     if can_post:
         try:
-            await lock_steer_conversation(db, job.parent_conversation_id, context)
+            await lock_steer_conversation(db, destination, context)
         except (AppError, HTTPException) as refused:
             code = refused.status if isinstance(refused, AppError) else refused.status_code
             if code >= 500:
@@ -150,11 +158,23 @@ async def deliver_result(
         await db.flush()
         return None
 
+    if job.origin == "user" and job.notify_parent:
+        from app.authz.moldy_tasks import continued_execution
+
+        current = await continued_execution(db, context, job.parent_conversation_id)
+        if (current or job.parent_conversation_id) != destination:
+            return None
     ready = await _next_result(db, job, context)
     if ready is None:
         return None
     run, follow_up = ready
     receipt: InboxReceipt | None = None
+    managed = None
+    if can_post and job.origin == "user":
+        from app.services.moldy_results import eligible
+
+        managed = await eligible(db, context, job, destination=destination)
+        can_post = managed is not None and not follow_up and run.status == "completed"
     if can_post:
         timed_out = job.timed_out_at is not None and run.status == "canceled" and not follow_up
         status = (
@@ -164,7 +184,11 @@ async def deliver_result(
             if timed_out
             else _ENDED[run.status]
         )
-        if status == "success":
+        if managed:
+            from app.conversation_gate.ingress import RESULT_NOTICE
+
+            text = RESULT_NOTICE
+        elif status == "success":
             text = await task_answer(db, job, context, run_id=run.id)
         elif run.error_code == "team_reply_closed":
             text = "필수 질문에 대한 답변을 반영하지 못해 작업을 종료했습니다."
@@ -174,9 +198,13 @@ async def deliver_result(
             text = "The task's run was cancelled before it finished."
         else:
             text = f"The subagent's run failed ({run.error_code or 'error'})."
-        name = await db.scalar(
-            select(Conversation.agent_name_snapshot).where(
-                Conversation.id == job.child_conversation_id
+        name = (
+            None
+            if managed
+            else await db.scalar(
+                select(Conversation.agent_name_snapshot).where(
+                    Conversation.id == job.child_conversation_id
+                )
             )
         )
         details = {"task-id": str(job.id), "agent-name": name or "subagent", "status": status}
@@ -186,11 +214,12 @@ async def deliver_result(
             receipt = await admit_inbox_post(
                 db,
                 AgentInput(
-                    conversation_id=job.parent_conversation_id,
+                    conversation_id=destination,
                     context=context,
                     source="subagent_result",
                     text=text,
                     delivery_key=f"{job.id}:{run.id}:{status}",
+                    separate_turn=managed is not None,
                     sender=InputSender(job.child_conversation_id, run.id, job.id),
                     details=details,
                 ),
@@ -200,6 +229,10 @@ async def deliver_result(
             if code >= 500:
                 raise
             logger.info("task result not deliverable job_id=%s status=%s", job.id, code)
+    if managed and receipt and receipt.input and receipt.created:
+        from app.services.moldy_results import record
+
+        await record(db, context, managed[0], run.id, receipt.input)
     job.result_owed = follow_up
     job.result_delivered_run_id = run.id
     await db.flush()
@@ -220,8 +253,12 @@ async def deliver_job_result(job_id: uuid.UUID, context: OrgContext) -> None:
         )
         if job is None:
             return
-        parent = job.parent_conversation_id
         receipt = await deliver_result(db, job, context)
+        parent = (
+            receipt.input.conversation_id
+            if receipt and receipt.input
+            else job.parent_conversation_id
+        )
         await db.commit()
     if receipt is not None and receipt.placement == "next_run":
         from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
@@ -340,8 +377,22 @@ _scan_after: uuid.UUID | None = None
 async def recover_task_results() -> None:
     """Deliver what is still owed and stop tasks that ran longer than allowed."""
     global _scan_after
-    if not settings.inbox_agent_sources_enabled:
-        return
+    job, run = IndependentChatJob, ConversationRun
+    managed = (
+        (job.origin == "user")
+        & job.timed_out_at.is_(None)
+        & job.cancel_requested_at.is_(None)
+        & uses_task_slot()
+        & select(run.id)
+        .where(
+            same_private_scope(run, job),
+            run.conversation_id == job.child_conversation_id,
+            run.agent_id == job.child_agent_id,
+            run.is_active,
+            run.status.in_(("queued", "running")),
+        )
+        .exists()
+    )
     query = (
         select(
             IndependentChatJob.id,
@@ -349,7 +400,7 @@ async def recover_task_results() -> None:
             IndependentChatJob.tenant_id,
             IndependentChatJob.user_id,
         )
-        .where(IndependentChatJob.result_owed)
+        .where(or_(managed, job.result_owed) if settings.inbox_agent_sources_enabled else managed)
         .order_by(IndependentChatJob.id)
         .limit(_SCAN)
     )
@@ -377,13 +428,20 @@ async def _recover_job(job_id: uuid.UUID, context: OrgContext) -> None:
         async with tenant_session(context, maker=async_session) as db:
             job = await db.scalar(
                 select(IndependentChatJob)
-                .where(IndependentChatJob.id == job_id)
+                .where(
+                    private_scope_predicate(IndependentChatJob, context),
+                    IndependentChatJob.id == job_id,
+                    IndependentChatJob.cancel_requested_at.is_(None),
+                    IndependentChatJob.timed_out_at.is_(None),
+                    uses_task_slot(),
+                )
                 .with_for_update(skip_locked=True)
                 .execution_options(populate_existing=True)
             )
-            if job is not None and job.timed_out_at is None:
+            if job is not None:
                 await _stop_overdue(db, job, context)
                 await db.commit()
-        await deliver_job_result(job_id, context)
+        if settings.inbox_agent_sources_enabled:
+            await deliver_job_result(job_id, context)
     except Exception:
         logger.exception("task result recovery failed job_id=%s", job_id)

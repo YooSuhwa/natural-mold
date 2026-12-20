@@ -43,6 +43,12 @@ def conversation_trace_scope(cfg: AgentConfig, *, source: str) -> Iterator[None]
         yield
         return
 
+    with private_text_diagnostics():
+        yield
+
+
+@contextmanager
+def private_text_diagnostics() -> Iterator[None]:
     if get_debug() or get_verbose():
         from app.conversation_gate.decisions import GateReason, GateRejected
 

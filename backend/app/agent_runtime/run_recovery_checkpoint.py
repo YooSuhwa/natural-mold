@@ -15,6 +15,7 @@ from langchain_core.messages import (
     convert_to_messages,
 )
 from langgraph.checkpoint.base import CheckpointTuple
+from langgraph.types import Overwrite
 
 from app.agent_runtime.chat_steer_model_delivery import run_receipt, steer_message_id
 from app.agent_runtime.model_input_receipt import text_digest
@@ -59,7 +60,8 @@ async def bind_recoverable_state_input(
     payload: Any, run_id: str | None, agent: Any, config: dict[str, Any]
 ) -> Any:
     """Normal chat sends a state dictionary. Bind its human before graph admission."""
-    if current_run_fence() is None:
+    fence = current_run_fence()
+    if fence is None:
         return payload
     if (
         not isinstance(payload, dict)
@@ -75,6 +77,25 @@ async def bind_recoverable_state_input(
         prior = (before.values or {}).get("messages", [])
         if any(message.id == supplied_id for message in prior):
             messages[0].response_metadata[_INPUT_RUN_KEY] = "existing-message"
+        elif (
+            (retry := fence.retry_origin)
+            and supplied_id == retry.input_id
+            and not before.interrupts
+            and (head := before.config.get("configurable"))
+            and head.get("thread_id") == str(fence.conversation_id)
+            and not head.get("checkpoint_ns")
+            and (before.metadata or {}).get(CHECKPOINT_TENANT_KEY) == str(fence.tenant.tenant_id)
+            and (before.metadata or {}).get("moldy_run_id") == retry.failed_run_id
+            and fence.return_sources is not None
+            and prior
+            and isinstance(last := prior[-1], HumanMessage)
+            and not last.name
+            and STEER_INPUT_MARKER not in last.response_metadata
+            and last.id == retry.failed_input_id
+            and last.response_metadata.get(_INPUT_RUN_KEY, retry.failed_run_id)
+            == retry.failed_run_id
+        ):
+            return {"messages": Overwrite(value=[*prior[:-1], *messages])}
     return {"messages": messages}
 
 

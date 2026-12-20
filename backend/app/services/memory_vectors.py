@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.audit_actions import MEMORY_VECTOR_MODEL_UPDATE
 from app.authz.company_catalog import company_tier
+from app.authz.memory_scope import disabled_memory_owners
 from app.authz.org_context import OrgContext
 from app.exceptions import AppError, ValidationError
 from app.jobs import service as jobs
@@ -210,7 +211,11 @@ async def _counts(
     total = await db.scalar(
         select(func.count())
         .select_from(MemoryRecord)
-        .where(MemoryRecord.tenant_id == tenant_id, MemoryRecord.status.in_(_INDEXED))
+        .where(
+            MemoryRecord.tenant_id == tenant_id,
+            MemoryRecord.status.in_(_INDEXED),
+            MemoryRecord.user_id.not_in(disabled_memory_owners()),
+        )
     )
     vectors = (
         select(func.count())
@@ -229,6 +234,7 @@ async def _counts(
         .where(
             MemoryEmbedding.tenant_id == tenant_id,
             same,
+            MemoryRecord.user_id.not_in(disabled_memory_owners()),
             MemoryRecord.status.in_(_INDEXED),
         )
     )

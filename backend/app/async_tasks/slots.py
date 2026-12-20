@@ -37,6 +37,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_lock_cursor import LockClass
+from app.authz.moldy_tasks import uses_task_slot
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
 from app.authz.organization_execution_locks import lock_run_capacity_last
@@ -68,7 +69,7 @@ def start_time(db: AsyncSession, run_id: uuid.UUID) -> ColumnElement[datetime]:
             ConversationRun,
             ConversationRun.conversation_id == IndependentChatJob.child_conversation_id,
         )
-        .where(ConversationRun.id == run_id, IndependentChatJob.origin == "agent")
+        .where(ConversationRun.id == run_id, uses_task_slot())
         .exists()
     )
     parked = literal(PARKED_UNTIL, type_=DateTime(timezone=True))
@@ -140,7 +141,7 @@ async def parent_of_run(
         )
         .where(
             ConversationRun.id == run_id,
-            IndependentChatJob.origin == "agent",
+            uses_task_slot(),
             private_scope_predicate(IndependentChatJob, context),
         )
     )
@@ -284,7 +285,7 @@ async def _recover_owner(context: OrgContext, jobs: dict[uuid.UUID, uuid.UUID]) 
                 IndependentChatJob,
                 and_(
                     IndependentChatJob.child_conversation_id == ConversationRun.conversation_id,
-                    IndependentChatJob.origin == "agent",
+                    uses_task_slot(),
                     private_scope_predicate(IndependentChatJob, context),
                 ),
             )

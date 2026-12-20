@@ -99,7 +99,11 @@ async def job_request(db: AsyncSession, launch: AsyncMock) -> JobRequest:
 async def test_replaying_handoff_after_parent_finishes_keeps_one_durable_child(
     db: AsyncSession, client: AsyncClient, job_request: JobRequest, launch: AsyncMock
 ) -> None:
+    from app.async_tasks import slots
+    from tests.authz.unit_scope_fixture import unit_context
+
     first = await job_request.create(client)
+    assert await slots.parent_of_run(db, unit_context(TEST_USER_ID), first.child_run_id) is None
     parent = await db.get(ConversationRun, job_request.run_id)
     assert parent is not None
     await transition_run(db, parent, "completed")

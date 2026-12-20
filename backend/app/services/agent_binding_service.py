@@ -16,6 +16,7 @@ from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tre
 from app.authz.attach_candidates import shared_attachable
 from app.authz.audit_actions import DELEGATION_REATTACH
 from app.authz.company_catalog import model_scope
+from app.authz.moldy_scope import unmanaged_agent
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate, resource_candidates
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
@@ -100,6 +101,7 @@ async def _validate_sub_agent_ids_owned(
             Agent.id.in_(sub_agent_ids),
             private_scope_predicate(Agent, context),
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            unmanaged_agent(),
         )
     )
     valid = await _widen(db, context, "agent", sub_agent_ids, {row[0] for row in result.all()})

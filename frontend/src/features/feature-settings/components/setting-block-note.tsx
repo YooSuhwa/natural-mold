@@ -21,6 +21,7 @@ export const KNOWN_FEATURES = new Set([
   'projects.rooms.max_spend_usd',
   'projects.rooms.allow_unmeasured_cost',
   'chat.execution_contract',
+  'chat.moldy_main',
   'chat.steer',
   'chat.past_conversations',
   'chat.goals',

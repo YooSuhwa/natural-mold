@@ -24,6 +24,7 @@ from langchain.agents.middleware import AgentMiddleware
 from app.agent_runtime.chat_steer_middleware import root_steer_middleware
 from app.agent_runtime.lease_model_factory import LeaseModelSpec
 from app.agent_runtime.message_utils import RuntimeMessage, convert_to_langchain_messages
+from app.agent_runtime.moldy_platform import Reader
 from app.agent_runtime.omitted_media import OmittedMediaMiddleware
 from app.agent_runtime.prepared_run_input_policy import unsupported
 from app.agent_runtime.prepared_run_inputs import PreparationInputs, PreparedGuardrails
@@ -66,9 +67,9 @@ _STORED_SKILL_RULES = (
     "\n\n## 스킬 사용 규칙\n"
     "스킬을 사용할 때는 반드시 read_file 도구로 SKILL.md를 먼저 읽고 "
     "그 안의 지시를 직접 따르세요. "
-    "task 도구의 subagent_type에 스킬 이름을 넣지 마세요. "
-    "task 도구를 사용할 때 subagent_type은 task 도구 설명에 표시된 "
-    "available subagent types 중 하나여야 합니다."
+    "task의 subagent_type에 스킬 이름을 넣지 마세요. "
+    "subagent_type은 task 설명에 표시된 "
+    "available subagent types 목록에서 고르세요."
 )
 
 DELTA_CHANNELS: tuple[str, ...] = ("files", "messages")
@@ -106,6 +107,9 @@ class PreparedRunSources:
     team_agents: frozenset[UUID] = frozenset()
     references: ReferenceScope | None = None
     team_memory: str | None = None
+    main_read: Reader | None = None
+    main_tools: bool = False
+    main_proposals: bool = False
 
 
 def _guardrails(sources: PreparedRunSources) -> PreparedGuardrails | None:
@@ -399,9 +403,19 @@ def build_preparation_inputs(
             prepared=True,
         )
         prompt += "\n\n" + bindings.memory_tool_instruction_prompt(user_scope=True)
+    if sources.main_read:
+        from app.agent_runtime.moldy_platform import PROMPT
+
+        if not interactive or cfg.run_path != "chat" or cfg.goal_followup:
+            raise unsupported("moldy_main")
+        prompt += "\n\n" + PROMPT
     root_tools = prepared_tool_set(
         readable_goal_tool_configs(configs) if cfg.goal_followup else configs,
         memory_tools=memory_tools,
+        main_read=sources.main_read,
+        main_tools=sources.main_tools,
+        main_proposals=sources.main_proposals,
+        company_policy=cfg.tool_risk,
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
         stored_policy=_stored(cfg),
@@ -412,6 +426,11 @@ def build_preparation_inputs(
         background_member=cfg.independent_job,
         references=sources.references if split else None,
     )
+    if sources.main_proposals:
+        from app.agent_runtime import moldy_proposals
+
+        if moldy_proposals.NAME in root_tools.names:
+            prompt += "\n\n" + moldy_proposals.PROMPT
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (
         _child_specs(sources, bindings, split=split) if allow_children else ([], {}, [])
@@ -525,7 +544,7 @@ def build_preparation_inputs(
             for group in [root_tools, *child_sets]
             for item in group.origins
             if item.resource_arg
-            in ("__team_conversation", "__team_reference_scope", "__team_memory")
+            in ("__team_conversation", "__team_reference_scope", "__team_memory", "__moldy_main")
         },
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,

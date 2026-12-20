@@ -18,7 +18,12 @@ export function canAppendAgUiTurn(snapshot: WireChatSnapshot): boolean {
       (message) =>
         message.role === 'user' || (message.role === 'assistant' && !message.toolCalls?.length),
     ) &&
-    snapshot.messageLinks.every((link) => !link.siblingCheckpointIds?.length)
+    snapshot.messageLinks.every(
+      (link) =>
+        !link.siblingCheckpointIds?.length &&
+        !link.referenceLabels?.length &&
+        !link.agentResults?.length,
+    )
   )
 }
 

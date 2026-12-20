@@ -8,7 +8,13 @@ import { MoldyAgUiAgent, type LocalSendFailure } from './moldy-agent'
 
 import type { BudgetRecovery } from '@/lib/types/usage'
 
+import type { MainContext } from './moldy-agent-input'
+
+import { useMainBinding } from './main-conversation'
+
 interface ChatSessionOptions {
+  readonly main?: MainContext
+  readonly onMainConflict?: (text: string) => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly onQuotaDenied?: (stop: BudgetRecovery) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
@@ -27,6 +33,8 @@ function createChatConnection(initial: ChatSessionOptions) {
   let current = initial
   const { conversationId } = initial
   const agent = new MoldyAgUiAgent({
+    main: initial.main,
+    onMainConflict: initial.onMainConflict,
     conversationId,
     gateNotice: (notice) => current.gateNotice?.(notice) ?? notice,
     workflowDraftRevision: () => current.workflowDraftRevision,
@@ -73,7 +81,14 @@ function createChatConnection(initial: ChatSessionOptions) {
 }
 
 export function useChatSession(options: ChatSessionOptions) {
-  const [connection] = useState(() => createChatConnection(options))
+  const binding = useMainBinding(options.conversationId)
+  const [connection] = useState(() =>
+    createChatConnection({
+      ...options,
+      main: binding?.main,
+      onMainConflict: binding?.onMainConflict,
+    }),
+  )
   useLayoutEffect(() => {
     connection.update(options)
   }, [connection, options])
@@ -92,4 +107,25 @@ export function useChatSession(options: ChatSessionOptions) {
   }, [connection])
 
   return connection
+}
+
+export async function submitDraftMessage(
+  conversationId: string,
+  main: MainContext | undefined,
+  input: {
+    composerRefs?: import('./composer-refs').ComposerRefs
+    resourceContext?: {
+      readonly resources: readonly import('@/lib/chat/context/resource-context').ResourceContextReference[]
+    }
+    id: string
+    text: string
+    attachmentIds: readonly string[]
+  },
+) {
+  const agent = new MoldyAgUiAgent({ conversationId, main })
+  try {
+    return await agent.submitQueuedInput(input, 'enqueue', input.id)
+  } finally {
+    agent.dispose()
+  }
 }

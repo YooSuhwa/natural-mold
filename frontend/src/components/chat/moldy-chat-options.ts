@@ -13,6 +13,7 @@ export interface ConversationHistoryStatus {
   conversationId: string
   source?: MessagesEnvelope['conversation_source']
   runId?: string
+  runStatus?: string
   messageCount: number
   ready: boolean
   loading: boolean

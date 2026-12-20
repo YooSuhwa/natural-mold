@@ -1686,7 +1686,13 @@ class E2EScriptedChatModel(BaseChatModel):
                 "다음 제품 회의 일정을 알려줘": "다음 제품 회의는 월요일 오전 10시입니다.",
             }.get(human_text, "요청하신 내용을 확인했어요.")
         for example in EXAMPLES.values():
-            if human_text.strip().rstrip(".!?") == example["meetingPrompt"].rstrip(".!?"):
+            meeting = example["meetingPrompt"]
+            mention = "@" + example["agent"]
+            if human_text.strip().rstrip(".!?") in {
+                meeting.rstrip(".!?"),
+                f"{mention} {meeting}".rstrip(".!?"),
+                f"{meeting} {mention}",
+            }:
                 items = [f"{i}. {item}" for i, item in enumerate(example["agendaItems"], 1)]
                 content = example["agenda"] + "\n\n" + "\n".join(items)
                 break

@@ -8,10 +8,12 @@ import type {
 export function ResourceContextChips({
   references,
   labels,
+  selectionLabel,
   removeLabel,
   onRemove,
 }: {
   readonly references: readonly ResourceContextReference[]
+  readonly selectionLabel?: string | ((reference: ResourceContextReference) => string)
   readonly labels: Readonly<Record<ResourceContextKind, string>>
   readonly removeLabel: (label: string) => string
   readonly onRemove: (reference: ResourceContextReference) => void
@@ -28,7 +30,13 @@ export function ResourceContextChips({
             className="moldy-muted-panel inline-flex min-w-0 items-center gap-1.5 px-2 py-1 text-xs"
             data-resource-context-kind={reference.kind}
           >
-            <span className="shrink-0 text-muted-foreground">{labels[reference.kind]}</span>
+            <span className="shrink-0 text-muted-foreground">
+              {'document_selection' in reference && reference.document_selection && selectionLabel
+                ? typeof selectionLabel === 'string'
+                  ? selectionLabel
+                  : selectionLabel(reference)
+                : labels[reference.kind]}
+            </span>
             <span className="max-w-40 truncate font-medium text-foreground">{label}</span>
             <button
               type="button"

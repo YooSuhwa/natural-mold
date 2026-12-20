@@ -25,6 +25,7 @@ const EMPTY_DIRECTIVE_FORMATTER: Unstable_DirectiveFormatter = {
 }
 
 export function ResourceContextPopover({
+  suggestions,
   candidates,
   selectedCount,
   categoryLabels,
@@ -32,6 +33,7 @@ export function ResourceContextPopover({
   limitReason,
   onSelect,
 }: {
+  readonly suggestions?: import('./inline-choices').Suggestions
   readonly candidates: readonly ResourceContextCandidate[]
   readonly selectedCount: number
   readonly categoryLabels: Readonly<Record<ResourceContextKind, string>>
@@ -41,15 +43,46 @@ export function ResourceContextPopover({
 }) {
   const atLimit = selectedCount >= MAX_RESOURCE_CONTEXT_REFERENCES
   const mention = unstable_useMentionAdapter({
-    categories: createResourceMentionCategories(candidates, categoryLabels),
+    categories: [
+      ...(suggestions?.agents.length
+        ? [
+            {
+              id: 'moldy-agent',
+              label: suggestions.category,
+              items: suggestions.agents.map((item) => ({
+                id: 'agent:' + item.id,
+                type: 'agent',
+                label: item.label,
+                description: [item.subtitle, item.id.slice(0, 6)].filter(Boolean).join(' · '),
+              })),
+            },
+          ]
+        : []),
+      ...createResourceMentionCategories(
+        suggestions
+          ? [...candidates.filter((item) => item.kind !== 'skill'), ...suggestions.skills]
+          : candidates,
+        categoryLabels,
+      ),
+    ],
     includeModelContextTools: false,
     formatter: EMPTY_DIRECTIVE_FORMATTER,
     onInserted: (item) => {
+      const agent = suggestions?.agents.find((agent) => 'agent:' + agent.id === item.id)
+      if (agent && suggestions && !atLimit) {
+        suggestions.select(agent)
+        return
+      }
       const reference = resourceReferenceFromTriggerMetadata(item.metadata)
       if (reference && !atLimit) onSelect(reference)
     },
   })
 
+  const limitNotice = atLimit ? (
+    <p role="status" className="px-2.5 py-2 text-xs text-muted-foreground">
+      {limitReason}
+    </p>
+  ) : null
   return (
     <ComposerPrimitive.Unstable_TriggerPopover
       char="@"
@@ -61,37 +94,44 @@ export function ResourceContextPopover({
       )}
     >
       <ComposerPrimitive.Unstable_TriggerPopover.Directive {...mention.directive} />
-      {atLimit ? <p className="px-2.5 py-2 text-xs text-muted-foreground">{limitReason}</p> : null}
       <ComposerPrimitive.Unstable_TriggerPopoverCategories>
-        {(categories) =>
-          categories.map((category) => (
-            <ComposerPrimitive.Unstable_TriggerPopoverCategoryItem
-              key={category.id}
-              categoryId={category.id}
-              disabled={atLimit}
-              className="flex w-full px-2.5 py-2 text-left text-sm font-medium transition-colors hover:bg-accent data-highlighted:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {category.label}
-            </ComposerPrimitive.Unstable_TriggerPopoverCategoryItem>
-          ))
-        }
+        {(categories) => (
+          <>
+            {limitNotice}
+            {categories.map((category) => (
+              <ComposerPrimitive.Unstable_TriggerPopoverCategoryItem
+                key={category.id}
+                categoryId={category.id}
+                disabled={atLimit}
+                onMouseDown={(event) => event.preventDefault()}
+                className="flex w-full px-2.5 py-2 text-left text-sm font-medium transition-colors hover:bg-accent data-highlighted:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {category.label}
+              </ComposerPrimitive.Unstable_TriggerPopoverCategoryItem>
+            ))}
+          </>
+        )}
       </ComposerPrimitive.Unstable_TriggerPopoverCategories>
       <ComposerPrimitive.Unstable_TriggerPopoverItems>
-        {(items) =>
-          items.map((item) => (
-            <ComposerPrimitive.Unstable_TriggerPopoverItem
-              key={item.id}
-              item={item}
-              disabled={atLimit}
-              className="flex w-full flex-col px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent data-highlighted:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <span className="font-medium text-foreground">{item.label}</span>
-              {item.description ? (
-                <span className="text-xs text-muted-foreground">{item.description}</span>
-              ) : null}
-            </ComposerPrimitive.Unstable_TriggerPopoverItem>
-          ))
-        }
+        {(items) => (
+          <>
+            {limitNotice}
+            {items.map((item) => (
+              <ComposerPrimitive.Unstable_TriggerPopoverItem
+                key={item.id}
+                item={item}
+                disabled={atLimit}
+                onMouseDown={(event) => event.preventDefault()}
+                className="flex w-full flex-col px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent data-highlighted:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <span className="font-medium text-foreground">{item.label}</span>
+                {item.description ? (
+                  <span className="text-xs text-muted-foreground">{item.description}</span>
+                ) : null}
+              </ComposerPrimitive.Unstable_TriggerPopoverItem>
+            ))}
+          </>
+        )}
       </ComposerPrimitive.Unstable_TriggerPopoverItems>
     </ComposerPrimitive.Unstable_TriggerPopover>
   )

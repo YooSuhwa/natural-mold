@@ -61,6 +61,8 @@ async def _decide_agent(
     if credential is not None and credential.user_id != llm_identity.credential_subject_user_id:
         access = AgentCredentialAccess(context, llm_identity)
         await llm_credential_delegated(credential, agent, access)
+    if agent.is_moldy_managed is True:
+        return ()
     return tuple(link.sub_agent for link in plan.sub_agent_links if link.sub_agent is not None)
 
 

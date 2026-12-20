@@ -48,6 +48,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.web_change_receipt import WebChangeReceipt
+from app.schemas.moldy import MainContext
 from app.services.ag_ui_queue_edit import public_queue_edit
 from app.services.ag_ui_request_digest import ReceiptDigests, ag_ui_request_digest, receipt_digests
 
@@ -83,6 +84,7 @@ class Change:
     run_id: UUID | None = None
     queue_if_completed: bool = False
     work: WorkAddress | None = None
+    main: MainContext | None = None
 
     @property
     def independent(self) -> bool:
@@ -103,6 +105,7 @@ class Change:
                 self.run_id,
                 self.queue_if_completed,
                 self.work,
+                *((self.main.model_dump_json(),) if self.main else ()),
             )
         ]
 
@@ -240,7 +243,9 @@ async def _basis(
         if row
         else None,
     )
-    if (basis.policies or change.work) and not settings.conversation_gate_web_enabled:
+    if (
+        basis.policies or change.work or change.main
+    ) and not settings.conversation_gate_web_enabled:
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
     if basis.policies:
         if run and (not target or target.mode == "off"):
@@ -416,8 +421,11 @@ async def prepare_change(
         lock_owned_conversation,
         require_queue_executable,
     )
+    from app.services.moldy_context import resolve_main_target
 
     cid = change.conversation_id
+    if not change.work:
+        await resolve_main_target(db, ctx, cid, change.main)
     if (change.work is None) != (lock_work is None):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     conversation = await require_private_conversation(db, cid, ctx)
@@ -449,7 +457,7 @@ async def prepare_change(
     source = admission_policy_for_input(row, ctx) if row else None
     target = admission_policy_for_run(run.metadata_json, ctx.tenant_id) if run else None
     protected = any(p and p.mode != "off" for p in (source, target, current))
-    if not protected and not prior and not change.work:
+    if not protected and not prior and not change.work and not change.main:
         return None
     await _enabled(db, ctx, change)
     scope = GateScope.from_context(
@@ -499,6 +507,8 @@ async def prepare_change(
                 raise HTTPException(404, "Conversation not found")
             await require_agent_run(ctx, conversation.agent_id)
             await _enabled(db, ctx, change)
+        if change.main:
+            await resolve_main_target(db, ctx, cid, change.main, lock=True)
         if change.work and change.independent:
             await lock_owned_conversation(
                 db, conversation_id=change.work.parent_conversation_id, context=ctx

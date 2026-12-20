@@ -154,6 +154,7 @@ class AgentInput:
     delivery_key: str
     sender: InputSender
     details: Mapping[str, str] = field(default_factory=dict)
+    separate_turn: bool = False
 
 
 type InboxPost = UserMessage | UserSteer | StartedInput | AgentInput
@@ -220,6 +221,11 @@ def inbox_gate_value(post: InboxPost) -> tuple[GateScope, dict[str, JsonValue]]:
             "details": dict(post.details),
         }
     path = post.gate_path if isinstance(post, UserMessage) else "unintegrated"
+    if isinstance(post, AgentInput) and post.separate_turn:
+        if post.source != SUBAGENT_RESULT:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        path = "web_ingress"
+        body["separate_turn"] = True
     if isinstance(post, UserSteer) and post.change_binding is not None:
         path = "web_ingress"
         body["change_binding"] = post.change_binding
@@ -255,6 +261,13 @@ def delivery_id(source: str, delivery_key: str) -> uuid.UUID:
 
 async def admit_inbox_post(db: AsyncSession, post: InboxPost) -> InboxReceipt:
     scope, body = inbox_gate_value(post)
+    if isinstance(post, AgentInput) and post.separate_turn:
+        from app.conversation_gate.ingress import admit_result_notice
+        from app.conversation_gate.policy import current_web_ingress_policy
+
+        policy = await current_web_ingress_policy(db, scope.tenant_id)
+        proof = await admit_result_notice(policy, scope, body)
+        return await post_to_inbox(db, post, admitted=proof, policy_version=policy.version)
     return await post_to_inbox(db, post, admitted=admit_unenforced(scope, body))
 
 
@@ -382,8 +395,8 @@ async def _require_sender(db: AsyncSession, post: AgentInput, target: Conversati
     """The sender is what its source says it is, and belongs to the same owner.
 
     A parent's follow-up goes only to the hidden conversation of a job that parent
-    started; a job's result only to the conversation that started it. Nothing else enters
-    a job's conversation, and a message between conversations stays with one owner.
+    started. A result goes to its parent or its proven active main successor.
+    Nothing else enters a job's conversation. Conversations share one owner.
     """
     sender = post.sender
     if target.source == ROOM_SOURCE:
@@ -408,6 +421,39 @@ async def _require_sender(db: AsyncSession, post: AgentInput, target: Conversati
                 origin.exists(),
             )
         )
+        if job is None and post.source == SUBAGENT_RESULT and post.separate_turn:
+            from app.conversation_gate.ingress import RESULT_NOTICE
+            from app.services.independent_job_runs import current_job_run
+            from app.services.moldy_results import eligible
+
+            original = await db.scalar(
+                select(IndependentChatJob).where(
+                    private_scope_predicate(IndependentChatJob, post.context),
+                    IndependentChatJob.id == sender.task_id,
+                    IndependentChatJob.child_conversation_id == child,
+                    IndependentChatJob.parent_agent_id == target.agent_id,
+                    IndependentChatJob.origin == "user",
+                    origin.exists(),
+                )
+            )
+            if (
+                original
+                and original.result_owed
+                and sender.run_id
+                and post.text == RESULT_NOTICE
+                and post.details
+                == {
+                    "task-id": str(original.id),
+                    "agent-name": "subagent",
+                    "status": "success",
+                }
+                and (latest := await current_job_run(db, original, post.context))
+                and latest.id == sender.run_id
+                and latest.status == "completed"
+                and post.delivery_key == f"{original.id}:{sender.run_id}:success"
+                and await eligible(db, post.context, original, destination=target.id)
+            ):
+                return
         if job is None:
             raise _not_found()
         return
@@ -459,15 +505,20 @@ async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
     if delivered is not None:
         return delivered
     target.memory_external_content_at = target.memory_external_content_at or datetime.now(UTC)
-    steer = await admit_agent_steer(
-        db,
-        conversation=target,
-        context=post.context,
-        source=post.source,
-        text=text,
-        client_request_id=delivery_id(post.source, post.delivery_key),
-        delivery_key=post.delivery_key,
-        sender=post.sender,
+    separate = post.source == SUBAGENT_RESULT and post.separate_turn
+    steer = (
+        None
+        if separate
+        else await admit_agent_steer(
+            db,
+            conversation=target,
+            context=post.context,
+            source=post.source,
+            text=text,
+            client_request_id=delivery_id(post.source, post.delivery_key),
+            delivery_key=post.delivery_key,
+            sender=post.sender,
+        )
     )
     if steer is not None:
         return InboxReceipt(_steer_placement(steer), True, steer=steer)
@@ -481,7 +532,7 @@ async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
         input_payload={"messages": [{"role": "user", "content": text, "id": str(input_id)}]},
         attachment_ids=[],
         checkpoint_id=None,
-        priority=0,
+        priority=-1 if separate else 0,
         input_id=input_id,
         sender=post.sender,
         delivery_key=post.delivery_key,

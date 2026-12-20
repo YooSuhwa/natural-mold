@@ -43,8 +43,9 @@ from app.approvals.recording import pause, waiting_interrupts
 from app.approvals.service import RunOrigin
 from app.approvals.triggers import TriggerAwaitingApproval
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
+from app.authz.org_context import OrgContext
 from app.authz.trigger_scope import require_trigger_actor
-from app.database import SessionTenant, async_session, platform_session, tenant_session
+from app.database import async_session, platform_session, tenant_session
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
@@ -154,17 +155,17 @@ async def _resolve_fallback_chain(db, fallback_list):
     return chain or None
 
 
-async def _trigger_tenant(trigger_uuid: uuid.UUID) -> SessionTenant | None:
-    """8.9: the scheduler resolves the trigger row's company, then runs in it."""
+async def _trigger_tenant(trigger_uuid: uuid.UUID) -> OrgContext | None:
+    """Open the worker session in the persisted owner's company and organization."""
     async with platform_session("scheduler.trigger_dispatch", maker=async_session) as db:
         row = (
             await db.execute(
-                select(AgentTrigger.tenant_id, AgentTrigger.user_id).where(
+                select(AgentTrigger.org_id, AgentTrigger.tenant_id, AgentTrigger.user_id).where(
                     AgentTrigger.id == trigger_uuid
                 )
             )
         ).one_or_none()
-    return None if row is None else SessionTenant(row.tenant_id, row.user_id)
+    return None if row is None else OrgContext(row.org_id, row.tenant_id, row.user_id)
 
 
 async def execute_trigger(

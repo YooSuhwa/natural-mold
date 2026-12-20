@@ -17,12 +17,14 @@ from typing import Any
 
 from langchain_core.tools import BaseTool
 
+from app.agent_runtime.moldy_platform import Reader
 from app.agent_runtime.prepared_run_input_policy import unsupported
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
 from app.agent_runtime.tool_access_policy import ToolOrigin
 from app.agent_runtime.tool_factory import create_builtin_tool
 from app.config import settings
 from app.conversation_reference.queries import ReferenceScope
+from app.guardrails.tool_risk import ToolRiskPolicy, blocked_names
 
 TEMPORAL_BUILTIN_KEYS = (
     "builtin:current_datetime",
@@ -59,6 +61,50 @@ def _references(config: Mapping[str, Any]) -> list[str]:
     return refs
 
 
+def append_main_tools(
+    tools: list[BaseTool],
+    main_read: Reader,
+    main_tools: bool,
+    company_policy: ToolRiskPolicy | None,
+    *,
+    main_proposals: bool = False,
+) -> list[ToolOrigin]:
+    """Use the same reviewed tools for prepared and document-capable main runs."""
+    from app.agent_runtime import moldy_platform
+
+    origins: list[ToolOrigin] = []
+    if main_tools:
+        for key in ("builtin:web_search", "builtin:web_scraper"):
+            public_tool = create_builtin_tool(key, cited=True)
+            if public_tool is None or public_tool.name in {t.name for t in tools}:
+                continue
+            if company_policy and public_tool.name in blocked_names(company_policy, [public_tool]):
+                continue
+            tools.append(public_tool)
+            origins.append(ToolOrigin(public_tool.name, "builtin", key))
+    private_tools = [moldy_platform.tool(main_read)]
+    if main_tools:
+        private_tools.append(moldy_platform.visual_tool(main_read))
+        if main_proposals:
+            private_tools.append(moldy_platform.proposal_tool(main_read))
+    for private in private_tools:
+        if private.name in {t.name for t in tools}:
+            raise unsupported("moldy_main")
+        if company_policy and private.name in blocked_names(company_policy, [private]):
+            continue
+        tools.append(private)
+        origins.append(
+            ToolOrigin(
+                private.name,
+                "app",
+                private.name,
+                access_class="live_application_resource",
+                resource_arg="__moldy_main",
+            )
+        )
+    return origins
+
+
 def prepared_tool_set(
     tool_configs: Iterable[Mapping[str, Any]],
     *,
@@ -72,6 +118,10 @@ def prepared_tool_set(
     split: bool = False,
     background_member: bool = False,
     references: ReferenceScope | None = None,
+    main_read: Reader | None = None,
+    main_tools: bool = False,
+    main_proposals: bool = False,
+    company_policy: ToolRiskPolicy | None = None,
     memory_tools: Sequence[BaseTool] = (),
 ) -> PreparedToolSet:
     """Build the selected tool set once, before the marker, with closed origins."""
@@ -131,6 +181,14 @@ def prepared_tool_set(
                 tool.name,
                 access_class="live_application_resource",
                 resource_arg="__team_memory",
+            )
+        )
+    if main_read:
+        if subject or background_member:
+            raise unsupported("moldy_main")
+        origins.extend(
+            append_main_tools(
+                tools, main_read, main_tools, company_policy, main_proposals=main_proposals
             )
         )
     if references is not None:

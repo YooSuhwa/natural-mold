@@ -9,14 +9,29 @@ from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.models.agent import Agent
 from app.models.conversation import ROOM_SOURCE, Conversation
-from app.models.memory import MEMORY_APPROVAL_CHANNELS, MemoryProposal, MemoryRecord
+from app.models.memory import (
+    MEMORY_APPROVAL_CHANNELS,
+    MemoryProposal,
+    MemoryRecord,
+    UserMemorySettings,
+)
+
+
+def disabled_memory_owners() -> Select[tuple[UUID]]:
+    return select(UserMemorySettings.user_id).where(
+        or_(
+            UserMemorySettings.memory_enabled.is_(False),
+            UserMemorySettings.memory_read_enabled.is_(False),
+            UserMemorySettings.approval_mode == "off",
+        )
+    )
 
 
 def _agent_parent(

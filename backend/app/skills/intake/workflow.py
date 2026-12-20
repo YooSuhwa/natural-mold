@@ -519,7 +519,13 @@ async def matches_installation(db, skill, row, item):
         return False
 
 
-async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
+async def confirm(
+    db, ctx, row, proof, authz, user, *, unpack=False, commit_now=True, managed_agent_id=None
+):
+    if managed_agent_id is not None and (
+        row.source != "marketplace" or commit_now or proof.confirmed or row.target_id
+    ):
+        raise conflict()
     if unpack != (row.source_ref.get("purpose") == "draft"):
         raise conflict()
     if row.state == "committed":
@@ -574,7 +580,13 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
         from .sources import Market, market
 
         skill, created, extra, review_plan, market_installation = await market(
-            db, ctx, user, authz, Market.model_validate(row.source_ref["market"]), apply=row
+            db,
+            ctx,
+            user,
+            authz,
+            Market.model_validate(row.source_ref["market"]),
+            apply=row,
+            managed_agent_id=managed_agent_id,
         )
     elif row.source == "builder":
         from .sources import Builder, draft
@@ -653,8 +665,9 @@ async def confirm(db, ctx, row, proof, authz, user, *, unpack=False):
         await db.flush()
         await complete_skill(db, ctx, review_plan, market_installation, skill)
     await audit(db, row, "committed", ctx.user_id)
-    await db.commit()
-    shutil.rmtree(stage(row).parent, ignore_errors=True)
+    if commit_now:
+        await db.commit()
+        shutil.rmtree(stage(row).parent, ignore_errors=True)
     return row.result, created
 
 

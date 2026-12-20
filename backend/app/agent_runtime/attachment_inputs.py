@@ -27,6 +27,7 @@ import io
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -222,28 +223,61 @@ class _PdfEncryptedError(Exception):
     pass
 
 
-def _read_pdf(path: Path, scans: dict[int, str] | None = None) -> tuple[str, bool]:
+@dataclass(slots=True)
+class _PdfCoverage:
+    missing: list[int] = field(default_factory=list)
+    cutoff: int | None = None
+    last: int = 0
+
+    def notice(self) -> str:
+        parts = []
+        if self.missing:
+            pages = ", ".join(str(n) for n in self.missing[:8])
+            more = f" 등 총 {len(self.missing)}개 쪽" if len(self.missing) > 8 else ""
+            parts.append(f"PDF의 {pages}쪽{more}에서 텍스트를 읽지 못했어요.")
+        if self.cutoff:
+            span = f"{self.cutoff}쪽"
+            if self.last > self.cutoff:
+                span += f"부터 {self.last}쪽까지"
+            parts.append(f"입력 한도 때문에 PDF의 {span} 일부 내용을 전달하지 못했어요.")
+        return " ".join(parts)
+
+
+def _read_pdf(
+    path: Path,
+    scans: dict[int, str] | None = None,
+    *,
+    coverage: _PdfCoverage | None = None,
+) -> tuple[str, bool]:
     from pypdf import PdfReader
 
+    if coverage is None:
+        coverage = _PdfCoverage()
     if isinstance(scans, PdfPages):
-        source = ((n, scans.native.get(n, "")) for n in sorted(scans.native.keys() | scans.keys()))
+        coverage.last = max(scans.native.keys() | scans.keys(), default=0)
+        source = ((n, scans.native.get(n, "")) for n in range(1, coverage.last + 1))
     else:
         reader = PdfReader(path)
         if reader.is_encrypted and not reader.decrypt(""):
             raise _PdfEncryptedError
+        coverage.last = len(reader.pages)
         source = ((n, p.extract_text() or "") for n, p in enumerate(reader.pages, 1))
     pages: list[str] = []
     total = 0
     for number, content in source:
-        if total > MAX_TEXT_CHARS:
-            return "\n".join(pages)[:MAX_TEXT_CHARS], True
         text = content.strip()
-        if not text and scans and number in scans and scans[number] not in OCR_FAILURES:
-            text = f"[OCR · verify figures against original] {scans[number]}"
-        if text:
-            text = f"[{number}쪽] {text}"
-            pages.append(text)
-            total += len(text) + 1
+        scan = scans.get(number, "").strip() if scans else ""
+        if not text and scan and scan not in OCR_FAILURES:
+            text = f"[OCR · verify figures against original] {scan}"
+        if not text:
+            coverage.missing.append(number)
+            continue
+        page = f"[{number}쪽] {text}"
+        total += len(page) + (1 if pages else 0)
+        pages.append(page)
+        if total > MAX_TEXT_CHARS:
+            coverage.cutoff = number
+            break
     text = "\n".join(pages)
     return text[:MAX_TEXT_CHARS], len(text) > MAX_TEXT_CHARS
 
@@ -339,6 +373,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
         self._hold = inputs.hold
         self._skipped = inputs.skipped
         self._incomplete: set[str] = set()
+        self._pdf_gaps: dict[str, _PdfCoverage] = {}
         self._withheld: set[str] = set()
         self._files = dict(inputs.files)
         self._supports_vision = inputs.supports_vision
@@ -363,6 +398,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 self._files.pop(key, None)
                 self._blocks.pop(key, None)
                 self._incomplete.discard(key)
+                self._pdf_gaps.pop(key, None)
                 self._documents.image_text.pop(key, None)
                 self._documents.scans.pop(key, None)
                 self._documents.documents.pop(key, None)
@@ -374,15 +410,18 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 }
         self._files.update({key: value for key, value in found.items() if key in wanted})
 
-    def _block(self, ref: Mapping[str, Any], *, image_allowed: bool) -> dict[str, Any]:
+    def _block(
+        self, ref: Mapping[str, Any], *, image_allowed: bool, current: bool
+    ) -> dict[str, Any]:
         attachment = self._files.get(str(ref["id"]))
         form = ref.get("form")
         if attachment is None:
             if ref.get("document_kind"):
                 return {"type": "text", "text": "[사용할 수 없는 자료]"}
             return _note(ref, "파일을 찾을 수 없어 전달하지 못했습니다")
+        withheld = "지난번에 읽지 못한 파일입니다. 다시 시도하려면 파일을 선택하세요"
         if attachment.id in self._skipped or attachment.id in self._withheld:
-            return _note(ref, "지난번에 읽지 못한 파일입니다. 다시 시도하려면 파일을 선택하세요")
+            return _note(ref, withheld)
         if form == "image_description":
             return _note(ref, "이전 이미지 설명은 생략했습니다")
         if form == "image_no_vision" or (form == "image" and self._supports_vision is not True):
@@ -400,11 +439,12 @@ class AttachmentInputMiddleware(AgentMiddleware):
                     raise ValueError("Document content changed")
         if form == "document":
             return self._blocks.get(attachment.id) or _note(ref, "문서를 분석하지 못했습니다")
-        cached = self._blocks.get(attachment.id)
-        if cached is not None:
-            return cached
-        block = self._load(attachment, form)
-        self._blocks[attachment.id] = block
+        block = self._blocks.get(attachment.id)
+        if block is None:
+            block = self._load(attachment, form)
+            self._blocks[attachment.id] = block
+        if not current and attachment.id in self._pdf_gaps:
+            return _note(ref, withheld)
         return block
 
     def _load(self, attachment: AttachmentFile, form: str) -> dict[str, Any]:
@@ -432,13 +472,19 @@ class AttachmentInputMiddleware(AgentMiddleware):
 
     def _load_pdf(self, attachment: AttachmentFile) -> dict[str, Any]:
         ref = {"filename": attachment.filename}
+        gaps = _PdfCoverage()
+        self._pdf_gaps.pop(attachment.id, None)
         try:
-            text, truncated = _read_pdf(attachment.path, self._documents.scans.get(attachment.id))
+            text, truncated = _read_pdf(
+                attachment.path, self._documents.scans.get(attachment.id), coverage=gaps
+            )
         except _PdfEncryptedError:
             return _note(ref, "암호가 걸린 PDF라 내용을 전달하지 못했습니다")
         except Exception:
             logger.warning("attachment pdf read failed id=%s", attachment.id, exc_info=True)
             return _note(ref, "PDF를 읽지 못해 전달하지 못했습니다")
+        if truncated or gaps.missing:
+            self._pdf_gaps[attachment.id] = gaps
         if not text:
             return _note(ref, "PDF에 추출할 텍스트가 없습니다(스캔 문서일 수 있음)")
         return _text_block(attachment.filename, text, truncated)
@@ -447,6 +493,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
         self,
         messages: Sequence[AnyMessage],
         descriptions: Mapping[tuple[int, int], str] | None = None,
+        active: set[str] | None = None,
     ) -> list[AnyMessage] | None:
         tagged = [(index, _refs_of(message)) for index, message in enumerate(messages)]
         tagged = [(index, refs) for index, refs in tagged if refs]
@@ -467,7 +514,11 @@ class AttachmentInputMiddleware(AgentMiddleware):
             blocks += [
                 _note(ref, descriptions[index, position])
                 if descriptions and (index, position) in descriptions
-                else self._block(ref, image_allowed=(index, position) in allowed_images)
+                else self._block(
+                    ref,
+                    image_allowed=(index, position) in allowed_images,
+                    current=active is None or str(ref["id"]) in active,
+                )
                 for position, ref in enumerate(refs)
             ]
             metadata = (
@@ -566,6 +617,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
                     continue
                 if (pdf := self._files.get(key)) and pdf.digest:
                     self._blocks.pop(key, None)
+                    self._pdf_gaps.pop(key, None)
                     self._documents.scans[key] = await self._recognize(
                         key, pdf.path, pdf.digest, page
                     )
@@ -625,7 +677,11 @@ class AttachmentInputMiddleware(AgentMiddleware):
         }
         self._documents.restricted = issues | set(self._skipped)
         self._withheld = self._documents.restricted - active.keys()
-        expanded = await asyncio.to_thread(self._expand, request.messages, descriptions)
+        expanded = await asyncio.to_thread(
+            self._expand, request.messages, descriptions, set(active)
+        )
+        issues.update(self._pdf_gaps)
+        self._documents.restricted.update(self._pdf_gaps)
         if not expanded or not self._receipt:
             return await handler(
                 request if expanded is None else request.override(messages=expanded)
@@ -672,8 +728,18 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 unavailable.add(key)
             if ref.get("approved_block") and ref["approved_block"] != digest:
                 unavailable.add(key)
+        over_limit = set()
         for item in evidence:
             key = item["ref"]["id"]
+            if (
+                key in active
+                and active[key]["form"] == "pdf"
+                and key not in issues
+                and item.get("partial")
+            ):
+                over_limit.add(key)
+                unavailable.add(key)
+                choices.pop(key, None)
             if key in issues and not item.get("page") and not item.get("omitted_reason"):
                 item["partial"] = True
             if (
@@ -697,6 +763,10 @@ class AttachmentInputMiddleware(AgentMiddleware):
                     for key, scans in self._documents.scans.items()
                     if key in active
                 }
+                for key in self._pdf_gaps.keys() & active.keys():
+                    missing[key] = sorted(
+                        set(missing.get(key, [])) | set(self._pdf_gaps[key].missing)
+                    )
                 for item in evidence:
                     if (
                         item.get("omitted_reason")
@@ -707,6 +777,26 @@ class AttachmentInputMiddleware(AgentMiddleware):
                         missing[key] = sorted({*missing.get(key, []), item["page"]})
                 await self._hold(list(active), choices, missing)
             message = "필요한 문서를 모두 읽지 못해 답변을 보류했어요. "
+            pdfs = [
+                key for key, ref in active.items() if ref["form"] == "pdf" and key in unavailable
+            ]
+            no_room = any(
+                item.get("omitted_reason") == "budget" and item["ref"]["id"] in pdfs
+                for item in evidence
+            )
+            if no_room and model_input_window(self._window, request) is not None:
+                message += (
+                    "모델의 입력 한도가 부족해 PDF 내용을 전달하지 못했어요. "
+                    "새 대화에서 필요한 쪽만 요청하거나 입력 한도가 더 큰 모델을 선택해 주세요. "
+                )
+            elif pdfs:
+                if over_limit:
+                    message += "모델의 입력 한도 때문에 PDF 내용이 일부만 들어가요. "
+                elif len(pdfs) == 1 and pdfs[0] in self._pdf_gaps:
+                    message += self._pdf_gaps[pdfs[0]].notice() + " "
+                else:
+                    message += "첨부한 PDF에서 필요한 내용을 모두 확인할 수 없어요. "
+                message += "필요한 쪽을 지정하거나 텍스트 파일을 첨부해 주세요. "
             if model_input_window(self._window, request) is None and any(
                 item.get("omitted_reason") == "budget" and item["ref"]["id"] in unavailable
                 for item in evidence
@@ -714,8 +804,9 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 message += "모델의 입력 한도를 설정한 뒤 다시 시도해 주세요."
             elif choices and settings.document_read_v2:
                 message += "읽힌 범위만 사용하려면 아래에서 자료를 선택하고 다시 질문해 주세요."
-            else:
+            elif not pdfs:
                 message += "파일 상태와 입력 한도를 확인하고 다시 시도해 주세요."
+            message = message.rstrip()
             note_document_hold(message)
             return ModelResponse(result=[AIMessage(content=message)])
         for message in expanded:

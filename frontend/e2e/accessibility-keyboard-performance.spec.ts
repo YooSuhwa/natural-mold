@@ -1,9 +1,10 @@
 import AxeBuilder from '@axe-core/playwright'
 
 import { E2E_USER_NAME, expect, test } from './fixtures'
+import { openMainConversation } from './helpers/open-main-conversation'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
 
-const REPRESENTATIVE_ROUTES = ['/', '/marketplace', '/settings'] as const
+const REPRESENTATIVE_ROUTES = ['/', '/agents', '/marketplace', '/settings'] as const
 
 type RuntimePerformance = {
   cumulativeLayoutShift: number
@@ -50,8 +51,10 @@ test('keyboard users can skip repeated navigation and return focus to the main c
   page,
   errors,
 }) => {
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: `${E2E_USER_NAME}님` })).toBeVisible()
+  await openMainConversation(page)
+  const main = page.getByRole('main')
+  const agents = main.getByRole('link', { name: '내 에이전트', exact: true })
+  await expect(agents).toHaveAttribute('href', '/agents')
 
   await page.keyboard.press('Tab')
   const skipLink = page.getByRole('link', { name: '본문으로 건너뛰기' })
@@ -59,7 +62,12 @@ test('keyboard users can skip repeated navigation and return focus to the main c
   await expect(skipLink).toBeVisible()
 
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('main')).toBeFocused()
+  await expect(main).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(agents).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/agents')
+  await expect(page.getByRole('heading', { name: `${E2E_USER_NAME}님` })).toBeVisible()
 
   expect(errors.console).toEqual([])
   expect(errors.network).toEqual([])
@@ -67,9 +75,12 @@ test('keyboard users can skip repeated navigation and return focus to the main c
 
 for (const route of REPRESENTATIVE_ROUTES) {
   test(`${route} has no serious accessibility violations`, async ({ page, errors }, testInfo) => {
-    await page.goto(route)
+    if (route === '/') await openMainConversation(page)
+    else await page.goto(route)
     await expect(page.getByRole('main')).toBeVisible()
 
+    if (route === '/agents')
+      await expect(page.getByRole('heading', { name: `${E2E_USER_NAME}님` })).toBeVisible()
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze()
@@ -87,41 +98,50 @@ for (const route of REPRESENTATIVE_ROUTES) {
   })
 }
 
-test('dashboard stays within interaction and layout stability budgets', async ({
-  page,
-  errors,
-}) => {
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: `${E2E_USER_NAME}님` })).toBeVisible()
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
-  )
+for (const [route, name, heading] of [
+  ['/', 'main conversation', '메인 대화'],
+  ['/agents', 'dashboard', `${E2E_USER_NAME}님`],
+] as const) {
+  test(
+    name + ' stays within interaction and layout stability budgets',
+    async ({ page, errors }) => {
+      await page.goto(route)
+      await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+      if (route === '/')
+        await expect(
+          page.getByRole('main').getByRole('link', { name: '내 에이전트', exact: true }),
+        ).toHaveAttribute('href', '/agents')
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      )
 
-  const metrics = await page.evaluate<RuntimePerformance>(() => {
-    const navigation = performance.getEntriesByType('navigation')[0] as
-      | PerformanceNavigationTiming
-      | undefined
-    const runtime = (
-      window as Window & {
-        __moldyPerformanceMetrics?: {
-          cumulativeLayoutShift: number
-          longestTaskMs: number
+      const metrics = await page.evaluate<RuntimePerformance>(() => {
+        const navigation = performance.getEntriesByType('navigation')[0] as
+          | PerformanceNavigationTiming
+          | undefined
+        const runtime = (
+          window as Window & {
+            __moldyPerformanceMetrics?: {
+              cumulativeLayoutShift: number
+              longestTaskMs: number
+            }
+          }
+        ).__moldyPerformanceMetrics
+        return {
+          cumulativeLayoutShift: runtime?.cumulativeLayoutShift ?? 0,
+          domContentLoadedMs: navigation?.domContentLoadedEventEnd ?? Number.POSITIVE_INFINITY,
+          longestTaskMs: runtime?.longestTaskMs ?? 0,
         }
-      }
-    ).__moldyPerformanceMetrics
-    return {
-      cumulativeLayoutShift: runtime?.cumulativeLayoutShift ?? 0,
-      domContentLoadedMs: navigation?.domContentLoadedEventEnd ?? Number.POSITIVE_INFINITY,
-      longestTaskMs: runtime?.longestTaskMs ?? 0,
-    }
-  })
+      })
 
-  expect(metrics.cumulativeLayoutShift).toBeLessThanOrEqual(0.1)
-  expect(metrics.domContentLoadedMs).toBeLessThan(5_000)
-  expect(metrics.longestTaskMs).toBeLessThan(500)
-  expect(errors.console).toEqual([])
-  expect(errors.network).toEqual([])
-})
+      expect(metrics.cumulativeLayoutShift).toBeLessThanOrEqual(0.1)
+      expect(metrics.domContentLoadedMs).toBeLessThan(5_000)
+      expect(metrics.longestTaskMs).toBeLessThan(500)
+      expect(errors.console).toEqual([])
+      expect(errors.network).toEqual([])
+    },
+  )
+}

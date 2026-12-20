@@ -52,7 +52,7 @@ GET	/api/conversations/{conversation_id}	path.conversation_id	deny-room-id
 PATCH	/api/conversations/{conversation_id}	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/ag-ui/events	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/ag-ui/history-page	path.conversation_id	deny-room-id
-POST	/api/conversations/{conversation_id}/ag-ui/runs	body.forwardedProps.moldy.resourceContext.resources[].id[kind=conversation],body.threadId,path.conversation_id	deny-room-id
+POST	/api/conversations/{conversation_id}/ag-ui/runs	body.forwardedProps.moldy.main.main_conversation_id,body.forwardedProps.moldy.resourceContext.resources[].id[kind=conversation],body.threadId,path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/ag-ui/runs/{public_run_id}/events	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/ag-ui/runs/{public_run_id}/stream	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/ag-ui/snapshot	path.conversation_id	deny-room-id
@@ -94,8 +94,8 @@ GET	/api/conversations/{conversation_id}/run-inputs	path.conversation_id	deny-ro
 POST	/api/conversations/{conversation_id}/run-inputs/reorder	path.conversation_id	deny-room-id
 POST	/api/conversations/{conversation_id}/run-inputs/resume	path.conversation_id	deny-room-id
 DELETE	/api/conversations/{conversation_id}/run-inputs/{input_id}	path.conversation_id	deny-room-id
-PATCH	/api/conversations/{conversation_id}/run-inputs/{input_id}	body.input.resource_context[].id[kind=conversation],path.conversation_id	deny-room-id
-POST	/api/conversations/{conversation_id}/run-inputs/{input_id}/promote	path.conversation_id	deny-room-id
+PATCH	/api/conversations/{conversation_id}/run-inputs/{input_id}	body.input.resource_context[].id[kind=conversation],body.main.main_conversation_id,path.conversation_id	deny-room-id
+POST	/api/conversations/{conversation_id}/run-inputs/{input_id}/promote	body.main.main_conversation_id,path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/run-message-links	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/runs/active	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/runs/{run_id}	path.conversation_id	deny-room-id
@@ -151,6 +151,16 @@ POST	/api/memory-proposals/{proposal_id}/edit-and-approve	related	deny-related-r
 POST	/api/memory-proposals/{proposal_id}/reject	related	deny-related-row
 DELETE	/api/messages/{message_id}/feedback	related	deny-related-row
 POST	/api/messages/{message_id}/feedback	body.conversation_id,related	deny-room-id
+POST	/api/moldy/briefings	body.conversation_id,body.main.main_conversation_id	deny-room-id
+POST	/api/moldy/builds	body.conversation_id,body.main.main_conversation_id	deny-room-id
+POST	/api/moldy/candidates/search	body.conversation_id	deny-room-id
+POST	/api/moldy/delegations	body.conversation_id,body.main.main_conversation_id	deny-room-id
+GET	/api/moldy/home	related	omit-room
+POST	/api/moldy/history	body.conversation_id,body.main.main_conversation_id	deny-room-id
+POST	/api/moldy/links	body.conversation_id,body.main.main_conversation_id	deny-room-id
+POST	/api/moldy/sessions	body.previous.conversation_id,body.previous.main.main_conversation_id	deny-room-id
+POST	/api/moldy/work	body.conversation_id,body.main.main_conversation_id	deny-room-id
+POST	/api/moldy/work/{work_id}/actions	body.main.main_conversation_id	deny-room-id
 GET	/api/notifications	related	recipient-projection
 POST	/api/notifications/read-all	related	recipient-projection
 GET	/api/notifications/unread-count	related	recipient-projection

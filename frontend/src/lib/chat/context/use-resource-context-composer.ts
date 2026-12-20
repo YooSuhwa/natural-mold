@@ -6,9 +6,11 @@ import {
 } from '@/lib/chat/branch-switch-events'
 import { useAui, useAuiState } from '@assistant-ui/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { composerRefsSchema } from '@/lib/ag-ui/composer-refs'
 import { noteKey, withDocumentNotes, type DocumentNote } from './document-annotations'
 
 import {
+  MAX_RESOURCE_CONTEXT_REFERENCES,
   addResourceContextReference,
   mergeResourceContextMetadata,
   removeResourceContextReference,
@@ -25,10 +27,11 @@ const EMPTY_REFERENCES: readonly ResourceContextReference[] = []
 export function mergeWorkingReference(
   refs: readonly ResourceContextReference[],
   working?: ResourceContextReference,
+  limit = MAX_RESOURCE_CONTEXT_REFERENCES,
 ) {
   if (!working || working.kind !== 'artifact') return refs
   const docs = refs.filter((r) => r.kind === 'artifact' || r.kind === 'file')
-  if (!docs.length) return refs.length < 8 ? [...refs, working] : refs
+  if (!docs.length) return refs.length < limit ? [...refs, working] : refs
   if (
     docs.length !== 1 ||
     docs[0].kind !== 'artifact' ||
@@ -54,6 +57,7 @@ export function useResourceContextComposer(
   initialNotes: readonly DocumentNote[] = NO_NOTES,
 ): {
   readonly notes: readonly DocumentNote[]
+  readonly atLimit: boolean
   readonly regular: readonly ResourceContextReference[]
   readonly setNotes: (notes: readonly DocumentNote[]) => boolean
   readonly addNote: (note: DocumentNote) => AddResourceContextResult
@@ -95,7 +99,12 @@ export function useResourceContextComposer(
     return () => window.removeEventListener(MOLDY_BRANCH_SWITCHED_EVENT, dropOldQuotes)
   }, [])
   const runConfigCustom = useAuiState((state) => state.composer.runConfig.custom ?? EMPTY_CUSTOM)
-  const outbound = mergeWorkingReference(references, working)
+  const slots = useMemo(() => {
+    const inline = composerRefsSchema.safeParse(runConfigCustom.moldy_refs)
+    return MAX_RESOURCE_CONTEXT_REFERENCES - (inline.success ? inline.data.bindings.length : 0)
+  }, [runConfigCustom.moldy_refs])
+  const atLimit = references.length >= slots
+  const outbound = mergeWorkingReference(references, working, slots)
   const selectedKey = JSON.stringify(
     outbound.length ? resourceContextMetadata(outbound).resource_context : [],
   )
@@ -111,11 +120,12 @@ export function useResourceContextComposer(
   const setNotes = useCallback(
     (next: readonly DocumentNote[]) => {
       const refs = withDocumentNotes(regular, next)
+      if (refs.length > slots) return false
       if (refs.length && !resourceContextReferencesSchema.safeParse(refs).success) return false
       setSelection({ resetKey, refs: regular, notes: next })
       return true
     },
-    [resetKey, regular],
+    [resetKey, regular, slots],
   )
   const addNote = useCallback(
     (note: DocumentNote): AddResourceContextResult => {
@@ -130,10 +140,11 @@ export function useResourceContextComposer(
   const add = useCallback(
     (reference: ResourceContextReference): AddResourceContextResult => {
       const result = addResourceContextReference(references, reference)
+      if (result.kind === 'added' && atLimit) return { kind: 'limit', refs: references }
       if (result.kind === 'added') setSelection({ resetKey, refs: [...regular, reference], notes })
       return result
     },
-    [references, resetKey, regular, notes],
+    [references, resetKey, regular, notes, atLimit],
   )
   const remove = useCallback(
     (reference: ResourceContextReference): void => {
@@ -162,5 +173,5 @@ export function useResourceContextComposer(
     aui.composer.setRunConfig({ custom: nextCustom })
   }, [aui, outbound.length, runConfigCustom])
 
-  return { references, regular, notes, addNote, setNotes, add, remove, clear, update }
+  return { references, regular, notes, atLimit, addNote, setNotes, add, remove, clear, update }
 }

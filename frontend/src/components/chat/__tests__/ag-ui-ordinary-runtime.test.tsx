@@ -319,6 +319,8 @@ it('warns before repeating an unconfirmed external action and keeps other runs i
 })
 
 it.each([
+  ['moldy_input_limit_missing', /모델의 입력 한도를 확인할 수 없어요/],
+  ['moldy_input_limit_exceeded', /입력 한도가 더 큰 모델/],
   ['model_refused', /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/],
   ['CONVERSATION_GATE_DETECTOR_UNAVAILABLE', /개인정보 보호 검사를 완료하지 못했어요/],
   ['CONVERSATION_GATE_POLICY_BLOCKED', /개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요/],
@@ -327,11 +329,12 @@ it.each([
   const fetchFixture = globalThis.fetch
   const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
   const protectedFailure = code.startsWith('CONVERSATION_GATE_')
+  const limitFailure = code.startsWith('moldy_input_limit_')
   let selectedRun = failedRun
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetchFixture(input, init)
     const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
-    if (protectedFailure && url.pathname.endsWith('/run-inputs'))
+    if ((protectedFailure || limitFailure) && url.pathname.endsWith('/run-inputs'))
       return Response.json(
         queueList([
           queuedInput({ conversation_id: threadId, run_id: failedRun, status: 'claimed' }),
@@ -353,7 +356,8 @@ it.each([
   const first = openChat()
   const failureMessages = await screen.findAllByText(notice)
   expect(failureMessages[0]).toBeVisible()
-  if (code === 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE')
+  if (limitFailure) expect(screen.queryByText(/요청을 처리하지 못했어요/)).not.toBeInTheDocument()
+  if (limitFailure || code === 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE')
     expect(await screen.findByRole('button', { name: '다시 시도' })).toBeEnabled()
   if (code === 'CONVERSATION_GATE_POLICY_BLOCKED')
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()

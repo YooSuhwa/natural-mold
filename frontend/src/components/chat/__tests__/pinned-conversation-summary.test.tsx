@@ -1,3 +1,4 @@
+import { createQueueDraftState } from '@/lib/ag-ui/chat-queue-draft'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '../../../../tests/test-utils'
@@ -140,6 +141,7 @@ describe('PinnedConversationSummary', () => {
   it('pins the confirmed public message when the official runtime uses a local ID', async () => {
     const action = {
       resolveMessageId: mocks.resolveMessageId,
+      queueDraftState: createQueueDraftState(),
       queueDraft: vi.fn(),
       shouldQueue: false,
       getBranchRunConfig: vi.fn(),
@@ -171,6 +173,7 @@ describe('PinnedConversationSummary', () => {
     }
     const action = {
       resolveMessageId: mocks.resolveMessageId,
+      queueDraftState: createQueueDraftState(),
       queueDraft: vi.fn(),
       shouldQueue: false,
       getBranchRunConfig: vi.fn(),
@@ -194,6 +197,7 @@ describe('PinnedConversationSummary', () => {
   it('ignores an AG-UI message without a durable pin target', async () => {
     const action = {
       resolveMessageId: mocks.resolveMessageId,
+      queueDraftState: createQueueDraftState(),
       queueDraft: vi.fn(),
       shouldQueue: false,
       getBranchRunConfig: vi.fn(),

@@ -358,6 +358,26 @@ async def read_room_publication_policy(db: AsyncSession, tenant_id: UUID) -> Gat
     return _attest_read(replace(policy, surface="room_text"))
 
 
+async def read_private_text_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:
+    """Pin mandatory company rules even when no web inspection policy is published."""
+    from app.conversation_gate.decisions import GateReason, GateRejected
+
+    values, updated_at, published = await _company_settings(db, tenant_id)
+    automatic = (
+        SETTINGS_KEY not in values
+        and WEB_PUBLISHED_KEY not in values
+        and settings.conversation_gate_web_default_enabled
+    )
+    if not settings.conversation_gate_web_enabled and (published or automatic):
+        raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    if not published:
+        values = {key: value for key, value in values.items() if key != SETTINGS_KEY}
+    policy = await _resolve_policy(db, tenant_id, values, updated_at, published)
+    if not published and policy.minimums:
+        policy = replace(policy, mode="observe")
+    return _attest_read(policy)
+
+
 async def current_web_ingress_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:
     """Only published web policy applies to a new turn. Pin the company ETag in either case."""
     values, updated_at, published = await _company_settings(db, tenant_id)
@@ -424,3 +444,23 @@ async def _resolve_policy(
         minimums=_minimums(company, template),
     )
     return await base.with_config(db, config, published=published)
+
+
+async def current_web_content_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy | None:
+    values, updated_at, published = await _company_settings(db, tenant_id)
+    if published:
+        return await _resolve_policy(db, tenant_id, values, updated_at, True)
+    company = values.get(COMPANY_GUARDRAILS_KEY)
+    if company is None or (
+        isinstance(company, dict)
+        and (
+            company.get("mode") == "off"
+            or (company.get("mode") in ("default", "open") and not company.get("locked_rules"))
+        )
+    ):
+        return None
+    active = {key: value for key, value in values.items() if key != SETTINGS_KEY}
+    policy = await _resolve_policy(db, tenant_id, active, updated_at, False)
+    if not policy.minimums:
+        return None
+    return replace(policy, mode="observe", surface="web_chat")

@@ -26,6 +26,7 @@ from app.database import bind_tenant
 from app.models.conversation_run import ConversationRun
 from app.services import memory_embedder, memory_recall, memory_service
 from app.services.memory_digest import memory_digest
+from app.services.memory_settings_reads import recall_enabled
 
 logger = logging.getLogger(__name__)
 _MAX_TASKS = 4
@@ -139,9 +140,14 @@ async def _compare(
             current = await memory_embedder.resolve_embedder(
                 context.tenant_id, org_id=context.org_id
             )
-            if current is None or trial_identity(current) != trial:
+            if (
+                current is None
+                or trial_identity(current) != trial
+                or not await recall_enabled(db, context.user_id)
+            ):
                 _log("policy_changed", trial_id)
                 return
+            await db.rollback()
             vectors = await current.embed(
                 [query.text()], seconds=settings.memory_embedding_timeout_seconds
             )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Any
 
 from app.credentials.authenticate import GenericAuth
@@ -19,11 +20,15 @@ GOOGLE_TOOL_SCOPES = (
 )
 
 
+CALENDAR_READ_KEY = "google_calendar_read_oauth2"
+CALENDAR_READ_SCOPES = "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly"
+
+
 class InvalidGoogleGrant(ValueError):
     """The popup did not provide a usable offline grant."""
 
 
-async def _refresh(credentials: dict[str, Any]) -> dict[str, Any]:
+async def _refresh(credentials: dict[str, Any], *, calendar_read: bool = False) -> dict[str, Any]:
     """Exchange the popup code, or refresh an existing grant outside the popup."""
 
     refresh_token = credentials.get("refresh_token")
@@ -55,7 +60,14 @@ async def _refresh(credentials: dict[str, Any]) -> dict[str, Any]:
         isinstance(body.get(k), str) and body[k].strip() for k in ("access_token", "refresh_token")
     ):
         raise InvalidGoogleGrant
-    if (
+    if calendar_read:
+        if not isinstance(body.get("access_token"), str) or not body["access_token"].strip():
+            raise InvalidGoogleGrant
+        if (code or "scope" in body) and set(str(body.get("scope", "")).split()) != set(
+            CALENDAR_READ_SCOPES.split()
+        ):
+            raise InvalidGoogleGrant
+    elif (
         code
         and "scope" in body
         and not set(GOOGLE_TOOL_SCOPES.split()).issubset(str(body["scope"]).split())
@@ -66,6 +78,7 @@ async def _refresh(credentials: dict[str, Any]) -> dict[str, Any]:
         **({"refresh_token": body["refresh_token"]} if code else {}),
         "access_token": body.get("access_token", ""),
         "expires_at": time.time() + expires_in,
+        **({"scope": CALENDAR_READ_SCOPES} if calendar_read else {}),
     }
 
 
@@ -122,4 +135,21 @@ definition = CredentialDefinition(
         }
     ),
     pre_authentication=_refresh,
+)
+
+
+async def _refresh_calendar(credentials: dict[str, Any]) -> dict[str, Any]:
+    return await _refresh(credentials, calendar_read=True)
+
+
+calendar_read = replace(
+    definition,
+    key=CALENDAR_READ_KEY,
+    display_name="Google Calendar (read only)",
+    scopes=("personal",),
+    hosts=("oauth2.googleapis.com", "www.googleapis.com"),
+    properties=[
+        field for field in definition.properties if field.name in ("client_id", "client_secret")
+    ],
+    pre_authentication=_refresh_calendar,
 )

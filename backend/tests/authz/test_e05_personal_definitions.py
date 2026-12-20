@@ -8,7 +8,13 @@ from app.credentials.personal import is_personal_definition
 from app.credentials.registry import registry
 from tests.authz.e01_support import add_credential, seed
 
-PERSONAL = {"google_workspace_oauth2", "srt_account", "ktx_account", "foresttrip_account"}
+PERSONAL = {
+    "google_calendar_read_oauth2",
+    "google_workspace_oauth2",
+    "srt_account",
+    "ktx_account",
+    "foresttrip_account",
+}
 
 
 @pytest.fixture(autouse=True)

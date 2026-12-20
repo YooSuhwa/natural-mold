@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from ag_ui.core import ActivityMessage, AssistantMessage, Interrupt, ToolMessage, UserMessage
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,7 +27,25 @@ class SnapshotQuotaStop(BaseModel):
     retry_at: datetime | None
 
 
+class SnapshotReferenceLabel(_SnapshotModel):
+    kind: Literal["file", "artifact", "conversation", "skill"]
+    label: str = Field(min_length=1, max_length=255)
+    version: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
+
+
+class SnapshotAgentResult(_SnapshotModel):
+    name: str = Field(min_length=1, max_length=200)
+    agent_id: UUID
+    conversation_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class AgUiSnapshotMessageLink(_SnapshotModel):
+    agent_results: list[SnapshotAgentResult] | None = Field(
+        default=None, min_length=1, max_length=5, exclude_if=lambda value: value is None
+    )
+    reference_labels: list[SnapshotReferenceLabel] | None = Field(
+        default=None, max_length=8, exclude_if=lambda v: v is None
+    )
     message_id: str
     unconfirmed_effect: Literal[True] | None = Field(default=None, exclude_if=lambda v: v is None)
     quota_stop: SnapshotQuotaStop | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -47,6 +66,9 @@ class AgUiSnapshotMessageLink(_SnapshotModel):
     created_at: datetime | None = None
 
 
+type SkillOutcome = Literal["completed", "failed"]
+
+
 class AgUiApprovalDecision(_SnapshotModel):
     message_id: str
     tool_call_id: str
@@ -54,6 +76,7 @@ class AgUiApprovalDecision(_SnapshotModel):
     interrupt_id: str
     action_index: int = Field(ge=0)
     decision: Literal["approve", "edit", "reject"]
+    skill_outcome: SkillOutcome | None = Field(default=None, exclude_if=lambda v: v is None)
     subagent_run_id: str | None = None
 
 

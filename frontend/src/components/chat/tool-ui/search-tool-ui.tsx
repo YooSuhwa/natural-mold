@@ -2,6 +2,7 @@
 
 import { useContext } from 'react'
 import { UnconfirmedEffectContext } from '../context/unconfirmed-effect'
+import { toolCallFailed } from '@/lib/chat/tool-result-status'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useLocale, useTranslations } from 'next-intl'
 import { ExternalLinkIcon, GlobeIcon, SearchIcon, SparklesIcon } from 'lucide-react'
@@ -215,5 +216,5 @@ export const SEARCH_TOOL_UI_NAMES = [
 ] as const
 
 export function SearchToolUI(props: ToolCallMessagePartProps<SearchArgs, unknown>) {
-  return <SearchRender {...props} />
+  return <SearchRender {...props} isError={toolCallFailed(props)} />
 }

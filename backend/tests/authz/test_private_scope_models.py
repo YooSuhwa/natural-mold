@@ -47,6 +47,7 @@ _B08_ADDED_COLUMN_NULLABILITY = {
     "credentials": {"allowed_hosts": True, "connection_kept_at": True},
     "agents": {
         "llm_credential_delegated_by": True,
+        "is_moldy_managed": False,
         "office_appearance": True,
         "office_appearance_version": False,
     },

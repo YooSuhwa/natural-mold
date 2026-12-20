@@ -95,14 +95,22 @@ test.describe('Chat generative UI (ui_data demo)', () => {
       await sendMessage(page, 'E2E_UI_DATA_CHART 차트 렌더 확인')
 
       await expect(page.getByText(FINAL_TEXT).last()).toBeVisible({ timeout: 60_000 })
-      await expect(chart).toHaveCount(1, { timeout: 15_000 })
-      await expect(chart).toHaveAttribute('data-chart-type', 'bar')
-      await expect(chart.getByText('Mon')).toBeVisible()
-      await expect(chart.getByText('Fri')).toBeVisible()
+      const expectWeeklyChart = async () => {
+        await expect(chart).toHaveCount(1, { timeout: 15_000 })
+        await expect(chart).toHaveAttribute('data-chart-type', 'bar')
+        const graphic = chart.getByRole('img')
+        await expect(graphic).toBeVisible()
+        await expect(graphic).toHaveAccessibleDescription('Mon 12, Tue 19, Wed 7, Thu 22, Fri 15')
+        await expect(graphic.locator('rect')).toHaveCount(5)
+        for (const label of ['Mon', '12', 'Tue', '19', 'Wed', '7', 'Thu', '22', 'Fri', '15']) {
+          await expect(graphic.getByText(label, { exact: true })).toBeVisible()
+        }
+      }
+      await expectWeeklyChart()
 
       await page.reload({ waitUntil: 'domcontentloaded' })
       await expect(page.getByText(FINAL_TEXT).last()).toBeVisible({ timeout: 60_000 })
-      await expect(chart).toHaveCount(1, { timeout: 15_000 })
+      await expectWeeklyChart()
 
       expect(errors.console, 'console errors during chart render').toEqual([])
     } finally {

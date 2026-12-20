@@ -8,6 +8,7 @@ import { WrenchIcon, StarIcon, Settings2Icon, CpuIcon, Share2Icon, UsersIcon } f
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useToggleFavorite } from '@/lib/hooks/use-agents'
 import { useReadinessSummary } from '@/lib/hooks/use-readiness'
+import { IconButton } from '@/components/shared/icon-button'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
 import { ReadinessBadge } from '@/components/readiness/readiness-badge'
 import { canShareResource } from '@/components/sharing/share-permissions'
@@ -69,12 +70,15 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
   return (
     <div className="group relative min-w-0">
       <Card className={cn('moldy-card-hover h-full gap-3 py-5')}>
-        <CardHeader className="gap-2 px-5">
+        <CardHeader className="grid-cols-1 gap-2 px-5">
           <div className="flex items-start gap-3">
             <AgentAvatar imageUrl={agent.image_url} name={agent.name} size="md" />
             <div className="min-w-0 flex-1">
-              <CardTitle className="truncate text-base font-semibold transition-colors group-hover:text-primary-strong-text">
-                <Link className="moldy-card-link" href={`/agents/${agent.id}`}>
+              <CardTitle className="text-base font-semibold wrap-anywhere transition-colors group-hover:text-primary-strong-text">
+                <Link
+                  className="moldy-card-link min-h-6 pointer-coarse:min-h-11"
+                  href={`/agents/${agent.id}`}
+                >
                   {agent.name}
                 </Link>
               </CardTitle>
@@ -83,14 +87,14 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
                 {statusLabel}
               </div>
             </div>
-            <button
-              type="button"
+            <IconButton
+              size="icon-sm"
               onClick={(e) => {
                 stopProp(e)
                 toggleFavorite(agent.id)
               }}
-              className="relative rounded-md p-1 transition-colors hover:bg-accent"
-              aria-label={agent.is_favorite ? t('favoriteRemove') : t('favoriteAdd')}
+              className="relative"
+              label={agent.is_favorite ? t('favoriteRemove') : t('favoriteAdd')}
             >
               <StarIcon
                 className={cn(
@@ -100,7 +104,7 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
                     : 'text-muted-foreground hover:text-status-warn',
                 )}
               />
-            </button>
+            </IconButton>
           </div>
           <CardDescription className="line-clamp-2 min-h-10 text-sm leading-relaxed">
             {agent.description || t('noDescription')}
@@ -109,8 +113,8 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
 
         <CardContent className="px-5">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-medium">
-              <CpuIcon className="size-3" />
+            <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-medium wrap-anywhere">
+              <CpuIcon className="size-3 shrink-0" />
               {modelName ?? (
                 <span className="moldy-status-warn moldy-status-text">{t('noModel')}</span>
               )}
@@ -132,7 +136,7 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
               </Badge>
             ) : null}
             {toolCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-medium">
+              <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-medium wrap-anywhere">
                 <WrenchIcon className="size-3" />
                 {toolCount}
               </span>
@@ -148,43 +152,40 @@ export function AgentCard({ agent, onPublish, onShare }: AgentCardProps) {
           </span>
           <div className="relative flex shrink-0 items-center gap-1">
             {onPublish && canPublish ? (
-              <button
-                type="button"
+              <IconButton
+                size="icon-sm"
                 onClick={(e) => {
                   stopProp(e)
                   onPublish(agent)
                 }}
-                className="rounded-md p-1 transition-colors hover:bg-accent"
-                aria-label={t('publish')}
+                label={t('publish')}
               >
                 <Share2Icon className="size-4 text-muted-foreground transition-colors hover:text-foreground" />
-              </button>
+              </IconButton>
             ) : null}
             {canShare ? (
-              <button
-                type="button"
+              <IconButton
+                size="icon-sm"
                 onClick={(e) => {
                   stopProp(e)
                   onShare?.(agent)
                 }}
-                className="rounded-md p-1 transition-colors hover:bg-accent"
-                aria-label={t('share', { name: agent.name })}
+                label={t('share', { name: agent.name })}
               >
                 <UsersIcon className="size-4 text-muted-foreground transition-colors hover:text-foreground" />
-              </button>
+              </IconButton>
             ) : null}
             {canViewConfig ? (
-              <button
-                type="button"
+              <IconButton
+                size="icon-sm"
                 onClick={(e) => {
                   stopProp(e)
                   router.push(`/agents/${agent.id}/settings`)
                 }}
-                className="rounded-md p-1 transition-colors hover:bg-accent"
-                aria-label={t('settings')}
+                label={t('settings')}
               >
                 <Settings2Icon className="size-4 text-muted-foreground transition-colors hover:text-foreground" />
-              </button>
+              </IconButton>
             ) : null}
           </div>
         </div>

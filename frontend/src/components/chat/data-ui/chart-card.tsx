@@ -32,12 +32,14 @@ export function ChartCard({ chartType, series, title, xLabel, yLabel }: ChartCar
   return (
     <div className="my-2 max-w-xl" data-testid="data-ui-chart" data-chart-type={chartType}>
       <UsageChartFrame title={resolvedTitle} meta={yLabel ?? ''} testId="data-ui-chart-frame">
-        <MoldyChartSvg
-          ariaLabel={resolvedTitle}
-          className="h-44 w-full text-primary"
-          series={series}
-          variant={chartType}
-        />
+        <div className="overflow-x-auto">
+          <MoldyChartSvg
+            ariaLabel={resolvedTitle}
+            className="h-44 min-w-full text-primary"
+            series={series}
+            variant={chartType}
+          />
+        </div>
         {xLabel ? <p className="mt-1 text-center text-xs text-muted-foreground">{xLabel}</p> : null}
       </UsageChartFrame>
     </div>

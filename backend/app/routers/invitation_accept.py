@@ -33,6 +33,10 @@ async def authenticated_acceptance(
         )
     else:
         result = await accept_invitation(InvitationAcceptance(mutation, user.id, payload.token))
+    if result.org_id is not None:
+        from app.authz.moldy_private import invalidate_private_tabs
+
+        await invalidate_private_tabs(mutation.db, user.id, user.login_session_id)
     await mutation.db.commit()
     await apply_for_request(mutation.request, mutation.db)
     return result

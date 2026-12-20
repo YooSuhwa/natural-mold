@@ -53,15 +53,89 @@ async def verified_transcript_input_ids(
     return verified | await verified_steer_ids(db, context, conversation_id, steers)
 
 
+async def verified_retained_question_ids(
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: UUID,
+    questions: Sequence[tuple[str, UUID, str]],
+) -> set[str]:
+    counts = Counter(ident for ident, _, _ in questions)
+    owners: dict[UUID, UUID] = {}
+    contents: dict[UUID, str] = {}
+    for ident, owner, text in questions:
+        try:
+            value = UUID(ident)
+        except ValueError:
+            continue
+        if value.version == 5 and str(value) == ident and counts[ident] == 1:
+            owners[value] = owner
+            contents[value] = text
+    if not owners:
+        return set()
+    return await _verified_inputs(
+        db, conversation_id, context, owners, contents=contents, completed=True, owners=owners
+    )
+
+
 async def is_receipted_input(
     db: AsyncSession, context: OrgContext, conversation_id: UUID, value: UUID
 ) -> bool:
     """Verify a historical physical ID, independently of a claimed message or its metadata."""
+    if value.version == 4:
+        return await _receipted_return_id(db, context, conversation_id, value)
     if value.version != 5:
         return False
     if await _verified_inputs(db, conversation_id, context, (value,), completed=True):
         return True
     return bool(await verified_steer_ids(db, context, conversation_id, {str(value)}))
+
+
+async def _receipted_return_id(
+    db: AsyncSession, context: OrgContext, conversation_id: UUID, value: UUID
+) -> bool:
+    """Prove the random inbox ID only. Actual result access is checked separately."""
+    from app.conversation_runs.inbox import delivery_id
+    from app.conversation_runs.sources import SUBAGENT_RESULT
+    from app.models.moldy import MoldyDelivery, MoldyOutbox
+
+    queued, run = ConversationRunInput, ConversationRun
+    row = (
+        await db.execute(
+            select(queued.client_request_id, queued.delivery_key, run.metadata_json)
+            .select_from(queued)
+            .join(run, input_bound_to_run())
+            .join(Conversation, Conversation.id == queued.conversation_id)
+            .join(MoldyDelivery, MoldyDelivery.receipt == queued.id)
+            .join(MoldyOutbox, MoldyOutbox.id == MoldyDelivery.event_id)
+            .where(
+                queued.id == value,
+                queued.conversation_id == conversation_id,
+                queued.source == SUBAGENT_RESULT,
+                queued.status == "claimed",
+                queued.agent_id == Conversation.agent_id,
+                queued.user_id == context.user_id,
+                run.source == "chat",
+                run.execution_contract_version == 1,
+                Conversation.source.in_(("ui", "draft")),
+                MoldyOutbox.kind == "task.result",
+                MoldyOutbox.source_ref == queued.sender_run_id,
+                MoldyDelivery.destination_ref == conversation_id,
+                private_scope_predicate(Conversation, context),
+                private_scope_predicate(run, context),
+                private_scope_predicate(MoldyDelivery, context),
+                private_scope_predicate(MoldyOutbox, context),
+            )
+            .execution_options(autoflush=False)
+        )
+    ).one_or_none()
+    if not row or not row.delivery_key or not isinstance(row.metadata_json, dict):
+        return False
+    return (
+        row.client_request_id == f"inbox:{delivery_id(SUBAGENT_RESULT, row.delivery_key)}"
+        and row.metadata_json.get("inbox_source") == SUBAGENT_RESULT
+        and row.metadata_json.get("queue_input_id") == str(value)
+        and row.metadata_json.get("moldy_result_notice") == str(value)
+    )
 
 
 async def verified_steer_ids(
@@ -113,6 +187,7 @@ async def _verified_inputs(
     *,
     contents: dict[UUID, str] | None = None,
     completed: bool = False,
+    owners: dict[UUID, UUID] | None = None,
 ) -> set[str]:
     queued, run, receipt = ConversationRunInput, ConversationRun, AgUiCommandReceipt
     stmt = (
@@ -121,6 +196,7 @@ async def _verified_inputs(
             queued.client_request_id,
             queued.input_payload["messages"],
             receipt.public_run_id,
+            queued.run_id,
         )
         .select_from(queued)
         .join(run, input_bound_to_run())
@@ -143,11 +219,17 @@ async def _verified_inputs(
     )
     if completed:
         stmt = stmt.where(queued.status == "claimed", run.status == "completed")
+    if owners is not None:
+        stmt = stmt.where(
+            queued.agent_id == Conversation.agent_id, run.agent_id == Conversation.agent_id
+        )
     verified: set[str] = set()
     for page in batched(candidates, 256):
-        for ident, request_id, stored, public_run_id in await db.execute(
+        for ident, request_id, stored, public_run_id, run_id in await db.execute(
             stmt.where(queued.id.in_(page))
         ):
+            if owners is not None and owners.get(ident) != run_id:
+                continue
             if not isinstance(stored, list) or len(stored) != 1:
                 continue
             message = stored[0]

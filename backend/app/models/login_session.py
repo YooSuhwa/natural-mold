@@ -15,6 +15,7 @@ class LoginSession(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
+    private_epoch: Mapped[int] = mapped_column(server_default="0", deferred=True)
     auth_method: Mapped[str | None] = mapped_column(String(64))
     sso_connection_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sso_connections.id", ondelete="SET NULL")

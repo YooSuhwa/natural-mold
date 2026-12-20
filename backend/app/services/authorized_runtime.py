@@ -130,6 +130,26 @@ async def bind_authorized_runtime(
     from app.services import chat_service
     from app.skills.intake.evidence import verify
 
+    reviewed: dict[str, str] = {}
+    if plan.agent.is_moldy_managed:
+        from app.authz.moldy_documents import approved_links
+        from app.authz.moldy_links import approved_step, attached
+
+        ctx = plan.subject.context
+        defaults = await approved_links(db, ctx, plan.skill_links)
+        skills = list(defaults)
+        mcp = []
+        if path == "chat":
+            for tool_link in plan.mcp_tool_links:
+                if step := await approved_step(db, ctx, tool_link, "mcp_tool"):
+                    reviewed[str(tool_link.mcp_tool_id)] = str(step.id)
+                    mcp.append(tool_link)
+            for skill_link in plan.skill_links:
+                if skill_link not in defaults and await attached(db, ctx, skill_link, "skill"):
+                    skills.append(skill_link)
+        plan = replace(
+            plan, skill_links=tuple(skills), mcp_tool_links=tuple(mcp), sub_agent_links=()
+        )
     proofs = {}
     definitions = {}
     for link in plan.skill_links:
@@ -160,6 +180,10 @@ async def bind_authorized_runtime(
         read_only=preview,
         preview=preview,
     )
+    if plan.agent.is_moldy_managed:
+        for config in tools_config:
+            if config.get("definition_key") == "mcp":
+                config["moldy_connection"] = reviewed[config["mcp_tool_id"]]
     if skipped:
         plan = replace(plan, connection_skipped=tuple(skipped))
     descriptors = authorized_skills(plan)

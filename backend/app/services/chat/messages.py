@@ -72,6 +72,13 @@ async def list_messages_from_checkpointer(
 
     conversation = await require_private_conversation(db, conversation.id, context)
 
+    if audience != "owner":
+        from app.error_codes import conversation_not_found
+        from app.services.returned_turns import withdrawn_result_runs
+
+        if await withdrawn_result_runs(db, context, conversation.id):
+            raise conversation_not_found()
+
     if conversation.agent_lifecycle_state == "purged":
         from app.services.chat.history_messages import (
             RetainedMessageReadRequest,

@@ -60,7 +60,7 @@ _PATTERNS = tuple(compile_path(template)[0] for _, template in PROTECTED_ROUTES)
 
 def response_cache_headers(scope: Scope) -> dict[str, str]:
     path = get_route_path(scope)
-    if room_log_route(path) is not None:
+    if path.startswith("/api/moldy/private/") or room_log_route(path) is not None:
         return {"Cache-Control": NO_STORE}
     if scope["method"] != "GET":
         return {}

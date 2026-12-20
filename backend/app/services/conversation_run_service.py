@@ -16,6 +16,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Exists
 
 from app.agent_runtime import event_names
@@ -73,6 +74,10 @@ def _resume_exists(readable_run_ids: set[uuid.UUID] | None) -> Exists:
     return successor.exists()
 
 
+def unresolved_interrupt(readable_run_ids: set[uuid.UUID] | None) -> ColumnElement[bool]:
+    return (ConversationRun.status == "interrupted") & ~_resume_exists(readable_run_ids)
+
+
 async def _latest_interrupted_run(
     db: AsyncSession,
     *,
@@ -83,8 +88,7 @@ async def _latest_interrupted_run(
     query = select(ConversationRun).where(
         ConversationRun.conversation_id == conversation_id,
         private_run_predicate(context),
-        ConversationRun.status == "interrupted",
-        ~_resume_exists(readable_run_ids),
+        unresolved_interrupt(readable_run_ids),
     )
     if readable_run_ids is not None:
         query = query.where(ConversationRun.id.in_(readable_run_ids))
@@ -126,7 +130,7 @@ async def resume_candidate_status(
         private_run_predicate(context),
         or_(
             ConversationRun.is_active.is_(True),
-            (ConversationRun.status == "interrupted") & ~_resume_exists(readable_ids),
+            unresolved_interrupt(readable_ids),
         ),
     )
     if readable_ids is not None:
@@ -192,7 +196,7 @@ async def active_runs_for_conversations(
             private_run_predicate(context),
             or_(
                 ConversationRun.is_active.is_(True),
-                ((ConversationRun.status == "interrupted") & (~_resume_exists(readable_run_ids))),
+                unresolved_interrupt(readable_run_ids),
             ),
         )
         .order_by(
@@ -282,6 +286,7 @@ __all__ = [
     "finalize_run_outputs_for_status",
     "get_active_run",
     "get_latest_interrupted_run",
+    "unresolved_interrupt",
     "get_run_for_user",
     "heartbeat_run",
     "latest_run_for_conversation",

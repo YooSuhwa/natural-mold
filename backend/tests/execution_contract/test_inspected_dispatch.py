@@ -115,6 +115,12 @@ async def test_installation_never_implies_command_approval(
         return await container(engine, root, argv) if os.getenv("TEST_STUDIO_IMAGE") else b""
 
     monkeypatch.setattr(isolated, "container", invoke)
+    if not os.getenv("TEST_STUDIO_IMAGE"):
+        monkeypatch.setattr(
+            isolated.document_images,
+            "local_image_available",
+            lambda pin: pin == settings.skill_sandbox_image,
+        )
     call = ToolCall(
         name="execute_in_skill",
         args={

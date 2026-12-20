@@ -47,6 +47,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.message_attachment import MessageAttachment
 from app.models.message_event import MessageEvent
+from app.models.moldy import MoldyProfile
 from app.schemas.conversation import ConversationSort
 from app.schemas.conversation_scope import (
     ConversationPolicyTarget,
@@ -81,6 +82,12 @@ from app.services.chat.conversation_pages import (
     list_global_conversations_page,
 )
 from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
+from app.services.moldy_retention import (
+    expire_drafts,
+    lock_main_profile,
+    release_main,
+    successor_rows,
+)
 
 if TYPE_CHECKING:
     from app.services.retention.conversations import DeletedConversation
@@ -186,18 +193,14 @@ async def gc_orphan_draft_conversations(db: AsyncSession, cleanup: DraftConversa
         .where(ConversationRunInput.conversation_id == Conversation.id)
         .exists()
     )
+    empty = and_(Conversation.source == "draft", ~has_event, ~has_side_child, ~has_run, ~has_input)
+    managed = select(MoldyProfile.id).where(MoldyProfile.agent_id == Conversation.agent_id).exists()
+    expired = await expire_drafts(db, empty)
     result = await db.execute(
-        delete(Conversation).where(
-            Conversation.source == "draft",
-            Conversation.created_at < cutoff,
-            ~has_event,
-            ~has_side_child,
-            ~has_run,
-            ~has_input,
-        )
+        delete(Conversation).where(empty, ~managed, Conversation.created_at < cutoff)
     )
     await db.commit()
-    deleted = int(getattr(result, "rowcount", 0) or 0)
+    deleted = expired + int(getattr(result, "rowcount", 0) or 0)
     if deleted:
         logger.info(
             "Draft conversation GC: deleted %d empty draft(s) older than %s under %s",
@@ -257,11 +260,17 @@ async def delete_conversation(
     from app.agent_runtime.runtime_config import _DATA_DIR
     from app.services.retention.conversations import DeletedConversation
 
+    profile = await lock_main_profile(db, conv.id, context)
     locked_conversation = await lock_private_conversation(db, conv.id, context)
+    if profile and profile.main_conversation_id != conv.id:
+        raise HTTPException(409, "메인 대화에서 삭제해 주세요.")
+    related = await successor_rows(db, profile, locked_conversation)
+    group = [locked_conversation, *related]
+    ids = [c.id for c in group]
     foreign_child_id = await db.scalar(
         select(Conversation.id)
         .where(
-            Conversation.side_chat_parent_id == locked_conversation.id,
+            Conversation.side_chat_parent_id.in_(ids),
             ~private_scope_predicate(Conversation, context),
         )
         .limit(1)
@@ -271,7 +280,7 @@ async def delete_conversation(
     active_run_id = await db.scalar(
         select(ConversationRun.id)
         .where(
-            ConversationRun.conversation_id == locked_conversation.id,
+            ConversationRun.conversation_id.in_(ids),
             ConversationRun.is_active.is_(True),
         )
         .limit(1)
@@ -280,20 +289,23 @@ async def delete_conversation(
         raise HTTPException(status_code=409, detail="Conversation has an active run")
 
     from app.services.execution_contract.operations import detach_conversation
+    from app.services.moldy_retention import pause_owned_briefings
 
-    if not await detach_conversation(db, locked_conversation, owner_delete=True):
-        raise HTTPException(409, "실행이나 정산이 끝난 뒤 대화를 삭제할 수 있습니다.")
+    if not await pause_owned_briefings(db, profile):
+        raise HTTPException(409, "예약을 처리하고 있어요. 잠시 후 다시 삭제해 주세요.")
+    for member in group:
+        if not await detach_conversation(db, member, owner_delete=True):
+            raise HTTPException(409, "실행이나 정산이 끝난 뒤 대화를 삭제할 수 있습니다.")
     owner_id = locked_conversation.user_id
-    await delete_thread(str(locked_conversation.id))
-    delete_conversation_offloads(
-        _DATA_DIR,
-        owner_id=str(owner_id),
-        conversation_id=str(locked_conversation.id),
-    )
+    for member in group:
+        await delete_thread(str(member.id))
+        delete_conversation_offloads(
+            _DATA_DIR, owner_id=str(owner_id), conversation_id=str(member.id)
+        )
     await db.execute(
         update(Conversation)
         .where(
-            Conversation.side_chat_parent_id == locked_conversation.id,
+            Conversation.side_chat_parent_id.in_(ids),
             Conversation.source == "side_chat",
             private_scope_predicate(Conversation, context),
         )
@@ -301,14 +313,18 @@ async def delete_conversation(
     )
     attachment_paths = tuple(
         await db.scalars(
-            select(MessageAttachment.storage_path).where(
-                MessageAttachment.conversation_id == locked_conversation.id
-            )
+            select(MessageAttachment.storage_path).where(MessageAttachment.conversation_id.in_(ids))
         )
     )
     deleted = DeletedConversation(
-        locked_conversation.id, owner_id, attachment_paths, locked_conversation.tenant_id
+        locked_conversation.id,
+        owner_id,
+        attachment_paths,
+        locked_conversation.tenant_id,
+        tuple(c.id for c in related),
     )
-    await db.delete(locked_conversation)
+    await release_main(db, profile, locked_conversation)
+    for member in group:
+        await db.delete(member)
     await db.flush()
     return deleted

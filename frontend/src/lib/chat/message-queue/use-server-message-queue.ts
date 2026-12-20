@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 
+import { useMainBinding } from '@/lib/ag-ui/main-conversation'
 import { useAgentInboxAccepting } from '@/lib/hooks/use-feature-settings'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
 import {
@@ -52,17 +53,19 @@ export function useServerMessageQueue({
   outputPolicyVersion,
   connectionWaits = NO_WAITS,
 }: UseServerMessageQueueOptions) {
+  const binding = useMainBinding(conversationId)
   const controller = useMemo(
     () =>
       createServerMessageQueue({
         conversationId,
         api: conversationRunInputsApi,
+        binding,
         submit: uninitializedSubmit,
         onClaimedRun: ignoreClaimedRun,
         createRequestId: randomRequestId,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [conversationId, outputPolicyVersion],
+    [conversationId, outputPolicyVersion, binding],
   )
   useLayoutEffect(() => {
     controller.updateCallbacks({ submit, onClaimedRun, createRequestId, resolveRequestInputId })

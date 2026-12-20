@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import insert, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -215,7 +215,8 @@ async def test_g07_two_organizations_first_period(engines, monkeypatch):
         assert deleted is None
 
 
-async def seed_chat(db, ctx):
+async def seed_chat(db, ctx, *, before_moldy_marker: bool = False):
+    from app.agent_runtime.identity import make_agent_runtime_name
     from app.models.agent import Agent
     from app.models.conversation import Conversation
     from app.models.model import Model
@@ -232,13 +233,25 @@ async def seed_chat(db, ctx):
     await db.flush()
     db.add(OrganizationMember(tenant_id=t, org_id=o, user_id=u))
     await db.flush()
-    agent = Agent(
-        org_id=o, tenant_id=t, user_id=u, name="test", system_prompt="test", model_id=model.id
-    )
-    db.add(agent)
-    await db.flush()
+    agent_id = uuid4()
+    values = {
+        "id": agent_id,
+        "org_id": o,
+        "tenant_id": t,
+        "user_id": u,
+        "name": "test",
+        "system_prompt": "test",
+        "model_id": model.id,
+    }
+    if before_moldy_marker:
+        await db.execute(
+            insert(Agent).values(**values, runtime_name=make_agent_runtime_name(agent_id))
+        )
+    else:
+        db.add(Agent(**values))
+        await db.flush()
     conv = Conversation(
-        agent_id=agent.id,
+        agent_id=agent_id,
         title="chat",
         user_id=u,
         tenant_id=t,
@@ -248,7 +261,7 @@ async def seed_chat(db, ctx):
     )
     db.add(conv)
     await db.flush()
-    return conv.id, agent.id
+    return conv.id, agent_id
 
 
 async def test_g02_g04_g11_worker_resume_race(engines, monkeypatch):

@@ -369,6 +369,8 @@ async def resolve(
         "connection": [[str(key), revision] for key, revision in connection],
         "network": [image.destination] if image else [],
     }
+    if bundled and (working_input := await bundled_documents.bind_input(cmd, ctx.output_dir)):
+        data["working_input"] = working_input
     if image:
         data["price"] = image.identity()
     return Target(

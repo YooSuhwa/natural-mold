@@ -64,6 +64,7 @@ from app.schemas.conversation_run_steer import (
     ConversationRunSteerCreate,
     ConversationRunSteerResponse,
 )
+from app.schemas.moldy import MainContext
 from app.services import conversation_run_service
 from app.services import steer_inputs as steer_inputs_module
 from app.services.chat_resource_context_sources import ResourceContextScope
@@ -383,6 +384,8 @@ async def submit_user_steer(
     run_id: UUID,
     context: OrgContext,
     payload: ConversationRunSteerCreate,
+    *,
+    main: MainContext | None = None,
 ) -> ConversationRunSteerResponse:
     from app.conversation_runs.inbox import UserSteer, admit_inbox_post
 
@@ -392,6 +395,7 @@ async def submit_user_steer(
         payload.client_request_id,
         run_id=run_id,
         queue_if_completed=payload.queue_if_completed,
+        main=main,
     )
     checked = await prepare_change(
         db,

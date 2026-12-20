@@ -6,7 +6,6 @@ from datetime import timedelta
 
 from sqlalchemy import or_, select
 
-from app.config import settings
 from app.exceptions import AppError
 from app.marketplace.install.snapshot import _copy_snapshot
 from app.models.marketplace import MarketplaceItem, MarketplaceVersion
@@ -49,25 +48,38 @@ def declaration(version):
     )
 
 
-async def inspect_next(platform):
-    if not settings.skill_inspector_image:
+async def inspect_next(platform, *, still_leader=None):
+    from app.agent_runtime.personal_sandbox_document import BUNDLED_DOCUMENT_HASHES
+
+    if not scanner.configured():
         return False
     fp = scanner.fingerprint()
-    version = await platform.scalar(
-        originals()
-        .outerjoin(SkillCatalogVerdict, SkillCatalogVerdict.version_id == MarketplaceVersion.id)
-        .where(
-            or_(
-                SkillCatalogVerdict.version_id.is_(None),
-                SkillCatalogVerdict.fingerprint != fp,
-                SkillCatalogVerdict.expires_at <= now() + timedelta(hours=1),
+    candidate = (
+        await platform.execute(
+            originals()
+            .add_columns(SkillCatalogVerdict.inspection_id)
+            .outerjoin(SkillCatalogVerdict, SkillCatalogVerdict.version_id == MarketplaceVersion.id)
+            .where(
+                or_(
+                    SkillCatalogVerdict.version_id.is_(None),
+                    SkillCatalogVerdict.fingerprint != fp,
+                    SkillCatalogVerdict.expires_at <= now() + timedelta(hours=1),
+                )
             )
+            .order_by(
+                (
+                    MarketplaceItem.slug.in_(tuple(BUNDLED_DOCUMENT_HASHES))
+                    & (MarketplaceItem.latest_version_id == MarketplaceVersion.id)
+                ).desc(),
+                SkillCatalogVerdict.expires_at.asc().nulls_first(),
+                MarketplaceVersion.id,
+            )
+            .limit(1)
         )
-        .order_by(SkillCatalogVerdict.expires_at.asc().nulls_first(), MarketplaceVersion.id)
-        .limit(1)
-    )
-    if not version:
+    ).one_or_none()
+    if not candidate:
         return False
+    version, previous = candidate
     key, profile = version.id, declaration(version)
     await platform.commit()
     tree = "0" * 64
@@ -103,6 +115,8 @@ async def inspect_next(platform):
                     status = "eligible"
     except (AppError, OSError, ValueError, TimeoutError, PackageHashError):
         report = {"version": 1, "complete": False, "reason": "source_unavailable"}
+    if still_leader and not await still_leader():
+        return False
     current = await platform.scalar(
         originals()
         .where(MarketplaceVersion.id == key)
@@ -110,6 +124,10 @@ async def inspect_next(platform):
         .with_for_update()
     )
     if not current or declaration(current) != profile or scanner.fingerprint() != fp:
+        await platform.rollback()
+        return False
+    old = await platform.get(SkillCatalogVerdict, key, populate_existing=True, with_for_update=True)
+    if (old.inspection_id if old else None) != previous:
         await platform.rollback()
         return False
     attempt = PlatformSkillInspection(
@@ -121,7 +139,6 @@ async def inspect_next(platform):
     )
     platform.add(attempt)
     await platform.flush()
-    old = await platform.get(SkillCatalogVerdict, key, populate_existing=True)
     if (status == "held" and (not old or old.status != "held")) or (
         old and old.status == "held" and status != "held"
     ):
@@ -134,7 +151,12 @@ async def inspect_next(platform):
             fingerprint=fp,
             content_hash=tree,
             profile_digest=profile,
-            expires_at=now() + timedelta(hours=24 if status == "held" else 168),
+            expires_at=now()
+            + (
+                timedelta(hours=24 if status == "held" else 168)
+                if report.get("complete")
+                else timedelta(hours=1, minutes=2)
+            ),
         )
     )
     await platform.commit()

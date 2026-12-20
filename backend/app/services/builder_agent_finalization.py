@@ -72,6 +72,9 @@ async def confirm_build(
     if session is None:
         raise session_not_found()
 
+    from app.authz.moldy_builder import linked_work
+
+    linked = await linked_work(db, context, session.id)
     image_url = (session.draft_config or {}).get("image_url")
     agent_id = session.agent_id
     if agent_id is None:
@@ -84,6 +87,10 @@ async def confirm_build(
             raise no_draft_config()
         agent = await _create_agent_from_draft(db, session, context, config)
         agent_id = agent.id
+        if linked:
+            work, step = linked
+            work.revision += 1
+            work.state = step.state = "completed"
         created = await on_resource_created(db, agent, mode=authz.mode)
         await commit_and_apply(db, authz, created)
     else:

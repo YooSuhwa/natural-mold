@@ -47,6 +47,13 @@ async def recover_conversation_queue() -> int:
         await recover_task_results()
     except Exception:
         logger.exception("background task result recovery failed")
+    from app.services.moldy_turns import recover_turns
+
+    try:
+        await recover_turns()
+    except Exception:
+        logger.exception("Moldy task recovery failed")
+
     from app.async_tasks.slots import recover_waiting
 
     try:

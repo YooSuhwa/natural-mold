@@ -15,6 +15,7 @@ from sqlalchemy.sql.selectable import CTE, Subquery
 
 from app.authz.conversation_input_scope import owned_input_predicate
 from app.authz.independent_job_history import job_follow_up_input_scope, readable_job_conversations
+from app.authz.moldy_tasks import shares_task_limit, uses_task_slot
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_locks import lock_run_capacity
 from app.authz.scoping import private_scope_predicate
@@ -186,8 +187,10 @@ async def agent_task_runs(
         await db.scalars(
             select(IndependentChatJob.id).where(
                 private_scope_predicate(IndependentChatJob, context),
-                IndependentChatJob.parent_conversation_id == conversation_id,
-                IndependentChatJob.origin == "agent",
+                shares_task_limit(
+                    context, conversation_id, IndependentChatJob.parent_conversation_id
+                ),
+                uses_task_slot(),
             )
         )
     ).all()
@@ -356,11 +359,12 @@ def _job_view(job: IndependentChatJob, run: ConversationRun, child_name: str) ->
         if status in {"failed", "canceled", "completed", "needs_review"}
         else None,
         status=status,
-        reason_code=(
-            "independent_runtime_unavailable"
-            if run.error_code == "independent_job_unsupported"
-            else None
-        ),
+        reason_code={
+            "independent_job_unsupported": "independent_runtime_unavailable",
+            "quota_exceeded": "quota_exceeded",
+            "CONVERSATION_NOT_FOUND": "unavailable",
+            "authority_revoked": "unavailable",
+        }.get(run.error_code or ""),
         origin="agent" if job.origin == "agent" else "user",
     )
 
@@ -470,7 +474,7 @@ async def split_count(
         select(func.count(Split.id))
         .join(Team, Team.id == Split.team_id)
         .where(
-            Team.conversation_id == conversation_id,
+            shares_task_limit(context, conversation_id, Team.conversation_id),
             Team.closed.is_(False),
             Split.state.in_(states),
             private_scope_predicate(Split, context),

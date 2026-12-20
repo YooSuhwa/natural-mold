@@ -32,6 +32,7 @@ from app.models.agent_trigger import AgentTrigger
 from app.models.memory import TRIGGER_MEMO_SECTIONS, MemoryProfileDoc, MemoryRecord
 from app.services import audit_service, memory_service
 from app.services.memory_recall import estimate_tokens
+from app.services.memory_settings_reads import recall_enabled
 
 ProfileKind = Literal["user_profile", "work_memo", "trigger_memo"]
 
@@ -554,6 +555,8 @@ async def for_run(
         views.append(await view(db, context, "work_memo", agent_id))
     if agent_scope and trigger_id is not None:
         views.append(await view(db, context, "trigger_memo", agent_id, trigger_id))
+    if not await recall_enabled(db, context.user_id):
+        return RunProfile("", (), frozenset())
     blocks: list[str] = []
     read: list[tuple[ProfileKind, ProfileLine]] = []
     sources: set[uuid.UUID] = set()

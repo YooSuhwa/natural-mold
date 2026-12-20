@@ -59,6 +59,8 @@ _PROTECTED_RUN_CODES = (
     | {
         REFUSAL_RUN_ERROR_CODE,
         PartialModelStreamError.code,
+        "moldy_input_limit_missing",
+        "moldy_input_limit_exceeded",
         "provider_budget_exceeded",
         "provider_timeout",
         "llm_credential_required",
@@ -143,6 +145,7 @@ def prestart_error_code(error: BaseException | None) -> str | None:
 def run_error_code(error: BaseException | None, default: str) -> str:
     """Durable ``ConversationRun.error_code`` for a failed run."""
 
+    from app.agent_runtime.moldy_budget import MainInputLimitExceeded, MainInputLimitMissing
     from app.agent_runtime.recovery_stream import RecoveryOutputStarted
     from app.chat_recovery.checkpoint_errors import RecoveryCheckpointBlocked
     from app.chat_recovery.identity import RecoveryPolicyChanged
@@ -190,6 +193,11 @@ def run_error_code(error: BaseException | None, default: str) -> str:
                 detail = item.body.get("error", item.body)
                 if isinstance(detail, Mapping) and detail.get("type") == "budget_exceeded":
                     return "provider_budget_exceeded"
+    for item in _chain(error):
+        if isinstance(item, MainInputLimitMissing):
+            return "moldy_input_limit_missing"
+        if isinstance(item, MainInputLimitExceeded):
+            return "moldy_input_limit_exceeded"
     return prestart_error_code(error) or default
 
 

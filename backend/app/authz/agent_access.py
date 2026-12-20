@@ -18,6 +18,7 @@ from sqlalchemy.orm.interfaces import LoaderOption
 from app.authz import denials
 from app.authz.candidates import candidate_ids
 from app.authz.client import AuthzUnavailable
+from app.authz.moldy_scope import unmanaged_agent
 from app.authz.org_context import OrgContext
 from app.authz.principal import Principal
 from app.authz.service import AuthzService, Verdict
@@ -74,6 +75,7 @@ async def candidate_agent_ids(db: AsyncSession, ctx: OrgContext) -> list[UUID]:
         where=(
             Agent.org_id == ctx.org_id,
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            unmanaged_agent(),
             Agent.archived_at.is_(None),
         ),
         order_by=(Agent.created_at.desc(),),
@@ -93,6 +95,15 @@ async def require_agent(
     options: Sequence[LoaderOption] = (),
 ) -> Agent:
     """Raise the 8.4 response unless allowed; ``legacy`` is the owner-scoped row."""
+    if permission != "can_run" and not await db.scalar(
+        select(Agent.id).where(
+            Agent.id == agent_id,
+            Agent.org_id == ctx.org_id,
+            Agent.tenant_id == ctx.tenant_id,
+            unmanaged_agent(),
+        )
+    ):
+        raise not_found
     row = legacy
     if row is None and authz.mode != "legacy":
         row = await db.scalar(

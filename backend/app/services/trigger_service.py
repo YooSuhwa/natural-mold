@@ -231,3 +231,17 @@ __all__ += ["finish_trigger_run", "list_trigger_runs", "normalize_schedule_confi
 __all__ += ["dispatch_failure_reason", "dispatch_reason", "finish_blocked_trigger_run"]
 __all__ += ["record_blocked_claim"]
 __all__ += ["refresh_next_run_at", "start_trigger_run", "sync_scheduler_for_trigger"]
+
+
+async def fire_briefing(
+    db: AsyncSession,
+    context: OrgContext,
+    trigger: AgentTrigger,
+    clock: dict,
+    *,
+    force: bool,
+    firing_id: uuid.UUID | None,
+) -> AgentTriggerRun | None:
+    from app.services.moldy_briefings import fire
+
+    return await fire(db, context, trigger, clock, force=force, firing_id=firing_id)

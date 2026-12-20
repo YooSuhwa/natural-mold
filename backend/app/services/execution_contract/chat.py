@@ -116,15 +116,31 @@ def pinned(run: ConversationRun) -> bool:
 
 
 async def enqueue(
-    db: AsyncSession, item: ConversationRunInput, ctx: OrgContext, *, edit: bool = False
+    db: AsyncSession,
+    item: ConversationRunInput,
+    ctx: OrgContext,
+    *,
+    edit: bool = False,
+    returning: bool = False,
 ) -> None:
-    if item.source != "chat" or (
+    if returning:
+        from app.services.moldy_results import verify_admission
+
+        if edit or item.status != "pending" or item.run_id or item.source != "subagent_result":
+            raise ContractError("scope_mismatch")
+        await verify_admission(db, ctx, item)
+    if (not returning and item.source != "chat") or (
         not item.execution_request_id and not await enroll_new_chat(db, ctx)
     ):
         return
     conv = await db.get(Conversation, item.conversation_id)
-    if not conv or conv.source != "ui":
+    if not conv:
         return
+    if conv.source != "ui":
+        from app.services.moldy_context import is_main_execution
+
+        if conv.source != "draft" or not await is_main_execution(db, ctx, conv.id):
+            return
     proof = live_proof(db)
     if not item.execution_request_id and settings.execution_contract_mode == "observe":
         _observe(

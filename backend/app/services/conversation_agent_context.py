@@ -278,6 +278,11 @@ async def resolve_agent_context(
         ).archive_days
     cfg = OrganizationChatConfig(
         archive_days=archive_days,
+        main_output_limit=(
+            agent.model.max_output_tokens
+            if agent.is_moldy_managed and not room and agent.model.provider == "openai_compatible"
+            else None
+        ),
         org_context=context,
         provider=agent.model.provider,
         independent_job=conv.source == INDEPENDENT_JOB_SOURCE,

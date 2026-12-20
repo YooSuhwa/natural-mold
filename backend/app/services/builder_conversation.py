@@ -123,6 +123,9 @@ async def require_builder_conversation(
     )
     if session is None:
         raise conversation_not_found()
+    from app.authz.moldy_builder import linked_work
+
+    await linked_work(db, context, session.id)
     await (authz or current_authz()).require_cap(context, "cap_create_agent", legacy=True)
     await registration.admit(db, context, "agent")
     return session

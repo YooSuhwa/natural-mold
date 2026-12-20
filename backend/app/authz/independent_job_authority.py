@@ -106,7 +106,13 @@ async def supports_independent_chat_memory(
 
 
 async def _admitted_targets(
-    db: AsyncSession, parent: ConversationRun, context: OrgContext, selected_agent_id: UUID | None
+    db: AsyncSession,
+    parent: ConversationRun,
+    context: OrgContext,
+    selected_agent_id: UUID | None,
+    *,
+    self_task: bool = False,
+    job: IndependentChatJob | None = None,
 ) -> list[Agent]:
     if parent.agent_id is None:
         raise conversation_not_found()
@@ -126,6 +132,20 @@ async def _admitted_targets(
     )
     await require_agent_run(context, root.id)
     plan = await RuntimeAccessPlanner(context, identity).plan(root)
+    if self_task:
+        from app.authz.moldy_tasks import verify_self_root
+
+        if selected_agent_id != root.id:
+            raise conversation_not_found()
+        await verify_self_root(db, context, parent, root, job)
+        return [root]
+    if root.is_moldy_managed is True:
+        if selected_agent_id is None:
+            return []
+        if job is not None:
+            from app.authz.moldy_tasks import verify_research_job
+
+            await verify_research_job(db, context, job)
     participants = {
         row.agent_id_snapshot: row
         for row in await db.scalars(
@@ -194,6 +214,7 @@ async def _lock_targets(
     *,
     selected: UUID | None = None,
     job: IndependentChatJob | None = None,
+    self_task: bool = False,
 ) -> tuple[list[Agent], str | None]:
     parent = await _scoped_run(db, parent_run_id, context)
     conversations = [parent.conversation_id]
@@ -204,13 +225,23 @@ async def _lock_targets(
         ):
             raise conversation_not_found()
         conversations.append(job.child_conversation_id)
+        if job.origin == "user":
+            from app.authz.moldy_tasks import continued_execution
+            from app.authz.organization_execution_proof import live_proof
+
+            if live_proof(db) is None:
+                current = await continued_execution(db, context, job.parent_conversation_id)
+                if current:
+                    conversations.append(current)
     with fresh_run_decision_scope() as memo:
         revision = None
         if current_authz().mode != "legacy":
             revision = await db.scalar(
                 select(Organization.authz_epoch).where(Organization.id == context.org_id)
             )
-            allowed = await _admitted_targets(db, parent, context, selected)
+            allowed = await _admitted_targets(
+                db, parent, context, selected, self_task=self_task, job=job
+            )
             if selected is not None:
                 await _capability_digest(db, allowed, context)
                 if job is None:
@@ -238,7 +269,9 @@ async def _lock_targets(
             raise conversation_not_found()
         _check_snapshot(origin, parent)
         await refuse_run(db, tenant_id=context.tenant_id, agent_id=parent.agent_id)
-        targets = await _admitted_targets(db, parent, context, selected)
+        targets = await _admitted_targets(
+            db, parent, context, selected, self_task=self_task, job=job
+        )
         digest = await _capability_digest(db, targets, context) if selected is not None else None
         if job is not None:
             child = await _scoped_run(db, job.child_run_id, context)
@@ -269,6 +302,15 @@ async def list_independent_targets(
     return targets
 
 
+async def authorize_self_task(db: AsyncSession, parent: ConversationRun, ctx: OrgContext) -> str:
+    if parent.agent_id is None:
+        raise conversation_not_found()
+    _, digest = await _lock_targets(db, parent.id, ctx, selected=parent.agent_id, self_task=True)
+    if not digest:
+        raise conversation_not_found()
+    return digest
+
+
 async def authorize_independent_target(
     db: AsyncSession, parent_run: ConversationRun, context: OrgContext, target_id: UUID
 ) -> tuple[Agent, str]:
@@ -295,7 +337,12 @@ async def require_job_authority(
     if attached is None:
         raise conversation_not_found()
     await _lock_targets(
-        db, attached.parent_run_id, context, selected=attached.child_agent_id, job=attached
+        db,
+        attached.parent_run_id,
+        context,
+        selected=attached.child_agent_id,
+        job=attached,
+        self_task=attached.child_agent_id == attached.parent_agent_id,
     )
     active = await db.scalar(
         select(IndependentChatJob.id).where(

@@ -505,6 +505,28 @@ class _HistoryProjection:
                 if message.id in assistant_ids:
                     content = await self.text(message.content or "")
                 messages.append(AssistantMessage(id=message.id, content=content, tool_calls=calls))
+            elif isinstance(message, ActivityMessage) and message.activity_type == "moldy.ui_data":
+                from app.conversation_gate.main_visuals import checked_visual
+
+                link = source_links.get(message.id)
+                if (
+                    not link
+                    or not link.run_id
+                    or not link.parent_message_id
+                    or link.parent_message_id not in assistant_ids
+                ):
+                    continue
+                parent = link.parent_message_id
+                owner = source_links.get(parent)
+                if not owner or owner.run_id != link.run_id:
+                    continue
+                card = await checked_visual(
+                    self.policy, message.id, message.content, run_id=link.run_id, parent=parent
+                )
+                if card:
+                    messages.append(
+                        ActivityMessage(id=message.id, activity_type="moldy.ui_data", content=card)
+                    )
             elif isinstance(message, ActivityMessage) and message.activity_type == "moldy.usage":
                 link = source_links.get(message.id)
                 if not link or not link.run_id or link.parent_message_id not in assistant_ids:
@@ -635,6 +657,12 @@ class _HistoryProjection:
                     if not is_graph_interrupt_id(decision.interrupt_id):
                         await self.identifiers(decision.interrupt_id, runtime=True)
                     await self._identifier(decision.physical_run_id, "scoped")
+                    if (
+                        not proof
+                        or proof.tool_name != "execute_in_skill"
+                        or decision.decision != "approve"
+                    ):
+                        decision = decision.model_copy(update={"skill_outcome": None})
                     decisions.append(decision)
             ids["approval_decisions"] = decisions
         if self.policy.surface == "web_chat" and snapshot.interrupts:

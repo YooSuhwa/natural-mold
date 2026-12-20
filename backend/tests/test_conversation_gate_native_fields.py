@@ -257,6 +257,41 @@ def _usage(**extra: object) -> StoredProtocolEvent:
     )
 
 
+async def test_web_engine_error_keeps_the_failed_call_but_no_provider_payload() -> None:
+    policy = GatePolicy(tenant_id=_POLICY.tenant_id, mode="enforce", surface="web_chat")
+    event = _event(
+        "tools",
+        {
+            "event": "tool-error",
+            "tool_call_id": "call-office",
+            "message": f"Request failed for {_CONTACT}",
+            "output": {"content": _CONTACT},
+            "status": "success",
+            "code": "untrusted",
+        },
+    )
+    (result,) = await protect_native_fields(event, policy)
+    assert result["data"] == {"event": "tool-error", "tool_call_id": "call-office", "message": ""}
+    assert _CONTACT not in json.dumps(result)
+    assert await protect_native_fields(result, policy) == [result]
+
+
+@pytest.mark.parametrize("invalid", [None, "", _CONTACT, "x" * 256])
+async def test_web_engine_error_rechecks_the_call_identity(invalid: str | None) -> None:
+    policy = GatePolicy(tenant_id=_POLICY.tenant_id, mode="enforce", surface="web_chat")
+    event = _event("tools", {"event": "tool-error", "tool_call_id": invalid, "message": _CONTACT})
+    with pytest.raises(GateRejected):
+        await protect_native_fields(event, policy)
+
+
+async def test_unclassified_web_tool_events_still_reject_the_entire_payload() -> None:
+    policy = GatePolicy(tenant_id=_POLICY.tenant_id, mode="enforce", surface="web_chat")
+    event = _event("tools", {"event": "tool-output-delta", "tool_call_id": "call-office"})
+    with pytest.raises(GateRejected) as exc:
+        await protect_native_fields(event, policy)
+    assert exc.value.reason == GateReason.UNSUPPORTED_FIELD
+
+
 async def test_failed_native_tool_keeps_status_without_error_body() -> None:
     event = _event(
         "tools",

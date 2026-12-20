@@ -21,7 +21,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.memory_agent_access import shared_memory_agent_ids
-from app.authz.memory_scope import recallable_memory_record_predicate
+from app.authz.memory_scope import disabled_memory_owners, recallable_memory_record_predicate
 from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
@@ -32,6 +32,8 @@ from app.models.conversation import Conversation
 from app.models.job import TERMINAL_STATES, Job
 from app.models.memory import MemoryEmbedding, MemoryRecord
 from app.services import memory_embedder
+from app.services.memory_index_privacy import clear_disabled, lock_preferences
+from app.services.memory_settings_reads import recall_enabled
 from app.text import korean_terms
 
 logger = logging.getLogger(__name__)
@@ -41,15 +43,25 @@ _BATCH: Final = 64
 _INDEXED_STATUSES: Final = ("active", "superseded")
 
 
-async def set_terms(record: MemoryRecord) -> None:
-    terms = await korean_terms.korean_terms(record.content)
-    record.search_tokens = terms.joined()
-    record.search_tokens_analyzer = terms.analyzer
-
-
 async def on_saved(db: AsyncSession, context: OrgContext, record: MemoryRecord) -> None:
     """Terms now, vector and Nori terms in the background (called before the commit)."""
-    await set_terms(record)
+    if (record.user_id, record.org_id, record.tenant_id) != (
+        context.user_id,
+        context.org_id,
+        context.tenant_id,
+    ):
+        raise ValueError("memory owner mismatch")
+    terms = None
+    if await recall_enabled(db, context.user_id):
+        terms = await korean_terms.korean_terms(record.content)
+        await lock_preferences(db, [context.user_id])
+    if terms is None or not await recall_enabled(db, context.user_id):
+        await clear_disabled(
+            db, context.tenant_id, context.org_id, actor=context, record_ids=[record.id]
+        )
+        return
+    record.search_tokens = terms.joined()
+    record.search_tokens_analyzer = terms.analyzer
     from app.services import memory_consolidation
 
     await memory_consolidation.maybe_schedule(db, context, record)
@@ -203,6 +215,7 @@ async def _eligible_records(
         )
         .where(
             MemoryRecord.id.in_(ids),
+            MemoryRecord.user_id.not_in(disabled_memory_owners()),
             MemoryRecord.tenant_id == tenant_id,
             MemoryRecord.org_id == org_id,
         )
@@ -213,6 +226,8 @@ async def _eligible_records(
         groups.setdefault((owner, parents), []).append(record_id)
     if not groups:
         return []
+    if lock:
+        await lock_preferences(db, {owner for owner, _ in groups})
     predicates = []
     for (owner, parents), record_ids in groups.items():
         context = OrgContext(tenant_id=tenant_id, org_id=org_id, user_id=owner)
@@ -226,6 +241,7 @@ async def _eligible_records(
         select(MemoryRecord)
         .where(
             or_(*predicates),
+            MemoryRecord.user_id.not_in(disabled_memory_owners()),
             MemoryRecord.status.in_(_INDEXED_STATUSES),
             or_(
                 MemoryRecord.valid_until.is_(None),
@@ -375,6 +391,10 @@ async def _run(context: JobContext) -> dict[str, Any]:
         total = sum(len(ids) for ids in by_org.values())
         processed = 0
         for org_id, ids in by_org.items():
+            if await clear_disabled(
+                db, context.tenant_id, org_id, record_ids=None if whole_company else ids
+            ):
+                await db.commit()
             expected = await memory_embedder.resolve_embedder(context.tenant_id, org_id=org_id)
             if choice and (expected is None or _choice(expected) != choice):
                 continue
@@ -415,5 +435,4 @@ __all__ = [
     "index_records",
     "on_saved",
     "register_jobs",
-    "set_terms",
 ]

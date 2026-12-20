@@ -89,6 +89,29 @@ async def read_transcript(
             audience="viewer" if view == "export" else "owner",
         )
 
+    from app.services.returned_turns import withdrawn_result_runs
+
+    denied = await withdrawn_result_runs(db, context, conversation_id)
+    if denied:
+        from app.services.ag_ui_snapshot import load_ag_ui_snapshot
+
+        if view == "export":
+            raise conversation_not_found()
+        visible = await load_ag_ui_snapshot(db, conv, context, include_display=True)
+        if visible.display is None:
+            raise conversation_not_found()
+        allowed = {item.id for item in visible.display.messages}
+        messages = [m for m in messages if m.id in allowed]
+        for m in messages:
+            if m.parent_id not in allowed:
+                m.parent_id = None
+            m.siblings = []
+            m.sibling_checkpoint_ids = []
+            m.branch_index = m.branch_total = None
+        if active_run_response and active_run_response.id in denied:
+            active_run_response = None
+        if latest_run_response and latest_run_response.id in denied:
+            latest_run_response = None
     total_cost = sum(
         (m.usage.estimated_cost or 0.0)
         for m in messages
@@ -125,4 +148,10 @@ async def read_transcript(
     )
     if latest_run is not None and latest_run.status != "completed":
         result.withhold_unfinished_output()
+    if denied:
+        if result.active_tip_message_id not in allowed:
+            result.active_tip_message_id = None
+        result.active_checkpoint_id = None
+    if denied != await withdrawn_result_runs(db, context, conversation_id):
+        raise conversation_not_found()
     return result

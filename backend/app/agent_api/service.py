@@ -13,6 +13,7 @@ from app.agent_runtime.runtime_policy import RuntimePolicyV1, resolve_runtime_po
 from app.authz.agent_api_access import require_can_deploy
 from app.authz.agent_api_scope import private_api_key_predicate, private_deployment_predicate
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
+from app.authz.moldy_scope import unmanaged_agent
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
     PrivateResourceActor,
@@ -119,6 +120,7 @@ async def list_deployment_candidates(
         .where(
             private_scope_predicate(Agent, context),
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            unmanaged_agent(),
             Agent.archived_at.is_(None),
         )
         .order_by(Agent.name.asc())
@@ -158,7 +160,11 @@ async def create_deployment(
     with db.no_autoflush:
         agent_id = await db.scalar(
             select(Agent.id)
-            .where(Agent.id == data.agent_id, private_scope_predicate(Agent, context))
+            .where(
+                Agent.id == data.agent_id,
+                private_scope_predicate(Agent, context),
+                unmanaged_agent(),
+            )
             .execution_options(autoflush=False, populate_existing=True)
         )
     if agent_id is None:

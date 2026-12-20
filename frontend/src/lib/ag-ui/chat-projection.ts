@@ -187,7 +187,7 @@ function restoredRoot(
     ...(record.message.role === 'user' && isSteerAuthor(record.message.name) && { isSteer: true }),
     ...(record.message.role === 'user' &&
       isInboxAuthor(record.message.name) && { isInboxInput: true }),
-    ...(approvals && { moldyToolApprovalDecisions: Object.fromEntries(approvals) }),
+    ...(approvals && { moldyToolApprovalDecisions: Object.fromEntries(approvals.decisions) }),
     ...(selectedCheckpoint && { moldySelectedCheckpointId: selectedCheckpoint }),
     ...(record.message.role === 'assistant' &&
       link.connectionSkipped?.length && { connectionSkipped: link.connectionSkipped }),
@@ -206,7 +206,7 @@ function restoredRoot(
       }),
   }
   const rating = like.role === 'assistant' ? row?.feedback?.rating : undefined
-  return fromThreadMessageLike(
+  const restored = fromThreadMessageLike(
     {
       ...like,
       ...(like.status?.type === 'requires-action' &&
@@ -224,6 +224,22 @@ function restoredRoot(
     record.message.id,
     { type: 'complete', reason: 'stop' },
   )
+  if (restored.role !== 'assistant' || !approvals?.skillOutcomes.size) return restored
+  return {
+    ...restored,
+    content: restored.content.map((part) => {
+      if (part.type !== 'tool-call' || part.toolName !== 'execute_in_skill') return part
+      const outcome = approvals.skillOutcomes.get(part.toolCallId)
+      if (!outcome) return part
+      return {
+        ...part,
+        providerMetadata: {
+          ...part.providerMetadata,
+          moldy: { ...part.providerMetadata?.moldy, approvedSkillOutcome: outcome },
+        },
+      }
+    }),
+  }
 }
 
 export function buildAgUiChatRepository(
@@ -270,7 +286,7 @@ export function buildAgUiChatRepository(
   const childRecords: {
     subagentRunId: string
     message: Message
-    approvals?: ReturnType<typeof approvalDecisionsForMessage>
+    approvals?: NonNullable<ReturnType<typeof approvalDecisionsForMessage>>['decisions']
   }[] = []
   for (const [childId, group] of groups) {
     const extras = scopedExtras(group, cardGroups.get(childId) ?? [])
@@ -283,7 +299,7 @@ export function buildAgUiChatRepository(
           : undefined
       if (childId) {
         childRecords.push(
-          { subagentRunId: childId, message: record.message, approvals },
+          { subagentRunId: childId, message: record.message, approvals: approvals?.decisions },
           ...extra.map((message) => ({ subagentRunId: childId, message })),
         )
       } else {

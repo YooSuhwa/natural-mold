@@ -74,6 +74,16 @@ def delivery_scope(values: PrivateInputs) -> Iterator[None]:
         _delivery.reset(token)
 
 
+def web_tool_call_id(tenant_id: UUID | None) -> str | None:
+    """Return only the active web tool identifier, never private arguments."""
+    current = _call.get()
+    if current is None or current[0].mode == "off":
+        return None
+    if not tenant_id or tenant_id != current[0].tenant_id or not current[2]:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return current[2]
+
+
 @contextmanager
 def tool_scope(
     policy: GatePolicy, blocks: Guard | None, call_id: str, messages: Any = ()

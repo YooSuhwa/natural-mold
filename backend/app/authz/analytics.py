@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.agent_access import agent_object
 from app.authz.client import AuthzUnavailable
 from app.authz.denials import authz_unavailable, not_found
+from app.authz.moldy_scope import unmanaged_agent
 from app.authz.org_context import OrganizationActor, OrgContext
 from app.authz.org_oversight import load_org_oversight
 from app.authz.principal import Principal
@@ -79,6 +80,7 @@ class Access:
         terms = [
             Agent.tenant_id == self.ctx.tenant_id,
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            unmanaged_agent(),
             Agent.archived_at.is_(None),
             Agent.status == "active",
         ]
@@ -112,6 +114,7 @@ async def resolve(
                 Agent.org_id == org,
                 Agent.tenant_id == ctx.tenant_id,
                 Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+                unmanaged_agent(),
                 Agent.archived_at.is_(None),
                 Agent.status == "active",
             )

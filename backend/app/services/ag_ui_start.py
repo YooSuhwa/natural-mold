@@ -214,6 +214,7 @@ async def accept_start(
             request=request,
             admission=admission,
             operation=operation,
+            main=parsed.main,
             policy=policy,
             cfg=cfg,
             checkpoint_id=parsed.checkpoint_id,
@@ -308,6 +309,12 @@ async def accept_start(
         )
     if not enqueued.created:
         raise HTTPException(409, "This conversation input was already submitted")
+    if parsed.composer_refs or parsed.retry_input_id:
+        from app.services.moldy_selections import bind
+
+        await bind(
+            db, context, enqueued.queued, parsed.main, parsed.composer_refs, parsed.retry_input_id
+        )
     if request is not None and cfg.connection_requirements:
         wait = await open_input_wait(
             db,

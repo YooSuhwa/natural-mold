@@ -271,8 +271,13 @@ test.describe('Auto-compaction marker', () => {
 
       expect(await page.locator('body').textContent()).not.toContain('moldy.compaction')
       expect(await page.locator('body').textContent()).not.toContain('offload_path')
+      await expect
+        .poll(() => errors.network, {
+          message: 'Expected completed streams and successful replacement reads after compaction',
+          timeout: 10_000,
+        })
+        .toEqual([])
       expect(errors.console).toEqual([])
-      expect(errors.network).toEqual([])
       expect(errors.page).toEqual([])
     } finally {
       await purgeAgentAndModel(request, setup.csrfHeaders, setup.agentId, setup.modelId)

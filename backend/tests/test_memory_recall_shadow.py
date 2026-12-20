@@ -129,7 +129,9 @@ async def test_shadow_returns_keywords_before_provider_completes_and_only_logs_s
     assert await _count(db, MemoryRecallRun) == 1 and await _count(db, Job) == jobs_before
 
 
-@pytest.mark.parametrize("change", ["disabled", "endpoint", "registry", "floor", "serve"])
+@pytest.mark.parametrize(
+    "change", ["disabled", "endpoint", "registry", "floor", "serve", "owner_off"]
+)
 async def test_shadow_rechecks_policy_before_sending_query(
     change: str,
     db: AsyncSession,
@@ -143,12 +145,28 @@ async def test_shadow_rechecks_policy_before_sending_query(
     run = await _run(db, conversation_id, agent_id, QUESTION)
     after = {
         "disabled": None,
+        "owner_off": approved,
         "endpoint": replace(approved, base_url="https://changed.invalid/v1"),
         "registry": replace(approved, registry_id=uuid.uuid4()),
         "floor": replace(approved, recall_floor=0.8),
         "serve": replace(approved, recall_mode="serve"),
     }[change]
-    resolver = AsyncMock(side_effect=[approved, after])
+
+    async def resolve(
+        *args: object, **kwargs: object
+    ) -> memory_embedder.OpenAIShapedEmbedder | None:
+        if resolver.await_count == 1:
+            return approved
+        if change == "owner_off":
+            from app.schemas.memory import UserMemorySettingsUpdate
+            from app.services import memory_service
+
+            await memory_service.update_user_settings(
+                db, CONTEXT, UserMemorySettingsUpdate(memory_read_enabled=False)
+            )
+        return after
+
+    resolver = AsyncMock(side_effect=resolve)
     monkeypatch.setattr(memory_embedder, "resolve_embedder", resolver)
     embed = AsyncMock()
     monkeypatch.setattr(memory_embedder.OpenAIShapedEmbedder, "embed", embed)

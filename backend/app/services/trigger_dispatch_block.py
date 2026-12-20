@@ -125,6 +125,11 @@ async def record_blocked_claim(
     if firing_id is not None:
         accepted = await db.get(AgentTriggerRun, firing_id)
         if accepted is not None:
+            if (
+                accepted.trigger_id != trigger_uuid
+                or "moldy_calendar_v1" in trigger.schedule_config
+            ):
+                return None
             return accepted
     in_flight = await schedule.find_in_flight_run(db, trigger_uuid)
     if in_flight is not None:

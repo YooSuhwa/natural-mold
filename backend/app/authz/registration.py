@@ -23,12 +23,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import denials
 from app.authz.org_context import OrgContext
 from app.authz.org_permissions import organization_permissions
+from app.models.agent import Agent
 from app.models.organization import Tenant, TenantRoleGrant
 
 SETTINGS_KEY: Final = "registration"
@@ -128,6 +129,43 @@ async def admit(db: AsyncSession, ctx: OrgContext, kind: str) -> Registration:
     if rule.who == "granted" and not holder:
         raise denials.capability_required(CAPABILITY[kind])
     return Registration(rule, needs_review=rule.review == "on" and not holder)
+
+
+async def admit_moldy_profile(db: AsyncSession, ctx: OrgContext, agent: Agent) -> None:
+    """Only a new private, fixed service profile may use the main chat entitlement."""
+    from app.authz.private_actor import require_private_actor
+    from app.authz.scoping import private_scope_predicate
+    from app.error_codes import conversation_not_found
+    from app.feature_settings import MOLDY_MAIN, effective_setting
+    from app.models.moldy import MoldyProfile
+
+    await require_private_actor(db, ctx)
+    if (
+        not inspect(agent).transient
+        or not agent.is_moldy_managed
+        or (agent.tenant_id, agent.org_id, agent.user_id)
+        != (ctx.tenant_id, ctx.org_id, ctx.user_id)
+        or agent.name != "몰디"
+        or agent.identity_mode != "fixed"
+        or agent.runtime_profile != "standard"
+        or agent.runtime_policy != {"version": 1}
+        or agent.llm_credential_id is not None
+        or any(
+            (
+                agent.tool_links,
+                agent.mcp_tool_links,
+                agent.skill_links,
+                agent.sub_agent_links,
+                agent.workflow_links,
+            )
+        )
+        or (await effective_setting(db, MOLDY_MAIN, ctx)).value is not True
+        or await db.scalar(
+            select(MoldyProfile.id).where(private_scope_predicate(MoldyProfile, ctx))
+        )
+        is not None
+    ):
+        raise conversation_not_found()
 
 
 async def review_needed(db: AsyncSession, ctx: OrgContext, kind: str) -> bool:

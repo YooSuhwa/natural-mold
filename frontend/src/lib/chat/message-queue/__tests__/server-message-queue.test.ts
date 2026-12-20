@@ -32,6 +32,61 @@ describe('createServerMessageQueue mutations', () => {
     vi.clearAllMocks()
   })
 
+  it.each([null, crypto.randomUUID()])(
+    'binds the current main and explicit predecessor %s without legacy fallback',
+    async (predecessor) => {
+      const main = {
+        main_conversation_id: crypto.randomUUID(),
+        main_generation: 2,
+        context_revision: 3,
+        checkpoint_id: null,
+      }
+      const row = queuedInput({
+        protected_text_actions: ['queue_edit', 'promote'],
+        expected_predecessor_run_id: predecessor,
+        attachment_ids: [],
+      })
+      vi.mocked(api.list).mockResolvedValue(queueList([row]))
+      vi.mocked(api.edit).mockResolvedValue({ ...row, revision: row.revision + 1 })
+      vi.mocked(api.promote).mockResolvedValue({ ...row, priority: 100 })
+      const queue = createServerMessageQueue({
+        conversationId: 'conversation-1',
+        api,
+        submit,
+        onClaimedRun,
+        createRequestId: crypto.randomUUID,
+        binding: {
+          executionId: 'conversation-1',
+          main,
+          actions: ['queue_edit', 'promote'],
+          refresh: vi.fn(),
+        },
+      })
+      await queue.refresh()
+      await queue.edit(row.id, message('corrected'))
+      expect(api.edit).toHaveBeenCalledWith(
+        'conversation-1',
+        row.id,
+        expect.objectContaining({
+          main,
+          actionId: expect.any(String),
+          expectedRevision: row.revision,
+        }),
+      )
+      await queue.move(row.id, { lane: 'steer', insertAfter: null })
+      expect(api.promote).toHaveBeenCalledWith(
+        'conversation-1',
+        row.id,
+        row.revision + 1,
+        undefined,
+        { main, actionId: expect.any(String), expectedPredecessorRunId: predecessor },
+      )
+      vi.mocked(api.list).mockResolvedValue(queueList([queuedInput()]))
+      await queue.refresh()
+      await queue.edit(row.id, message('another'))
+      expect(api.edit).toHaveBeenCalledTimes(1)
+    },
+  )
   it('never downgrades disabled protected edits or promotions to legacy requests', async () => {
     vi.mocked(api.list).mockResolvedValue(queueList([queuedInput({ protected_text_actions: [] })]))
     const queue = createServerMessageQueue({

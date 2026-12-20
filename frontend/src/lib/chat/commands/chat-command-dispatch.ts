@@ -25,7 +25,8 @@ function isChatCommandId(value: string): value is ChatCommandId {
 
 export function parseChatCommand(text: string): ParsedChatCommand {
   const trimmed = text.trim()
-  if (!trimmed.startsWith('/')) return { kind: 'prompt' }
+  if (!trimmed.startsWith('/') || /^\/[^\s]*[\/\\.]/u.test(trimmed) || /[\r\n]/u.test(trimmed))
+    return { kind: 'prompt' }
 
   const [rawName = '', ...argumentParts] = trimmed.slice(1).split(/\s+/u)
   const name = rawName.toLowerCase()

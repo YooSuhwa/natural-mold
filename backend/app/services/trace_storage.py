@@ -510,7 +510,28 @@ async def get_readable_conversation_traces(
     db: AsyncSession, conversation: Conversation, context: OrgContext
 ) -> list[MessageEvent]:
     if conversation.source != INDEPENDENT_JOB_SOURCE:
-        return await get_traces_for_conversation(db, conversation.id)
+        from app.services.returned_turns import withdrawn_result_runs
+
+        records = await get_traces_for_conversation(db, conversation.id)
+        denied = await withdrawn_result_runs(db, context, conversation.id)
+        if not denied:
+            return records
+        from app.authz.conversation_run_scope import private_run_predicate
+        from app.models.conversation_run import ConversationRun
+
+        readable = await db.scalars(
+            select(ConversationRun.id).where(
+                private_run_predicate(context),
+                ConversationRun.conversation_id == conversation.id,
+                ConversationRun.id.not_in(denied),
+            )
+        )
+        proven = {uid.hex for uid in readable}
+        return [
+            record
+            for record in records
+            if record.assistant_msg_id.replace("-", "").lower() in proven
+        ]
     trace_ids = await db.scalars(
         select(MessageEvent.assistant_msg_id).where(MessageEvent.conversation_id == conversation.id)
     )

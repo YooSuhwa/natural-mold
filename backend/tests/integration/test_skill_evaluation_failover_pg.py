@@ -222,6 +222,7 @@ async def test_process_death_promotes_standby_and_recovers_once(lane, workers, c
         DB_POOL_SIZE="1",
         DB_MAX_OVERFLOW="0",
         DB_POOL_TIMEOUT="1",
+        SKILL_INSPECTOR_IMAGE=settings.skill_inspector_image,
         TEST_ROOT=str(settings.data_root),
     )
     child = await asyncio.create_subprocess_exec(

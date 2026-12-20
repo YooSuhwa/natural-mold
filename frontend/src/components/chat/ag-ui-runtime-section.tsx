@@ -28,7 +28,7 @@ import { mergeAgUiRunActivities } from '@/lib/ag-ui/activity-native-summary'
 import { toMoldyRunActivities } from '@/lib/ag-ui/activity-projection'
 import { AgUiFollowupCompletionContext } from '@/lib/ag-ui/followup-completion-context'
 import { AgUiInboxMessageContext, AgUiSteerMessageContext } from '@/lib/ag-ui/chat-message-identity'
-import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
+import { ConversationActions } from '@/lib/ag-ui/chat-action-context'
 import { agUiAttachmentAdapter, agUiFeedbackAdapter } from '@/lib/ag-ui/chat-adapters'
 import { useAgUiChatActions } from '@/lib/ag-ui/chat-actions'
 import { useAgUiHitlActions } from '@/lib/ag-ui/chat-actions-interrupts'
@@ -521,7 +521,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
             <AgUiFollowupCompletionContext.Provider value={state.followupRunId}>
               <AgUiInboxMessageContext.Provider value={state.liveInboxIds}>
                 <AgUiSteerMessageContext.Provider value={state.liveSteerIds}>
-                  <AgUiChatActionContext.Provider value={actions}>
+                  <ConversationActions conversationId={conversationId} actions={actions}>
                     <StartConnectionComposerContext.Provider value={connection.composerSlot}>
                       <ConnectionWaitContext.Provider value={waitScope}>
                         <CanceledRunSummaryContext.Provider value={canceledSummary}>
@@ -529,7 +529,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                         </CanceledRunSummaryContext.Provider>
                       </ConnectionWaitContext.Provider>
                     </StartConnectionComposerContext.Provider>
-                  </AgUiChatActionContext.Provider>
+                  </ConversationActions>
                 </AgUiSteerMessageContext.Provider>
               </AgUiInboxMessageContext.Provider>
             </AgUiFollowupCompletionContext.Provider>

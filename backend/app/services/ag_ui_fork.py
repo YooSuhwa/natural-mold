@@ -24,6 +24,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import JsonValue
 from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY, is_omitted_user_message
+from app.schemas.moldy import MainContext
 from app.services.ag_ui_commands import (
     PROJECTION_VERSION,
     AgUiRunBinding,
@@ -33,6 +34,7 @@ from app.services.ag_ui_commands import (
 from app.services.ag_ui_fork_branch import FORK_SELECTION_KEY
 from app.services.ag_ui_fork_checkpoints import (
     ForkOperation,
+    ForkOrigin,
     load_fork_checkpoint,
     regeneration_reference,
 )
@@ -86,6 +88,7 @@ async def accept_fork(
     input_payload: dict[str, JsonValue],
     attachment_ids: list[uuid.UUID],
     policy: GatePolicy | None = None,
+    main: MainContext | None = None,
 ) -> AgUiRunBinding:
     from app.services.ag_ui_deferred_delivery import seal_ag_ui_delivery
     from app.services.ag_ui_start_effects import apply_start_effects, authorize_start_attachments
@@ -112,6 +115,7 @@ async def accept_fork(
         raise HTTPException(status_code=422, detail="Regeneration accepts no new input")
     await authorize_start_attachments(db, context, conversation.id, attachment_ids)
     saver = await conversation_checkpointer(str(conversation.id), context, db=db)
+    origin = ForkOrigin() if main else None
     head, _ = await load_fork_checkpoint(
         saver,
         thread_id=str(conversation.id),
@@ -121,6 +125,7 @@ async def accept_fork(
         expected=expected_head,
         operation=operation,
         protected_producers=protected_producers,
+        origin=origin,
     )
     frozen = await freeze_resource_context_payload(
         db, ResourceContextScope(context, agent_id, conversation.id), input_payload
@@ -133,6 +138,14 @@ async def accept_fork(
         if references := frozen_resource_context_from_payload(frozen):
             frozen[INTERNAL_RESOURCE_CONTEXT_KEY] = await checked_references(policy, references)
         metadata[ADMISSION_METADATA_KEY] = policy.to_snapshot()
+    if origin is not None and main:
+        from app.services.moldy_forks import inherited_choice
+
+        choice = await inherited_choice(db, context, conversation, main, origin.producer, preview)
+        if choice:
+            metadata["moldy_fork_input"] = str(choice.input_id)
+            metadata["moldy_fork_main"] = main.model_dump(mode="json")
+            metadata["moldy_fork_origin"] = choice.origin.model_dump(mode="json")
     accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
@@ -253,6 +266,8 @@ async def prepare_fork_delivery(
             HumanMessage(content=content, id=mid, additional_kwargs=_input_kwargs(message))
         )
     saver = await conversation_checkpointer(str(conversation.id), context, db=db)
+    choice = (run.metadata_json or {}).get("moldy_fork_input")
+    origin = ForkOrigin() if choice else None
     head, history = await load_fork_checkpoint(
         saver,
         thread_id=str(conversation.id),
@@ -261,7 +276,24 @@ async def prepare_fork_delivery(
         target=checkpoint_id,
         expected=head,
         operation=operation,
+        origin=origin,
     )
+    if origin:
+        from app.services.moldy_context import stale_context
+        from app.services.moldy_forks import inherited_choice
+
+        main = MainContext.model_validate((run.metadata_json or {}).get("moldy_platform_read"))
+        found = await inherited_choice(
+            db, context, conversation, main, origin.producer, _user_delta(input_payload, operation)
+        )
+        if (
+            not found
+            or str(found.input_id) != choice
+            or found.origin.model_dump(mode="json")
+            != (run.metadata_json or {}).get("moldy_fork_origin")
+            or choice != (run.metadata_json or {}).get("moldy_selection_input")
+        ):
+            raise stale_context()
     previous_answer = (
         await regeneration_reference(
             saver,

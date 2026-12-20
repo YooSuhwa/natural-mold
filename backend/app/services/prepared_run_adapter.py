@@ -189,7 +189,7 @@ class PreparedRunResolver:
             or request.is_trigger_mode
         ):
             raise agent_not_found()
-        await load_agent_tree_for_execution(
+        executable = await load_agent_tree_for_execution(
             db, AgentExecutionTarget(run.agent_id, request.context, run=True)
         )
         left_out = await resume_left_out(db, run.id) if run.source == "resume" else None
@@ -201,7 +201,18 @@ class PreparedRunResolver:
             raise agent_not_found()
         bindings = self._bindings()
         trigger = request.is_trigger_mode
-        write_policy = await self._memory.write_policy(cfg, db, is_trigger_mode=trigger)
+        isolated = False
+        if cfg.independent_job:
+            from sqlalchemy import select
+
+            from app.models.agent import Agent
+
+            isolated = bool(
+                await db.scalar(select(Agent.is_moldy_managed).where(Agent.id == run.agent_id))
+            )
+        write_policy = (
+            "off" if isolated else await self._memory.write_policy(cfg, db, is_trigger_mode=trigger)
+        )
         team_memory = bool(
             request.team_split
             and write_policy in ("ask", "auto")
@@ -343,7 +354,10 @@ class PreparedRunResolver:
             if not team or await memo_proposals_enabled(cfg, db):
                 raise unsupported("memory_tools")
         cfg.memory_run_id = str(run.id)
-        memory_prompt, recalled = await self._memory.context(cfg, db)
+        memory_prompt, recalled = ("", []) if isolated else await self._memory.context(cfg, db)
+        if isolated:
+            cfg.memory_search_scopes = None
+            cfg.memory_recall_block = None
         read_scopes = cfg.memory_search_scopes
         cfg.memory_search_scopes = None
         from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
@@ -368,10 +382,26 @@ class PreparedRunResolver:
                 db, ReferenceScope(request.context, agent.id, run.conversation_id, run_id=run.id)
             )
         from app.agent_runtime.basic_tools import basic_tools_scope
+        from app.services.moldy_platform import authorized_source, read
 
         with basic_tools_scope(run.metadata_json):
             return build_preparation_inputs(
                 PreparedRunSources(
+                    main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True,
+                    main_tools=(run.metadata_json or {}).get("moldy_main_tools_v1") is True,
+                    main_read=read
+                    if (
+                        (run.metadata_json or {}).get("moldy_platform_read")
+                        and authorized_source(run)
+                        and run.run_source == "CHAT"
+                        and run.execution_contract_version == 1
+                        and not (trigger or room or cfg.independent_job or cfg.goal_followup)
+                        and any(
+                            item.id == run.agent_id and item.is_moldy_managed
+                            for item in executable.agents
+                        )
+                    )
+                    else None,
                     references=references,
                     team_memory=write_policy if team_memory else None,
                     cfg=cfg,

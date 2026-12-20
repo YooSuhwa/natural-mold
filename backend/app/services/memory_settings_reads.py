@@ -39,3 +39,13 @@ async def peek_user_settings(db: AsyncSession, user_id: uuid.UUID) -> UserMemory
         .where(UserMemorySettings.user_id == user_id)
     )
     return result.scalar_one_or_none() or default_user_settings(user_id)
+
+
+def allows_recall(settings: UserMemorySettings) -> bool:
+    return (
+        settings.memory_enabled and settings.memory_read_enabled and settings.approval_mode != "off"
+    )
+
+
+async def recall_enabled(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    return allows_recall(await peek_user_settings(db, user_id))

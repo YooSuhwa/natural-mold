@@ -135,17 +135,36 @@ async def reauthorize_resource_context_payload(
     db: AsyncSession,
     scope: ResourceContextScope,
     input_payload: dict[str, JsonValue],
+    *,
+    reference_pin: dict[str, str] | None = None,
 ) -> dict[str, JsonValue]:
     if PUBLIC_RESOURCE_CONTEXT_KEY in input_payload:
         raise HTTPException(status_code=422, detail="Stored resource context is invalid")
     frozen = frozen_resource_context_from_payload(input_payload)
+    if reference_pin is not None:
+        from app.services.ag_ui_request_digest import ag_ui_request_digest
+
+        messages = input_payload.get("messages")
+        if not (
+            frozen
+            and ag_ui_request_digest(frozen.model_dump(mode="json")) == reference_pin.get("digest")
+            and isinstance(messages, list)
+            and len(messages) == 1
+            and isinstance(messages[0], dict)
+            and messages[0].get("id") == reference_pin.get("input_id")
+        ):
+            raise HTTPException(status_code=404, detail="Resource context unavailable")
     if frozen is None:
         return input_payload
     try:
         await ChatResourceContextResolver(db, scope).reauthorize(frozen)
     except ResourceContextNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    result = resource_context_user_message(input_payload)
+    result = (
+        public_input_payload(input_payload)
+        if reference_pin is not None
+        else resource_context_user_message(input_payload)
+    )
     if any(item.document for item in frozen.resources):
         from app.services.chat.document_inputs import DOCUMENTS
 

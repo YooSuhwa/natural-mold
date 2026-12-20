@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage
 
 from app.agent_runtime import langgraph_streaming, usage_timing
 from app.agent_runtime.ag_ui_v1_entities import PublicChatEntities
+from app.agent_runtime.moldy_budget import MainInputLimitExceeded, MainInputLimitMissing
 from app.agent_runtime.protocol_events import stored_protocol_event
 from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.run_metrics import RunMetricsAccumulator, event_has_model_content
@@ -226,6 +227,8 @@ async def test_rejected_output_keeps_numeric_usage_without_recording_its_identif
     ("failure", "code"),
     [
         (RuntimeError("provider input " + _PHONE), "stream_error"),
+        (MainInputLimitMissing(_PHONE), "moldy_input_limit_missing"),
+        (MainInputLimitExceeded(_PHONE), "moldy_input_limit_exceeded"),
         (GateRejected(GateReason.DETECTOR_UNAVAILABLE), GateReason.DETECTOR_UNAVAILABLE.value),
     ],
 )

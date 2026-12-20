@@ -295,6 +295,11 @@ async def claim(db, fence, call, args, ctx, lookup):
             target,
             payment,
         )
+    runner = target.evidence.get("runner")
+    if runner and runner[0] in {"bundled_document", "isolated_script"}:
+        from app.skills.execution.skill_adapters.isolated import require_engine
+
+        await require_engine(runner[2])
     intent = Intent(
         call.call_id,
         plan.slot,
@@ -572,7 +577,7 @@ async def execute(ctx, directory, command):
         if adapter == "bundled_document":
             from app.skills.execution.skill_adapters import bundled_documents
 
-            result = await bundled_documents.run(target, root)
+            result = await bundled_documents.run(target, root, directory=ctx.output_dir)
         else:
             result = await isolated.run(current_run_fence(), target, root)
     return "OUTPUT_FILES: " + result if result else "스킬 실행을 마쳤습니다."

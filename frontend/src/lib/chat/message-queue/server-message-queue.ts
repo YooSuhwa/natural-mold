@@ -90,17 +90,25 @@ export function createServerMessageQueue(
   const unsupported = (requestId: string) =>
     setOperation({ kind: 'failed', requestId, message: 'CONVERSATION_GATE_UNSUPPORTED_FIELD' })
   const applyInputs = (inputs: readonly ConversationRunInput[]): void => {
-    serverInputs = inputs
-    const pending = inputs.filter((input) => input.status === 'pending')
+    const binding = options.binding
+    serverInputs = binding
+      ? inputs.map((row) => ({
+          ...row,
+          protected_text_actions:
+            row.protected_text_actions?.filter((action) => binding.actions.includes(action)) ?? [],
+        }))
+      : inputs
+    const pending = serverInputs.filter((input) => input.status === 'pending')
     adapter.items = pending.filter((input) => input.priority < 100).map(queueItemFromInput)
     adapter.steerItems = pending.filter((input) => input.priority >= 100).map(queueItemFromInput)
-    lastOperation = claimedRuns.observeInputs(inputs, lastOperation)
+    lastOperation = claimedRuns.observeInputs(serverInputs, lastOperation)
     emit()
   }
   const clearIfRefused = (error: unknown, reading = false): boolean => {
     if (
       !(error instanceof ApiError) ||
       (!conversationAccessDenied(error) &&
+        !(error.status === 409 && error.code === 'MOLDY_CONTEXT_CHANGED') &&
         !((reading || error.status >= 500) && conversationGateFailure(error.code)))
     )
       return false
@@ -175,7 +183,13 @@ export function createServerMessageQueue(
         setOperation({ kind: 'failed', requestId, message: gate.code })
         return
       }
-      if (isConnectionRequiredFailure(error)) {
+      if (
+        isConnectionRequiredFailure(error) ||
+        (error instanceof ApiError &&
+          error.status === 409 &&
+          error.code === 'MOLDY_LINK_REQUIRED' &&
+          Number.isInteger(error.details?.position))
+      ) {
         rejectedSubmission = null
         setOperation({ kind: 'failed', requestId, message: CONNECTION_REQUIRED_OPERATION })
         return
@@ -208,6 +222,12 @@ export function createServerMessageQueue(
       ++latestListRequest
       applyInputs(replaceInput(serverInputs, result))
     } catch (error) {
+      if (
+        version === visibilityVersion &&
+        error instanceof ApiError &&
+        [404, 409].includes(error.status)
+      )
+        void options.binding?.refresh()
       if (version !== visibilityVersion || clearIfRefused(error)) return
       if (!(error instanceof ApiError) || error.status === 409 || error.status >= 500) {
         await controller.refresh()
@@ -253,6 +273,7 @@ export function createServerMessageQueue(
             ...(input.protected_text_actions?.includes('queue_edit')
               ? { actionId: crypto.randomUUID() }
               : {}),
+            ...(options.binding ? { main: options.binding.main } : {}),
             expectedRevision: input.revision,
             input: editableInputFromMessage(message, input.input_payload, input.resource_context),
           }),
@@ -281,6 +302,7 @@ export function createServerMessageQueue(
             input.expected_predecessor_run_id !== undefined
               ? options.api.promote(options.conversationId, inputId, input.revision, undefined, {
                   actionId: crypto.randomUUID(),
+                  ...(options.binding ? { main: options.binding.main } : {}),
                   expectedPredecessorRunId: input.expected_predecessor_run_id,
                 })
               : options.api.promote(options.conversationId, inputId, input.revision),

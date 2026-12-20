@@ -34,6 +34,7 @@ async def create_session(
     *,
     client_request_id: uuid.UUID | None = None,
     room_return_task_id: uuid.UUID | None = None,
+    commit_now: bool = True,
 ) -> BuilderSession:
     """빌드 세션을 생성한다."""
     await resolve_private_actor(
@@ -75,8 +76,11 @@ async def create_session(
                     "BUILDER_REQUEST_CONFLICT", "같은 빌드 요청에 다른 메시지가 전달되었습니다."
                 ) from exc
             return saved
-    await db.commit()
-    await db.refresh(session)
+    if commit_now:
+        await db.commit()
+        await db.refresh(session)
+    else:
+        await db.flush()
     return session
 
 
@@ -89,7 +93,12 @@ async def get_session(
             BuilderSession.id == session_id, private_builder_session(context)
         )
     )
-    return result.scalar_one_or_none()
+    session = result.scalar_one_or_none()
+    if session is not None:
+        from app.authz.moldy_builder import linked_work
+
+        await linked_work(db, context, session_id)
+    return session
 
 
 async def claim_for_confirming(

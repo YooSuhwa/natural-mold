@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     CheckConstraint,
+    ColumnElement,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -127,3 +128,9 @@ class IndependentChatJob(Identity, Created, Base):
     result_owed: Mapped[bool] = mapped_column(default=False, server_default=false())
     result_delivered_run_id: Mapped[UUID | None] = mapped_column()
     timed_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+def consumes_task_slot() -> ColumnElement[bool]:
+    return (IndependentChatJob.origin == "agent") | (
+        IndependentChatJob.parent_agent_id == IndependentChatJob.child_agent_id
+    )

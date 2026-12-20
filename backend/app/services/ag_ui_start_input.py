@@ -17,6 +17,8 @@ from app.exceptions import ValidationError as AppValidationError
 from app.models.conversation_run_input import JsonValue
 from app.schemas.chat_resource_context import ChatResourceContextRequest
 from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY
+from app.schemas.moldy import MainContext
+from app.schemas.moldy_selection import ComposerRefs
 from app.services.conversation_run_queue_payload import validate_queue_input_payload
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,8 @@ type QueueStrategy = Literal["enqueue", "interrupt"]
 class _StartControls(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
+    main: MainContext | None = None
+    composer_refs: ComposerRefs | None = Field(default=None, alias="composerRefs")
     operation: StartOperation = "send"
     strategy: QueueStrategy = "enqueue"
     checkpoint_id: str | None = Field(default=None, alias="checkpointId", min_length=1)
@@ -51,6 +55,8 @@ class AgUiStartInput:
     attachment_ids: list[UUID]
     input_payload: dict[str, JsonValue]
     workflow_revision: int | None = None
+    composer_refs: ComposerRefs | None = None
+    main: MainContext | None = None
 
 
 def web_request_id(public_run_id: str) -> str:
@@ -88,10 +94,46 @@ def validate_chat_text(text: str) -> None:
         raise HTTPException(422, "Chat text cannot contain NUL characters")
 
 
+def _temporary_chat(controls: object) -> bool:
+    """A legacy privacy request must never become an ordinary saved turn."""
+    if not isinstance(controls, dict):
+        return False
+    for field in ("mode", "operation"):
+        mode = controls.get(field)
+        if isinstance(mode, str) and mode.strip().casefold() in {"private", "secret", "incognito"}:
+            return True
+    return any(
+        controls.get(key) is not None and controls[key] is not False
+        for key in ("private", "secret", "incognito", "private_session_id", "privateSessionId")
+    )
+
+
 def _controls(props: object) -> _StartControls:
-    if not isinstance(props, dict) or "moldy" not in props:
+    if not isinstance(props, dict):
+        return _StartControls()
+    config = props.get("runConfig")
+    if _temporary_chat(props.get("moldy")) or (
+        isinstance(config, dict) and _temporary_chat(config.get("moldy"))
+    ):
+        raise HTTPException(422, "Private chat requires a dedicated session")
+    if "moldy" not in props:
         return _StartControls()
     controls = props["moldy"]
+    if (
+        isinstance(controls, dict)
+        and controls.get("operation") == "retry"
+        and (
+            {"text", "change_text", "input", "messages", "resourceContext", "attachmentIds"}
+            & controls.keys()
+        )
+    ):
+        raise HTTPException(422, "Retry uses only the stored input")
+    if (
+        isinstance(controls, dict)
+        and "composerRefs" in controls
+        and not isinstance(controls["composerRefs"], dict)
+    ):
+        raise HTTPException(422, "Unsupported chat references")
     if (
         isinstance(controls, dict)
         and "resourceContext" in controls
@@ -142,6 +184,14 @@ def parse_start_input(
         raise HTTPException(422, "Only a new message can interrupt an active run")
     if (controls.operation == "retry") != (controls.retry_input_id is not None):
         raise HTTPException(422, "A stored input ID is required only for retry")
+    if controls.operation == "retry" and any(
+        isinstance(message, UserMessage) for message in run_input.messages
+    ):
+        raise HTTPException(422, "Retry cannot replace a stored user message")
+    if controls.composer_refs and (
+        not controls.main or controls.operation != "send" or controls.workflow_revision is not None
+    ):
+        raise HTTPException(422, "References require a main chat message")
     attachment_ids = list(dict.fromkeys(controls.attachment_ids or []))
     payload: dict[str, JsonValue] = {}
     if controls.operation in {"send", "edit"}:
@@ -153,6 +203,10 @@ def parse_start_input(
         ):
             raise HTTPException(422, "The last message must be a root user message with an ID")
         text, media_ids, skipped = _user_content(last)
+        if controls.composer_refs and not controls.composer_refs.matches(
+            text, len(controls.resource_context.resources) if controls.resource_context else 0
+        ):
+            raise HTTPException(422, "Message and selection must match")
         if protected and skipped:
             from app.conversation_gate.decisions import GateReason, GateRejected
 
@@ -189,6 +243,8 @@ def parse_start_input(
     )
     return AgUiStartInput(
         operation=controls.operation,
+        composer_refs=controls.composer_refs,
+        main=controls.main,
         strategy=controls.strategy,
         checkpoint_id=controls.checkpoint_id,
         expected_head=controls.expected_head,

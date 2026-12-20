@@ -1,5 +1,4 @@
 [
-  "/",
   "/agents/[agentId]",
   "/agents/[agentId]/conversations/[conversationId]/traces",
   "/agents/[agentId]/visual-settings",

@@ -18288,6 +18288,877 @@
         ]
       }
     },
+    "/api/moldy/briefings": {
+      "post": {
+        "operationId": "briefing_api_moldy_briefings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Briefing",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/builds": {
+      "post": {
+        "operationId": "draft_agent_api_moldy_builds_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft Agent",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/candidates/search": {
+      "post": {
+        "operationId": "search_candidates_api_moldy_candidates_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidatePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Candidates",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/delegations": {
+      "post": {
+        "operationId": "delegate_api_moldy_delegations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delegate",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/history": {
+      "post": {
+        "operationId": "main_history_api_moldy_history_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Main History",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/home": {
+      "get": {
+        "operationId": "get_home_api_moldy_home_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Home"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Home",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/home/starters": {
+      "get": {
+        "operationId": "get_home_starters_api_moldy_home_starters_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeStarters"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Home Starters",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/links": {
+      "post": {
+        "operationId": "review_link_api_moldy_links_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Link",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/private/sessions": {
+      "post": {
+        "operationId": "private_start_api_moldy_private_sessions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartPrivate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenTab"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Private Start",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/private/sessions/{session_id}": {
+      "delete": {
+        "operationId": "private_close_api_moldy_private_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Moldy-Private-Tab",
+            "required": true,
+            "schema": {
+              "format": "password",
+              "maxLength": 128,
+              "minLength": 32,
+              "title": "X-Moldy-Private-Tab",
+              "type": "string",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Private Close",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/private/sessions/{session_id}/release": {
+      "post": {
+        "operationId": "private_release_api_moldy_private_sessions__session_id__release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Moldy-Private-Tab",
+            "required": true,
+            "schema": {
+              "format": "password",
+              "maxLength": 128,
+              "minLength": 32,
+              "title": "X-Moldy-Private-Tab",
+              "type": "string",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseTab"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Private Release",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/private/sessions/{session_id}/resume": {
+      "post": {
+        "operationId": "private_resume_api_moldy_private_sessions__session_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Moldy-Private-Tab",
+            "required": true,
+            "schema": {
+              "format": "password",
+              "maxLength": 128,
+              "minLength": 32,
+              "title": "X-Moldy-Private-Tab",
+              "type": "string",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenTab"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Private Resume",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/private/sessions/{session_id}/runs": {
+      "post": {
+        "operationId": "private_turn_api_moldy_private_sessions__session_id__runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Moldy-Private-Tab",
+            "required": true,
+            "schema": {
+              "format": "password",
+              "maxLength": 128,
+              "minLength": 32,
+              "title": "X-Moldy-Private-Tab",
+              "type": "string",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivateTurn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Private Turn",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/private/sessions/{session_id}/snapshot": {
+      "get": {
+        "operationId": "private_snapshot_api_moldy_private_sessions__session_id__snapshot_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Moldy-Private-Tab",
+            "required": true,
+            "schema": {
+              "format": "password",
+              "maxLength": 128,
+              "minLength": 32,
+              "title": "X-Moldy-Private-Tab",
+              "type": "string",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Private Snapshot",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/sessions": {
+      "post": {
+        "operationId": "open_session_api_moldy_sessions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Session",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/work": {
+      "get": {
+        "operationId": "list_work_api_moldy_work_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Work",
+        "tags": [
+          "moldy"
+        ]
+      },
+      "post": {
+        "operationId": "start_work_api_moldy_work_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkView"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Work",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/work/{work_id}": {
+      "get": {
+        "operationId": "get_work_api_moldy_work__work_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "work_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Work Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Work",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
+    "/api/moldy/work/{work_id}/actions": {
+      "post": {
+        "operationId": "act_on_work_api_moldy_work__work_id__actions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "work_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Work Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Act On Work",
+        "tags": [
+          "moldy"
+        ]
+      }
+    },
     "/api/notifications": {
       "get": {
         "operationId": "get_notifications_api_notifications_get",
@@ -40485,6 +41356,16 @@
           "title": "Physicalrunid",
           "type": "string"
         },
+        "skillOutcome": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SkillOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "subagentRunId": {
           "anyOf": [
             {
@@ -40877,6 +41758,22 @@
     "AgUiSnapshotMessageLink": {
       "additionalProperties": false,
       "properties": {
+        "agentResults": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/SnapshotAgentResult"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agentresults"
+        },
         "checkpointId": {
           "anyOf": [
             {
@@ -40972,6 +41869,21 @@
               "type": "null"
             }
           ]
+        },
+        "referenceLabels": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/components/schemas/SnapshotReferenceLabel"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Referencelabels"
         },
         "runId": {
           "anyOf": [
@@ -46050,6 +46962,402 @@
       "title": "Body_upload_skill_file_api_skills__skill_id__files_post",
       "type": "object"
     },
+    "BriefingPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "calendar_ref": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Calendar Ref",
+          "type": "string"
+        },
+        "credential_id": {
+          "format": "uuid",
+          "title": "Credential Id",
+          "type": "string"
+        },
+        "local_time": {
+          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Local Time",
+          "type": "string"
+        },
+        "recurrence": {
+          "enum": [
+            "daily",
+            "weekdays"
+          ],
+          "title": "Recurrence",
+          "type": "string"
+        },
+        "timezone": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "credential_id",
+        "calendar_ref",
+        "timezone",
+        "local_time",
+        "recurrence"
+      ],
+      "title": "BriefingPlan",
+      "type": "object"
+    },
+    "BriefingRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confirmation Id"
+        },
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "credential_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Credential Id"
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        },
+        "operation": {
+          "enum": [
+            "list",
+            "calendars",
+            "preview",
+            "confirm",
+            "reject",
+            "pause"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/BriefingPlan"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revision"
+        },
+        "trigger_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Trigger Id"
+        }
+      },
+      "required": [
+        "main",
+        "conversation_id",
+        "operation",
+        "request_id"
+      ],
+      "title": "BriefingRequest",
+      "type": "object"
+    },
+    "BriefingResponse": {
+      "properties": {
+        "account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Account"
+        },
+        "briefings": {
+          "items": {
+            "$ref": "#/components/schemas/BriefingStatus"
+          },
+          "title": "Briefings",
+          "type": "array"
+        },
+        "calendars": {
+          "items": {
+            "$ref": "#/components/schemas/CalendarChoice"
+          },
+          "title": "Calendars",
+          "type": "array"
+        },
+        "confirmation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confirmation Id"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "following_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Following At"
+        },
+        "next_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next At"
+        }
+      },
+      "title": "BriefingResponse",
+      "type": "object"
+    },
+    "BriefingStatus": {
+      "properties": {
+        "active": {
+          "title": "Active",
+          "type": "boolean"
+        },
+        "last_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Status"
+        },
+        "next_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next At"
+        },
+        "plan": {
+          "$ref": "#/components/schemas/BriefingPlan"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "reconnect",
+                "reconfirm",
+                "unavailable",
+                "late"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "result_ref": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result Ref"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Summary"
+        },
+        "trigger_id": {
+          "format": "uuid",
+          "title": "Trigger Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger_id",
+        "plan",
+        "revision",
+        "active",
+        "next_at",
+        "last_status",
+        "result_ref",
+        "summary"
+      ],
+      "title": "BriefingStatus",
+      "type": "object"
+    },
+    "BuildArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "instruction_ref": {
+          "format": "uuid",
+          "title": "Instruction Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instruction_ref"
+      ],
+      "title": "BuildArgs",
+      "type": "object"
+    },
+    "BuildRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        },
+        "operation": {
+          "const": "agent.draft",
+          "title": "Operation",
+          "type": "string"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "typed_args": {
+          "$ref": "#/components/schemas/BuildArgs"
+        }
+      },
+      "required": [
+        "request_id",
+        "operation",
+        "conversation_id",
+        "main",
+        "typed_args"
+      ],
+      "title": "BuildRequest",
+      "type": "object"
+    },
+    "BuildView": {
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Id"
+        },
+        "session_id": {
+          "format": "uuid",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/components/schemas/BuilderStatus"
+        },
+        "work_id": {
+          "format": "uuid",
+          "title": "Work Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_id",
+        "session_id",
+        "agent_id",
+        "status"
+      ],
+      "title": "BuildView",
+      "type": "object"
+    },
     "Builder": {
       "properties": {
         "session_id": {
@@ -46513,6 +47821,159 @@
       ],
       "title": "BuilderStatus",
       "type": "string"
+    },
+    "CalendarChoice": {
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "label"
+      ],
+      "title": "CalendarChoice",
+      "type": "object"
+    },
+    "CandidatePage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/MoldyCandidate"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Cursor"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "CandidatePage",
+      "type": "object"
+    },
+    "CandidateSearch": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Conversation Id"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cursor"
+        },
+        "intent_hint": {
+          "anyOf": [
+            {
+              "const": "view",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Intent Hint"
+        },
+        "kinds": {
+          "items": {
+            "enum": [
+              "agent",
+              "conversation",
+              "skill",
+              "tool",
+              "mcp_tool",
+              "room"
+            ],
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Kinds",
+          "type": "array"
+        },
+        "query": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Query",
+          "type": "string"
+        },
+        "trigger": {
+          "enum": [
+            "@",
+            "/",
+            "+"
+          ],
+          "title": "Trigger",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger"
+      ],
+      "title": "CandidateSearch",
+      "type": "object"
+    },
+    "Capabilities": {
+      "properties": {
+        "composer_refs_v1": {
+          "default": true,
+          "title": "Composer Refs V1",
+          "type": "boolean"
+        },
+        "main_context_v1": {
+          "default": true,
+          "title": "Main Context V1",
+          "type": "boolean"
+        },
+        "protected_text_actions": {
+          "items": {
+            "enum": [
+              "steer",
+              "queue_edit",
+              "apply",
+              "promote",
+              "work_update"
+            ],
+            "type": "string"
+          },
+          "title": "Protected Text Actions",
+          "type": "array"
+        }
+      },
+      "title": "Capabilities",
+      "type": "object"
     },
     "CapabilityAssignment": {
       "additionalProperties": false,
@@ -48574,6 +50035,16 @@
           },
           "title": "Input",
           "type": "object"
+        },
+        "main": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MainContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -48635,6 +50106,16 @@
           "minimum": 1.0,
           "title": "Expected Revision",
           "type": "integer"
+        },
+        "main": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MainContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "target_run_id": {
           "anyOf": [
@@ -48808,6 +50289,25 @@
             }
           ],
           "title": "Run Id"
+        },
+        "selection_refs": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueSelection"
+              },
+              {
+                "$ref": "#/components/schemas/QueueFeature"
+              }
+            ]
+          },
+          "title": "Selection Refs",
+          "type": "array"
+        },
+        "selection_unavailable": {
+          "default": false,
+          "title": "Selection Unavailable",
+          "type": "boolean"
         },
         "source": {
           "title": "Source",
@@ -51025,6 +52525,86 @@
       "title": "DelegatedAccount",
       "type": "object"
     },
+    "DelegationRef": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmation_id": {
+          "format": "uuid",
+          "title": "Confirmation Id",
+          "type": "string"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id",
+        "confirmation_id"
+      ],
+      "title": "DelegationRef",
+      "type": "object"
+    },
+    "DelegationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confirmation Id"
+        },
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "instruction_ref": {
+          "format": "uuid",
+          "title": "Instruction Ref",
+          "type": "string"
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        },
+        "operation": {
+          "enum": [
+            "review",
+            "link",
+            "reject"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "operation",
+        "conversation_id",
+        "main",
+        "instruction_ref",
+        "target_id"
+      ],
+      "title": "DelegationRequest",
+      "type": "object"
+    },
     "DelegationStats": {
       "properties": {
         "broken_last_24h": {
@@ -51041,6 +52621,53 @@
         "broken_last_24h"
       ],
       "title": "DelegationStats",
+      "type": "object"
+    },
+    "DelegationView": {
+      "properties": {
+        "action": {
+          "enum": [
+            "link",
+            "delegate",
+            "next_turn",
+            "rejected"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "confirmation_id": {
+          "format": "uuid",
+          "title": "Confirmation Id",
+          "type": "string"
+        },
+        "instruction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirmation_id",
+        "target_id",
+        "name",
+        "action"
+      ],
+      "title": "DelegationView",
       "type": "object"
     },
     "DeveloperMessage": {
@@ -51551,6 +53178,38 @@
         "source"
       ],
       "title": "DocumentPart",
+      "type": "object"
+    },
+    "DocumentSkill": {
+      "properties": {
+        "format": {
+          "enum": [
+            "docx",
+            "pptx",
+            "xlsx"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "linked",
+            "pending",
+            "inspecting",
+            "review",
+            "sandbox",
+            "unavailable",
+            "restricted"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "state"
+      ],
+      "title": "DocumentSkill",
       "type": "object"
     },
     "DraftAgentConfig": {
@@ -54419,6 +56078,428 @@
       "title": "HistoryEvidence",
       "type": "object"
     },
+    "HistoryItem": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "At"
+        },
+        "current": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Current"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        },
+        "partial": {
+          "title": "Partial",
+          "type": "boolean"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revision"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "seq": {
+          "title": "Seq",
+          "type": "integer"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "role",
+        "seq",
+        "at",
+        "text",
+        "partial",
+        "message_id"
+      ],
+      "title": "HistoryItem",
+      "type": "object"
+    },
+    "HistoryPage": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checkpoint Id"
+        },
+        "context_revision": {
+          "minimum": 1.0,
+          "title": "Context Revision",
+          "type": "integer"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cursor"
+        },
+        "execution_conversation_id": {
+          "format": "uuid",
+          "title": "Execution Conversation Id",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/HistoryItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "main_conversation_id": {
+          "format": "uuid",
+          "title": "Main Conversation Id",
+          "type": "string"
+        },
+        "main_generation": {
+          "minimum": 0.0,
+          "title": "Main Generation",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "main_conversation_id",
+        "main_generation",
+        "context_revision",
+        "checkpoint_id",
+        "execution_conversation_id",
+        "items"
+      ],
+      "title": "HistoryPage",
+      "type": "object"
+    },
+    "HistoryRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cursor"
+        },
+        "focus": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Focus"
+        },
+        "kind": {
+          "enum": [
+            "history",
+            "history_range",
+            "decisions",
+            "timeline"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        },
+        "query": {
+          "maxLength": 120,
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "main",
+        "kind",
+        "query"
+      ],
+      "title": "HistoryRequest",
+      "type": "object"
+    },
+    "Home": {
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Id"
+        },
+        "builder": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/BuildView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "builder_instruction_ref": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Builder Instruction Ref"
+        },
+        "can_start_self_task": {
+          "default": false,
+          "title": "Can Start Self Task",
+          "type": "boolean"
+        },
+        "capabilities": {
+          "$ref": "#/components/schemas/Capabilities"
+        },
+        "checkpoint_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checkpoint Id"
+        },
+        "context_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Revision"
+        },
+        "delegation_instruction_ref": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delegation Instruction Ref"
+        },
+        "document_skills": {
+          "items": {
+            "$ref": "#/components/schemas/DocumentSkill"
+          },
+          "title": "Document Skills",
+          "type": "array"
+        },
+        "execution_conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Execution Conversation Id"
+        },
+        "handover_required": {
+          "default": false,
+          "title": "Handover Required",
+          "type": "boolean"
+        },
+        "instruction_ref": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction Ref"
+        },
+        "main_conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Main Conversation Id"
+        },
+        "main_generation": {
+          "default": 0,
+          "title": "Main Generation",
+          "type": "integer"
+        },
+        "model_options": {
+          "items": {
+            "$ref": "#/components/schemas/ModelChoice"
+          },
+          "title": "Model Options",
+          "type": "array"
+        },
+        "model_selection": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Selection"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/components/schemas/ModelChoice"
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "proposal": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WorkProposal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skill_pair": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SkillPair"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "setup_required",
+            "restricted"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "unread_work_count": {
+          "default": 0,
+          "title": "Unread Work Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "Home",
+      "type": "object"
+    },
+    "HomeStarters": {
+      "properties": {
+        "pending": {
+          "default": false,
+          "title": "Pending",
+          "type": "boolean"
+        },
+        "projects": {
+          "default": false,
+          "title": "Projects",
+          "type": "boolean"
+        },
+        "recent": {
+          "default": false,
+          "title": "Recent",
+          "type": "boolean"
+        }
+      },
+      "title": "HomeStarters",
+      "type": "object"
+    },
     "ImageChoice": {
       "additionalProperties": false,
       "properties": {
@@ -56030,6 +58111,190 @@
       "title": "LimitRow",
       "type": "object"
     },
+    "LinkRecipient": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "revision"
+      ],
+      "title": "LinkRecipient",
+      "type": "object"
+    },
+    "LinkRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "build_work_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Build Work Id"
+        },
+        "confirmation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confirmation Id"
+        },
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "skill",
+            "mcp_tool"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        },
+        "operation": {
+          "enum": [
+            "review",
+            "confirm",
+            "reject"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "recipient": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/LinkRecipient"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "conversation_id",
+        "main",
+        "kind",
+        "target_id",
+        "revision",
+        "operation"
+      ],
+      "title": "LinkRequest",
+      "type": "object"
+    },
+    "LinkView": {
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Id"
+        },
+        "agent_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Name"
+        },
+        "confirmation_id": {
+          "format": "uuid",
+          "title": "Confirmation Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source"
+        },
+        "state": {
+          "enum": [
+            "connect",
+            "disconnect",
+            "connected",
+            "disconnected",
+            "rejected"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirmation_id",
+        "name",
+        "source",
+        "version",
+        "state"
+      ],
+      "title": "LinkView",
+      "type": "object"
+    },
     "LoginRequest": {
       "description": "POST /api/auth/login payload.",
       "properties": {
@@ -56072,6 +58337,47 @@
         }
       },
       "title": "LogoutResponse",
+      "type": "object"
+    },
+    "MainContext": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checkpoint Id"
+        },
+        "context_revision": {
+          "minimum": 1.0,
+          "title": "Context Revision",
+          "type": "integer"
+        },
+        "main_conversation_id": {
+          "format": "uuid",
+          "title": "Main Conversation Id",
+          "type": "string"
+        },
+        "main_generation": {
+          "minimum": 0.0,
+          "title": "Main Generation",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "main_conversation_id",
+        "main_generation",
+        "context_revision",
+        "checkpoint_id"
+      ],
+      "title": "MainContext",
       "type": "object"
     },
     "ManualAgentHandoffRequest": {
@@ -61753,6 +64059,36 @@
       "title": "ModelBrief",
       "type": "object"
     },
+    "ModelChoice": {
+      "properties": {
+        "context_window": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Window"
+        },
+        "display_name": {
+          "title": "Display Name",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "display_name"
+      ],
+      "title": "ModelChoice",
+      "type": "object"
+    },
     "ModelCreate": {
       "description": "Payload for ``POST /api/models`` — register a discovered or custom model.\n\nPricing fields are optional because catalog-less custom IDs are valid\n(``source='manual'``); the user can fill them in via PATCH later.",
       "properties": {
@@ -62445,6 +64781,88 @@
         }
       },
       "title": "ModelUpdate",
+      "type": "object"
+    },
+    "MoldyCandidate": {
+      "properties": {
+        "allowed_intents": {
+          "items": {
+            "enum": [
+              "view",
+              "review_link"
+            ],
+            "type": "string"
+          },
+          "title": "Allowed Intents",
+          "type": "array"
+        },
+        "availability": {
+          "const": "available",
+          "default": "available",
+          "title": "Availability",
+          "type": "string"
+        },
+        "evidence_ref": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Evidence Ref"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "agent",
+            "conversation",
+            "skill",
+            "tool",
+            "mcp_tool",
+            "room"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "string"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Subtitle"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "revision",
+        "url"
+      ],
+      "title": "MoldyCandidate",
       "type": "object"
     },
     "MySetting": {
@@ -63561,6 +65979,49 @@
         "client_protocol"
       ],
       "title": "OpenSession",
+      "type": "object"
+    },
+    "OpenTab": {
+      "properties": {
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "lease": {
+          "title": "Lease",
+          "type": "string"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/components/schemas/PrivateMessage"
+          },
+          "title": "Messages",
+          "type": "array"
+        },
+        "pending": {
+          "title": "Pending",
+          "type": "boolean"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "session_id": {
+          "format": "uuid",
+          "title": "Session Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "expires_at",
+        "revision",
+        "messages",
+        "pending",
+        "lease"
+      ],
+      "title": "OpenTab",
       "type": "object"
     },
     "OrgAgentUsage": {
@@ -66167,6 +68628,25 @@
       "title": "PreviewTestRequest",
       "type": "object"
     },
+    "PreviousExecution": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "main"
+      ],
+      "title": "PreviousExecution",
+      "type": "object"
+    },
     "PrincipalRef": {
       "additionalProperties": false,
       "properties": {
@@ -66288,6 +68768,58 @@
         "id"
       ],
       "title": "PrincipalView",
+      "type": "object"
+    },
+    "PrivateMessage": {
+      "properties": {
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "text"
+      ],
+      "title": "PrivateMessage",
+      "type": "object"
+    },
+    "PrivateTurn": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 0.0,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "text": {
+          "format": "password",
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string",
+          "writeOnly": true
+        }
+      },
+      "required": [
+        "request_id",
+        "revision",
+        "text"
+      ],
+      "title": "PrivateTurn",
       "type": "object"
     },
     "Probe": {
@@ -67208,6 +69740,37 @@
       "title": "QueueConnectionWait",
       "type": "object"
     },
+    "QueueFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "feature",
+          "title": "Kind",
+          "type": "string"
+        },
+        "operation": {
+          "enum": [
+            "agent.draft",
+            "task.start"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "position": {
+          "exclusiveMaximum": 256.0,
+          "minimum": 0.0,
+          "title": "Position",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "position",
+        "kind",
+        "operation"
+      ],
+      "title": "QueueFeature",
+      "type": "object"
+    },
     "QueueOut": {
       "properties": {
         "failed_last_day": {
@@ -67234,6 +69797,47 @@
         "failed_last_day"
       ],
       "title": "QueueOut",
+      "type": "object"
+    },
+    "QueueSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "agent",
+            "skill",
+            "tool",
+            "mcp_tool",
+            "room"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "position": {
+          "exclusiveMaximum": 256.0,
+          "minimum": 0.0,
+          "title": "Position",
+          "type": "integer"
+        },
+        "revision": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "position",
+        "kind",
+        "id",
+        "revision"
+      ],
+      "title": "QueueSelection",
       "type": "object"
     },
     "ReadAllResult": {
@@ -68120,6 +70724,24 @@
         "can_request"
       ],
       "title": "RegistrationStatus",
+      "type": "object"
+    },
+    "ReleaseTab": {
+      "additionalProperties": false,
+      "properties": {
+        "resume": {
+          "format": "password",
+          "maxLength": 128,
+          "minLength": 32,
+          "title": "Resume",
+          "type": "string",
+          "writeOnly": true
+        }
+      },
+      "required": [
+        "resume"
+      ],
+      "title": "ReleaseTab",
       "type": "object"
     },
     "RenameRoomFile": {
@@ -73547,6 +76169,176 @@
       "title": "Selection",
       "type": "object"
     },
+    "Session": {
+      "properties": {
+        "agent_id": {
+          "format": "uuid",
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "capabilities": {
+          "$ref": "#/components/schemas/Capabilities"
+        },
+        "checkpoint_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checkpoint Id"
+        },
+        "context_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Context Revision"
+        },
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "execution_conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Execution Conversation Id"
+        },
+        "main_conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Main Conversation Id"
+        },
+        "main_generation": {
+          "default": 0,
+          "title": "Main Generation",
+          "type": "integer"
+        },
+        "profile_revision": {
+          "title": "Profile Revision",
+          "type": "integer"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "conversation_id",
+        "profile_revision",
+        "url"
+      ],
+      "title": "Session",
+      "type": "object"
+    },
+    "SessionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_generation": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Generation"
+        },
+        "expected_selection": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Selection"
+        },
+        "intent": {
+          "enum": [
+            "send",
+            "upload",
+            "prepare_documents",
+            "continue",
+            "select_model"
+          ],
+          "title": "Intent",
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "main",
+            "separate"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "model_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Id"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PreviousExecution"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reasoning": {
+          "title": "Reasoning",
+          "type": "null"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "mode",
+        "intent"
+      ],
+      "title": "SessionRequest",
+      "type": "object"
+    },
     "SettingsTestConversationCreate": {
       "additionalProperties": false,
       "properties": {
@@ -75887,6 +78679,39 @@
       "title": "SkillMetadataUpdate",
       "type": "object"
     },
+    "SkillOutcome": {
+      "enum": [
+        "completed",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "SkillPair": {
+      "properties": {
+        "agent_name": {
+          "title": "Agent Name",
+          "type": "string"
+        },
+        "recipient": {
+          "$ref": "#/components/schemas/LinkRecipient"
+        },
+        "skill": {
+          "$ref": "#/components/schemas/LinkRecipient"
+        },
+        "skill_name": {
+          "title": "Skill Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "recipient",
+        "skill",
+        "agent_name",
+        "skill_name"
+      ],
+      "title": "SkillPair",
+      "type": "object"
+    },
     "SkillResponse": {
       "properties": {
         "approval_default": {
@@ -76729,6 +79554,78 @@
       "title": "Slides",
       "type": "object"
     },
+    "Snapshot": {
+      "properties": {
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/components/schemas/PrivateMessage"
+          },
+          "title": "Messages",
+          "type": "array"
+        },
+        "pending": {
+          "title": "Pending",
+          "type": "boolean"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "session_id": {
+          "format": "uuid",
+          "title": "Session Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "expires_at",
+        "revision",
+        "messages",
+        "pending"
+      ],
+      "title": "Snapshot",
+      "type": "object"
+    },
+    "SnapshotAgentResult": {
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "format": "uuid",
+          "title": "Agentid",
+          "type": "string"
+        },
+        "conversationId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Conversationid"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "agentId"
+      ],
+      "title": "SnapshotAgentResult",
+      "type": "object"
+    },
     "SnapshotConnectionWait": {
       "additionalProperties": false,
       "description": "One of the viewer's own connection waits (2-7). ``source_run_id`` is the failed or\ninterrupted run of a retry or checkpoint wait, null for an input wait.\n``check_requested`` is the wait GET's: a check was ever asked for (``check_seq > 0``).\nA retry wait the user's own retry ended is ``superseded`` with ``continuation``\n``retry_submitted``; one superseded any other way has no continuation. ``slots`` are a\ncheckpoint wait's auth interrupts, by which the run's card registers its retry when\nthe wait awaits the other answers (3-2); empty for an input or retry wait.",
@@ -76904,6 +79801,45 @@
         "retry_at"
       ],
       "title": "SnapshotQuotaStop",
+      "type": "object"
+    },
+    "SnapshotReferenceLabel": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "file",
+            "artifact",
+            "conversation",
+            "skill"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        }
+      },
+      "required": [
+        "kind",
+        "label"
+      ],
+      "title": "SnapshotReferenceLabel",
       "type": "object"
     },
     "SnapshotSubagent": {
@@ -77875,6 +80811,59 @@
       "title": "SsoTestResult",
       "type": "object"
     },
+    "StartPrivate": {
+      "additionalProperties": false,
+      "properties": {
+        "model_id": {
+          "format": "uuid",
+          "title": "Model Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "model_id"
+      ],
+      "title": "StartPrivate",
+      "type": "object"
+    },
+    "StepView": {
+      "properties": {
+        "independent_job_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Independent Job Id"
+        },
+        "original_run_id": {
+          "format": "uuid",
+          "title": "Original Run Id",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "step_id": {
+          "format": "uuid",
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "state",
+        "original_run_id",
+        "independent_job_id"
+      ],
+      "title": "StepView",
+      "type": "object"
+    },
     "SummarizationAutoPolicyV1": {
       "additionalProperties": false,
       "description": "Use Deep Agents' automatic summarization defaults.",
@@ -78178,6 +81167,46 @@
         "checked_at"
       ],
       "title": "SystemStatusOut",
+      "type": "object"
+    },
+    "TaskArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "delegation": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DelegationRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "format": {
+          "const": "text",
+          "title": "Format",
+          "type": "string"
+        },
+        "instruction_ref": {
+          "format": "uuid",
+          "title": "Instruction Ref",
+          "type": "string"
+        },
+        "resource_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 0,
+          "title": "Resource Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "instruction_ref",
+        "format"
+      ],
+      "title": "TaskArgs",
       "type": "object"
     },
     "TeamDecisionResult": {
@@ -85578,6 +88607,377 @@
         "rows"
       ],
       "title": "WordTable",
+      "type": "object"
+    },
+    "WorkAction": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "cancel",
+            "update",
+            "mark_read"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "action_id": {
+          "format": "uuid",
+          "title": "Action Id",
+          "type": "string"
+        },
+        "change_text": {
+          "anyOf": [
+            {
+              "maxLength": 12000,
+              "minLength": 1,
+              "pattern": "^[^\\x00]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Change Text"
+        },
+        "expected_revision": {
+          "minimum": 1.0,
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "input_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WorkInputRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        },
+        "step_id": {
+          "format": "uuid",
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "expected_revision",
+        "step_id",
+        "main",
+        "action"
+      ],
+      "title": "WorkAction",
+      "type": "object"
+    },
+    "WorkInputRef": {
+      "additionalProperties": false,
+      "properties": {
+        "input_id": {
+          "format": "uuid",
+          "title": "Input Id",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1.0,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "input_id",
+        "revision"
+      ],
+      "title": "WorkInputRef",
+      "type": "object"
+    },
+    "WorkPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/WorkView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Cursor"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "WorkPage",
+      "type": "object"
+    },
+    "WorkProposal": {
+      "properties": {
+        "kind": {
+          "enum": [
+            "self",
+            "delegate",
+            "briefing",
+            "monitor"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "local_time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Local Time"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Name"
+        },
+        "recurrence": {
+          "anyOf": [
+            {
+              "enum": [
+                "daily",
+                "weekdays"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Recurrence"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "source": {
+          "format": "uuid",
+          "title": "Source",
+          "type": "string"
+        },
+        "target_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Id"
+        }
+      },
+      "required": [
+        "kind",
+        "request_id",
+        "source"
+      ],
+      "title": "WorkProposal",
+      "type": "object"
+    },
+    "WorkRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "main": {
+          "$ref": "#/components/schemas/MainContext"
+        },
+        "operation": {
+          "const": "task.start",
+          "title": "Operation",
+          "type": "string"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "typed_args": {
+          "$ref": "#/components/schemas/TaskArgs"
+        }
+      },
+      "required": [
+        "request_id",
+        "conversation_id",
+        "operation",
+        "main",
+        "typed_args"
+      ],
+      "title": "WorkRequest",
+      "type": "object"
+    },
+    "WorkView": {
+      "properties": {
+        "allowed_actions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Actions",
+          "type": "array"
+        },
+        "instruction_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instruction Revision"
+        },
+        "operation": {
+          "title": "Operation",
+          "type": "string"
+        },
+        "read_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Read At"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "enum": [
+                "timeout",
+                "quota_exceeded",
+                "unavailable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason Code"
+        },
+        "receipt_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Receipt Id"
+        },
+        "result_refs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Result Refs",
+          "type": "array"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/components/schemas/StepView"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "summary_state": {
+          "anyOf": [
+            {
+              "enum": [
+                "waiting",
+                "running",
+                "completed",
+                "failed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Summary State"
+        },
+        "waiting_for": {
+          "anyOf": [
+            {
+              "enum": [
+                "serial",
+                "capacity"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Waiting For"
+        },
+        "work_id": {
+          "format": "uuid",
+          "title": "Work Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_id",
+        "revision",
+        "operation",
+        "state",
+        "steps",
+        "allowed_actions"
+      ],
+      "title": "WorkView",
       "type": "object"
     },
     "WorkerOut": {

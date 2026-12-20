@@ -206,6 +206,7 @@ def _invitees(context: OrgContext, authz: AuthzService) -> Select[_Invitee]:
         Agent.org_id == context.org_id,
         Agent.tenant_id == context.tenant_id,
         Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+        Agent.is_moldy_managed.is_(False),
         Agent.archived_at.is_(None),
         candidate_predicate(Agent, "agent", context) if rooms_multiplayer(authz) else owned,
     )

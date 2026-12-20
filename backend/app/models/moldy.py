@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -55,7 +56,21 @@ class MoldyProfile(Owned, Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint("main_generation >= 0 AND revision > 0"),
+        CheckConstraint("is_moldy_managed", name="ck_moldy_profile_marker"),
+        ForeignKeyConstraint(
+            ["agent_id", "org_id", "tenant_id", "user_id", "is_moldy_managed"],
+            [
+                "agents.id",
+                "agents.org_id",
+                "agents.tenant_id",
+                "agents.user_id",
+                "agents.is_moldy_managed",
+            ],
+            name="fk_moldy_managed_owner",
+            ondelete="RESTRICT",
+        ),
     )
+    is_moldy_managed: Mapped[bool] = mapped_column(default=True, server_default=true())
     agent_id: Mapped[UUID] = mapped_column(unique=True)
     main_conversation_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("conversations.id", ondelete="RESTRICT"), unique=True
@@ -249,3 +264,30 @@ class MoldySearchItem(Owned, Base):
     parent_ref: Mapped[str | None]
     normalized_text: Mapped[str]
     indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MoldyPrivateSession(Owned, Base):
+    __tablename__ = "moldy_private_sessions"
+    __table_args__ = (
+        Index("ix_moldy_private_expiry", "expires_at"),
+        Index("ix_moldy_private_login", "login_id"),
+    )
+    login_id: Mapped[UUID] = mapped_column(ForeignKey("login_sessions.id", ondelete="CASCADE"))
+    login_epoch: Mapped[int]
+    model_id: Mapped[UUID]
+    policy_version: Mapped[str]
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    resume_digest: Mapped[str] = mapped_column(String(64))
+    lease_digest: Mapped[str | None] = mapped_column(String(64))
+    encrypted: Mapped[str | None]
+    revision: Mapped[int]
+    pending: Mapped[UUID | None]
+
+
+class PrivateTextSlot(Base):
+    __tablename__ = "private_text_slots"
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

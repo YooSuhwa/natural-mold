@@ -165,11 +165,34 @@ async def claim_next_input(
             return None
     if queued.agent_id is None or queued.agent_id != agent_id:
         raise queue_input_not_found()
+    from app.services import moldy_results
+
+    if queued.source == "chat" and not isinstance(context, RoomExecutionContext):
+        from app.services.moldy_selections import selected
+
+        try:
+            await selected(db, context, conversation_id, queued.id)
+        except AppError as error:
+            if error.status not in (403, 404, 409, 422):
+                raise
+            queued.status = "canceled"
+            queued.revision += 1
+            await db.flush()
+            return None
+    returning = await moldy_results.is_result(db, context, queued)
     try:
         gate = await queue_admission_policy(
             db, queued, context, conversation_source=conversation.source
         )
+        if returning:
+            policy = await moldy_results.verify_admission(db, context, queued, claim=True)
+            gate = policy if policy.mode != "off" else None
     except GateRejected:
+        if returning:
+            queued.status = "canceled"
+            queued.revision += 1
+            await db.flush()
+            return None
         if isinstance(context, RoomExecutionContext):
             raise
         conversation.queue_paused = True
@@ -191,6 +214,16 @@ async def claim_next_input(
     pinned = version is not None or queued.source in AGENT_SOURCES
     if pinned and not await pin_selected_queue_head(db, conversation, queued, context):
         return None
+
+    if returning:
+        from app.services.execution_contract.chat import enqueue
+
+        await enqueue(db, queued, context, returning=True)
+        if not queued.execution_request_id:
+            queued.status = "canceled"
+            queued.revision += 1
+            await db.flush()
+            return None
 
     automatic = queued.source == "goal_followup"
     if automatic:
@@ -226,6 +259,7 @@ async def claim_next_input(
             ),
             **({"ag_ui_projection_version": version} if version is not None else {}),
             **({inbox_runs.INBOX_SOURCE_KEY: sent_as} if sent_as else {}),
+            **({"moldy_result_notice": str(queued.id)} if returning else {}),
             "queue_input_id": str(queued.id),
             "client_request_id": queued.client_request_id,
             "checkpoint_id": queued.checkpoint_id,

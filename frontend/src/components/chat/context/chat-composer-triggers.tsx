@@ -1,6 +1,8 @@
 'use client'
 
-import { ComposerPrimitive } from '@assistant-ui/react'
+import type { PickerOptions } from './choice-sheet'
+import { useInlineChoices, type Suggestions } from './inline-choices'
+import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -15,7 +17,59 @@ import type {
   ResourceContextReference,
 } from '@/lib/chat/context/resource-context'
 
-export function ChatComposerTriggers({
+type Inline = {
+  picker?: PickerOptions
+  scope: string
+  input: React.RefObject<HTMLTextAreaElement | null>
+}
+export function ChatComposerTriggers(
+  props: React.ComponentProps<typeof Triggers> & { inline?: Inline },
+) {
+  if (props.inline) return <MainTriggers {...props} inline={props.inline} />
+  return <Triggers {...props} />
+}
+
+function MainTriggers({
+  inline,
+  ...props
+}: React.ComponentProps<typeof Triggers> & { inline: Inline }) {
+  const aui = useAui()
+  const text = useAuiState((s) => s.composer.text)
+  const choices = useInlineChoices({
+    ...inline,
+    text,
+    shared: true,
+    picker: {
+      ...inline.picker,
+      candidates: props.resourceCandidates,
+      addReference: props.onResourceSelect,
+    },
+    suppressTriggers: props.suppressTriggers,
+    resources: props.selectedResourceCount,
+    write: (value) => aui.composer.setText(value),
+    onRefs: (refs) => {
+      const custom = { ...aui.composer.getState().runConfig.custom }
+      if (!refs && !custom.moldy_refs) return
+      if (refs) custom.moldy_refs = refs
+      else delete custom.moldy_refs
+      aui.composer.setRunConfig({ custom })
+    },
+  })
+  return (
+    <Triggers
+      {...props}
+      selectedResourceCount={choices.count}
+      suggestions={choices.count < 8 ? choices.suggestions : undefined}
+    >
+      {choices.panel}
+      {props.children}
+    </Triggers>
+  )
+}
+
+function Triggers({
+  suppressTriggers,
+  suggestions,
   children,
   commands,
   commandAriaLabel,
@@ -26,6 +80,8 @@ export function ChatComposerTriggers({
   resourceLimitReason,
   onResourceSelect,
 }: {
+  readonly suppressTriggers?: boolean
+  readonly suggestions?: Suggestions
   readonly children: ReactNode
   readonly commands: readonly ChatCommandDefinition[]
   readonly commandAriaLabel: string
@@ -62,10 +118,15 @@ export function ChatComposerTriggers({
       cancelAnimationFrame(frame)
     }
   }, [host])
-  const popovers = (
+  const popovers = suppressTriggers ? null : (
     <>
-      <ChatCommandPopover commands={commands} ariaLabel={commandAriaLabel} />
+      <ChatCommandPopover
+        suggestions={suggestions}
+        commands={commands}
+        ariaLabel={commandAriaLabel}
+      />
       <ResourceContextPopover
+        suggestions={suggestions}
         candidates={resourceCandidates}
         selectedCount={selectedResourceCount}
         categoryLabels={resourceCategoryLabels}

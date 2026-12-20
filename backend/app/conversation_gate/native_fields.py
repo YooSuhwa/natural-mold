@@ -22,6 +22,7 @@ from app.conversation_gate.room_control_protocol import (
     control_requested,
 )
 from app.conversation_gate.stream_text import checked_prefix
+from app.conversation_gate.tool_repair import REPAIR_NODE, is_reset
 from app.conversation_gate.web_content import checked_json, is_graph_interrupt_id
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
@@ -245,6 +246,12 @@ async def _usage(data: object, policy: GatePolicy, run_id: str) -> dict[str, Any
 
 async def _tool(data: Mapping[str, Any], policy: GatePolicy) -> dict[str, Any]:
     phase = data.get("event")
+    if phase == "tool-error" and policy.surface == "web_chat":
+        return {
+            "event": phase,
+            "tool_call_id": await _identifier(policy, data.get("tool_call_id")),
+            "message": "",
+        }
     if phase not in ("tool-started", "tool-finished"):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     result: dict[str, Any] = {
@@ -293,6 +300,15 @@ async def _project(
     if method == "values":
         result = await _state(data, policy, room_tools)
     elif method == "updates":
+        if policy.surface == "web_chat" and data.keys() == {REPAIR_NODE}:
+            repair = _fields(data[REPAIR_NODE])
+            if (
+                repair.keys() == {"messages"}
+                and (rows := _items(repair["messages"]))
+                and is_reset(rows[0])
+            ):
+                await _state({"messages": rows[1:]}, policy, room_tools)
+                return []
         result = await _updates(data, policy, room_tools)
     elif method == "custom" and data.get("name") == "usage":
         result = await _usage(data.get("payload"), policy, event["run_id"])

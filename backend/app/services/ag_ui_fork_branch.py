@@ -53,7 +53,7 @@ async def adopt_fork_branch(
         or head.checkpoint["id"] == fork_point
     ):
         return
-    await db.execute(
+    changed = await db.scalar(
         update(Conversation)
         .where(
             Conversation.id == conversation.id,
@@ -61,4 +61,14 @@ async def adopt_fork_branch(
             Conversation.active_branch_checkpoint_id.is_not_distinct_from(expected),
         )
         .values(active_branch_checkpoint_id=head.checkpoint["id"])
+        .returning(Conversation.id)
     )
+    if changed:
+        from app.services.moldy_context import record_main_branch
+
+        main = await record_main_branch(db, conversation, head.checkpoint["id"])
+        if main and (run.metadata_json or {}).get("moldy_fork_input"):
+            run.metadata_json = {
+                **(run.metadata_json or {}),
+                "moldy_fork_branch": main.model_dump(mode="json"),
+            }

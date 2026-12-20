@@ -15,11 +15,13 @@ _firing = ContextVar[dict[str, Any] | None]("trigger_calendar", default=None)
 def capture(
     instant: datetime | None, config: dict[str, Any], *, manual: bool = False
 ) -> dict[str, Any] | None:
-    if not settings.basic_tools_v2 or instant is None:
+    briefing = config.get("moldy_calendar_v1")
+    if (not settings.basic_tools_v2 and not briefing) or instant is None:
         return None
     if instant.utcoffset() is None:
         raise ValueError("The occurrence must include its UTC offset")
     return {
+        **({"revision": briefing["revision"]} if isinstance(briefing, dict) else {}),
         "instant": instant.astimezone(UTC).isoformat(),
         "timezone": ZoneInfo(config.get("timezone") or "Asia/Seoul").key,
         "calculator": not settings.calculator_disabled,

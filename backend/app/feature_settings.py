@@ -63,6 +63,7 @@ class Setting:
 
 
 CHAT_EXECUTION_CONTRACT: Final = "chat.execution_contract"
+MOLDY_MAIN: Final = "chat.moldy_main"
 CHAT_STEER: Final = "chat.steer"
 PROJECTS_ROOMS: Final = "projects.rooms"
 ROOM_OFFICE: Final = "projects.rooms.office"
@@ -165,6 +166,11 @@ REGISTRY: Final[Mapping[str, Setting]] = {
         Setting(
             CHAT_EXECUTION_CONTRACT,
             layers=("company", "organization"),
+            defaults={"personal": True, "company": True},
+        ),
+        Setting(
+            MOLDY_MAIN,
+            layers=("company", "organization", "user"),
             defaults={"personal": True, "company": True},
         ),
         Setting(
@@ -609,6 +615,18 @@ def limit_in_use(setting: Setting, stored: Stored) -> Effective | None:
             return None
         off = off or state
     return off
+
+
+async def user_history_permitted(db: AsyncSession, ctx: OrgContext) -> bool:
+    """For the current thread and explicitly attached titles only, never model lookup tools."""
+    stored = await load_stored(db, ctx)
+    flag = decide(CHAT_PAST_CONVERSATIONS, stored)
+    setting = REGISTRY[CHAT_PAST_CONVERSATIONS]
+    return flag.value is True or (
+        flag.source == "default"
+        and flag.reason == "company_off"
+        and all(stored.at(layer, setting) is not False for layer in setting.layers)
+    )
 
 
 async def child_instructions_allowed(db: AsyncSession, context: OrgContext) -> bool:

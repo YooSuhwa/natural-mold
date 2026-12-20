@@ -25,6 +25,7 @@ from app.authz.agent_execution_scope import (
 from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_scope import lock_private_conversation
 from app.authz.error_codes import agent_archived
+from app.authz.moldy_scope import has_managed_chat
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.organization_execution_locks import execution_conversation_predicate
@@ -96,6 +97,8 @@ async def require_executable_conversation(
     db: AsyncSession,
     conversation_id: uuid.UUID,
     context: OrgContext,
+    *,
+    receipt_id: str | None = None,
 ) -> uuid.UUID:
     """Acquire the execution proof and assert Agent lifecycle before private hydration.
 
@@ -109,7 +112,13 @@ async def require_executable_conversation(
         raise conversation_not_found() from exc
     row = (
         await db.execute(
-            select(Conversation.agent_id, Conversation.agent_lifecycle_state, Conversation.source)
+            select(
+                Conversation.agent_id,
+                Conversation.agent_lifecycle_state,
+                Conversation.source,
+                Agent.is_moldy_managed,
+            )
+            .outerjoin(Agent, Agent.id == Conversation.agent_id)
             .where(
                 Conversation.id == conversation_id,
                 execution_conversation_predicate(context),
@@ -125,6 +134,14 @@ async def require_executable_conversation(
         db, context, root_agent_id=row.agent_id, conversation_ids=(conversation_id,)
     )
     await require_executable_agent_tree(db, AgentExecutionTarget(row.agent_id, context, run=True))
+    if (
+        row.is_moldy_managed
+        and row.source in ("ui", "draft")
+        and not await has_managed_chat(
+            db, context, row.agent_id, conversation_id, receipt_id=receipt_id
+        )
+    ):
+        raise conversation_not_found()
     if row.source in DEDICATED_CHAT_SOURCES:
         from app.services.private_chat_authority import require_dedicated_chat_authority
 

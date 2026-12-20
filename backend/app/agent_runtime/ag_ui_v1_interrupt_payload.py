@@ -16,6 +16,7 @@ from app.agent_runtime.tools.ask_user import AskUserInput
 
 type JsonObject = dict[str, Any]
 
+ANSWER_SCHEMA_URI = "https://json-schema.org/draft/2020-12/schema"
 _DECISIONS = ("approve", "reject", "edit", "respond")
 _PRIVATE_FIELDS = frozenset(
     {
@@ -97,7 +98,7 @@ def _object(properties: JsonObject, *required: str) -> JsonObject:
 
 def _answers(schemas: list[JsonObject]) -> JsonObject:
     return {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$schema": ANSWER_SCHEMA_URI,
         **_object(
             {
                 "decisions": {

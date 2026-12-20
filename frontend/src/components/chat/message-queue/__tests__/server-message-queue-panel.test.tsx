@@ -151,6 +151,57 @@ function controller(
 }
 
 describe('ServerMessageQueuePanel', () => {
+  it('replaces a withdrawn selection even when the local queue still has text', async () => {
+    const queue = controller()
+    const snapshot = queue.getSnapshot()
+    vi.spyOn(queue, 'getSnapshot').mockReturnValue({
+      ...snapshot,
+      items: snapshot.items.map((item, index) =>
+        index === 0
+          ? { ...item, selection_unavailable: true, input_payload: {}, protected_text_actions: [] }
+          : item,
+      ),
+    })
+    render(
+      <ServerMessageQueueProvider controller={queue}>
+        <ServerMessageQueuePanel labels={labels} steerRunId="original-run" />
+      </ServerMessageQueueProvider>,
+    )
+    expect(screen.getByText('선택한 대상을 사용할 수 없어요.')).toBeVisible()
+    expect(screen.getAllByText('queued message')).toHaveLength(1)
+    expect(screen.queryByText('queued one')).toBeNull()
+    await userEvent.setup().click(screen.getAllByRole('button', { name: labels.moreActions })[0])
+    expect(screen.queryByRole('button', { name: labels.edit })).toBeNull()
+    expect(queue.edit).not.toHaveBeenCalled()
+  })
+
+  it('explains a refused change and withholds controls excluded by the server', async () => {
+    const queue = controller()
+    const snapshot = queue.getSnapshot()
+    vi.spyOn(queue, 'getSnapshot').mockReturnValue({
+      ...snapshot,
+      items: snapshot.items.map((item) => ({ ...item, protected_text_actions: [] })),
+      lastOperation: {
+        kind: 'failed',
+        requestId: 'input-1',
+        message: 'CONVERSATION_GATE_POLICY_BLOCKED',
+      },
+    })
+    render(
+      <ServerMessageQueueProvider controller={queue}>
+        <ServerMessageQueuePanel labels={labels} steerRunId="original-run" />
+      </ServerMessageQueueProvider>,
+    )
+    expect(
+      screen.getByText('개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.'),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: labels.steer })).toBeNull()
+    await userEvent.setup().click(screen.getAllByRole('button', { name: labels.moreActions })[0])
+    expect(screen.queryByRole('button', { name: labels.edit })).toBeNull()
+    expect(queue.move).not.toHaveBeenCalled()
+    expect(queue.edit).not.toHaveBeenCalled()
+  })
+
   it('applies the selected revision to its run without requesting cancellation', async () => {
     const queue = controller()
     const promote = vi

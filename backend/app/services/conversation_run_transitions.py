@@ -370,6 +370,7 @@ async def _transition_to_running(
         requirements.record_skipped(run, connection_skipped)
         if (
             recovery_config is not None
+            and "moldy_turn_references" not in (run.metadata_json or {})
             and run.source in {"chat", "start"}
             and run.runtime_materialized_at is None
             and run.org_id

@@ -53,6 +53,8 @@ DIRECT_TENANT: Final = frozenset(
         "moldy_decisions",
         "moldy_deliveries",
         "moldy_outbox",
+        "moldy_private_sessions",
+        "private_text_slots",
         "moldy_profiles",
         "moldy_requests",
         "moldy_search_items",

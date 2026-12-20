@@ -18,6 +18,7 @@ from app.marketplace.install.skill import _install_skill_item, _overwrite_skill_
 from app.marketplace.install.snapshot import _copy_snapshot
 from app.marketplace.schemas import InstallMarketplaceItemIn, ReviewedPaths
 from app.models.skill import Skill
+from app.models.skill_builder_session import JsonValue
 from app.schemas.skill_builder import SkillBuilderStatus
 from app.services import (
     skill_builder_confirmation as builder,
@@ -33,7 +34,7 @@ from app.services.skill_builder_confirmation import (
     _parse_draft,
 )
 from app.skills.intake.evidence import Candidate
-from app.skills.package_hash import manifest
+from app.skills.package_hash import digest_package_files, manifest
 from app.skills.staging import staging
 
 from . import workflow as flow
@@ -54,8 +55,32 @@ class Builder(BaseModel):
     workspace: bool = False
 
 
-async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
-    gate = item_gate(db, authz, ctx, user, "can_install", then=install_caps(authz, ctx))
+async def market(
+    db,
+    ctx,
+    user,
+    authz,
+    data: Market,
+    *,
+    apply=None,
+    key=None,
+    managed_agent_id: UUID | None = None,
+):
+    if managed_agent_id is not None and (
+        user.id != ctx.user_id
+        or data.install_mode != "reuse_or_update"
+        or data.review
+        or data.installation_id
+    ):
+        raise flow.conflict()
+    gate = item_gate(
+        db,
+        authz,
+        ctx,
+        user,
+        "can_install",
+        then=install_caps(authz, ctx) if managed_agent_id is None else None,
+    )
     item = await install_service.installable_source(db, data.item_id, ctx, user, gate)
     if item.resource_type != "skill":
         raise AppError("not_found", "스킬을 찾을 수 없습니다.", 404)
@@ -65,6 +90,13 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
     review = await require_evidence(
         db, ctx, version, data.review or ReviewedPaths(), data.installation_id, intake=True
     )
+    assignment = None
+    if managed_agent_id is not None:
+        from app.authz.moldy_documents import authorize_assignment
+
+        if review:
+            raise flow.conflict()
+        assignment = await authorize_assignment(db, ctx, managed_agent_id, item.id, version.id)
     if review:
         root = review.root()
         if apply and root.intake_id != apply.id:
@@ -75,7 +107,11 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
             existing_key = await db.scalar(select(SkillIntake.key).filter_by(id=root.intake_id))
             if existing_key != digest(["submit", key]):
                 raise conflict()
-    existing = await _existing_installation(db, item=item, user=user, context=ctx)
+    existing = await _existing_installation(
+        db, item=item, user=user, context=ctx, installation_id=data.installation_id
+    )
+    if assignment and existing:
+        raise flow.conflict("installation_changed")
     if (data.install_mode == "overwrite_existing" and not existing) or (
         data.installation_id and (not existing or data.installation_id != existing.id)
     ):
@@ -125,13 +161,17 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
             await _copy_snapshot(version, root / "snapshot", ctx.tenant_id)
             entries = list(manifest(root / "snapshot"))
     if item.is_system:
-        from app.skills.package_hash import digest_package_files
-
         from .catalog import require_original
 
         ref["platform_inspection"] = await require_original(
             db, version.id, digest_package_files(entries)
         )
+    if assignment and (
+        candidate.name != item.slug
+        or digest_package_files(entries) != assignment["sha256"]
+        or (apply and apply.content_hash != assignment["sha256"])
+    ):
+        raise flow.conflict()
     if not apply:
         return flow.pack(entries), candidate, ref, review, None
     if any(apply.source_ref.get(k) != v for k, v in ref.items()):
@@ -167,8 +207,14 @@ async def market(db, ctx, user, authz, data: Market, *, apply=None, key=None):
             ),
         )
         skill = await db.get(Skill, result.installed_skill_id)
+        metadata: dict[str, JsonValue] = dict(ref)
+        if assignment:
+            metadata["moldy_assignment"] = dict[str, JsonValue](assignment)
         await skill_revision_mutations.create_initial_revision(
-            db, skill=skill, user_id=user.id, metadata_json=ref
+            db,
+            skill=skill,
+            user_id=user.id,
+            metadata_json=metadata,
         )
         change = await installation_created(db, authz, ctx, result)
     await flow.prepare_skill_evaluation_set_best_effort(

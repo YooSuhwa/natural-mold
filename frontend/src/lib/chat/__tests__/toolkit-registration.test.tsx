@@ -17,6 +17,7 @@ import { ALL_TOOLKIT, BUILDER_TOOLKIT, WORKFLOW_EDITOR_TOOLKIT } from '@/lib/cha
 import { getChatPreset } from '@/components/chat/chat-presets'
 
 interface SourceMessage {
+  readonly errorFlag?: boolean | string
   readonly id: string
   readonly toolName: string
   readonly args?: Record<string, string | (null | Record<string, string>)[]>
@@ -34,6 +35,14 @@ function convertMessage(message: SourceMessage): ThreadMessageLike {
         toolName: message.toolName,
         args:
           message.args ?? (message.toolName === 'write_todos' ? { todos: [] } : { input: 'value' }),
+        ...(message.errorFlag === undefined
+          ? {}
+          : {
+              isError: false,
+              providerMetadata: {
+                agui: { messageMetadata: { moldy: { isError: message.errorFlag } } },
+              },
+            }),
         ...(message.args ? {} : { result: message.result ?? 'done' }),
       },
     ],
@@ -53,14 +62,16 @@ function Harness({
   toolkit,
   result,
   args,
+  errorFlag,
 }: {
+  readonly errorFlag?: SourceMessage['errorFlag']
   readonly toolName: string
   readonly toolkit: Toolkit
   readonly args?: Record<string, string | (null | Record<string, string>)[]>
   readonly result?: string
 }) {
   const runtime = useExternalStoreRuntime<SourceMessage>({
-    messages: [{ id: 'message-1', toolName, result, args }],
+    messages: [{ id: 'message-1', toolName, result, args, errorFlag }],
     isRunning: Boolean(args),
     onNew: async () => {},
     convertMessage,
@@ -79,6 +90,39 @@ function Harness({
 }
 
 describe('assistant-ui toolkit registration', () => {
+  it.each([
+    [true, '', '실행 실패'],
+    [false, '', '완료'],
+    ['true', '', '완료'],
+    [undefined, '도구 실행에 실패했습니다.', '실행 실패'],
+  ] as const)(
+    'shows only the public status for skill result %s / %s',
+    async (flag, result, text) => {
+      render(
+        <Harness
+          toolName="execute_in_skill"
+          toolkit={ALL_TOOLKIT}
+          errorFlag={flag}
+          result={result}
+        />,
+      )
+      expect(await screen.findByText(text)).toBeVisible()
+      expect(screen.queryByText(text === '완료' ? '실행 실패' : '완료')).toBeNull()
+      expect(screen.queryByText('도구 실행에 실패했습니다.')).toBeNull()
+    },
+  )
+
+  it.each(['read_file', 'write_file', 'edit_file', 'web_search', 'unknown_backend_tool'])(
+    'keeps an empty protected error distinct from success for %s',
+    async (toolName) => {
+      const view = render(<Harness toolName={toolName} toolkit={ALL_TOOLKIT} result="" errorFlag />)
+      await waitFor(() =>
+        expect(view.container.querySelector('.text-status-danger')).not.toBeNull(),
+      )
+      expect(view.container.querySelector('.text-status-success')).toBeNull()
+    },
+  )
+
   it('renders a registered Moldy tool through the real Tools resource', async () => {
     render(<Harness toolName="write_todos" toolkit={ALL_TOOLKIT} />)
 

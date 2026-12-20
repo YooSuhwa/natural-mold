@@ -103,12 +103,14 @@ from app.models.moldy import (
     MoldyDecision,
     MoldyDelivery,
     MoldyOutbox,
+    MoldyPrivateSession,
     MoldyProfile,
     MoldyRequest,
     MoldySearchItem,
     MoldyStep,
     MoldySummary,
     MoldyWork,
+    PrivateTextSlot,
 )
 from app.models.notification import Notification
 from app.models.organization import (
@@ -304,6 +306,8 @@ __all__ = [
     "MoldyDecision",
     "MoldyDelivery",
     "MoldyOutbox",
+    "MoldyPrivateSession",
+    "PrivateTextSlot",
     "MoldyProfile",
     "MoldyRequest",
     "MoldySearchItem",

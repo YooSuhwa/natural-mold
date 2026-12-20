@@ -46,6 +46,7 @@ def include_app_routers(app: FastAPI) -> None:
         me_settings,
         memory,
         models,
+        moldy,
         notifications,
         org_assignments,
         org_audit,
@@ -149,6 +150,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(mcp.catalog_router)
     app.include_router(mcp_apps.router)
     app.include_router(models.router)
+    app.include_router(moldy.router)
     app.include_router(orgs.router)
     app.include_router(org_catalog.router)
     app.include_router(org_research_search.router)

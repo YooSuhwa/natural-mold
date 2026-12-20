@@ -20,6 +20,7 @@ from app.guardrails.pinning import queue_admission_policy
 from app.models.conversation import Conversation
 from app.models.conversation_run import utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
+from app.schemas.moldy import MainContext
 from app.services.chat.conversations import require_executable_conversation
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_run_queue_payload import JsonValue, validate_queue_input_payload
@@ -156,12 +157,19 @@ async def edit_pending_input(
     expected_revision: int,
     input_payload: dict[str, JsonValue],
     action_id: uuid.UUID | None = None,
+    main: MainContext | None = None,
 ) -> ConversationRunInput:
     from app.conversation_gate.web_changes import Change, Replay, prepare_change, save_receipt
 
     checked = None
+    if not action_id:
+        from app.services.moldy_context import require_ordinary_change
+
+        await require_ordinary_change(db, context, conversation_id, main)
     if action_id:
-        change = Change("queue_edit", conversation_id, action_id, input_id, expected_revision)
+        change = Change(
+            "queue_edit", conversation_id, action_id, input_id, expected_revision, main=main
+        )
         checked = await prepare_change(db, context, change, payload=input_payload)
         if isinstance(checked, Replay):
             if not checked.row:

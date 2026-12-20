@@ -130,7 +130,9 @@ class NativeOutputGate:
                     and event["data"].get("event") == "failed"
                 ):
                     raise GateRejected(GateReason.TIMEOUT)
-                return checked
+                from app.conversation_gate.main_visuals import project_visuals
+
+                return await project_visuals(self.policy, event, checked)
         except TimeoutError:
             raise GateRejected(GateReason.TIMEOUT) from None
 

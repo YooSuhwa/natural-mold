@@ -152,17 +152,19 @@ function JobRow({
       {job.origin === 'agent' && <Badge variant="outline">{t('originAgent')}</Badge>}
       <JobTime job={job} />
       <span>{t(`status.${job.status}`)}</span>
-      <Link
-        className="text-primary-strong-text underline"
-        prefetch={false}
-        href={chatHref(job.child_agent_id, job.child_conversation_id)}
-      >
-        {t(action)}
-      </Link>
+      {job.parent_agent_id !== job.child_agent_id && (
+        <Link
+          className="text-primary-strong-text underline"
+          prefetch={false}
+          href={chatHref(job.child_agent_id, job.child_conversation_id)}
+        >
+          {t(action)}
+        </Link>
+      )}
       {job.reason_code === 'independent_runtime_unavailable' && (
         <span className="text-muted-foreground">{t('runtimeUnavailable')}</span>
       )}
-      <StopJob job={job} onJob={onJob} />
+      {job.parent_agent_id !== job.child_agent_id && <StopJob job={job} onJob={onJob} />}
       <Button
         type="button"
         size="xs"

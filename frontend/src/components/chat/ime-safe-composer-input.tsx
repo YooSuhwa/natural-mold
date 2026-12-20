@@ -20,6 +20,7 @@ import { autoFocusComposerInput, focusTextareaAtEnd } from './composer-focus'
 type SubmitMode = 'enter' | 'ctrlEnter' | 'none'
 
 type ImeSafeComposerInputProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value'> & {
+  beforeTrigger?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean
   submitMode?: SubmitMode
   submitOnEnter?: boolean
   addAttachmentOnPaste?: boolean
@@ -51,6 +52,7 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
       onCompositionStart,
       onKeyDown,
       onPaste,
+      beforeTrigger,
       onSelect,
       submitMode,
       submitOnEnter,
@@ -147,12 +149,16 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
     )
 
     const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (!isDisabled && !event.nativeEvent.isComposing && !compositionRef.current) {
-        if (triggerInput.handleKeyDown(event)) return
-      }
+      if (
+        isDisabled ||
+        event.nativeEvent.isComposing ||
+        compositionRef.current ||
+        event.keyCode === 229
+      )
+        return
+      if (!beforeTrigger?.(event) && triggerInput.handleKeyDown(event)) return
       onKeyDown?.(event)
-      if (event.defaultPrevented || isDisabled) return
-      if (event.nativeEvent.isComposing || compositionRef.current) return
+      if (event.defaultPrevented) return
       if (event.key !== 'Enter') return
 
       const threadState = aui.thread.getState()

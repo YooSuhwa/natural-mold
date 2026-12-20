@@ -12,6 +12,7 @@ import type { ConversationRunInput } from '@/lib/api/conversation-run-inputs'
 import { withResourceContextRunInput } from '@/lib/chat/context/resource-context-payload'
 import { shouldRouteComposerToServerQueue } from '@/lib/chat/message-queue/server-message-queue'
 import type { ServerMessageQueueOptions } from '@/lib/chat/message-queue/server-message-queue-contract'
+import { createQueueDraftState } from './chat-queue-draft'
 import { waitForChatQueueReceipt } from './chat-queue-receipt'
 import { useServerMessageQueue } from '@/lib/chat/message-queue/use-server-message-queue'
 import { useCancelConversationRun } from '@/lib/hooks/use-conversation-runs'
@@ -20,6 +21,7 @@ import { useIndependentJobCancelChoice } from '@/components/chat/independent-job
 import type { AgUiChatActions } from './chat-action-context'
 import { findChatMessageLink, type ChatMessageIdentity } from './chat-message-identity'
 import type { MoldyAgUiAgent } from './moldy-agent'
+import { composerRefsSchema } from './composer-refs'
 import { newWebCommandId } from './web-command-id'
 
 interface ChatActionOptions {
@@ -51,6 +53,9 @@ function queuedDraft(message: AppendMessage, requestId: string) {
       .map((part) => part.text)
       .join('\n'),
     attachmentIds: (message.attachments ?? []).map((attachment) => attachment.id),
+    ...(message.runConfig?.custom?.moldy_refs !== undefined
+      ? { composerRefs: composerRefsSchema.parse(message.runConfig.custom.moldy_refs) }
+      : {}),
     ...(context.refs.length ? { resourceContext: { resources: context.refs } } : {}),
   }
 }
@@ -75,6 +80,7 @@ export function useAgUiChatActions({
     () => ({
       conversationId,
       agent,
+      queueDraftState: createQueueDraftState(),
       draftRequests: new WeakMap<AppendMessage, { steer: boolean; id: string }>(),
       stopping: new Set<string>(),
       followed: new Set<string>(),
@@ -297,6 +303,7 @@ export function useAgUiChatActions({
     () => ({
       outputPolicyVersion,
       attachmentAdapter,
+      queueDraftState: scope.queueDraftState,
       queueDraft,
       getBranchRunConfig,
       resolveMessageId,
@@ -305,6 +312,7 @@ export function useAgUiChatActions({
       canStopActiveRun: Boolean(activeRunId || activePhysicalRunId),
     }),
     [
+      scope,
       outputPolicyVersion,
       attachmentAdapter,
       queueDraft,

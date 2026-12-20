@@ -282,7 +282,9 @@ async def find_or_reserve(
     digests = receipt_digests(
         context.tenant_id, request_digest, prohibit_original=prohibit_original
     )
-    agent_id = await require_executable_conversation(db, conversation_id, context)
+    agent_id = await require_executable_conversation(
+        db, conversation_id, context, receipt_id=public_run_id
+    )
     await require_agent_run(context, agent_id)
     proof = live_proof(db)
     if proof is None or not proof.covers_conversation(conversation_id):

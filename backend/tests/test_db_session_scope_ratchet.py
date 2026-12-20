@@ -65,6 +65,8 @@ PLATFORM_REASONS: dict[str, str] = {
     "another conversation, across companies; each is sent in its owner's tenant session",
     "scheduler.async_task_results": "C1: list the ids of background tasks whose end has not "
     "been settled, across companies; each is settled in its owner's tenant session",
+    "scheduler.skill_catalog": "Inspect only system originals without user or tenant ownership",
+    "scheduler.moldy_turns": "Rank routing IDs, dispatch in the owner session",
     "scheduler.async_task_turns": "C1: list the jobs of background task runs that wait "
     "for a turn, across companies; each parent's turns are handed out in its owner's "
     "tenant session",

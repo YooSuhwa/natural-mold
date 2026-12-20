@@ -1,3 +1,4 @@
+import type { MainContext } from '@/lib/ag-ui/moldy-agent-input'
 import { z } from 'zod'
 
 import { apiFetch } from './client'
@@ -15,6 +16,25 @@ const conversationRunInputSchema = z
     source: z.string().min(1),
     status: runInputStatusSchema,
     priority: z.number().int(),
+    selection_unavailable: z.boolean().optional(),
+    selection_refs: z
+      .array(
+        z.union([
+          z.strictObject({
+            position: z.number().int().min(0).lt(256),
+            kind: z.enum(['agent', 'skill', 'room', 'tool', 'mcp_tool']),
+            id: z.uuid(),
+            revision: z.string().min(1).max(128),
+          }),
+          z.strictObject({
+            position: z.number().int().min(0).lt(256),
+            kind: z.literal('feature'),
+            operation: z.enum(['agent.draft', 'task.start']),
+          }),
+        ]),
+      )
+      .readonly()
+      .optional(),
     protected_text_actions: z
       .array(z.enum(['queue_edit', 'apply', 'promote']))
       .readonly()
@@ -47,6 +67,7 @@ export type ConversationRunInput = z.infer<typeof conversationRunInputSchema>
 export type ConversationRunInputList = z.infer<typeof conversationRunInputListSchema>
 export type JsonValue = z.infer<ReturnType<typeof z.json>>
 export type ConversationRunInputEdit = {
+  readonly main?: MainContext
   readonly actionId?: string
   readonly expectedRevision: number
   readonly input: Readonly<Record<string, JsonValue>>
@@ -95,6 +116,7 @@ export const conversationRunInputsApi = {
         method: 'PATCH',
         body: JSON.stringify({
           action_id: request.actionId,
+          main: request.main,
           expected_revision: request.expectedRevision,
           input: request.input,
         }),
@@ -127,7 +149,11 @@ export const conversationRunInputsApi = {
     inputId: string,
     expectedRevision: number,
     targetRunId?: string,
-    action?: { readonly actionId: string; readonly expectedPredecessorRunId?: string | null },
+    action?: {
+      readonly main?: MainContext
+      readonly actionId: string
+      readonly expectedPredecessorRunId?: string | null
+    },
   ): Promise<ConversationRunInput> =>
     parseItem(
       apiFetch<unknown>(`${conversationQueueItemPath(conversationId, inputId)}/promote`, {
@@ -136,6 +162,7 @@ export const conversationRunInputsApi = {
           expected_revision: expectedRevision,
           target_run_id: targetRunId,
           action_id: action?.actionId,
+          main: action?.main,
           expected_predecessor_run_id: action?.expectedPredecessorRunId,
         }),
       }),

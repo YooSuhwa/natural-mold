@@ -275,7 +275,7 @@ async def finish_trigger_run(
         ):
             trigger.status = "paused"
             trigger.next_run_at = None
-    if status == "success" and not refused:
+    if status == "success" and not refused and "moldy_calendar_v1" not in trigger.schedule_config:
         from app.services import memory_trigger_memo
 
         await memory_trigger_memo.maybe_schedule(db, trigger, run)

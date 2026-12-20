@@ -74,7 +74,7 @@ def calendar_prompt(zone: str, calculator: bool = True, *, scheduled: bool = Fal
         "resolve_relative_date로 확인하세요. "
         f"{reference} 시각이 기준입니다. 월요일부터 일요일까지 한 주 전체는 ‘지난주’처럼 "
         "기간 하나로 한 번만 조회하세요. "
-        "날짜가 필요 없는 작업에서는 두 도구를 호출하지 마세요. "
+        "날짜가 필요 없는 작업에서는 current_datetime과 resolve_relative_date를 호출하지 마세요. "
         + ("계산 전에는 단위와 통화를 확인하세요." if calculator else "")
     )
 

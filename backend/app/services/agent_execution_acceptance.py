@@ -23,6 +23,7 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import (
     acquire_execution_proof,
+    held_conversation,
     lock_row,
     prepare_delivery_key,
 )
@@ -36,7 +37,7 @@ from app.models.agent import Agent
 from app.models.agent_api import AgentApiRun
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.agent_trigger_run import AgentTriggerRun
-from app.models.conversation import Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.workflow import WorkflowStepRun
 from app.services.agent_lifecycle_locks import AgentTreeSnapshot
@@ -380,6 +381,12 @@ async def _accept_execution(
         attribution=attribution,
         room_admission=room_admission,
     )
+    root_only = False
+    if request.source == "chat" and agents[request.root_agent_id].is_moldy_managed:
+        conversation = held_conversation(db, request.conversation_id, context=request.context)
+        if conversation is None:
+            raise ExecutionOwnershipError("Missing locked execution conversation")
+        root_only = conversation.source == INDEPENDENT_JOB_SOURCE
     paths = _participant_paths(executable.snapshot)
     participants = tuple(
         AcceptedParticipant(
@@ -388,6 +395,7 @@ async def _accept_execution(
             paths[member.agent_id],
         )
         for member in executable.snapshot.members
+        if not root_only or member.agent_id == request.root_agent_id
     )
     child_modes: dict[uuid.UUID, str | None] = {}
     if request.source == "chat":
@@ -428,6 +436,10 @@ async def _accept_execution(
         from app.services.execution_contract.identity import ContractError
 
         try:
+            if agents[request.root_agent_id].is_moldy_managed:
+                from app.services.moldy_context import pin_main_read
+
+                await pin_main_read(db, request.context, run)
             await bind_chat(db, run, request.context)
         except ContractError as exc:
             raise HTTPException(409, "기존 요청의 실행 조건을 다시 확인해 주세요.") from exc

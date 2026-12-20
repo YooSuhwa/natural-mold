@@ -51,6 +51,7 @@ class DecisionContext:
     reviewed_fingerprint: str | None
     risk_level: str | None
     gateway: bool
+    moldy_connection: str | None = None
 
     @classmethod
     def from_config(
@@ -74,6 +75,7 @@ class DecisionContext:
             reviewed_fingerprint=config.get("mcp_reviewed_fingerprint") or None,
             risk_level=risk_level,
             gateway=gateway,
+            moldy_connection=config.get("moldy_connection"),
         )
 
 

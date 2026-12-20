@@ -9,7 +9,13 @@ const MermaidDiagram = lazy(() =>
   import('./mermaid-diagram').then((m) => ({ default: m.MermaidDiagram })),
 )
 
-export function buildMarkdownComponents({ isStreaming }: { isStreaming: boolean }): Components {
+export function buildMarkdownComponents({
+  isStreaming,
+  suppressLink,
+}: {
+  isStreaming: boolean
+  suppressLink?: (href: string | undefined) => boolean
+}): Components {
   return {
     p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
     strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
@@ -49,16 +55,19 @@ export function buildMarkdownComponents({ isStreaming }: { isStreaming: boolean 
       if (!src || typeof src !== 'string') return null
       return <ChatImage src={src} alt={alt ?? ''} />
     },
-    a: ({ href, children }) => (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-primary-strong-text underline underline-offset-2 hover:decoration-2"
-      >
-        {children}
-      </a>
-    ),
+    a: ({ href, children }) =>
+      suppressLink?.(href) ? (
+        <>{children}</>
+      ) : (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary-strong-text underline underline-offset-2 hover:decoration-2"
+        >
+          {children}
+        </a>
+      ),
     table: ({ children }) => (
       <div className="overflow-x-auto mb-2 last:mb-0">
         <table>{children}</table>

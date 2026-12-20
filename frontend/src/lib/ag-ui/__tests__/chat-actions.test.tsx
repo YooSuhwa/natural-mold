@@ -37,6 +37,19 @@ describe('AG-UI chat actions', () => {
     mocks.list.mockResolvedValue(queueList([]))
   })
 
+  it('retains a queue receipt only for the same conversation and agent during history refresh', () => {
+    const initialProps: typeof options & { outputPolicyVersion?: string } = options
+    const { result, rerender } = renderHook((value) => useAgUiChatActions(value), { initialProps })
+    const initial = result.current.actions.queueDraftState
+    rerender({ ...options, outputPolicyVersion: 'known' })
+    expect(result.current.actions.queueDraftState).toBe(initial)
+    rerender({ ...options, conversationId: 'elsewhere' })
+    const elsewhere = result.current.actions.queueDraftState
+    expect(elsewhere).not.toBe(initial)
+    rerender({ ...options, conversationId: 'elsewhere', agent: { ...agent } })
+    expect(result.current.actions.queueDraftState).not.toBe(elsewhere)
+  })
+
   it('rejects queued inputs and branch commands for a dedicated chat before sending a request', async () => {
     const { result } = renderHook(() =>
       useAgUiChatActions({ ...options, conversationCommandsEnabled: false }),
