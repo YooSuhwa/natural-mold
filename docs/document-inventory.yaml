@@ -344,6 +344,10 @@ documents:
     lifecycle: decision-record
     status: accepted
     index: adr
+  - path: docs/design-docs/adr-040-moldy-character-package.md
+    lifecycle: decision-record
+    status: accepted
+    index: adr
   - path: docs/design-docs/agent-edit-workbench.md
     lifecycle: completed-plan
     status: completed
@@ -475,6 +479,10 @@ documents:
     status: active
     index: active-plan
   - path: docs/exec-plans/active/2026-12-14-subagent-messaging.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
+  - path: docs/exec-plans/active/2026-12-19-moldy-character-package.html
     lifecycle: active-plan
     status: active
     index: active-plan
