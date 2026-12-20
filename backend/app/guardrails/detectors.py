@@ -252,6 +252,10 @@ _COUNTED_OUTPUT = re.compile(
     r"(?P<verb>적어|써|답해|답변해|말해|요약해|작성해|출력해|정리해|기록해|반환해|표시해|남겨)"
     r"[ \t]*(?:줘|주세요)(?=[.!?。！？]|[ \t]*(?:\r?\n|\Z))"
 )
+_AGENDA_REQUEST = re.compile(
+    r"(?<!\S)(?:회의[ \t]+)?(?:안건|회의록)(?:만|을)[ \t]+(?P<verb>정리해)"
+    r"[ \t]*(?:줘|주세요)(?=[.!?。！？]|[ \t]*(?:\r?\n|\Z))"
+)
 _OUTPUT_NAME_CUES = tuple(
     _PERSON_CUES | {"성 명", "실명", "작성자", "사용자", "받는 분", "저는", "나는"}
 )
@@ -294,7 +298,7 @@ def _weak_output_signal(hit: DetectionResult, term: str, particle: str | None) -
     return set(hit.evidence) == expected
 
 
-def _counted_output_spans(text: str, results: Sequence[DetectionResult]) -> set[tuple[int, int]]:
+def _web_request_spans(text: str, results: Sequence[DetectionResult]) -> set[tuple[int, int]]:
     if not results or ("줘" not in text and "주세요" not in text):
         return set()
     people = {r.start: r for r in results if r.label == "PERSON"}
@@ -302,6 +306,15 @@ def _counted_output_spans(text: str, results: Sequence[DetectionResult]) -> set[
         return set()
     spans: set[tuple[int, int]] = set()
     checked: set[str] = set()
+    if text.count("정리해") == 1 and (agenda := _AGENDA_REQUEST.search(text)):
+        hit = people.get(agenda.start("verb"))
+        if (
+            hit
+            and not _follows_name_field(text, agenda.start())
+            and hit.text == text[hit.start : hit.end]
+            and _weak_output_signal(hit, agenda["verb"], None)
+        ):
+            spans.add((hit.start, hit.end))
     for request in _COUNTED_OUTPUT.finditer(text):
         if _follows_name_field(text, request.start()):
             continue
@@ -559,7 +572,7 @@ def _named_people(text: str) -> Iterable[Finding]:
 def _ko_pii(text: str, pack: str, results: Sequence[DetectionResult]) -> list[Finding]:
     document = pack == "kr" and _document_request(text, results)
     web_nouns = (
-        _web_noun_spans(text, results) | _counted_output_spans(text, results)
+        _web_noun_spans(text, results) | _web_request_spans(text, results)
         if pack == "kr"
         else set()
     )

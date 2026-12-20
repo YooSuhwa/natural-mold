@@ -1625,7 +1625,7 @@ services/conversation_agent_context.py	resolve_agent_context	room and user.id !=
 services/conversation_agent_context.py	resolve_agent_context	room_text_policy is not None and (not room or room_text_policy.surface != 'room_text' or room_text_policy.tenant_id != context.tenant_id)	room-instructions
 services/conversation_agent_context.py	resolve_agent_context	specs_for_agent(db, context, agent.id)	switch
 services/conversation_agent_context.py	resolve_agent_context	str(agent.model.default_credential_id) if room and agent.model.default_credential_id else None	credential
-services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')(effective_prompt, user)	switch
+services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')('', user)	switch
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source == 'chat'	retain
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source.in_(('start', 'chat', 'edit'))	retain
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRunInput.source == 'chat'	retain

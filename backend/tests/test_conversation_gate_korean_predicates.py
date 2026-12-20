@@ -1314,3 +1314,42 @@ async def test_counted_output_does_not_replace_adjacent_names_or_contacts() -> N
     )
     with pytest.raises(GateRejected):
         await inspect_text(replace(policy, action="block"), "한 문단만 적어 줘.")
+
+
+@pytest.mark.parametrize(
+    "instruction", ["회의 안건만 정리해 줘.", "안건을 정리해 주세요.", "회의록을 정리해줘."]
+)
+@pytest.mark.parametrize("direction", ["ingress", "egress"])
+async def test_agenda_verb_masks_contacts_and_preserves_the_request(
+    instruction: str, direction: Direction
+) -> None:
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
+    text = f"후속 자료는 {CONTACT} 주소를 제외하고 {instruction}"
+    assert await inspect_text(policy, text, direction=direction) == text.replace(
+        CONTACT, "[이메일]"
+    )
+    for other in (
+        replace(policy, surface="room_text"),
+        replace(policy, detector_version=LEGACY_LOCAL_DETECTOR_VERSION),
+        replace(policy, entity_actions=(("PERSON", "redact"),)),
+    ):
+        assert "[이름]" in await inspect_text(other, text, direction=direction)
+    with pytest.raises(GateRejected) as denied:
+        await inspect_text(replace(policy, action="block"), text, direction=direction)
+    assert denied.value.reason is GateReason.POLICY_BLOCKED
+
+
+@pytest.mark.parametrize(
+    "instruction",
+    [
+        "담당자: 정리해.",
+        "안건만 정리해 님에게 전달.",
+        "이름: 안건만 정리해 줘.",
+        "안건만 정리해 줘. 담당자: 정리해.",
+        "회의록을 정리해 줘. 다음 안건도 정리해 줘.",
+    ],
+)
+async def test_agenda_does_not_exempt_a_name_or_repeated_signal(instruction: str) -> None:
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat", prohibit_original=True)
+    safe = await inspect_text(policy, f"{instruction} {CONTACT}")
+    assert "정리해" not in safe and "[이름]" in safe and CONTACT not in safe

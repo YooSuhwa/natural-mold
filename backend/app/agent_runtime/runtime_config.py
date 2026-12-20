@@ -186,6 +186,10 @@ class AgentConfig:
         self.access_plan = replace(self.access_plan, connection_skipped=tuple(combined))
 
     @property
+    def model_system_prompt(self) -> str:
+        return self.system_prompt
+
+    @property
     def room_text_only(self) -> bool:
         return self.conversation_gate is not None and self.conversation_gate.surface == "room_text"
 
@@ -240,6 +244,16 @@ class OrganizationChatConfig(AgentConfig):
 
     archive_days: int = field(kw_only=True)
     memory_writes_allowed: bool = field(default=True, kw_only=True)
+    user_profile_context: str = field(default="", repr=False, kw_only=True)
+
+    @property
+    def model_system_prompt(self) -> str:
+        """The worker attaches the pinned policy after resolving the chat configuration."""
+        policy = self.conversation_gate
+        if not self.user_profile_context or (policy is not None and policy.text_only_model):
+            return self.system_prompt
+        base = self.system_prompt.rstrip()
+        return f"{base}\n\n{self.user_profile_context}" if base else self.user_profile_context
 
 
 @dataclass

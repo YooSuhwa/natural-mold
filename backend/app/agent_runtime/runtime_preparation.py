@@ -162,7 +162,7 @@ async def prepare_runtime_components_impl(
         timings[name] = int((now - last_mark) * 1000)
         last_mark = now
 
-    system_prompt = bindings.system_prompt_with_temporal_context(cfg.system_prompt)
+    system_prompt = bindings.system_prompt_with_temporal_context(cfg.model_system_prompt)
     if withheld_skills:
         system_prompt += (
             "\n일부 스킬의 설치 상태나 검사 결과를 확인할 수 없습니다. "

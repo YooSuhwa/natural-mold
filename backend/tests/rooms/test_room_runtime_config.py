@@ -61,7 +61,8 @@ async def test_room_and_private_config_for_same_requester_and_agent(
         db, private.id, user, context=actor, include_subagents=False
     )
     assert isinstance(ordinary, OrganizationChatConfig)
-    assert "Private alias" in ordinary.system_prompt
+    assert "Private alias" not in ordinary.system_prompt
+    assert "Private alias" in ordinary.model_system_prompt
     assert ordinary.memory_writes_allowed and ordinary.archive_days == 30
     assert ordinary.steer_store and ordinary.tool_grants == {"private-allowed"}
     assert ordinary.workflow_tools == ["private-workflow"]
@@ -71,7 +72,8 @@ async def test_room_and_private_config_for_same_requester_and_agent(
     )
     assert isinstance(cfg, OrganizationChatConfig)
     assert cfg.room_execution == scope and cfg.run_path == "chat"
-    assert cfg.system_prompt == rows.agent.system_prompt
+    assert not cfg.user_profile_context
+    assert cfg.system_prompt == cfg.model_system_prompt == rows.agent.system_prompt
     assert cfg.memory_writes_allowed is False and cfg.archive_days == 0
     assert cfg.steer_store is None and not cfg.tool_grants
     assert not (cfg.workflow_tools or cfg.async_subagents or cfg.past_conversations)

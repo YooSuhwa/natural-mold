@@ -109,6 +109,7 @@ _SEPARATE_FIELDS = frozenset(
         "secret_values",
         "guardrail_rules",
         "conversation_gate",
+        "user_profile_context",
         "tool_risk",
         "checkpoint_id",
         "memory_run_id",
@@ -138,6 +139,11 @@ def _pinned_tool(entry: dict[str, Any], version: int) -> dict[str, Any]:
     if version == 2 and revision is not None:
         pinned["credentials"] = {CONNECTION_REVISION: revision}
     return pinned
+
+
+def _pinned_value(cfg: AgentConfig, name: str) -> Any:
+    # Preserve existing pins for ordinary runs; never pin a suppressed display name.
+    return cfg.model_system_prompt if name == "system_prompt" else getattr(cfg, name)
 
 
 def _skills_bound(cfg: AgentConfig) -> bool:
@@ -199,7 +205,7 @@ def child_runtime_pin(cfg: AgentConfig, spec: dict[str, Any]) -> str | None:
                             for t in cfg.tools_config
                         ]
                         if f.name == "tools_config"
-                        else getattr(cfg, f.name)
+                        else _pinned_value(cfg, f.name)
                     )
                     for f in fields(cfg)
                     if f.name not in _SEPARATE_FIELDS
@@ -295,7 +301,7 @@ def recovery_runtime_digest(cfg: AgentConfig, *, version: int = 1) -> str | None
     ):
         return None
     values = {
-        field.name: getattr(cfg, field.name)
+        field.name: _pinned_value(cfg, field.name)
         for field in fields(cfg)
         if field.name not in _SEPARATE_FIELDS
     }
