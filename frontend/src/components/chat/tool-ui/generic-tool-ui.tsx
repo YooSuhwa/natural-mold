@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 import {
+  isMainConversationTool,
   mainToolNotStarted,
   toolResultFailed,
   webPageReadFailure,
@@ -223,6 +224,7 @@ export function ToolFallbackPanel({
     <div className="space-y-2">
       <CollapsiblePill
         kind="tool"
+        wrapLabel={isMainConversationTool(toolName)}
         leadingIcon={leadingIcon}
         status={status === 'notStarted' ? 'cancelled' : pillStatusFromAssistantUi(status)}
         title={pillTitle}

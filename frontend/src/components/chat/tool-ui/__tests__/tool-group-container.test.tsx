@@ -158,5 +158,5 @@ it('counts only rejected requests in this group without marking the whole group 
       <span />
     </ToolGroupContainer>,
   )
-  expect(screen.getByText('2회 중 1회 실행 안 함')).toBeInTheDocument()
+  expect(screen.getByText('2회 중 1회 실행 안 함')).not.toHaveClass('truncate')
 })

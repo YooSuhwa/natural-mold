@@ -1,7 +1,7 @@
 'use client'
 
 import { type ReactNode, useMemo } from 'react'
-import { mainToolNotStarted } from '@/lib/chat/tool-result-status'
+import { isMainConversationTool, mainToolNotStarted } from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { useAuiState } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
@@ -82,7 +82,7 @@ export function ToolGroupContainer({
   const headerIcon = useToolIcon(toolName)
   const search = isSearchTool(toolName)
   const notStarted = useAuiState((s) => {
-    if (running || !toolName.startsWith('moldy_')) return 0
+    if (running || !isMainConversationTool(toolName)) return 0
     const parts = (s as MessagePartsState).message?.parts ?? []
     return indices.filter((i) => mainToolNotStarted(toolName, parts[i]?.result)).length
   })
@@ -122,6 +122,7 @@ export function ToolGroupContainer({
   return (
     <CollapsiblePill
       kind="tool"
+      wrapLabel={isMainConversationTool(toolName)}
       leadingIcon={headerIcon}
       status={running ? 'loading' : notStarted ? 'cancelled' : 'success'}
       title={label}

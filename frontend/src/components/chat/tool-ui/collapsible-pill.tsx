@@ -42,6 +42,7 @@ interface CollapsiblePillProps {
   onClick?: () => void
   className?: string
   titleClassName?: string
+  wrapLabel?: boolean
 }
 
 const STATUS_META: Record<
@@ -100,6 +101,7 @@ export function CollapsiblePill({
   onClick,
   className,
   titleClassName,
+  wrapLabel = false,
 }: CollapsiblePillProps) {
   const t = useTranslations('chat.toolDetails')
   const [expanded, setExpanded] = useState(defaultExpanded)
@@ -126,8 +128,17 @@ export function CollapsiblePill({
       {HeaderIcon ? (
         <HeaderIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
       ) : null}
-      <span className={cn('truncate font-medium', titleClassName)}>{title}</span>
-      {meta ? <span className="min-w-0 truncate text-muted-foreground">{meta}</span> : null}
+      {wrapLabel ? (
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 break-keep wrap-anywhere">
+          <span className={cn('font-medium', titleClassName)}>{title}</span>
+          {meta ? <span className="text-muted-foreground">{meta}</span> : null}
+        </span>
+      ) : (
+        <>
+          <span className={cn('truncate font-medium', titleClassName)}>{title}</span>
+          {meta ? <span className="min-w-0 truncate text-muted-foreground">{meta}</span> : null}
+        </>
+      )}
     </>
   )
 

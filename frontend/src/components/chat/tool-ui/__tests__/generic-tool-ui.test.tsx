@@ -146,6 +146,8 @@ describe('main conversation tool attempts', () => {
       )
       expect(screen.getByText(name)).toBeVisible()
       expect(screen.getByText('실행 안 함')).toBeVisible()
+      expect(screen.getByText(name)).not.toHaveClass('truncate')
+      expect(screen.getByText('실행 안 함')).not.toHaveClass('truncate')
       expect(screen.queryByText('완료')).not.toBeInTheDocument()
       await user.click(screen.getByText(name))
       const explanation =

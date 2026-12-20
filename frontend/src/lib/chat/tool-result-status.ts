@@ -44,8 +44,12 @@ export function webPageReadFailure(toolName: string, result: unknown) {
 
 const mainTools = new Set(['moldy_propose_work', 'moldy_platform_read', 'moldy_visualize'])
 
+export function isMainConversationTool(toolName: string): boolean {
+  return mainTools.has(toolName)
+}
+
 export function mainToolNotStarted(toolName: string, result: unknown): boolean {
-  if (!mainTools.has(toolName)) return false
+  if (!isMainConversationTool(toolName)) return false
   let value = result
   if (typeof result === 'string') {
     if (result.length > 4096) return false
