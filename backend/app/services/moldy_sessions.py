@@ -397,7 +397,7 @@ async def start_session(
         )
         if not access_pref:
             raise stale_context()
-        if not receipt and data.initial_access and access_pref.preferred != data.initial_access:
+        if data.initial_access and access_pref.preferred != data.initial_access:
             raise moldy_access_state.changed()
         if data.intent in ("upload", "prepare_documents") and access_pref.preferred == "read_only":
             require_action("read_only", data.intent)
@@ -427,6 +427,10 @@ async def start_session(
         and receipt.execution_request_id != address.execution_conversation_id
     ):
         raise stale_context()
+    if data.initial_access and not first_main:
+        current_access = await moldy_access_state.snapshot(db, ctx, profile, address, login_id)
+        if current_access.view.effective != data.initial_access:
+            raise moldy_access_state.changed()
     result = MoldySession(
         **address.model_dump(),
         agent_id=profile.agent_id,

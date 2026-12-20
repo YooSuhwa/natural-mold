@@ -292,3 +292,24 @@ async def test_legacy_main_and_independent_sessions_do_not_overwrite_preferences
     ).status_code == 422
     assert "access_revision" not in (await client.post(SESSIONS, json=separate)).json()
     assert (await fresh(client))["access"]["preferred"] == "read_only"
+
+
+async def test_first_request_or_lost_session_reply_never_picks_up_a_later_full_grant(client, ready):
+    data = {**request(), "initial_access": "standard"}
+    original = await client.post(SESSIONS, json=data)
+    assert original.status_code == 200
+    await apply(client, await prepare(client, ready))
+    for payload in (data, {**request(), "initial_access": "standard"}):
+        response = await client.post(SESSIONS, json=payload)
+        assert response.status_code == 409, response.text
+        assert "ACCESS_CHANGED" in response.text
+    assert (await fresh(client))["access"]["effective"] == "full"
+
+
+async def test_initial_read_reply_never_recovers_as_standard_after_another_tab_changes_it(
+    client, configured
+):
+    data = {**request(), "initial_access": "read_only"}
+    assert (await client.post(SESSIONS, json=data)).status_code == 200
+    await apply(client, command(await fresh(client), "standard"))
+    assert (await client.post(SESSIONS, json=data)).status_code == 409
