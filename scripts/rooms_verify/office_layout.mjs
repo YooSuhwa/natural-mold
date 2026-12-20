@@ -72,7 +72,7 @@ try {
       { bounds, clearPath, findRoute },
     ] = await Promise.all([
       import(three.name),
-      load("characters/moldy/shape"),
+      load("characters/moldy"),
       load("scene/office-floor"),
       load("scene/navigation"),
     ]);

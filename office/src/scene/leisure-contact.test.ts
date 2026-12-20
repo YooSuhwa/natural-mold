@@ -1,7 +1,7 @@
 import { Group, Vector3 } from "three";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { createEmployee } from "../characters/moldy/model";
-import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
+import { createEmployee } from "../characters/moldy";
+import { bodyDimensions, type MoldyShape } from "../characters/moldy";
 import { coffeeArt } from "./leisure-coffee";
 import { soloLeisureArt } from "./leisure-solo";
 import { ModelKit } from "./model";

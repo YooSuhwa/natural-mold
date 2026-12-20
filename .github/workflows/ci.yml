@@ -345,6 +345,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run --cwd office build
       - run: bun run --cwd office test
+      - run: bun run --cwd packages/moldy-character typecheck
+      - run: bun run --cwd packages/moldy-character test
       - name: Build the Office gateway image
         run: docker build -f office/gateway/Dockerfile .
 

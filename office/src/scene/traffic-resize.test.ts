@@ -1,6 +1,6 @@
 import { Group, Vector3 } from "three";
 import { expect, it } from "vitest";
-import { bodyDimensions } from "../characters/moldy/shape";
+import { bodyDimensions } from "../characters/moldy";
 import { deskFixture } from "./fixtures";
 import { bounds, type FloorBox } from "./navigation";
 import type { officeFloor } from "./office-floor";

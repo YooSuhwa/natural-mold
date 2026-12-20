@@ -66,15 +66,15 @@ async function inspectScene({ saved, key, actorSlot, interrupt }) {
       "scene/traffic",
       "scene/water-break",
       "scene/water-props",
-      "characters/moldy/model",
-      "characters/moldy/shape",
+      "characters/moldy",
+      "characters/moldy",
       "scene/leisure",
       "scene/leisure-solo",
       "scene/leisure-pair",
     ].map(load),
   );
   const { radiusAt } = await import(
-    new URL("/office/src/characters/moldy/surface.js", location.href).href
+    new URL("/office/src/characters/moldy.ts", location.href).href
   );
   const kit = new ModelKit(),
     room = createRoom(kit, "디스패처"),

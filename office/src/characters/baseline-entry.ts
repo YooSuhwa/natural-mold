@@ -11,5 +11,5 @@ export {
   expressions,
   tints,
 } from "@moldy/room-client/appearance";
-export { createEmployee } from "./moldy/model";
-export { bodyDimensions } from "./moldy/shape";
+export { createEmployee } from "./moldy";
+export { bodyDimensions } from "./moldy";

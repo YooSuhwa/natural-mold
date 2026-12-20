@@ -1,7 +1,7 @@
 import { Group, Vector3 } from "three";
 import { afterEach, expect, it, vi } from "vitest";
-import { createEmployee } from "../characters/moldy/model";
-import { bodyDimensions } from "../characters/moldy/shape";
+import { createEmployee } from "../characters/moldy";
+import { bodyDimensions } from "../characters/moldy";
 import { ModelKit } from "./model";
 import { emerge, growthSeconds } from "./greenhouse-arrival";
 

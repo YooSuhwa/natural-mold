@@ -1,6 +1,5 @@
 import * as T from "three";
-import type { OfficeSkin } from "../../scene/office-skin";
-import { ModelKit } from "../../scene/model";
+import type { HolidaySkin as OfficeSkin, MoldyKit as ModelKit } from "../kit";
 import { bodyGeometry, mouthHeight, paintFace, radiusAt } from "./surface";
 import { createJellyHand, createJellySkin, REST_PALM, SHOULDER_Y } from "./jelly-hand";
 
@@ -8,7 +7,7 @@ import {
   defaultAppearance,
   type Appearance,
   type Expression,
-} from "@moldy/room-client/appearance";
+} from "../appearance";
 import { createWardrobe } from "./wardrobe";
 
 export function defaultLook(id: string) {

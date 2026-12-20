@@ -4,9 +4,8 @@ import {
   appearanceOptions,
   defaultAppearance,
 } from "@moldy/room-client/appearance";
-import { ModelKit } from "../../scene/model";
-import { createWardrobe } from "./wardrobe";
-import { bodyDimensions } from "./shape";
+import { ModelKit } from "../scene/model";
+import { bodyDimensions, createWardrobe } from "./moldy";
 
 afterEach(() => vi.unstubAllGlobals());
 

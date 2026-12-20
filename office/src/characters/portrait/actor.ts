@@ -1,7 +1,7 @@
 import * as T from "three";
 import Moldy from "./reference.js";
 import type { Expression } from "@moldy/room-client/appearance";
-import { defaultLook } from "../moldy/model";
+import { defaultLook } from "../moldy";
 
 class OfficePortrait extends Moldy {
   _kick() {}

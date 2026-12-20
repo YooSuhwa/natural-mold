@@ -6,7 +6,7 @@
 
 ## 단일 패키지와 three.js 단일 출력
 
-캐릭터를 그리는 3D 렌더러는 Office 메시 캐릭터를 옮긴 패키지의 three.js 구현 하나로 한다. 로그인 스튜디오 렌더러와 Office 초상화 렌더러는 패키지 이전이 끝나면 삭제한다. 패키지는 외형 정의, 캐릭터 메시, 표정, 동작, 무대 구성과 캡처를 맡고 서버 요청, 인증, 화면 상태는 맡지 않는다. 외형 목록과 검증은 그래픽을 불러오지 않는 진입점 `@moldy/moldy-character/appearance`로 나눈다. room-client는 이 진입점을 재수출만 하고 패키지는 room-client, Office, 프런트 코드를 import하지 않는다. Office는 장면과 렌더러를 소유하고 캐릭터는 자신이 만든 형상, 재질, 텍스처만 해제한다. 계절 모자와 팀장 띠 같은 Office 전용 장식은 Office 진입 모듈이 패키지의 부착 지점에 붙인다. [현재 Office 캐릭터](../../office/src/characters/moldy/model.ts) · [현재 외형 정의](../../packages/room-client/src/appearance.ts)
+캐릭터를 그리는 3D 렌더러는 Office 메시 캐릭터를 옮긴 패키지의 three.js 구현 하나로 한다. 로그인 스튜디오 렌더러와 Office 초상화 렌더러는 패키지 이전이 끝나면 삭제한다. 패키지는 외형 정의, 캐릭터 메시, 표정, 동작, 무대 구성과 캡처를 맡고 서버 요청, 인증, 화면 상태는 맡지 않는다. 외형 목록과 검증은 그래픽을 불러오지 않는 진입점 `@moldy/moldy-character/appearance`로 나눈다. room-client는 이 진입점을 재수출만 하고 패키지는 room-client, Office, 프런트 코드를 import하지 않는다. Office는 장면과 렌더러를 소유하고 캐릭터는 자신이 만든 형상, 재질, 텍스처만 해제한다. 계절 모자와 팀장 띠 같은 Office 전용 장식은 Office 진입 모듈이 패키지의 부착 지점에 붙인다. [캐릭터 메시](../../packages/moldy-character/src/character/model.ts) · [외형 정의](../../packages/moldy-character/src/appearance.ts)
 
 소품은 `catalog/items.json` 한 곳에서 정의하고 TypeScript 선택지 목록, 백엔드 저장 검사 목록, Office 문구 검사를 이 파일에서 생성한다. 기존 소품 id, 저장된 색과 ID 기본 외형 계산은 바꾸지 않는다. 목록에서 빠진 id가 저장값에 남아 있으면 프런트는 ID 기본값으로 표시하고 서버는 저장값을 그대로 보존한다.
 

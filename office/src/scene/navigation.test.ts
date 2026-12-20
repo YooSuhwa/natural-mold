@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { clearPath, findRoute } from "./navigation";
-import { bodyDimensions } from "../characters/moldy/shape";
+import { bodyDimensions } from "../characters/moldy";
 
 const limits = { left: -5, right: 5, back: -5, front: 5 };
 const wall = { left: -0.12, right: 0.12, back: -2, front: 2 };

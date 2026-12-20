@@ -39,12 +39,12 @@ try {
         "scene/traffic",
         "scene/water-break",
         "scene/water-props",
-        "characters/moldy/model",
-        "characters/moldy/shape",
+        "characters/moldy",
+        "characters/moldy",
       ].map(load),
     );
     const { radiusAt } = await import(
-      new URL("/office/src/characters/moldy/surface.js", location.href).href
+      new URL("/office/src/characters/moldy.ts", location.href).href
     );
     const mouthY = 0.485;
     function bodyMesh(actor) {

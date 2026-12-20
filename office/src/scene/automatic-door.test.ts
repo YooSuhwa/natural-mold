@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyDimensions } from "../characters/moldy/shape";
+import { bodyDimensions } from "../characters/moldy";
 import { AutomaticDoor } from "./automatic-door";
 
 const doorway = { x: -14, z: 5.5 };

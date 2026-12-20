@@ -1,8 +1,8 @@
 import type { Appearance, Expression } from "@moldy/room-client/appearance";
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
-import { createEmployee } from "./characters/moldy/model";
-import { bodyDimensions } from "./characters/moldy/shape";
+import { createEmployee } from "./characters/moldy";
+import { bodyDimensions } from "./characters/moldy";
 import { reflectedInterior } from "./scene/finishes";
 import { ModelKit } from "./scene/model";
 

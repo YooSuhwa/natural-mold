@@ -1,6 +1,6 @@
-import { REST_PALM } from "../characters/moldy/jelly-hand";
+import { REST_PALM } from "../characters/moldy";
 import { Vector3 } from "three";
-import type { createEmployee } from "../characters/moldy/model";
+import type { createEmployee } from "../characters/moldy";
 import { mannerFor } from "../manner";
 import { workKeyboard, type deskFixture } from "./fixtures";
 

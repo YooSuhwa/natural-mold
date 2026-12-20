@@ -1,8 +1,8 @@
 import { Box3, Matrix4, Mesh, Vector3 } from "three";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { createEmployee } from "../characters/moldy/model";
-import { radiusAt } from "../characters/moldy/surface";
-import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
+import { createEmployee } from "../characters/moldy";
+import { radiusAt } from "../characters/moldy";
+import { bodyDimensions, type MoldyShape } from "../characters/moldy";
 import type { OfficeRoomCollaboration } from "../room-collaboration";
 import { ModelKit } from "./model";
 import { createRoom } from "./room";

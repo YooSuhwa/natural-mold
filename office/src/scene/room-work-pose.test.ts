@@ -1,9 +1,9 @@
 import { Group, Matrix4, Mesh, Vector3 } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { appearanceOptions } from "@moldy/room-client/appearance";
-import { createEmployee } from "../characters/moldy/model";
-import { ARM_ROWS, ARM_SIDES } from "../characters/moldy/jelly-hand";
-import { bodyDimensions } from "../characters/moldy/shape";
+import { createEmployee } from "../characters/moldy";
+import { ARM_ROWS, ARM_SIDES } from "../characters/moldy";
+import { bodyDimensions } from "../characters/moldy";
 import { deskFixture } from "./fixtures";
 import { ModelKit } from "./model";
 import { deskReaction, foldedReport, type Reaction } from "./desk-reactions";

@@ -1,4 +1,4 @@
-import { REST_PALM } from "../characters/moldy/jelly-hand";
+import { REST_PALM } from "../characters/moldy";
 import { pairFocus, filingFocus, courierFocus, type WorkFocus } from "./work-focus";
 import { employeeFocus } from "./employee-focus";
 import { emerge, growthSeconds } from "./greenhouse-arrival";
@@ -13,8 +13,8 @@ import type {
   OfficeRoomObject,
 } from "../room-collaboration";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { createEmployee } from "../characters/moldy/model";
-import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
+import { createEmployee } from "../characters/moldy";
+import { bodyDimensions, type MoldyShape } from "../characters/moldy";
 import { ModelKit } from "./model";
 import { createRoom, desks } from "./room";
 
