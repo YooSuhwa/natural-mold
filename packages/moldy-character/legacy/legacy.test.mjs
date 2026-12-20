@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,12 +11,42 @@ const root = join(legacy, "../../..");
 const sources = JSON.parse(readFileSync(join(legacy, "sources.json"), "utf8"));
 const slotFiles = ["hats.js", "faces.js", "necks.js", "tops.js", "hands.js"];
 
-function wardrobe(dir, shared) {
+function wardrobe(read) {
   const window = {};
-  for (const file of [join(shared, "mesh.js"), ...slotFiles.map((name) => join(dir, name))])
-    new Function("window", readFileSync(file, "utf8"))(window);
+  for (const name of ["mesh.js", ...slotFiles]) new Function("window", read(name))(window);
   return window.MoldyWardrobe;
 }
+
+const recipes = join(legacy, "recipes");
+const copiedRecipe = (name) => readFileSync(join(name === "mesh.js" ? join(recipes, "_shared") : recipes, name), "utf8");
+
+const studioFiles = new Map();
+
+function readStudioFile(path) {
+  try {
+    return readFileSync(join(root, path), "utf8");
+  } catch {
+    try {
+      return execFileSync("git", ["show", `${sources.files[0].commit}:${path}`], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: 1 << 24,
+      });
+    } catch {
+      return null;
+    }
+  }
+}
+
+function studioFile(path) {
+  if (!studioFiles.has(path)) studioFiles.set(path, readStudioFile(path));
+  return studioFiles.get(path);
+}
+
+const studioWardrobe = sources.files.find((entry) => entry.path.endsWith("_shared/mesh.js")).source.replace(/mesh\.js$/, "");
+const studioAvailable = studioFile(studioWardrobe + "mesh.js") !== null;
+const STUDIO_READ_TIMEOUT = 30_000;
 
 function summarize(library) {
   const hash = createHash("sha256");
@@ -43,15 +74,18 @@ function files(dir) {
 
 describe("studio recipe copies", () => {
   it("build the same 100 meshes as the recorded studio wardrobe", () => {
-    const copy = summarize(wardrobe(join(legacy, "recipes"), join(legacy, "recipes/_shared")));
+    const copy = summarize(wardrobe(copiedRecipe));
     expect(copy).toEqual(sources.recipes);
     expect(copy.items).toBe(100);
   });
 
-  const original = join(root, "frontend/public/vendor/moldy-studio/wardrobe");
-  it.skipIf(!existsSync(original))("match the studio wardrobe while the original files are in the repository", () => {
-    expect(summarize(wardrobe(original, original))).toEqual(sources.recipes);
+  it.runIf(Boolean(process.env.CI))("can read the recorded studio sources in CI", () => {
+    expect(studioAvailable).toBe(true);
   });
+
+  it.skipIf(!studioAvailable)("match the recorded studio wardrobe", () => {
+    expect(summarize(wardrobe((name) => studioFile(studioWardrobe + name)))).toEqual(sources.recipes);
+  }, STUDIO_READ_TIMEOUT);
 
   it("record the origin of every copied file", () => {
     const copied = files(legacy).filter((path) => path.endsWith(".js")).sort();
@@ -65,7 +99,6 @@ describe("studio recipe copies", () => {
   });
 });
 
-const studio = join(root, "frontend/public/vendor/moldy-studio");
 
 function tokens(text) {
   const ts = createRequire(import.meta.url)("typescript");
@@ -81,12 +114,12 @@ function tokens(text) {
 }
 
 describe("studio source copies", () => {
-  it.skipIf(!existsSync(studio))("keep the code of their recorded source lines with only comments removed", () => {
+  it.skipIf(!studioAvailable)("keep the code of their recorded source lines with only comments removed", () => {
     for (const entry of sources.files) {
-      const lines = readFileSync(join(root, entry.source), "utf8").split("\n");
+      const lines = studioFile(entry.source).split("\n");
       const original = entry.lines.map(([start, end]) => lines.slice(start - 1, end).join("\n")).join("\n");
       const copy = readFileSync(join(legacy, entry.path), "utf8");
       expect(tokens(copy), entry.path).toEqual(tokens(original));
     }
-  });
+  }, STUDIO_READ_TIMEOUT);
 });

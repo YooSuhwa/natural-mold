@@ -506,7 +506,7 @@ _E2E_SCRIPTED_SHOP_ITEMS: tuple[dict[str, str], ...] = (
     {
         "title": "저소음 무선 키보드 슬림",
         "link": "https://shopping.example/slim",
-        "thumbnail": "/moldy-mascot.webp",
+        "thumbnail": "/moldy-login/idle.webp",
         "lprice": "42900",
         "mallName": "키보드샵",
     },

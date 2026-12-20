@@ -2,12 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { isPublicAuthPage } from '@/lib/auth/public-pages'
 
 const REFRESH_COOKIE = 'moldy_rt'
-const PUBLIC_PREFIXES = [
-  '/shared/',
-  '/invite/',
-  '/moldy-login-renderer/',
-  '/vendor/moldy-studio/',
-] as const
+const PUBLIC_PREFIXES = ['/shared/', '/invite/'] as const
 const SETTINGS_ALIASES = new Map([
   ['/models', '/settings/models'],
   ['/usage', '/settings/usage'],

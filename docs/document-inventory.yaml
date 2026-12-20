@@ -730,10 +730,6 @@ documents:
   - path: frontend/README.md
     lifecycle: canonical-current
     status: current
-  - path: frontend/public/moldy-login-renderer/README.md
-    lifecycle: reference/spec
-    status: reference
-    index: references
   - path: office/README.md
     lifecycle: canonical-current
     status: current
