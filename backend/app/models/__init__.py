@@ -97,6 +97,19 @@ from app.models.message_attachment import MessageAttachment
 from app.models.message_event import MessageEvent, MessageEventChunk
 from app.models.message_feedback import MessageFeedback
 from app.models.model import Model
+from app.models.moldy import (
+    MoldyConfirmation,
+    MoldyContext,
+    MoldyDecision,
+    MoldyDelivery,
+    MoldyOutbox,
+    MoldyProfile,
+    MoldyRequest,
+    MoldySearchItem,
+    MoldyStep,
+    MoldySummary,
+    MoldyWork,
+)
 from app.models.notification import Notification
 from app.models.organization import (
     Organization,
@@ -284,6 +297,17 @@ __all__ = [
     "MessageEventChunk",
     "MessageFeedback",
     "Model",
+    "MoldyConfirmation",
+    "MoldyContext",
+    "MoldyDecision",
+    "MoldyDelivery",
+    "MoldyOutbox",
+    "MoldyProfile",
+    "MoldyRequest",
+    "MoldySearchItem",
+    "MoldyStep",
+    "MoldySummary",
+    "MoldyWork",
     "ChatNotificationOutbox",
     "Notification",
     "AuthzReconcileRun",
