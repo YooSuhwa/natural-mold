@@ -18,6 +18,13 @@ OfficeTop = Literal[
     "top-maple",
     "top-bells",
     "top-sunflower",
+    "top-tulip",
+    "top-lavender",
+    "top-cherries",
+    "top-mandarin",
+    "top-acorn",
+    "top-peach",
+    "top-strawberry",
     "none",
 ]
 
@@ -119,6 +126,13 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "top-maple": ("가을 단풍잎", "marker"),
         "top-bells": ("은방울꽃", "marker"),
         "top-sunflower": ("해바라기", "marker"),
+        "top-tulip": ("튤립 봉오리", "marker"),
+        "top-lavender": ("라벤더 두 줄기", "marker"),
+        "top-cherries": ("쌍둥이 체리", "marker"),
+        "top-mandarin": ("귤 한 알", "marker"),
+        "top-acorn": ("토실한 도토리", "marker"),
+        "top-peach": ("복숭아", "marker"),
+        "top-strawberry": ("딸기", "marker"),
     },
     "head": {
         "mailcap": ("우편모자", "office"),

@@ -24,13 +24,20 @@ import * as neckLibraryPass from "./neck/library-pass";
 import * as neckPocketWatch from "./neck/pocket-watch";
 import * as neckPostalSatchel from "./neck/postal-satchel";
 import * as neckWatercolourApron from "./neck/watercolour-apron";
+import * as topAcorn from "./top/top-acorn";
 import * as topBells from "./top/top-bells";
+import * as topCherries from "./top/top-cherries";
 import * as topClover from "./top/top-clover";
 import * as topFern from "./top/top-fern";
 import * as topGinkgo from "./top/top-ginkgo";
+import * as topLavender from "./top/top-lavender";
 import * as topLotusLeaf from "./top/top-lotus-leaf";
+import * as topMandarin from "./top/top-mandarin";
 import * as topMaple from "./top/top-maple";
+import * as topPeach from "./top/top-peach";
+import * as topStrawberry from "./top/top-strawberry";
 import * as topSunflower from "./top/top-sunflower";
+import * as topTulip from "./top/top-tulip";
 
 export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "top/top-clover": topClover.recipe,
@@ -40,6 +47,13 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "top/top-maple": topMaple.recipe,
   "top/top-bells": topBells.recipe,
   "top/top-sunflower": topSunflower.recipe,
+  "top/top-tulip": topTulip.recipe,
+  "top/top-lavender": topLavender.recipe,
+  "top/top-cherries": topCherries.recipe,
+  "top/top-mandarin": topMandarin.recipe,
+  "top/top-acorn": topAcorn.recipe,
+  "top/top-peach": topPeach.recipe,
+  "top/top-strawberry": topStrawberry.recipe,
   "head/tassel-square": headTasselSquare.recipe,
   "face/halfmoon": faceHalfmoon.recipe,
   "face/labshield": faceLabshield.recipe,

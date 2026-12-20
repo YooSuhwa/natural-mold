@@ -12,7 +12,7 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const recipes = join(here, "../../legacy/recipes");
 const slotFiles = ["hats.js", "faces.js", "necks.js", "tops.js", "hands.js"];
 const ARRAYS = ["positions", "normals", "colors", "materials"];
-const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "hand/folding-rule", "hand/sand-timer"]);
+const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "top/top-lavender", "top/top-cherries", "top/top-mandarin", "top/top-acorn", "top/top-peach", "top/top-strawberry", "hand/folding-rule", "hand/sand-timer"]);
 
 function legacyWardrobe() {
   const window = {};
@@ -73,7 +73,13 @@ const REVISED_SHAPES = {
   "hand/sand-timer": [2744, "508525b603253fcff124ccc070605e9d756aeccc2fe8f52f620a50f405bfbcdd"],
   "top/top-ginkgo": [2176, "6c1177d44f1ae62854eafaa5da82181a0456cfa39234d15fb55dc86d9a310f13"],
   "top/top-lotus-leaf": [2552, "1a75c3ab586e19549545518ab401046213887f1f376816bf5db5a628baa7ebc3"],
-  "top/top-bells": [2968, "b3da60ff110cf1e250b2e3bbae3ca4c6ca2b450e3d6a595992fdd9ccb9f24b73"],
+  "top/top-bells": [2988, "0eab56c474f635d2ceb194984317dcd1021662e30cda7873b5af4717c9aea474"],
+  "top/top-lavender": [6340, "6b8223b5a77d5e2b01ae7b418258706d1eddf0227c0f7d3134f0b2c5f337412d"],
+  "top/top-cherries": [2116, "11b6cc6f70856983cabd8d8e1b71b64653783bdb9ce9bdd660d39414234799da"],
+  "top/top-mandarin": [1316, "28b332dbfe6dbe04be6a84b14ba631be563ed01f2bf01da9986e500f903c5f8c"],
+  "top/top-acorn": [1848, "c2930b9cbb0a165766e442d3e8ed334f85430c8036792f0ae985de0049c1f820"],
+  "top/top-peach": [1620, "d2cac3191a025c2774873595b6175c75a18edae624857681247334d0e995df95"],
+  "top/top-strawberry": [2680, "3503df2ad90a409042a17cc144ed8dd9cffcf297de74b7f080f1d475f1eeecae"],
 };
 
 const legacy = legacyWardrobe();

@@ -110,3 +110,18 @@ export function foldedFacet(g: RecipeTools, a: Vec3, b: Vec3, c: Vec3, color: st
   });
   g.plate(center, shape, 0.008, 0.002, color, "matte", [Math.atan2(v[2], n[2]), Math.asin(-Math.max(-1, Math.min(1, u[2]))), Math.atan2(u[1], u[0])]);
 }
+
+export function grown(g: RecipeTools, origin: Vec3, k: number): RecipeTools {
+  const at = (p: Vec3) => p.map((value, axis) => origin[axis] + (value - origin[axis]) * k);
+  const times = (values: Vec3) => values.map((value) => value * k);
+  return {
+    ell: (center, radii, hex, finish, rot) => g.ell(at(center), times(radii), hex, finish, rot),
+    box: (center, half, bevel, hex, finish, rot) => g.box(at(center), times(half), bevel * k, hex, finish, rot),
+    rod: (a, b, rA, rB, hex, finish) => g.rod(at(a), at(b), rA * k, rB * k, hex, finish),
+    ring: (center, major, minor, hex, finish, rot, scale) => g.ring(at(center), major * k, minor * k, hex, finish, rot, scale),
+    lathe: (center, profile, hex, finish, rot) => g.lathe(at(center), profile.map(times), hex, finish, rot),
+    tube: (points, r, hex, finish) => g.tube(points.map(at), r * k, hex, finish),
+    plate: (center, outline, depth, bevel, hex, finish, rot) => g.plate(at(center), outline.map(times), depth * k, bevel * k, hex, finish, rot),
+    surface: (rows, hex, finish, thickness) => g.surface(rows.map((row) => row.map(at)), hex, finish, thickness === undefined ? undefined : thickness * k),
+  };
+}

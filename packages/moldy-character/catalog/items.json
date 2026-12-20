@@ -138,6 +138,69 @@
       "review": "5c-1"
     },
     {
+      "slot": "top",
+      "id": "top-tulip",
+      "ko": "튤립 봉오리",
+      "en": "Tulip bud",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-lavender",
+      "ko": "라벤더 두 줄기",
+      "en": "Two lavender sprigs",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-cherries",
+      "ko": "쌍둥이 체리",
+      "en": "Twin cherries",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-mandarin",
+      "ko": "귤 한 알",
+      "en": "Mandarin orange",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-acorn",
+      "ko": "토실한 도토리",
+      "en": "Plump acorn",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-peach",
+      "ko": "복숭아",
+      "en": "Peach",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
+      "slot": "top",
+      "id": "top-strawberry",
+      "ko": "딸기",
+      "en": "Strawberry",
+      "category": "marker",
+      "source": "studio",
+      "review": "5c-2"
+    },
+    {
       "slot": "head",
       "id": "mailcap",
       "ko": "우편모자",

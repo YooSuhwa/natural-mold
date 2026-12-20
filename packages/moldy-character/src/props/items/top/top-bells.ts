@@ -1,9 +1,10 @@
 import type { Recipe } from "../../recipe-builder";
-import { blade } from "../shapes";
+import { blade, grown } from "../shapes";
 
 export const studio = "top/topBells";
 
-export const recipe: Recipe = (g) => {
+export const recipe: Recipe = (tools) => {
+  const g = grown(tools, [0, 0.924, 0], 1.3);
   g.tube([[-0.067, 0.939, -0.028], [-0.058, 1.06, -0.025], [-0.04, 1.164, -0.018], [-0.032, 1.24, 0], [0.021, 1.31, 0.008], [0.104, 1.333, 0.022], [0.17, 1.304, 0.032]], 0.015, "#679263", "leaf");
   blade(g, [-0.059, 0.967, 0.002], 0.234, 0.056, 0.71, -0.15, "#749f70", 0.016);
   blade(g, [-0.057, 0.971, 0.003], 0.18, 0.052, -0.34, 0.14, "#92b078", -0.022);

@@ -5,7 +5,7 @@ import { itemsFor } from "./catalog";
 import { CATALOG_ITEMS, EMPLOYEE_TINTS, ITEM_LABELS } from "./catalog.generated";
 
 const PORTED = {
-  top: ["top-clover", "top-ginkgo", "top-fern", "top-lotus-leaf", "top-maple", "top-bells", "top-sunflower"],
+  top: ["top-clover", "top-ginkgo", "top-fern", "top-lotus-leaf", "top-maple", "top-bells", "top-sunflower", "top-tulip", "top-lavender", "top-cherries", "top-mandarin", "top-acorn", "top-peach", "top-strawberry"],
   head: ["tassel-square"],
   face: ["halfmoon", "labshield", "lapidary", "stage-mic"],
   neck: ["library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch"],
