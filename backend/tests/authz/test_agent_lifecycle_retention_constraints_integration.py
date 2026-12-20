@@ -21,25 +21,28 @@ async def test_native_constraints_and_retention_boundaries(
         async with fixture.sessions() as db:
             foreign_keys = await db.execute(
                 text(
-                    "SELECT tc.table_name, kcu.column_name, parent.table_name, rc.delete_rule, "
-                    "columns.is_nullable FROM information_schema.table_constraints tc "
-                    "JOIN information_schema.key_column_usage kcu "
-                    "ON tc.constraint_name=kcu.constraint_name "
-                    "AND tc.constraint_schema=kcu.constraint_schema "
-                    "AND tc.table_name=kcu.table_name "
-                    "JOIN information_schema.referential_constraints rc "
-                    "ON tc.constraint_name=rc.constraint_name "
-                    "AND tc.constraint_schema=rc.constraint_schema "
-                    "JOIN information_schema.table_constraints parent "
-                    "ON parent.constraint_name=rc.unique_constraint_name "
-                    "AND parent.constraint_schema=rc.unique_constraint_schema "
-                    "JOIN information_schema.columns columns "
-                    "ON columns.table_schema=tc.table_schema "
-                    "AND columns.table_name=tc.table_name "
-                    "AND columns.column_name=kcu.column_name "
-                    "WHERE tc.constraint_type='FOREIGN KEY' "
-                    "AND parent.constraint_type='PRIMARY KEY' "
-                    "AND parent.table_name IN ('agents','conversations')"
+                    """
+                    SELECT child.relname, field.attname, parent.relname,
+                           CASE fk.confdeltype
+                               WHEN 'a' THEN 'NO ACTION'
+                               WHEN 'r' THEN 'RESTRICT'
+                               WHEN 'c' THEN 'CASCADE'
+                               WHEN 'n' THEN 'SET NULL'
+                               WHEN 'd' THEN 'SET DEFAULT'
+                           END,
+                           CASE WHEN field.attnotnull OR (kind.typtype = 'd' AND kind.typnotnull)
+                                THEN 'NO' ELSE 'YES' END
+                    FROM pg_catalog.pg_constraint fk
+                    JOIN pg_catalog.pg_class child ON child.oid = fk.conrelid
+                    JOIN pg_catalog.pg_class parent ON parent.oid = fk.confrelid
+                    JOIN pg_catalog.pg_constraint pk
+                      ON pk.conrelid = fk.confrelid AND pk.conindid = fk.conindid
+                    JOIN pg_catalog.pg_attribute field
+                      ON field.attrelid = fk.conrelid AND field.attnum = ANY(fk.conkey)
+                    JOIN pg_catalog.pg_type kind ON kind.oid = field.atttypid
+                    WHERE fk.contype = 'f' AND pk.contype = 'p'
+                      AND parent.relname IN ('agents', 'conversations')
+                    """
                 )
             )
             fk_contract = {
