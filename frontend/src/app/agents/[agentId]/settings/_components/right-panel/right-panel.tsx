@@ -17,6 +17,7 @@ import type { AgentIdentityMode, RuntimePolicyV1 } from '@/lib/types'
 import { TriggersTab } from '../triggers-tab'
 import { TestChatPanel } from './test-chat-panel'
 import { OpenerEditor } from './opener-editor'
+import type { AgentAppearanceImage } from './agent-appearance-panel'
 import { SettingsPanel } from './settings-panel'
 import { ApiPanel } from './api-panel'
 
@@ -28,6 +29,7 @@ interface RightPanelProps {
   agentId: string
   agentName: string
   agentImageUrl: string | null
+  agentImage?: AgentAppearanceImage
   savedAgentVersion?: string
   identityMode?: AgentIdentityMode
   onIdentityModeChange?: (mode: AgentIdentityMode) => void
@@ -49,6 +51,7 @@ export function RightPanel({
   agentId,
   agentName,
   agentImageUrl,
+  agentImage,
   savedAgentVersion,
   identityMode,
   onIdentityModeChange,
@@ -179,6 +182,8 @@ export function RightPanel({
             <SettingsPanel
               agentId={agentId}
               imageUrl={agentImageUrl}
+              agentImage={agentImage}
+              active={tab === 'settings'}
               name={agentName}
               identityMode={identityMode}
               onIdentityModeChange={onIdentityModeChange}

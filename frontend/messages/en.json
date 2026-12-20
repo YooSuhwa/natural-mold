@@ -2573,6 +2573,121 @@
         "connection": "Unverified connections will be checked at runtime.",
         "duplicate": "The instructions already include tool guidance. Check for duplication.",
         "limited": "Unverified connections or execution conditions were excluded."
+      },
+      "appearance": {
+        "title": "Appearance",
+        "edit": "Customize appearance",
+        "closeEditor": "Close editor",
+        "preview": "Appearance preview for {name}",
+        "noPreview": "The 3D preview is unavailable. You can still save the look you choose.",
+        "expression": "Expression preview",
+        "wardrobe": "Appearance settings",
+        "tint": "Body color",
+        "presets": "Choose a body color",
+        "chooseTint": "Choose {color}",
+        "random": "Randomize",
+        "reset": "Use default look",
+        "cancel": "Cancel",
+        "save": "Save look",
+        "saving": "Saving look…",
+        "capturing": "Creating photo…",
+        "uploading": "Saving photo…",
+        "saved": "Look saved",
+        "saveFailed": "Couldn’t save the look",
+        "conflict": "This agent’s look was saved elsewhere first. The latest look is loaded, so review your draft and save again.",
+        "invalid": "This look could not be saved. Check the color and accessories.",
+        "scope": "The saved look applies to the office and to the avatar in the chat list.",
+        "fields": {
+          "shape": "Body shape",
+          "top": "Top",
+          "head": "Headwear",
+          "face": "Face accessory",
+          "neck": "Neck accessory",
+          "hand": "Hand accessory"
+        },
+        "options": {
+          "neutral": "Neutral",
+          "focus": "Focused",
+          "think": "Thinking",
+          "happy": "Happy",
+          "surprised": "Surprised",
+          "nervous": "Nervous",
+          "sad": "Sad",
+          "error": "Error",
+          "sleep": "Asleep",
+          "loading": "Loading",
+          "wink": "Wink"
+        },
+        "items": {
+          "shape": {
+            "normal": "Classic",
+            "tall": "Tall",
+            "chubby": "Round",
+            "mini": "Mini"
+          },
+          "top": {
+            "sprout": "Sprout",
+            "flower": "Flower",
+            "antenna": "Antenna",
+            "none": "None"
+          },
+          "head": {
+            "none": "None",
+            "mailcap": "Postal cap",
+            "headphones": "Headphones",
+            "hardhat": "Hard hat",
+            "beret": "Beret",
+            "crown": "Crown",
+            "ribbon": "Ribbon",
+            "beanie": "Beanie",
+            "party": "Party hat",
+            "chef": "Chef’s hat"
+          },
+          "face": {
+            "none": "None",
+            "glasses": "Round glasses",
+            "sunglasses": "Sunglasses",
+            "monocle": "Monocle",
+            "heart": "Heart glasses"
+          },
+          "neck": {
+            "none": "None",
+            "bowtie": "Bow tie",
+            "scarf": "Scarf",
+            "tie": "Tie",
+            "bell": "Bell"
+          },
+          "hand": {
+            "none": "None",
+            "book": "Book",
+            "mug": "Mug",
+            "wrench": "Wrench",
+            "magnifier": "Magnifier",
+            "pencil": "Pencil",
+            "pea-pod-cushion": "Pea pod cushion",
+            "leaf-coaster": "Felt leaf coaster"
+          }
+        }
+      },
+      "avatar": {
+        "syncPending": "Look saved · photo needs syncing",
+        "regenerate": "Recreate avatar image",
+        "regenerating": "Creating avatar image…",
+        "regenerated": "Avatar image recreated",
+        "timeout": "Creating the photo took longer than 10 seconds, so only the look was saved.",
+        "stopped": "Creating the photo took more than 10 seconds and was stopped. The current image stays as it is.",
+        "stoppedWithoutImage": "Creating the photo took more than 10 seconds and was stopped.",
+        "noWebgl": "This browser can’t create 3D photos, so only the look was saved. Open settings in a browser that supports 3D graphics to create the photo.",
+        "autoPaused": "Creating the photo timed out twice in a row in this browser, so it won’t be recreated automatically.",
+        "kept": "The current image was kept.",
+        "protected": "Saving a look doesn’t change the current image.",
+        "convert": "Switch to the 3D look",
+        "convertDialog": {
+          "title": "Switch the avatar image to the 3D look",
+          "description": "The current image will be replaced with a photo of the saved look. After that, a new photo is created each time you save a look.",
+          "changed": "The image changed elsewhere while you were confirming. Review the new image and choose again.",
+          "confirm": "Switch"
+        }
       }
     },
     "visualSettings": {

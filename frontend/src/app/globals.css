@@ -576,6 +576,38 @@
     visibility: visible;
   }
 
+  .agent-appearance-stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    width: 100%;
+    max-width: 15rem;
+    margin-inline: auto;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--muted);
+  }
+
+  .agent-appearance-stage > [role='img'] {
+    position: absolute;
+    inset: 0;
+  }
+
+  .agent-appearance-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .agent-appearance-stage[data-renderer='off'] .agent-appearance-canvas {
+    visibility: hidden;
+  }
+
+  .agent-appearance-swatch {
+    background-color: var(--appearance-swatch);
+  }
+
   @media (max-width: 1023px) {
     .auth-main {
       justify-content: center;
