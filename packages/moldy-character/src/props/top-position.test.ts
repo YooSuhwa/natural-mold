@@ -15,7 +15,6 @@ const CROWN_GAP = 0.02;
 const UNSEATED = ["crown", "party"];
 const BASE_REACH = 0.05;
 const RISE = 0.008;
-const RISE_BY_HAT: Readonly<Record<string, number>> = { "dragon-bonnet": 0.035 };
 const CELL = 0.02;
 const Z = new T.Vector3(0, 0, 1);
 type Top = (typeof appearanceOptions.top)[number];
@@ -199,6 +198,8 @@ describe("top props", () => {
         expect(recipe, label).toBe("prop-recipe:top/" + top);
         for (const pose of poses) {
           expect(pose.finite, label).toBe(true);
+          if ((!OPEN_TOP.includes(head) && !UNSEATED.includes(head)) || head === "headphones")
+            expect(pose.base, label).toBeLessThanOrEqual(0);
           if (OPEN_TOP.includes(head)) expect(pose.sink, label).toBeLessThanOrEqual(sinkLimit);
           if (BANDS.includes(head)) expect(pose.seat, label).toBeLessThanOrEqual(CROWN_GAP - lowLimit);
           if (head === "silk-alice") expect(pose.share, label).toBeLessThanOrEqual(bandShare);
@@ -229,7 +230,7 @@ describe("top props", () => {
         for (const { base } of measure(top, head).poses) {
           const label = shape + " " + head + " " + top;
           expect(base, label).toBeGreaterThanOrEqual(low);
-          expect(base, label).toBeLessThanOrEqual(office.includes(top) ? high : high + (RISE_BY_HAT[head] ?? RISE));
+          expect(base, label).toBeLessThanOrEqual(Math.min(0, office.includes(top) ? high : high + RISE));
         }
     }
     dispose();

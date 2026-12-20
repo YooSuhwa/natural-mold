@@ -66534,7 +66534,15 @@
             "sleeping-tassel",
             "field-cap",
             "rain-bucket",
-            "ranger-hat"
+            "ranger-hat",
+            "polar-aviator",
+            "swim-cap",
+            "skate-helmet",
+            "midnight-wizard",
+            "paper-skiff",
+            "towel-coils",
+            "hare-bonnet",
+            "dragon-bonnet"
           ],
           "title": "Head",
           "type": "string"

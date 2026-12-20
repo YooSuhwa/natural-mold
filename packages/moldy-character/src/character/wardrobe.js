@@ -8,6 +8,43 @@ import { RECIPE_ITEMS } from "../props/items";
 import { createRecipeProp } from "../props/recipe-adapter";
 
 const CROWN_REACH = 0.02;
+const TOP_SEAT_DEPTH = new Map([
+  ["top-ginkgo", 0.003],
+  ["top-fern", 0.01],
+  ["top-maple", 0.005],
+  ["top-bells", 0.019],
+  ["top-cherries", 0.015],
+  ["top-mandarin", 0.003],
+  ["top-acorn", 0.009],
+  ["top-peach", 0.012],
+  ["top-strawberry", 0.01],
+  ["top-windkey", 0.009],
+  ["top-paper-crane", 0.027],
+  ["top-mushroom", 0.008],
+  ["top-feather", 0.012],
+]);
+const HEADPHONE_SEAT_DEPTH = new Map([
+  ["top-bells", 0.01],
+  ["top-cherries", 0.01],
+  ["top-acorn", 0.001],
+  ["top-peach", 0.003],
+  ["top-paper-crane", 0.007],
+]);
+const DRAGON_SEATS = new Map([
+  ["top-bells", [0.05, 0.009, 0.02]],
+  ["top-fern", [0.05, 0.009, 0.005]],
+  ["top-feather", [0, 0.028, 0]],
+  ["top-lotus-leaf", [0, 0.024, 0]],
+  ["top-maple", [0, 0.024, 0]],
+  ["top-sunflower", [0, 0.019, 0]],
+  ["top-cherries", [0, 0.016, 0]],
+  ["top-clover", [0, 0.014, 0]],
+  ["top-ginkgo", [0, 0.014, 0]],
+  ["top-acorn", [0, 0.011, 0]],
+  ["top-tulip", [0, 0.009, 0]],
+  ["top-peach", [0, 0.009, 0]],
+  ["top-strawberry", [0, 0.003, 0]],
+]);
 const geometry = (key, make) => ({ key, make });
 function primitive(Type, ...args) {
   return geometry(Type.name + "/" + args.join("/"), () => new Type(...args));
@@ -621,11 +658,20 @@ export function createWardrobe(kit, body) {
         const prop = recipeProp("top", app.top);
         replace(slots.top, app.top, prop ? prop.object : buildTop(app.top), prop);
       }
-      slots.top.position.y =
+      const seat =
         ["none", "ribbon", "silk-alice"].includes(app.head) ||
         (app.head === "headphones" && !slots.top.userData.prop)
           ? 0.97
           : headTop - 0.02;
+      const offset = app.head === "dragon-bonnet" && DRAGON_SEATS.get(app.top);
+      if (offset) slots.top.position.set(offset[0], seat - offset[1], offset[2]);
+      else if (app.head === "headphones")
+        slots.top.position.set(0, seat - (HEADPHONE_SEAT_DEPTH.get(app.top) ?? 0), 0);
+      else {
+        const fitted = (slots.head.userData.prop && app.head !== "dragon-bonnet" && app.head !== "silk-alice") ||
+          app.head === "mailcap" || app.head === "beret";
+        slots.top.position.set(0, seat - (fitted ? TOP_SEAT_DEPTH.get(app.top) ?? 0 : 0), 0);
+      }
       for (const name of ["face", "neck"]) {
         if (slots[name].userData.item === app[name]) continue;
         const prop = recipeProp(name, app[name]);

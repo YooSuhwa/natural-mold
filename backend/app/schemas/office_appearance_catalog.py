@@ -54,6 +54,14 @@ OfficeHead = Literal[
     "field-cap",
     "rain-bucket",
     "ranger-hat",
+    "polar-aviator",
+    "swim-cap",
+    "skate-helmet",
+    "midnight-wizard",
+    "paper-skiff",
+    "towel-coils",
+    "hare-bonnet",
+    "dragon-bonnet",
 ]
 
 OfficeFace = Literal[
@@ -184,6 +192,14 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "field-cap": ("숲빛 야구 모자", "general"),
         "rain-bucket": ("산딸기 비 모자", "general"),
         "ranger-hat": ("들길 탐험모", "general"),
+        "polar-aviator": ("눈길 비행모", "general"),
+        "swim-cap": ("물결 수영모", "general"),
+        "skate-helmet": ("롤러 스케이트 헬멧", "general"),
+        "midnight-wizard": ("한밤의 마법사 모자", "general"),
+        "paper-skiff": ("접은 종이배 모자", "general"),
+        "towel-coils": ("포근한 양머리 수건", "general"),
+        "hare-bonnet": ("산토끼 보닛", "general"),
+        "dragon-bonnet": ("동화 속 용 보닛", "general"),
     },
     "face": {
         "glasses": ("동그란 안경", "office"),

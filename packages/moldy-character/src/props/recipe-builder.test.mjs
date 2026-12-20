@@ -13,7 +13,7 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const recipes = join(here, "../../legacy/recipes");
 const slotFiles = ["hats.js", "faces.js", "necks.js", "tops.js", "hands.js"];
 const ARRAYS = ["positions", "normals", "colors", "materials"];
-const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "top/top-lavender", "top/top-cherries", "top/top-mandarin", "top/top-acorn", "top/top-peach", "top/top-strawberry", "top/top-paper-crane", "hand/folding-rule", "hand/sand-timer"]);
+const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "top/top-lavender", "top/top-cherries", "top/top-mandarin", "top/top-acorn", "top/top-peach", "top/top-strawberry", "top/top-paper-crane", "head/paper-skiff", "hand/folding-rule", "hand/sand-timer"]);
 
 function legacyWardrobe() {
   const window = {};
@@ -82,6 +82,7 @@ const REVISED_SHAPES = {
   "top/top-peach": [1620, "d2cac3191a025c2774873595b6175c75a18edae624857681247334d0e995df95"],
   "top/top-strawberry": [2680, "3503df2ad90a409042a17cc144ed8dd9cffcf297de74b7f080f1d475f1eeecae"],
   "top/top-paper-crane": [480, "cd3d2fc4448e05d22ba0c8f90b497a9d257fc538204bcc4d62bbb0b90853b2ef"],
+  "head/paper-skiff": [724, "b44e9ec09d5c40b7ff5769882cc53fdcb5c61cc4e48424bb6dbeac68163f1655"],
 };
 
 const NEW_SHAPES = {

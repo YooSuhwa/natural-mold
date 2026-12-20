@@ -420,6 +420,78 @@
       "review": "5e-1"
     },
     {
+      "slot": "head",
+      "id": "polar-aviator",
+      "ko": "눈길 비행모",
+      "en": "Snowy aviator hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "swim-cap",
+      "ko": "물결 수영모",
+      "en": "Wave swim cap",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "skate-helmet",
+      "ko": "롤러 스케이트 헬멧",
+      "en": "Roller skate helmet",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "midnight-wizard",
+      "ko": "한밤의 마법사 모자",
+      "en": "Midnight wizard hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "paper-skiff",
+      "ko": "접은 종이배 모자",
+      "en": "Folded paper boat hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "towel-coils",
+      "ko": "포근한 양머리 수건",
+      "en": "Cosy rolled towel",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "hare-bonnet",
+      "ko": "산토끼 보닛",
+      "en": "Hare bonnet",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
+      "slot": "head",
+      "id": "dragon-bonnet",
+      "ko": "동화 속 용 보닛",
+      "en": "Storybook dragon bonnet",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-2"
+    },
+    {
       "slot": "face",
       "id": "glasses",
       "ko": "동그란 안경",
