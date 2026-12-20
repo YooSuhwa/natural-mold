@@ -19,7 +19,8 @@ export default async function ({ page, api, step, expect, messages }) {
   };
   const toggle = await open();
   await expect(toggle).toBeChecked();
-  const row = page.getByText(feature.description, { exact: true }).locator("..");
+  const row = toggle.locator("../..");
+  await expect(row.getByText(feature.description, { exact: true })).toBeVisible();
   await expect(row.getByRole("switch", { name: feature.label })).toBeChecked();
   await step("default", "", row);
   await toggle.click();
