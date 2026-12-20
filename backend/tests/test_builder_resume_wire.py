@@ -186,3 +186,222 @@ class TestPhase6JsonStringFallback:
         assert result["current_phase"] == 7
         assert result["image_skipped"] is True
         assert result["pending_tool_call_id"] is None
+
+
+CARD = "6f1c1b2e-3c9a-4a7e-9d65-0f6f6d2b8a11"
+OUTFIT = {
+    "tint": "#7cbcf0",
+    "shape": "normal",
+    "top": "sprout",
+    "head": "beret",
+    "face": "glasses",
+    "neck": "scarf",
+    "hand": "magnifier",
+}
+PENDING = {"card_id": CARD, "proposal_revision": 2, "appearance": OUTFIT}
+
+
+def _confirm(**override: object) -> str:
+    import json
+
+    body = {
+        "choice": "confirm",
+        "card_id": CARD,
+        "proposal_revision": 2,
+        "appearance": OUTFIT,
+        "upload_id": f"{CARD}-r2",
+        "capture_version": 1,
+        **override,
+    }
+    return json.dumps(body)
+
+
+class TestParseAvatarResponse:
+    def _parse(self, response: object, record: object = None):
+        from app.agent_runtime.builder_v3.nodes._helpers import parse_avatar_response
+
+        reads: list[str] = []
+
+        def read(name: str) -> object:
+            reads.append(name)
+            return record
+
+        return parse_avatar_response(response, PENDING, read_upload=read), reads
+
+    def test_links_the_upload_of_the_current_card_revision(self):
+        record = {"appearance": OUTFIT, "capture_version": 1}
+        parsed, reads = self._parse(_confirm(), record)
+        assert reads == [f"{CARD}-r2"]
+        assert parsed is not None
+        assert (parsed["upload_id"], parsed["capture_version"], parsed["uploaded"]) == (
+            f"{CARD}-r2",
+            1,
+            True,
+        )
+
+    @pytest.mark.parametrize(
+        ("override", "record"),
+        [
+            ({"upload_id": f"{CARD}-r1"}, {"appearance": OUTFIT, "capture_version": 1}),
+            ({}, {"appearance": {**OUTFIT, "head": "crown"}, "capture_version": 1}),
+            ({}, None),
+            ({"upload_id": None, "capture_version": None}, None),
+        ],
+    )
+    def test_saves_the_outfit_without_an_unmatched_upload(self, override, record):
+        parsed, _ = self._parse(_confirm(**override), record)
+        assert parsed is not None
+        assert parsed["appearance"] == OUTFIT
+        assert (parsed["upload_id"], parsed["uploaded"]) == (None, False)
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            _confirm(card_id="00000000-0000-0000-0000-000000000001"),
+            _confirm(proposal_revision=1),
+            _confirm(appearance={**OUTFIT, "hand": "book"}),
+            _confirm(choice="regenerate"),
+            _confirm(appearance={**OUTFIT, "hand": "sword"}),
+            '{"choice": "edit"}',
+            "skip",
+        ],
+    )
+    def test_rejects_stale_or_malformed_answers(self, response):
+        parsed, reads = self._parse(response)
+        assert parsed is None and reads == []
+
+    def test_reads_choices_and_the_cancelled_card(self):
+        import json
+
+        edit, _ = self._parse(
+            json.dumps(
+                {
+                    "choice": "edit",
+                    "card_id": CARD.upper(),
+                    "proposal_revision": 2,
+                    "appearance": {**OUTFIT, "tint": "#F0D264"},
+                }
+            )
+        )
+        assert edit is not None and edit["appearance"]["tint"] == "#f0d264"
+        assert edit["card_id"] == CARD
+        cancelled, _ = self._parse('{"choice": "skip", "cancelled": true}')
+        assert cancelled == {"choice": "skip", "cancelled": True}
+
+
+def test_avatar_interrupt_projects_the_card_onto_the_respond_action():
+    from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
+
+    raw = {"type": "avatar_proposal", "moldy_builder_review": True, "phase": 6, **PENDING}
+    review = builder_review_payload(raw)
+    assert review is not None
+    assert review == {
+        "action_requests": [{"name": "avatar_proposal", "args": {"phase": 6, **PENDING}}],
+        "review_configs": [{"action_name": "avatar_proposal", "allowed_decisions": ["respond"]}],
+    }
+    public = interrupt_fields(raw)
+    assert public["reason"] == "moldy.tool_approval"
+    assert public["metadata"]["moldy"]["action_requests"] == review["action_requests"]
+
+
+@pytest.fixture
+def legacy_graph(monkeypatch, tmp_path):
+    from app.agent_runtime.builder_v3.nodes import phase6_image
+    from app.config import settings
+    from tests.builder_avatar_support import BuilderDriver, stub_builder
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    stub_builder(monkeypatch)
+
+    async def generated(*, prompt: str, session_id: str):
+        return f"/api/builder/{session_id}/image/generated.png", tmp_path / "generated.png"
+
+    monkeypatch.setattr(phase6_image, "generate_agent_image", generated)
+    return BuilderDriver()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("as_node", "extra", "choice", "after"),
+    [
+        ("phase6_choice_propose", {}, "generate", "phase6_avatar_wait"),
+        ("phase6_choice_propose", {}, "skip", "phase8_build_wait"),
+        (
+            "phase6_image_generate",
+            {"image_url": "/api/builder/s/image/old.png"},
+            "confirm",
+            "phase8_build_wait",
+        ),
+        (
+            "phase6_image_generate",
+            {"image_url": "/api/builder/s/image/old.png"},
+            "regenerate",
+            "phase6_avatar_wait",
+        ),
+        (
+            "phase6_image_generate",
+            {"image_url": "/api/builder/s/image/old.png"},
+            "skip",
+            "phase8_build_wait",
+        ),
+    ],
+)
+async def test_waiting_legacy_cards_resume_into_the_avatar_flow(
+    legacy_graph, as_node, extra, choice, after
+):
+    import json
+
+    from tests.builder_avatar_support import PROPOSED
+
+    await legacy_graph.seed(as_node, image_skipped=False, pending_tool_call_id="old", **extra)
+    legacy = legacy_graph.waiting(await legacy_graph.run())
+    assert legacy["type"] == (
+        "image_choice" if as_node == "phase6_choice_propose" else "image_approval"
+    )
+    result = await legacy_graph.run(json.dumps({"choice": choice, "prompt": "p"}))
+    assert await legacy_graph.next_nodes() == (after,)
+    values = await legacy_graph.values()
+    if after == "phase6_avatar_wait":
+        assert legacy_graph.waiting(result)["appearance"] == PROPOSED
+        assert values["proposal_revision"] == 1
+        return
+    draft = values["draft_config"]
+    assert "avatar" not in draft
+    assert draft["image_url"] == (extra.get("image_url") if choice == "confirm" else None)
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_stopped_before_image_generation_still_resumes(legacy_graph):
+    import json
+
+    from langgraph.graph import StateGraph
+
+    from app.agent_runtime.builder_v3.nodes.phase6_image import (
+        phase6_choice_wait,
+        phase6_image_approval,
+        phase6_image_generate,
+    )
+    from app.agent_runtime.builder_v3.state import BuilderState
+    from tests.builder_avatar_support import base_state
+
+    previous = StateGraph(BuilderState)
+    previous.add_node("phase6_choice_wait", phase6_choice_wait)
+    previous.add_node("phase6_image_generate", phase6_image_generate)
+    previous.add_node("phase6_image_approval", phase6_image_approval)
+    previous.set_entry_point("phase6_choice_wait")
+    previous.add_edge("phase6_choice_wait", "phase6_image_generate")
+    previous.add_edge("phase6_image_generate", "phase6_image_approval")
+    saved = previous.compile(checkpointer=legacy_graph.graph.checkpointer)
+    await saved.aupdate_state(
+        legacy_graph.config,
+        base_state(image_skipped=False, last_revision_message="cute moldy"),
+        as_node="phase6_choice_wait",
+    )
+    assert tuple((await saved.aget_state(legacy_graph.config)).next) == ("phase6_image_generate",)
+
+    approval = legacy_graph.waiting(await legacy_graph.run())
+    assert approval["type"] == "image_approval"
+    assert approval["image_url"].endswith("/generated.png")
+    result = await legacy_graph.run(json.dumps({"choice": "regenerate"}))
+    assert legacy_graph.waiting(result)["type"] == "avatar_proposal"
+    assert await legacy_graph.next_nodes() == ("phase6_avatar_wait",)

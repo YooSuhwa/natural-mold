@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
+import shutil
 import uuid
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -41,11 +47,50 @@ from app.models.mcp_tool import AgentMcpToolLink
 from app.models.skill import AgentSkillLink
 from app.models.tool import AgentToolLink
 from app.schemas.builder import BuilderStatus
+from app.schemas.office_appearance import OfficeAppearance
+from app.schemas.office_appearance_catalog import CAPTURE_VERSION
+from app.services.agent_image_paths import (
+    IMAGE_SOURCE_3D,
+    IMAGE_SOURCE_GENERATED,
+    agent_image_dir,
+    render_file_name,
+)
 from app.services.builder_resource_resolution import _resolve_tools
 from app.services.builder_session_service import get_session
 from app.services.model_service import resolve_model
+from app.services.tenants.versioning import bump_timestamp
 
 logger = logging.getLogger("app.services.builder_service")
+
+_UPLOAD_NAME = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-r[1-9][0-9]{0,9}"
+)
+
+
+@dataclass(frozen=True)
+class BuilderAvatar:
+    appearance: dict[str, str]
+    upload_id: str | None
+    capture_version: int | None
+
+
+def _builder_avatar(raw: Any) -> BuilderAvatar | None:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        outfit = OfficeAppearance.model_validate(raw.get("appearance"))
+    except PydanticValidationError:
+        return None
+    appearance = {**outfit.model_dump(), "tint": outfit.tint.lower()}
+    upload_id, capture_version = raw.get("upload_id"), raw.get("capture_version")
+    if (
+        isinstance(upload_id, str)
+        and _UPLOAD_NAME.fullmatch(upload_id)
+        and type(capture_version) is int
+        and 1 <= capture_version <= CAPTURE_VERSION
+    ):
+        return BuilderAvatar(appearance, upload_id, capture_version)
+    return BuilderAvatar(appearance, None, None)
 
 
 async def confirm_build(
@@ -76,6 +121,7 @@ async def confirm_build(
 
     linked = await linked_work(db, context, session.id)
     image_url = (session.draft_config or {}).get("image_url")
+    avatar = _builder_avatar((session.draft_config or {}).get("avatar"))
     agent_id = session.agent_id
     if agent_id is None:
         if session.status == BuilderStatus.CONFIRMING:
@@ -98,7 +144,11 @@ async def confirm_build(
         session.error_message = None
         await db.commit()
     agent = await _load_confirmed_agent(db, agent_id, context)
-    if image_url and agent.image_path is None:
+    if avatar is not None:
+        if avatar.upload_id and agent.image_path is None:
+            await _transfer_builder_avatar(db, session_id, agent, avatar, context)
+            agent = await _load_confirmed_agent(db, agent_id, context)
+    elif image_url and agent.image_path is None:
         await _transfer_builder_image(db, session_id, agent_id, image_url, context)
         agent = await _load_confirmed_agent(db, agent_id, context)
     return agent
@@ -150,6 +200,9 @@ async def _create_agent_from_draft(
             if is_offered(mw_name)
         ],
     )
+    if (avatar := _builder_avatar(config.get("avatar"))) is not None:
+        agent.office_appearance = avatar.appearance
+        agent.office_appearance_version = 1
     actor = context.user_id
     agent.tool_links = [AgentToolLink(tool_id=t.id, delegated_by=actor) for t in tools_to_link]
     agent.mcp_tool_links = [
@@ -243,7 +296,7 @@ async def _transfer_builder_image(
                 Agent.image_path.is_(None),
                 private_scope_predicate(Agent, context),
             )
-            .values(image_path=path)
+            .values(image_path=path, image_source=IMAGE_SOURCE_GENERATED)
         )
         await db.commit()
         src = resolve_local_path(str(session_id), Path(public_url).name)
@@ -252,3 +305,68 @@ async def _transfer_builder_image(
     except Exception:
         await db.rollback()
         logger.warning("Builder image transfer deferred for session %s", session_id, exc_info=True)
+
+
+def _copy_builder_avatar(
+    session_id: uuid.UUID, agent_id: uuid.UUID, avatar: BuilderAvatar
+) -> Path | None:
+    source_dir = agent_image_dir() / "_builder" / str(session_id)
+    image = source_dir / f"{avatar.upload_id}.png"
+    record = source_dir / f"{avatar.upload_id}.json"
+    try:
+        stored = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        logger.warning("Builder avatar record not found for session %s", session_id)
+        return None
+    expected = {"appearance": avatar.appearance, "capture_version": avatar.capture_version}
+    if stored != expected or not image.is_file():
+        logger.warning("Builder avatar record differs for session %s", session_id)
+        return None
+    target_dir = agent_image_dir() / str(agent_id)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    temporary = target_dir / f".builder-{uuid.uuid4()}.tmp"
+    target = target_dir / render_file_name()
+    try:
+        shutil.copyfile(image, temporary)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return target
+
+
+async def _transfer_builder_avatar(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    agent: Agent,
+    avatar: BuilderAvatar,
+    context: OrgContext,
+) -> None:
+    target: Path | None = None
+    try:
+        target = await asyncio.to_thread(_copy_builder_avatar, session_id, agent.id, avatar)
+        if target is None:
+            return
+        result = await db.execute(
+            update(Agent)
+            .where(
+                Agent.id == agent.id,
+                Agent.image_path.is_(None),
+                Agent.office_appearance_version == 1,
+                private_scope_predicate(Agent, context),
+            )
+            .values(
+                image_path=str(target),
+                image_source=IMAGE_SOURCE_3D,
+                image_appearance_version=1,
+                image_capture_version=avatar.capture_version,
+                updated_at=bump_timestamp(agent.updated_at).replace(tzinfo=None),
+            )
+        )
+        await db.commit()
+        if getattr(result, "rowcount", 0) == 0:
+            await asyncio.to_thread(target.unlink, missing_ok=True)
+    except Exception:
+        await db.rollback()
+        if target is not None:
+            await asyncio.to_thread(target.unlink, missing_ok=True)
+        logger.warning("Builder avatar transfer deferred for session %s", session_id, exc_info=True)

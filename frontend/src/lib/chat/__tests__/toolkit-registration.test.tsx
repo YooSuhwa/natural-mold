@@ -207,6 +207,7 @@ describe('assistant-ui toolkit registration', () => {
     expect(BUILDER_TOOLKIT.recommendation_approval?.render).toBeTypeOf('function')
     expect(BUILDER_TOOLKIT.prompt_approval?.render).toBeTypeOf('function')
     expect(BUILDER_TOOLKIT.image_approval?.render).toBeTypeOf('function')
+    expect(BUILDER_TOOLKIT.avatar_proposal?.render).toBeTypeOf('function')
     expect(BUILDER_TOOLKIT.draft_approval?.render).toBeTypeOf('function')
   })
 })

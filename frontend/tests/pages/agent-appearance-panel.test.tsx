@@ -69,7 +69,7 @@ function renderPanel(options: AvatarServerOptions = {}) {
 
 async function openEditorAndPickTint(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: '외형 꾸미기' }))
-  await user.click(screen.getByRole('button', { name: '#ffaf85 선택' }))
+  await user.click(screen.getByRole('button', { name: '살구 선택' }))
 }
 
 async function settle() {
@@ -202,7 +202,7 @@ describe('AgentAppearancePanel saving', () => {
     await user.click(screen.getByRole('button', { name: '외형 저장' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('먼저 저장했습니다')
     expect(moldy.capture).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: '#ffaf85 선택' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '살구 선택' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )

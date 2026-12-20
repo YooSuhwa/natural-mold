@@ -108,7 +108,7 @@ for (const failures of [1, 3]) {
       const nextTitle = phases[index + 1]
       const nextReview = nextTitle
         ? review.getByText(nextTitle, { exact: true })
-        : page.getByRole('button', { name: '최종 승인', exact: true })
+        : review.getByText('아바타 만들기', { exact: true })
       await nextReview.waitFor({ state: 'visible' })
       await expect
         .poll(() => streams.hasCompleted(resume.request()), { message: `${title} approval EOF` })
@@ -119,6 +119,29 @@ for (const failures of [1, 3]) {
       expect(saved.interrupts[0].id).not.toBe(current.interrupts[0].id)
       expect(saved.interrupts[0].reason).toBe('moldy.tool_approval')
     }
+    const avatar = snapshot.parse(await apiGetJson(request, url))
+    expect(avatar.interrupts).toMatchObject([
+      {
+        metadata: {
+          moldy: {
+            action_requests: [
+              { name: 'avatar_proposal', args: { phase: 6, proposal_revision: 1 } },
+            ],
+          },
+        },
+      },
+    ])
+    const [skipped] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.request().method() === 'POST' &&
+          new URL(r.url()).pathname === `/api/conversations/${sessionId}/ag-ui/runs`,
+      ),
+      page.getByRole('button', { name: '넘어가기', exact: true }).click(),
+    ])
+    expect(skipped.ok()).toBe(true)
+    await page.getByRole('button', { name: '최종 승인', exact: true }).waitFor({ state: 'visible' })
+    await expect.poll(() => streams.hasCompleted(skipped.request())).toBe(true)
     let completedReads = 0
     await page.route(`**/api/builder/${sessionId}`, async (route) => {
       const response = await route.fetch()
@@ -170,7 +193,7 @@ for (const failures of [1, 3]) {
     ).toBeVisible()
     const path = `/api/conversations/${sessionId}/ag-ui/runs`
     expect(started).toEqual([path])
-    expect(resumed).toEqual(Array<string>(5).fill(path))
+    expect(resumed).toEqual(Array<string>(6).fill(path))
     expect(legacy).toEqual([])
   })
 }
@@ -289,7 +312,11 @@ test('runs the conversational builder through AG-UI and resumes its saved questi
         id: z.string(),
         metadata: z.object({
           moldy: z.object({
-            action_requests: z.tuple([z.object({ args: z.object({ phase: z.number() }) })]),
+            action_requests: z.tuple([
+              z.object({
+                args: z.object({ phase: z.number(), card_id: z.string().optional() }).passthrough(),
+              }),
+            ]),
           }),
         }),
       })
@@ -298,11 +325,18 @@ test('runs the conversational builder through AG-UI and resumes its saved questi
   const promptReview = await openReview()
   expect(promptReview.metadata.moldy.action_requests[0].args.phase).toBe(5)
   await run([], [pick(promptReview.id, 'approve')])
-  let finalReview = await openReview()
-  if (finalReview.metadata.moldy.action_requests[0].args.phase === 6) {
-    await run([], [pick(finalReview.id, 'respond', 'skip')])
-    finalReview = await openReview()
-  }
+  const avatarReview = await openReview()
+  const card = avatarReview.metadata.moldy.action_requests[0].args
+  expect(card).toMatchObject({ phase: 6, card_id: expect.any(String), proposal_revision: 1 })
+  const staleSkip = JSON.stringify({ choice: 'skip', card_id: card.card_id, proposal_revision: 2 })
+  const rejected = await request.post(chat + '/runs', {
+    headers: csrf,
+    data: input([], [pick(avatarReview.id, 'respond', staleSkip)]),
+  })
+  expect(rejected.status()).toBe(409)
+  const skip = JSON.stringify({ choice: 'skip', card_id: card.card_id, proposal_revision: 1 })
+  await run([], [pick(avatarReview.id, 'respond', skip)])
+  const finalReview = await openReview()
   expect(finalReview.metadata.moldy.action_requests[0].args.phase).toBe(8)
   const finalRunId = randomUUID()
   const finalAnswer = [pick(finalReview.id, 'approve')]

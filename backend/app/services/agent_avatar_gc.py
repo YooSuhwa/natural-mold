@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 FILE_GRACE = timedelta(hours=24)
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-_TEMP_NAME = re.compile(rf"\.upload-{_UUID}\.tmp")
+_TEMP_NAME = re.compile(rf"\.(?:upload|builder)-{_UUID}\.tmp")
 FINISHED_BUILDER_RETENTION = timedelta(days=7)
 _FINISHED = (BuilderStatus.COMPLETED.value, BuilderStatus.FAILED.value)
 

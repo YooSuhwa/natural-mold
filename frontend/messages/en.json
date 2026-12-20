@@ -2585,6 +2585,17 @@
         "tint": "Body color",
         "presets": "Choose a body color",
         "chooseTint": "Choose {color}",
+        "tintNames": {
+          "5fd6b4": "Mint",
+          "4cc3c9": "Teal",
+          "8fd36a": "Lime",
+          "7cbcf0": "Sky blue",
+          "b49ce0": "Lavender",
+          "ffaf85": "Apricot",
+          "f6a3c6": "Pink",
+          "f0d264": "Yellow",
+          "9aa3ad": "Gray"
+        },
         "random": "Randomize",
         "reset": "Use default look",
         "cancel": "Cancel",
@@ -4494,6 +4505,36 @@
       "regenerate": "Regenerate",
       "previewTitle": "Image preview"
     },
+    "avatarProposal": {
+      "title": "Create an avatar",
+      "reviewRequired": "Review needed",
+      "previewLabel": "Avatar preview",
+      "imageAlt": "Created avatar",
+      "reason": "Why these items",
+      "noWebgl": "This browser can't show the 3D preview. The look you choose is saved, and the picture is made when the settings page is opened.",
+      "items": "Chosen items",
+      "noItem": "None",
+      "confirm": "Confirm",
+      "another": "Suggest again",
+      "edit": "Edit",
+      "closeEditor": "Close editor",
+      "apply": "Use this look",
+      "unapplied": "Select ‘Use this look’ before you confirm.",
+      "resetToDefault": "Default look",
+      "skip": "Skip",
+      "skipHint": "If you skip, the default look is saved.",
+      "preparing": "Preparing the avatar.",
+      "saving": "Saving the avatar.",
+      "stale": "This card has changed. Choose again on the newest card.",
+      "invalid": "The chosen look couldn't be checked. Please choose again.",
+      "failed": "Your choice couldn't be sent. Please try again.",
+      "result": {
+        "confirm": "This avatar was confirmed.",
+        "skip": "The default look will be saved.",
+        "another": "Another look was suggested.",
+        "cancelled": "No avatar was saved."
+      }
+    },
     "intentSummary": {
       "title": "Intent Summary",
       "clarifyingTitle": "Please confirm",
@@ -4518,7 +4559,7 @@
         "3": "Tool recommendations",
         "4": "Middleware recommendations",
         "5": "System prompt writing",
-        "6": "Agent image generation",
+        "6": "Agent avatar",
         "7": "Save agent settings",
         "8": "Build agent"
       },

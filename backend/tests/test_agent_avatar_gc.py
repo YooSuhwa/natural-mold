@@ -97,6 +97,8 @@ async def test_gc_keeps_referenced_and_recent_files_and_is_repeatable(
     upload_old = _file(mine / f".upload-{uuid4()}.tmp", OLD)
     upload_fresh = _file(mine / f".upload-{uuid4()}.tmp", FRESH)
     unknown_temp = _file(mine / ".upload-notes.tmp", OLD)
+    builder_old = _file(mine / f".builder-{uuid4()}.tmp", OLD)
+    builder_fresh = _file(mine / f".builder-{uuid4()}.tmp", FRESH)
     cache = f"agent-{mine_id}"
     kept_preview = _file(mine / ".previews" / preview_file_name(current, cache), OLD)
     stale_preview = _file(mine / ".previews" / f"{cache}.000000000000000000000000.webp", OLD)
@@ -133,10 +135,11 @@ async def test_gc_keeps_referenced_and_recent_files_and_is_repeatable(
 
     removed = await agent_avatar_gc.run_agent_avatar_gc(now=NOW)
     after_first = _tree(images)
-    assert removed == 6
+    assert removed == 7
     for gone in (
         stray_old,
         upload_old,
+        builder_old,
         stale_preview,
         builder / str(done.id),
         builder / str(failed.id),
@@ -148,6 +151,7 @@ async def test_gc_keeps_referenced_and_recent_files_and_is_repeatable(
         previous,
         stray_fresh,
         upload_fresh,
+        builder_fresh,
         unknown_temp,
         legacy,
         kept_preview,
@@ -224,6 +228,10 @@ _TEMP_UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
         (f".upload-{_TEMP_UUID}.tmpx", False),
         (f".card-r1-{_TEMP_UUID}.png.tmp", False),
         (f".card-r1-{_TEMP_UUID}.json.tmp", False),
+        (f".builder-{_TEMP_UUID}.tmp", True),
+        (f"keep.builder-{_TEMP_UUID}.tmp", False),
+        (f".builder-{_TEMP_UUID}.tmp.png", False),
+        (f".builder-{_TEMP_UUID.upper()}.tmp", False),
     ],
 )
 def test_gc_sweeps_only_whole_server_made_temp_names(name: str, sweepable: bool) -> None:

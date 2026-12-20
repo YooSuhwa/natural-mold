@@ -1,5 +1,19 @@
-import { apiFetch } from './client'
+import type { Appearance } from '@moldy/moldy-character/appearance'
+import { apiFetch, apiUpload } from './client'
 import type { BuilderConversation, BuilderSession } from '@/lib/types'
+
+export interface BuilderAvatarUploadRequest {
+  cardId: string
+  proposalRevision: number
+  appearance: Appearance
+  captureVersion: number
+  image: Blob
+}
+
+export interface BuilderAvatarUpload {
+  upload_id: string
+  capture_version: number
+}
 
 export interface BuilderRoomReturn {
   room_id: string
@@ -38,6 +52,22 @@ export const builderApi = {
     apiFetch<BuilderRoomReturn>(`/api/builder/${encodeURIComponent(sessionId)}/room-return`, {
       signal,
     }),
+
+  uploadAvatar: (sessionId: string, upload: BuilderAvatarUploadRequest, signal?: AbortSignal) => {
+    const form = new FormData()
+    form.append('file', upload.image, 'avatar.png')
+    form.append('card_id', upload.cardId)
+    form.append('proposal_revision', String(upload.proposalRevision))
+    form.append('appearance', JSON.stringify(upload.appearance))
+    form.append('capture_version', String(upload.captureVersion))
+    return apiUpload<BuilderAvatarUpload>(
+      `/api/builder/${encodeURIComponent(sessionId)}/avatar`,
+      form,
+      signal,
+      undefined,
+      'PUT',
+    )
+  },
 
   bindConversation: (sessionId: string, signal?: AbortSignal) =>
     apiFetch<BuilderConversation>(`/api/builder/${encodeURIComponent(sessionId)}/conversation`, {

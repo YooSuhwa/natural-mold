@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from pathlib import Path
@@ -68,6 +69,18 @@ def build_default_prompt(
         f"Description: {agent_description}\n"
         f"Role/Primary Task: {descriptor}"
     )
+
+
+def builder_upload_record(session_id: str, name: str) -> dict[str, object] | None:
+    path = agent_image_dir() / "_builder" / session_id / f"{name}.json"
+    image = path.with_suffix(".png")
+    try:
+        if not image.is_file():
+            return None
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
 
 
 def public_url_for(session_id: str, filename: str) -> str:

@@ -218,6 +218,62 @@ describe('restoring pending AG-UI interrupts', () => {
     })
   })
 
+  it('moves a pending avatar card to the revision and look of the current interrupt', () => {
+    const proposed = { tint: '#5b8def', shape: 'normal', top: 'none', head: 'beret' }
+    const edited = { ...proposed, head: 'none' }
+    const card = {
+      type: 'tool-call' as const,
+      toolCallId: 'avatar',
+      toolName: 'avatar_proposal',
+      args: {
+        phase: 6,
+        session_id: 'session',
+        card_id: 'card-a',
+        proposal_revision: 1,
+        appearance: proposed,
+        reason: 'Why',
+      },
+      argsText: '{}',
+    }
+    const pending: Interrupt = {
+      id: 'avatar-review',
+      reason: 'moldy.tool_approval',
+      metadata: {
+        moldy: {
+          action_requests: [
+            {
+              name: 'avatar_proposal',
+              args: { phase: 6, card_id: 'card-a', proposal_revision: 2, appearance: edited },
+            },
+          ],
+          review_configs: [{ action_name: 'avatar_proposal', allowed_decisions: ['respond'] }],
+        },
+      },
+    }
+    const [message] = restoreAgUiInterrupts(
+      [{ ...assistant('head'), content: [card] }],
+      [pending],
+      rootContext,
+    )
+    expect(message.content).toHaveLength(1)
+    expect(message.content[0]).toMatchObject({
+      toolCallId: 'avatar',
+      toolName: 'avatar_proposal',
+      args: {
+        session_id: 'session',
+        card_id: 'card-a',
+        proposal_revision: 2,
+        appearance: edited,
+        reason: 'Why',
+        hitl_interrupt_id: 'avatar-review',
+        hitl_action_index: 0,
+      },
+    })
+    expect((message.content[0] as { args: Record<string, unknown> }).args).not.toHaveProperty(
+      'tool_args',
+    )
+  })
+
   it('shows a read-only batch as notices across root and child while retaining both SDK IDs', () => {
     const rawForm = {
       type: 'tool-call' as const,

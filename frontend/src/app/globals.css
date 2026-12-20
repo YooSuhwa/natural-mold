@@ -608,6 +608,93 @@
     background-color: var(--appearance-swatch);
   }
 
+  .avatar-proposal-frame {
+    container-type: inline-size;
+  }
+
+  .avatar-proposal-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .avatar-proposal-layout[data-editing='true'] {
+    align-items: stretch;
+  }
+
+  @container (min-width: 34rem) {
+    .avatar-proposal-layout[data-editing='true'] {
+      flex-direction: row;
+      align-items: flex-start;
+    }
+  }
+
+  .avatar-proposal-editor {
+    flex: 1;
+    animation: avatar-proposal-editor-in 220ms ease-out;
+  }
+
+  @keyframes avatar-proposal-editor-in {
+    from {
+      opacity: 0;
+      transform: translateX(0.5rem);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .avatar-proposal-stage {
+    flex: none;
+    align-self: center;
+    width: 12rem;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--muted);
+  }
+
+  .avatar-proposal-stage .agent-appearance-stage {
+    max-width: none;
+    border-radius: 0;
+  }
+
+  .avatar-proposal-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: avatar-proposal-reveal 240ms ease-out;
+  }
+
+  .avatar-proposal-placeholder {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    color: var(--muted-foreground);
+  }
+
+  @keyframes avatar-proposal-reveal {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .avatar-proposal-image,
+    .avatar-proposal-editor {
+      animation: none;
+    }
+  }
+
   @media (max-width: 1023px) {
     .auth-main {
       justify-content: center;

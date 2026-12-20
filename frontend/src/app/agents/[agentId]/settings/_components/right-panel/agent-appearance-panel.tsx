@@ -3,26 +3,17 @@
 import { useId, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
+import { BoxIcon, Loader2Icon, PaletteIcon, RefreshCwIcon } from 'lucide-react'
 import {
-  BoxIcon,
-  Loader2Icon,
-  PaletteIcon,
-  RefreshCwIcon,
-  ShuffleIcon,
-  Undo2Icon,
-} from 'lucide-react'
-import {
-  appearanceOptions,
   defaultAppearance,
   expressions,
-  randomAppearance,
-  selectableOptions,
-  tints,
   type Appearance,
   type AppearanceRecord,
   type Expression,
 } from '@moldy/moldy-character/appearance'
+import { AgentAppearancePreview } from '@/components/agent/agent-appearance-preview'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
+import { AppearanceEditorPanel, sameAppearance } from '@/components/agent/appearance-editor-panel'
 import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api/client'
@@ -33,23 +24,15 @@ import {
   protectedAgentImage,
   useAgentAvatarSync,
 } from '../../_hooks/use-agent-avatar-sync'
-import { AgentAppearancePreview } from './agent-appearance-preview'
 
 export type AgentAppearanceImage = Pick<
   Agent,
   'image_url' | 'image_source' | 'image_appearance_version' | 'image_capture_version'
 >
 
-type Slot = keyof typeof appearanceOptions
-const SLOTS: Slot[] = ['shape', 'top', 'head', 'face', 'neck', 'hand']
 const SELECT_CLASS = 'h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
 
 type SaveMessage = 'conflict' | 'invalid' | 'saveFailed' | null
-
-function sameAppearance(a: Appearance | null, b: Appearance | null) {
-  if (!a || !b) return a === b
-  return a.tint.toLowerCase() === b.tint.toLowerCase() && SLOTS.every((slot) => a[slot] === b[slot])
-}
 
 interface AgentAppearancePanelProps {
   agentId: string
@@ -253,70 +236,7 @@ export function AgentAppearancePanel({ agentId, name, image, active }: AgentAppe
               ))}
             </select>
           </label>
-          <fieldset className="flex flex-col gap-4" disabled={working}>
-            <legend className="sr-only">{t('wardrobe')}</legend>
-            <div className="flex flex-col gap-2" role="group" aria-label={t('presets')}>
-              <div className="flex items-center justify-between gap-2 text-xs font-medium">
-                <label className="flex items-center gap-2">
-                  {t('tint')}
-                  <input
-                    type="color"
-                    aria-label={t('tint')}
-                    className="h-8 w-10 cursor-pointer rounded-md border border-input bg-background"
-                    value={look.tint}
-                    onChange={(event) => edit({ ...look, tint: event.target.value })}
-                  />
-                </label>
-                <span className="font-mono text-muted-foreground">{look.tint.toUpperCase()}</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {tints.map((color) => (
-                  <button
-                    type="button"
-                    key={color}
-                    ref={(node) => node?.style.setProperty('--appearance-swatch', color)}
-                    className="agent-appearance-swatch size-7 rounded-full border border-border aria-pressed:ring-2 aria-pressed:ring-ring aria-pressed:ring-offset-2"
-                    aria-label={t('chooseTint', { color })}
-                    aria-pressed={look.tint.toLowerCase() === color.toLowerCase()}
-                    onClick={() => edit({ ...look, tint: color })}
-                  />
-                ))}
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {SLOTS.map((slot) => (
-                <label key={slot} className="flex flex-col gap-1 text-xs font-medium">
-                  {t(`fields.${slot}`)}
-                  <select
-                    className={SELECT_CLASS}
-                    value={look[slot]}
-                    onChange={(event) => edit({ ...look, [slot]: event.target.value })}
-                  >
-                    {selectableOptions(slot, look[slot]).map((option) => (
-                      <option key={option} value={option}>
-                        {t(`items.${slot}.${option}`)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => edit(randomAppearance())}
-              >
-                <ShuffleIcon className="size-4" />
-                {t('random')}
-              </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={() => edit(null)}>
-                <Undo2Icon className="size-4" />
-                {t('reset')}
-              </Button>
-            </div>
-          </fieldset>
+          <AppearanceEditorPanel appearance={look} onChange={edit} disabled={working} />
           {message ? (
             <p role="alert" className="text-xs text-destructive">
               {t(message)}

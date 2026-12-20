@@ -42,6 +42,7 @@ export function AgentAppearancePreview({
       .then(({ createStage }) => {
         if (closed) return
         created = createStage('editor', canvas, {
+          turntable: false,
           onContextLoss: (lost) => setState(lost ? 'off' : 'ready'),
         })
         created.show(agentId, latest.current.appearance)
