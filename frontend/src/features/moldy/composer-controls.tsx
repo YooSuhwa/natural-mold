@@ -9,17 +9,11 @@ import {
   PopoverContent,
   PopoverDescription,
 } from '@/components/ui/popover'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Select, SelectContent, SelectItem } from '@/components/ui/select'
 import type { MainContext } from '@/lib/ag-ui/moldy-agent-input'
 import { AccessChoice, AccessNotice } from './access-choice'
 import type { MainAccess } from './main-access'
-import { MainModelChoice } from './model-choice'
+import { MainModelChoice, ModelTrigger } from './model-choice'
 
 export type ComposerSettings = {
   access: MainAccess
@@ -89,13 +83,12 @@ function Model({
             ...home.models.map((item) => ({ value: item.id, label: item.display_name })),
           ]}
         >
-          <SelectTrigger
-            aria-label={t('model')}
-            aria-describedby={hint}
-            className="min-h-11 min-w-0 max-w-40 border-transparent bg-transparent px-2 hover:bg-accent dark:bg-transparent"
-          >
-            <SelectValue />
-          </SelectTrigger>
+          <ModelTrigger
+            label={t('model')}
+            descriptionId={hint}
+            value={selected ? name : copy('auto')}
+            hint={description}
+          />
           <SelectContent
             side="top"
             align="start"
@@ -126,6 +119,7 @@ function Model({
           <Button
             type="button"
             variant="ghost"
+            data-model-control
             aria-label={copy('fixed', { name })}
             className="min-h-11 min-w-0 max-w-40 px-2"
           />

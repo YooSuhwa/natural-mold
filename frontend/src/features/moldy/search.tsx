@@ -278,6 +278,11 @@ export function Directory({
         item.allowed_intents.includes('view') &&
         (!skillOnly || (item.kind === 'skill' && item.allowed_intents.includes('review_link'))),
     )
+  const labels = new Map<string, number>()
+  for (const item of items ?? []) {
+    const key = item.kind + ':' + item.label
+    labels.set(key, (labels.get(key) ?? 0) + 1)
+  }
   if (selected && main && conversation)
     return (
       <>
@@ -335,6 +340,9 @@ export function Directory({
               >
                 <span className="block text-xs text-muted-foreground">
                   {t(`kinds.${item.kind}`)}
+                  {(labels.get(item.kind + ':' + item.label) ?? 0) > 1 && (
+                    <span className="ml-1 font-mono">{item.id.slice(0, 6)}</span>
+                  )}
                 </span>
                 <span className="block truncate font-medium">{item.label}</span>
                 {item.subtitle && (

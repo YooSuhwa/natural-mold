@@ -26,6 +26,7 @@ interface AgentContextPopoverProps {
 export function AgentContextPopover({ agent, agentId }: AgentContextPopoverProps) {
   const t = useTranslations('agent.context')
   const analytics = useTranslations('dashboard.analytics')
+  const chat = useTranslations('chat.page')
   const toolCount = (agent?.tools?.length ?? 0) + (agent?.mcp_tools?.length ?? 0)
   const skillCount = agent?.skills?.length ?? 0
   const canViewConfig = !!agent && agentCan(agent, 'can_view_config')
@@ -45,39 +46,43 @@ export function AgentContextPopover({ agent, agentId }: AgentContextPopoverProps
               <span className="truncate">{agent?.name ?? t('loading')}</span>
             </span>
           </DropdownMenuLabel>
-          <div className="px-1.5 py-1.5">
-            <p className="line-clamp-4 text-sm leading-relaxed text-muted-foreground">
-              {agent?.description || t('noDescription')}
-            </p>
-            <div className="mt-2 grid grid-cols-3 gap-1 text-center">
-              <div className="rounded-lg bg-muted px-1.5 py-1">
-                <p className="text-xs text-muted-foreground">{t('model')}</p>
-                <p className="truncate text-xs font-semibold">
-                  {agent?.model?.display_name ?? t('unknown')}
-                </p>
-              </div>
-              <div className="rounded-lg bg-muted px-1.5 py-1">
-                <p className="text-xs text-muted-foreground">{t('tools')}</p>
-                <p className="text-xs font-semibold">{toolCount}</p>
-              </div>
-              <div className="rounded-lg bg-muted px-1.5 py-1">
-                <p className="text-xs text-muted-foreground">{t('skills')}</p>
-                <p className="text-xs font-semibold">{skillCount}</p>
+          {agent?.moldy_home ? (
+            <p className="px-1.5 py-1.5 text-sm text-muted-foreground">{chat('separateScope')}</p>
+          ) : (
+            <div className="px-1.5 py-1.5">
+              <p className="line-clamp-4 text-sm leading-relaxed text-muted-foreground">
+                {agent?.description || t('noDescription')}
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-1 text-center">
+                <div className="rounded-lg bg-muted px-1.5 py-1">
+                  <p className="text-xs text-muted-foreground">{t('model')}</p>
+                  <p className="truncate text-xs font-semibold">
+                    {agent?.model?.display_name ?? t('unknown')}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-muted px-1.5 py-1">
+                  <p className="text-xs text-muted-foreground">{t('tools')}</p>
+                  <p className="text-xs font-semibold">{toolCount}</p>
+                </div>
+                <div className="rounded-lg bg-muted px-1.5 py-1">
+                  <p className="text-xs text-muted-foreground">{t('skills')}</p>
+                  <p className="text-xs font-semibold">{skillCount}</p>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           render={
             <Link
-              href={`/agents/${agentId}/conversations/new`}
+              href={agent?.moldy_home ? '/?moldy=separate' : `/agents/${agentId}/conversations/new`}
               onClick={clearChatRouteReplacement}
             />
           }
         >
           <SquarePenIcon />
-          {t('newChat')}
+          {agent?.moldy_home ? chat('newSeparate') : t('newChat')}
         </DropdownMenuItem>
         {agent?.status === 'active' && agentCan(agent, 'can_run') && (
           <DropdownMenuItem render={<Link href={`/agents/${agentId}/performance`} />}>

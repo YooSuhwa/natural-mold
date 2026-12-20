@@ -3883,6 +3883,7 @@
       "loadingOlderHistory": "이전 메시지를 불러오는 중",
       "olderHistoryFailed": "이전 메시지를 불러오지 못했어요. 다시 시도해 주세요.",
       "backToMain": "메인으로",
+      "separateScope": "별도 대화입니다. 메인 대화의 액세스 설정과 임시 허용은 이곳에 적용되지 않아요.",
       "newSeparate": "별도 대화",
       "draftStartFailed": "새 대화를 준비하지 못했어요.",
       "retryDraft": "다시 시도",

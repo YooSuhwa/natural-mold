@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { apiFetch, ApiError } from '@/lib/api/client'
 import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Select,
   SelectContent,
@@ -12,6 +13,38 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+
+export function ModelTrigger({
+  descriptionId,
+  label,
+  value,
+  hint,
+}: {
+  descriptionId?: string
+  label: string
+  value: string
+  hint: string
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <SelectTrigger
+            data-model-control
+            aria-label={label}
+            aria-describedby={descriptionId}
+            className="min-h-11 min-w-0 max-w-40 border-transparent bg-transparent px-2 hover:bg-accent dark:bg-transparent"
+          />
+        }
+      >
+        <SelectValue>
+          <span className="block min-w-0 truncate">{value}</span>
+        </SelectValue>
+      </TooltipTrigger>
+      <TooltipContent className="break-all">{hint}</TooltipContent>
+    </Tooltip>
+  )
+}
 
 export function MainModelChoice({
   current,
@@ -40,7 +73,8 @@ export function MainModelChoice({
   const [pending, setPending] = useState(false)
   const [choice, setChoice] = useState<string | null>(null)
   const [error, setError] = useState<'busyModel' | 'changed' | null>(null)
-  const next = options.find((item) => item.id === choice)?.id
+  const candidate = options.find((item) => item.id === choice)
+  const next = candidate?.id
   async function apply() {
     if (!next || next === current || disabled || pending) return
     const scope = currentOrgScope()
@@ -76,7 +110,7 @@ export function MainModelChoice({
   }
   const name = options.find((item) => item.id === current)?.display_name
   return (
-    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+    <div data-model-control className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
       {name && (
         <span id={id} className="sr-only">
           {copy('current', { name })}
@@ -96,13 +130,12 @@ export function MainModelChoice({
         }}
         items={options.map((item) => ({ value: item.id, label: item.display_name }))}
       >
-        <SelectTrigger
-          aria-label={t('model')}
-          aria-describedby={name ? id : undefined}
-          className="min-h-11 min-w-0 max-w-40 border-transparent bg-transparent px-2 hover:bg-accent dark:bg-transparent"
-        >
-          <SelectValue placeholder={t('model')} />
-        </SelectTrigger>
+        <ModelTrigger
+          label={t('model')}
+          descriptionId={name ? id : undefined}
+          value={candidate?.display_name ?? name ?? t('model')}
+          hint={candidate?.display_name ?? name ?? t('chooseReplacement')}
+        />
         <SelectContent
           side="top"
           align="start"

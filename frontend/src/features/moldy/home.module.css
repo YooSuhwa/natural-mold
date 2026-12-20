@@ -87,12 +87,13 @@
     justify-content: space-between;
   }
 
-  .surface [data-main-settings] > :first-child {
+  .surface [data-main-settings]:has([data-slot='dropdown-menu-trigger']) > [data-model-control] {
     max-inline-size: 39%;
   }
 
-  .surface [data-main-settings] > [data-slot='select-trigger'] {
-    max-inline-size: 39%;
+  .surface [data-main-settings] [data-model-control] button {
+    max-inline-size: 100%;
+    padding-inline: var(--space-4);
   }
 
   .surface [data-main-settings] [data-slot='dropdown-menu-trigger'] {

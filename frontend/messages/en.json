@@ -3883,6 +3883,7 @@
       "loadingOlderHistory": "Loading older messages",
       "olderHistoryFailed": "Could not load older messages. Try again.",
       "backToMain": "Back to main",
+      "separateScope": "This is a separate chat. Main chat access settings and temporary permissions do not apply here.",
       "newSeparate": "Separate chat",
       "draftStartFailed": "Could not start a new chat.",
       "retryDraft": "Try again",

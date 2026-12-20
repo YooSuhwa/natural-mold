@@ -64,7 +64,7 @@ export function HomeHeader({
   const { menu } = panels
   return (
     <header data-main-header className="flex min-w-0 flex-wrap items-center justify-between gap-1">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
         <div className="min-w-0">
           <h1 className="truncate text-heading">{separate ? t('nav.separate') : t('main')}</h1>
           {organization && <p className="truncate text-xs text-muted-foreground">{organization}</p>}
@@ -76,7 +76,11 @@ export function HomeHeader({
         {(!mobile || separate) && (
           <Button variant="outline" onClick={switchChat} disabled={switchDisabled}>
             {separate ? <ArrowLeftIcon aria-hidden /> : <PlusIcon aria-hidden />}
-            {separate ? t('nav.back') : t('nav.separate')}
+            {separate ? (
+              <span className="sr-only md:not-sr-only">{t('nav.back')}</span>
+            ) : (
+              t('nav.separate')
+            )}
           </Button>
         )}
         <DropdownMenu>
