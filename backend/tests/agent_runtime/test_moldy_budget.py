@@ -198,9 +198,13 @@ async def test_default_retries_check_the_final_main_prompt_after_compaction(
         else build_agent(*args, middleware=middleware, checkpointer=saver)
     )
     history = [m for i in range(100) for m in exchange(i)]
-    question = HumanMessage(id="question", content="새 요청" * (16000 if oversized_input else 1))
+    question = HumanMessage(
+        id="question",
+        content="독서모임에서 발표하겠습니다.\n" * 4000 if oversized_input else "새 요청",
+    )
     config = _config()
     if oversized_input:
+        assert len(question.text) == 64_000
         with pytest.raises(ContextOverflowError):
             await graph.ainvoke({"messages": [*history, question]}, config)
         assert not model.seen
@@ -256,7 +260,7 @@ async def test_final_budget_includes_context_added_inside_the_retry_stack(protec
         else build_agent(*args, middleware=middleware, checkpointer=saver)
     )
     with pytest.raises(ContextOverflowError):
-        await graph.ainvoke({"messages": [HumanMessage(content="hello")]}, _config())
+        await graph.ainvoke({"messages": [HumanMessage(id="question", content="hello")]}, _config())
     assert not model.seen
 
 
