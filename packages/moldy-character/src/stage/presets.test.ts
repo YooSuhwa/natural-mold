@@ -7,6 +7,8 @@ import { MoldyKit } from "../kit";
 const renderers = vi.hoisted(() => [] as FakeRenderer[]);
 
 interface FakeRenderer {
+  params: { failIfMajorPerformanceCaveat?: boolean };
+  ratio: number;
   lost: boolean;
   loop: unknown;
   draws: number;
@@ -17,6 +19,7 @@ interface FakeRenderer {
 vi.mock("three", async (load) => {
   const real = await load<typeof import("three")>();
   class WebGLRenderer implements FakeRenderer {
+    ratio = 1;
     lost = false;
     loop: unknown = null;
     draws = 0;
@@ -25,11 +28,13 @@ vi.mock("three", async (load) => {
     shadowMap = { enabled: false, type: 0 };
     toneMapping = 0;
     toneMappingExposure = 1;
-    constructor() {
+    constructor(readonly params: { failIfMajorPerformanceCaveat?: boolean }) {
       renderers.push(this);
     }
     setClearColor() {}
-    setPixelRatio() {}
+    setPixelRatio(ratio: number) {
+      this.ratio = ratio;
+    }
     setSize() {}
     setAnimationLoop(loop: unknown) {
       this.loop = loop;
@@ -186,5 +191,49 @@ describe("editor stage", () => {
     const character = stage.show("agent", tall);
     expect(character.root.scale.toArray()).toEqual([size.widthScale, size.heightScale, size.widthScale]);
     stage.dispose();
+  });
+
+  it("draws the login stage only while the character moves or blinks", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let now = 1000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const { canvas } = fakeCanvas();
+      const stage = createStage("login", canvas);
+      const [renderer] = renderers;
+      expect(renderer.params.failIfMajorPerformanceCaveat).toBe(true);
+      expect(renderer.ratio).toBe(1.5);
+      const frames = (until: number) => {
+        while (renderer.loop && now < until) {
+          now += 1000 / 60;
+          (renderer.loop as (time: number) => void)(now);
+        }
+      };
+      stage.show("agent");
+      frames(2000);
+      expect(renderer.loop).toBeNull();
+      const idle = renderer.draws;
+      vi.advanceTimersByTime(3000);
+      now += 3000;
+      expect(renderer.loop).toBeNull();
+      expect(renderer.draws).toBe(idle);
+      now = 4100;
+      vi.advanceTimersByTime(200);
+      expect(renderer.loop).not.toBeNull();
+      frames(4600);
+      expect(renderer.loop).toBeNull();
+      const blinked = renderer.draws;
+      expect(blinked).toBeGreaterThan(idle);
+      stage.character!.setEyesCovered(true);
+      expect(renderer.loop).not.toBeNull();
+      frames(6000);
+      expect(renderer.loop).toBeNull();
+      expect(renderer.draws - blinked).toBeGreaterThan(20);
+      stage.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

@@ -14,7 +14,9 @@ export interface GestureCurve {
   frame(progress: number): GestureFrame;
 }
 
-function ease(x: number) {
+export const GESTURE_CARRY = 0.224;
+
+export function ease(x: number) {
   const t = T.MathUtils.clamp(x, 0, 1);
   return t * t * (3 - 2 * t);
 }
@@ -22,6 +24,20 @@ function ease(x: number) {
 export function envelope(progress: number) {
   return ease(progress / 0.14) * ease((1 - progress) / 0.19);
 }
+
+export const CHEER_CURVE: GestureCurve = {
+  duration: 1.3,
+  frame(progress) {
+    const time = progress * 1.3;
+    return {
+      weight: envelope(progress),
+      hands: [
+        [-0.6 - 0.07 * Math.sin(time * 10), 0.84, 0.34],
+        [0.6 + 0.07 * Math.sin(time * 10 + 1.2), 0.84, 0.34],
+      ],
+    };
+  },
+};
 
 export const GESTURES: Record<Gesture, GestureCurve> = {
   wave: {
@@ -59,8 +75,8 @@ export function createGesturePlayer() {
     get playing() {
       return active !== null;
     },
-    play(gesture: Gesture) {
-      const curve = GESTURES[gesture];
+    play(gesture: Gesture | GestureCurve) {
+      const curve = typeof gesture === "string" ? GESTURES[gesture] : gesture;
       if (!curve) return Promise.reject(new Error(`Unknown gesture: ${gesture}`));
       finish();
       return new Promise<void>((resolve) => {

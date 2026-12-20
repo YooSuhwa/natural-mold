@@ -9,7 +9,25 @@ import {
   type Expression,
 } from "../appearance";
 import { createWardrobe } from "./wardrobe";
-import { createGesturePlayer, type Gesture } from "../motion/gestures";
+import {
+  CHEER_CURVE,
+  GESTURE_CARRY,
+  createGesturePlayer,
+  ease,
+  type Gesture,
+  type GestureCurve,
+} from "../motion/gestures";
+import { createLoginMotion, RESTING_FRAME, type LoginFrame, type LoginReaction } from "../motion/login";
+
+export interface CharacterOptions {
+  clock?: () => number;
+  reducedMotion?: () => boolean;
+}
+
+const COVER_TIP = { x: 0.12, y: 0.65, z: 0.485 };
+const PEEK_SHIFT = { x: 0.2, y: -0.23, z: -0.05 };
+const COVER_SWEEP = { x: 0.05, y: -0.025, z: 0.15 };
+const TYPING_LIFT = [0.11, -0.025] as const;
 
 export function defaultLook(id: string) {
   const look = defaultAppearance(id);
@@ -21,6 +39,7 @@ export function createEmployee(
   parent: T.Group,
   id: string,
   initial = defaultAppearance(id),
+  options: CharacterOptions = {},
 ) {
   let tint = initial.tint;
   let expression: Expression = "neutral";
@@ -53,7 +72,43 @@ export function createEmployee(
   const homeGrip: [[boolean, number], [boolean, number]] = [[false, 0], [false, 0]];
   const shown: [T.Vector3, T.Vector3] = [home[0].clone(), home[1].clone()];
   const gestureTips: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
+  const releaseTips: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
+  const releaseFrom: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
+  let releaseAt: number | null = null;
+  let releasing = false;
   const gestures = createGesturePlayer();
+  const login = createLoginMotion(options.reducedMotion);
+  const loginTips: [T.Vector3, T.Vector3] = [new T.Vector3(), new T.Vector3()];
+  const coverPoint = new T.Vector3();
+  const listeners = new Set<() => void>();
+  let armsPosed = false;
+  let loginStill = true;
+  let loginGaze = false;
+  const now = () => options.clock?.() ?? lastUpdate;
+  function moved() {
+    for (const listener of listeners) listener();
+  }
+  function aimLogin(frame: LoginFrame) {
+    for (const i of [0, 1] as const) {
+      const side = i ? 1 : -1;
+      const target = loginTips[i].copy(home[i]);
+      target.y += TYPING_LIFT[i] * frame.beat;
+      if (frame.cover > 0) {
+        const peek = i ? frame.reveal : 0;
+        coverPoint.set(
+          side * COVER_TIP.x + PEEK_SHIFT.x * peek,
+          COVER_TIP.y + PEEK_SHIFT.y * peek,
+          COVER_TIP.z + PEEK_SHIFT.z * peek,
+        );
+        const sweep = Math.sin(Math.PI * frame.cover);
+        target.multiplyScalar(1 - frame.cover).addScaledVector(coverPoint, frame.cover);
+        target.x += side * COVER_SWEEP.x * sweep;
+        target.y += COVER_SWEEP.y * sweep;
+        target.z += COVER_SWEEP.z * sweep;
+      }
+    }
+    return loginTips;
+  }
   const wardrobe = createWardrobe(kit, body);
   wardrobe.apply(initial);
   let blink = false;
@@ -76,6 +131,18 @@ export function createEmployee(
     for (const arm of hands) arm.repose(root.scale.x);
     wardrobe.moveHand(body.worldToLocal(hands[1].tipWorld(wanted)));
     shadeHands();
+  }
+  function startGesture(gesture: Gesture | GestureCurve) {
+    releasing = false;
+    return gestures.play(gesture);
+  }
+  function release() {
+    if (!gestures.playing) return;
+    gestures.stop();
+    releaseFrom[0].copy(shown[0]);
+    releaseFrom[1].copy(shown[1]);
+    releaseAt = null;
+    releasing = true;
   }
   function redraw(elapsed: number) {
     paintFace(canvas, tint, blink, expression, elapsed, gazeX, gazeY);
@@ -197,7 +264,7 @@ export function createEmployee(
           : new T.Vector3((i ? 1 : -1) * REST_PALM.x, REST_PALM.y, REST_PALM.z);
         home[i].copy(tip);
         homeGrip[i] = [contact === "typing", cradle?.[i] ?? 0];
-        if (gestures.playing) continue;
+        if (armsPosed || gestures.playing) continue;
         shown[i].copy(tip);
         arm.update(tip, root.scale.x, contact === "typing", cradle?.[i] ?? 0);
         if (i === 1) {
@@ -225,17 +292,59 @@ export function createEmployee(
         if (root.scale.y !== root.scale.x) refitHands();
       }
       lastUpdate = elapsed;
-      if (gestures.playing && gestures.step(elapsed, home, shown, gestureTips)) {
-        const playing = gestures.playing;
+      const frame = login.used ? login.step(elapsed) : RESTING_FRAME;
+      body.position.y = frame.hop;
+      const shownExpression = login.takeExpression(elapsed);
+      if (shownExpression && shownExpression !== expression) {
+        expression = shownExpression;
+        redraw(elapsed);
+      }
+      let tips: [T.Vector3, T.Vector3] | null = null;
+      if (gestures.playing) {
+        gestures.step(elapsed, home, shown, gestureTips);
+        if (gestures.playing) tips = gestureTips;
+      }
+      const lift = frame.cover;
+      loginStill = frame.cover === 0 && frame.beat === 0;
+      if (!tips && (frame.cover > 0 || frame.beat > 0)) tips = aimLogin(frame);
+      if (releasing) {
+        if (releaseAt === null) {
+          releaseAt = elapsed;
+          for (const i of [0, 1] as const) releaseFrom[i].sub(tips ? tips[i] : home[i]);
+        }
+        const carry = 1 - ease((elapsed - releaseAt) / GESTURE_CARRY);
+        if (carry > 0) {
+          for (const i of [0, 1] as const)
+            releaseTips[i].copy(tips ? tips[i] : home[i]).addScaledVector(releaseFrom[i], carry);
+          tips = releaseTips;
+        } else releasing = false;
+      }
+      if (tips || armsPosed) {
         for (const [i, arm] of hands.entries()) {
-          shown[i].copy(gestureTips[i]);
-          const [typing, cradle] = playing ? [false, 0] : homeGrip[i];
-          arm.update(gestureTips[i], root.scale.x, typing, cradle);
+          const target = tips ? tips[i] : home[i];
+          shown[i].copy(target);
+          const [typing, cradle] = tips ? [false, 0] : homeGrip[i];
+          arm.update(target, root.scale.x, typing, cradle, lift);
         }
         wardrobe.moveHand(body.worldToLocal(hands[1].tipWorld(wanted)));
         shadeHands();
+        armsPosed = tips !== null;
       }
-      body.scale.y = 1 - compression + Math.sin(elapsed * 2.1) * 0.014;
+      body.rotation.z = frame.tilt - 0.024 * frame.dip + 0.071 * frame.reveal;
+      body.scale.y =
+        1 - compression + Math.sin(elapsed * 2.1) * 0.014 + frame.squash - 0.03 * frame.dip;
+      if (frame.dip > 0 || loginGaze) {
+        loginGaze = frame.dip > 0;
+        const x = loginGaze ? Math.round(T.MathUtils.clamp(0.74 * frame.reveal, -1, 1) * 3) / 3 : 0;
+        const y = loginGaze
+          ? Math.round(T.MathUtils.clamp(-0.18 * frame.dip + 0.67 * frame.reveal, -1, 1) * 3) / 3
+          : 0;
+        if (x !== gazeX || y !== gazeY) {
+          gazeX = x;
+          gazeY = y;
+          redraw(elapsed);
+        }
+      }
       for (const arm of hands) {
         arm.mount.scale.y = 1 / body.scale.y;
         arm.mount.position.y = SHOULDER_Y * (1 - arm.mount.scale.y);
@@ -246,7 +355,7 @@ export function createEmployee(
         refitHands();
         armProportion = proportion;
       }
-      const closed = elapsed % 4.1 < 0.12;
+      const closed = elapsed % 4.1 < 0.12 || frame.lids > 0.5;
       if (
         closed !== blink ||
         (expression === "loading" && elapsed - lastFaceUpdate >= 1 / 12)
@@ -256,9 +365,46 @@ export function createEmployee(
       }
     },
     play(gesture: Gesture) {
-      return gestures.play(gesture);
+      if (login.covered) return Promise.resolve();
+      const played = startGesture(gesture);
+      moved();
+      return played;
+    },
+    setEyesCovered(covered: boolean, revealed = false) {
+      const entering = covered && !login.covered;
+      if (!login.setEyesCovered(covered, revealed, now())) return;
+      if (entering) release();
+      moved();
+    },
+    cancelTyping() {
+      login.cancelTyping();
+    },
+    typingImpulse() {
+      if (!login.typingImpulse(now())) return;
+      release();
+      moved();
+    },
+    react(kind: LoginReaction) {
+      const shownExpression = login.react(kind, now());
+      if (!shownExpression) return;
+      if (kind === "success" && !options.reducedMotion?.()) void startGesture(CHEER_CURVE);
+      if (shownExpression !== expression) {
+        expression = shownExpression;
+        redraw(lastUpdate);
+      }
+      moved();
+    },
+    busy(at = now()) {
+      return gestures.playing || releasing || (armsPosed && loginStill) || login.busy(at);
+    },
+    onMotion(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
     dispose() {
+      listeners.clear();
       gestures.stop();
       wardrobe.dispose();
       for (const hand of hands) hand.mesh.geometry.dispose();

@@ -16,3 +16,4 @@ export {
 } from "./stage/presets";
 export { capture, type CaptureItem, type CaptureSpec } from "./capture";
 export { GESTURES, type Gesture, type GestureCurve } from "./motion/gestures";
+export { type LoginReaction } from "./motion/login";

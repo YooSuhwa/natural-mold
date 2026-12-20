@@ -4,7 +4,41 @@ import { bodyDimensions } from "../character/shape";
 import { createEmployee } from "../character/model";
 import { MoldyKit } from "../kit";
 
-export type StagePreset = "editor";
+export type StagePreset = "editor" | "login";
+
+interface PresetSpec {
+  turntable: boolean;
+  camera: readonly [number, number, number];
+  target: readonly [number, number, number];
+  halfHeight(aspect: number): number;
+  maxDpr: number;
+  onDemand: boolean;
+  failIfMajorPerformanceCaveat: boolean;
+}
+
+const PRESETS: Record<StagePreset, PresetSpec> = {
+  editor: {
+    turntable: true,
+    camera: [0.85, 1.86, 4.2],
+    target: [0, 1.07, 0],
+    halfHeight: (aspect) => Math.max(1.52, 1.3 / aspect),
+    maxDpr: 2,
+    onDemand: false,
+    failIfMajorPerformanceCaveat: false,
+  },
+  login: {
+    turntable: false,
+    camera: [0, 1.42, 4.2],
+    target: [0, 0.69, 0],
+    halfHeight: (aspect) => Math.max(1.2, 1.2 / aspect),
+    maxDpr: 1.5,
+    onDemand: true,
+    failIfMajorPerformanceCaveat: true,
+  },
+};
+
+const BLINK_PERIOD = 4.1;
+const BLINK_FRAMES = 0.16;
 
 export interface StageOptions {
   kit?: MoldyKit;
@@ -57,19 +91,20 @@ export function createStage(
   canvas: HTMLCanvasElement,
   options: StageOptions = {},
 ): MoldyStage {
-  if (preset !== "editor") throw new Error(`Unknown stage preset: ${preset}`);
+  const spec = PRESETS[preset];
+  if (!spec) throw new Error(`Unknown stage preset: ${preset}`);
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
     alpha: true,
-    failIfMajorPerformanceCaveat: options.failIfMajorPerformanceCaveat ?? false,
+    failIfMajorPerformanceCaveat: options.failIfMajorPerformanceCaveat ?? spec.failIfMajorPerformanceCaveat,
   });
   const ownsKit = !options.kit;
   const kit = options.kit ?? new MoldyKit();
   const ownsEnvironment = !options.environment;
   const environment = options.environment ?? stageEnvironment();
   renderer.setClearColor(0x000000, 0);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, options.maxDpr ?? 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, options.maxDpr ?? spec.maxDpr));
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
@@ -100,22 +135,30 @@ export function createStage(
   rim.position.set(2, 3, -2);
   scene.add(new T.HemisphereLight(0xfff7e7, 0xd5ba99, 1.45), key, rim);
 
-  kit.cylinder(turntable, "#bb9671", 1.12, 1.07, 0.09, 0, -0.105, 0);
-  kit.cylinder(turntable, "#e7cbaa", 1.14, 1.14, 0.075, 0, -0.038, 0);
+  if (spec.turntable) {
+    kit.cylinder(turntable, "#bb9671", 1.12, 1.07, 0.09, 0, -0.105, 0);
+    kit.cylinder(turntable, "#e7cbaa", 1.14, 1.14, 0.075, 0, -0.038, 0);
+  }
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
-  camera.position.set(0.85, 1.86, 4.2);
-  camera.lookAt(0, 1.07, 0);
+  camera.position.set(...spec.camera);
+  camera.lookAt(...spec.target);
 
   let character: MoldyCharacter | null = null;
   let lost = false;
   let disposed = false;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const onDemand = options.onDemand ?? false;
+  const onDemand = options.onDemand ?? spec.onDemand;
+  const live = preset === "login" && options.time === undefined;
+  let waking = false;
+  let wakeUntil = 0;
+  let blinkTimer: ReturnType<typeof setTimeout> | undefined;
+  let unsubscribe: (() => void) | null = null;
+  const clock = () => performance.now() / 1000;
 
   function fit(width: number, height: number) {
     if (!width || !height) return;
     const aspect = width / height;
-    const halfHeight = Math.max(1.52, 1.3 / aspect);
+    const halfHeight = spec.halfHeight(aspect);
     camera.left = -halfHeight * aspect;
     camera.right = halfHeight * aspect;
     camera.top = halfHeight;
@@ -125,7 +168,7 @@ export function createStage(
   }
   function draw(milliseconds: number) {
     if (lost || disposed || (!options.size && document.hidden)) return;
-    const time = options.time ?? (motion.matches ? 0.5 : milliseconds / 1000);
+    const time = options.time ?? (live ? milliseconds / 1000 : motion.matches ? 0.5 : milliseconds / 1000);
     character?.update(time);
     renderer.render(scene, camera);
   }
@@ -135,7 +178,38 @@ export function createStage(
     fit(width, height);
     draw(performance.now());
   }
+  function scheduleBlink(seconds: number) {
+    clearTimeout(blinkTimer);
+    if (!live || lost || disposed || document.hidden) return;
+    const next = (Math.floor(seconds / BLINK_PERIOD) + 1) * BLINK_PERIOD;
+    blinkTimer = setTimeout(() => wake(BLINK_FRAMES), Math.max(0, (next - seconds) * 1000));
+  }
+  function tick(milliseconds: number) {
+    draw(milliseconds);
+    const seconds = milliseconds / 1000;
+    if (character?.busy(seconds) || seconds < wakeUntil) return;
+    renderer.setAnimationLoop(null);
+    waking = false;
+    scheduleBlink(seconds);
+  }
+  function wake(seconds = 0) {
+    if (!live || lost || disposed || document.hidden) return;
+    wakeUntil = Math.max(wakeUntil, clock() + seconds);
+    if (waking) return;
+    waking = true;
+    clearTimeout(blinkTimer);
+    renderer.setAnimationLoop(tick);
+  }
   function schedule() {
+    if (live) {
+      if (document.hidden || lost) {
+        if (document.hidden) character?.cancelTyping();
+        renderer.setAnimationLoop(null);
+        waking = false;
+        clearTimeout(blinkTimer);
+      } else wake();
+      return;
+    }
     const animate = !onDemand && !lost && !document.hidden && !motion.matches;
     renderer.setAnimationLoop(animate ? draw : null);
     draw(performance.now());
@@ -144,6 +218,8 @@ export function createStage(
     event.preventDefault();
     lost = true;
     renderer.setAnimationLoop(null);
+    waking = false;
+    clearTimeout(blinkTimer);
     options.onContextLoss?.(true);
   }
   function onRestored() {
@@ -172,10 +248,19 @@ export function createStage(
       return lost || renderer.getContext().isContextLost();
     },
     show(id, appearance = defaultAppearance(id)) {
+      unsubscribe?.();
       character?.dispose();
-      character = createEmployee(kit, turntable, id, appearance);
+      character = createEmployee(
+        kit,
+        turntable,
+        id,
+        appearance,
+        live ? { clock, reducedMotion: () => motion.matches } : {},
+      );
       fitShape(character, appearance);
+      unsubscribe = live ? character.onMotion(() => wake()) : null;
       draw(performance.now());
+      wake();
       return character;
     },
     setAppearance(appearance) {
@@ -190,6 +275,7 @@ export function createStage(
     },
     render() {
       draw(performance.now());
+      wake();
     },
     dispose() {
       if (disposed) return;
@@ -200,6 +286,9 @@ export function createStage(
       canvas.removeEventListener("webglcontextlost", onLost);
       canvas.removeEventListener("webglcontextrestored", onRestored);
       renderer.setAnimationLoop(null);
+      clearTimeout(blinkTimer);
+      unsubscribe?.();
+      unsubscribe = null;
       character?.dispose();
       character = null;
       if (ownsKit) kit.dispose();

@@ -126,7 +126,7 @@ export function createJellyHand(material, side, character) {
   const lastTarget = new THREE.Vector3(), wrist = new THREE.Vector3(), palm = new THREE.Vector3();
   const scale = new THREE.Vector3();
   const previousAxis = new THREE.Vector3(Infinity, 0, 0), previousBow = new THREE.Vector3();
-  let previousLength = 0, typing = false, underhand = 0;
+  let previousLength = 0, typing = false, underhand = 0, raise = 0;
   function aim(target, widthScale, reserve = 0) {
     mount.updateWorldMatrix(true, false);
     const width = widthScale || scale.setFromMatrixScale(mount.matrixWorld).x;
@@ -185,6 +185,10 @@ export function createJellyHand(material, side, character) {
       vertex.set(side * .12, -1, .02).applyMatrix3(basis).normalize();
       bow.lerp(vertex, underhand);
     }
+    if (raise > 0) {
+      vertex.set(side, -.86, .29).applyMatrix3(basis).normalize();
+      bow.lerp(vertex, raise);
+    }
     bow.addScaledVector(axis, -bow.dot(axis));
     if (bow.lengthSq() < 1e-6) {
       bow.set(0, -1, 0).applyMatrix3(basis);
@@ -204,8 +208,9 @@ export function createJellyHand(material, side, character) {
     previousLength = length;
     sweep(length);
   }
-  function update(target, widthScale = 0, atKeyboard = false, cradle = 0) {
+  function update(target, widthScale = 0, atKeyboard = false, cradle = 0, lift = 0) {
     underhand = cradle;
+    raise = lift;
     typing = atKeyboard;
     lastTarget.copy(target);
     repose(widthScale);
