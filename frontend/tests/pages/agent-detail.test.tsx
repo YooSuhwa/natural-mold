@@ -48,7 +48,15 @@ vi.mock('react', async () => {
 })
 
 describe('AgentPage (redirect)', () => {
+  const originalUrl = window.location.href
+  const originalState = window.history.state
+
+  afterEach(() => {
+    window.history.replaceState(originalState, '', originalUrl)
+  })
+
   beforeEach(() => {
+    window.history.replaceState(null, '', '/agents/agent-1')
     mockReplace.mockClear()
     mockConversationsApi.page.mockClear()
     mockConversationsApi.create.mockClear()
