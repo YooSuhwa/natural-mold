@@ -315,9 +315,8 @@ def proposal_tool(read: Reader) -> StructuredTool:
         coroutine=suggest,
         name=PROPOSE,
         description=(
-            "Suggest background research, delegation, or a recurring briefing for review. "
-            "This does not execute anything. For writing or editing, answer the user directly. "
-            "For self or monitor send only kind. Never invent an agent or a schedule."
+            "한 번의 심층 조사, 조사 위임, 반복 일정 브리핑, 지속 감시 제안을 구분합니다. "
+            "실행 권한은 없습니다. 글쓰기나 수정은 직접 답하세요."
         ),
         args_schema=ProposalRequest,
         metadata={RISK_METADATA_KEY: risk_metadata_dict(ToolRiskLevel.READ_ONLY)},
