@@ -1,10 +1,14 @@
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.runnables import Runnable
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.basic_tools import Basis, basic_tools_scope, build_basic
 from app.agent_runtime.moldy_platform import PROMPT, proposal_tool, tool
@@ -15,7 +19,10 @@ from app.agent_runtime.runtime.prompts import (
     _interactive_tool_instruction_prompt,
     _system_prompt_with_temporal_context,
 )
+from app.conversation_gate import ingress
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
+from app.guardrails.detectors import Finding
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.seed.default_marketplace_skills import DOCUMENT_SKILL_SPECS
@@ -83,11 +90,9 @@ async def test_main_system_blocks_leave_public_guidance_intact(
     assert "[이름]" not in model.seen[0][0].text
 
 
-@pytest.mark.parametrize("action", ["redact", "block"])
-@pytest.mark.parametrize("extra", [" 이름: 홍길동.", " sample@example.invalid"])
-async def test_main_system_blocks_still_check_dynamic_names_and_contacts(
-    db, main_run, action, extra
-):
+async def _contact_graph(
+    db: AsyncSession, main_run: dict[str, str], action: Literal["redact", "block"], extra: str
+) -> tuple[Runnable, _RecordingModel, dict[str, list[HumanMessage]]]:
     prompt, tools = await assembled(db, main_run, "office", extra)
     model = _RecordingModel(
         profile={"max_input_tokens": 128000}, responses=[AIMessage(content="반갑습니다.")]
@@ -100,10 +105,26 @@ async def test_main_system_blocks_still_check_dynamic_names_and_contacts(
         checkpointer=InMemorySaver(),
     )
     state = {"messages": [HumanMessage(id="greeting", content="안녕하세요.")]}
+    return graph, model, state
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+@pytest.mark.parametrize("extra", [" 이름: 홍길동.", " sample@example.invalid"])
+async def test_main_system_blocks_still_check_dynamic_names_and_contacts(
+    db: AsyncSession,
+    main_run: dict[str, str],
+    action: Literal["redact", "block"],
+    extra: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ingress, "INSPECTION_TIMEOUT_SECONDS", 5.0)
+    graph, model, state = await _contact_graph(db, main_run, action, extra)
     if action == "block":
         with pytest.raises(GateRejected) as blocked:
             await graph.ainvoke(state, _config())
         assert blocked.value.reason is GateReason.POLICY_BLOCKED
+        assert blocked.value.status == 422
+        assert blocked.value.details == {"retryable": False}
         assert not model.seen
     else:
         await graph.ainvoke(state, _config())
@@ -112,6 +133,32 @@ async def test_main_system_blocks_still_check_dynamic_names_and_contacts(
         assert "홍길동" not in system and "sample@example.invalid" not in system
         assert system.count("[이름]") == int("홍길동" in extra)
         assert system.count("[이메일]") == int("@" in extra)
+
+
+async def test_main_system_waiting_for_contact_scan_times_out_before_model(
+    db: AsyncSession, main_run: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    email = "sample@example.invalid"
+    graph, model, state = await _contact_graph(db, main_run, "block", f" {email}")
+    assert ingress.INSPECTION_TIMEOUT_SECONDS == 2.0
+    original = ingress._local_findings
+    waiting = asyncio.Event()
+
+    async def hold_contact_scan(policy: GatePolicy, text: str, packs: set[str]) -> list[Finding]:
+        if email in text:
+            waiting.set()
+            await asyncio.Event().wait()
+        return await original(policy, text, packs)
+
+    monkeypatch.setattr(ingress, "_local_findings", hold_contact_scan)
+    async with asyncio.timeout(10):
+        with pytest.raises(GateRejected) as blocked:
+            await graph.ainvoke(state, _config())
+    assert waiting.is_set()
+    assert blocked.value.reason is GateReason.TIMEOUT
+    assert blocked.value.status == 503
+    assert blocked.value.details == {"retryable": True}
+    assert not model.seen
 
 
 @pytest.mark.parametrize("late", [False, True])
