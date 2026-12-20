@@ -23,6 +23,7 @@ from tests.authz import prepared_trigger_testkit as tkit
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_a_legacy_fallback_records_what_the_child_left_out(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select
 
 from app.async_tasks import results
 from app.config import settings
+from app.conversation_gate.runtime_ids import new_model_call_id
 from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation_run import ConversationRun
@@ -17,6 +18,7 @@ from app.models.memory import AgentMemorySettings
 from app.models.spend_event import SpendEvent
 from app.models.token_usage import TokenUsage
 from app.schemas.conversation_gate import ConversationGateConfig
+from app.services.ag_ui_start_input import start_message_id
 from app.services.conversation_run_queue_claim import claim_next_input
 from app.services.conversation_run_state import transition_run
 from tests.conftest import make_agent, override_get_current_user
@@ -160,12 +162,21 @@ async def returned_views(client, cid, run_id, data):
 
 
 @pytest.mark.parametrize("restored", ["mask"], indirect=True)
-async def test_unverified_provider_id_with_private_digits_is_blocked(client, restored):
+@pytest.mark.parametrize(
+    ("position", "unsafe_id"),
+    [
+        (-1, "deadcafe-abcd-4bad-8fac-a01012345678"),
+        (0, "2a202677-a493-475b-a734-1412ed5a14bf"),
+    ],
+    ids=["provider", "unreceipted-question"],
+)
+async def test_unverified_message_id_with_private_digits_is_blocked(
+    client, restored, position: int, unsafe_id: str
+) -> None:
     _, body, q, archive = restored
     cid = body["conversation_id"]
     data = {"conversation_id": cid, "main": body["main"], "kind": "history", "query": "열람판"}
-    unsafe_id = "deadcafe-abcd-4bad-8fac-a01012345678"
-    archive.msgs[-1].id = unsafe_id
+    archive.msgs[position].id = unsafe_id
     responses = await returned_views(client, cid, q.run_id, data)
     assert len(responses) == 7
     for response in responses:
@@ -364,12 +375,18 @@ async def test_return_removed_before_main_selection_and_budget(db, client, resto
     target, body, q, a = restored
     initial = UUID(body["typed_args"]["instruction_ref"])
     previous = [
-        HumanMessage(content="일반 질문", id=str(uuid4())),
-        AIMessage(content="독립 답변", id=str(uuid4())),
+        HumanMessage(
+            content="일반 질문",
+            id=start_message_id(UUID(a.cid), str(initial), "initial", protected=True),
+        ),
+        AIMessage(content="독립 답변", id=str(new_model_call_id())),
     ]
-    newest = HumanMessage(content="오늘 새 질문", id=str(uuid4()))
     next_turn = await followup(db, body)
     current = UUID(next_turn["typed_args"]["instruction_ref"])
+    newest = HumanMessage(
+        content="오늘 새 질문",
+        id=start_message_id(UUID(a.cid), str(current), "next", protected=True),
+    )
     assert current != initial
     third = [*previous, *a.msgs, newest]
 
@@ -427,8 +444,11 @@ async def test_distinct_chat_dependency_and_fresh_output(db, client, restored, m
         (
             quoted_id,
             [
-                HumanMessage(content=question, id=str(uuid4())),
-                AIMessage(content=copied, id=str(uuid4())),
+                HumanMessage(
+                    content=question,
+                    id=start_message_id(UUID(a.cid), str(quoted_id), "quote", protected=True),
+                ),
+                AIMessage(content=copied, id=str(new_model_call_id())),
             ],
         ),
     ]
@@ -471,8 +491,11 @@ async def test_distinct_chat_dependency_and_fresh_output(db, client, restored, m
         (
             new_id,
             [
-                HumanMessage(content="고양이는 무슨 동물인가요?", id=str(uuid4())),
-                AIMessage(content=fresh, id=str(uuid4())),
+                HumanMessage(
+                    content="고양이는 무슨 동물인가요?",
+                    id=start_message_id(UUID(a.cid), str(new_id), "fresh", protected=True),
+                ),
+                AIMessage(content=fresh, id=str(new_model_call_id())),
             ],
         )
     )
