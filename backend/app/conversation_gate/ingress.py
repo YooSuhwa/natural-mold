@@ -212,7 +212,7 @@ _SERVER_UUID_COLLISIONS: Final = frozenset(
 )
 
 
-def _artifact_postal_offsets(policy: GatePolicy, text: str) -> set[int]:
+def _artifact_thread_spans(policy: GatePolicy, text: str) -> tuple[tuple[int, int], ...]:
     from langchain_core.runnables.config import ensure_config
 
     from app.agent_runtime.runtime.prompts import _artifact_file_instruction_prompt
@@ -226,25 +226,23 @@ def _artifact_postal_offsets(policy: GatePolicy, text: str) -> set[int]:
         or fence.tenant.tenant_id != policy.tenant_id
         or fence.conversation_id.version != 4
     ):
-        return set()
+        return ()
     thread = str(fence.conversation_id)
     expected = run_configurable(thread, fence.run_id, policy.tenant_id)
     actual = ensure_config().get("configurable", {})
     if any(actual.get(key) != value for key, value in expected.items()):
-        return set()
+        return ()
     template = _artifact_file_instruction_prompt(thread)
     if text.count(template) != 1:
-        return set()
+        return ()
     base = text.index(template)
     end = base + len(template)
     if (base and text[base - 1] != "\n") or (end < len(text) and text[end] != "\n"):
-        return set()
-    return {
-        base + path.start(1) + separator - 3
+        return ()
+    return tuple(
+        (base + path.start(1), base + path.end(1))
         for path in re.finditer(rf"/conversations/({re.escape(thread)})/", template)
-        for separator, char in enumerate(thread)
-        if char == "-"
-    }
+    )
 
 
 def _legacy_postal(text: str, finding: Finding) -> bool:
@@ -253,6 +251,14 @@ def _legacy_postal(text: str, finding: Finding) -> bool:
         and finding.entity == "POSTAL_CODE"
         and 0 <= finding.score <= 0.85
         and re.fullmatch(r"[0-9]{3}-[0-9]{3}", text[finding.start : finding.end]) is not None
+    )
+
+
+def _artifact_number(text: str, finding: Finding) -> bool:
+    return _legacy_postal(text, finding) or (
+        finding.pack == "kr"
+        and finding.entity == "PHONE"
+        and re.fullmatch(r"[0-9]+(?:-[0-9]+)*", text[finding.start : finding.end]) is not None
     )
 
 
@@ -417,17 +423,16 @@ async def inspect_with_observations(
             redactions: list[Finding] = []
             observed: set[tuple[str, int, int]] = set()
             server_bound = identifier in ("server", "scoped") and _canonical_runtime_uuid(text)
-            artifact_offsets = (
-                _artifact_postal_offsets(policy, text)
+            artifact_spans = (
+                _artifact_thread_spans(policy, text)
                 if model_system
                 and source_id is None
                 and not identifier
                 and direction == "ingress"
                 and policy.surface == "web_chat"
                 and policy.mode == "enforce"
-                and "POSTAL_CODE" not in overrides
-                and any(_legacy_postal(text, hit) for hit in found)
-                else set()
+                and any(_artifact_number(text, hit) for hit in found)
+                else ()
             )
             approved_call = (
                 isinstance(identifier, ApprovalIssuance)
@@ -455,7 +460,14 @@ async def inspect_with_observations(
                         and finding.entity not in overrides
                         and text[finding.start : finding.end] not in corroborated_names
                     )
-                    or (finding.start in artifact_offsets and _legacy_postal(text, finding))
+                    or (
+                        finding.entity not in overrides
+                        and any(
+                            start <= finding.start and finding.end <= end
+                            for start, end in artifact_spans
+                        )
+                        and _artifact_number(text, finding)
+                    )
                     or (identifier == "runtime" and _runtime_postal_collision(text, finding))
                     or (server_bound and (finding.pack, finding.entity) in _SERVER_UUID_COLLISIONS)
                     or (
