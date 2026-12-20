@@ -16,7 +16,11 @@ from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.schemas.chat_resource_context import FrozenChatResourceContext
 from app.schemas.conversation_inbox import ConversationInboxItem
-from app.schemas.conversation_run_input import ConversationRunInputResponse
+from app.schemas.conversation_run_input import (
+    ConversationRunInputResponse,
+    QueueFeature,
+    QueueSelection,
+)
 from app.schemas.conversation_run_steer import ConversationRunSteerResponse
 from app.services.ag_ui_read_target import conversation_output_policy
 from app.services.chat_resource_context_payload import frozen_resource_context_from_payload
@@ -109,6 +113,47 @@ async def visible_queue_input(
     return rows[0]
 
 
+async def _project_queue_choices(
+    db: AsyncSession, ctx: OrgContext, cid: UUID, rows: list[ConversationRunInputResponse]
+) -> None:
+    from app.services.moldy_selections import queue_references
+
+    refs = await queue_references(db, ctx, cid, {row.id for row in rows})
+    for row in rows:
+        if row.id not in refs:
+            continue
+        choices = refs[row.id]
+        if choices is None or not row.input_payload:
+            row.selection_unavailable = True
+            row.input_payload = {}
+            row.protected_text_actions = []
+            row.expected_predecessor_run_id = None
+            row.attachment_ids = []
+            row.connection_wait = None
+        else:
+            row.selection_refs = [
+                QueueFeature.model_validate(item)
+                if item["kind"] == "feature"
+                else QueueSelection.model_validate(item)
+                for item in choices
+            ]
+            if row.protected_text_actions:
+                row.protected_text_actions = [
+                    action for action in row.protected_text_actions if action != "apply"
+                ]
+
+
+async def _project_inbox_choices(
+    db: AsyncSession, ctx: OrgContext, cid: UUID, rows: list[ConversationInboxItem]
+) -> None:
+    from app.services.moldy_selections import queue_references
+
+    refs = await queue_references(db, ctx, cid, {row.id for row in rows if row.kind == "input"})
+    for row in rows:
+        if row.id in refs and refs[row.id] is None:
+            row.text = None
+
+
 async def _references_readable(
     db: AsyncSession,
     context: OrgContext,
@@ -170,6 +215,7 @@ async def visible_queue_inputs(
         return rows
     if policy is None or policy.mode == "off":
         await _project_conversation_references(db, context, rows)
+        await _project_queue_choices(db, context, conversation_id, rows)
         latest = await _read_policy(db, context, conversation_id)
         if latest is not None and latest.mode != "off":
             raise GateRejected(GateReason.STALE_POLICY)
@@ -197,6 +243,7 @@ async def visible_queue_inputs(
             row.checkpoint_id = await _visible_text(policy, row.checkpoint_id, identifier=True)
 
     await _project_conversation_references(db, context, rows)
+    await _project_queue_choices(db, context, conversation_id, rows)
     await _recheck_policy(db, context, conversation_id, policy)
     denied = await hidden_results(db, context, origins)
     return [row for row in rows if row.id not in denied]
@@ -235,12 +282,13 @@ async def visible_inbox(
             and not await _references_readable(db, context, conversation_id, frozen, readable)
         ):
             row.text = None
+    await _project_inbox_choices(db, context, conversation_id, rows)
     if policy is None or policy.mode == "off":
         latest = await _read_policy(db, context, conversation_id)
         if latest is not None and latest.mode != "off":
             raise GateRejected(GateReason.STALE_POLICY)
-        return rows
-    await _recheck_policy(db, context, conversation_id, policy)
+    else:
+        await _recheck_policy(db, context, conversation_id, policy)
     denied = await hidden_results(db, context, origins)
     return [row for row in rows if row.id not in denied]
 
@@ -253,25 +301,31 @@ async def _queue_capabilities(
     rows: list[ConversationRunInputResponse],
 ) -> None:
     from app.config import settings
-    from app.feature_settings import CHAT_STEER, effective_setting
+    from app.feature_settings import CHAT_STEER, MOLDY_MAIN, effective_setting
     from app.schemas.chat_resource_context import INTERNAL_RESOURCE_CONTEXT_KEY
     from app.services.conversation_run_service import get_active_run
+    from app.services.moldy_context import is_main_execution
 
+    main = bool(items) and await is_main_execution(db, ctx, cid)
     pending = [
         row
         for item, row in zip(items, rows, strict=True)
-        if item.admission_inspection_status == "complete"
+        if (main or item.admission_inspection_status == "complete")
         and item.status == "pending"
         and item.source == "chat"
     ]
     if not pending:
         return
     active = await get_active_run(db, conversation_id=cid, context=ctx)
-    steering = (await effective_setting(db, CHAT_STEER, ctx)).value is True
+    live = not main or (await effective_setting(db, MOLDY_MAIN, ctx)).value is True
+    steering = (
+        settings.chat_steer_enabled and (await effective_setting(db, CHAT_STEER, ctx)).value is True
+    )
     for row in pending:
         row.protected_text_actions = []
         if (
             not settings.conversation_gate_web_enabled
+            or not live
             or row.connection_wait
             or row.attachment_ids
             or INTERNAL_RESOURCE_CONTEXT_KEY in row.input_payload

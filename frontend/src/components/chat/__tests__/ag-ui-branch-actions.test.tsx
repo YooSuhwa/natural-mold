@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { EditButton, RegenerateButton, UserMessageEditor } from '../assistant-message-actions'
 import { ChatConversationContext } from '../conversation-context'
+import { createQueueDraftState } from '@/lib/ag-ui/chat-queue-draft'
 import { AgUiChatActionContext, type AgUiChatActions } from '@/lib/ag-ui/chat-action-context'
 import { conversationId, createFixtureAgent } from '../../../../tests/ag-ui/chat-ui-fixtures'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
@@ -86,6 +87,7 @@ function mount() {
   const getBranchRunConfig = vi.fn<AgUiChatActions['getBranchRunConfig']>(() => pending)
   const actions: AgUiChatActions = {
     shouldQueue: false,
+    queueDraftState: createQueueDraftState(),
     queueDraft: vi.fn(),
     stopActiveRun: vi.fn(),
     getBranchRunConfig,

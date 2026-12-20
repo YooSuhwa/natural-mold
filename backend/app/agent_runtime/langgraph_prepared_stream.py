@@ -21,8 +21,10 @@ from app.agent_runtime.prepared_run_dispatch import (
     prepared_dispatch,
 )
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
+from app.agent_runtime.run_recovery_checkpoint import bind_recoverable_state_input
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.streaming import StreamErrorRecord
+from app.chat_recovery.fence import current_run_fence
 from app.observability.langfuse import LangfuseTraceRecord
 
 
@@ -46,17 +48,25 @@ async def _run_prepared_langgraph_stream(
     """Stream the exact activated lease graph through the v3 protocol body."""
 
     async with prepared_dispatch(handle) as lease:
+        actual_input = lease_graph_input(lease, stream_input)
+        config = lease_run_config(lease)
+        active = run_id or str(lease.binding.run_id)
+        fence = current_run_fence()
+        if fence and fence.retry_origin and fence.matches_thread(cfg, active):
+            actual_input = await bind_recoverable_state_input(
+                actual_input, active, lease.runnable, config
+            )
         async for chunk in _stream_langgraph_body(
             cfg,
             agent=lease.runnable,
-            actual_input=lease_graph_input(lease, stream_input),
-            config=lease_run_config(lease),
+            actual_input=actual_input,
+            config=config,
             trace_sink=trace_sink,
             msg_id_sink=msg_id_sink,
             error_sink=error_sink,
             broker=broker,
             persist_callback=persist_callback,
-            run_id=run_id or str(lease.binding.run_id),
+            run_id=active,
             artifact_recorder=artifact_recorder,
             moldy_source=moldy_source,
             langfuse_sink=langfuse_sink,

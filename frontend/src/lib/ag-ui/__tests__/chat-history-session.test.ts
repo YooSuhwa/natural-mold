@@ -4,7 +4,7 @@ import { ApiError } from '@/lib/api/errors'
 import { beginOrgSwitch, finishOrgSwitch } from '@/lib/org-scope/org-scope-signal'
 import { createAgUiChatSession } from '../chat-history'
 import { parseWireChatSnapshot, type WireChatSnapshot } from '../chat-history-types'
-import { appendAgUiTurn } from '../chat-turn-delta'
+import { appendAgUiTurn, canAppendAgUiTurn } from '../chat-turn-delta'
 
 const threadId = '9a28c114-5ba9-4208-b511-a191e59ee1f4'
 const physical = '3d32c52f-8020-4e32-a0ba-dd86e469a46a'
@@ -180,6 +180,17 @@ describe('AG-UI history session', () => {
     const delta = { afterCheckpointId: 'before', turn: protectedTurn }
     expect(() => appendAgUiTurn(delta, initial, runId, [])).toThrow()
     const protectedBase = { ...initial, outputPolicyVersion: protectedTurn.outputPolicyVersion }
+    expect(canAppendAgUiTurn(protectedBase)).toBe(true)
+    expect(
+      canAppendAgUiTurn({
+        ...protectedBase,
+        messageLinks: protectedBase.messageLinks.map((link) =>
+          link.messageId === 'before-user'
+            ? { ...link, referenceLabels: [{ kind: 'file', label: 'prior.txt' }] }
+            : link,
+        ),
+      }),
+    ).toBe(false)
     const previousRow = initial.display?.messages[0]
     if (!previousRow) throw new Error('Missing fixture row')
     const staleRow = { ...previousRow, content: 'unverified sidecar text' }
@@ -259,6 +270,42 @@ describe('AG-UI history session', () => {
     expect((await session.refreshRepository()).messages).toEqual([])
     session.dispose()
   })
+
+  it.each(['moldy_input_limit_missing', 'moldy_input_limit_exceeded'])(
+    'keeps only the public %s reason across a stream failure and reload',
+    async (errorCode) => {
+      const stream = sessionFor(async () =>
+        snapshot({ activeRunId: 'active', physicalRunId: physical }),
+      )
+      await stream.history.load()
+      stream.onPublicEvent(
+        { type: EventType.RUN_ERROR, code: errorCode, message: 'private diagnostic' },
+        { source: 'attach', runId: 'active' },
+      )
+      expect(stream.getSnapshot()).toMatchObject({
+        recoveryError: errorCode,
+        failedPhysicalRunId: physical,
+        activeRunId: null,
+        terminalSequence: 1,
+      })
+      stream.dispose()
+      const restored = sessionFor(async () =>
+        snapshot({
+          failedPhysicalRunId: physical,
+          latestPhysicalRunId: physical,
+          runStatus: 'failed',
+          errorCode,
+        }),
+      )
+      const [notice] = (await restored.refreshRepository()).messages
+      expect(notice.message.metadata.custom).toMatchObject({
+        terminalNotice: 'failed',
+        recoveryError: errorCode,
+      })
+      expect(restored.getSnapshot().recoveryError).toBe(errorCode)
+      restored.dispose()
+    },
+  )
 
   it.each(['provider_budget_exceeded', 'provider_timeout'])(
     'shows the public provider failure %s',

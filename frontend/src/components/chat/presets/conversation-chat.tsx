@@ -51,6 +51,7 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
   const feedback = useConversationFeedback(conversationId, messages, updateDisplay)
   const source = envelope?.conversation_source
   const runId = envelope?.active_run?.id ?? envelope?.latest_run?.id
+  const runStatus = envelope?.active_run?.status ?? envelope?.latest_run?.status
   const ready = Boolean(envelope)
   const failed = fallback && legacy.isError
   const loading = fallback && legacy.isLoading
@@ -64,6 +65,7 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
       conversationId,
       source,
       runId,
+      runStatus,
       messageCount: messages.length,
       ready,
       loading,
@@ -74,6 +76,7 @@ function BoundChat(props: BoundOptions & { agentId: string }) {
     conversationId,
     source,
     runId,
+    runStatus,
     messages.length,
     ready,
     loading,

@@ -65,7 +65,7 @@ async def save_policy(
     db: AsyncSession, ctx: OrgContext, agent_id: UUID, patch: TeamPolicy
 ) -> TeamPolicyView:
     agent = await db.scalar(
-        select(Agent)
+        select(Agent.id)
         .filter_by(id=agent_id, user_id=ctx.user_id, org_id=ctx.org_id, tenant_id=ctx.tenant_id)
         .with_for_update()
     )

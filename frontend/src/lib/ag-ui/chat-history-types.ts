@@ -31,7 +31,33 @@ export const quotaStop = z
   })
   .refine((stop) => (stop.recovery === 'reset') === (stop.retry_at !== null))
 
+const referenceLabel = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.enum(['file', 'conversation', 'skill']),
+      label: z.string().trim().min(1).max(255),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('artifact'),
+      label: z.string().trim().min(1).max(255),
+      version: z.number().int().positive(),
+    })
+    .strict(),
+])
+
+const directoryLink = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    agentId: z.uuid(),
+    conversationId: z.uuid().optional(),
+  })
+  .strict()
+
 const messageLink = z.object({
+  agentResults: z.array(directoryLink).min(1).max(5).optional().catch(undefined),
+  referenceLabels: z.array(referenceLabel).min(1).max(8).optional().catch(undefined),
   messageId: id,
   unconfirmedEffect: z.literal(true).optional().catch(undefined),
   quotaStop: quotaStop.nullish().catch(undefined),
@@ -91,6 +117,7 @@ const approvalDecision = z.object({
   interruptId: id,
   actionIndex: z.number().int().nonnegative(),
   decision: z.enum(['approve', 'edit', 'reject']),
+  skillOutcome: z.enum(['completed', 'failed']).optional().catch(undefined),
   subagentRunId: optionalId,
 })
 export type AgUiApprovalDecision = z.output<typeof approvalDecision>

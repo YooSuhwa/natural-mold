@@ -28,7 +28,7 @@ export function approvalDecisionsForMessage(
   message: Message,
   link: AgUiMessageLink,
   issuers: ReturnType<typeof indexApprovalDecisions>,
-): ReadonlyMap<string, Decision> | undefined {
+) {
   if (
     message.role !== 'assistant' ||
     message.id !== link.messageId ||
@@ -40,17 +40,25 @@ export function approvalDecisionsForMessage(
   if (!receipts?.length) return
 
   const calls = message.toolCalls ?? []
-  const accepted = new Map<string, Decision>()
+  const decisions = new Map<string, Decision>()
+  const skillOutcomes = new Map<string, NonNullable<AgUiApprovalDecision['skillOutcome']>>()
   for (const receipt of receipts) {
     const callId = receipt.toolCallId
     if (
       calls.filter((call) => call.id === callId).length === 1 &&
       receipts.filter((row) => row.toolCallId === callId).length === 1
     ) {
-      accepted.set(callId, receipt.decision)
+      decisions.set(callId, receipt.decision)
+      if (
+        !message.subagentRunId &&
+        receipt.decision === 'approve' &&
+        receipt.skillOutcome &&
+        calls.some((call) => call.id === callId && call.function.name === 'execute_in_skill')
+      )
+        skillOutcomes.set(callId, receipt.skillOutcome)
     }
   }
-  return accepted.size ? accepted : undefined
+  return decisions.size ? { decisions, skillOutcomes } : undefined
 }
 
 export function restoredToolDecision(

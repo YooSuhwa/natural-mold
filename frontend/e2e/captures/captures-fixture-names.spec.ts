@@ -29,6 +29,14 @@ test('captures the account, company, team and saved agent in the selected langua
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('lang', locale)
   await expect(
+    page.getByRole('heading', { name: messages.moldyHome.main, exact: true }),
+  ).toBeVisible()
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: messages.moldyHome.agents, exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/agents$/)
+  await expect(
     page.getByRole('heading', {
       name: messages.dashboard.greetingName.replace('{name}', names.user),
       exact: true,
@@ -74,7 +82,7 @@ test('captures the account, company, team and saved agent in the selected langua
   await screenshot('agent-settings')
 
   if (locale === 'en') await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/')
+  await page.goto('/agents')
   await expect(page.getByRole('main').getByText(names.agent, { exact: true })).toBeVisible()
   await expect(organization.getByText(names.team, { exact: true })).toBeVisible()
   await screenshot('dashboard')

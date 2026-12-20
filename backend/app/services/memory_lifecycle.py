@@ -48,6 +48,7 @@ from app.models.memory import (
 from app.schemas.memory import MemoryDeletionReceipt
 from app.services import audit_service, memory_profile, memory_service
 from app.services.memory_digest import memory_digest
+from app.services.memory_index_privacy import clear_disabled
 
 REVOKED_KEEP_DAYS = 30
 KEPT_ELSEWHERE = ["conversation_history", "backups"]
@@ -544,6 +545,8 @@ async def purge_expired(
     experience_days: int | None,
     now: datetime,
 ) -> int:
+    if await clear_disabled(db, tenant_id, org_id):
+        await db.commit()
     ids = await expired_ids(
         db, org_id=org_id, tenant_id=tenant_id, experience_days=experience_days, now=now
     )

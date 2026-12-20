@@ -44,6 +44,7 @@ GLOBAL: Final = frozenset({ROOT, "users", "tenant_purges"})
 REDACTED: Final = "<redacted>"
 SECRET_COLUMNS: Final[Mapping[str, frozenset[str]]] = {
     "conversation_runs": frozenset({"owner_token"}),
+    "moldy_private_sessions": frozenset({"encrypted", "resume_digest", "lease_digest"}),
     "rooms": frozenset({"name", "purpose"}),
     "room_automations": frozenset(
         {"name", "token_hash", "consent_digest", "allowed_credential_ids", "schedule"}

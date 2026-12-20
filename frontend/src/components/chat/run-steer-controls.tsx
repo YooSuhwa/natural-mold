@@ -139,6 +139,7 @@ export function ApplyNowControl({
   readonly onInterrupt: () => void
   readonly pending: boolean
 }) {
+  const gateNotice = useTranslations('chat.page.recovery')
   const t = useTranslations('chat.applyNow')
   const tSteer = useTranslations('chat.runSteer')
   const isEmpty = useAuiState((state) => state.composer.isEmpty)
@@ -239,7 +240,7 @@ export function ApplyNowControl({
       )}
       {steer.errorMessage && (
         <span role="status" className="text-xs text-destructive">
-          {tSteer(steer.errorMessage)}
+          {steer.gateNotice ? gateNotice(steer.gateNotice) : tSteer(steer.errorMessage)}
         </span>
       )}
     </>

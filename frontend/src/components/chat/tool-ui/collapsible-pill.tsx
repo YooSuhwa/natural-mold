@@ -5,6 +5,7 @@ import {
   BrainIcon,
   ChevronDownIcon,
   CircleCheckIcon,
+  CircleHelpIcon,
   CircleSlashIcon,
   Loader2Icon,
   UsersIcon,
@@ -15,7 +16,7 @@ import {
 import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 
-export type PillStatus = 'loading' | 'success' | 'error' | 'cancelled'
+export type PillStatus = 'loading' | 'success' | 'error' | 'cancelled' | 'unconfirmed'
 export type PillKind = 'tool' | 'subagent' | 'thinking'
 
 export function pillStatusFromAssistantUi(
@@ -67,6 +68,11 @@ const STATUS_META: Record<
     Icon: XCircleIcon,
     iconClass: 'text-status-danger',
     containerClass: 'border-status-danger/30 bg-status-danger/5',
+  },
+  unconfirmed: {
+    Icon: CircleHelpIcon,
+    iconClass: 'text-muted-foreground',
+    containerClass: '',
   },
   cancelled: {
     Icon: CircleSlashIcon,

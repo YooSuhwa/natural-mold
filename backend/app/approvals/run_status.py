@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.approval_scope import runs_started_or_owned
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
@@ -53,20 +54,23 @@ def _state_filter(state: RunState):
 
 
 async def list_runs(
-    db: AsyncSession, context: OrgContext, *, state: RunState, limit: int
+    db: AsyncSession,
+    context: OrgContext,
+    *,
+    state: RunState,
+    limit: int,
+    personal_only: bool = False,
 ) -> list[RunStatusItem]:
-    rows = (
-        await db.execute(
-            select(ConversationRun, Agent.name, Agent.user_id)
-            .outerjoin(Agent, Agent.id == ConversationRun.agent_id)
-            .where(
-                runs_started_or_owned(context),
-                _state_filter(state),
-            )
-            .order_by(ConversationRun.created_at.desc())
-            .limit(limit)
-        )
-    ).all()
+    query = (
+        select(ConversationRun, Agent.name, Agent.user_id)
+        .outerjoin(Agent, Agent.id == ConversationRun.agent_id)
+        .where(runs_started_or_owned(context), _state_filter(state))
+        .order_by(ConversationRun.created_at.desc())
+        .limit(limit)
+    )
+    if personal_only:
+        query = query.where(private_scope_predicate(ConversationRun, context))
+    rows = (await db.execute(query)).all()
     items: list[RunStatusItem] = []
     for run, agent_name, _owner in rows:
         mine = run.user_id == context.user_id

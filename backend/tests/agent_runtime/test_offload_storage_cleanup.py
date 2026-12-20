@@ -9,6 +9,7 @@ from multiprocessing.queues import Queue
 from multiprocessing.synchronize import Barrier as ProcessBarrier
 from pathlib import Path
 from threading import Barrier
+from time import monotonic
 from uuid import UUID
 
 import pytest
@@ -51,7 +52,7 @@ def _process_gc_run(
     results: Queue[tuple[int, int]],
 ) -> None:
     backend = _backend(Path(data_dir))
-    start.wait(timeout=10)
+    start.wait()
     receipt = backend.gc_spill_run()
     results.put((receipt.removed_runs, receipt.removed_files))
 
@@ -60,21 +61,31 @@ def test_processes_gc_one_run_exactly_once(tmp_path: Path) -> None:
     backend = _backend(tmp_path)
     _write_spill(backend, "tool")
     context = multiprocessing.get_context("spawn")
-    start = context.Barrier(4)
+    worker_count = 4
+    start = context.Barrier(worker_count + 1, timeout=60)
     results = context.Queue()
     workers = [
         context.Process(target=_process_gc_run, args=(str(tmp_path), start, results))
-        for _ in range(4)
+        for _ in range(worker_count)
     ]
 
-    for worker in workers:
-        worker.start()
-    for worker in workers:
-        worker.join(timeout=15)
+    try:
+        for worker in workers:
+            worker.start()
+        start.wait()
+        deadline = monotonic() + 15
+        for worker in workers:
+            worker.join(timeout=max(0, deadline - monotonic()))
 
-    assert all(worker.exitcode == 0 for worker in workers)
-    receipts = [results.get(timeout=2) for _ in workers]
-    assert sorted(receipts) == [(0, 0), (0, 0), (0, 0), (1, 1)]
+        assert [worker.exitcode for worker in workers] == [0] * worker_count
+        receipts = [results.get(timeout=2) for _ in workers]
+        assert sorted(receipts) == [(0, 0), (0, 0), (0, 0), (1, 1)]
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join(timeout=5)
+        results.close()
 
 
 def test_gc_lock_is_persistent_opaque_and_outside_offload(tmp_path: Path) -> None:

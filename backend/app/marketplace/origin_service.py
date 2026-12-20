@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy.sql.elements import UnaryExpression
 
 from app.authz.catalog_scope import installation_child_scope_predicate
 from app.authz.catalog_version_scope import ItemVersionTarget, load_item_version, load_item_versions
@@ -265,6 +266,29 @@ async def bulk_derive_publication_summaries_for_skills(
     return summaries
 
 
+def _installation_order(context: OrgContext) -> tuple[UnaryExpression[Any], ...]:
+    from app.models.moldy import MoldyProfile
+    from app.models.skill import AgentSkillLink
+
+    managed = (
+        select(MoldyProfile.id)
+        .join(AgentSkillLink, AgentSkillLink.agent_id == MoldyProfile.agent_id)
+        .where(
+            private_scope_predicate(MoldyProfile, context),
+            AgentSkillLink.skill_id == MarketplaceInstallation.installed_skill_id,
+            AgentSkillLink.config["moldy_default"]["slug"].as_string().is_not(None),
+        )
+        .correlate(MarketplaceInstallation)
+        .exists()
+    )
+    return (
+        (MarketplaceInstallation.install_status != "uninstalled").desc(),
+        managed.desc(),
+        MarketplaceInstallation.installed_at.desc(),
+        MarketplaceInstallation.id.desc(),
+    )
+
+
 async def derive_installation_summary(
     db: AsyncSession,
     *,
@@ -280,6 +304,7 @@ async def derive_installation_summary(
             private_scope_predicate(MarketplaceInstallation, context),
             installation_child_scope_predicate(context),
         )
+        .order_by(*_installation_order(context))
         .limit(1)
     )
     installation = (await db.execute(stmt)).scalar_one_or_none()
@@ -650,16 +675,24 @@ async def bulk_derive_installation_summaries(
     installations = (
         (
             await db.execute(
-                select(MarketplaceInstallation).where(
+                select(MarketplaceInstallation)
+                .where(
                     MarketplaceInstallation.item_id.in_(items_by_id),
                     private_scope_predicate(MarketplaceInstallation, context),
                     installation_child_scope_predicate(context),
                 )
+                .order_by(*_installation_order(context))
             )
         )
         .scalars()
         .all()
     )
+
+    primary: dict[uuid.UUID, MarketplaceInstallation] = {}
+    for installation in installations:
+        if installation.item_id is not None:
+            primary.setdefault(installation.item_id, installation)
+    installations = list(primary.values())
 
     skill_ids = [
         installation.installed_skill_id

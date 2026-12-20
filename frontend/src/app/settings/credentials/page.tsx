@@ -56,6 +56,7 @@ const CREDENTIAL_PROVIDER_LABEL_KEYS: Record<string, string> = {
   foresttrip_account: 'providerLabels.foresttrip_account',
   google_genai: 'providerLabels.google_genai',
   google_search: 'providerLabels.google_search',
+  google_calendar_read_oauth2: 'providerLabels.google_calendar_read_oauth2',
   google_workspace_oauth2: 'providerLabels.google_workspace_oauth2',
   http_api_key: 'providerLabels.http_api_key',
   http_basic: 'providerLabels.http_basic',

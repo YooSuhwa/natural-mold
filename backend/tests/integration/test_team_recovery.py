@@ -148,7 +148,7 @@ async def test_interrupted_team_upgrade_preserves_legacy_decisions_and_explicit_
             ctx = OrgContext(uuid4(), uuid4(), uuid4())
             features: dict[str, JsonValue] = {TEAM_PARENT: False, TEAM_PEER: True}
             async with sessions() as db:
-                cid, aid = await seed_chat(db, ctx)
+                cid, aid = await seed_chat(db, ctx, before_moldy_marker=True)
                 org = await db.get_one(Organization, ctx.org_id)
                 org.settings = {"features": features}
                 common = {

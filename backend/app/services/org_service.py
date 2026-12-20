@@ -75,6 +75,9 @@ async def select_active_organization(
     user = await db.get(User, actor.id)
     if user is None:
         raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
+    from app.authz.moldy_private import invalidate_private_tabs
+
+    await invalidate_private_tabs(db, actor.id, getattr(actor, "login_session_id", None))
     user.last_active_org_id = org_id
     await db.commit()
     return context

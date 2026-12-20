@@ -41,6 +41,7 @@ export function ServerMessageQueueItem({
   apply,
   sameRunLabel,
   allowRestart = true,
+  allowEdit = true,
   sourceLabel,
   connection,
 }: {
@@ -52,6 +53,7 @@ export function ServerMessageQueueItem({
   readonly apply?: () => Promise<void>
   readonly sameRunLabel?: string
   readonly allowRestart?: boolean
+  readonly allowEdit?: boolean
   readonly sourceLabel?: string
   readonly actions: 'runtime' | 'server' | 'promoted'
   readonly connection?: { readonly waiting: boolean; readonly label: string }
@@ -65,8 +67,10 @@ export function ServerMessageQueueItem({
   const save = async () => {
     const trimmed = draft.trim()
     if (!trimmed) return
+    if (!allowEdit) return
     await controller.edit(id, editedMessage(trimmed))
-    setEditing(false)
+    const outcome = controller.getSnapshot().lastOperation
+    if (outcome.kind !== 'failed' || outcome.requestId !== id) setEditing(false)
   }
   const confirmSteer = (
     <Button
@@ -94,7 +98,7 @@ export function ServerMessageQueueItem({
       data-moldy-queue-item={id}
     >
       <div className="min-w-0 flex-1">
-        {editing ? (
+        {editing && allowEdit ? (
           <textarea
             value={draft}
             aria-label={labels.edit}
@@ -113,7 +117,7 @@ export function ServerMessageQueueItem({
         ) : (
           <span className="line-clamp-2 text-sm text-foreground">{text}</span>
         )}
-        {connection && !editing ? (
+        {connection && !(editing && allowEdit) ? (
           connection.waiting ? (
             <span className="mt-1 inline-flex" data-moldy-queue-connection-wait={id}>
               <StatusChip variant="needs_connection" label={connection.label} />
@@ -124,7 +128,7 @@ export function ServerMessageQueueItem({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        {editing ? (
+        {editing && allowEdit ? (
           <>
             <Button type="button" size="sm" onClick={() => void save()}>
               {labels.save}
@@ -144,7 +148,8 @@ export function ServerMessageQueueItem({
           </>
         ) : (
           <>
-            {sourceLabel || connection?.waiting ? null : actions !== 'promoted' && !steerArmed ? (
+            {sourceLabel || connection?.waiting || (!apply && !allowRestart) ? null : actions !==
+                'promoted' && !steerArmed ? (
               <Button
                 type="button"
                 size="sm"
@@ -209,13 +214,13 @@ export function ServerMessageQueueItem({
           </>
         )}
       </div>
-      {!editing && moreOpen ? (
+      {!(editing && allowEdit) && moreOpen ? (
         <div
           role="group"
           aria-label={labels.moreActions}
           className="flex basis-full flex-wrap justify-end gap-1 border-t border-border/50 pt-1.5"
         >
-          {sourceLabel ? null : (
+          {sourceLabel || !allowEdit ? null : (
             <Button
               type="button"
               size="sm"

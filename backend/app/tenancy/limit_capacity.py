@@ -29,6 +29,7 @@ from app.authz.usage_limit_queries import is_company_member_email
 from app.config import settings
 from app.database import is_postgres
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
+from app.models.moldy import PrivateTextSlot
 from app.models.organization import Tenant, TenantMember
 from app.tenancy.limit_usage import int_limit
 
@@ -52,7 +53,10 @@ async def active_run_count(db: AsyncSession, tenant_id: UUID) -> int:
         ConversationRun.tenant_id == tenant_id,
         ConversationRun.status.in_(RUN_ACTIVE_STATUSES),
     )
-    return int(await db.scalar(query) or 0)
+    slots = select(func.count()).where(
+        PrivateTextSlot.tenant_id == tenant_id, PrivateTextSlot.expires_at > func.now()
+    )
+    return int(await db.scalar(select(query.scalar_subquery() + slots.scalar_subquery())) or 0)
 
 
 async def require_member_capacity(db: AsyncSession, tenant_id: UUID) -> None:

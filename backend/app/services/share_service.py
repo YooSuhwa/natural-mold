@@ -280,6 +280,10 @@ async def load_share_with_conversation_and_agent(
 
             if not await can_read_thread(db, owner_context, conversation.id, public=True):
                 return None
+            from app.services.returned_turns import withdrawn_result_runs
+
+            if await withdrawn_result_runs(db, owner_context, conversation.id):
+                return None
             snapshot = await read_agent_tree(db, conversation.agent_id)
             assert_agent_tree_executable(snapshot, owner_context)
         except AppError:

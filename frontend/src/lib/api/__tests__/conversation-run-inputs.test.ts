@@ -30,6 +30,32 @@ describe('conversationRunInputsApi', () => {
     apiFetch.mockReset()
   })
 
+  it('distinguishes a feature from a versioned target and rejects mixed references', async () => {
+    const target = {
+      kind: 'agent',
+      id: '30e27f7e-b276-4eec-a124-e432d341ccd3',
+      revision: 'r1',
+      position: 1,
+    }
+    const feature = { kind: 'feature', operation: 'task.start', position: 0 }
+    const list = (refs: unknown[]) => ({
+      queue_paused: false,
+      items: [{ ...pendingInput, selection_refs: refs }],
+    })
+    apiFetch.mockResolvedValueOnce(list([feature, target]))
+    expect(
+      (await conversationRunInputsApi.list('conversation/one')).items[0].selection_refs,
+    ).toEqual([feature, target])
+    for (const invalid of [
+      { ...feature, id: target.id },
+      { kind: 'agent', position: 1 },
+      { ...target, position: 256 },
+    ]) {
+      apiFetch.mockResolvedValueOnce(list([invalid]))
+      await expect(conversationRunInputsApi.list('conversation/one')).rejects.toThrow()
+    }
+  })
+
   it('parses the authoritative queue list when the response is valid', async () => {
     apiFetch.mockResolvedValue({ queue_paused: false, items: [pendingInput] })
 

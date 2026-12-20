@@ -243,6 +243,7 @@ class OrganizationChatConfig(AgentConfig):
     """Org policy for an ordinary conversation, retained when its run config is cloned."""
 
     archive_days: int = field(kw_only=True)
+    main_output_limit: int | None = field(default=None, kw_only=True)
     memory_writes_allowed: bool = field(default=True, kw_only=True)
     user_profile_context: str = field(default="", repr=False, kw_only=True)
 

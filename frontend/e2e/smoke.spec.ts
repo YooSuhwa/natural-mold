@@ -3,6 +3,7 @@ import { designCases } from './helpers/design-states'
 import { designPages } from './helpers/design-routes'
 import { scriptedModelId } from './helpers/scripted-model'
 import { E2E_USER_NAME, expect, isRecord, loginApi, test } from './fixtures'
+import { openMainConversation } from './helpers/open-main-conversation'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? '8001'
@@ -59,11 +60,12 @@ test.describe('Smoke Test - Static Pages', () => {
   })
 
   test('/ - dashboard loads without errors', async ({ page, errors }) => {
-    await page.goto('/')
-    await page.waitForLoadState('domcontentloaded')
-
+    await openMainConversation(page)
     const main = page.getByRole('main')
-
+    const agents = main.getByRole('link', { name: '내 에이전트', exact: true })
+    await expect(agents).toHaveAttribute('href', '/agents')
+    await agents.click()
+    await expect(page).toHaveURL('/agents')
     await expect(page.getByRole('heading', { name: `${E2E_USER_NAME}님` })).toBeVisible()
     if (process.env.PW_SKIP_BACKEND !== '1') {
       const organization = page

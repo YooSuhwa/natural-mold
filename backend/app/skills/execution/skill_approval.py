@@ -4,7 +4,6 @@ import logging
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
-from uuid import UUID
 
 from fastapi import HTTPException
 from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
@@ -32,6 +31,7 @@ from app.models.skill_execution import SkillAction, SkillPlan, SkillPlanRun
 from app.services.document_studio import chat_draft
 from app.services.execution_contract.identity import ContractError
 from app.skills.execution import execution_plans as plans
+from app.skills.execution.approval_reference import approval_reference, waiting_plan
 from app.tools.keys import part_named, parts_of
 
 logger = logging.getLogger(__name__)
@@ -319,7 +319,7 @@ class PlannedApproval(GuardedApprovalMiddleware):
         plan = state["_checked_skills"].get(tool_call["id"])
         if plan:
             review["skill_call_id"] = tool_call["id"]
-            review["skill_plan"] = [str(plan.plan_id), plan.plan_digest]
+            review["skill_plan"] = approval_reference(plan)
             action["description"] = "이 요청에 한해 작업을 실행합니다."
             if plan.plan["quote"]:
                 action["cost_required"] = True
@@ -385,47 +385,22 @@ async def link_actions(db, row, payload):
             if ref:
                 raise ApprovalStale("stale")
             continue
+        call_id = config.get("skill_call_id") if isinstance(config, dict) else None
         if (
             not isinstance(config, dict)
-            or not isinstance(ref, list)
-            or len(ref) != 2
-            or not all(isinstance(x, str) for x in ref)
+            or not isinstance(call_id, str)
+            or not call_id
+            or call_id in linked
             or len(actions) != len(configs)
             or len(actions) != len(row.actions)
             or config.get("action_name") != action["name"]
             or config.get("allowed_decisions") != ["approve", "reject"]
             or config.get("session_consent_eligible")
-            or ref[0] in linked
         ):
             raise ApprovalStale("stale")
-        linked.add(ref[0])
-        try:
-            key = UUID(ref[0])
-        except ValueError as exc:
-            raise ApprovalStale("stale") from exc
-        plan = await db.get(SkillPlan, key, with_for_update=True)
-        if (
-            not plan
-            or plan.decision != "ASK"
-            or config.get("skill_call_id") != plan.call_id
-            or not await db.get(SkillPlanRun, (row.run_id, plan.plan_id))
-            or (
-                plan.tenant_id,
-                plan.org_id,
-                plan.user_id,
-                plan.conversation_id,
-                plan.plan_digest,
-                plan.state,
-            )
-            != (
-                row.tenant_id,
-                row.org_id,
-                row.subject_user_id,
-                row.conversation_id,
-                ref[1],
-                "waiting",
-            )
-        ):
+        linked.add(call_id)
+        plan = await waiting_plan(db, row, call_id, ref)
+        if plan is None:
             raise ApprovalStale("stale")
         try:
             plans.verify(plan, action["args"], action["name"])

@@ -110,6 +110,61 @@ describe('NotificationsBell', () => {
     await waitFor(() => expect(api.markAllRead).toHaveBeenCalled())
   })
 
+  it.each(['approval.requested', 'approval.expiring', 'approval.decided'] as const)(
+    'hides %s from delegated work until the server confirms access again',
+    async (kind) => {
+      const notice = item({
+        kind,
+        target: {
+          type: 'approval_request',
+          id: 'approval-1',
+          name: '조사 대상 이름',
+          accessible: true,
+        },
+        actor: null,
+        payload: { source: 'subagent', action_count: 1 },
+        link: '/approvals',
+      })
+      const granted = { items: [notice], has_more: false, next_cursor: null }
+      const denied = {
+        ...granted,
+        items: [
+          item({
+            ...notice,
+            target: { type: 'approval_request', id: null, name: null, accessible: false },
+            payload: {},
+            link: null,
+          }),
+        ],
+      }
+      const recheck = Promise.withResolvers<typeof denied>()
+      api.unreadCount.mockResolvedValue({ total: 1, by_org: {} })
+      api.list
+        .mockResolvedValueOnce(granted)
+        .mockReturnValueOnce(recheck.promise)
+        .mockResolvedValue(granted)
+      render(<NotificationsBell />)
+      const bell = await screen.findByRole('button', { name: '알림, 안읽음 1개' })
+      await userEvent.click(bell)
+      expect(await screen.findByText(/조사 대상 이름/)).toBeVisible()
+      await userEvent.keyboard('{Escape}')
+      await userEvent.click(bell)
+      await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2))
+      expect(screen.queryByText(/조사 대상 이름/)).toBeNull()
+      expect(document.querySelector('[data-notification-id="n-1"]')).toBeNull()
+      recheck.resolve(denied)
+      await waitFor(() =>
+        expect(document.querySelector('[data-notification-id="n-1"]')).not.toBeNull(),
+      )
+      expect(screen.queryByText(/조사 대상 이름/)).toBeNull()
+      expect(router.push).not.toHaveBeenCalled()
+      await userEvent.keyboard('{Escape}')
+      await userEvent.click(bell)
+      await userEvent.click(await screen.findByText(/조사 대상 이름/))
+      expect(router.push).toHaveBeenCalledWith('/approvals')
+    },
+  )
+
   it('opens a room approval through its assignment link and rechecks access on the next visit', async () => {
     const notice = item({
       kind: 'approval.requested',

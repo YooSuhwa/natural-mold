@@ -78,7 +78,8 @@ test('agent UI publication waits for operator approval and becomes listed', asyn
       },
       { onboarding: ONBOARDING_DISMISSED_FLAG, welcome: SUPER_USER_WELCOMED_FLAG },
     )
-    await page.goto('/')
+    await page.goto('/agents')
+    await expect(page.locator('[data-agents-ready="true"]')).toBeVisible()
     const card = page
       .getByRole('main')
       .locator('[data-slot="card"]')

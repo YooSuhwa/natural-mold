@@ -174,7 +174,10 @@ class RecoveryToolMiddleware(AgentMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        await _require_owner(_require_fence())
+        fence = _require_fence()
+        await _require_owner(fence)
+        if fence.result_notice is not None:
+            request = request.override(tools=[], tool_choice=None)
         return await handler(request)
 
     async def awrap_tool_call(
@@ -183,10 +186,30 @@ class RecoveryToolMiddleware(AgentMiddleware):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
         fence = _require_fence()
+        if fence.result_notice is not None:
+            raise ToolRecoveryBlocked("tool_receipt_conflict")
+        from app.agent_runtime import moldy_proposals
         from app.agent_runtime.delegated_child_control import active_child
+        from app.agent_runtime.moldy_platform import PlatformRead, invalid_main_arguments
         from app.agent_runtime.room_peer_tool import RoomPeerTool
         from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL
 
+        if (
+            type(request.tool) is PlatformRead
+            and request.tool.name == moldy_proposals.NAME
+            and (
+                not fence.main_proposals
+                or not fence.main_tool_owner
+                or active_child()
+                or not moldy_proposals.first_choice(request.state, request.tool_call)
+            )
+        ):
+            return ToolMessage(
+                name=request.tool.name,
+                tool_call_id=request.tool_call["id"],
+                status="error",
+                content='{"unavailable":true}',
+            )
         if (
             type(request.tool) is RoomPeerTool
             and request.tool_call.get("name") == ROOM_PEER_TOOL
@@ -244,6 +267,20 @@ class RecoveryToolMiddleware(AgentMiddleware):
                 await _require_owner(fence)
                 return await handler(request)
         call = _dispatch(request, fence)
+        if type(request.tool) is PlatformRead and invalid_main_arguments(
+            request.tool, call.tool_name, request.tool_call.get("args")
+        ):
+            await _require_owner(fence)
+            return ToolMessage(
+                name=call.tool_name,
+                tool_call_id=call.call_id,
+                status="error",
+                content=(
+                    '{"error":"invalid_main_arguments","started":false,'
+                    '"hint":"This call did not run. Do not repeat it. For drafting or editing, '
+                    'write the requested text directly. If information is missing, ask the user."}'
+                ),
+            )
         from app.team.tools import TeamTool, team_call
         from app.workflows.chat_tool import WorkflowChatTool, finished_chat_result
 

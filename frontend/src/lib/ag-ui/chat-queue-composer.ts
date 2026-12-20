@@ -1,24 +1,25 @@
 'use client'
 
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import {
   useAui,
   type AppendMessage,
   type Attachment,
   type CompleteAttachment,
-  type ComposerRuntimeState,
 } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { reportClientWarning } from '@/lib/logging/client-logger'
 import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
 import { isConnectionRequiredFailure } from '@/lib/chat/connection-required-signal'
+import type { QueueDraft as Draft } from './chat-queue-draft'
 import type { AgUiChatActions } from './chat-action-context'
 
 const isComplete = (attachment: Attachment): attachment is CompleteAttachment =>
   attachment.status.type === 'complete'
 
-type Draft = Pick<ComposerRuntimeState, 'text' | 'quote' | 'runConfig' | 'attachments'>
+const noSubscription = () => () => {}
+const idle = () => 'idle' as const
 
 function sameDraft(left: Draft, right: Draft) {
   return (
@@ -40,14 +41,32 @@ export function useAgUiQueueComposer(
   const gateNotice = useTranslations('chat.page.recovery')
   const active = useRef<AbortController | null>(null)
   const retry = useRef<{ draft: Draft; message: AppendMessage; steer: boolean } | null>(null)
-  const [sending, setSending] = useState<{ conversationId: string | null } | null>(null)
+  const state = actions?.queueDraftState
+  const policy = actions?.outputPolicyVersion
+  const pending = useSyncExternalStore(
+    state?.subscribe ?? noSubscription,
+    state?.getSnapshot ?? idle,
+    idle,
+  )
+
+  useLayoutEffect(() => {
+    if (!state || typeof pending === 'string' || !state.consume(pending)) return
+    if (pending.conversationId !== conversationId || pending.policy !== policy) return
+    const composer = aui.composer
+    if (!sameDraft(composer.getState(), pending.draft)) return
+    clearResourceContext?.()
+    composer.setText('', { origin: 'send' })
+    composer.setQuote(undefined)
+    void composer.clearAttachments().catch((error: unknown) => {
+      reportClientWarning('AgUiQueueComposer', 'Could not clear submitted attachments', error)
+    })
+  }, [aui, clearResourceContext, conversationId, pending, policy, state])
 
   useLayoutEffect(
     () => () => {
       active.current?.abort()
       active.current = null
       retry.current = null
-      setSending(null)
     },
     [aui, conversationId],
   )
@@ -59,9 +78,10 @@ export function useAgUiQueueComposer(
       const draft = composer.getState()
       const thread = aui.thread.getState()
       if (draft.isEmpty || draft.canSend === false || thread.isDisabled) return
+      if (!actions.queueDraftState.begin()) return
       const controller = new AbortController()
       active.current = controller
-      setSending({ conversationId })
+      let accepted = false
       try {
         let submission = retry.current
         if (!submission || steer !== submission.steer || !sameDraft(draft, submission.draft)) {
@@ -94,14 +114,8 @@ export function useAgUiQueueComposer(
           retry.current = submission
         }
         await actions.queueDraft(submission.message, steer)
-        if (controller.signal.aborted) return
-        retry.current = null
-        const current = composer.getState()
-        if (!sameDraft(current, draft)) return
-        clearResourceContext?.()
-        composer.setText('', { origin: 'send' })
-        composer.setQuote(undefined)
-        await composer.clearAttachments()
+        accepted = true
+        if (!controller.signal.aborted) retry.current = null
       } catch (error) {
         if (!controller.signal.aborted) {
           const gate = conversationGateFailureFromError(error)
@@ -116,14 +130,25 @@ export function useAgUiQueueComposer(
           }
         }
       } finally {
-        if (active.current === controller) {
-          active.current = null
-          setSending(null)
-        }
+        if (active.current === controller) active.current = null
+        actions.queueDraftState.finish(
+          accepted
+            ? {
+                conversationId,
+                policy: actions.outputPolicyVersion,
+                draft: {
+                  text: draft.text,
+                  quote: draft.quote,
+                  runConfig: draft.runConfig,
+                  attachments: draft.attachments.map(({ id }) => ({ id })),
+                },
+              }
+            : undefined,
+        )
       }
     },
-    [actions, aui, clearResourceContext, conversationId, gateNotice, t],
+    [actions, aui, conversationId, gateNotice, t],
   )
 
-  return { sendQueued, isSubmitting: sending !== null && sending.conversationId === conversationId }
+  return { sendQueued, isSubmitting: pending === 'sending' }
 }

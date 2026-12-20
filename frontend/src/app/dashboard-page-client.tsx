@@ -9,8 +9,8 @@ import { useTranslations, useLocale } from 'next-intl'
 import { useAgentSummaries } from '@/lib/hooks/use-agents'
 import { useSession } from '@/lib/auth/session'
 import { displayUserName } from '@/components/auth/UserAvatar'
-import { Button } from '@/components/ui/button'
-import { buttonVariants } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { DesignScope } from '@/components/ui/design-scope'
 import { SearchInput } from '@/components/shared/search-input'
 import {
   DropdownMenu,
@@ -45,6 +45,14 @@ function pickGreetingKey(date: Date = new Date()): GreetingKey {
 }
 
 export default function DashboardPage() {
+  return (
+    <DesignScope value="agents">
+      <AgentList />
+    </DesignScope>
+  )
+}
+
+function AgentList() {
   const t = useTranslations('dashboard')
   const locale = useLocale()
   const { data: agents, isLoading: agentsLoading, isError, error, refetch } = useAgentSummaries()
@@ -100,6 +108,8 @@ export default function DashboardPage() {
     <div
       tabIndex={0}
       role="region"
+      data-moldy-pilot="agents"
+      data-agents-ready={!agentsLoading && !isError ? true : undefined}
       aria-label={t('myAgents')}
       className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 sm:p-7"
     >
@@ -114,15 +124,21 @@ export default function DashboardPage() {
           )}
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
-          <Link href="/agents/new" className={buttonVariants()}>
+          <Link href="/agents/new" data-slot="button" className={buttonVariants()}>
             <MessageSquareIcon aria-hidden />
             {t('quickAction.conversational.label')}
           </Link>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            <Link href="/agents/new/manual" className="py-1 hover:underline">
+            <Link
+              href="/agents/new/manual"
+              className="inline-flex min-h-6 min-w-6 items-center py-1 hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            >
               {t('quickAction.manual.label')}
             </Link>
-            <Link href="/agents/new/template" className="py-1 hover:underline">
+            <Link
+              href="/agents/new/template"
+              className="inline-flex min-h-6 min-w-6 items-center py-1 hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            >
               {t('quickAction.template.label')}
             </Link>
             <ProductHelp />
@@ -155,7 +171,7 @@ export default function DashboardPage() {
                   placeholder={t('searchPlaceholder')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  containerClassName="min-w-0 flex-1 sm:flex-none"
+                  containerClassName="min-w-0 basis-full sm:basis-auto"
                   aria-label={t('searchPlaceholder')}
                   className="h-9 w-full text-sm sm:w-48"
                 />
@@ -231,6 +247,7 @@ export default function DashboardPage() {
         ) : (
           <EmptyState
             className="border-solid bg-card p-8"
+            kind="first-use"
             iconId="agent"
             title={t('empty.title')}
             description={t('empty.description')}

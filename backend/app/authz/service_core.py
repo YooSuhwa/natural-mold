@@ -7,8 +7,9 @@ enforce-mode code paths and the shadow recorder only; ``AuthzService``
 (``service.py``) adds the mode-aware route-facing helpers.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
+from itertools import batched
 from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
     from app.authz.outbox import TupleWriter
 
 _Answers = dict[tuple[str, str], bool]
+_AGENT_CHECK_WINDOW = 4 * 50
 
 
 def _utc_now() -> datetime:
@@ -162,9 +164,16 @@ class AuthzDecisions:
         consistency: Consistency = "MINIMIZE_LATENCY",
     ) -> _Answers:
         unique = list(dict.fromkeys(items))
-        queries = [self._query(p, permission, obj) for permission, obj in unique]
-        answers = await self._consulted().batch_check(queries, consistency=consistency)
-        return dict(zip(unique, answers, strict=True))
+        client = self._consulted()
+        pages: Iterable[Sequence[tuple[str, str]]] = (unique,)
+        if len(unique) > _AGENT_CHECK_WINDOW and all(obj.startswith("agent:") for _, obj in unique):
+            pages = batched(unique, _AGENT_CHECK_WINDOW)
+        answers: _Answers = {}
+        for page in pages:
+            checks = [self._query(p, permission, obj) for permission, obj in page]
+            decisions = await client.batch_check(checks, consistency=consistency)
+            answers.update(zip(page, decisions, strict=True))
+        return answers
 
     async def _vetoed(self, p: Principal, answers: _Answers) -> _Answers:
         revoked = await self._revoked(p, [obj for (_, obj), ok in answers.items() if ok])

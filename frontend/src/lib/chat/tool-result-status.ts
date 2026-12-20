@@ -1,3 +1,21 @@
+import type { ToolCallMessagePartProps } from '@assistant-ui/react'
+
+export function toolCallFailed({
+  isError,
+  providerMetadata,
+  toolName,
+  result,
+}: Pick<
+  ToolCallMessagePartProps<unknown, unknown>,
+  'isError' | 'providerMetadata' | 'toolName' | 'result'
+>) {
+  if (isError || toolResultFailed(toolName, result)) return true
+  const metadata = providerMetadata?.agui?.messageMetadata
+  if (!metadata || typeof metadata !== 'object' || !('moldy' in metadata)) return false
+  const moldy = metadata.moldy
+  return !!moldy && typeof moldy === 'object' && 'isError' in moldy && moldy.isError === true
+}
+
 export function studioReviewFailure(result: unknown) {
   if (typeof result !== 'string') return null
   const line = result.trimStart()

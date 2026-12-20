@@ -14,6 +14,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.agent_runtime.identity import AGENT_IDENTITY_FIXED, AGENT_IDENTITY_PER_USER
 from app.authz.conversation_agent_checks import current_authz
+from app.authz.moldy_tasks import self_history
 from app.authz.org_context import OrgContext, active_memberships
 from app.authz.principal import Principal
 from app.authz.scoping import private_scope_predicate
@@ -42,6 +43,8 @@ def job_follow_up_input_scope() -> ColumnElement[bool]:
 def job_history_candidates(
     context: OrgContext,
     authz: AuthzService,
+    *,
+    lock: bool = False,
 ) -> Select[tuple[UUID, UUID, UUID, UUID, str, UUID, UUID, str]]:
     child = aliased(Conversation)
     parent_agent, child_agent = aliased(Agent), aliased(Agent)
@@ -58,6 +61,17 @@ def job_history_candidates(
     user_active = (
         select(User.id).where(User.id == context.user_id, User.is_active.is_(True)).exists()
     )
+    delegation = (
+        select(AgentSubAgentLink.parent_agent_id)
+        .where(
+            AgentSubAgentLink.parent_agent_id == parent_agent.id,
+            AgentSubAgentLink.sub_agent_id == child_agent.id,
+            AgentSubAgentLink.link_status == "active",
+        )
+        .correlate(parent_agent, child_agent)
+    )
+    if lock:
+        delegation = delegation.with_for_update(read=True, nowait=True)
     query = (
         select(
             IndependentChatJob.id.label("job_id"),
@@ -75,13 +89,6 @@ def job_history_candidates(
         .join(child, child.id == IndependentChatJob.child_conversation_id)
         .join(parent_agent, parent_agent.id == IndependentChatJob.parent_agent_id)
         .join(child_agent, child_agent.id == IndependentChatJob.child_agent_id)
-        .join(
-            AgentSubAgentLink,
-            and_(
-                AgentSubAgentLink.parent_agent_id == parent_agent.id,
-                AgentSubAgentLink.sub_agent_id == child_agent.id,
-            ),
-        )
         .where(
             membership,
             user_active,
@@ -98,7 +105,12 @@ def job_history_candidates(
             child.agent_id == child_agent.id,
             child.agent_lifecycle_state == "active",
             child.source == INDEPENDENT_JOB_SOURCE,
-            AgentSubAgentLink.link_status == "active",
+            ((parent_agent.id != child_agent.id) & delegation.exists())
+            | (
+                (parent_agent.user_id == context.user_id)
+                & parent_agent.is_moldy_managed.is_(True)
+                & self_history(context, lock=lock)
+            ),
             parent_agent.archived_at.is_(None),
             child_agent.archived_at.is_(None),
             parent_agent.org_id == context.org_id,
@@ -113,7 +125,7 @@ def job_history_candidates(
         query = query.where(
             parent_agent.user_id == context.user_id, child_agent.user_id == context.user_id
         )
-    return query
+    return query.with_for_update(read=True, nowait=True) if lock else query
 
 
 async def readable_job_conversations(
@@ -133,6 +145,13 @@ async def readable_job_conversations(
     engine = authz or current_authz()
     candidates = (
         job_history_candidates(context, engine)
+        .outerjoin(
+            AgentSubAgentLink,
+            and_(
+                AgentSubAgentLink.parent_agent_id == IndependentChatJob.parent_agent_id,
+                AgentSubAgentLink.sub_agent_id == IndependentChatJob.child_agent_id,
+            ),
+        )
         .add_columns(
             IndependentChatJob.parent_conversation_id,
             IndependentChatJob.parent_run_id,

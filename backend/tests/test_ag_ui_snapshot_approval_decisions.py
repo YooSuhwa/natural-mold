@@ -15,7 +15,7 @@ from app.conversation_gate.message_tools import checked_tool_block
 from app.conversation_gate.policy import CompanyMinimum, GatePolicy
 from app.conversation_gate.snapshot import protect_snapshot
 from app.models.conversation_run import ConversationRun
-from app.schemas.ag_ui_snapshot import AgUiSnapshot, AgUiSnapshotMessageLink
+from app.schemas.ag_ui_snapshot import AgUiSnapshot, AgUiSnapshotMessageLink, SkillOutcome
 from app.services.ag_ui_snapshot_approval_decisions import match_approval_decisions
 from app.services.ag_ui_snapshot_assembly import AssembledSnapshot, Row
 from app.services.ag_ui_snapshot_decision_ledger import (
@@ -122,6 +122,7 @@ class Transcript:
         revoked: bool = False,
         issuances: dict[str, ApprovalIssuance] | None = None,
         evidence: dict[UUID, dict[str, str]] | None = None,
+        skill_results: dict[UUID, dict[str, SkillOutcome | None]] | None = None,
     ) -> list[Row]:
         visibility = ChildVisibility(
             False, frozenset(), frozenset() if revoked else frozenset({NAMESPACE})
@@ -137,8 +138,63 @@ class Transcript:
             interrupt_owners={self.parent.id: self.owners},
             approval_arguments=evidence,
             issuances=issuances,
+            skill_results=skill_results,
         )
         return [row.model_dump(mode="json", by_alias=True, exclude_none=True) for row in result]
+
+
+@pytest.mark.parametrize(
+    ("variant", "expected"),
+    [
+        ("received", "completed"),
+        ("failed", "failed"),
+        ("missing", None),
+        ("not_final", None),
+        ("replayed", None),
+        ("wrong_run", None),
+        ("wrong_message", None),
+        ("wrong_call", None),
+        ("wrong_tool", None),
+        ("rejected", None),
+        ("child", None),
+    ],
+)
+def test_skill_outcome_requires_the_exact_resumed_root_result(
+    transcript: Transcript, variant: str, expected: str | None
+) -> None:
+    from app.services.ag_ui_snapshot_journal import SnapshotRunReplay
+
+    child = variant == "child"
+    name = NAME if variant == "wrong_tool" else "execute_in_skill"
+    args = {"command": PRIVATE}
+    call = transcript.issuer("plan", args, name=name, owner=transcript.child if child else None)
+    choice = transcript.ledger(
+        "i", [(name, args, "reject" if variant == "rejected" else "approve")], child=child
+    )
+    replay = SnapshotRunReplay(
+        visibility=ChildVisibility(False, frozenset(), frozenset()),
+        tool_continuations=tuple(transcript.continuations),
+    )
+    frame: Row = {
+        "type": "TOOL_CALL_END" if variant == "not_final" else "TOOL_CALL_RESULT",
+        "toolCallId": call if variant != "wrong_call" else "other",
+        "messageId": (
+            ag_ui_v1_issuance.public_tool_result_id(call) if variant != "wrong_message" else "other"
+        ),
+        "content": PRIVATE,
+        "metadata": {"moldy": {"isError": variant == "failed"}},
+    }
+    if child:
+        frame["subagentRunId"] = transcript.child
+    if variant != "missing":
+        replay.observe_skill_result(frame)
+    if variant == "replayed":
+        replay.observe_skill_result(frame)
+    owner = transcript.parent.id if variant == "wrong_run" else transcript.resumed.id
+    [decision] = transcript.decisions(choice, skill_results={owner: replay.skill_results})
+    assert decision.get("skillOutcome") == expected
+    assert PRIVATE not in str(decision)
+    assert PRIVATE not in str(replay.skill_results)
 
 
 @pytest.fixture

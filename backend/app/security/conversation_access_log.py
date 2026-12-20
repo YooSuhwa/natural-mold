@@ -27,6 +27,7 @@ def room_log_route(path: str) -> str | None:
 def private_log_route(template: str) -> bool:
     return (
         template in (COMPANY_POLICY, COMPANY_PREVIEW)
+        or template.startswith("/api/moldy/private/")
         or template.startswith(AG_UI_ROOT + "/")
         or room_log_route(template) is not None
     )
@@ -38,7 +39,9 @@ class ConversationAccessFilter(logging.Filter):
         if not isinstance(args, tuple) or len(args) != 5 or not isinstance(args[2], str):
             return True
         path = args[2].partition("?")[0]
-        if _AG_UI_PATH.match(path):
+        if path.startswith("/api/moldy/private/"):
+            route = "/api/moldy/private"
+        elif _AG_UI_PATH.match(path):
             route = AG_UI_ROOT
         elif match := _POLICY_PATH.fullmatch(path):
             route = COMPANY_PREVIEW if match[1] else COMPANY_POLICY

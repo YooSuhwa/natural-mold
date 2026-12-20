@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Sequence
+from datetime import datetime
+from typing import NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.agent_access import (
@@ -26,12 +28,20 @@ from app.authz.agent_access import (
     visible_agent_ids,
 )
 from app.authz.agent_preference_scope import favorites_of
-from app.authz.agent_projection_scope import AgentPresentation, load_agent_presentation
+from app.authz.agent_projection_scope import (
+    AgentPresentation,
+    load_agent_presentation,
+    personal_agent_activity_scope,
+)
+from app.authz.moldy_scope import has_managed_chat, unmanaged_agent
 from app.authz.org_context import OrgContext
+from app.authz.private_actor import require_private_actor
+from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService
 from app.error_codes import agent_not_found
 from app.exceptions import AppError
-from app.models.agent import Agent
+from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
+from app.models.conversation import Conversation
 from app.schemas.agent import AgentResponse, AgentSummaryResponse
 from app.schemas.agent_access import (
     AgentAccessResponse,
@@ -140,6 +150,16 @@ async def present_agent(
     row = await require_agent(
         db, authz, ctx, agent_id, "can_run", legacy=legacy, not_found=agent_not_found()
     )
+    if row.is_moldy_managed:
+        if not is_owner(row, ctx) or not await has_managed_chat(db, ctx, row.id):
+            raise agent_not_found()
+        return AgentRunnerView(
+            id=row.id,
+            name=row.name,
+            owner_id=row.user_id,
+            my_level=access_level(["can_run"]),
+            my_permissions=["can_run"],
+        )
     if presentation is None:
         presentation = await _shared_presentation(db, ctx, row)
     base = _base(to_response, presentation)
@@ -185,6 +205,79 @@ async def list_agent_views(
     return items
 
 
+class AgentSearchEntry(NamedTuple):
+    id: uuid.UUID
+    name: str
+    description: str | None
+    updated_at: datetime
+    last_used_at: datetime | None
+
+
+async def search_entries(
+    db: AsyncSession,
+    authz: AuthzService,
+    ctx: OrgContext,
+    priority: Callable[[AgentSearchEntry], tuple[int, float] | None],
+    needed: int | None,
+) -> list[AgentSearchEntry]:
+    """Check enough ranked matches to fill the visible page, including its lookahead."""
+    await require_private_actor(db, ctx)
+    scope = (
+        private_scope_predicate(Agent, ctx)
+        if authz.mode == "legacy"
+        else Agent.id.in_(await candidate_agent_ids(db, ctx))
+    )
+    activity = (
+        select(Conversation.agent_id, func.max(Conversation.updated_at).label("last_used_at"))
+        .where(personal_agent_activity_scope(ctx))
+        .group_by(Conversation.agent_id)
+        .subquery()
+    )
+    rows = await db.execute(
+        select(
+            Agent.id,
+            Agent.user_id,
+            Agent.name,
+            Agent.description,
+            Agent.updated_at,
+            activity.c.last_used_at,
+        )
+        .outerjoin(activity, Agent.id == activity.c.agent_id)
+        .where(
+            scope,
+            Agent.tenant_id == ctx.tenant_id,
+            Agent.org_id == ctx.org_id,
+            Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            Agent.archived_at.is_(None),
+            unmanaged_agent(),
+            Agent.status == "active",
+        )
+    )
+    entries: dict[uuid.UUID, AgentSearchEntry] = {}
+    ordering: dict[uuid.UUID, tuple[int, float, uuid.UUID]] = {}
+    owned: set[uuid.UUID] = set()
+    for key, owner, label, description, changed, used in rows:
+        entry = AgentSearchEntry(key, label, description, changed, used)
+        order = priority(entry)
+        if order is None:
+            continue
+        entries[key] = entry
+        ordering[key] = (*order, key)
+        if owner == ctx.user_id:
+            owned.add(key)
+    if authz.mode == "legacy":
+        return list(entries.values())
+    if needed and authz.enforces("agent") and len(entries) > 2 * needed:
+        ranked = sorted(entries, key=ordering.__getitem__)[: 2 * needed]
+        visible = await visible_agent_ids(
+            authz, ctx, ranked, legacy=[k for k in ranked if k in owned]
+        )
+        if len(visible) >= needed:
+            return [entries[key] for key in visible[:needed]]
+    visible = await visible_agent_ids(authz, ctx, list(entries), legacy=list(owned))
+    return [entries[key] for key in visible]
+
+
 async def list_summary_views(
     db: AsyncSession,
     authz: AuthzService,
@@ -193,7 +286,8 @@ async def list_summary_views(
 ) -> list[AgentSummaryItem]:
     """``GET /api/agents/summary`` outside legacy mode, with ``my_permissions``."""
     owned = [row["id"] for row in legacy]
-    shared_ids = [i for i in await candidate_agent_ids(db, ctx) if i not in set(owned)]
+    owned_ids = set(owned)
+    shared_ids = [i for i in await candidate_agent_ids(db, ctx) if i not in owned_ids]
     kept = await visible_agent_ids(authz, ctx, [*owned, *shared_ids], legacy=owned)
     rows: Sequence[dict] = legacy
     if authz.enforces("agent"):

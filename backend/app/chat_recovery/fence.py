@@ -6,9 +6,9 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from langgraph.errors import GraphBubbleUp
 from sqlalchemy import Select, select
@@ -37,6 +37,12 @@ class ExecutionPermissionChanged(RunOwnershipLost):
     """The owner must stop and record a failure, subject to its original fence."""
 
 
+class MainRetry(NamedTuple):
+    input_id: str
+    failed_input_id: str
+    failed_run_id: str
+
+
 @dataclass(frozen=True, slots=True)
 class RunFence:
     run_id: uuid.UUID
@@ -56,6 +62,16 @@ class RunFence:
     resume_parent: uuid.UUID | None = None
     chat_resume: bool = False
     fork_source: str | None = None
+    main_tool_owner: uuid.UUID | None = None
+    main_proposals: bool = field(default=False, kw_only=True)
+    result_notice: str | None = None
+    return_sources: tuple[str, ...] | None = None
+    selection_input_id: str | None = field(default=None, kw_only=True)
+    main_model_id: str | None = field(default=None, kw_only=True)
+    main_output_limit: tuple[str, int] | None = field(default=None, kw_only=True)
+    retry_origin: MainRetry | None = field(default=None, kw_only=True)
+    turn_input_id: str | None = None
+    reference_input_id: str | None = None
 
     def matches_chat_resume(self, cfg: AgentConfig, run_id: str | None) -> bool:
         """Only the admitted continuation may deliver a decision to its existing thread."""
@@ -72,12 +88,24 @@ class RunFence:
         )
 
     def with_config(self, cfg: AgentConfig) -> RunFence:
+        from app.agent_runtime.runtime_config import OrganizationChatConfig
         from app.authz.execution_pins import credential_pins
 
         children = cfg.child_spend_models
         return replace(
             self,
             credentials=credential_pins(cfg),
+            main_model_id=cfg.model_id if self.return_sources is not None else None,
+            main_output_limit=(
+                (cfg.model_name, cfg.main_output_limit)
+                if self.return_sources is not None
+                and cfg.model_id
+                and isinstance(cfg, OrganizationChatConfig)
+                and cfg.provider == "openai_compatible"
+                and not cfg.model_fallback_chain
+                and cfg.main_output_limit
+                else None
+            ),
             child_credentials=tuple(
                 (child.agent_id, child.credentials) for child in children.values() if child.agent_id
             ),
@@ -129,6 +157,9 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         and run.tenant_id
     ):
         raise RunOwnershipLost("Missing chat run ownership")
+    metadata = run.metadata_json or {}
+    current = metadata.get("queue_input_id")
+    origin = metadata.get("moldy_retry_origin")
     return RunFence(
         run.id,
         run.worker_instance_id,
@@ -138,6 +169,36 @@ def fence_for_run(run: ConversationRun) -> RunFence:
         run.conversation_id,
         run.started_at,
         run.execution_contract_version,
+        reference_input_id=((run.metadata_json or {}).get("moldy_turn_references") or {}).get(
+            "input_id"
+        ),
+        turn_input_id=(run.metadata_json or {}).get("moldy_selection_input")
+        if (run.metadata_json or {}).get("moldy_turn_instructions")
+        else None,
+        selection_input_id=(run.metadata_json or {}).get("moldy_selection_input"),
+        retry_origin=MainRetry(current, origin[0], origin[1])
+        if isinstance(origin, list)
+        and isinstance(current, str)
+        and len(origin) == 2
+        and all(isinstance(item, str) for item in origin)
+        else None,
+        return_sources=tuple((run.metadata_json or {})["moldy_return_sources"])
+        if "moldy_return_sources" in (run.metadata_json or {})
+        else None,
+        result_notice=(run.metadata_json or {}).get("moldy_result_notice"),
+        main_proposals=(run.metadata_json or {}).get("moldy_proposals_v1") is True
+        and run.source == "chat",
+        main_tool_owner=(
+            run.agent_id
+            if (run.metadata_json or {}).get("moldy_main_tools_v1") is True
+            and (run.metadata_json or {}).get("moldy_platform_read")
+            and not (run.metadata_json or {}).get("inbox_source")
+            and not (run.metadata_json or {}).get("moldy_result_notice")
+            and run.run_source == "CHAT"
+            and run.source in ("chat", "resume")
+            and run.execution_contract_version == 1
+            else None
+        ),
         skill_policy_mode=(run.metadata_json or {}).get("skill_policy_mode", "legacy"),
         resume_parent=run.parent_run_id if run.source == "resume" else None,
         company_search=(run.metadata_json or {}).get("search_version") == 2,
@@ -238,6 +299,49 @@ async def lock_current_output(
 async def authorize_boundary(
     db: AsyncSession, fence: RunFence, action: str, *, participant_path: str | None = None
 ) -> None:
+    if fence.result_notice is not None:
+        from app.authz.conversation_input_scope import owned_input_predicate
+        from app.exceptions import AppError
+        from app.models.conversation_run_input import ConversationRunInput
+        from app.services.moldy_results import verify_admission
+
+        if (
+            fence.contract_version != 1
+            or action not in {"model", "publish"}
+            or participant_path not in (None, "root")
+        ):
+            raise ExecutionPermissionChanged("Result turns are read-only")
+        item = await db.scalar(
+            select(ConversationRunInput)
+            .where(
+                owned_input_predicate(fence.tenant),
+                ConversationRunInput.conversation_id == fence.conversation_id,
+                ConversationRunInput.run_id == fence.run_id,
+                ConversationRunInput.id == uuid.UUID(fence.result_notice),
+                ConversationRunInput.status == "claimed",
+                ConversationRunInput.execution_request_id.is_not(None),
+            )
+            .execution_options(populate_existing=True)
+        )
+        if item is None:
+            raise ExecutionPermissionChanged("Result delivery no longer active")
+        try:
+            await verify_admission(db, fence.tenant, item)
+        except AppError as exc:
+            if exc.status >= 500:
+                raise ExecutionAuthorityUnavailable(
+                    "Result authority temporarily unavailable"
+                ) from exc
+            raise ExecutionPermissionChanged("Result access changed") from exc
+    if fence.return_sources is not None:
+        from app.services.returned_turns import returned_turns
+
+        scope = await returned_turns(db, fence.tenant, fence.conversation_id)
+        if (
+            fence.run_id in scope.denied
+            or tuple(scope.readable(fence.run_id)) != fence.return_sources
+        ):
+            raise ExecutionPermissionChanged("Result access changed")
     if fence.contract_version is None:
         return
     from app.authz.execution_access import Pins, check_access
@@ -292,3 +396,127 @@ async def authorize_boundary(
         raise ExecutionAuthorityUnavailable("Execution authority temporarily unavailable")
     if not decision.allowed:
         raise ExecutionPermissionChanged("Execution permission changed")
+
+
+async def _recheck_selection(db: AsyncSession, fence: RunFence) -> None:
+    if fence.selection_input_id is None or fence.turn_input_id is not None:
+        return
+    from fastapi import HTTPException
+
+    from app.agent_runtime.moldy_platform import ReadRequest
+    from app.exceptions import AppError
+    from app.services.moldy_platform import read
+
+    run = await lock_run_fence(db, fence)
+    if (run.metadata_json or {}).get("moldy_selection_input") != fence.selection_input_id:
+        raise ExecutionPermissionChanged("Selection changed")
+    try:
+        result = await read(db, run, ReadRequest(kind="selected"))
+    except (AppError, HTTPException) as exc:
+        status = exc.status if isinstance(exc, AppError) else exc.status_code
+        if status >= 500:
+            raise ExecutionAuthorityUnavailable("Selection check unavailable") from exc
+        raise ExecutionPermissionChanged("Selection changed") from exc
+    except ValueError as exc:
+        raise ExecutionPermissionChanged("Invalid selection") from exc
+    if not result.get("items"):
+        raise ExecutionPermissionChanged("Selection unavailable")
+
+
+async def visible_main_messages(fence: RunFence) -> frozenset[str] | None:
+    """Use committed branch ownership to discard withdrawn turns before selecting context."""
+    from langchain_core.messages import HumanMessage
+
+    from app.authz.conversation_scope import require_private_conversation
+    from app.services.ag_ui_snapshot_history import load_snapshot_history
+    from app.services.returned_turns import returned_turns
+
+    ctx, cid = fence.tenant, fence.conversation_id
+    async with open_run_session(fence) as db:
+        if fence.return_sources is not None:
+            from fastapi import HTTPException
+
+            from app.exceptions import AppError
+            from app.services.moldy_models import check_running_model
+
+            try:
+                await check_running_model(db, ctx, cid, fence.main_model_id)
+            except (AppError, HTTPException) as exc:
+                status = exc.status if isinstance(exc, AppError) else exc.status_code
+                if status >= 500:
+                    raise ExecutionAuthorityUnavailable("Model check unavailable") from exc
+                raise ExecutionPermissionChanged("Model access changed") from exc
+        scope = await returned_turns(db, ctx, cid)
+        if (
+            fence.return_sources is not None
+            and tuple(scope.readable(fence.run_id)) != fence.return_sources
+        ):
+            raise ExecutionPermissionChanged("Task result permission changed")
+        if not scope.denied:
+            await _recheck_selection(db, fence)
+            return None
+        if fence.run_id in scope.denied - scope.questions:
+            raise ExecutionPermissionChanged("Task result permission changed")
+        conversation = await require_private_conversation(db, cid, ctx)
+        branch = conversation.active_branch_checkpoint_id
+        history = await load_snapshot_history(db, conversation, ctx)
+        visible: set[str] = set()
+        tainted = False
+        for ref in history.messages:
+            owner = history.checkpoint_run_ids.get(ref.checkpoint_id or "")
+            message = ref.message
+            if owner is None:
+                tainted = True
+                continue
+            if tainted and owner != fence.run_id:
+                continue
+            if owner in scope.denied and not (
+                owner == fence.run_id
+                and owner in scope.questions
+                and isinstance(message, HumanMessage)
+                and not message.name
+            ):
+                continue
+            mid = message.get("id") if isinstance(message, dict) else message.id
+            if isinstance(mid, str) and mid:
+                visible.add(mid)
+        current = await require_private_conversation(db, cid, ctx)
+        if current.active_branch_checkpoint_id != branch or scope != await returned_turns(
+            db, ctx, cid
+        ):
+            raise ExecutionPermissionChanged("Conversation changed during restoration")
+        await _recheck_selection(db, fence)
+        return frozenset(visible)
+
+
+async def current_instructions(fence: RunFence) -> list[str]:
+    from app.exceptions import AppError
+    from app.services.execution_contract.identity import ContractError
+    from app.services.moldy_turn_skills import instructions
+
+    async with open_run_session(fence) as db:
+        try:
+            return await instructions(db, fence)
+        except (AppError, ContractError, UnicodeError) as exc:
+            raise ExecutionPermissionChanged("Selected instructions are unavailable") from exc
+
+
+async def current_references(fence: RunFence) -> str:
+    from fastapi import HTTPException
+
+    from app.exceptions import AppError
+    from app.services.chat_resource_context_errors import ResourceContextNotFoundError
+    from app.services.execution_contract.identity import ContractError
+    from app.services.moldy_turn_references import references
+
+    async with open_run_session(fence) as db:
+        try:
+            return await references(db, fence)
+        except (
+            AppError,
+            ContractError,
+            HTTPException,
+            ResourceContextNotFoundError,
+            ValueError,
+        ) as exc:
+            raise ExecutionPermissionChanged("Selected references are unavailable") from exc

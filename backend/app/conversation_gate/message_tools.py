@@ -17,6 +17,16 @@ _CHUNKS = ("tool_call_chunk", "server_tool_call_chunk")
 _MAX_CALLS = 256
 
 
+async def check_reference_ids(policy: GatePolicy, refs: Mapping[object, object]) -> None:
+    if len(refs) > _MAX_CALLS:
+        raise GateRejected(GateReason.LIMIT_EXCEEDED)
+    for key in refs:
+        if type(key) is not str or not _CALL_ID.fullmatch(key):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        if await inspect_text(policy, key, identifier="runtime", direction="egress") != key:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+
+
 async def checked_tool_block(
     policy: GatePolicy, block: Mapping[str, object], *, delta: bool = False
 ) -> dict[str, str]:

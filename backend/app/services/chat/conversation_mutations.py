@@ -67,8 +67,10 @@ async def set_active_branch(db: AsyncSession, target: ConversationBranchMutation
     row = await lock_private_conversation(db, target.conversation_id, target.context)
     if row.active_branch_checkpoint_id != target.checkpoint_id:
         from app.services.ag_ui_delivery_scope import require_mutable_branch
+        from app.services.moldy_context import record_main_branch
 
         await require_mutable_branch(db, row.id)
+        await record_main_branch(db, row, target.checkpoint_id)
     if target.checkpoint_id is not None and row.active_branch_checkpoint_id != target.checkpoint_id:
         from app.services.conversation_goal_service import pause_goal_for_history_change
 

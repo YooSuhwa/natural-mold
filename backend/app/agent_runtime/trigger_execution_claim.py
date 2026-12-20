@@ -19,7 +19,7 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof, lock_row
 from app.authz.runtime_access_planner import RuntimeAccessPlan
-from app.authz.trigger_scope import require_trigger_actor
+from app.authz.trigger_scope import personal_trigger_predicate, require_trigger_actor
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
@@ -66,19 +66,38 @@ async def claim_trigger_run(
             LockClass.TRIGGER,
             trigger_uuid,
             select(AgentTrigger)
-            .where(AgentTrigger.id == trigger_uuid, AgentTrigger.agent_id == trigger.agent_id)
-            .with_for_update(),
+            .where(
+                personal_trigger_predicate(context),
+                AgentTrigger.id == trigger_uuid,
+                AgentTrigger.agent_id == trigger.agent_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True),
         )
         if trigger is None:
             return None
-        if firing_id is not None:
-            accepted = await db.get(AgentTriggerRun, firing_id)
+        briefing = "moldy_calendar_v1" in trigger.schedule_config
+        if firing_id is not None and not briefing:
+            accepted = await db.get(AgentTriggerRun, firing_id, populate_existing=True)
             if accepted is not None:
-                return accepted
+                return accepted if accepted.trigger_id == trigger_uuid else None
         use_runtime_link_view(db)
         agent = await chat_service.get_agent_with_tools(db, trigger.agent_id, context)
         if agent is None:
             return None
+        if agent.is_moldy_managed is True or briefing:
+            from app.agent_runtime.trigger_calendar import job_clock
+
+            if agent.is_moldy_managed is not True:
+                return None
+            return await trigger_service.fire_briefing(
+                db,
+                context,
+                trigger,
+                job_clock().get("calendar", {}),
+                force=force,
+                firing_id=firing_id,
+            )
         blocked_links = await broken_required(db, agent.id)
         runtime = await chat_service.prepare_authorized_runtime(
             agent, path="trigger", context=context, db=db, identity=None

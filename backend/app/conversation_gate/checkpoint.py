@@ -27,9 +27,11 @@ from langgraph.checkpoint.base import (
 from langgraph.checkpoint.serde.types import ERROR, INTERRUPT, RESUME, TASKS, _DeltaSnapshot
 from langgraph.types import Overwrite
 
+from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
+from app.conversation_gate.message_tools import check_reference_ids
 from app.conversation_gate.model_messages import safe_message
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_approval_checkpoint import (
@@ -61,6 +63,7 @@ from app.conversation_gate.room_question_checkpoint import (
 )
 from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 from app.conversation_gate.stream_text import checked_message_text
+from app.conversation_gate.tool_repair import repair_write
 from app.conversation_gate.web_content import checked_web_channel
 from app.schemas.conversation_graph_input import (
     STEER_INPUT_MARKER,
@@ -72,7 +75,7 @@ from app.schemas.conversation_graph_input import (
 _MAX_ITEMS = 512
 _PROGRESS_BYTES = 256 * 1024
 _MAX_INSPECTION_WINDOWS = 4
-_TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads"}
+_TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads", "skill_plans"}
 _MEMORY_NODE = "MemoryMiddleware.before_agent"
 _TODO_NODE = "TodoListMiddleware.after_model"
 
@@ -85,6 +88,22 @@ def _require(condition: bool) -> None:
 def _bounded(items: Any) -> None:
     if len(items) > _MAX_ITEMS:
         raise GateRejected(GateReason.LIMIT_EXCEEDED)
+
+
+async def _checked_skill_refs(policy: GatePolicy, value: Any) -> dict[str, list[str]]:
+    """Keep run-bound IDs. PlannedApproval reauthorizes and verifies the DB plan."""
+    if type(value) is not dict:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    await check_reference_ids(policy, value)
+    checked: dict[str, list[str]] = {}
+    for call_id, ref in value.items():
+        if type(ref) is not list or len(ref) != 2:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        plan_id, digest = ref
+        _require(type(plan_id) is str and UUID(_uuid(plan_id)).version == 4)
+        _require(type(digest) is str and re.fullmatch("[0-9a-f]{64}", digest) is not None)
+        checked[call_id] = [plan_id, digest]
+    return checked
 
 
 def _checked_steer_receipt(value: Any, run_id: str | None) -> dict[str, Any]:
@@ -137,9 +156,11 @@ def _approval_dispatch_paths(graph: Any, approval_nodes: set[str]) -> frozenset[
 
 
 def _previous_run_state(
-    saved: CheckpointTuple, nodes: set[str]
+    saved: CheckpointTuple, nodes: set[str], *, skill_resume: bool = False
 ) -> tuple[Checkpoint, list[PendingWrite]]:
     omitted = _TOOL_WORKING_STATE | {"memory_contents", STEER_RECEIPTS_CHANNEL}
+    if skill_resume:
+        omitted.discard("skill_plans")
     retired_memory = _MEMORY_NODE not in nodes
     if retired_memory:
         omitted.add(f"branch:to:{_MEMORY_NODE}")
@@ -445,6 +466,16 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 _require(isinstance(content, str))
                 _require(await checked_message_text(self.policy, path, direction="ingress") == path)
                 safe[path] = await checked_message_text(self.policy, content, direction="ingress")
+        elif key == "skill_plans" and value is not None:
+            _require(self.policy.surface == "web_chat" and self.run_id is not None)
+            _require(bool(self._web_tools & {"execute_in_skill", "export_saved_pdf"}))
+            _require(
+                bool(
+                    self._nodes
+                    & {"PrepareSkills.after_model", "GuardedApprovalMiddleware.after_model"}
+                )
+            )
+            safe = await _checked_skill_refs(self.policy, value)
         elif (
             self._web_tools
             and key in (INTERRUPT, RESUME, TASKS, "hitl_edited_tool_calls", "todos", "files")
@@ -553,7 +584,20 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         pending = saved.pending_writes or []
         metadata = self._metadata(saved.metadata)
         if self.run_id is None or metadata.get("moldy_run_id") != self.run_id:
-            checkpoint, pending = _previous_run_state(saved, self._nodes)
+            fence = current_run_fence()
+            skill_resume = (
+                self.policy.surface == "web_chat"
+                and fence is not None
+                and fence.chat_resume
+                and fence.contract_version == 1
+                and fence.skill_policy_mode == "enforce"
+                and fence.tenant.tenant_id == self.policy.tenant_id
+                and str(fence.conversation_id) == self.thread_id
+                and str(fence.run_id) == self.run_id
+                and fence.resume_parent is not None
+                and str(fence.resume_parent) == metadata.get("moldy_run_id")
+            )
+            checkpoint, pending = _previous_run_state(saved, self._nodes, skill_resume=skill_resume)
         async with _inspection() as budget:
             safe = saved._replace(
                 checkpoint=await self._checkpoint(checkpoint, budget, history=True),
@@ -646,6 +690,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             )
         )
         _bounded(writes)
+        if self.policy.surface == "web_chat":
+            writes = [(k, repair_write(task_path, k, v)) for k, v in writes]
         for key, value in writes:
             if key == "messages" and self._room_news is not None:
                 check_news_result_source(value, task_path, self._room_news)

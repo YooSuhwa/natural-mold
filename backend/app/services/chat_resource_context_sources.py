@@ -16,6 +16,7 @@ from app.authz.conversation_scope import readable_conversation
 from app.authz.org_context import OrgContext
 from app.authz.resource_context_scope import authorize_context_skill
 from app.authz.scoping import private_scope_predicate
+from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.models.skill import AgentSkillLink, Skill
@@ -48,6 +49,7 @@ class LoadedResource:
     path: Path | None
     binary_size: int | None = None
     source_conversation: uuid.UUID | None = None
+    description: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +155,11 @@ async def load_skill_source(
         from app.skills.intake.evidence import verify
 
         await verify(db, scope.context, skill)
+        managed = await db.scalar(select(Agent.is_moldy_managed).where(Agent.id == scope.agent_id))
+        if managed is None:
+            raise ResourceContextNotFoundError()
+        if managed:
+            return await _description(db, scope, reference, skill)
     path = _skill_entry_path(skill)
     if skill is None or path is None or not await run_in_threadpool(path.is_file):
         raise ResourceContextNotFoundError()
@@ -169,6 +176,37 @@ async def load_skill_source(
         source_version=source_version,
         content_sha256=digest,
         path=path,
+    )
+
+
+async def _description(
+    db: AsyncSession, scope: ResourceContextScope, reference: ChatResourceReference, skill: Skill
+) -> LoadedResource:
+    from app.authz.moldy_references import reference_pin
+    from app.conversation_gate.ingress import inspect_text
+    from app.conversation_gate.policy import read_private_text_policy
+    from app.schemas.chat_resource_context import MAX_RESOURCE_CONTEXT_ITEM_BYTES
+    from app.services.chat_resource_context_errors import ResourceContextLimitError
+
+    pin = await reference_pin(db, scope.context, scope.agent_id, scope.conversation_id, skill.id)
+    if not pin or not (skill.description or "").strip():
+        raise ResourceContextNotFoundError()
+    policy = await read_private_text_policy(db, scope.context.tenant_id)
+    label = await inspect_text(policy, skill.name, direction="egress")
+    description = await inspect_text(policy, skill.description or "", direction="egress")
+    size = len(description.encode())
+    if size > MAX_RESOURCE_CONTEXT_ITEM_BYTES:
+        raise ResourceContextLimitError(size, MAX_RESOURCE_CONTEXT_ITEM_BYTES)
+    revision = skill.current_revision_id or skill.content_hash
+    digest = hashlib.sha256(description.encode()).hexdigest()
+    return LoadedResource(
+        reference=reference,
+        resolved_label=label,
+        mime_type="text/plain",
+        source_version=f"skill-description:{pin}:{revision}:{digest}",
+        content_sha256=digest,
+        path=None,
+        description=description,
     )
 
 

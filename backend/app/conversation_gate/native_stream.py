@@ -18,6 +18,7 @@ from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.room_control_protocol import RoomControls
 from app.conversation_gate.stream_text import checked_prefix
+from app.conversation_gate.tool_repair import is_reset
 from app.conversation_gate.web_content import checked_json
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
@@ -187,6 +188,8 @@ class NativeMessageGate:
         data = event["data"]
         if event["method"] != "messages" or not isinstance(data, dict):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        if self.policy.surface == "web_chat" and is_reset(data):
+            return []
         life = data.get("event")
         raw_role = data.get("type") or data.get("role") or ""
         if not isinstance(raw_role, str) or len(raw_role) > 16:

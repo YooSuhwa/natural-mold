@@ -1,3 +1,4 @@
+import type { MainContext } from '@/lib/ag-ui/moldy-agent-input'
 import { runHttpRequest, transformHttpEventStream } from '@ag-ui/client'
 import type { RunAgentInput } from '@ag-ui/core'
 import { lastValueFrom, take, toArray } from 'rxjs'
@@ -9,6 +10,7 @@ import type { ResourceContextReference } from '@/lib/chat/context/resource-conte
 type Instruction = { readonly requestId: string; readonly text: string } & (
   | {
       readonly operation: 'steer'
+      readonly main?: MainContext
       readonly targetRunId: string
       readonly queueIfCompleted: boolean
       readonly attachmentIds?: readonly string[]

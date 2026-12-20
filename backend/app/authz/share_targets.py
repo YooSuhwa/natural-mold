@@ -91,7 +91,7 @@ async def load_target(
         return None
     if (
         isinstance(row, Agent)
-        and row.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD
+        and (row.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD or row.is_moldy_managed)
         and not revoking_grant
     ):
         return None

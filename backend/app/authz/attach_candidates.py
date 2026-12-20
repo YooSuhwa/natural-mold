@@ -16,6 +16,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.candidates import candidate_predicate
+from app.authz.moldy_scope import unmanaged_agent
 from app.authz.org_context import OrgContext
 from app.authz.principal import Principal
 from app.authz.runtime import runtime_authz
@@ -50,6 +51,7 @@ def _candidates(kind: str, ids: list[UUID], ctx: OrgContext) -> Select[tuple[UUI
                 Agent.id.in_(ids),
                 candidate_predicate(Agent, "agent", ctx),
                 Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+                unmanaged_agent(),
                 Agent.archived_at.is_(None),
             )
 

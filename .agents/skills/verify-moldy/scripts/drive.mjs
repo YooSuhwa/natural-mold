@@ -141,17 +141,19 @@ page.on('response', (res) => {
 })
 
 let stepNo = 0
-async function step(name, note = '') {
+async function step(name, note = '', region = null) {
   stepNo += 1
   const base = `${String(stepNo).padStart(2, '0')}-${name.replace(/[^a-z0-9-]+/gi, '-')}`
-  if (name !== 'failure') await checkCapture(page.locator('body'))
-  await page.screenshot({
+  const content = region ?? page.locator('body')
+  if (name !== 'failure') await checkCapture(content)
+  const camera = region ?? page
+  await camera.screenshot({
     path: path.join(outDir, `${base}.png`),
-    fullPage: false,
+    ...(region ? {} : { fullPage: false }),
     caret: 'initial',
     style: 'nextjs-portal{display:none}',
   })
-  const aria = await page.locator('body').ariaSnapshot()
+  const aria = await content.ariaSnapshot()
   fs.writeFileSync(path.join(outDir, `${base}.aria.yml`), aria)
   appendJsonl('steps.jsonl', { step: stepNo, name, note, url: page.url(), at: new Date().toISOString() })
   console.log(`  step ${stepNo}: ${name} ${note}`)

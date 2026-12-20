@@ -88,6 +88,7 @@ async def agent_link_counts_by_skill(
             private_scope_predicate(Agent, context),
             private_scope_predicate(Skill, context),
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            Agent.is_moldy_managed.is_(False),
             AgentSkillLink.skill_id.in_(skill_ids),
         )
         .group_by(AgentSkillLink.skill_id)

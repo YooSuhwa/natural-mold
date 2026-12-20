@@ -77,6 +77,20 @@ describe('IndependentJobPanel', () => {
     vi.spyOn(approvalsApi, 'list').mockResolvedValue({ items: [] })
   })
 
+  it('keeps a self task inside the parent without a hidden child chat link', () => {
+    const self = { ...job, child_agent_id: job.parent_agent_id, status: 'running' as const }
+    render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{ ...base, jobs: [self] }}
+        onJob={vi.fn()}
+      />,
+    )
+    expect(screen.getByText(job.child_agent_name)).toBeVisible()
+    expect(document.querySelector('a[href*="' + job.child_conversation_id + '"]')).toBeNull()
+  })
+
   it('keeps the request ID when a start response is lost and the user reloads, then clears it after confirmation', async () => {
     const start = vi
       .spyOn(independentJobsApi, 'start')

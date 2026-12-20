@@ -1,6 +1,7 @@
 """Read-only boundary to intake. Never infer inspection from a marketplace installation."""
 
 import asyncio
+import hashlib
 import os
 import re
 import stat
@@ -51,13 +52,18 @@ class Inspection:
     connection_revisions: tuple[tuple[UUID, str], ...] = ()
     proof: intake.Evidence | None = None
 
-    def validate(self, skill: Skill) -> None:
+    def validate(self, skill: Skill, *, instruction: bytes | None = None) -> None:
+        installed = skill.content_hash
+        if instruction is not None:
+            if skill.kind != "text" or hashlib.sha256(instruction).hexdigest() != installed:
+                raise ContractError("tree_changed")
+            installed = digest_package_files([("SKILL.md", instruction)])
         if (
             self.hold_state != "allowed"
             or utc(self.expires_at) <= datetime.now(UTC)
             or self.skill_revision_id != skill.current_revision_id
             or not self.source_version
-            or self.execution_tree_hash != skill.content_hash
+            or self.execution_tree_hash != installed
             or skill.is_dirty
             or not self.installation_id
             or not self.skill_revision_id
@@ -168,6 +174,8 @@ async def inspect_link(
     agent_id: UUID,
     skill_id: UUID,
     boundary: Boundary | None = None,
+    *,
+    instruction_only: bool = False,
 ) -> tuple[Skill, Inspection]:
     skill = await db.scalar(
         select(Skill)
@@ -177,17 +185,46 @@ async def inspect_link(
             AgentSkillLink.link_status == "active",
             Skill.id == skill_id,
             private_scope_predicate(Skill, fence.tenant),
-            Skill.kind == "package",
+            Skill.kind == ("text" if instruction_only else "package"),
         )
         .with_for_update(of=[Skill, AgentSkillLink])
         .execution_options(populate_existing=True)
     )
     if not skill:
         raise ContractError("skill_not_attached")
+    if instruction_only:
+        from app.authz.moldy_links import attached
+
+        link = await db.scalar(
+            select(AgentSkillLink).filter_by(agent_id=agent_id, skill_id=skill.id)
+        )
+        if (
+            not boundary
+            or boundary.action not in {"read", "model"}
+            or skill.execution_profile
+            or not link
+            or not await attached(db, fence.tenant, link, "skill")
+        ):
+            raise ContractError("skill_not_attached")
     verdict = await read_inspection(db, fence, agent_id, skill, boundary)
     if not verdict:
         raise ContractError("inspection_missing")
-    verdict.validate(skill)
+    instruction = None
+    if instruction_only:
+        from app.storage.paths import run_data_path_or_none
+
+        path = (
+            run_data_path_or_none(skill.storage_path, fence.tenant.tenant_id)
+            if skill.storage_path
+            else None
+        )
+        if not path:
+            raise ContractError("skill_not_attached")
+        files = await asyncio.to_thread(
+            verified_files, path, verdict.execution_tree_hash, instruction_only=True
+        )
+        instruction = files["SKILL.md"]
+    verdict.validate(skill, instruction=instruction)
     return skill, verdict
 
 
@@ -243,8 +280,21 @@ def manifest(root: Path) -> dict[str, bytes]:
     return files
 
 
-def verified_files(root: Path, expected: str) -> dict[str, bytes]:
-    files = manifest(root)
+def verified_files(
+    root: Path, expected: str, *, instruction_only: bool = False
+) -> dict[str, bytes]:
+    if instruction_only:
+        with os.fdopen(os.open(root, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+            meta = os.fstat(stream.fileno())
+            limit = min(5 * 1024**2, settings.skill_max_package_bytes)
+            if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1 or meta.st_size > limit:
+                raise ContractError("unsafe_path")
+            body = stream.read(limit + 1)
+            if len(body) != meta.st_size:
+                raise ContractError("tree_changed")
+            files = {"SKILL.md": body}
+    else:
+        files = manifest(root)
     if not files or digest_package_files(sorted(files.items())) != expected:
         raise ContractError("tree_changed")
     return files
@@ -303,7 +353,12 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
     for entry in cfg.agent_skills:
         try:
             skill, inspection = await inspect_link(
-                db, fence, UUID(str(cfg.agent_id)), UUID(str(entry["id"])), boundary
+                db,
+                fence,
+                UUID(str(cfg.agent_id)),
+                UUID(str(entry["id"])),
+                boundary,
+                instruction_only=entry.get("kind") == "text",
             )
             if (
                 not skill.storage_path
@@ -314,7 +369,12 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
             path = run_data_path_or_none(skill.storage_path, fence.tenant.tenant_id)
             if not path:
                 continue
-            await asyncio.to_thread(verified_files, path, inspection.execution_tree_hash)
+            await asyncio.to_thread(
+                verified_files,
+                path,
+                inspection.execution_tree_hash,
+                instruction_only=skill.kind == "text",
+            )
             profile = await registered(db, skill, inspection)
             spec = profile.spec if profile else {}
             adapter = spec.get("adapter")
@@ -329,6 +389,11 @@ async def checked_mounts(cfg, fence: RunFence, db: AsyncSession) -> list[dict]:
                     **entry,
                     **to_runtime_dict(skill),
                     **({"inspection": inspection.proof.plan()} if inspection.proof else {}),
+                    **(
+                        {"_instruction_tree": inspection.execution_tree_hash}
+                        if skill.kind == "text"
+                        else {}
+                    ),
                     "_inspection": digest(inspection.evidence()),
                     "_execution_adapter": adapter,
                 }
@@ -355,7 +420,14 @@ async def check_mounted_access(db, cfg, fence, mounted):
             Pins(fence.tenant, fence.credentials, policy_epoch=epoch),
             digest_package_files(sorted(files.items())),
         )
-        skill, current = await inspect_link(db, fence, mounted.agent_id, desc.id, boundary)
+        skill, current = await inspect_link(
+            db,
+            fence,
+            mounted.agent_id,
+            desc.id,
+            boundary,
+            instruction_only=raw.get("kind") == "text",
+        )
         if digest(current.evidence()) != desc.inspection_digest:
             raise ContractError("inspection_changed")
         await registered(db, skill, current)

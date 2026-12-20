@@ -22,7 +22,7 @@ from app.agent_runtime.ag_ui_v1_activities import is_file_event
 from app.authz.org_context import OrgContext
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.ingress import inspect_public_run_id
-from app.conversation_gate.policy import current_web_output_policy
+from app.conversation_gate.policy import current_web_content_policy
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.jobs import wake
@@ -203,7 +203,7 @@ class _Reader:
                 and self.target.run is not None
                 and conversation.source in {"ui", "draft"}
                 and conversation.active_branch_checkpoint_id == self.branch_checkpoint
-                and await current_web_output_policy(db, source.context.tenant_id) is None
+                and await current_web_content_policy(db, source.context.tenant_id) is None
             ):
                 await require_read_run(
                     db, conversation=conversation, context=source.context, run_id=self.target.run.id

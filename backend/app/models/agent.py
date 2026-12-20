@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     event,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -47,6 +48,9 @@ class Agent(RequiredOrgScope, Base):
     __tablename__ = "agents"
     __table_args__ = (
         *resource_scope_constraints("agents", system=False),
+        UniqueConstraint(
+            "id", "org_id", "tenant_id", "user_id", "is_moldy_managed", name="uq_agents_moldy_owner"
+        ),
         UniqueConstraint("id", "org_id", "tenant_id", name="uq_agents_room_scope"),
         CheckConstraint(
             "monthly_spend_limit IS NULL OR monthly_spend_limit >= 0",
@@ -88,6 +92,7 @@ class Agent(RequiredOrgScope, Base):
         default=AGENT_RUNTIME_PROFILE_STANDARD,
         server_default=AGENT_RUNTIME_PROFILE_STANDARD,
     )
+    is_moldy_managed: Mapped[bool] = mapped_column(nullable=False, server_default=false())
     is_favorite: Mapped[bool] = mapped_column(default=False, nullable=False)
     model_params: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     middleware_configs: Mapped[list[dict[str, Any]] | None] = mapped_column(

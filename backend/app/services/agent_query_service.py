@@ -18,6 +18,7 @@ from app.authz.agent_projection_scope import (
     projection_options,
     tool_link_scope,
 )
+from app.authz.moldy_scope import unmanaged_agent
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
     PrivateResourceActor,
@@ -77,6 +78,7 @@ async def list_agents(db: AsyncSession, context: OrgContext) -> list[Agent]:
         .where(
             private_scope_predicate(Agent, context),
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            unmanaged_agent(),
             Agent.archived_at.is_(None),
         )
         .options(*projection_options(context))
@@ -109,6 +111,7 @@ async def list_agent_summaries(
         .where(
             scope,
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            unmanaged_agent(),
             Agent.archived_at.is_(None),
         )
         .subquery()
@@ -168,6 +171,7 @@ async def list_agent_summaries(
         .where(
             scope,
             Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+            unmanaged_agent(),
             Agent.archived_at.is_(None),
         )
         .order_by(func.coalesce(conversation_summary.c.last_used_at, Agent.created_at).desc())

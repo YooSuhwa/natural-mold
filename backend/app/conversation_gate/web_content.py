@@ -182,6 +182,8 @@ async def checked_interrupt(policy: GatePolicy, raw: Any) -> dict[str, Any]:
     from ag_ui.core import Interrupt
     from pydantic import ValidationError
 
+    from app.agent_runtime.ag_ui_v1_interrupt_payload import ANSWER_SCHEMA_URI
+
     try:
         item = Interrupt.model_validate(raw)
     except ValidationError:
@@ -193,7 +195,17 @@ async def checked_interrupt(policy: GatePolicy, raw: Any) -> dict[str, Any]:
     )
     if is_graph_interrupt_id(item.id):
         data.pop("id")
+    schema = data.get("responseSchema")
+    fixed_dialect = (
+        item.reason in ("moldy.tool_approval", "moldy.ask_user", "moldy.auth_required")
+        and isinstance(schema, dict)
+        and schema.get("$schema") == ANSWER_SCHEMA_URI
+    )
+    if fixed_dialect:
+        data["responseSchema"].pop("$schema")
     checked = await checked_json(policy, data, direction="egress")
+    if fixed_dialect:
+        checked["responseSchema"]["$schema"] = ANSWER_SCHEMA_URI
     if checked.get("id", item.id) != item.id:
         raise GateRejected(GateReason.INVALID_ADMISSION)
     return {**checked, "id": item.id}

@@ -57,7 +57,8 @@ from app.services.agent_memory_settings import (
     update_agent_settings as update_agent_settings,
 )
 from app.services.memory_checks import MemoryCheck, check_memory_text
-from app.services.memory_settings_reads import peek_user_settings
+from app.services.memory_index_privacy import clear_disabled, lock_preferences
+from app.services.memory_settings_reads import allows_recall, peek_user_settings
 
 MemoryScope = Literal["user", "agent"]
 AGENT_MEMO_SCOPE = "agent_memo"
@@ -331,7 +332,9 @@ validate_source_conversation = _validate_source_conversation
 
 async def get_user_settings(db: AsyncSession, user_id: uuid.UUID) -> UserMemorySettings:
     result = await db.execute(
-        select(UserMemorySettings).where(UserMemorySettings.user_id == user_id)
+        select(UserMemorySettings)
+        .execution_options(populate_existing=True)
+        .where(UserMemorySettings.user_id == user_id)
     )
     settings = result.scalar_one_or_none()
     if settings is not None:
@@ -355,10 +358,12 @@ async def get_user_settings(db: AsyncSession, user_id: uuid.UUID) -> UserMemoryS
 
 async def update_user_settings(
     db: AsyncSession,
-    user_id: uuid.UUID,
+    context: OrgContext,
     payload: UserMemorySettingsUpdate,
 ) -> UserMemorySettings:
-    settings = await get_user_settings(db, user_id)
+    settings = await get_user_settings(db, context.user_id)
+    await lock_preferences(db, [context.user_id], changing=True)
+    await db.refresh(settings)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(settings, field, value)
     if payload.approval_mode is not None:
@@ -369,8 +374,13 @@ async def update_user_settings(
             "read_only": "off",
             "approve_all": "ask",
         }.get(payload.approval_mode, {"approve": "ask", "off": "off"}.get(records or "", "auto"))
-        settings.memory_enabled = payload.approval_mode != "off"
+        settings.memory_enabled = (
+            payload.approval_mode != "off" and payload.memory_enabled is not False
+        )
     settings.updated_at = _now_naive()
+    if not allows_recall(settings):
+        await db.flush()
+        await clear_disabled(db, context.tenant_id, context.org_id, actor=context)
     await db.commit()
     await db.refresh(settings)
     return settings
@@ -416,13 +426,12 @@ async def resolve_effective_policy(
         raise agent_not_found()
     load = get_user_settings if persist_defaults else peek_user_settings
     user_settings = await load(db, context.user_id)
-    read_enabled = bool(user_settings.memory_enabled and user_settings.memory_read_enabled)
-    write_policy: WritePolicy = (
-        user_settings.memory_write_policy if user_settings.memory_enabled else "off"
-    )  # type: ignore[assignment]
+    read_enabled = allows_recall(user_settings)
+    enabled = user_settings.memory_enabled and user_settings.approval_mode != "off"
+    write_policy: WritePolicy = user_settings.memory_write_policy if enabled else "off"  # type: ignore[assignment]
     allowed_scopes: AllowedScopes = user_settings.allowed_scopes  # type: ignore[assignment]
     trigger_write_policy: TriggerWritePolicy = (
-        user_settings.trigger_memory_write_policy if user_settings.memory_enabled else "off"
+        user_settings.trigger_memory_write_policy if enabled else "off"
     )  # type: ignore[assignment]
 
     if agent_id is not None:

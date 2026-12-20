@@ -1,6 +1,8 @@
 'use client'
 
 import { AssistantImage } from './assistant-image'
+import { AgentSearchResults, HasAgentResults } from './agent-search-results'
+import { isAgentPath } from './agent-search-data'
 import { DocumentCitation, CitationMessage } from './context/document-citation'
 import { remarkDocumentCitations } from './context/remark-document-citations'
 import { EvidenceConversation } from './context/document-evidence'
@@ -17,6 +19,7 @@ import { AgUiToolDataCards } from '@/lib/ag-ui/activity-tool-cards'
 import { math } from '@streamdown/math'
 import { buildMarkdownComponents } from '@/components/chat/markdown-components'
 import { CHAT_STREAMING_REMARK_PLUGINS } from '@/components/chat/markdown-streaming-plugins'
+import { toolCallFailed } from '@/lib/chat/tool-result-status'
 import { GenericToolFallback } from '@/components/chat/tool-ui/generic-tool-ui'
 import { ToolGroupContainer } from '@/components/chat/tool-ui/tool-group-container'
 import { GroupedApprovalCard } from '@/components/chat/tool-ui/grouped-approval-card'
@@ -30,16 +33,18 @@ import {
 
 const STREAMDOWN_PLUGINS = { math }
 const ANSWER_PLUGINS = [...CHAT_STREAMING_REMARK_PLUGINS, remarkDocumentCitations]
-const MARKDOWN_COMPONENTS_STREAMING = {
-  ...buildMarkdownComponents({ isStreaming: true }),
-  img: AssistantImage,
-  sup: DocumentCitation,
+function answerComponents(isStreaming: boolean, agentResults = false) {
+  return {
+    ...buildMarkdownComponents({
+      isStreaming,
+      suppressLink: agentResults ? isAgentPath : undefined,
+    }),
+    img: AssistantImage,
+    sup: DocumentCitation,
+  }
 }
-const MARKDOWN_COMPONENTS_FINAL = {
-  ...buildMarkdownComponents({ isStreaming: false }),
-  img: AssistantImage,
-  sup: DocumentCitation,
-}
+const ANSWER = { streaming: answerComponents(true), final: answerComponents(false) }
+const LOOKUP = { streaming: answerComponents(true, true), final: answerComponents(false, true) }
 
 function AssistantTextPart() {
   const isRunning = useAuiState(
@@ -56,7 +61,8 @@ function AssistantTextPart() {
       (storedChatMessageId(s.message) || s.message.metadata?.custom?.moldySelectedCheckpointId),
     ),
   )
-  const components = isRunning ? MARKDOWN_COMPONENTS_STREAMING : MARKDOWN_COMPONENTS_FINAL
+  const markdown = useContext(HasAgentResults) ? LOOKUP : ANSWER
+  const components = isRunning ? markdown.streaming : markdown.final
   return (
     <div
       className="prose-chat py-1 text-sm leading-relaxed text-foreground"
@@ -116,9 +122,11 @@ function OrderedToolCall({
   toolName,
   args,
   result,
+  isError,
   status,
 }: {
   readonly toolUI: ReactNode
+  readonly isError: boolean
   readonly toolCallId: string
   readonly toolName: string
   readonly args: Record<string, unknown>
@@ -151,6 +159,7 @@ function OrderedToolCall({
           toolName={toolName}
           args={args}
           result={result}
+          isError={isError}
           status={status}
         />
       </MoldyAgUiBoundTool>
@@ -200,6 +209,7 @@ export function renderGroupedAssistantPart({ part, children }: GroupedRenderInfo
           toolName={leaf.toolName}
           args={leaf.args as Record<string, unknown>}
           result={leaf.result}
+          isError={toolCallFailed(leaf)}
           status={leaf.status}
         />
       )
@@ -218,9 +228,11 @@ export function renderGroupedAssistantPart({ part, children }: GroupedRenderInfo
 export function AssistantMessageParts() {
   return (
     <div className="flex flex-col gap-1.5">
-      <MessagePrimitive.GroupedParts groupBy={groupAssistantParts} indicator="never">
-        {renderGroupedAssistantPart}
-      </MessagePrimitive.GroupedParts>
+      <AgentSearchResults>
+        <MessagePrimitive.GroupedParts groupBy={groupAssistantParts} indicator="never">
+          {renderGroupedAssistantPart}
+        </MessagePrimitive.GroupedParts>
+      </AgentSearchResults>
       <AgUiToolDataCards />
     </div>
   )

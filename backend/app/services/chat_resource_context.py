@@ -131,7 +131,17 @@ class ChatResourceContextResolver:
                         ),
                     )
                 case "skill":
-                    await load_skill_source(self._db, self._scope, reference)
+                    current = await load_skill_source(self._db, self._scope, reference)
+                    if (
+                        current.description is not None
+                        or resource.source_version.startswith("skill-description:")
+                    ) and (
+                        current.description != resource.text
+                        or current.source_version != resource.source_version
+                        or current.resolved_label != resource.resolved_label
+                        or current.content_sha256 != resource.content_sha256
+                    ):
+                        raise ResourceContextNotFoundError()
                 case "conversation":
                     await owned_conversation(self._db, self._scope, resource.id)
                 case unreachable:
@@ -212,9 +222,11 @@ class ChatResourceContextResolver:
             loaded.reference,
             loaded.content_sha256,
         )
-        content_available = loaded.path is not None
+        content_available = loaded.path is not None or loaded.description is not None
         if document:
             text = ""
+        elif loaded.description is not None:
+            text = loaded.description
         elif loaded.path is not None:
             raw = await run_in_threadpool(
                 _read_prefix,

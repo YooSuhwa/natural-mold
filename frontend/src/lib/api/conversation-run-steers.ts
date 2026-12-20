@@ -1,3 +1,4 @@
+import type { MainContext } from '@/lib/ag-ui/moldy-agent-input'
 import { z } from 'zod'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 import { submitAgUiControl } from '@/lib/ag-ui/control-commands'
@@ -22,6 +23,7 @@ const receiptSchema = z.object({
 export type RunSteerReceipt = z.infer<typeof receiptSchema>
 
 export interface RunSteerRequest {
+  readonly main?: MainContext
   readonly runId: string
   readonly text: string
   readonly requestId: string
@@ -51,6 +53,7 @@ export const conversationRunSteersApi = {
   async submit(conversationId: string, request: RunSteerRequest): Promise<RunSteerReceipt> {
     const accepted = await submitAgUiControl(conversationId, {
       operation: 'steer',
+      ...(request.main ? { main: request.main } : {}),
       targetRunId: request.runId,
       requestId: request.requestId,
       text: request.text,

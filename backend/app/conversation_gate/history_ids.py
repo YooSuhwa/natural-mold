@@ -58,7 +58,9 @@ async def checked_history_input_id(policy: GatePolicy, value: str, *, direction:
             ident = UUID(value)
         except ValueError:
             raise rejection from None
-        if str(ident) != value or ident.version != 5:
+        if str(ident) != value or not (
+            ident.version == 5 or (ident.version == 4 and policy.surface == "web_chat")
+        ):
             raise
         if ident not in origin.verified:
             if not await origin.prove(ident) or origin.prove is None:

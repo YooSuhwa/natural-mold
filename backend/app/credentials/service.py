@@ -46,7 +46,24 @@ from app.services import audit_service
 
 logger = logging.getLogger(__name__)
 
-OAUTH_DEFINITIONS = {"google_workspace_oauth2", "mcp_oauth2"}
+OAUTH_DEFINITIONS = {"google_workspace_oauth2", "mcp_oauth2", "google_calendar_read_oauth2"}
+
+
+def _require_calendar_client(data: dict[str, Any], shared: bool) -> None:
+    from app.exceptions import AppError
+
+    if (
+        shared
+        or set(data) != {"client_id", "client_secret"}
+        or not all(isinstance(v, str) and v.strip() for v in data.values())
+    ):
+        raise AppError(
+            "invalid_calendar_client",
+            "개인 캘린더의 클라이언트 정보를 확인하고 동의 창에서 연결해 주세요.",
+            422,
+        )
+
+
 OAUTH_PRESERVED_FIELDS = {
     "auth_url",
     "access_token_url",
@@ -149,17 +166,19 @@ async def list_candidates(db: AsyncSession, context: OrgContext) -> list[Credent
 
 
 async def get_for_user(
-    db: AsyncSession, credential_id: uuid.UUID, context: OrgContext
+    db: AsyncSession, credential_id: uuid.UUID, context: OrgContext, *, fresh: bool = False
 ) -> Credential | None:
     """Look up a user-facing credential. System rows return None here so
     user-facing endpoints can't accidentally read them."""
 
     await require_private_actor(db, context)
     result = await db.execute(
-        private_scoped(select(Credential), Credential, context).where(
+        private_scoped(select(Credential), Credential, context)
+        .where(
             Credential.id == credential_id,
             Credential.is_system.is_(False),
         )
+        .execution_options(populate_existing=fresh)
     )
     return result.scalar_one_or_none()
 
@@ -367,6 +386,9 @@ async def create(
         is_system=is_system,
         status="active",
     )
+    if creation.definition_key == "google_calendar_read_oauth2":
+        _require_calendar_client(dict(creation.data), creation.is_shared)
+        cred.status = "auth_needed"
     await tenant_encryption.seal(cred, dict(creation.data), db=db)
     db.add(cred)
     await db.flush()
@@ -388,12 +410,19 @@ async def update(
         raise credential_not_found()
     credential = await load_scoped_credential(db, patch.credential_id, context)
     metadata: dict[str, Any] = {}
+    calendar = credential.definition_key == "google_calendar_read_oauth2"
+    if calendar and patch.is_shared:
+        from app.exceptions import AppError
+
+        raise AppError("personal_only", "개인 캘린더 연결은 공유할 수 없어요.", 422)
     if patch.name is not None and patch.name != credential.name:
         credential.name = patch.name
         metadata["name_changed"] = True
     if patch.data is not None:
         payload = dict(patch.data)
-        if credential.definition_key in OAUTH_DEFINITIONS:
+        if calendar:
+            _require_calendar_client(payload, False)
+        elif credential.definition_key in OAUTH_DEFINITIONS:
             existing = await tenant_encryption.open_payload(credential, db=db)
             if not _oauth_identity_changed(existing, payload):
                 for key in OAUTH_PRESERVED_FIELDS:
@@ -408,6 +437,13 @@ async def update(
     if patch.status is not None:
         credential.status = patch.status
         metadata["status"] = patch.status
+    if (
+        calendar
+        and (patch.data is not None or patch.status == "active")
+        and credential.status != "disabled"
+    ):
+        credential.status = "auth_needed"
+        metadata["status"] = credential.status
     if metadata:
         await write_audit_log(
             db,

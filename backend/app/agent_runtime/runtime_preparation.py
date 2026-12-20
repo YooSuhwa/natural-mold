@@ -12,6 +12,7 @@ import logging
 from collections.abc import Iterable, Mapping
 from functools import partial
 from typing import Any
+from uuid import UUID
 
 from langchain_core.tools import BaseTool
 from sqlalchemy import select
@@ -165,7 +166,7 @@ async def prepare_runtime_components_impl(
     system_prompt = bindings.system_prompt_with_temporal_context(cfg.model_system_prompt)
     if withheld_skills:
         system_prompt += (
-            "\n일부 스킬의 설치 상태나 검사 결과를 확인할 수 없습니다. "
+            "\n일부 스킬의 설치 여부와 검사 결과를 확인할 수 없습니다. "
             "해당 스킬이 필요한 경우 사용자에게 설치와 검사 상태를 확인하도록 안내하세요."
         )
     stored_policy = cfg.runtime_policy.source == "stored"
@@ -229,6 +230,33 @@ async def prepare_runtime_components_impl(
     for tool in await bindings.build_mcp_tools(mcp_configs):
         (held if isinstance(tool, ConnectionSubstituteTool) else langchain_tools).append(tool)
     before_builtin_helpers = len(langchain_tools)
+    if (
+        fence
+        and fence.main_tool_owner is not None
+        and fence.contract_version == 1
+        and include_agent_memory_file
+        and not is_trigger_mode
+        and cfg.run_path == "chat"
+        and not cfg.independent_job
+        and not cfg.goal_followup
+        and not cfg.room_execution
+        and not cfg.usage_root_agent_id
+        and cfg.agent_id == str(fence.main_tool_owner)
+        and cfg.user_id == str(fence.tenant.user_id)
+        and fence.matches_thread(cfg, run_id)
+    ):
+        from app.agent_runtime import moldy_proposals
+        from app.agent_runtime.moldy_platform import NAME, PROMPT, bound_reader
+        from app.agent_runtime.prepared_run_tool_inputs import append_main_tools
+
+        if reader := bound_reader(fence):
+            available = append_main_tools(
+                langchain_tools, reader, True, cfg.tool_risk, main_proposals=fence.main_proposals
+            )
+            if any(origin.name == NAME for origin in available):
+                system_prompt += "\n\n" + PROMPT
+            if any(origin.name == moldy_proposals.NAME for origin in available):
+                system_prompt += "\n\n" + moldy_proposals.PROMPT
     bindings.append_temporal_tools(langchain_tools)
     bindings.append_e2e_scripted_search_tool(langchain_tools)
     bindings.append_e2e_ui_data_demo_tool(langchain_tools)
@@ -364,8 +392,30 @@ async def prepare_runtime_components_impl(
     )
 
     skills_sources: list[str] | None = None
+    document_executor: BaseTool | None = None
     if cfg.agent_skills:
-        execute_skills = not stored_policy and (
+        from app.agent_runtime.runtime_policy import resolve_runtime_policy
+        from app.authz.moldy_documents import documents_allowed
+
+        managed = False
+        if (
+            planned
+            and fence
+            and fence.matches_thread(cfg, run_id)
+            and cfg.runtime_policy == resolve_runtime_policy({"version": 1})
+            and cfg.runtime_profile == "standard"
+            and not is_trigger_mode
+            and not cfg.goal_followup
+            and not cfg.goal_context
+            and cfg.agent_id
+            and cfg.user_id == str(fence.tenant.user_id)
+        ):
+            async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
+                managed = await documents_allowed(
+                    runtime_db, fence.tenant, UUID(cfg.agent_id), cfg.agent_skills
+                )
+
+        execute_skills = (not stored_policy or managed) and (
             cfg.room_execution is None or settings.skill_sandbox_enabled
         )
         skill_ctx = await finish_then_cancel(
@@ -377,7 +427,7 @@ async def prepare_runtime_components_impl(
             )
         )
         if (
-            not stored_policy
+            (not stored_policy or managed)
             and cfg.room_execution is None
             and not is_trigger_mode
             and cfg.run_path == "chat"
@@ -392,11 +442,20 @@ async def prepare_runtime_components_impl(
                     from app.marketplace.skill_execution_profiles import check_mounted_access
 
                     await check_mounted_access(runtime_db, cfg, fence, skill_ctx)
+                    if managed and (
+                        not skill_ctx.agent_id
+                        or not cfg.agent_skills
+                        or not await documents_allowed(
+                            runtime_db, cfg.org_context, skill_ctx.agent_id, cfg.agent_skills
+                        )
+                    ):
+                        raise PermissionError("document_skill_unavailable")
 
         await check_mounted()
         from app.agent_runtime.skill_evidence_guard import SkillEvidenceGuard
 
-        middleware.insert(0, SkillEvidenceGuard(check_mounted))
+        evidence_guard = SkillEvidenceGuard(check_mounted)
+        middleware.insert(0, evidence_guard)
         skill_ctx.recheck = check_mounted
         if cfg.user_id and execute_skills and not planned:
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
@@ -413,12 +472,17 @@ async def prepare_runtime_components_impl(
                 "\n\n## 스킬 사용 규칙\n"
                 "스킬을 사용할 때는 반드시 read_file 도구로 SKILL.md를 먼저 읽고 "
                 "그 안의 지시를 직접 따르세요. "
-                "task 도구의 subagent_type에 스킬 이름을 넣지 마세요. "
-                "task 도구를 사용할 때 subagent_type은 task 도구 설명에 표시된 "
-                "available subagent types 중 하나여야 합니다."
+                "task의 subagent_type에 스킬 이름을 넣지 마세요. "
+                "subagent_type은 task 설명에 표시된 "
+                "available subagent types 목록에서 고르세요."
             )
         else:
-            langchain_tools.append(bindings.create_skill_execute_tool(skill_ctx))
+            executor = bindings.create_skill_execute_tool(skill_ctx)
+            if managed:
+                evidence_guard.executor = executor
+                evidence_guard.owner = fence
+                document_executor = executor
+            langchain_tools.append(executor)
             if (
                 planned
                 and settings.skill_image_consent
@@ -437,10 +501,10 @@ async def prepare_runtime_components_impl(
                 "\n\n## 스킬 사용 규칙\n"
                 "스킬을 사용할 때는 반드시 read_file 도구로 SKILL.md를 먼저 읽고 "
                 "그 안의 지시를 직접 따르세요. "
-                "스크립트 실행이 필요하면 execute_in_skill 도구를 사용하세요. "
-                "task 도구의 subagent_type에 스킬 이름을 넣지 마세요. "
-                "task 도구를 사용할 때 subagent_type은 task 도구 설명에 표시된 "
-                "available subagent types 중 하나여야 합니다.\n"
+                "스크립트 실행이 필요하면 execute_in_skill을 사용하세요. "
+                "task의 subagent_type에 스킬 이름을 넣지 마세요. "
+                "subagent_type은 task 설명에 표시된 "
+                "available subagent types 목록에서 고르세요.\n"
                 "스크립트 실행 후 OUTPUT_FILES에 이미지가 있으면 "
                 "![image](/api/conversations/"
                 + cfg.thread_id
@@ -517,7 +581,9 @@ async def prepare_runtime_components_impl(
             mode=filesystem_mode,
         )
         langchain_tools = [
-            tool for tool in langchain_tools if tool.name not in STORED_RESERVED_TOOL_NAMES
+            tool
+            for tool in langchain_tools
+            if tool.name not in STORED_RESERVED_TOOL_NAMES or tool is document_executor
         ]
     else:
         permissions = bindings.build_filesystem_permissions(

@@ -27,6 +27,7 @@ from app.schemas.conversation_run_steer import (
     SteerAttachment,
     SteerText,
 )
+from app.schemas.moldy import MainContext
 from app.services.child_tasks_api import admit_child_instruction
 from app.services.conversation_run_steers import submit_user_steer
 
@@ -41,6 +42,7 @@ class _Instruction(BaseModel):
 
 
 class _Steer(_Instruction):
+    main: MainContext | None = None
     operation: Literal["steer"]
     target_run_id: UUID = Field(alias="targetRunId")
     text: SteerText
@@ -147,7 +149,7 @@ async def submit_control_command(
             ),
         )
         receipt = await submit_user_steer(
-            db, conversation_id, command.target_run_id, context, payload
+            db, conversation_id, command.target_run_id, context, payload, main=command.main
         )
         receipt_id, status = receipt.id, receipt.status
         steer_receipt = receipt.model_dump(mode="json")

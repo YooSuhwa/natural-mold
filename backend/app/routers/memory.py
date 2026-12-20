@@ -98,7 +98,7 @@ async def update_user_memory_settings(
         )
         if payload.approval_mode not in tenant.allowed_modes:
             raise ValidationError("MEMORY_MODE_NOT_ALLOWED", "이 승인 모드는 쓸 수 없습니다")
-    settings = await memory_service.update_user_settings(db, user.id, payload)
+    settings = await memory_service.update_user_settings(db, context, payload)
     return UserMemorySettingsOut.model_validate(settings)
 
 

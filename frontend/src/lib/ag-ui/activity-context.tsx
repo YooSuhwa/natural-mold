@@ -13,7 +13,25 @@ import type { AgUiActivitySnapshot, AgUiMessageLink } from './chat-history-types
 
 const NO_LINKS: readonly AgUiMessageLink[] = []
 
+function rootReferences<K extends 'referenceLabels' | 'agentResults'>(
+  links: readonly AgUiMessageLink[],
+  field: K,
+) {
+  const result = new Map<string, NonNullable<AgUiMessageLink[K]>>()
+  const seen = new Set<string>()
+  for (const link of links) {
+    const rows = link[field]
+    if (seen.has(link.messageId)) result.delete(link.messageId)
+    else if (rows && link.physicalRunId && !link.subagentRunId && !link.parentToolCallId)
+      result.set(link.messageId, rows)
+    seen.add(link.messageId)
+  }
+  return result
+}
+
 interface ActivityScope {
+  readonly references: ReturnType<typeof rootReferences<'referenceLabels'>>
+  readonly agentResults: ReturnType<typeof rootReferences<'agentResults'>>
   readonly conversationId: string
   readonly activities: readonly AgUiActivitySnapshot[]
   readonly links: readonly AgUiMessageLink[]
@@ -60,6 +78,8 @@ export function AgUiActivityProvider({
       conversationId,
       activities,
       links,
+      references: rootReferences(links, 'referenceLabels'),
+      agentResults: rootReferences(links, 'agentResults'),
       index: indexMoldyMessageActivities(fileActivities, links),
       toolCards: indexAgUiToolCards(activities),
       stateFiles,

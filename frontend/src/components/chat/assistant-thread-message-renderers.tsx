@@ -1,4 +1,7 @@
 'use client'
+import { useMoldyAgUiActivities } from '@/lib/ag-ui/activity-context'
+import { useMainBinding } from '@/lib/ag-ui/main-conversation'
+import { useChatConversationId } from './conversation-context'
 import { ModelReconnect } from '@/components/model/model-reconnect'
 
 import { Suspense, useContext } from 'react'
@@ -72,6 +75,30 @@ function UserMessage() {
   const policyVersion = useContext(AgUiChatActionContext)?.outputPolicyVersion
   const visible = useAuiState((s) => mayDisplayUserInput(s.message, policyVersion))
   return visible ? <VisibleUserMessage /> : null
+}
+
+function UserReferenceLabels() {
+  const t = useTranslations('chat.resourceContext')
+  const conversationId = useChatConversationId()
+  const main = useMainBinding(conversationId ?? '')
+  const activity = useMoldyAgUiActivities()
+  const wire = useAuiState((s) => wireChatMessageId(s.message))
+  if (!main || !activity || conversationId !== activity.conversationId) return null
+  const labels = activity.references.get(wire)
+  if (!labels?.length) return null
+  return (
+    <ul className="mt-1.5 flex max-w-full flex-wrap justify-end gap-1.5">
+      {labels.map((item, index) => (
+        <li
+          key={index}
+          className="max-w-full rounded-lg border bg-muted/40 px-2 py-1 text-xs wrap-anywhere"
+        >
+          <span className="text-muted-foreground">{t(item.kind)}</span> <bdi>{item.label}</bdi>
+          {item.kind === 'artifact' && ` v${item.version}`}
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 function VisibleUserMessage() {
@@ -168,6 +195,7 @@ function VisibleUserMessage() {
         >
           <MessagePrimitive.Content />
         </div>
+        {!isSteer && !readOnlyConversation && <UserReferenceLabels />}
         <UserMessageAttachments />
         {metaRow}
       </div>

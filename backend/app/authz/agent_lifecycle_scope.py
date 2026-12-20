@@ -15,6 +15,7 @@ from app.authz.error_codes import (
     agent_lifecycle_permission_required,
     agent_purge_name_mismatch,
 )
+from app.authz.moldy_scope import unmanaged_agent
 from app.authz.org_administrators import active_administrators
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_prefix import mark_org_writer
@@ -84,6 +85,7 @@ async def load_agent_lifecycle_authority(
                 .where(
                     Agent.id == agent_id,
                     Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+                    unmanaged_agent(),
                 )
                 .execution_options(populate_existing=True)
             )
@@ -169,6 +171,7 @@ async def authorize_agent_lifecycle(
                 Agent.org_id == request.context.org_id,
                 Agent.tenant_id == request.context.tenant_id,
                 Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+                unmanaged_agent(),
             )
         )
         if scoped_agent_id is None:

@@ -1,12 +1,19 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from langchain_core.messages import HumanMessage
 
 from app.agent_runtime.event_names import RUN_STEER
 from app.agent_runtime.protocol_events import stored_custom_protocol_event
-from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.model_messages import safe_message
 from app.conversation_gate.native_delivery import NativeOutputGate
 from app.conversation_gate.policy import GatePolicy
+from app.schemas.conversation_graph_input import (
+    CHECKPOINT_BLOCK_MARKER,
+    STEER_INPUT_MARKER,
+    STEER_POSITION,
+)
 
 
 @pytest.mark.parametrize("status", ["pending", "applied", "held", "needs_review"])
@@ -36,25 +43,22 @@ async def test_only_body_free_server_receipts_reach_the_protected_stream(status:
             )
 
 
-async def test_protected_history_rechecks_steer_text_without_forwarding_position_metadata() -> None:
-    from langchain_core.messages import HumanMessage
-
-    from app.agent_runtime.chat_steer_model_delivery import steer_message_id
-    from app.conversation_gate.model_messages import safe_message
-    from app.schemas.conversation_graph_input import (
-        CHECKPOINT_BLOCK_MARKER,
-        STEER_INPUT_MARKER,
-        STEER_POSITION,
-    )
-
-    message = HumanMessage(
+def _steer_message(message_id: str) -> HumanMessage:
+    return HumanMessage(
         content="text@example.invalid",
-        id=steer_message_id(uuid4()),
+        id=message_id,
         response_metadata={
             STEER_INPUT_MARKER: True,
             STEER_POSITION: {"offset": 0, "message_id": None},
         },
     )
+
+
+async def test_protected_history_rechecks_steer_text_without_forwarding_position_metadata() -> None:
+    from app.agent_runtime.chat_steer_model_delivery import steer_message_id
+    from app.conversation_gate.runtime_ids import new_web_steer_id
+
+    message = _steer_message(steer_message_id(new_web_steer_id()))
     policy = GatePolicy(uuid4(), "enforce", surface="web_chat")
     checked = await safe_message(policy, message, direction="ingress")
     assert checked.content == "[이메일]"
@@ -64,6 +68,30 @@ async def test_protected_history_rechecks_steer_text_without_forwarding_position
     message.response_metadata[CHECKPOINT_BLOCK_MARKER] = [["rule", "SECRET"]]
     with pytest.raises(GateRejected):
         await safe_message(policy, message, direction="ingress")
+
+
+async def test_ambiguous_steer_history_id_requires_a_matching_web_receipt() -> None:
+    from app.conversation_gate.history_ids import historical_input_scope
+
+    ident = UUID("2a202677-a493-575b-a734-1412ed5a14bf")
+    message = _steer_message(str(ident))
+    policy = GatePolicy(uuid4(), "enforce", surface="web_chat")
+    with pytest.raises(GateRejected) as denied:
+        await safe_message(policy, message, direction="ingress")
+    assert denied.value.reason == GateReason.POLICY_BLOCKED
+
+    verified: list[UUID] = []
+
+    async def prove(value: UUID) -> bool:
+        verified.append(value)
+        return value == ident
+
+    with historical_input_scope(prove, tenant_id=policy.tenant_id):
+        checked = await safe_message(policy, message, direction="ingress")
+    assert verified == [ident]
+    assert checked.id == str(ident)
+    assert checked.content == "[이메일]"
+    assert STEER_POSITION not in checked.response_metadata
 
 
 def test_checkpoint_rejects_unbound_duplicate_and_body_bearing_receipts() -> None:

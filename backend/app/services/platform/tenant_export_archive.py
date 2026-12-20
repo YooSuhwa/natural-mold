@@ -5,7 +5,9 @@ Zip layout: ``manifest.json`` (company, time, row counts, redacted columns),
 ``tenant_data_scope``; the company row itself and its members' user rows included) and
 ``files/...`` (attachments, artifact trees, agent directories, skill packages).
 Secrets are excluded, not re-encrypted (``tenant_export_redaction``); marketplace ACL
-rows naming users outside the company are left out. Rows are streamed from the
+rows naming users outside the company are left out. Temporary tab state and text
+capacity slots always have empty entries, even during an active session.
+Rows are streamed from the
 database ``BATCH`` at a time straight into the zip entry, so memory stays bounded. The
 archive is written to ``<target>.partial`` and renamed when complete.
 """
@@ -67,7 +69,12 @@ def _sources(tenant_id: UUID) -> list[Source]:
     found: list[Source] = [(tenants, tenants.c.id == tenant_id), (users, users.c.id.in_(members))]
     for item in company_tables(tenant_id):
         where = item.where
-        if item.table.name in {"room_file_objects", "room_file_candidates"}:
+        if item.table.name in {
+            "room_file_objects",
+            "room_file_candidates",
+            "moldy_private_sessions",
+            "private_text_slots",
+        }:
             where = false()
         if item.table is acl:
             where = and_(where, acl.c.user_id.in_(members))

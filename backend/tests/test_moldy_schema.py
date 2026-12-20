@@ -29,3 +29,18 @@ def test_moldy_tables_have_private_owner_boundaries():
             policy = table_policy(str, name)
             for rule in (policy.read, policy.write):
                 assert f"app.{key}" in rule
+
+
+def test_managed_marker_uses_only_a_database_default_for_legacy_inserts():
+    from sqlalchemy import insert
+    from sqlalchemy.dialects.postgresql import dialect
+
+    from app.models.agent import Agent
+
+    marker = Agent.__table__.c.is_moldy_managed
+    assert not marker.nullable and marker.default is None
+    assert str(marker.server_default.arg) == "false"
+    statement = insert(Agent).values(name="regular", system_prompt="test")
+    assert "is_moldy_managed" not in statement.compile(dialect=dialect()).params
+    managed = statement.values(is_moldy_managed=True)
+    assert managed.compile(dialect=dialect()).params["is_moldy_managed"] is True

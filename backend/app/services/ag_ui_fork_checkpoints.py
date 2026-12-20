@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
 
@@ -43,6 +44,11 @@ def _ancestors(checkpoint_id: str, parents: dict[str, str | None]) -> Iterator[s
         current = parents[current]
 
 
+@dataclass(slots=True)
+class ForkOrigin:
+    producer: str | None = None
+
+
 async def selected_branch_head(
     saver: Any,
     thread_id: str,
@@ -52,7 +58,9 @@ async def selected_branch_head(
     *,
     tenant_id: UUID,
     protected_producers: frozenset[str] = frozenset(),
+    origin: ForkOrigin | None = None,
 ) -> str:
+    producers: dict[str, str] = {}
     parents: dict[str, str | None] = {}
     invalid: set[str] = set()
     protected: set[str] = set()
@@ -60,6 +68,12 @@ async def selected_branch_head(
         cid = _root_id(row.config, thread_id)
         if cid is not None:
             producer = row.metadata.get("moldy_run_id")
+            if (
+                origin is not None
+                and isinstance(producer, str)
+                and row.metadata.get(CHECKPOINT_TENANT_KEY) == str(tenant_id)
+            ):
+                producers[cid] = producer
             if protected_producers and (
                 not isinstance(producer, str) or producer in protected_producers
             ):
@@ -91,6 +105,9 @@ async def selected_branch_head(
                 raise _conflict()
             if protected.intersection(chain):
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            if origin is not None and target:
+                child = next((cid for cid in chain if parents[cid] == target), target)
+                origin.producer = producers.get(child)
             return leaf
     raise _conflict()
 
@@ -158,6 +175,7 @@ async def load_fork_checkpoint(
     expected: str | None,
     operation: ForkOperation,
     protected_producers: frozenset[str] = frozenset(),
+    origin: ForkOrigin | None = None,
 ) -> tuple[str, list[BaseMessage]]:
     head = await selected_branch_head(
         saver,
@@ -167,6 +185,7 @@ async def load_fork_checkpoint(
         expected,
         tenant_id=tenant_id,
         protected_producers=protected_producers,
+        origin=origin,
     )
     messages = await _load_checkpoint_messages(saver, thread_id, tenant_id, target)
     pending_calls: set[str] = set()

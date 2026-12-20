@@ -28,6 +28,7 @@ from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.ag_ui_start import accept_start, wake_queued_start
 from app.services.ag_ui_web_gate import check_new_web_post, prepare_web_intake, record_web_refusal
 from app.services.conversation_run_queue_worker import _session_factory as queue_sessions
+from app.services.moldy_context import validate_main_start
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +124,28 @@ async def accept_ag_ui_command(
             replay_only=replay_only,
         )
         binding = admission.existing
+        main = None
+        if request is not None and not run_input.resume:
+            main = await validate_main_start(
+                db, context, conversation_id, controls, replay=binding is not None
+            )
+        if (
+            binding is not None
+            and binding.input_id
+            and isinstance(controls, dict)
+            and (
+                "main" in controls
+                or "composerRefs" in controls
+                or controls.get("operation") == "retry"
+            )
+        ):
+            from app.services.moldy_selections import recheck_receipt
+
+            await recheck_receipt(db, context, conversation_id, binding.input_id, main)
+        if main and binding and binding.run_id and not binding.input_id:
+            from app.services.moldy_forks import recheck_fork
+
+            await recheck_fork(db, context, conversation, main, binding.run_id)
         if binding is None:
             if run_input.resume:
                 from app.services.ag_ui_accept_resume import accept_resume

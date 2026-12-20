@@ -33,6 +33,10 @@ async def require_read_run(
 ) -> ConversationRun:
     """Recheck the private run and the exact resume lineage of a delegated chat."""
     with db.no_autoflush:
+        from app.services.returned_turns import withdrawn_result_runs
+
+        if run_id in await withdrawn_result_runs(db, context, conversation.id):
+            raise resume_not_found()
         if not await can_read_conversation_run_id(db, conversation, run_id, context):
             raise resume_not_found()
         try:

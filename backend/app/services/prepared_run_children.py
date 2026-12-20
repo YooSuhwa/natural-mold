@@ -69,7 +69,7 @@ async def resolve_prepared_children(
 
     context = cfg.org_context
     out = PreparedChildren()
-    if cfg.room_text_only:
+    if cfg.room_text_only or agent.is_moldy_managed is True:
         return out
     parent_plan = cfg.access_plan
     links = parent_plan.sub_agent_links if parent_plan is not None else agent.sub_agent_links

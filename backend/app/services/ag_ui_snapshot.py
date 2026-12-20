@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -34,6 +34,7 @@ from app.models.tool_connection_wait import ToolConnectionWait
 from app.schemas.ag_ui_snapshot import (
     AgUiSnapshot,
     AgUiSnapshotMessageLink,
+    SkillOutcome,
     SnapshotQuotaStop,
     SnapshotTodo,
 )
@@ -89,6 +90,7 @@ class _RunEvidence:
     tool_continuations: tuple[ToolContinuation, ...]
     approval_interrupt_owners: dict[str, str | None]
     approval_arguments: dict[str, str] = field(repr=False)
+    skill_results: dict[str, SkillOutcome | None]
     input_id: UUID | None
 
     @classmethod
@@ -105,6 +107,7 @@ class _RunEvidence:
             replay.tool_continuations,
             replay.approval_interrupt_owners,
             replay.approval_arguments,
+            replay.skill_results if replay.complete else {},
             replay.input_id,
         )
 
@@ -456,6 +459,43 @@ async def load_ag_ui_snapshot(
             [message["id"] for _, message in entries],
             run_id=requested,
         )
+        from app.services.returned_turns import returned_turns
+
+        access = await returned_turns(db, context, conversation.id)
+        denied = access.denied
+        retained_question_runs: set[UUID] = set()
+        if denied:
+            if requested in denied:
+                raise resume_not_found()
+            if any(row["id"] not in runs.message_runs for _, row in entries):
+                raise snapshot_required()
+            entries = [
+                (ref, row)
+                for ref, row in entries
+                if runs.message_runs[row["id"]] not in denied
+                or (
+                    runs.message_runs[row["id"]] in access.questions
+                    and row["role"] == "user"
+                    and not row.get("name")
+                )
+            ]
+            retained_question_runs = (
+                access.questions
+                & runs.branch_verified
+                & {runs.message_runs[row["id"]] for _, row in entries if row["role"] == "user"}
+            )
+            runs = replace(
+                runs,
+                candidates=[r for r in runs.candidates if r.id not in denied],
+                message_runs={
+                    k: v
+                    for k, v in runs.message_runs.items()
+                    if v not in denied or v in access.questions
+                },
+                branch_verified=runs.branch_verified - denied,
+                public_ids={k: v for k, v in runs.public_ids.items() if k not in denied},
+            )
+            history = replace(history, messages=tuple(ref for ref, _ in entries), todos=())
         continuations.non_delegating.update(
             (context.tenant_id, conversation.id, owner) for owner in history.non_delegating
         )
@@ -650,7 +690,9 @@ async def load_ag_ui_snapshot(
         known_checkpoints = {
             key for key, owner in history.checkpoint_run_ids.items() if owner in accepted
         }
-        leaf_allowed = not runs.independent or history.checkpoint_id in known_checkpoints
+        leaf_allowed = (
+            not runs.independent and not denied
+        ) or history.checkpoint_id in known_checkpoints
         if active and not evidence[active.id].has_root_todos:
             owner = history.checkpoint_run_ids.get(history.checkpoint_id or "")
             same_run = (
@@ -663,7 +705,7 @@ async def load_ag_ui_snapshot(
             )
         elif not active and history.source != "legacy" and leaf_allowed:
             root_todos = list(history.todos)
-        if runs.independent:
+        if runs.independent or denied:
             for link in merged.message_links:
                 if link.checkpoint_id not in known_checkpoints:
                     link.checkpoint_id = None
@@ -672,6 +714,8 @@ async def load_ag_ui_snapshot(
         card = requirements.card_enabled()
         skipped = _skipped_by_run(accepted if card else {})
         waits = await snapshot_waits(db, context, conversation.id)
+        if denied:
+            waits = [w for w in waits if w.source_run_id not in denied]
         failed_connection = (
             (failed.metadata_json or {}).get(requirements.CONNECTION_KEY)
             if failed and (card or _retry_wait_shown(waits, failed.id))
@@ -722,6 +766,7 @@ async def load_ag_ui_snapshot(
                 ident: evidence[ident].approval_interrupt_owners for ident in full_runs
             },
             issuances=approval_issuances,
+            skill_results={ident: evidence[ident].skill_results for ident in full_runs},
             approval_arguments={ident: evidence[ident].approval_arguments for ident in full_runs},
         )
         display = (
@@ -730,6 +775,12 @@ async def load_ag_ui_snapshot(
             else None
         )
 
+        if display is not None and denied:
+            if display.latest_run and display.latest_run.id in denied:
+                display.latest_run = None
+                display.assistant_edit = None
+            if display.active_run and display.active_run.id in denied:
+                display.active_run = None
         if display is not None and entries is not all_entries:
             visible_ids = {message["id"] for _, message in entries}
             display = display.model_copy(
@@ -859,6 +910,7 @@ async def load_ag_ui_snapshot(
             verified_ids = {
                 str(conversation.id),
                 *map(str, accepted),
+                *map(str, retained_question_runs),
                 *verified_display_run_ids(display),
             }
             verified_checkpoints = set(history.lineage_checkpoint_ids)
@@ -873,7 +925,30 @@ async def load_ag_ui_snapshot(
             from langchain_core.messages import HumanMessage
 
             from app.schemas.conversation_graph_input import public_steer_metadata
-            from app.services.ag_ui_history_input_ids import verified_steer_ids
+            from app.services.ag_ui_history_input_ids import (
+                verified_retained_question_ids,
+                verified_steer_ids,
+            )
+
+            retained = [
+                (row["id"], owner, row["content"])
+                for ref, row in entries
+                if retained_question_runs
+                and history.source == "checkpoint"
+                and isinstance(ref.message, HumanMessage)
+                and not public_steer_metadata(ref.message.response_metadata)
+                and not ref.message.name
+                and ref.message.id == row["id"]
+                and row["role"] == "user"
+                and not row.get("name")
+                and isinstance(row.get("content"), str)
+                and ref.message.content == row["content"]
+                and (owner := runs.message_runs.get(row["id"])) is not None
+                and owner in retained_question_runs
+            ]
+            retained_ids = await verified_retained_question_ids(
+                db, context, conversation.id, retained
+            )
 
             steer_ids = await verified_steer_ids(
                 db,
@@ -900,6 +975,7 @@ async def load_ag_ui_snapshot(
                 verified_checkpoint_ids=verified_checkpoints,
                 secret_values=secrets,
                 verified_input_ids=steer_ids
+                | retained_ids
                 | {
                     str(recovered.input_id)
                     for physical, recovered in evidence.items()
@@ -921,5 +997,42 @@ async def load_ag_ui_snapshot(
                 },
             )
             await verify_read_scope()
+            if retained_ids != await verified_retained_question_ids(
+                db, context, conversation.id, retained
+            ):
+                raise snapshot_required()
             snapshot.output_policy_version = policy.version
+        if include_display and not runs.independent:
+            from app.services.ag_ui_reference_labels import restore_labels
+
+            proven = {
+                input_id: run
+                for rid, run in full_runs.items()
+                if (input_id := evidence[rid].input_id)
+                and runs.message_runs.get(str(input_id)) == rid
+            }
+            protected = bool(policy and policy.mode != "off" and policy.surface == "web_chat")
+            if history.source == "checkpoint" and (
+                protected
+                or any(
+                    (r.metadata_json or {}).get("moldy_selection_input") for r in proven.values()
+                )
+            ):
+                from app.services.ag_ui_agent_results import restore_agent_results
+
+                await restore_agent_results(
+                    db,
+                    context,
+                    conversation,
+                    snapshot,
+                    history.messages,
+                    runs.message_runs,
+                    full_runs,
+                    secrets,
+                    proven=proven,
+                    protected=protected,
+                )
+            await restore_labels(db, context, conversation, snapshot, proven, secrets)
+        if access != await returned_turns(db, context, conversation.id):
+            raise snapshot_required()
         return snapshot

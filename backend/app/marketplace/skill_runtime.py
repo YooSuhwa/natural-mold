@@ -258,7 +258,9 @@ def _build_descriptor_from_skill_dict(
         source_item_id=_uuid_or_none(raw.get("source_item_id")),
         source_version_id=_uuid_or_none(raw.get("source_version_id")),
         revision_id=_uuid_or_none(raw.get("revision_id")),
-        installed_sha256=raw.get("installed_sha256"),
+        installed_sha256=raw.get("_instruction_tree")
+        if raw.get("kind") == "text" and raw.get("_inspection")
+        else raw.get("installed_sha256"),
         inspection_digest=raw.get("_inspection"),
         original_storage_path=original,
         inspection=raw.get("inspection"),
@@ -318,7 +320,9 @@ def build_skill_runtime_context(
                 from app.marketplace.skill_execution_profiles import verified_files
 
                 files = verified_files(
-                    descriptor.original_storage_path, descriptor.installed_sha256 or ""
+                    descriptor.original_storage_path,
+                    descriptor.installed_sha256 or "",
+                    instruction_only=raw.get("kind") == "text",
                 )
                 for name, data in files.items():
                     path = target / name

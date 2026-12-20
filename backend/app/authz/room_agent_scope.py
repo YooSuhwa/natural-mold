@@ -16,6 +16,7 @@ def live_room_agent_predicate() -> ColumnElement[bool]:
         RoomAgent.agent_owner_id_snapshot == Agent.user_id,
         Agent.archived_at.is_(None),
         Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+        Agent.is_moldy_managed.is_(False),
     )
 
 

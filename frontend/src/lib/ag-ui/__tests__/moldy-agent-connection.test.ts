@@ -8,6 +8,8 @@ import {
   type ConnectionRequiredSignal,
 } from '@/lib/chat/connection-required-signal'
 
+import { webComposerContext } from '../web-command-id'
+import { onLinkRequired } from '../moldy-link-required'
 import { MoldyAgUiAgent } from '../moldy-agent'
 
 const threadId = 'af17af43-5337-41c0-a578-e541b1eca95b'
@@ -63,6 +65,53 @@ afterEach(() => {
   vi.unstubAllGlobals()
   csrfStore.clear()
   resetRefreshBackoff()
+})
+
+describe('Moldy main draft recovery', () => {
+  it.each([
+    [409, 'MOLDY_CONTEXT_CHANGED', true, true, 1],
+    [409, 'MOLDY_CONTEXT_CHANGED', true, false, 0],
+    [409, 'MOLDY_CONTEXT_CHANGED', false, true, 0],
+    [409, 'MOLDY_MAIN_REPLACED', true, true, 0],
+    [404, 'NOT_FOUND', true, true, 0],
+    [422, 'CONVERSATION_GATE_POLICY_BLOCKED', true, true, 0],
+    [422, 'CONVERSATION_GATE_POLICY_BLOCKED', false, true, 0],
+    [422, 'CONVERSATION_GATE_POLICY_BLOCKED', true, false, 0],
+    [422, 'CONVERSATION_GATE_INVALID_ADMISSION', true, true, 0],
+  ] as const)('limits %s %s to main=%s and composer=%s', async (status, code, main, web, count) => {
+    const calls = intercept(() =>
+      Response.json({ error: { code, message: 'Unavailable' } }, { status }),
+    )
+    const onMainConflict = vi.fn()
+    const onMainBlocked = vi.fn()
+    const agent = new MoldyAgUiAgent({
+      conversationId: threadId,
+      main: main
+        ? {
+            main_conversation_id: threadId,
+            main_generation: 2,
+            context_revision: 1,
+            checkpoint_id: null,
+          }
+        : undefined,
+      onMainConflict,
+      onMainBlocked,
+    })
+    try {
+      agent.messages = [{ role: 'user', id: inputId, content: question }]
+      const context = web
+        ? [...webComposerContext({ messages: agent.messages, runConfig: undefined })]
+        : []
+      await expect(agent.runAgent({ runId, context })).rejects.toMatchObject({ status, code })
+      expect(onMainConflict).toHaveBeenCalledTimes(count)
+      if (count) expect(onMainConflict.mock.calls).toEqual([[question]])
+      const editable = main && web && status === 422 && code === 'CONVERSATION_GATE_POLICY_BLOCKED'
+      expect(onMainBlocked.mock.calls).toEqual(editable ? [[question]] : [])
+      expect(calls).toHaveLength(1)
+    } finally {
+      agent.dispose()
+    }
+  })
 })
 
 describe('MoldyAgUiAgent connection-required signal', () => {
@@ -170,4 +219,47 @@ describe('MoldyAgUiAgent connection-required signal', () => {
     expect(calls[1].body).toMatchObject({ resume: [{ interruptId }] })
     expect(listener.signals).toEqual([])
   })
+})
+
+it('offers the exact tool from the refused command without replaying its text', async () => {
+  const calls = intercept(() =>
+    Response.json(
+      { error: { code: 'MOLDY_LINK_REQUIRED', message: 'Check', details: { position: 0 } } },
+      { status: 409 },
+    ),
+  )
+  const show = vi.fn()
+  off = onLinkRequired(show)
+  const main = {
+    main_conversation_id: threadId,
+    main_generation: 2,
+    context_revision: 1,
+    checkpoint_id: null,
+  }
+  const agent = new MoldyAgUiAgent({ conversationId: threadId, main })
+  const id = crypto.randomUUID()
+  try {
+    await expect(
+      agent.submitQueuedInput(
+        {
+          id: inputId,
+          text: '/weather 날씨',
+          attachmentIds: [],
+          composerRefs: {
+            version: 1,
+            bindings: [{ key: 'w', kind: 'mcp_tool', id, revision: 'new' }],
+            segments: [{ ref: 'w', display: '/weather' }, { text: ' 날씨' }],
+          },
+        },
+        'enqueue',
+        runId,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'MOLDY_LINK_REQUIRED' })
+    expect(calls).toHaveLength(1)
+    expect(show.mock.calls).toEqual([
+      [{ main, conversation: threadId, target: id, revision: 'new' }],
+    ])
+  } finally {
+    agent.dispose()
+  }
 })

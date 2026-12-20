@@ -114,3 +114,8 @@ async def test_gc_fails_interrupted_jobs_and_deletes_expired_archives(
         assert old_row is not None and old_row.storage_path is None
     assert not archive.exists()
     assert await run_export_gc(maker=TestSession, now=now) == (0, 0)
+
+
+def test_temporary_private_session_columns_are_excluded() -> None:
+    table = metadata().tables["moldy_private_sessions"]
+    assert {"encrypted", "resume_digest", "lease_digest"} <= secret_columns(table)

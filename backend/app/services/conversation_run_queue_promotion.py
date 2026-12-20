@@ -22,6 +22,7 @@ from app.guardrails.pinning import queue_admission_policy
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.schemas.chat_resource_context import INTERNAL_RESOURCE_CONTEXT_KEY
+from app.schemas.moldy import MainContext
 from app.services import conversation_run_service
 from app.services.ag_ui_queue_edit import QueueTextMessage
 from app.services.chat_resource_context_payload import frozen_resource_context_from_payload
@@ -96,6 +97,7 @@ async def apply_pending_input(
     expected_revision: int,
     run_id: uuid.UUID,
     action_id: uuid.UUID | None = None,
+    main: MainContext | None = None,
 ) -> ConversationRunInput:
     """Transfer an ordinary queue item to the selected run in its admission transaction."""
     from app.conversation_gate.web_changes import Change, Replay, prepare_change, save_receipt
@@ -104,8 +106,14 @@ async def apply_pending_input(
     from app.services.conversation_run_steers import lock_steer_conversation
 
     checked = None
+    if not action_id:
+        from app.services.moldy_context import require_ordinary_change
+
+        await require_ordinary_change(db, context, conversation_id, main)
     if action_id:
-        change = Change("apply", conversation_id, action_id, input_id, expected_revision, run_id)
+        change = Change(
+            "apply", conversation_id, action_id, input_id, expected_revision, run_id, main=main
+        )
         checked = await prepare_change(db, context, change)
         if isinstance(checked, Replay):
             if not checked.row:
@@ -124,6 +132,9 @@ async def apply_pending_input(
     )
     if queued is None or await hidden_results(db, context, result_origins([queued])):
         raise queue_input_not_found()
+    from app.services.moldy_selections import selected
+
+    await selected(db, context, queued.conversation_id, queued.id, replace=True)
     await require_not_waiting(db, queued.id)
     request_id = uuid.uuid5(input_id, f"apply:{expected_revision}:{run_id}")
     if queued.status == "canceled" and queued.revision == expected_revision + 1:
@@ -208,6 +219,7 @@ async def promote_pending_input(
     context: OrgContext,
     expected_revision: int,
     action_id: uuid.UUID | None = None,
+    main: MainContext | None = None,
     expected_predecessor_run_id: uuid.UUID | None = None,
 ) -> PromotedConversationInput:
     """Promote one pending input and persist predecessor cancellation in one transaction."""
@@ -215,6 +227,10 @@ async def promote_pending_input(
     from app.conversation_gate.web_changes import Change, Replay, prepare_change, save_receipt
 
     checked = None
+    if not action_id:
+        from app.services.moldy_context import require_ordinary_change
+
+        await require_ordinary_change(db, context, conversation_id, main)
     if action_id:
         change = Change(
             "promote",
@@ -223,6 +239,7 @@ async def promote_pending_input(
             input_id,
             expected_revision,
             expected_predecessor_run_id,
+            main=main,
         )
         checked = await prepare_change(db, context, change)
         if isinstance(checked, Replay):
@@ -292,6 +309,10 @@ async def promote_pending_input(
         )
         if policy and not checked:
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    from app.services.moldy_selections import selected
+
+    if main:
+        await selected(db, context, conversation_id, queued.id)
     if checked:
         checked.verify(context, change, queued.input_payload)
     if queued.source == "chat" and (

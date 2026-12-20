@@ -120,7 +120,9 @@ async def create_trigger(
     context: OrgContext,
     data: TriggerCreate,
 ) -> AgentTrigger:
-    await _ensure_agent_fixed_for_trigger(db, agent_id, context)
+    agent = await _ensure_agent_fixed_for_trigger(db, agent_id, context)
+    if agent.is_moldy_managed:
+        raise trigger_not_found()
     await _ensure_under_schedule_limit(db, context)
     schedule_config, timezone = normalize_schedule_config(
         data.trigger_type,
@@ -170,6 +172,8 @@ async def update_trigger(
     if scoped is None:
         raise trigger_not_found()
     trigger = scoped
+    if "moldy_calendar_v1" in trigger.schedule_config:
+        raise trigger_not_found()
     target_status = data.status if data.status is not None else trigger.status
     if target_status == "active":
         await _ensure_agent_fixed_for_trigger(db, trigger.agent_id, context)

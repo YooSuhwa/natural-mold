@@ -17,6 +17,8 @@ from tests.agent_runtime.test_chat_recovery_identity import _config
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import override_get_current_user
 from tests.test_conversations_router import _seed_agent
+from tests.test_moldy_self_task import main_run as main_run
+from tests.test_moldy_sessions import configured as configured
 
 
 @pytest.mark.parametrize("action", ["redact", "block"])
@@ -27,6 +29,13 @@ async def test_chat_profile_waits_for_pinned_policy(
     response = await client.post(f"/api/agents/{agent_id}/conversations", json={"title": "Agenda"})
     assert response.status_code == 201
     await _assert_pinned_profile(db, UUID(response.json()["id"]), action)
+
+
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_automatic_profile_waits_for_pinned_policy(
+    db: AsyncSession, main_run: dict, action: Literal["redact", "block"]
+) -> None:
+    await _assert_pinned_profile(db, UUID(main_run["conversation_id"]), action)
 
 
 async def _assert_pinned_profile(

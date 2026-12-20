@@ -32,6 +32,8 @@ const recoveryErrorCodes = [
   'tool_result_unavailable',
   'tool_receipt_conflict',
   'tool_call_in_progress',
+  'moldy_input_limit_missing',
+  'moldy_input_limit_exceeded',
   'model_refused',
 ] as const
 

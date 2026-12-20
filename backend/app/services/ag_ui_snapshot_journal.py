@@ -15,7 +15,7 @@ from app.agent_runtime.ag_ui_v1_children import (
     journal_namespace,
     public_journal_namespace,
 )
-from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
+from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation, public_tool_result_id
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.agent_runtime.protocol_events import protocol_interrupts_from_event
 from app.approvals.service import approval_actions
@@ -24,6 +24,7 @@ from app.error_codes import resume_not_found
 from app.exceptions import ConflictError
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
+from app.schemas.ag_ui_snapshot import SkillOutcome
 from app.services.ag_ui_child_terminal_statuses import live_child_snapshot_statuses
 from app.services.ag_ui_journal import JournalPage, read_journal_page
 from app.services.ag_ui_read_cursor import CursorScope
@@ -59,6 +60,33 @@ class SnapshotRunReplay:
     complete: bool = False
     tool_continuations: tuple[ToolContinuation, ...] = ()
     input_id: UUID | None = None
+    skill_results: dict[str, SkillOutcome | None] = field(default_factory=dict)
+
+    def observe_skill_result(self, frame: Mapping[str, object]) -> None:
+        """Save only the outcome of an authorized resumed call, never its result body."""
+        if (
+            frame.get("type") != "TOOL_CALL_RESULT"
+            or frame.get("subagentRunId") is not None
+            or not isinstance(call := frame.get("toolCallId"), str)
+            or not any(
+                c.owner is None and c.name == "execute_in_skill" and c.public_id == call
+                for c in self.tool_continuations
+            )
+        ):
+            return
+        if (
+            call in self.skill_results
+            or frame.get("messageId") != public_tool_result_id(call)
+            or not isinstance(frame.get("content"), str)
+        ):
+            self.skill_results[call] = None
+            return
+        metadata = frame.get("metadata")
+        detail = metadata.get("moldy") if isinstance(metadata, Mapping) else None
+        failed = detail.get("isError", False) if isinstance(detail, Mapping) else False
+        self.skill_results[call] = (
+            ("failed" if failed else "completed") if type(failed) is bool else None
+        )
 
     @classmethod
     def from_target(cls, target: ReadTarget) -> SnapshotRunReplay:
@@ -233,6 +261,8 @@ async def replay_snapshot_run(
         for frame in batch.frames:
             if frame.event.get("type") == "TEXT_MESSAGE_END":
                 completed_text.add(frame.event["messageId"])
+            if result.tool_continuations:
+                result.observe_skill_result(frame.event)
             fold.apply(frame.event, source_ordinal=frame.ordinal)
             result.cursor = frame.id
         for entry in page.entries:

@@ -31,11 +31,11 @@ from typing import Final, Literal
 import numpy as np
 from sqlalchemy import and_, event, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session, SessionTransaction
+from sqlalchemy.orm import Session, SessionTransaction, aliased
 
 from app.authz.conversation_input_scope import input_bound_to_run
 from app.authz.memory_agent_access import shared_memory_agent_ids
-from app.authz.memory_scope import recallable_memory_record_predicate
+from app.authz.memory_scope import disabled_memory_owners, recallable_memory_record_predicate
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import decisions_sealed, fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate, same_private_scope
@@ -52,6 +52,7 @@ from app.models.memory import (
 )
 from app.services import memory_embedder
 from app.services.conversation_run_queue_payload import input_preview
+from app.services.memory_settings_reads import recall_enabled
 from app.text import korean_terms
 
 logger = logging.getLogger(__name__)
@@ -219,7 +220,7 @@ class Ranked:
 
 
 class _Terms:
-    """Query terms per analyzer, made only when a stored memory needs that analyzer."""
+    """Cache query terms per analyzer without sending local searches to Nori."""
 
     def __init__(self, query: Query) -> None:
         self._query = query
@@ -237,6 +238,12 @@ class _Terms:
             self._cache[analyzer] = parts
         return self._cache[analyzer]
 
+    async def local_matches(self) -> tuple[str, ...]:
+        """Bound the number of SQL predicates. A longer query uses the full pool."""
+        parts = await self.get(korean_terms.FALLBACK_ANALYZER)
+        words = tuple(dict.fromkeys(term for part in parts or () for term in part))
+        return words if len(words) <= 24 else ()
+
 
 async def _candidates(
     db: AsyncSession,
@@ -246,6 +253,7 @@ async def _candidates(
     *,
     record_ids: Collection[uuid.UUID] | None = None,
     shared: Collection[uuid.UUID] | None = None,
+    keyword_terms: tuple[str, ...] = (),
 ) -> list[MemoryRecord]:
     started = time.perf_counter()
     scope_filters = []
@@ -262,6 +270,7 @@ async def _candidates(
         shared = await shared_memory_agent_ids(db, filters.agent_id, context)
     query = select(MemoryRecord).where(
         recallable_memory_record_predicate(context, shared),
+        MemoryRecord.user_id.not_in(disabled_memory_owners()),
         MemoryRecord.status.in_(statuses),
         or_(*scope_filters),
         or_(MemoryRecord.valid_until.is_(None), MemoryRecord.valid_until > now),
@@ -279,11 +288,22 @@ async def _candidates(
         )
     if filters.until is not None:
         query = query.where(MemoryRecord.occurred_start <= filters.until)
-    rows = await db.scalars(
-        query.order_by(MemoryRecord.updated_at.desc(), MemoryRecord.id)
-        .limit(CANDIDATE_LIMIT)
-        .execution_options(populate_existing=True, autoflush=False)
-    )
+    ordered = query.order_by(MemoryRecord.updated_at.desc(), MemoryRecord.id).limit(CANDIDATE_LIMIT)
+    if keyword_terms:
+        pool = aliased(MemoryRecord, ordered.subquery())
+        ordered = (
+            select(pool)
+            .where(
+                or_(
+                    pool.search_tokens.is_(None),
+                    pool.search_tokens_analyzer.is_(None),
+                    pool.search_tokens_analyzer != korean_terms.FALLBACK_ANALYZER,
+                    *(pool.search_tokens.contains(term, autoescape=True) for term in keyword_terms),
+                )
+            )
+            .order_by(pool.updated_at.desc(), pool.id)
+        )
+    rows = await db.scalars(ordered.execution_options(populate_existing=True, autoflush=False))
     checked_at = now + timedelta(seconds=time.perf_counter() - started)
     return [
         row
@@ -368,6 +388,8 @@ async def _projected_scores(
 ) -> tuple[dict[uuid.UUID, float], str | None]:
     try:
         if query_vectors is None:
+            if not await recall_enabled(db, context.user_id):
+                return {}, "policy_changed"
             seconds = settings.memory_embedding_timeout_seconds
             async with asyncio.timeout(seconds):
                 query_vectors = await embedder.embed(
@@ -466,11 +488,12 @@ async def rank(
     if local_only:
         embedder = None
     now = now or _now()
-    records = await _candidates(db, context, filters, now)
+    terms = _Terms(query)
+    keyword_terms = await terms.local_matches() if embedder is None else ()
+    records = await _candidates(db, context, filters, now, keyword_terms=keyword_terms)
     if not records or not query.messages:
         return Ranked([], vector_used=False)
     floor = candidate_floor if candidate_floor is not None else vector_floor(embedder)
-    terms = _Terms(query)
     initial = {r.id: (r.content, r.search_tokens_analyzer) for r in records}
     nori = not local_only and any(
         analyzer == korean_terms.NORI_ANALYZER for _, analyzer in initial.values()
@@ -1251,13 +1274,15 @@ async def search(
 ) -> list[SearchHit]:
     """``search_memory`` (5.4-5): 1-3 queries, the same floors and an item length limit."""
     cleaned = [q.strip()[:QUERY_MESSAGE_CHARS] for q in queries if q and q.strip()][:3]
-    if not cleaned:
+    if not cleaned or not await recall_enabled(db, context.user_id):
         return []
     embedder = await memory_embedder.resolve_embedder(context.tenant_id, org_id=context.org_id)
     vectors = None
     if embedder is not None and vector_floor(embedder) is not None:
         embedder = await current_serving_embedder(db, context, embedder)
     if embedder is not None and vector_floor(embedder) is not None:
+        if not await recall_enabled(db, context.user_id):
+            return []
         try:
             seconds = settings.memory_embedding_timeout_seconds
             async with asyncio.timeout(seconds):
@@ -1345,6 +1370,8 @@ async def preview(
         vector = "on"
     elif embedder is not None and getattr(embedder, "recall_floor", None) is None:
         vector = "unmeasured"
+    if not await recall_enabled(db, context.user_id):
+        return Preview("skipped", korean_terms.FALLBACK_ANALYZER, "off", (), 0)
     analyzer = (await korean_terms.korean_terms(messages[0] if messages else "")).analyzer
     rule = short_message_rule(messages[0]) if messages else "skip"
     if rule is not None:

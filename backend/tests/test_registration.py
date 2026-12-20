@@ -327,8 +327,10 @@ def test_every_module_that_makes_a_governed_row_asks_the_registration_rule() -> 
         and not any(part in str(path.relative_to(app)) for part in _UNGOVERNED)
     }
     preview = "services/prompt_preview.py"
+    managed = "services/moldy_sessions.py"
     assert makers == {
         preview,
+        managed,
         "marketplace/install/mcp.py",
         "marketplace/install/skill.py",
         "services/agent_blueprint_graph.py",
@@ -344,6 +346,19 @@ def test_every_module_that_makes_a_governed_row_asks_the_registration_rule() -> 
         source = (app / name).read_text(encoding="utf-8")
         rows = len(_MAKES_A_ROW.findall(source))
         asked = source.count("registration.admit(")
+        if name == managed:
+            assert _MAKES_A_ROW.findall(source)[0].strip() == "agent = Agent("
+            guard = "await registration.admit_moldy_profile(db, ctx, agent)"
+            assert source.count(guard) == rows == 1
+            assert (
+                source.index("agent = Agent(")
+                < source.index("is_moldy_managed=True")
+                < source.index(guard)
+                < source.index("db.add(agent)")
+            )
+            asked += source.count(guard)
+        else:
+            assert "registration.admit_moldy_profile(" not in source
         assert asked >= 1, name
         assert asked >= rows, (name, rows, asked)
 
@@ -577,3 +592,63 @@ async def test_an_invalid_rule_is_refused(
 
     assert write.status_code == 422, write.text
     assert await _saved() is None
+
+
+@pytest.mark.usefixtures("_member")
+async def test_managed_profile_is_not_a_general_agent_registration(
+    db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import settings
+    from app.feature_settings import MOLDY_MAIN, with_feature
+    from app.models.moldy import MoldyProfile
+    from app.models.organization import Organization
+    from tests.conftest import make_model
+    from tests.test_moldy_sessions import HOME, SESSIONS, request
+
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
+    model = await make_model(
+        db, provider="e2e_scripted", model_name="document-artifact-scripted", is_default=True
+    )
+    await _set(db, {"agent": GRANTED, "skill": GRANTED})
+    ordinary = {"name": "A", "model_id": str(model.id), "system_prompt": "p"}
+    _refused(await client.post("/api/agents", json=ordinary), "cap_create_agent")
+    assert (
+        await client.post("/api/agents", json={**ordinary, "is_moldy_managed": True})
+    ).status_code == 422
+    assert (
+        await client.post(SESSIONS, json={**request(), "system_prompt": "p"})
+    ).status_code == 422
+    org = await db.get_one(Organization, TEST_ORG_ID)
+    org.settings = with_feature(org.settings, MOLDY_MAIN, False)
+    await db.commit()
+    assert (await client.post(SESSIONS, json=request())).status_code == 404
+    assert await _count(Agent) == await _count(MoldyProfile) == 0
+    org.settings = with_feature(org.settings, MOLDY_MAIN, None)
+    await db.commit()
+    first = await client.post(SESSIONS, json=request())
+    assert first.status_code == 200, first.text
+    aid = first.json()["agent_id"]
+    row = (await db.scalars(select(Agent))).one()
+    assert str(row.id) == aid and row.is_moldy_managed and row.name == "몰디"
+    assert row.runtime_profile == "standard" and row.identity_mode == "fixed"
+    assert row.user_id == TEST_USER_ID and row.org_id == TEST_ORG_ID
+    publish = await client.post(
+        f"/api/marketplace/items/from-agent/{aid}",
+        json={
+            "visibility": "public",
+            "name": "Invalid",
+            "description": "Managed agent",
+            "tags": ["research"],
+            "categories": ["productivity"],
+            "release_notes": "Invalid",
+        },
+    )
+    assert publish.status_code == 404, publish.text
+    assert (await client.put(f"/api/agents/{aid}", json={"name": "Invalid"})).status_code == 404
+    assert (await client.delete(f"/api/agents/{aid}")).status_code == 404
+    org.settings = with_feature(org.settings, MOLDY_MAIN, False)
+    await db.commit()
+    assert (await client.get(HOME)).json()["status"] == "restricted"
+    assert (await client.post(SESSIONS, json=request())).status_code == 404
+    assert await _count(Agent) == await _count(MoldyProfile) == 1
+    _refused(await client.post("/api/agents", json=ordinary), "cap_create_agent")

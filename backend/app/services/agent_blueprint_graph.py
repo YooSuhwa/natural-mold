@@ -105,6 +105,7 @@ async def resolve_subagents(
                     private_scope_predicate(Agent, context),
                     Agent.name.in_(set(names)),
                     Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+                    Agent.is_moldy_managed.is_(False),
                 )
                 .order_by(Agent.updated_at.desc())
             )

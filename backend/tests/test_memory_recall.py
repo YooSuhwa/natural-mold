@@ -81,6 +81,50 @@ async def test_a_particle_on_the_query_still_matches(db: AsyncSession) -> None:
 
 
 @pytest.mark.asyncio
+async def test_keyword_recall_skips_unrelated_indexed_bodies_after_applying_scope_limit(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import event
+
+    from app.text.korean_terms import FALLBACK_ANALYZER, fallback_terms
+
+    await _seed_agent(db)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    records = [
+        await _save(db, text)
+        for text in [
+            "프로젝트 일정은 금요일",
+            "배포 전에는 세션 설정을 꼭 확인한다",
+            "세션 검토 일정",
+            "문서 승인 담당자는 총무팀",
+            "세션 외부 공유 정책",
+        ]
+    ]
+    for i, rec in enumerate(records):
+        rec.updated_at = now - timedelta(minutes=i)
+        rec.search_tokens_analyzer = FALLBACK_ANALYZER
+        rec.search_tokens = " ".join(fallback_terms(rec.content))
+    records[2].search_tokens = None
+    await db.flush()
+    keys = [rec.id for rec in records]
+    seen: set[uuid.UUID] = set()
+
+    def track(record: MemoryRecord, context: object, attrs: object) -> None:
+        seen.add(record.id)
+
+    monkeypatch.setattr(memory_recall, "CANDIDATE_LIMIT", 4)
+    event.listen(MemoryRecord, "refresh", track)
+    try:
+        ranked = await _rank(db, "세션을 확인했나요?")
+    finally:
+        event.remove(MemoryRecord, "refresh", track)
+    assert {r.record.id for r in ranked.items} == {keys[1], keys[2]}
+    assert keys[0] not in seen and keys[3] not in seen
+    assert keys[4] not in seen
+    assert seen.issuperset([keys[1], keys[2]])
+
+
+@pytest.mark.asyncio
 async def test_an_unrelated_question_recalls_nothing(db: AsyncSession) -> None:
     await _seed_agent(db)
     await _save(db, "배포 전에는 세션 설정을 꼭 확인한다")

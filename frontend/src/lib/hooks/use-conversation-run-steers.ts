@@ -1,6 +1,7 @@
 'use client'
 
-import { createContext, useEffect, useRef, useState } from 'react'
+import { MainConversation, useMainBinding } from '@/lib/ag-ui/main-conversation'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import {
   useAui,
   useAuiState,
@@ -54,10 +55,17 @@ export function isUserSteer(receipt: Pick<RunSteerReceipt, 'source'>): boolean {
 }
 
 export function useApplyQueuedInstruction() {
+  const binding = useContext(MainConversation)
   const client = useQueryClient()
   return async (item: ConversationRunInput, runId: string) => {
     try {
-      if (item.protected_text_actions && !item.protected_text_actions.includes('apply')) {
+      if (
+        (binding &&
+          (binding.executionId !== item.conversation_id ||
+            !binding.actions.includes('apply') ||
+            !item.protected_text_actions?.includes('apply'))) ||
+        (item.protected_text_actions && !item.protected_text_actions.includes('apply'))
+      ) {
         throw new ApiError(422, 'CONVERSATION_GATE_UNSUPPORTED_FIELD', 'Unsupported operation')
       }
       if (item.protected_text_actions?.includes('apply')) {
@@ -66,12 +74,13 @@ export function useApplyQueuedInstruction() {
           item.id,
           item.revision,
           runId,
-          { actionId: crypto.randomUUID() },
+          { actionId: crypto.randomUUID(), ...(binding ? { main: binding.main } : {}) },
         )
       } else {
         await conversationRunInputsApi.promote(item.conversation_id, item.id, item.revision, runId)
       }
     } catch (error) {
+      if (error instanceof ApiError && [404, 409].includes(error.status)) void binding?.refresh()
       clearRefusedReads(client, item.conversation_id, error)
       if (error instanceof ApiError && error.code === 'STEER_ATTACHMENTS_DISABLED') {
         void client.invalidateQueries({ queryKey: featureSettingKeys.mine })
@@ -179,7 +188,9 @@ export function useRunSteerSubmission(
 ) {
   const aui = useAui()
   const client = useQueryClient()
-  const extrasAllowed = useSteerAttachmentsEnabled()
+  const binding = useMainBinding(conversationId)
+  const canSend = enabled && (!binding || binding.actions.includes('steer'))
+  const extrasAllowed = useSteerAttachmentsEnabled() && !binding
   const isRunning = useAuiState((state) => state.thread.isRunning)
   const draft = useAuiState((state) => state.composer.text)
   const attachmentCount = useAuiState((state) => state.composer.attachments.length)
@@ -238,6 +249,7 @@ export function useRunSteerSubmission(
     mutationFn: async (steer: SteerDraft) => {
       const ids = await uploadIds(steer)
       const request: RunSteerRequest = {
+        ...(binding ? { main: binding.main } : {}),
         runId: steer.runId,
         text: steer.text,
         requestId: steer.requestId,
@@ -297,6 +309,7 @@ export function useRunSteerSubmission(
       }
     },
     onError: (error) => {
+      if (error instanceof ApiError && [404, 409].includes(error.status)) void binding?.refresh()
       clearRefusedReads(client, conversationId, error)
       if (!mounted.current) return
       void client.invalidateQueries({ queryKey: conversationRunKeys.active(conversationId) })
@@ -328,7 +341,7 @@ export function useRunSteerSubmission(
   const tooManyAttachments = textOnly && attachmentCount > MAX_STEER_ATTACHMENTS
   const overLimit = Array.from(draft.trim()).length > MAX_STEER_CHARS
   const disabled =
-    !enabled ||
+    !canSend ||
     (!retryOriginal && !approvalRunId && (!isRunning || !canSteer)) ||
     submit.isPending ||
     !textOnly ||
@@ -372,7 +385,7 @@ export function useRunSteerSubmission(
     ready: !disabled,
     held: Boolean(approvalRunId),
     submitting: submit.isPending,
-    visible: enabled && (isRunning || Boolean(approvalRunId) || retryOriginal),
+    visible: canSend && (isRunning || Boolean(approvalRunId) || retryOriginal),
     retryOriginal,
     textOnly,
     attachmentsNotReady,

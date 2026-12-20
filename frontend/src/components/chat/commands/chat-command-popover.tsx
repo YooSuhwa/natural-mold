@@ -7,24 +7,36 @@ import type { ChatCommandDefinition } from '@/lib/chat/commands/chat-command-typ
 import { cn } from '@/lib/utils'
 
 export function ChatCommandPopover({
+  suggestions,
   commands,
   ariaLabel,
 }: {
+  readonly suggestions?: import('../context/inline-choices').Suggestions
   readonly commands: readonly ChatCommandDefinition[]
   readonly ariaLabel: string
 }) {
   const slash = unstable_useSlashCommandAdapter({
-    commands: commands.map((command) => ({
-      id: command.id,
-      label: command.label,
-      description:
-        command.availability.kind === 'disabled'
-          ? command.availability.reason
-          : command.description,
-      execute: () => {
-        if (command.availability.kind === 'enabled') void command.execute('')
-      },
-    })),
+    commands: [
+      ...commands.map((command) => ({
+        id: command.id,
+        label: command.label,
+        description:
+          command.availability.kind === 'disabled'
+            ? command.availability.reason
+            : command.description,
+        execute: () => {
+          if (command.availability.kind === 'enabled') void command.execute('')
+        },
+      })),
+      ...(suggestions?.commands.map((item) => ({
+        id: item.kind + ':' + item.id,
+        label: item.label,
+        description: [item.subtitle, item.kind === 'feature' ? null : item.id.slice(0, 6)]
+          .filter(Boolean)
+          .join(' · '),
+        execute: () => suggestions.select(item),
+      })) ?? []),
+    ],
     removeOnExecute: true,
   })
 

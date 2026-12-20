@@ -42,6 +42,7 @@ describe('SkillExecutionToolUI render', () => {
   async function renderCard(props: {
     args: Record<string, unknown>
     result?: unknown
+    restored?: string
     statusType?: string
   }) {
     const { SkillExecutionToolUI } = await import('../skill-execution-ui')
@@ -55,6 +56,7 @@ describe('SkillExecutionToolUI render', () => {
             args: props.args,
             argsText: JSON.stringify(props.args),
             result: props.result,
+            providerMetadata: { moldy: { approvedSkillOutcome: props.restored } },
             status: { type: props.statusType ?? 'complete' },
           })}
         </>
@@ -146,6 +148,36 @@ describe('SkillExecutionToolUI render', () => {
     expect(screen.queryByText('completed')).toBeNull()
     expect(screen.queryByText('should-not-open.xlsx')).toBeNull()
     expect(screen.queryByText(/formula diagnostics/)).toBeNull()
+  })
+
+  it.each(['completed', 'failed'])(
+    'shows a confirmed %s outcome without the protected result',
+    async (outcome) => {
+      await renderCard({ args: {}, restored: outcome })
+      expect(screen.getByText(outcome)).toBeVisible()
+      expect(screen.queryByText('unconfirmed')).toBeNull()
+      expect(screen.queryByRole('link')).toBeNull()
+    },
+  )
+
+  it('does not let a restored success overwrite a direct error', async () => {
+    await renderCard({ args: {}, restored: 'completed', result: 'Error: test' })
+    expect(screen.getByText('failed')).toBeVisible()
+    expect(screen.queryByText('completed')).toBeNull()
+  })
+
+  it('does not claim success when an approval ends without a tool result', async () => {
+    await renderCard({ args: {}, statusType: 'complete' })
+    expect(screen.getByText('unconfirmed')).toBeVisible()
+    expect(screen.queryByText('completed')).toBeNull()
+    expect(document.querySelector('.text-status-success')).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('keeps a received empty result distinct from a missing result', async () => {
+    await renderCard({ args: {}, result: '', statusType: 'complete' })
+    expect(screen.getByText('completed')).toBeVisible()
+    expect(screen.queryByText('unconfirmed')).toBeNull()
   })
 
   it('does not mark a cancelled skill as completed', async () => {

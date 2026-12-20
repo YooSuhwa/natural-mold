@@ -163,6 +163,14 @@ def register_exception_handlers(app: FastAPI) -> None:
             details = _safe_validation_details(
                 exc, {"body": _AG_UI_INPUT_FIELDS, "path": {"conversation_id"}}
             )
+        elif path.startswith("/api/moldy/private/"):
+            details = _safe_validation_details(
+                exc,
+                {
+                    "body": {"text", "revision", "request_id", "model_id", "resume"},
+                    "path": {"session_id"},
+                },
+            )
         elif path in (COMPANY_POLICY, COMPANY_PREVIEW):
             from app.schemas.conversation_gate import ConversationGateUpdate
 

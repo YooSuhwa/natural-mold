@@ -10,6 +10,9 @@ from app.credentials.definitions.foresttrip_account import (
 from app.credentials.definitions.google_genai import definition as google_genai
 from app.credentials.definitions.google_search import definition as google_search
 from app.credentials.definitions.google_workspace_oauth2 import (
+    calendar_read as google_calendar_read_oauth2,
+)
+from app.credentials.definitions.google_workspace_oauth2 import (
     definition as google_workspace_oauth2,
 )
 from app.credentials.definitions.http_api_key import definition as http_api_key
@@ -35,6 +38,7 @@ for _definition in (
     tavily,
     naver_search,
     google_search,
+    google_calendar_read_oauth2,
     google_workspace_oauth2,
     openai,
     anthropic,
@@ -67,6 +71,7 @@ __all__ = [
     "foresttrip_account",
     "google_genai",
     "google_search",
+    "google_calendar_read_oauth2",
     "google_workspace_oauth2",
     "http_api_key",
     "http_basic",

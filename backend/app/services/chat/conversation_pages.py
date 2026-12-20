@@ -21,6 +21,7 @@ from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.conversation import Conversation
+from app.models.moldy import MoldyContext
 from app.schemas.conversation import ConversationSort
 
 ConversationCursorScope = Literal["agent", "global"]
@@ -192,6 +193,9 @@ async def list_global_conversations_page(
             private_scope_predicate(Conversation, context),
             or_(Agent.id.is_(None), Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD),
             Conversation.source == "ui",
+            ~select(MoldyContext.id)
+            .where(MoldyContext.execution_conversation_id == Conversation.id)
+            .exists(),
         )
         .options(contains_eager(Conversation.agent))
         .execution_options(populate_existing=True)

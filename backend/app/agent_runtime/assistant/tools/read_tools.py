@@ -179,6 +179,7 @@ def build_read_tools(
                     private_scope_predicate(Agent, context),
                     Agent.id != agent_id,
                     Agent.runtime_profile == AGENT_RUNTIME_PROFILE_STANDARD,
+                    Agent.is_moldy_managed.is_(False),
                 )
             )
             rows = await keep_linkable(context, "agent", result.all())

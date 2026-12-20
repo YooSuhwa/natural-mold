@@ -10,6 +10,7 @@ import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
 import { TokenUsageSchema } from '@ag-ui/core/schemas'
 import { catchError, defer, EMPTY, filter, map, switchMap } from 'rxjs'
 import { z } from 'zod'
+import { announceLinkRequired } from './moldy-link-required'
 import { apiFetchResponse } from '@/lib/api/client'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
 import { ApiError, readApiErrorBody } from '@/lib/api/errors'
@@ -41,7 +42,12 @@ import {
 import type { BudgetRecovery } from '@/lib/types/usage'
 import { quotaStop, parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
 import { parseHistoryPage } from './chat-history-page'
-import { initialChatRunId, moldyCommandInput, type MoldyRunOptions } from './moldy-agent-input'
+import {
+  initialChatRunId,
+  moldyCommandInput,
+  type MainContext,
+  type MoldyRunOptions,
+} from './moldy-agent-input'
 import { composerCommandId } from './web-command-id'
 import {
   QUEUE_RECEIPT_MEDIA_TYPE,
@@ -54,6 +60,13 @@ export type { MoldyAgUiAcceptance }
 const gateUsage = TokenUsageSchema.omit({ model: true, provider: true }).strip().array()
 const interruptedRead = z.object({ moldy: z.object({ readInterrupted: z.literal(true) }) })
 
+function messageText(message: RunAgentInput['messages'][number]): string {
+  if (message.role !== 'user') return ''
+  return typeof message.content === 'string'
+    ? message.content
+    : message.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+}
+
 export interface LocalSendFailure {
   readonly id: string
   readonly reason: 'credential' | 'connection'
@@ -61,6 +74,9 @@ export interface LocalSendFailure {
   readonly retry: () => Promise<void>
 }
 export interface MoldyAgUiAgentOptions {
+  readonly main?: MainContext
+  readonly onMainConflict?: (text: string) => void
+  readonly onMainBlocked?: (text: string) => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: () => number | undefined
@@ -125,6 +141,7 @@ interface QueuedMessage {
   readonly id: string
   readonly text: string
   readonly attachmentIds: readonly string[]
+  readonly composerRefs?: MoldyRunOptions['composerRefs']
   readonly resourceContext?: { readonly resources: readonly ResourceContextReference[] }
 }
 
@@ -335,6 +352,7 @@ export class MoldyAgUiAgent extends HttpAgent {
         session.options.conversationId,
         session.options.workflowDraftRevision?.(),
         this.webCommandId,
+        session.options.main,
       ),
       { maxEntries: this.maxEnforcedEntries },
     )
@@ -374,6 +392,36 @@ export class MoldyAgUiAgent extends HttpAgent {
         connection,
       )
     } catch (error) {
+      if (!signal.aborted && !session.lifetime.signal.aborted && isOrgScopeCurrent(session.scope)) {
+        if (
+          localInputId &&
+          session.options.main &&
+          command.runId === this.webCommandId &&
+          error instanceof ApiError &&
+          command.messages[0]?.role === 'user'
+        ) {
+          const text = messageText(command.messages[0])
+          if (text.trim() && error.status === 409 && error.code === 'MOLDY_CONTEXT_CHANGED')
+            session.options.onMainConflict?.(text)
+          if (
+            text.trim() &&
+            error.status === 422 &&
+            error.code === 'CONVERSATION_GATE_POLICY_BLOCKED' &&
+            !command.forwardedProps?.moldy?.attachmentIds?.length &&
+            !command.forwardedProps?.moldy?.composerRefs &&
+            !command.forwardedProps?.moldy?.resourceContext &&
+            display === session.localInput
+          ) {
+            session.options.onMainBlocked?.(text)
+          }
+        }
+        announceLinkRequired(
+          error,
+          session.options.main,
+          session.options.conversationId,
+          command.forwardedProps?.moldy?.composerRefs,
+        )
+      }
       if (error instanceof ApiError && error.status === 429 && error.code === 'quota_exceeded') {
         const parsed = quotaStop.safeParse(error.details)
         if (parsed.success) session.options.onQuotaDenied?.(parsed.data)
@@ -394,12 +442,7 @@ export class MoldyAgUiAgent extends HttpAgent {
       ) {
         const message = command.messages[0]
         if (message?.role === 'user') {
-          const text =
-            typeof message.content === 'string'
-              ? message.content
-              : message.content
-                  .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-                  .join('\n')
+          const text = messageText(message)
           let busy = false
           session.options.onSendFailure({
             id: command.runId,
@@ -745,6 +788,7 @@ export class MoldyAgUiAgent extends HttpAgent {
       {
         strategy,
         ...(message.attachmentIds.length ? { attachmentIds: [...message.attachmentIds] } : {}),
+        ...(message.composerRefs ? { composerRefs: message.composerRefs } : {}),
         ...(message.resourceContext
           ? { resourceContext: { resources: [...message.resourceContext.resources] } }
           : {}),

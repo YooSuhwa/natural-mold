@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.agent_runtime.middleware_registry import portable_middleware_configs
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.agent_publication_scope import require_agent_publication_scope
+from app.authz.moldy_scope import unmanaged_agent
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.authz.scoping import private_scope_predicate, private_scoped
@@ -399,7 +400,7 @@ async def _load_agent(db: AsyncSession, *, agent_id: uuid.UUID, context: OrgCont
     with db.no_autoflush:
         result = await db.execute(
             select(Agent)
-            .where(Agent.id == agent_id, private_scope_predicate(Agent, context))
+            .where(Agent.id == agent_id, private_scope_predicate(Agent, context), unmanaged_agent())
             .options(
                 selectinload(Agent.model),
                 selectinload(Agent.llm_credential),
@@ -548,7 +549,7 @@ async def publish_agent(
     with db.no_autoflush:
         scoped_agent_id = await db.scalar(
             select(Agent.id)
-            .where(Agent.id == agent_id, private_scope_predicate(Agent, context))
+            .where(Agent.id == agent_id, private_scope_predicate(Agent, context), unmanaged_agent())
             .execution_options(autoflush=False, populate_existing=True)
         )
     if scoped_agent_id is None:

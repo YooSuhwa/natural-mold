@@ -201,6 +201,11 @@
   },
   {
     "file": "frontend/src/components/notifications/notifications-bell.tsx",
+    "expression": "(item.payload.source !== 'room' && item.kind.startsWith('approval.')) ||",
+    "rooms": "Non-room approvals also wait for a fresh access decision. Room approvals are matched separately and require an authorized assignment destination."
+  },
+  {
+    "file": "frontend/src/components/notifications/notifications-bell.tsx",
     "expression": "if (isRoomApprovalNotification(item)) {",
     "rooms": "A menu click may navigate to an authorized room assignment but cannot mark this notice read. Receipt follows the displayed destination."
   },

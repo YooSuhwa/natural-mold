@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.ag_ui_v1 import AG_UI_PROJECTION_VERSION, ChildVisibility
 from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
 from app.authz.org_context import OrgContext
-from app.conversation_gate.policy import GatePolicy, current_web_output_policy
+from app.conversation_gate.policy import GatePolicy, current_web_content_policy
 from app.conversation_runs.sources import web_input_path
 from app.error_codes import resume_not_found
 from app.exceptions import ConflictError
@@ -68,7 +68,7 @@ async def resolve_web_read_policy(
         )
         if profile is not None and web_input_path(conversation.source, profile) != "web_ingress":
             return False, None
-    return True, await current_web_output_policy(db, context.tenant_id)
+    return True, await current_web_content_policy(db, context.tenant_id)
 
 
 async def conversation_output_policy(

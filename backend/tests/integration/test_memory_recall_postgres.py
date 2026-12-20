@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Iterator
+from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import numpy as np
@@ -30,7 +32,14 @@ from app.models.memory import (
     MemoryRecord,
 )
 from app.models.user import User
-from app.services import memory_embedder, memory_recall
+from app.schemas.memory import UserMemorySettingsUpdate
+from app.services import (
+    memory_embedder,
+    memory_index,
+    memory_lifecycle,
+    memory_recall,
+    memory_service,
+)
 from app.text.korean_terms import FALLBACK_ANALYZER, fallback_terms
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 
@@ -244,3 +253,88 @@ async def test_vector_timeout_preserves_caller_and_keyword_fallback(
     assert not fallback.vector_used and fallback.fallback == "index_unavailable"
     assert observed_budgets == [effective_ms, effective_ms]
     assert sqlstates == ["57014"]
+
+
+async def test_opt_out_while_saving_and_retention_are_scoped(
+    lab: RlsLab, app_maker: Maker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = _person(lab, lab.tenant_a)
+    sibling = replace(_person(lab, lab.tenant_a), user_id=owner.user_id)
+    colleague = replace(_person(lab, lab.tenant_a), org_id=owner.org_id)
+    other = _person(lab, lab.tenant_b)
+    marker = "다람쥐 관찰 일정"
+    ids = [_memories(lab, ctx, [marker])[0] for ctx in (owner, sibling, colleague, other)]
+    with lab.admin.begin() as connection:
+        for ctx, rid in zip((owner, sibling, colleague, other), ids, strict=True):
+            connection.execute(
+                sa.insert(MemoryEmbedding).values(
+                    id=uuid4(),
+                    org_id=ctx.org_id,
+                    tenant_id=ctx.tenant_id,
+                    user_id=ctx.user_id,
+                    record_id=rid,
+                    model="m",
+                    dimensions=3,
+                    text_hash="h",
+                    vector=memory_embedder.to_bytes(memory_embedder.normalized([1, 0, 0])),
+                )
+            )
+
+    async def delayed(text: str, *, timeout_ms: int | None = None) -> tuple[str, ...]:
+        assert text == marker
+        async with tenant_session(owner, maker=app_maker) as switch:
+            async with asyncio.timeout(5):
+                await memory_service.update_user_settings(
+                    switch, owner, UserMemorySettingsUpdate(memory_enabled=False)
+                )
+        return ("다람쥐",)
+
+    monkeypatch.setattr(memory_index.settings, "opensearch_url", "http://nori.test")
+    monkeypatch.setattr(memory_index.korean_terms, "nori_terms", delayed)
+    async with tenant_session(owner, maker=app_maker) as writer:
+        record = await writer.get(MemoryRecord, ids[0], with_for_update=True)
+        assert record
+        await memory_index.on_saved(writer, owner, record)
+        await writer.commit()
+
+    def check(expected: set[UUID]) -> None:
+        with lab.admin.begin() as connection:
+            preserved = connection.execute(
+                sa.select(
+                    MemoryRecord.id,
+                    MemoryRecord.content,
+                    MemoryRecord.search_tokens,
+                    MemoryRecord.search_tokens_analyzer,
+                ).where(MemoryRecord.id.in_(ids))
+            ).all()
+            assert len(preserved) == len(ids)
+            for rid, content, tokens, analyzer in preserved:
+                assert content == marker
+                if rid in expected:
+                    assert "다람쥐" in tokens and analyzer
+                else:
+                    assert tokens is None and analyzer is None
+            assert (
+                set(
+                    connection.scalars(
+                        sa.select(MemoryEmbedding.record_id).where(
+                            MemoryEmbedding.record_id.in_(ids)
+                        )
+                    )
+                )
+                == expected
+            )
+
+    check(set(ids[1:]))
+    async with tenant_session(sibling, maker=app_maker) as db:
+        assert not await memory_index._eligible_records(
+            db, sibling.tenant_id, sibling.org_id, [ids[1]]
+        )
+        assert not await memory_lifecycle.purge_expired(
+            db,
+            org_id=sibling.org_id,
+            tenant_id=sibling.tenant_id,
+            experience_days=None,
+            now=datetime.now(UTC).replace(tzinfo=None),
+        )
+    check(set(ids[2:]))

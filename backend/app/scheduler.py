@@ -315,6 +315,20 @@ def add_trigger_job(
         )
         logger.info("Scheduled trigger %s: every %d minutes", trigger_id, minutes)
 
+    elif trigger_type == "cron" and "moldy_calendar_v1" in schedule_config:
+        from app.services.moldy_calendar import BriefingTimer
+
+        plan = schedule_config["moldy_calendar_v1"]["plan"]
+        job = scheduler.add_job(
+            execute_scheduled_trigger,
+            BriefingTimer(timezone_name, plan["local_time"], plan["recurrence"] == "weekdays"),
+            id=job_id,
+            args=[str(trigger_id), schedule_fingerprint],
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=None,
+        )
     elif trigger_type == "cron":
         expr = schedule_config.get("cron_expression", "0 * * * *")
         job = scheduler.add_job(
@@ -653,6 +667,38 @@ def register_skill_draft_gc_job() -> None:
     )
 
 
+async def inspect_skill_catalog() -> int:
+    from app.skills.intake import catalog, scanner
+
+    if not scanner.configured():
+        return 0
+    inspected = 0
+    async with platform_session("scheduler.skill_catalog", maker=async_session) as db:
+        for _ in range(4):
+            if not await scheduler_leader_is_healthy() or not await catalog.inspect_next(
+                db, still_leader=scheduler_leader_is_healthy
+            ):
+                break
+            inspected += 1
+    return inspected
+
+
+def register_skill_catalog_job() -> None:
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=30),
+        next_run_time=datetime.now(UTC),
+        id=LeaderSchedulerJobId.SKILL_CATALOG.value,
+        args=[LeaderSchedulerJobId.SKILL_CATALOG],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
+
 ORPHAN_ATTACHMENT_GC_JOB_ID = "orphan_attachment_gc"
 
 
@@ -677,9 +723,6 @@ async def orphan_attachment_gc_run() -> int:
             from app.skills.intake.review import notify_new_reviewers
 
             await notify_new_reviewers(db)
-            from app.skills.intake.catalog import inspect_next
-
-            await inspect_next(db)
         except Exception:
             await db.rollback()
             logger.exception("Skill intake GC failed; will retry next run")
@@ -1187,6 +1230,28 @@ async def retention_sweep_run() -> None:
         await job.run_retention_sweep(still_leader=scheduler_leader_is_healthy)
     except Exception:
         logger.exception("retention sweep failed; will retry next run")
+
+
+async def expire_private_text() -> None:
+    from app.authz.moldy_private import purge_closed_tabs
+
+    try:
+        async with platform_session("scheduler.retention_gc", maker=async_session) as db:
+            count = await purge_closed_tabs(db, datetime.now(UTC))
+    except Exception:
+        logger.error("Temporary chat cleanup failed")
+        raise
+    if count:
+        logger.info("Removed %d closed temporary chat sessions", count)
+
+
+def register_private_expiry_job() -> None:
+    _register_cron_job(
+        job_id=LeaderSchedulerJobId.MOLDY_PRIVATE_EXPIRY,
+        cron_expr="*/15 * * * *",
+        cron_setting_name="private_expiry",
+        log_label="temporary chat expiry",
+    )
 
 
 async def expire_chat_archives() -> None:

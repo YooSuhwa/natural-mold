@@ -25,11 +25,13 @@ from app.scheduler import (
     draft_conversation_gc_run,
     evict_expired_brokers,
     expire_chat_archives,
+    expire_private_text,
     fire_workflow_schedules,
     get_scheduler,
     get_trigger_job_next_run_at,
     get_trigger_job_schedule_fingerprint,
     health_check_all_active,
+    inspect_skill_catalog,
     orphan_attachment_gc_run,
     poll_mcp_servers_health,
     recover_conversation_queue,
@@ -49,11 +51,13 @@ from app.scheduler import (
     register_health_check_job,
     register_mcp_health_job,
     register_orphan_attachment_gc_job,
+    register_private_expiry_job,
     register_refresh_token_gc_job,
     register_retention_sweep_job,
     register_room_membership_recovery_job,
     register_room_publication_jobs,
     register_room_work_recovery_job,
+    register_skill_catalog_job,
     register_skill_draft_gc_job,
     register_skill_runtime_cleanup_job,
     register_workflow_chat_resume_job,
@@ -124,6 +128,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             from app.services.goal_sandbox_maintenance import maintain_goal_sandboxes
 
             await maintain_goal_sandboxes()
+        case LeaderSchedulerJobId.SKILL_CATALOG:
+            await inspect_skill_catalog()
         case LeaderSchedulerJobId.SKILL_RUNTIME_CLEANUP:
             cleanup_skill_runtime_roots()
         case LeaderSchedulerJobId.BROKER_EVICTION:
@@ -162,6 +168,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await fire_workflow_schedules()
         case LeaderSchedulerJobId.TOOL_CONNECTION_WAIT_CHECK:
             await check_due_tool_connection_waits()
+        case LeaderSchedulerJobId.MOLDY_PRIVATE_EXPIRY:
+            await expire_private_text()
         case LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY:
             await expire_chat_archives()
         case LeaderSchedulerJobId.RETENTION_SWEEP:
@@ -262,6 +270,7 @@ def _register_leader_jobs() -> None:
     register_orphan_attachment_gc_job()
     register_skill_draft_gc_job()
     cleanup_skill_runtime_roots()
+    register_skill_catalog_job()
     register_skill_runtime_cleanup_job()
     register_goal_sandbox_maintenance_job()
     register_authz_jobs()
@@ -270,6 +279,7 @@ def _register_leader_jobs() -> None:
     register_room_publication_jobs()
     register_retention_sweep_job()
     register_archive_expiry_job()
+    register_private_expiry_job()
     register_tenant_purge_job()
     register_tenant_export_gc_job()
     register_approval_sweep_job()

@@ -18,6 +18,7 @@ from sqlalchemy import Row, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.selectable import Subquery
 
+from app.authz.moldy_scope import unmanaged_agent
 from app.authz.org_context import OrgContext
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.spend_event import SpendEvent
@@ -31,6 +32,7 @@ def _calls(
     user_id: uuid.UUID | None,
     *,
     authorized_agent: uuid.UUID | None = None,
+    axis: Axis = "agent",
     context: OrgContext | TenantContext | None = None,
     from_date: date_type | None = None,
     to_date: date_type | None = None,
@@ -91,6 +93,8 @@ def _calls(
     )
     if context is not None:
         named = named.where(Agent.tenant_id == context.tenant_id)
+    if axis == "agent":
+        named = named.where(unmanaged_agent())
     return named.subquery()
 
 
@@ -143,7 +147,7 @@ async def own_daily_rows(
     context: OrgContext | TenantContext | None = None,
 ) -> list[Row[Any]]:
     """``/usage/daily`` agent/model axes: rows labelled like the aggregate tables'."""
-    calls = _calls(user_id, context=context, from_date=from_date, to_date=to_date).c
+    calls = _calls(user_id, context=context, axis=axis, from_date=from_date, to_date=to_date).c
     day = calls.day
     target = calls.agent_id if axis == "agent" else calls.model_id
     columns: list[Any] = [

@@ -128,6 +128,36 @@ class RecipientPublication:
                     "content": {"id": artifact, "version_id": version, "op": op},
                 }
             ]
+        elif kind == "ACTIVITY_SNAPSHOT" and frame.get("activityType") == "moldy.ui_data":
+            from app.conversation_gate.main_visuals import checked_visual
+
+            content = frame.get("content")
+            parent = content.get("public_message_id") if isinstance(content, dict) else None
+            if (
+                not checked_row
+                or owner is not None
+                or not isinstance(parent, str)
+                or (None, parent) not in self._visible_ids
+            ):
+                return []
+            mid = frame.get("messageId")
+            if not isinstance(mid, str):
+                return []
+            chart = await checked_visual(
+                self.policy, mid, content, run_id=self.public_id, parent=parent
+            )
+            return (
+                [
+                    {
+                        "type": kind,
+                        "activityType": "moldy.ui_data",
+                        "messageId": mid,
+                        "content": chart,
+                    }
+                ]
+                if chart
+                else []
+            )
         elif kind == "ACTIVITY_SNAPSHOT" and frame.get("activityType") == "moldy.usage":
             visible = self._usage_card(frame)
         else:

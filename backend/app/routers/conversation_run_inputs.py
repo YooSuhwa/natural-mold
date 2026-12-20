@@ -103,6 +103,7 @@ async def edit_conversation_run_input(
         expected_revision=payload.expected_revision,
         input_payload=payload.input,
         action_id=payload.action_id,
+        main=payload.main,
     )
     await db.commit()
     return await visible_queue_input(db, context, conversation_id, item)
@@ -165,6 +166,7 @@ async def promote_conversation_run_input(
             expected_revision=payload.expected_revision,
             run_id=payload.target_run_id,
             action_id=payload.action_id,
+            main=payload.main,
         )
         await db.commit()
         return await visible_queue_input(db, context, conversation_id, item)
@@ -175,6 +177,7 @@ async def promote_conversation_run_input(
         context=context,
         expected_revision=payload.expected_revision,
         action_id=payload.action_id,
+        main=payload.main,
         expected_predecessor_run_id=payload.expected_predecessor_run_id,
     )
     await db.commit()

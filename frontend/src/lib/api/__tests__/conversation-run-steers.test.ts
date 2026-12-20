@@ -6,7 +6,15 @@ vi.mock('../client', () => ({ apiFetch: vi.fn(), apiFetchResponse: vi.fn() }))
 
 beforeEach(() => vi.resetAllMocks())
 
-it('accepts a steer acknowledgement independently of the target chat stream', async () => {
+it.each([
+  undefined,
+  {
+    main_conversation_id: crypto.randomUUID(),
+    main_generation: 3,
+    context_revision: 1,
+    checkpoint_id: null,
+  },
+])('accepts a steer acknowledgement independently of the target chat stream (%j)', async (main) => {
   const conversationId = 'ada8c84c-07ff-4b89-bca3-09e8820e8760'
   const requestId = '68b21e43-fded-4b0a-b2c4-3d62801246ec'
   const targetRunId = '696c9929-9f05-4652-9c0a-b2c36396e0a1'
@@ -52,6 +60,7 @@ it('accepts a steer acknowledgement independently of the target chat stream', as
   await expect(
     conversationRunSteersApi.submit(conversationId, {
       runId: targetRunId,
+      main,
       requestId,
       text: row.text,
     }),
@@ -64,7 +73,13 @@ it('accepts a steer acknowledgement independently of the target chat stream', as
     runId: controlId,
     messages: [],
     forwardedProps: {
-      moldy: { operation: 'steer', targetRunId, requestId, queueIfCompleted: true },
+      moldy: {
+        operation: 'steer',
+        targetRunId,
+        requestId,
+        queueIfCompleted: true,
+        ...(main ? { main } : {}),
+      },
     },
   })
 })

@@ -123,6 +123,7 @@ async def _existing_installation(
     item: MarketplaceItem,
     user: CurrentUser,
     context: OrgContext,
+    installation_id: uuid.UUID | None = None,
 ) -> MarketplaceInstallation | None:
     stmt = (
         select(MarketplaceInstallation, installation_child_scope_predicate(context))
@@ -131,9 +132,11 @@ async def _existing_installation(
             private_scope_predicate(MarketplaceInstallation, context),
             MarketplaceInstallation.install_status != "uninstalled",
         )
-        .order_by(MarketplaceInstallation.installed_at.desc())
+        .order_by(MarketplaceInstallation.installed_at.desc(), MarketplaceInstallation.id.desc())
         .limit(1)
     )
+    if installation_id is not None:
+        stmt = stmt.where(MarketplaceInstallation.id == installation_id)
     result = (await db.execute(stmt)).first()
     if result is None:
         return None

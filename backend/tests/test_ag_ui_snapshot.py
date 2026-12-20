@@ -107,6 +107,12 @@ def case(monkeypatch: pytest.MonkeyPatch) -> Case:
         api, "collect_conversation_secret_values", AsyncMock(return_value={"CANARY-SUPER-SECRET"})
     )
     monkeypatch.setattr(api, "snapshot_runs", AsyncMock(return_value=runs))
+    from app.services.returned_turns import ReturnedTurns
+
+    monkeypatch.setattr(
+        "app.services.returned_turns.returned_turns",
+        AsyncMock(return_value=ReturnedTurns(set(), set(), set())),
+    )
     monkeypatch.setattr(api, "replay_snapshot_run", AsyncMock(return_value=replay))
     monkeypatch.setattr(api, "read_proven_interrupts", pending)
     monkeypatch.setattr(api, "snapshot_waits", AsyncMock(return_value=[]))
@@ -667,3 +673,17 @@ async def test_only_unconfirmed_assistant_links_carry_a_recovery_warning(
         assert answer["unconfirmedEffect"] is True
     else:
         assert "unconfirmedEffect" not in answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["moldy_input_limit_missing", "moldy_input_limit_exceeded"])
+async def test_snapshot_restores_local_limit_reason_without_diagnostics(
+    case: Case, code: str
+) -> None:
+    case.run.status = "failed"
+    case.run.is_active = False
+    case.run.error_code = code
+    case.run.error_message = "private model configuration"
+    view = await case.load()
+    assert view.error_code == code and view.failed_physical_run_id == str(case.run.id)
+    assert "private model configuration" not in view.model_dump_json()

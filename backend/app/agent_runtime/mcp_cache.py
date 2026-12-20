@@ -230,10 +230,22 @@ class MCPToolWithRetry(ReviewedDispatch, BaseTool):
                 )
         from app.chat_recovery.fence import current_run_fence
 
-        await before_transport()
         fenced = current_run_fence() is not None
         attempts = 1 if query or fenced else self._max_retries
         for attempt in range(attempts):
+            if self._decision_context and self._decision_context.moldy_connection is not None:
+                from app.authz.moldy_links import permits_dispatch
+
+                if not await permits_dispatch(self._decision_context):
+                    await decided("denied", "link_revoked", attempt)
+                    message = f"[MCP Tool Error] {self.name}: this tool is not available to you now"
+                    return (
+                        (message, None)
+                        if self.response_format == "content_and_artifact"
+                        else message
+                    )
+            if attempt == 0:
+                await before_transport()
             try:
                 original_input: Any = payload
                 if self.response_format == "content_and_artifact":

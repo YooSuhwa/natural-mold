@@ -68,14 +68,18 @@ def verify(source: bytes, result: bytes):
     )
 
 
-async def container(
-    engine: str, root: Path, argv: list[str], *, launcher: str | None = None
-) -> bytes:
+async def require_engine(engine: str) -> None:
     require(
         re.fullmatch(r"sha256:[a-f0-9]{64}", engine)
         and await asyncio.to_thread(document_images.local_image_available, engine),
         "engine_unavailable",
     )
+
+
+async def container(
+    engine: str, root: Path, argv: list[str], *, launcher: str | None = None
+) -> bytes:
+    await require_engine(engine)
     name = "moldy-skill-" + uuid4().hex
     proc = await asyncio.create_subprocess_exec(
         "docker",

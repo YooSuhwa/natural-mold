@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { AssistantRuntimeProvider, useAuiState, useLocalRuntime } from '@assistant-ui/react'
+import { AssistantRuntimeProvider, useAui, useAuiState, useLocalRuntime } from '@assistant-ui/react'
 import { describe, expect, it } from 'vitest'
 
 import { mergeWorkingReference, useResourceContextComposer } from '../use-resource-context-composer'
@@ -123,4 +123,41 @@ it('groups separate selections once, pins the working version and keeps independ
   rerender({ key: 2 })
   expect(result.current.notes).toHaveLength(0)
   expect(result.current.references).toEqual([])
+})
+
+it('counts inline bindings and existing files against the same eight selection limit', async () => {
+  const { result } = renderHook(
+    () => ({
+      context: useResourceContextComposer(0),
+      aui: useAui(),
+    }),
+    { wrapper: Wrapper },
+  )
+  const ref = { kind: 'file', id: crypto.randomUUID() } as const
+  const bindings = Array.from({ length: 7 }, (_, i) => ({
+    kind: 'agent',
+    id: crypto.randomUUID(),
+    revision: '3',
+    key: 'r' + i,
+  }))
+  const segments = bindings.map((b) => ({ ref: b.key, display: '@기록 담당' }))
+  act(() =>
+    result.current.aui.composer.setRunConfig({
+      custom: { moldy_refs: { version: 1, bindings, segments } },
+    }),
+  )
+  act(() => {
+    expect(result.current.context.add(ref).kind).toBe('added')
+  })
+  act(() => {
+    expect(result.current.context.add(ref).kind).toBe('duplicate')
+  })
+  act(() => {
+    expect(result.current.context.add({ ...ref, id: crypto.randomUUID() }).kind).toBe('limit')
+  })
+  expect(result.current.context.references).toEqual([ref])
+  act(() => result.current.context.remove(ref))
+  act(() => {
+    expect(result.current.context.add(ref).kind).toBe('added')
+  })
 })

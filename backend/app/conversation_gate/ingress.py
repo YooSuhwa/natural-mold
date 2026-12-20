@@ -597,6 +597,55 @@ async def _admit_steer(
     )
 
 
+RESULT_NOTICE = "맡긴 일이 끝났습니다. 확인된 결과만 간단히 정리하세요."
+
+
+async def admit_result_notice(
+    policy: GatePolicy, scope: GateScope, value: dict[str, JsonValue]
+) -> Admitted:
+    """Only the canonical server notice can cross this boundary, never a child response."""
+    sender = value.get("sender")
+    if (
+        policy.tenant_id != scope.tenant_id
+        or scope.path != "web_ingress"
+        or scope.purpose != "inbox"
+        or scope.source != "subagent_result"
+        or not isinstance(sender, dict)
+        or set(sender) != {"task_id", "conversation_id", "run_id"}
+        or not all(isinstance(key, str) and _canonical_runtime_uuid(key) for key in sender.values())
+        or value
+        != {
+            "text": RESULT_NOTICE,
+            "delivery_key": f"{sender['task_id']}:{sender['run_id']}:success",
+            "details": {
+                "task-id": sender["task_id"],
+                "status": "success",
+                "agent-name": "subagent",
+            },
+            "sender": sender,
+            "separate_turn": True,
+        }
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    if policy.mode == "off":
+        return _proof(scope, value, policy.version, "allowed", "not_required", None, policy)
+    if policy.surface != "web_chat":
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    text, observed = await inspect_with_observations(policy, RESULT_NOTICE)
+    if text != RESULT_NOTICE:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return _proof(
+        scope,
+        value,
+        policy.version,
+        "allowed",
+        "complete",
+        policy.detector_version,
+        policy,
+        observed,
+    )
+
+
 async def admit(
     policy: GatePolicy,
     scope: GateScope,

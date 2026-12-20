@@ -19,7 +19,7 @@ from app.authz.org_context import OrgContext
 from app.conversation_gate.approval_ids import ApprovalIssuance
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
-from app.schemas.ag_ui_snapshot import AgUiApprovalDecision
+from app.schemas.ag_ui_snapshot import AgUiApprovalDecision, SkillOutcome
 from app.services.ag_ui_snapshot_assembly import AssembledSnapshot
 from app.services.ag_ui_snapshot_decision_ledger import (
     ConsumedApprovalDecision,
@@ -179,6 +179,7 @@ def match_approval_decisions(
     interrupt_owners: Mapping[UUID, Mapping[str, str | None]] | None = None,
     approval_arguments: Mapping[UUID, Mapping[str, str]] | None = None,
     issuances: dict[str, ApprovalIssuance] | None = None,
+    skill_results: Mapping[UUID, Mapping[str, SkillOutcome | None]] | None = None,
 ) -> list[AgUiApprovalDecision]:
     if issuances is not None:
         issuances.clear()
@@ -225,6 +226,15 @@ def match_approval_decisions(
             ):
                 candidates.append(issuer)
         for decision in _match_batch(item, candidates):
+            if (
+                skill_results
+                and decision.decision == "approve"
+                and decision.subagent_run_id is None
+                and issued[decision.tool_call_id].name == "execute_in_skill"
+            ):
+                decision.skill_outcome = skill_results.get(item.resumed_run_id, {}).get(
+                    decision.tool_call_id
+                )
             identified[decision.tool_call_id].append(decision)
     matched = [rows[0] for rows in identified.values() if all(row == rows[0] for row in rows)]
     if issuances is not None:
@@ -256,6 +266,7 @@ async def snapshot_approval_decisions(
     interrupt_owners: Mapping[UUID, Mapping[str, str | None]] | None = None,
     approval_arguments: Mapping[UUID, Mapping[str, str]] | None = None,
     issuances: dict[str, ApprovalIssuance] | None = None,
+    skill_results: Mapping[UUID, Mapping[str, SkillOutcome | None]] | None = None,
 ) -> list[AgUiApprovalDecision]:
     if issuances is not None:
         issuances.clear()
@@ -286,4 +297,5 @@ async def snapshot_approval_decisions(
         interrupt_owners=interrupt_owners,
         approval_arguments=approval_arguments,
         issuances=issuances,
+        skill_results=skill_results,
     )

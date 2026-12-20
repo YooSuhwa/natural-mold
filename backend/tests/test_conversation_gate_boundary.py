@@ -14,6 +14,10 @@ from app.services.ag_ui_start_input import StartOperation
 APP = Path(__file__).resolve().parents[1] / "app"
 
 CALLERS = {
+    "persist_authorized_job": {
+        "services/independent_jobs:_accept_authorized_job",
+        "services/moldy_tasks:start_task",
+    },
     "admit_unenforced": {
         "conversation_runs/inbox:admit_inbox_post",
         "security/ag_ui_delivery_envelope:admit_private_delivery",
@@ -37,7 +41,7 @@ CALLERS = {
         "services/ag_ui_start:accept_start",
         "services/conversation_run_queue_promotion:apply_pending_input",
         "services/conversation_run_steers:submit_user_steer",
-        "services/independent_jobs:_accept_authorized_job",
+        "services/independent_jobs:persist_authorized_job",
     },
     "seal_delivery": {"security/ag_ui_delivery_envelope:admit_private_delivery"},
     "open_delivery": {
@@ -81,7 +85,7 @@ CALLERS = {
         "services/builder_legacy_history:record_legacy_builder_pause",
         "services/conversation_resume_execution:resume_conversation",
         "services/conversation_run_queue_claim:claim_next_input",
-        "services/independent_jobs:_accept_authorized_job",
+        "services/independent_jobs:persist_authorized_job",
         "team/wakeup:queue_reply",
     },
     "accept_owned_execution": {
@@ -130,6 +134,7 @@ FIRST_WRITERS = {
     "input_payload=": {
         "services/conversation_gate_queue_display:_project_conversation_references",
         "services/conversation_gate_queue_display:visible_queue_inputs",
+        "services/conversation_gate_queue_display:_project_queue_choices",
         "conversation_runs/commands:discard_command",
         "services/conversation_run_delivery:_forget_refused_input",
         "services/conversation_run_queue_mutations:edit_pending_input",
@@ -184,7 +189,7 @@ DEFERRED_SURFACES = {
         "services/chat/chat_execution_preparation:promote_draft_conversation",
         "services/chat/conversation_mutations:maybe_set_auto_title",
         "services/conversation_run_delivery:_forget_refused_input",
-        "services/independent_jobs:_accept_authorized_job",
+        "services/independent_jobs:persist_authorized_job",
     },
     "record_conversation_audit.title": {
         "routers/conversation_crud:create_conversation",
@@ -202,7 +207,10 @@ DEFERRED_SURFACES = {
         "routers/shares:revoke_share",
     },
     "comment=": {"routers/feedback:upsert_feedback"},
-    "AgentTrigger": {"services/trigger_control_service:create_trigger"},
+    "AgentTrigger": {
+        "services/trigger_control_service:create_trigger",
+        "services/moldy_briefings:command",
+    },
     "AgentTriggerRun": {"services/trigger_schedule_service:start_trigger_run"},
     "input_message=": {"services/trigger_control_service:update_trigger"},
     "inputs=": {"workflows/starts:update_schedule"},

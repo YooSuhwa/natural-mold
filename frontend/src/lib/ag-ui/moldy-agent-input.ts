@@ -1,10 +1,22 @@
 import type { Message, RunAgentInput } from '@ag-ui/core'
+import { composerRefsSchema } from './composer-refs'
 import { z } from 'zod'
 import { resourceContextReferencesSchema } from '@/lib/chat/context/resource-context'
 
 const attachmentId = z.string().uuid()
+export const mainContextSchema = z
+  .object({
+    main_conversation_id: z.string().uuid(),
+    main_generation: z.number().int().nonnegative(),
+    context_revision: z.number().int().positive(),
+    checkpoint_id: z.string().min(1).max(64).nullable(),
+  })
+  .strict()
+export type MainContext = z.infer<typeof mainContextSchema>
+
 const commandOptions = z
   .object({
+    composerRefs: composerRefsSchema.optional(),
     attachmentIds: z.array(attachmentId).optional(),
     resourceContext: z.object({ resources: resourceContextReferencesSchema }).strict().optional(),
     checkpointId: z.string().min(1).optional(),
@@ -74,6 +86,7 @@ export function moldyCommandInput(
   conversationId: string,
   workflowRevision?: number,
   webCommandId?: string,
+  main?: MainContext,
 ): RunAgentInput {
   if (input.threadId !== conversationId) throw new Error('Chat thread changed during submission.')
   const command: RunAgentInput = {
@@ -108,8 +121,31 @@ export function moldyCommandInput(
     ) {
       message.id = input.runId
     }
+    if (config.moldy_refs !== undefined)
+      options.composerRefs = composerRefsSchema.parse(config.moldy_refs)
     command.messages = [message]
   }
-  if (Object.keys(options).length) command.forwardedProps = { moldy: options }
+  if (options.composerRefs) {
+    const { bindings, segments } = options.composerRefs
+    const count = options.resourceContext?.resources.length ?? 0
+    const content = command.messages[0]?.content
+    const text =
+      typeof content === 'string'
+        ? content
+        : Array.isArray(content)
+          ? content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+          : ''
+    if (
+      !main ||
+      options.operation ||
+      bindings.length + count > 8 ||
+      segments.some((s) => 'resourceIndex' in s && s.resourceIndex >= count) ||
+      text !== segments.map((s) => ('text' in s ? s.text : s.display)).join('')
+    )
+      throw new Error('Invalid composer selections')
+  }
+  if (main !== undefined)
+    command.forwardedProps = { moldy: { ...options, main: mainContextSchema.parse(main) } }
+  else if (Object.keys(options).length) command.forwardedProps = { moldy: options }
   return command
 }

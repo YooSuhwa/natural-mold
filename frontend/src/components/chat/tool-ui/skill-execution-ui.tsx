@@ -1,6 +1,6 @@
 'use client'
 
-import { studioReviewFailure } from '@/lib/chat/tool-result-status'
+import { studioReviewFailure, toolCallFailed } from '@/lib/chat/tool-result-status'
 import { withProtectedFileVersion } from '@/lib/protected-url'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
@@ -72,10 +72,12 @@ function SkillExecutionRender({
   result,
   status,
   isError,
+  confirmed,
 }: {
   args: SkillExecutionArgs
   result?: unknown
   isError?: boolean
+  confirmed?: boolean
   status: { readonly type: string }
 }) {
   const t = useTranslations('chat.toolCall.skillExecution')
@@ -87,6 +89,7 @@ function SkillExecutionRender({
     status.type === 'error' ||
     (!isRunning && typeof result === 'string' && /^Error:/i.test(result.trimStart()))
   const cancelled = status.type === 'incomplete'
+  const unconfirmed = !failed && !confirmed && status.type === 'complete' && result == null
   const skillName = skillNameFromDirectory(args?.skill_directory)
   const catalog = useTranslations('tool.catalog')
   const files = isRunning || failed || cancelled ? [] : outputFilesFromResult(result)
@@ -106,7 +109,9 @@ function SkillExecutionRender({
           ? t('running')
           : files.length > 0
             ? t('files', { count: files.length })
-            : t('completed'))
+            : unconfirmed
+              ? t('unconfirmed')
+              : t('completed'))
 
   const hasBody = files.length > 0
   const body = hasBody ? (
@@ -147,7 +152,9 @@ function SkillExecutionRender({
       <CollapsiblePill
         kind="tool"
         leadingIcon={BookOpenIcon}
-        status={failed ? 'error' : pillStatusFromAssistantUi(status.type)}
+        status={
+          failed ? 'error' : unconfirmed ? 'unconfirmed' : pillStatusFromAssistantUi(status.type)
+        }
         title={title}
         meta={meta}
         defaultExpanded={!isGroupChild && files.length > 0}
@@ -158,5 +165,12 @@ function SkillExecutionRender({
 }
 
 export function SkillExecutionToolUI(props: ToolCallMessagePartProps<SkillExecutionArgs, unknown>) {
-  return <SkillExecutionRender {...props} />
+  const outcome = props.providerMetadata?.moldy?.approvedSkillOutcome
+  return (
+    <SkillExecutionRender
+      {...props}
+      confirmed={outcome === 'completed'}
+      isError={outcome === 'failed' || toolCallFailed(props)}
+    />
+  )
 }

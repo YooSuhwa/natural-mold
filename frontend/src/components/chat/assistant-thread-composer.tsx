@@ -1,11 +1,11 @@
 'use client'
 
-import { DocumentRetryActions } from './context/document-retry'
+import { DocumentRetryActions, useSelectedRangeLabel } from './context/document-retry'
 import { WorkingDocumentBar } from './context/working-document'
 import { useRailArtifact } from '@/lib/hooks/use-rail-artifact'
 import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 import { DocumentEditor } from './context/document-editor'
-import { useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { CoinsIcon, FolderOpenIcon, PaperclipIcon, SendIcon, WandSparklesIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -48,6 +48,8 @@ import {
 } from '@/lib/stores/chat-store'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
 import { reportClientWarning } from '@/lib/logging/client-logger'
+import { HandoverInput, useHandoverDraft } from './handover-input'
+import { useMainBinding } from '@/lib/ag-ui/main-conversation'
 import { ChatComposerTriggers } from '@/components/chat/context/chat-composer-triggers'
 import { ResourceContextChips } from '@/components/chat/context/resource-context-chips'
 import { QuoteComposerBridge } from '@/components/chat/side-chat/quote-composer-bridge'
@@ -57,7 +59,10 @@ import { DocumentAnnotationChip } from '@/components/chat/side-chat/document-ann
 import { QuoteContextChips, isMessageQuote } from '@/components/chat/side-chat/quote-context-chips'
 import { createChatCommands } from '@/lib/chat/commands/chat-command-catalog'
 import { dispatchChatCommand } from '@/lib/chat/commands/chat-command-dispatch'
-import type { ChatCommandActions, ChatCommandCopy } from '@/lib/chat/commands/chat-command-types'
+import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
+import { Button } from '@/components/ui/button'
+import { useCommandCopy } from './commands/use-command-copy'
+import { useCommandDraft } from './commands/use-command-draft'
 import { useResourceContextCandidates } from '@/lib/chat/context/use-resource-context-candidates'
 import { useResourceContextComposer } from '@/lib/chat/context/use-resource-context-composer'
 import type { ResourceContextKind } from '@/lib/chat/context/resource-context'
@@ -105,11 +110,16 @@ export function ThreadComposer({
   const tMsg = useTranslations('chat.message')
   const steerAllowed = useFeatureEnabled(CHAT_STEER)
   const tFiles = useTranslations('chat.files')
+  const selectedRangeLabel = useSelectedRangeLabel()
   const tFollowup = useTranslations('chat.followup')
   const tQueue = useTranslations('chat.queue')
   const tCommands = useTranslations('chat.commands')
   const tContext = useTranslations('chat.resourceContext')
   const conversationId = useChatConversationId()
+  const binding = useMainBinding(conversationId ?? '')
+  useHandoverDraft(binding)
+  const choiceScope = binding?.inlineChoices ? conversationId : undefined
+  const tChoice = useTranslations('moldyHome')
   const setRightRail = useSetAtom(chatRightRailAtom)
   const resourceConversationId = enableComposerResources ? conversationId : null
   useInvalidateFilesOnRunComplete(resourceConversationId)
@@ -117,6 +127,17 @@ export function ThreadComposer({
   const uploadPicker = useRef<HTMLInputElement>(null)
   const [attachmentButton, setAttachmentButton] = useState<HTMLButtonElement | null>(null)
   const aui = useAui()
+  const recovery = binding?.recoveredDraft
+  const seenRecovery = useRef<typeof recovery>(undefined)
+  useEffect(() => {
+    if (!recovery || seenRecovery.current === recovery) return
+    seenRecovery.current = recovery
+    const composer = aui.composer.getState()
+    if (!composer.isEmpty || composer.text || composer.attachments.length) return
+    aui.composer.setText(recovery.text)
+    recovery.clear()
+    toast.message(t('mainDraftRestored'))
+  }, [aui, recovery, t])
   const isRunning = useAuiState((state) => state.thread.isRunning)
   const sideChat = useSideChat()
   const isSideChat = !!sideChat?.sideId && conversationId === sideChat.sideId
@@ -189,6 +210,10 @@ export function ThreadComposer({
   )
   const [applyNowOpen, setApplyNowOpen] = useState(false)
   const applyNow = () => {
+    if (aui.composer.getState().runConfig.custom?.moldy_refs) {
+      toast.error(tChoice('choiceQueue'))
+      return
+    }
     if (aui.composer.getState().isEmpty || runSteer.submitting) return
     if (runSteer.ready) runSteer.send()
     else if (enableMessageQueue && !approvalRunId) setApplyNowOpen(true)
@@ -240,19 +265,12 @@ export function ThreadComposer({
     }),
     [tContext],
   )
-  const commandCopy = useMemo<ChatCommandCopy>(
-    () => ({
-      search: { label: tCommands('search.label'), description: tCommands('search.description') },
-      export: { label: tCommands('export.label'), description: tCommands('export.description') },
-      files: { label: tCommands('files.label'), description: tCommands('files.description') },
-      attach: { label: tCommands('attach.label'), description: tCommands('attach.description') },
-      new: { label: tCommands('new.label'), description: tCommands('new.description') },
-      retry: { label: tCommands('retry.label'), description: tCommands('retry.description') },
-      compact: { label: tCommands('compact.label'), description: tCommands('compact.description') },
-      stop: { label: tCommands('stop.label'), description: tCommands('stop.description') },
-      help: { label: tCommands('help.label'), description: tCommands('help.description') },
-    }),
-    [tCommands],
+  const commandCopy = useCommandCopy()
+  const draftText = useAuiState((state) => state.composer.text)
+  const hasInline = useAuiState((state) => Boolean(state.composer.runConfig.custom?.moldy_refs))
+  const draft = useCommandDraft(
+    draftText,
+    hasAttachments || hasInline || resourceContext.references.length > 0,
   )
   const commands = useMemo(() => {
     return createChatCommands(
@@ -281,20 +299,83 @@ export function ThreadComposer({
     tCommands,
   ])
 
+  function runCommand(): boolean {
+    const current = aui.composer.getState()
+    if (
+      !draft.leading ||
+      current.text !== draftText ||
+      current.runConfig.custom?.moldy_refs ||
+      current.attachments?.length
+    )
+      return false
+    if (!draft.recognized) {
+      draft.askPlain()
+      return true
+    }
+    const input = composerTextareaRef.current
+    void dispatchChatCommand(draftText, commands).then((result) => {
+      if (
+        result.kind === 'handled' &&
+        result.commandId !== 'help' &&
+        input === composerTextareaRef.current &&
+        aui.composer.getState().text === draftText
+      ) {
+        aui.composer.setText('')
+      } else if (result.kind === 'blocked') {
+        toast.error(
+          result.reason === 'arguments-not-supported'
+            ? tCommands('argumentsNotSupported')
+            : (result.message ?? tCommands('unknown')),
+        )
+      }
+    })
+    return true
+  }
+  function sendPlain() {
+    if (aui.composer.getState().text !== draftText) return
+    draft.clearChoice()
+    if (keySend) keySend(false)
+    else aui.composer.send()
+  }
+  if (binding?.handoverRequired) return <HandoverInput binding={binding} />
+
   return (
     <ComposerPrimitive.Root
       className="moldy-chat-card relative z-20 overflow-visible @container"
       data-moldy-thread-composer
-      onSubmit={
-        approvalRunId || serverQueueSend || isRunning
-          ? (event) => {
-              event.preventDefault()
-              if (approvalRunId || steerOnly) applyNow()
-              else void serverQueueSend?.(false)
-            }
-          : undefined
-      }
+      onSubmit={(event) => {
+        if (runCommand()) {
+          event.preventDefault()
+          return
+        }
+        if (approvalRunId || serverQueueSend || isRunning) {
+          event.preventDefault()
+          if (approvalRunId || steerOnly) applyNow()
+          else void serverQueueSend?.(false)
+        }
+      }}
     >
+      {recovery && (
+        <div role="status" className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
+          <span>{t('mainDraftConflict')}</span>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            onClick={() => {
+              const current = aui.composer.getState().text
+              aui.composer.setText([recovery.text, current].filter(Boolean).join('\n'))
+              recovery.clear()
+              composerTextareaRef.current?.focus()
+            }}
+          >
+            {t('mainDraftPrepend')}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={recovery.clear}>
+            {t('mainDraftDiscard')}
+          </Button>
+        </div>
+      )}
       {enableMessageQueue && queueController ? (
         <ServerMessageQueuePanel
           steerRunId={
@@ -344,7 +425,7 @@ export function ThreadComposer({
               working={working}
               paused={
                 hasAttachments ||
-                resourceContext.references.length >= 8 ||
+                resourceContext.atLimit ||
                 resourceContext.references.some(
                   (r) =>
                     r.kind === 'file' ||
@@ -362,7 +443,13 @@ export function ThreadComposer({
               update={resourceContext.update}
             />
           )}
-          <DocumentRetryActions selected={resourceContext.references} add={resourceContext.add} />
+          <DocumentRetryActions
+            atLimit={resourceContext.atLimit}
+            selected={resourceContext.references}
+            add={resourceContext.add}
+            replace={resourceContext.update}
+            onChosen={() => composerTextareaRef.current?.focus({ preventScroll: true })}
+          />
         </>
       )}
       {enableAttachments && (
@@ -370,7 +457,23 @@ export function ThreadComposer({
       )}
       <div className="relative">
         <ChatComposerTriggers
-          commands={commands}
+          inline={
+            choiceScope
+              ? {
+                  scope: choiceScope,
+                  input: composerTextareaRef,
+                  picker: {
+                    conversation: choiceScope,
+                    main: binding?.main,
+                    attach: enableAttachments ? openFilePicker : undefined,
+                    resourcesLoading: resourceCandidates.isLoading,
+                    resourcesError: resourceCandidates.hasError,
+                  },
+                }
+              : undefined
+          }
+          commands={draft.palette ? commands : []}
+          suppressTriggers={draft.hidden}
           commandAriaLabel={tCommands('ariaLabel')}
           resourceCandidates={resourceCandidates.candidates}
           selectedResourceCount={resourceContext.references.length}
@@ -380,6 +483,7 @@ export function ThreadComposer({
           onResourceSelect={(reference) => resourceContext.add(reference)}
         >
           <ResourceContextChips
+            selectionLabel={selectedRangeLabel}
             references={resourceContext.regular.filter((reference) => !isMessageQuote(reference))}
             labels={categoryLabels}
             removeLabel={(label) => tContext('remove', { label })}
@@ -418,32 +522,12 @@ export function ThreadComposer({
               enableRuntimeQueue={enableMessageQueue}
               queueSend={keySend}
               runningEnter={runningEnter}
+              onPaste={draft.onPaste}
+              onChange={draft.onChange}
+              beforeTrigger={draft.beforeTrigger}
               onKeyDown={(event) => {
-                if (
-                  event.key === 'Enter' &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing &&
-                  aui.composer.getState().text.trim().startsWith('/')
-                ) {
+                if (event.key === 'Enter' && !event.shiftKey && runCommand()) {
                   event.preventDefault()
-                  const commandText = aui.composer.getState().text
-                  const commandInput = event.currentTarget
-                  void dispatchChatCommand(commandText, commands).then((result) => {
-                    if (result.kind === 'handled' && result.commandId !== 'help') {
-                      if (
-                        commandInput === composerTextareaRef.current &&
-                        aui.composer.getState().text === commandText
-                      ) {
-                        aui.composer.setText('')
-                      }
-                    } else if (result.kind === 'blocked') {
-                      toast.error(
-                        result.reason === 'arguments-not-supported'
-                          ? tCommands('argumentsNotSupported')
-                          : (result.message ?? tCommands('unknown')),
-                      )
-                    }
-                  })
                   return
                 }
                 handleGhostKeyDown(event)
@@ -466,6 +550,20 @@ export function ThreadComposer({
           </div>
         </ChatComposerTriggers>
       </div>
+      {draft.offerPlain && (
+        <div role="status" className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
+          <span>{tCommands('unknown')}</span>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            disabled={isSubmitting}
+            onClick={sendPlain}
+          >
+            {tCommands('sendAsText')}
+          </Button>
+        </div>
+      )}
       <div
         data-composer-actions
         className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5"
@@ -555,8 +653,8 @@ export function ThreadComposer({
           {showContextGauge && (
             <ContextWindowGauge
               usage={latestTurnUsage}
-              contextWindow={contextWindow}
-              modelName={modelName}
+              contextWindow={binding ? binding.model?.context_window : contextWindow}
+              modelName={binding ? binding.model?.display_name : modelName}
             />
           )}
           {showContextGauge && hasCost && (
@@ -572,6 +670,12 @@ export function ThreadComposer({
             <ComposerPrimitive.Send asChild>
               <IconButton
                 type="submit"
+                onClickCapture={(event) => {
+                  if (runCommand()) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                  }
+                }}
                 variant="default"
                 label={t('sendButton')}
                 size="icon-sm"
@@ -586,7 +690,9 @@ export function ThreadComposer({
               {enableMessageQueue && !approvalRunId && (
                 <QueueSendButton
                   label={tQueue('sendNext')}
-                  onSend={sendToQueue}
+                  onSend={(steer) => {
+                    if (!runCommand()) sendToQueue(steer)
+                  }}
                   pending={isSubmitting}
                 />
               )}

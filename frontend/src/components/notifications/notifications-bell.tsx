@@ -50,11 +50,12 @@ export function NotificationsBell() {
   const markAll = useMarkAllNotificationsRead(orgId)
   const label = unread > 0 ? t('bellUnread', { count: unread }) : t('bell')
   const items = list.data?.items ?? []
-  const checkingRoomAccess =
-    list.isFetching &&
+  const checkingAccess =
+    list.fetchStatus !== 'idle' &&
     items.some(
       (item) =>
         isRoomApprovalNotification(item) ||
+        (item.payload.source !== 'room' && item.kind.startsWith('approval.')) ||
         isRoomEventNotification(item) ||
         isWorkNotification(item.kind),
     )
@@ -85,6 +86,7 @@ export function NotificationsBell() {
       return
     }
     if (!item.read_at) markRead.mutate(item.id)
+    if (item.kind.startsWith('approval.') && !item.target?.accessible) return
     if (!isWorkNotification(item.kind)) {
       if (item.link) router.push(item.link)
       return
@@ -131,7 +133,7 @@ export function NotificationsBell() {
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuSeparator />
-        {!checkingRoomAccess &&
+        {!checkingAccess &&
           completed.map((row) => (
             <DropdownMenuItem
               key={row.id}
@@ -151,7 +153,7 @@ export function NotificationsBell() {
           <p role="alert" className="px-2 py-3 text-sm text-muted-foreground">
             {t('loadFailed')}
           </p>
-        ) : list.isPending || checkingRoomAccess ? (
+        ) : list.isPending || checkingAccess ? (
           <p className="px-2 py-3 text-sm text-muted-foreground">{t('loading')}</p>
         ) : items.length === 0 ? (
           completed.length ? null : (

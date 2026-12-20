@@ -36,8 +36,8 @@ from app.guardrails.pinning import (
     queue_admission_policy,
 )
 from app.jobs.registry import JobDeferred
-from app.models.conversation import ROOM_SOURCE, Conversation
-from app.models.conversation_run import ConversationRun
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
+from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
 from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
@@ -166,6 +166,11 @@ async def _launch_claimed_input(
                 input_id, error_code=error_code, expected_run_id=identity.run_id
             )
             return run
+        if (
+            identity.conversation_source == INDEPENDENT_JOB_SOURCE
+            and run.status in RUN_TERMINAL_STATUSES
+        ):
+            return run
         if identity.conversation_source == ROOM_SOURCE and run.status != "queued":
             return run
         local_task = registry.get(target.run.id)
@@ -217,6 +222,12 @@ async def _launch_claimed_input(
         protected = ADMISSION_METADATA_KEY in (run_metadata or {})
         try:
             gate = await queue_admission_policy(db, queued, context, conversation_source=source)
+            from app.services import moldy_results
+
+            returning = await moldy_results.is_result(db, context, queued)
+            if returning:
+                policy = await moldy_results.verify_admission(db, context, queued)
+                input_payload = await moldy_results.result_payload(db, context, queued)
             if gate != admission_policy_for_run(run_metadata, context.tenant_id):
                 raise GateRejected(GateReason.INVALID_ADMISSION)
             if commands.is_command(queued.source):
@@ -228,7 +239,11 @@ async def _launch_claimed_input(
                     db, context, queued, selected_checkpoint_id=selected, conversation_source=source
                 )
             resolve_options: dict[str, Any] = {}
-            if queued.source == "goal_followup" or (command is not None and command.restricted):
+            if (
+                returning
+                or queued.source == "goal_followup"
+                or (command is not None and command.restricted)
+            ):
                 resolve_options["include_subagents"] = False
             if gate is not None and gate.surface == "room_text":
                 resolve_options["room_text_policy"] = gate
@@ -308,7 +323,14 @@ async def _launch_claimed_input(
                         conversation_id=queued.conversation_id,
                     ),
                     input_payload,
+                    reference_pin=(run_metadata or {}).get("moldy_turn_references")
+                    if queued.source == "chat"
+                    else None,
                 )
+            except AppError as exc:
+                if exc.status not in (403, 404, 409):
+                    raise
+                error_code = "queue_resource_context_unavailable"
             except HTTPException:
                 logger.warning(
                     "queued resource context unavailable input_id=%s",
@@ -316,6 +338,40 @@ async def _launch_claimed_input(
                     exc_info=not protected,
                 )
                 error_code = "queue_resource_context_unavailable"
+        if error_code is None and (choice_id := (run_metadata or {}).get("moldy_selection_input")):
+            from app.services.moldy_selections import selected as checked_choices
+
+            try:
+                if not await checked_choices(
+                    db, context, queued.conversation_id, uuid.UUID(choice_id)
+                ):
+                    error_code = "queue_resource_context_unavailable"
+            except AppError:
+                error_code = "queue_resource_context_unavailable"
+        if (
+            error_code is None
+            and queued.source == "chat"
+            and "moldy_platform_read" in (run_metadata or {})
+        ):
+            from app.schemas.moldy import MainContext
+            from app.services.moldy_context import resolve_main_target
+
+            try:
+                main = MainContext.model_validate((run_metadata or {}).get("moldy_platform_read"))
+                await resolve_main_target(db, context, queued.conversation_id, main)
+            except AppError as exc:
+                if exc.status not in (403, 404, 409):
+                    raise
+                error_code = "authority_revoked"
+            except ValueError:
+                error_code = "queue_rehydrate_failed"
+        if error_code is None and returning:
+            try:
+                _, current = await moldy_results.verify(db, context, queued)
+                if current.version != policy.version:
+                    raise GateRejected(GateReason.INVALID_ADMISSION)
+            except GateRejected as exc:
+                error_code = exc.code
         attachment_ids = (
             [uuid.UUID(value) for value in queued.attachment_ids] if error_code is None else []
         )

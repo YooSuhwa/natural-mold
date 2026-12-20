@@ -376,6 +376,12 @@ def build_agent_impl(
         backend=resolved_backend,
         permissions=permissions,
     )
+    from app.agent_runtime.moldy_budget import MainHistory, MainProviderBudget, is_main
+    from app.agent_runtime.runtime.middleware_slots import place_summarizer
+
+    main = is_main(tools)
+    if main:
+        compatible_middleware = place_summarizer(compatible_middleware, MainHistory())
     if prepared_task_middleware is not None:
         if tool_approval is not None and tool_approval.acts:
             raise ValueError("prepared runs do not carry tool approval settings")
@@ -542,6 +548,8 @@ def build_agent_impl(
     compatible_middleware = install(
         compatible_middleware, tools, tool_approval, guard, interrupt_on, permissions
     )
+    if main and not (conversation_gate is not None and conversation_gate.text_only_model):
+        compatible_middleware.append(MainProviderBudget())
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
     graph = bindings.create_deep_agent(
         **extra,

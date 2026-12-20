@@ -28,6 +28,8 @@ from app.credentials import service as credential_service
 from app.credentials import tenant_encryption
 from app.credentials.boundary import open_values
 from app.credentials.definitions.google_workspace_oauth2 import (
+    CALENDAR_READ_KEY,
+    CALENDAR_READ_SCOPES,
     GOOGLE_AUTH_URL,
     GOOGLE_TOOL_SCOPES,
     InvalidGoogleGrant,
@@ -135,7 +137,7 @@ async def start_oauth(
     redirect_uri = data.get("redirect_uri") or fallback_redirect_uri
     code_verifier: str | None = None
     state_metadata: dict[str, Any] = {"definition_key": cred.definition_key}
-    google = cred.definition_key == "google_workspace_oauth2"
+    google = cred.definition_key in {"google_workspace_oauth2", CALENDAR_READ_KEY}
     if google:
         redirect_uri = fallback_redirect_uri
         pair = build_pkce_pair()
@@ -171,7 +173,9 @@ async def start_oauth(
 
     auth_scope = str(data["scope"]) if data.get("scope") else None
     if google:
-        auth_scope = GOOGLE_TOOL_SCOPES
+        auth_scope = (
+            CALENDAR_READ_SCOPES if cred.definition_key == CALENDAR_READ_KEY else GOOGLE_TOOL_SCOPES
+        )
     elif requested_scope:
         auth_scope = merge_scopes(auth_scope, requested_scope)
         state_metadata["requested_scope"] = auth_scope

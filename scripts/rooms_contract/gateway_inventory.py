@@ -99,6 +99,8 @@ EXPECTED: dict[str, set[str]] = {
     },
     "current_web_output_policy": {
         "conversation_gate/metadata:VisibleTitles.for_list",
+    },
+    "current_web_content_policy": {
         "services/ag_ui_read:_Reader.check_delivery",
         "services/ag_ui_read_target:resolve_web_read_policy",
     },

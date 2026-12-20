@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer
 
@@ -13,7 +14,23 @@ from app.schemas.chat_resource_context import (
     PublicChatResourceReference,
 )
 from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY, PublicGraphInput
+from app.schemas.moldy import MainContext
 from app.schemas.tool_connection_wait import QueueConnectionWait
+
+
+class QueueSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    position: int = Field(ge=0, lt=256)
+    kind: Literal["agent", "skill", "tool", "mcp_tool", "room"]
+    id: uuid.UUID
+    revision: str = Field(min_length=1, max_length=128)
+
+
+class QueueFeature(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    position: int = Field(ge=0, lt=256)
+    kind: Literal["feature"]
+    operation: Literal["agent.draft", "task.start"]
 
 
 class ConversationRunInputResponse(BaseModel):
@@ -35,6 +52,10 @@ class ConversationRunInputResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     connection_wait: QueueConnectionWait | None = None
+    selection_unavailable: bool = Field(default=False, exclude_if=lambda value: not value)
+    selection_refs: list[QueueSelection | QueueFeature] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     protected_text_actions: list[str] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -90,6 +111,7 @@ class ConversationRunInputEditRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     action_id: uuid.UUID | None = None
+    main: MainContext | None = None
 
     expected_revision: int = Field(ge=1)
     input: PublicGraphInput[JsonValue]
@@ -106,6 +128,7 @@ class ConversationRunInputPromoteRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     action_id: uuid.UUID | None = None
+    main: MainContext | None = None
     expected_predecessor_run_id: uuid.UUID | None = None
 
     expected_revision: int = Field(ge=1)

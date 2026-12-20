@@ -86,6 +86,41 @@ describe('createServerMessageQueue acceptance', () => {
     expect(api.list).not.toHaveBeenCalled()
   })
 
+  it.each([
+    [409, 'MOLDY_CONTEXT_CHANGED'],
+    [404, 'NOT_FOUND'],
+    [422, 'CONVERSATION_GATE_POLICY_BLOCKED'],
+  ] as const)('cannot restore an invalidated selection after %s', async (status, code) => {
+    const id = '8655496d-2734-455c-bd77-a2383cb2e2aa'
+    const display = '@SampleAgent'
+    submit.mockRejectedValue(new ApiError(status, code, 'refused'))
+    vi.mocked(api.list).mockResolvedValue(queueList([]))
+    const queue = createServerMessageQueue({
+      conversationId: 'conversation-1',
+      api,
+      submit,
+      createRequestId: () => 'request-stale',
+      onClaimedRun,
+      resolveRequestInputId: async () => null,
+    })
+    await queue.enqueue({
+      ...message(display),
+      runConfig: {
+        custom: {
+          moldy_refs: {
+            version: 1,
+            bindings: [{ key: 'r0', kind: 'agent', id, revision: '1' }],
+            segments: [{ ref: 'r0', display }],
+          },
+        },
+      },
+    })
+    expect(queue.getSnapshot().rejectedSubmission).toBeNull()
+    expect(JSON.stringify(queue.getSnapshot())).not.toContain(display)
+    expect(JSON.stringify(queue.getSnapshot())).not.toContain(id)
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
   it('surfaces rejection without an optimistic queued or applied item', async () => {
     submit.mockRejectedValue(new Error('queue rejected'))
     vi.mocked(api.list).mockResolvedValue(queueList([]))

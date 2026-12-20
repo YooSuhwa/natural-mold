@@ -192,6 +192,11 @@ async def _run_conversation(
             if fence.contract_version is not None:
                 fence = fence.with_config(cfg)
             owner_context.enter_context(run_fence_scope(fence))
+            if fence.main_tool_owner is not None:
+                from app.agent_runtime.moldy_platform import main_tools_scope
+                from app.services.moldy_platform import read
+
+                owner_context.enter_context(main_tools_scope(fence, read))
             ctx.broker.owner_generation = fence.generation
             registry.bind_fence(fence)
         if run is None:

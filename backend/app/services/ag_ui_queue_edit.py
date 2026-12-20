@@ -130,6 +130,10 @@ async def validate_ag_ui_queue_delivery(
     """Return the true omission marker only after verifying its bound input and files."""
     if not await db.scalar(select(bound_ag_ui_input(context, queued.conversation_id, queued.id))):
         return False
+    if queued.source == "chat":
+        from app.services.moldy_selections import selected
+
+        await selected(db, context, queued.conversation_id, queued.id)
     if (
         selected_checkpoint_id is not None
         and queued.source == "chat"
@@ -153,6 +157,8 @@ async def public_queue_edit(
     """Preserve native graph edits for legacy rows; validate a bound command's user delta."""
     if not await db.scalar(select(bound_ag_ui_input(context, queued.conversation_id, queued.id))):
         return payload
+    from app.services.moldy_selections import require_preserved_choices
+
     source = await db.scalar(
         select(Conversation.source).where(Conversation.id == queued.conversation_id)
     )
@@ -171,6 +177,7 @@ async def public_queue_edit(
     if edit.id is not None and edit.id != str(queued.id):
         raise HTTPException(422, "A queue edit cannot replace the bound user message")
     text = edit.text
+    await require_preserved_choices(db, context, queued, text)
     validate_chat_text(text)
     message: dict[str, JsonValue] = {"role": "user", "id": str(queued.id), "content": text}
     if omitted and not text.strip():

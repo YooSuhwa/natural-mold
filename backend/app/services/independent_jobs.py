@@ -138,6 +138,10 @@ async def _accept_authorized_job(
     context: OrgContext,
     started_by: AgentStart | None,
 ) -> AcceptedJob:
+    from app.services.moldy_context import is_main_execution
+
+    if await is_main_execution(db, context, parent.id):
+        raise conversation_not_found()
     _, capability_sha256 = await authorize_independent_target(db, run, context, data.target_id)
     run = await owned_run(db, parent.id, run.id, context, lock=True)
     await db.refresh(run, ["status"])
@@ -166,6 +170,20 @@ async def _accept_authorized_job(
         from app.services.independent_job_source import require_source_task
 
         await require_source_task(db, data.source_child_task_id, run, data.target_id, context)
+    return await persist_authorized_job(
+        db, parent, run, data, context, started_by, capability_sha256
+    )
+
+
+async def persist_authorized_job(
+    db: AsyncSession,
+    parent: Conversation,
+    run: ConversationRun,
+    data: IndependentJobCreate,
+    context: OrgContext,
+    started_by: AgentStart | None,
+    capability_sha256: str,
+) -> AcceptedJob:
     child = await chat_service.create_conversation(
         db,
         data.target_id,

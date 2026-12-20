@@ -1,12 +1,21 @@
-import DashboardPage from './dashboard-page-client'
 import { ScopedIntlProvider } from '@/i18n/scoped-messages'
+import { MoldyHome } from '@/features/moldy/home'
 
-const DASHBOARD_MESSAGE_NAMESPACES = ['agent', 'dashboard', 'marketplace'] as const
-
-export default function DashboardRoute() {
+export default function HomeRoute() {
   return (
-    <ScopedIntlProvider namespaces={DASHBOARD_MESSAGE_NAMESPACES}>
-      <DashboardPage />
+    <ScopedIntlProvider
+      namespaces={[
+        'moldyHome',
+        'approvals',
+        'credentials',
+        'shared',
+        'guardrails',
+        'emergencyStop',
+        'workflows',
+        'featureSettings',
+      ]}
+    >
+      <MoldyHome />
     </ScopedIntlProvider>
   )
 }

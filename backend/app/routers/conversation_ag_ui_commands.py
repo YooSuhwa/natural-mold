@@ -29,6 +29,7 @@ from app.routers.conversation_gate_http import (
 from app.services.ag_ui_control_commands import submit_control_command
 from app.services.ag_ui_start_input import start_message_id
 from app.services.ag_ui_submission import submit_ag_ui_run
+from app.services.moldy_context import invalid_context, is_main_execution
 from app.services.tool_connection_wait_open import connection_wait_requested
 from app.services.tool_connection_waits import input_connection_wait
 
@@ -82,6 +83,14 @@ async def post_ag_ui_run(
     *,
     conversation: ChatSubmissionConversation,
 ) -> Response:
+    props = run_input.forwarded_props
+    controls = props.get("moldy") if isinstance(props, dict) else None
+    if (
+        isinstance(controls, dict)
+        and controls.get("operation") == "child_instruction"
+        and await is_main_execution(db, context, conversation_id)
+    ):
+        raise invalid_context()
     control = await submit_control_command(db, conversation_id, context, run_input)
     if control is not None:
         return control

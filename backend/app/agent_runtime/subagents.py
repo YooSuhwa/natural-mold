@@ -114,6 +114,8 @@ async def build_subagents_config(
     """
 
     assert_pre_marker("build_subagents_config")
+    if parent_agent.is_moldy_managed is True:
+        return [], {}
     snapshot = await require_executable_agent_tree(
         db,
         AgentExecutionTarget(parent_agent.id, parent_cfg.org_context, run=True),
