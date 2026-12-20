@@ -61,7 +61,6 @@ def test_processes_gc_one_run_exactly_once(tmp_path: Path) -> None:
     backend = _backend(tmp_path)
     _write_spill(backend, "tool")
     context = multiprocessing.get_context("spawn")
-    # Include the parent so cold imports under coverage don't consume the GC deadline.
     worker_count = 4
     start = context.Barrier(worker_count + 1, timeout=60)
     results = context.Queue()
