@@ -9,7 +9,8 @@ import { radiusAt } from "../character/surface";
 import { TOP_SLOT_Y } from "./recipe-adapter";
 
 const SWAY = [-0.27, -0.135, 0, 0.135, 0.27];
-const OPEN_TOP = ["none", "headphones", "ribbon"];
+const OPEN_TOP = ["none", "headphones", "ribbon", "silk-alice"];
+const BANDS = ["headphones", "silk-alice"];
 const CROWN_GAP = 0.02;
 const UNSEATED = ["crown", "party"];
 const BASE_REACH = 0.05;
@@ -82,7 +83,22 @@ function hatSurface(root: T.Object3D, toBody: T.Matrix4) {
   function top(x: number, z: number) {
     return Math.max(domeHeight(Math.hypot(x, z)), ...crossings(x, z));
   }
-  return { top };
+  function nearest(point: T.Vector3) {
+    let distance = Infinity;
+    const [i, j] = [Math.floor(point.x / CELL), Math.floor(point.z / CELL)];
+    const closest = new T.Vector3();
+    for (let di = -3; di <= 3; di++)
+      for (let dj = -3; dj <= 3; dj++)
+        for (const triangle of cells.get(i + di + "," + (j + dj)) ?? [])
+          distance = Math.min(distance, triangle.closestPointToPoint(point, closest).distanceTo(point));
+    return distance;
+  }
+  function depth(point: T.Vector3) {
+    const above = crossings(point.x, point.z).filter((y) => y > point.y);
+    if (above.length % 2 === 0) return -Infinity;
+    return Math.min(Math.min(...above) - point.y, nearest(point));
+  }
+  return { top, depth };
 }
 
 function wearer(shape: Shape) {
@@ -94,7 +110,12 @@ function wearer(shape: Shape) {
   moldy.root.scale.set(widthScale, heightScale, widthScale);
   const slot = moldy.root.getObjectByName("wardrobe-top")!;
   const body = slot.parent!;
-  function headband() {
+  function headband(head: Head) {
+    if (head === "silk-alice") {
+      const ribbon = moldy.root.getObjectByName("wardrobe-head")!;
+      const surface = hatSurface(ribbon, body.matrixWorld.clone().invert());
+      return { top: new T.Box3().setFromObject(ribbon).applyMatrix4(body.matrixWorld.clone().invert()).max.y, depth: surface.depth };
+    }
     let band: T.Mesh<T.TorusGeometry> | undefined;
     moldy.root.getObjectByName("wardrobe-head")!.traverse((node) => {
       if (node instanceof T.Mesh && node.geometry instanceof T.TorusGeometry) band = node;
@@ -113,7 +134,7 @@ function wearer(shape: Shape) {
   function measure(top: Top, head: Head) {
     moldy.setAppearance({ ...look, top, head });
     scene.updateMatrixWorld(true);
-    const band = headband();
+    const band = headband(head);
     const surface = hatSurface(moldy.root.getObjectByName("wardrobe-head")!, body.matrixWorld.clone().invert());
     const clouds = SWAY.map((angle) => {
       moldy.swaySprout(angle);
@@ -130,16 +151,17 @@ function wearer(shape: Shape) {
       const pivot = slot.position;
       const base = points.filter((point) => point.distanceTo(pivot) <= BASE_REACH);
       const sink = base.length ? Math.min(...base.map((point) => point.y - surface.top(point.x, point.z))) : NaN;
-      return { points, band: band && Math.max(...points.map(band.depth)), base: sink };
+      const share = BANDS.includes(head) ? points.filter((point) => surface.depth(point) > -Infinity).length / points.length : 0;
+      return { points, band: band && Math.max(...points.map(band.depth)), base: sink, share };
     });
     const pivot = slot.position.clone();
     const rest = clouds[SWAY.indexOf(0)].points;
-    const poses = clouds.map(({ points, band: seat, base }, index) => {
+    const poses = clouds.map(({ points, band: seat, base, share }, index) => {
       const box = new T.Box3().setFromPoints(points);
       const expected = new T.Box3().setFromPoints(rest.map((point) => point.clone().sub(pivot).applyAxisAngle(Z, SWAY[index]).add(pivot)));
       const finite = points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z));
       const sink = Math.max(...points.map((point) => domeHeight(Math.hypot(point.x, point.z)) - point.y));
-      return { box, expected, sink, seat, base, lowest: box.min.y - slot.position.y, finite };
+      return { box, expected, sink, seat, base, share, lowest: box.min.y - slot.position.y, finite };
     });
     return { poses, bandTop: band?.top ?? NaN, recipe: (slot.children[0] as T.Mesh | undefined)?.name ?? "" };
   }
@@ -165,6 +187,8 @@ describe("top props", () => {
 
   it.each(appearanceOptions.shape)("keeps every ported top prop as close to the head or hat as the office ones while it sways on %s", (shape) => {
     const { measure, dispose } = wearer(shape);
+    const bandShare = Math.max(...studio.flatMap((top) => measure(top, "headphones").poses.map((pose) => pose.share)));
+    expect(bandShare).toBeGreaterThan(0);
     for (const head of heads) {
       const reference = office.map((top) => measure(top, head).poses);
       const sinkLimit = Math.max(...reference.flat().map((pose) => pose.sink)) + 0.005;
@@ -176,7 +200,8 @@ describe("top props", () => {
         for (const pose of poses) {
           expect(pose.finite, label).toBe(true);
           if (OPEN_TOP.includes(head)) expect(pose.sink, label).toBeLessThanOrEqual(sinkLimit);
-          if (head === "headphones") expect(pose.seat, label).toBeLessThanOrEqual(CROWN_GAP - lowLimit);
+          if (BANDS.includes(head)) expect(pose.seat, label).toBeLessThanOrEqual(CROWN_GAP - lowLimit);
+          if (head === "silk-alice") expect(pose.share, label).toBeLessThanOrEqual(bandShare);
           if (head === "headphones") expect(pose.box.min.y, label).toBeLessThanOrEqual(bandTop + 0.005);
           else if (!OPEN_TOP.includes(head)) expect(pose.lowest, label).toBeGreaterThanOrEqual(lowLimit);
           const drift = Math.max(...[...pose.box.min.toArray(), ...pose.box.max.toArray()].map((value, axis) => Math.abs(value - [...pose.expected.min.toArray(), ...pose.expected.max.toArray()][axis])));

@@ -26,7 +26,15 @@ import * as handStageMic from "./hand/stage-mic";
 import * as handTapeCutter from "./hand/tape-cutter";
 import * as handTrailMap from "./hand/trail-map";
 import * as handWoodenStamp from "./hand/wooden-stamp";
+import * as headFieldCap from "./head/field-cap";
+import * as headRainBucket from "./head/rain-bucket";
+import * as headRangerHat from "./head/ranger-hat";
+import * as headRibbonBoater from "./head/ribbon-boater";
+import * as headSailorCup from "./head/sailor-cup";
+import * as headSilkAlice from "./head/silk-alice";
+import * as headSleepingTassel from "./head/sleeping-tassel";
 import * as headTasselSquare from "./head/tassel-square";
+import * as headVelvetTopper from "./head/velvet-topper";
 import * as neckClinicStethoscope from "./neck/clinic-stethoscope";
 import * as neckCoinPouch from "./neck/coin-pouch";
 import * as neckFieldBinoculars from "./neck/field-binoculars";
@@ -78,6 +86,14 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "top/top-mushroom": topMushroom.recipe,
   "top/top-feather": topFeather.recipe,
   "head/tassel-square": headTasselSquare.recipe,
+  "head/sailor-cup": headSailorCup.recipe,
+  "head/ribbon-boater": headRibbonBoater.recipe,
+  "head/velvet-topper": headVelvetTopper.recipe,
+  "head/silk-alice": headSilkAlice.recipe,
+  "head/sleeping-tassel": headSleepingTassel.recipe,
+  "head/field-cap": headFieldCap.recipe,
+  "head/rain-bucket": headRainBucket.recipe,
+  "head/ranger-hat": headRangerHat.recipe,
   "face/halfmoon": faceHalfmoon.recipe,
   "face/labshield": faceLabshield.recipe,
   "face/lapidary": faceLapidary.recipe,

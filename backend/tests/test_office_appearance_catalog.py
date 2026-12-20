@@ -116,14 +116,32 @@ MADE: dict[str, tuple[str, ...]] = {
     ),
 }
 
+GENERAL: dict[str, tuple[str, ...]] = {
+    "shape": (),
+    "top": (),
+    "head": (
+        "sailor-cup",
+        "ribbon-boater",
+        "velvet-topper",
+        "silk-alice",
+        "sleeping-tassel",
+        "field-cap",
+        "rain-bucket",
+        "ranger-hat",
+    ),
+    "face": (),
+    "neck": (),
+    "hand": (),
+}
+
 PORTED_CATEGORY = {"top": "marker", "head": "work", "face": "work", "neck": "work", "hand": "work"}
 
 
 def expected_choices(slot: str) -> tuple[str, ...]:
     previous = PREVIOUS[slot]
     if previous[-1] == "none":
-        return previous[:-1] + PORTED[slot] + MADE[slot] + ("none",)
-    return previous + PORTED[slot] + MADE[slot]
+        return previous[:-1] + PORTED[slot] + MADE[slot] + GENERAL[slot] + ("none",)
+    return previous + PORTED[slot] + MADE[slot] + GENERAL[slot]
 
 
 def test_generated_choices_keep_the_previous_values_and_order() -> None:
@@ -165,6 +183,8 @@ def test_item_labels_cover_every_choice_except_none() -> None:
             assert name
             if item in MADE[slot]:
                 assert category == "work"
+            elif item in GENERAL[slot]:
+                assert category == "general"
             else:
                 assert category == (PORTED_CATEGORY[slot] if item in PORTED[slot] else "office")
 

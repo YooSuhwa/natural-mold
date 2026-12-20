@@ -348,6 +348,78 @@
       "review": "5b-1"
     },
     {
+      "slot": "head",
+      "id": "sailor-cup",
+      "ko": "세일러 모자",
+      "en": "Sailor cap",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "ribbon-boater",
+      "ko": "밀짚 리본 모자",
+      "en": "Ribbon straw boater",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "velvet-topper",
+      "ko": "벨벳 실크 해트",
+      "en": "Velvet top hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "silk-alice",
+      "ko": "실크 리본 머리띠",
+      "en": "Silk bow headband",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "sleeping-tassel",
+      "ko": "술 달린 수면 모자",
+      "en": "Tasselled nightcap",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "field-cap",
+      "ko": "숲빛 야구 모자",
+      "en": "Forest baseball cap",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "rain-bucket",
+      "ko": "산딸기 비 모자",
+      "en": "Raspberry rain hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
+      "slot": "head",
+      "id": "ranger-hat",
+      "ko": "들길 탐험모",
+      "en": "Trail ranger hat",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-1"
+    },
+    {
       "slot": "face",
       "id": "glasses",
       "ko": "동그란 안경",

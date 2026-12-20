@@ -622,7 +622,7 @@ export function createWardrobe(kit, body) {
         replace(slots.top, app.top, prop ? prop.object : buildTop(app.top), prop);
       }
       slots.top.position.y =
-        ["none", "ribbon"].includes(app.head) ||
+        ["none", "ribbon", "silk-alice"].includes(app.head) ||
         (app.head === "headphones" && !slots.top.userData.prop)
           ? 0.97
           : headTop - 0.02;

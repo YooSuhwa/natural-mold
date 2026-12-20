@@ -20,15 +20,23 @@ const MADE = {
   hand: ["chart-board", "calculator", "globe", "padlock", "smartphone", "clipboard", "desk-calendar", "megaphone", "folded-newspaper", "laptop"],
 } as const;
 
+const GENERAL = {
+  top: [],
+  head: ["sailor-cup", "ribbon-boater", "velvet-topper", "silk-alice", "sleeping-tassel", "field-cap", "rain-bucket", "ranger-hat"],
+  face: [],
+  neck: [],
+  hand: [],
+} as const;
+
 describe("generated catalog", () => {
   it("keeps the office choices and their order and adds the ported items after them", () => {
     expect(appearanceOptions).toEqual({
       shape: ["normal", "tall", "chubby", "mini"],
-      top: ["sprout", "flower", "antenna", ...PORTED.top, ...MADE.top, "none"],
-      head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", ...PORTED.head, ...MADE.head],
-      face: ["none", "glasses", "sunglasses", "monocle", "heart", ...PORTED.face, ...MADE.face],
-      neck: ["none", "bowtie", "scarf", "tie", "bell", ...PORTED.neck, ...MADE.neck],
-      hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", ...PORTED.hand, ...MADE.hand],
+      top: ["sprout", "flower", "antenna", ...PORTED.top, ...MADE.top, ...GENERAL.top, "none"],
+      head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", ...PORTED.head, ...MADE.head, ...GENERAL.head],
+      face: ["none", "glasses", "sunglasses", "monocle", "heart", ...PORTED.face, ...MADE.face, ...GENERAL.face],
+      neck: ["none", "bowtie", "scarf", "tie", "bell", ...PORTED.neck, ...MADE.neck, ...GENERAL.neck],
+      hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", ...PORTED.hand, ...MADE.hand, ...GENERAL.hand],
     });
     expect(tints).toEqual([
       "#5fd6b4", "#4cc3c9", "#8fd36a", "#7cbcf0", "#b49ce0", "#ffaf85", "#f6a3c6", "#f0d264", "#9aa3ad",
@@ -38,10 +46,11 @@ describe("generated catalog", () => {
     expect(defaultAppearance("00000000-0000-0000-0000-000000000003")).toMatchObject({ tint: "#68c9a6", neck: "bowtie" });
   });
 
-  it("lists the 27 office items and the ported and new items per slot with Korean names and categories", () => {
+  it("lists the 27 office items and the ported, new and general items per slot with Korean names and categories", () => {
     const ported = Object.values(PORTED).flat().length;
     const made = Object.values(MADE).flat().length;
-    expect(CATALOG_ITEMS).toHaveLength(27 + ported + made);
+    const general = Object.values(GENERAL).flat().length;
+    expect(CATALOG_ITEMS).toHaveLength(27 + ported + made + general);
     expect(CATALOG_ITEMS.filter((item) => item.source === "office")).toHaveLength(27);
     for (const slot of ["top", "head", "face", "neck", "hand"] as const) {
       const items = itemsFor(slot);
@@ -49,15 +58,19 @@ describe("generated catalog", () => {
       for (const item of items) {
         const studio = (PORTED[slot] as readonly string[]).includes(item.id);
         const made = (MADE[slot] as readonly string[]).includes(item.id);
+        const general = (GENERAL[slot] as readonly string[]).includes(item.id);
         expect(item).toMatchObject(
           studio
             ? { category: slot === "top" ? "marker" : "work", source: "studio" }
             : made
               ? { category: "work", source: "new" }
-              : { category: "office", source: "office", review: null },
+              : general
+                ? { category: "general", source: "studio" }
+                : { category: "office", source: "office", review: null },
         );
         if (studio) expect(item.review).toMatch(slot === "top" ? /^5c-[1-3]$/ : /^5b-[1-4]$/);
         if (made) expect(item.review).toMatch(/^5d-[1-2]$/);
+        if (general) expect(item.review).toMatch(/^5e-[1-3]$/);
         expect(ITEM_LABELS[slot][item.id as keyof (typeof ITEM_LABELS)[typeof slot]]).toEqual({
           ko: item.ko, category: item.category,
         });
