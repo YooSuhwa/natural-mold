@@ -6,6 +6,7 @@ import Image from 'next/image'
 import styles from './LoginMascot.module.css'
 import { LoginStudioRenderer } from './LoginStudioRenderer'
 import { OfficeSproutPortrait, type SproutPose } from './OfficeSproutPortrait'
+import { createPointerGaze } from './login-pointer-gaze'
 import { OfficeSproutSignals } from './office-sprout-signals'
 
 export function OfficeSproutFrame({
@@ -41,6 +42,8 @@ export function OfficeSproutFrame({
     () => ({ lookAt, cover, failed: () => setFailures((count) => count + 1) }),
     [lookAt, cover],
   )
+  const pointer = useMemo(() => createPointerGaze(), [])
+  useEffect(() => pointer.attach(() => mascot.current?.getBoundingClientRect()), [pointer])
   const [compact, setCompact] = useState(false)
   useEffect(() => {
     const viewport = window.visualViewport
@@ -104,7 +107,12 @@ export function OfficeSproutFrame({
         onBlurCapture={(event) => focus(event.relatedTarget)}
       >
         <div ref={mascot} className={styles.character} aria-hidden>
-          <LoginStudioRenderer pose={pose} signedIn={signedIn} failures={failures}>
+          <LoginStudioRenderer
+            pose={pose}
+            signedIn={signedIn}
+            failures={failures}
+            pointer={pointer}
+          >
             {officeLogin || pose.mode === 'covered' || pose.mode === 'revealed' ? (
               <OfficeSproutPortrait pose={pose} />
             ) : (

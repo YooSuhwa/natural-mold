@@ -8,7 +8,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const TYPED = "moldylatency@example";
 const usage = `usage:
   node scripts/rooms_verify/login_input_latency.mjs run <origin> <out.json>
-  node scripts/rooms_verify/login_input_latency.mjs summarize <run.json>...`;
+  node scripts/rooms_verify/login_input_latency.mjs summarize <run.json>...
+  node scripts/rooms_verify/login_input_latency.mjs judge <spread> --base <run.json>x3 --candidate <run.json>x3`;
 
 function fail(message) {
   console.error(message);
@@ -34,10 +35,10 @@ function probe() {
     for (const entry of list.getEntries())
       window.__latency.longTasks.push({ start: entry.startTime, duration: entry.duration });
   }).observe({ type: "longtask", buffered: true });
-  addEventListener("message", (event) => {
-    if (event.data?.type === "moldy-login-ready" && window.__latency.ready === null)
+  new MutationObserver(() => {
+    if (window.__latency.ready === null && document.querySelector('[data-renderer="webgl2"]'))
       window.__latency.ready = performance.now();
-  });
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-renderer"], childList: true });
   addEventListener(
     "keydown",
     (event) => {
@@ -76,13 +77,7 @@ async function run(origin, out) {
     await page.goto(new URL("/login", origin).href);
     const email = page.locator('input[type="email"]').first();
     await email.waitFor({ timeout: 60_000 });
-    await page.waitForFunction(
-      () =>
-        window.__latency.ready !== null ||
-        Boolean(document.querySelector("canvas[data-moldy-login-ready]")),
-      null,
-      { timeout: 30_000 },
-    );
+    await page.waitForFunction(() => window.__latency.ready !== null, null, { timeout: 30_000 });
     record.gpu = await page.evaluate(() => {
       const gl = document.createElement("canvas").getContext("webgl2");
       const info = gl?.getExtension("WEBGL_debug_renderer_info");
@@ -90,7 +85,7 @@ async function run(origin, out) {
     });
     record.typed = TYPED.length;
     record.renderer = await page.evaluate(() =>
-      document.querySelector("canvas[data-moldy-login-ready]") ? "canvas" : "iframe",
+      document.querySelector(".auth-login-renderer iframe") ? "iframe" : "canvas",
     );
     await page.waitForTimeout(2000);
 
@@ -170,7 +165,51 @@ function summarize(files) {
   );
 }
 
+function load(files) {
+  if (files.length !== 3) fail("judge needs exactly three runs on each side");
+  const records = files.map((file) => JSON.parse(readFileSync(file, "utf8")));
+  const problems = records.flatMap((record, i) => (record.complete ? [] : [files[i] + " is incomplete"]));
+  if (problems.length) fail(problems.join("\n"));
+  return records;
+}
+
+function judge(args) {
+  const spread = Number(args[0]);
+  const split = args.indexOf("--candidate");
+  if (!Number.isFinite(spread) || args[1] !== "--base" || split < 0) fail(usage);
+  const base = load(args.slice(2, split));
+  const candidate = load(args.slice(split + 1));
+  const all = [...base, ...candidate];
+  if (new Set(all.map((record) => record.browser)).size !== 1 || new Set(all.map((record) => record.gpu)).size !== 1)
+    fail("runs come from different browsers or GPUs");
+  if (new Set(all.map((record) => record.at)).size !== all.length) fail("the same run was given twice");
+  const order = all
+    .map((record, i) => ({ at: record.at, side: i < 3 ? "base" : "candidate" }))
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .map((entry) => entry.side);
+  if (order.some((side, i) => i && side === order[i - 1])) fail("runs were not measured alternately");
+  const allowance = Math.max(0.05, spread);
+  const baseKeys = median(base.map((record) => record.keys.p95Ms));
+  const result = {
+    longTasks: {
+      candidateMedian: median(candidate.map((record) => record.pointer.longTasks)),
+      baseMax: Math.max(...base.map((record) => record.pointer.longTasks)),
+    },
+    keyP95Ms: {
+      candidateMedian: median(candidate.map((record) => record.keys.p95Ms)),
+      baseMedian: baseKeys,
+      limit: Number((baseKeys * (1 + allowance)).toFixed(2)),
+      allowance,
+    },
+  };
+  result.longTasks.pass = result.longTasks.candidateMedian <= result.longTasks.baseMax;
+  result.keyP95Ms.pass = result.keyP95Ms.candidateMedian <= result.keyP95Ms.limit;
+  console.log(JSON.stringify(result, null, 1));
+  if (!result.longTasks.pass || !result.keyP95Ms.pass) process.exit(1);
+}
+
 const [command, ...rest] = process.argv.slice(2);
 if (command === "run") await run(...rest);
 else if (command === "summarize") summarize(rest);
+else if (command === "judge") judge(rest);
 else fail(usage);

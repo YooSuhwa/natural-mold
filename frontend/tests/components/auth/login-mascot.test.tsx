@@ -6,11 +6,51 @@ import { OfficeSproutFrame } from '@/components/auth/OfficeSproutFrame'
 
 import { render, waitFor } from '../../test-utils'
 
+const moldy = vi.hoisted(() => {
+  const character = {
+    play: vi.fn(() => Promise.resolve()),
+    setEyesCovered: vi.fn(),
+    setGaze: vi.fn(),
+    typingImpulse: vi.fn(),
+    cancelTyping: vi.fn(),
+    react: vi.fn(),
+  }
+  const stage = { show: vi.fn(() => character), dispose: vi.fn() }
+  const createStage = vi.fn(
+    (
+      _preset: string,
+      _canvas: HTMLCanvasElement,
+      options: { onContextLoss?: (lost: boolean) => void },
+    ) => {
+      moldy.loseContext = () => options.onContextLoss?.(true)
+      return stage
+    },
+  )
+  return { character, stage, createStage, loseContext: () => {} }
+})
+
+vi.mock('@moldy/moldy-character', () => ({ createStage: moldy.createStage }))
+
 function renderMascot(failures = 0, signedIn = false) {
   return (
     <LoginStudioRenderer pose={{ mode: 'covered' }} failures={failures} signedIn={signedIn}>
       <span>fallback</span>
     </LoginStudioRenderer>
+  )
+}
+
+async function ready(container: HTMLElement) {
+  await waitFor(() =>
+    expect(container.querySelector('.auth-login-renderer')).toHaveAttribute(
+      'data-renderer',
+      'webgl2',
+    ),
+  )
+}
+
+function calls() {
+  return JSON.stringify(
+    [moldy.stage.show, ...Object.values(moldy.character)].map((mock) => mock.mock.calls),
   )
 }
 
@@ -24,6 +64,7 @@ describe('Login mascot', () => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+    vi.clearAllMocks()
   })
 
   it('covers both eyes during ordinary password entry without WebGL', async () => {
@@ -37,8 +78,10 @@ describe('Login mascot', () => {
     const reveal = container.querySelector<HTMLButtonElement>('[data-login-password-toggle]')
     if (!password || !reveal) throw new Error('Missing login password controls')
     act(() => password.focus())
-    const hands = () => Array.from(container.querySelectorAll('[data-hand] path:last-of-type'),
-      (path) => path.getAttribute('d'))
+    const hands = () =>
+      Array.from(container.querySelectorAll('[data-hand] path:last-of-type'), (path) =>
+        path.getAttribute('d'),
+      )
     const covered = hands()
     expect(covered).toHaveLength(2)
     expect(container.querySelector('[data-pose=covered]')).toBeInTheDocument()
@@ -49,7 +92,8 @@ describe('Login mascot', () => {
     expect(hands()).toEqual(covered)
     act(() => password.blur())
     expect(container.querySelector('[data-pose=covered]')).toBeNull()
-    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('canvas')).toBeNull()
+    expect(moldy.createStage).not.toHaveBeenCalled()
   })
 
   it('uses the fallback without loading 3D when motion is reduced', async () => {
@@ -57,7 +101,8 @@ describe('Login mascot', () => {
     vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true })
     const { container } = render(renderMascot())
     await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
-    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('canvas')).toBeNull()
+    expect(moldy.createStage).not.toHaveBeenCalled()
     expect(container.querySelector('[data-renderer="fallback"]')).toBeInTheDocument()
   })
 
@@ -65,41 +110,30 @@ describe('Login mascot', () => {
     vi.stubEnv('NEXT_PUBLIC_MOLDY_LOGIN_3D', 'false')
     const { container } = render(renderMascot())
     await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
-    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('canvas')).toBeNull()
+    expect(moldy.createStage).not.toHaveBeenCalled()
   })
 
   it('sends only the pose and new reactions and restores the fallback on context loss', async () => {
     const { container, rerender } = render(renderMascot())
     const renderer = container.querySelector('.auth-login-renderer')
-    await waitFor(() => expect(container.querySelector('iframe')).toBeInTheDocument())
-    const child = container.querySelector('iframe')?.contentWindow
-    if (!child) throw new Error('Missing renderer')
-    const post = vi.spyOn(child, 'postMessage')
-    const reply = (type: string) =>
-      act(() => {
-        window.dispatchEvent(
-          new MessageEvent('message', { source: child, origin: location.origin, data: { type } }),
-        )
-      })
-    reply('moldy-login-ready')
-    expect(renderer).toHaveAttribute('data-renderer', 'webgl2')
-    expect(post).toHaveBeenCalledWith(
-      { type: 'moldy-login-pose', pose: 'covered' },
-      location.origin,
-    )
+    await ready(container)
+    expect(moldy.createStage).toHaveBeenCalledWith('login', container.querySelector('canvas'), {
+      onContextLoss: expect.any(Function),
+    })
+    expect(moldy.character.play).toHaveBeenCalledWith('wave')
+    expect(moldy.character.setEyesCovered).toHaveBeenLastCalledWith(true, false)
+    expect(moldy.character.react).not.toHaveBeenCalled()
     rerender(renderMascot(1))
-    expect(post).toHaveBeenLastCalledWith(
-      { type: 'moldy-login-reaction', reaction: 'failure' },
-      location.origin,
-    )
+    expect(moldy.character.react).toHaveBeenLastCalledWith('failure')
     rerender(renderMascot(1, true))
-    expect(post).toHaveBeenLastCalledWith(
-      { type: 'moldy-login-reaction', reaction: 'success' },
-      location.origin,
-    )
-    reply('moldy-login-unavailable')
+    expect(moldy.character.react).toHaveBeenLastCalledWith('success')
+    act(() => window.dispatchEvent(new Event('moldy-login-success')))
+    expect(moldy.character.react).toHaveBeenCalledTimes(2)
+    act(() => moldy.loseContext())
     expect(renderer).toHaveAttribute('data-renderer', 'fallback')
-    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('canvas')).toBeNull()
+    expect(moldy.stage.dispose).toHaveBeenCalledOnce()
   })
 
   it('sends typing only for identifier edits, with no field values in the messages', async () => {
@@ -112,57 +146,32 @@ describe('Login mascot', () => {
         <LoginForm onSubmit={vi.fn()} isLoading={false} error={null} />
       </OfficeSproutFrame>,
     )
-    await waitFor(() => expect(container.querySelector('iframe')).toBeInTheDocument())
-    const child = container.querySelector('iframe')?.contentWindow
+    await ready(container)
     const email = container.querySelector<HTMLInputElement>('#login-email')
     const password = container.querySelector<HTMLInputElement>('#login-password')
-    if (!child || !email || !password) throw new Error('Missing login controls')
-    const post = vi.spyOn(child, 'postMessage')
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          source: child,
-          origin: location.origin,
-          data: { type: 'moldy-login-ready' },
-        }),
-      )
-    })
+    if (!email || !password) throw new Error('Missing login controls')
     email.style.paddingInlineStart = '10px'
-    const gaze = { type: 'moldy-login-pose', x: -115 / 625, y: 0 }
+    const gaze = { x: 1.25 * (-115 / 625), y: 0, source: 'caret' }
     fireEvent.input(email, { target: { value: 'demo@example.invalid' } })
-    expect(post).toHaveBeenLastCalledWith({ ...gaze, pose: 'typing' }, location.origin)
+    expect(moldy.character.setGaze).toHaveBeenLastCalledWith(gaze)
+    expect(moldy.character.typingImpulse).toHaveBeenCalledOnce()
     fireEvent.keyUp(email, { key: 'Home' })
-    expect(post).toHaveBeenLastCalledWith({ ...gaze, pose: 'email' }, location.origin)
+    expect(moldy.character.setGaze).toHaveBeenLastCalledWith(gaze)
+    expect(moldy.character.typingImpulse).toHaveBeenCalledOnce()
     act(() => password.focus())
-    expect(post).toHaveBeenLastCalledWith(
-      { type: 'moldy-login-pose', pose: 'covered' },
-      location.origin,
-    )
-    post.mockClear()
+    expect(moldy.character.setEyesCovered).toHaveBeenLastCalledWith(true, false)
+    expect(calls()).not.toContain('demo@example.invalid')
+    vi.clearAllMocks()
     fireEvent.input(password, { target: { value: 'sample' } })
-    expect(post).not.toHaveBeenCalled()
+    expect(calls()).toBe(JSON.stringify([[], [], [], [], [], [], []]))
   })
 
   it('does not replay a past error when the 3D render finishes loading', async () => {
     const { container } = render(renderMascot(1))
-    await waitFor(() => expect(container.querySelector('iframe')).toBeInTheDocument())
-    const child = container.querySelector('iframe')?.contentWindow
-    if (!child) throw new Error('Missing renderer')
-    const post = vi.spyOn(child, 'postMessage')
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          source: child,
-          origin: location.origin,
-          data: { type: 'moldy-login-ready' },
-        }),
-      )
-    })
-    expect(post).toHaveBeenCalledTimes(1)
-    expect(post).toHaveBeenCalledWith(
-      { type: 'moldy-login-pose', pose: 'covered' },
-      location.origin,
-    )
+    await ready(container)
+    expect(moldy.character.setEyesCovered).toHaveBeenCalledOnce()
+    expect(moldy.character.setEyesCovered).toHaveBeenCalledWith(true, false)
+    expect(moldy.character.react).not.toHaveBeenCalled()
   })
 
   it('makes room for the keyboard and restores the portrait without treating zoom as typing', () => {

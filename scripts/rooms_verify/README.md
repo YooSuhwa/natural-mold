@@ -34,11 +34,13 @@ node scripts/rooms_verify/moldy_character_measure.mjs judge <기준 이미지 �
 
 ## 로그인 입력 지연
 
-`login_input_latency.mjs`는 로그인 화면(`/login`)의 입력 지연을 잰다. `run`은 GPU 사용 Chrome(headless, Metal, 1280×800)으로 화면을 열고 몰디 첫 프레임 2초 뒤부터 마우스를 2초 동안 화면을 가로질러 움직이며 50ms 이상 긴 작업 수를 센다. 긴 작업은 부모 문서에서만 관측한다(같은 출처 iframe의 긴 작업도 부모 문서에 잡힌다). 이어 아이디 칸에 20자를 입력하며 키마다 `event.timeStamp`부터 다음 `requestAnimationFrame` 콜백에서 보낸 `MessageChannel` 메시지가 도착할 때까지의 시간을 캡처 단계 keydown 처리기에서 잰다. 키 입력 20개를 모두 재지 못하거나 페이지 오류가 있으면 `complete: false`와 종료 코드 1로 끝난다. `summarize`는 같은 브라우저, 같은 GPU, 같은 로그인 렌더러로 잰 정확히 3회의 완료 기록에서 긴 작업 수와 키 입력 95백분위의 중앙값과 회차 간 변동 폭(최댓값/최솟값 − 1)을 낸다.
+`login_input_latency.mjs`는 로그인 화면(`/login`)의 입력 지연을 잰다. `run`은 GPU 사용 Chrome(headless, Metal, 1280×800)으로 화면을 열고 몰디 첫 프레임 2초 뒤부터 마우스를 2초 동안 화면을 가로질러 움직이며 50ms 이상 긴 작업 수를 센다. 긴 작업은 부모 문서에서만 관측한다(같은 출처 iframe의 긴 작업도 부모 문서에 잡힌다). 이어 아이디 칸에 20자를 입력하며 키마다 `event.timeStamp`부터 다음 `requestAnimationFrame` 콜백에서 보낸 `MessageChannel` 메시지가 도착할 때까지의 시간을 캡처 단계 keydown 처리기에서 잰다. 키 입력 20개를 모두 재지 못하거나 페이지 오류가 있으면 `complete: false`와 종료 코드 1로 끝난다. `summarize`는 같은 브라우저, 같은 GPU, 같은 로그인 렌더러로 잰 정확히 3회의 완료 기록에서 긴 작업 수와 키 입력 95백분위의 중앙값과 회차 간 변동 폭(최댓값/최솟값 − 1)을 낸다. `judge`는 첫 인자로 커밋 2c 변동 폭을 받고, 같은 브라우저·GPU에서 기준과 대상을 번갈아 잰 각 3회로 대상 긴 작업 수 중앙값이 기준 최댓값 이하인지, 대상 키 입력 95백분위 중앙값이 기준 중앙값의 (1 + 허용 폭)배 이하인지(허용 폭은 5%와 변동 폭 중 큰 값) 판정한다. 몰디 첫 프레임은 iframe 방식과 페이지 안 캔버스 모두 `data-renderer="webgl2"`가 붙는 시점으로 본다.
 
 ```bash
 node scripts/rooms_verify/login_input_latency.mjs run <출처> /tmp/login-1.json
 node scripts/rooms_verify/login_input_latency.mjs summarize /tmp/login-1.json /tmp/login-2.json /tmp/login-3.json
+node scripts/rooms_verify/login_input_latency.mjs judge 0.126 --base /tmp/base-1.json /tmp/base-2.json /tmp/base-3.json \
+  --candidate /tmp/cand-1.json /tmp/cand-2.json /tmp/cand-3.json
 ```
 
 ## 일반 대화 구독 계측
