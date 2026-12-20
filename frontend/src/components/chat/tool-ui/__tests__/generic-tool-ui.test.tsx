@@ -148,13 +148,20 @@ describe('main conversation tool attempts', () => {
       expect(screen.getByText('실행 안 함')).toBeVisible()
       expect(screen.queryByText('완료')).not.toBeInTheDocument()
       await user.click(screen.getByText(name))
-      expect(await screen.findByText(/입력 형식이 맞지 않아/)).toBeVisible()
+      const explanation =
+        toolName === 'moldy_propose_work'
+          ? /업무나 일정을 시작하지 않았어요/
+          : /입력 형식이 맞지 않아/
+      expect(await screen.findByText(explanation)).toBeVisible()
+      expect(screen.queryByText(/local_time/)).not.toBeInTheDocument()
       expect(screen.queryByText(/Do not repeat/)).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: '패널에서 열기' }))
       const rail = store.get(chatRightRailAtom)
       if (rail.mode !== 'tool-result') throw new Error('missing tool result')
       unmount()
       render(<ToolResultPanelContent payload={rail.toolResult} />)
+      expect(screen.getByText(explanation)).toBeVisible()
+      expect(screen.getByText(/local_time/)).toBeVisible()
       expect(screen.getByText(name)).toBeVisible()
       expect(screen.getByText('실행 안 함')).toBeVisible()
       expect(screen.queryByText('완료')).not.toBeInTheDocument()

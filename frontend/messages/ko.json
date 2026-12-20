@@ -4426,7 +4426,8 @@
     "toolCall": {
       "pageNotFound": "페이지를 찾을 수 없음 (404)",
       "notStarted": "실행 안 함",
-      "notStartedDetail": "입력 형식이 맞지 않아 도구를 실행하지 않았어요.",
+      "proposalNotStarted": "몰디가 업무 제안을 만들지 못했어요. 이 요청으로 업무나 일정을 시작하지 않았어요.",
+      "notStartedDetail": "몰디가 보낸 입력 형식이 맞지 않아 도구를 실행하지 않았어요.",
       "pageReadError": "원문을 읽지 못함",
       "pageReadErrorStatus": "원문을 읽지 못함 ({code})",
       "calling": "호출 중...",

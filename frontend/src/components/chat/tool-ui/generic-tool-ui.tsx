@@ -153,13 +153,16 @@ function ToolFallbackBody({
 export function ToolFallbackPanel({
   toolName,
   args,
-  result: rawResult,
+  result,
   status: transportStatus,
   toolCallId,
 }: ToolFallbackPanelProps) {
   const t = useTranslations('chat.toolCall')
-  const status = mainToolNotStarted(toolName, rawResult) ? 'notStarted' : transportStatus
-  const result = status === 'notStarted' ? t('notStartedDetail') : rawResult
+  const status = mainToolNotStarted(toolName, result) ? 'notStarted' : transportStatus
+  const explanation =
+    status === 'notStarted'
+      ? t(toolName === 'moldy_propose_work' ? 'proposalNotStarted' : 'notStartedDetail')
+      : null
   const setRail = useSetAtom(chatRightRailAtom)
   const conversationId = useChatConversationId()
   const leadingIcon = useToolIcon(toolName)
@@ -198,7 +201,7 @@ export function ToolFallbackPanel({
         toolCallId,
         toolName,
         args,
-        result,
+        result: explanation ?? result,
         status: railStatus,
       },
     })
@@ -241,17 +244,19 @@ export function ToolFallbackPanel({
         }
         trailing={trailing}
         renderBody={
-          hasArgs || hasResult
-            ? () => (
-                <ToolFallbackBody
-                  toolName={toolName}
-                  args={args}
-                  result={result}
-                  hasArgs={hasArgs}
-                  hasResult={hasResult}
-                />
-              )
-            : undefined
+          explanation
+            ? () => <p className="break-keep text-sm text-foreground/80">{explanation}</p>
+            : hasArgs || hasResult
+              ? () => (
+                  <ToolFallbackBody
+                    toolName={toolName}
+                    args={args}
+                    result={result}
+                    hasArgs={hasArgs}
+                    hasResult={hasResult}
+                  />
+                )
+              : undefined
         }
       />
     </div>

@@ -4426,6 +4426,7 @@
     "toolCall": {
       "pageNotFound": "Page not found (404)",
       "notStarted": "Not started",
+      "proposalNotStarted": "Moldy could not prepare the proposal. No task or schedule was started by this request.",
       "notStartedDetail": "The tool did not run because its input was invalid.",
       "pageReadError": "Could not read the source",
       "pageReadErrorStatus": "Could not read the source ({code})",
