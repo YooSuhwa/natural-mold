@@ -12,6 +12,7 @@ import { PanelRightOpenIcon, PlugIcon } from 'lucide-react'
 import { useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
+import { useToolExpansion } from './tool-expansion'
 import { CollapsiblePill, pillStatusFromAssistantUi } from './collapsible-pill'
 import { useIsToolGroupChild } from './tool-group-child-context'
 import { useMcpToolServer, useToolIcon } from './tool-icon-context'
@@ -159,6 +160,7 @@ export function ToolFallbackPanel({
   toolCallId,
 }: ToolFallbackPanelProps) {
   const t = useTranslations('chat.toolCall')
+  const expansion = useToolExpansion('call', toolCallId)
   const status = mainToolNotStarted(toolName, result) ? 'notStarted' : transportStatus
   const explanation =
     status === 'notStarted'
@@ -223,6 +225,8 @@ export function ToolFallbackPanel({
   return (
     <div className="space-y-2">
       <CollapsiblePill
+        key={toolCallId}
+        {...expansion}
         kind="tool"
         wrapLabel={isMainConversationTool(toolName)}
         leadingIcon={leadingIcon}
@@ -294,6 +298,7 @@ export function GenericToolFallback({
   ) {
     return (
       <SearchRender
+        toolCallId={toolCallId}
         toolName={toolName}
         isError={isError}
         args={args as Record<string, unknown>}

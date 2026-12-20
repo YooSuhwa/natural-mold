@@ -19,7 +19,11 @@ vi.mock('@assistant-ui/react', () => ({
   useAuiState: <T,>(selector: (state: AuiState) => T): T => selector(mocks.state),
 }))
 
-const { ToolGroupContainer, ToolGroupExpansionScope } = await import('../tool-group-container')
+const { ToolMessageScope, ToolExpansionScope } = await import('../tool-expansion')
+const { ToolGroupContainer } = await import('../tool-group-container')
+
+const { GenericToolFallback } = await import('../generic-tool-ui')
+const { SearchRender } = await import('../search-tool-ui')
 
 function tavilyResult(urls: readonly string[]): unknown {
   return { results: urls.map((url, i) => ({ title: `r${i}`, url })) }
@@ -181,17 +185,19 @@ describe('tool group state during snapshot replacement', () => {
       parts: [{ toolCallId: firstCall }, { toolCallId: 'call-2' }],
     }
     return (
-      <ToolGroupExpansionScope key={conversation}>
-        <ToolGroupContainer
-          key={mount}
-          toolName="tavily_search"
-          count={2}
-          running={running}
-          indices={[0, 1]}
-        >
-          <span>search details</span>
-        </ToolGroupContainer>
-      </ToolGroupExpansionScope>
+      <ToolExpansionScope key={conversation}>
+        <ToolMessageScope>
+          <ToolGroupContainer
+            key={mount}
+            toolName="tavily_search"
+            count={2}
+            running={running}
+            indices={[0, 1]}
+          >
+            <span>search details</span>
+          </ToolGroupContainer>
+        </ToolMessageScope>
+      </ToolExpansionScope>
     )
   }
 
@@ -229,5 +235,98 @@ describe('tool group state during snapshot replacement', () => {
     expect(screen.getByText('search details')).toBeVisible()
     view.rerender(renderGroup('fourth', 'answer', 'call-1', false, 'thread-2'))
     expect(screen.queryByText('search details')).toBeNull()
+  })
+  it('remembers only the selected search inside a restored group', () => {
+    const searches = (mount: string) => (
+      <ToolExpansionScope>
+        <ToolMessageScope>
+          <ToolGroupContainer
+            key={mount}
+            toolName="tavily_search"
+            count={2}
+            running={false}
+            indices={[0, 1]}
+          >
+            {['first', 'second'].map((name) => (
+              <SearchRender
+                key={name}
+                toolCallId={name}
+                args={{ query: name }}
+                result={{
+                  answer: name + ' answer',
+                  results: [{ title: name + ' title', url: 'https://docs.example/' + name }],
+                }}
+                status={{ type: 'complete' }}
+              />
+            ))}
+          </ToolGroupContainer>
+        </ToolMessageScope>
+      </ToolExpansionScope>
+    )
+    mocks.state.message = {
+      id: 'response',
+      parts: [{ toolCallId: 'first' }, { toolCallId: 'second' }],
+    }
+    const view = render(searches('stream'))
+    fireEvent.click(screen.getByText('2회'))
+    expect(screen.queryByText('first answer')).toBeNull()
+    fireEvent.click(screen.getByText('"first"'))
+    expect(screen.getByText('first answer')).toBeVisible()
+    view.rerender(searches('snapshot'))
+    expect(screen.getByText('first answer')).toBeVisible()
+    expect(screen.queryByText('second answer')).toBeNull()
+    fireEvent.click(screen.getByText('"first"'))
+    view.rerender(searches('refresh'))
+    expect(screen.queryByText('first answer')).toBeNull()
+    expect(screen.getByText('"first"')).toBeVisible()
+  })
+
+  it('keeps a single skipped action open without applying the choice to other calls', () => {
+    const action = (mount: string, callId: string) => (
+      <ToolExpansionScope>
+        <ToolMessageScope>
+          <GenericToolFallback
+            key={mount}
+            toolName="moldy_propose_work"
+            toolCallId={callId}
+            args={{}}
+            result={{ error: 'invalid_main_arguments', started: false }}
+            status={{ type: 'complete' }}
+          />
+        </ToolMessageScope>
+      </ToolExpansionScope>
+    )
+    mocks.state.message = { id: 'reply', parts: [] }
+    const view = render(action('stream', 'attempt-1'))
+    fireEvent.click(screen.getByText('실행 안 함'))
+    view.rerender(action('history', 'attempt-1'))
+    expect(screen.getByText(/업무나 일정을 시작하지 않았어요/)).toBeVisible()
+    view.rerender(action('new', 'attempt-2'))
+    expect(screen.queryByText(/업무나 일정을 시작하지 않았어요/)).toBeNull()
+  })
+
+  it('keeps a standalone result closed after the user collapses it', () => {
+    const result = (mount: string) => (
+      <ToolExpansionScope>
+        <ToolMessageScope>
+          <SearchRender
+            key={mount}
+            toolCallId="search"
+            args={{ query: 'docs' }}
+            result={{
+              answer: 'docs answer',
+              results: [{ title: 'source', url: 'https://docs.example/' }],
+            }}
+            status={{ type: 'complete' }}
+          />
+        </ToolMessageScope>
+      </ToolExpansionScope>
+    )
+    mocks.state.message = { id: 'reply', parts: [] }
+    const view = render(result('stream'))
+    expect(screen.getByText('docs answer')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '접기' }))
+    view.rerender(result('snapshot'))
+    expect(screen.queryByText('docs answer')).toBeNull()
   })
 })

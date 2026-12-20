@@ -30,7 +30,7 @@ import { ExcludedCapabilitiesBanner } from '@/components/chat/excluded-capabilit
 import { ConversationToolGrantChips } from '@/features/tool-approval/components/conversation-tool-grants'
 import { ReconnectIndicator } from '@/components/chat/reconnect-indicator'
 import { ThreadScope } from '@/components/chat/approval-navigation'
-import { ToolGroupExpansionScope } from './tool-ui/tool-group-container'
+import { ToolExpansionScope } from './tool-ui/tool-expansion'
 import {
   AssistantThreadDynamicContext,
   type AssistantThreadDynamicContextValue,
@@ -331,7 +331,7 @@ export function AssistantThread({
                   )}
                 </div>
               )}
-              <ToolGroupExpansionScope key={conversationId}>
+              <ToolExpansionScope key={conversationId}>
                 <ThreadPrimitive.Messages>
                   {({ message }) => {
                     if (isRoom) return <>{renderRoomMessage?.(message.id)}</>
@@ -344,7 +344,7 @@ export function AssistantThread({
                     return <Component />
                   }}
                 </ThreadPrimitive.Messages>
-              </ToolGroupExpansionScope>
+              </ToolExpansionScope>
               {!isRoom && !isBuilder && !readOnlyConversation && (
                 <ThreadToolProgress actor={agentName} activities={activities} />
               )}

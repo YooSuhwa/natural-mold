@@ -1,7 +1,7 @@
 'use client'
 
-import { createContext, type ReactNode, useContext, useMemo, useState } from 'react'
-import { wireChatMessageId } from '@/lib/ag-ui/chat-message-identity'
+import { type ReactNode, useMemo } from 'react'
+import { useToolExpansion } from './tool-expansion'
 import { isMainConversationTool, mainToolNotStarted } from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { useAuiState } from '@assistant-ui/react'
@@ -22,25 +22,6 @@ interface ToolGroupContainerProps {
 
 type MessagePartsState = {
   readonly message?: { readonly parts?: readonly { readonly result?: unknown }[] }
-}
-
-const GroupExpansion = createContext<{
-  readonly choices: ReadonlyMap<string, boolean>
-  remember: (key: string, expanded: boolean) => void
-} | null>(null)
-
-export function ToolGroupExpansionScope({ children }: { children: ReactNode }) {
-  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map())
-  const value = useMemo(
-    () => ({
-      choices,
-      remember(key: string, expanded: boolean) {
-        setChoices((previous) => new Map(previous).set(key, expanded))
-      },
-    }),
-    [choices],
-  )
-  return <GroupExpansion value={value}>{children}</GroupExpansion>
 }
 
 const SIG_SEP = '\u0000'
@@ -101,14 +82,11 @@ export function ToolGroupContainer({
   const t = useTranslations('chat.toolGroup')
   const headerIcon = useToolIcon(toolName)
   const search = isSearchTool(toolName)
-  const expansion = useContext(GroupExpansion)
-  const groupId = useAuiState((s) => {
-    const message = s.message
-    const first = message?.parts?.[indices[0]]
-    if (!message || !first || !('toolCallId' in first) || !first.toolCallId) return null
-    const id = wireChatMessageId(message)
-    return id ? JSON.stringify([id, toolName, first.toolCallId]) : null
+  const firstCallId = useAuiState((s) => {
+    const first = s.message?.parts?.[indices[0]]
+    return first && 'toolCallId' in first ? first.toolCallId : undefined
   })
+  const expansion = useToolExpansion('group', firstCallId, running)
   const notStarted = useAuiState((s) => {
     if (running || !isMainConversationTool(toolName)) return 0
     const parts = (s as MessagePartsState).message?.parts ?? []
@@ -149,17 +127,14 @@ export function ToolGroupContainer({
 
   return (
     <CollapsiblePill
-      key={groupId}
+      key={firstCallId}
       kind="tool"
       wrapLabel={isMainConversationTool(toolName)}
       leadingIcon={headerIcon}
       status={running ? 'loading' : notStarted ? 'cancelled' : 'success'}
       title={label}
       meta={meta}
-      defaultExpanded={(groupId ? expansion?.choices.get(groupId) : undefined) ?? running}
-      onExpandedChange={(open) => {
-        if (groupId) expansion?.remember(groupId, open)
-      }}
+      {...expansion}
     >
       <ToolGroupChildProvider>{children}</ToolGroupChildProvider>
     </CollapsiblePill>
