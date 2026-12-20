@@ -297,6 +297,11 @@ async def admit_child_instruction(
         if not await child_instructions_allowed(db, context):
             raise ConflictError("CHILD_TASKS_DISABLED", "현재 새 지시를 접수할 수 없습니다.")
         await _require_open(db, context, child, run)
+        from app.services.moldy_access_run import require_main_action
+        from app.services.moldy_context import is_main_execution
+
+        if await is_main_execution(db, context, conversation_id):
+            await require_main_action(db, context, "update", run=run)
         last = await db.scalar(
             select(func.max(ConversationChildInstruction.sequence)).where(
                 ConversationChildInstruction.child_id == child.id

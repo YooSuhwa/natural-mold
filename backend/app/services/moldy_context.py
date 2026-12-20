@@ -268,6 +268,7 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
         run.metadata_json = {**run.metadata_json, "moldy_return_sources": scope.readable(run.id)}
         return
     reference_pin = None
+    parent = None
     if run.source == "resume" and run.parent_run_id:
         parent = await db.get(ConversationRun, run.parent_run_id)
         if not parent or parent.conversation_id != run.conversation_id:
@@ -287,6 +288,10 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
             parent.metadata_json or {}
         ).get(NAME)
         if not marker:
+            from app.services import moldy_access_run
+
+            if moldy_access_run.KEY in (parent.metadata_json or {}):
+                await moldy_access_run.pin(db, context, run, parent)
             return
     elif run.source in ("edit", "regenerate") and (run.metadata_json or {}).get("moldy_fork_input"):
         origin = (run.metadata_json or {}).get("moldy_fork_origin")
@@ -316,6 +321,9 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
         retry = await _retry_origin(db, context, run, marker)
     else:
         return
+    from app.services import moldy_access_run
+
+    await moldy_access_run.pin(db, context, run, parent)
     from app.conversation_gate.decisions import GateRejected
     from app.conversation_gate.policy import read_private_text_policy
 
@@ -347,7 +355,7 @@ async def pin_main_read(db: AsyncSession, context: OrgContext, run) -> None:
             from app.services.moldy_turn_skills import pins
 
             skill_pins = await pins(db, context, run, items)
-            if run.source == "resume" and skill_pins != (parent.metadata_json or {}).get(
+            if parent is not None and skill_pins != (parent.metadata_json or {}).get(
                 "moldy_turn_instructions", {}
             ):
                 raise stale_context()

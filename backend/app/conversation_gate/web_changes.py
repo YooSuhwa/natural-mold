@@ -560,6 +560,10 @@ async def verify_locked(
         or (change.operation != "promote" and (run.id if run else None) != change.run_id)
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
+    if change.main and change.operation == "apply" and row and run:
+        from app.services.moldy_access_run import require_transfer
+
+        await require_transfer(db, ctx, row.id, run)
     live = await _basis(db, ctx, change, conversation, row, run)
     if live != checked.basis:
         raise GateRejected(GateReason.STALE_POLICY)

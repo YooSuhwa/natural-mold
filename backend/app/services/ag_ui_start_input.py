@@ -32,6 +32,9 @@ class _StartControls(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     main: MainContext | None = None
+    access_revision: str | None = Field(
+        default=None, alias="accessRevision", pattern=r"^[a-f0-9]{64}$", strict=True
+    )
     composer_refs: ComposerRefs | None = Field(default=None, alias="composerRefs")
     operation: StartOperation = "send"
     strategy: QueueStrategy = "enqueue"
@@ -57,6 +60,7 @@ class AgUiStartInput:
     workflow_revision: int | None = None
     composer_refs: ComposerRefs | None = None
     main: MainContext | None = None
+    access_revision: str | None = None
 
 
 def web_request_id(public_run_id: str) -> str:
@@ -119,6 +123,12 @@ def _controls(props: object) -> _StartControls:
     if "moldy" not in props:
         return _StartControls()
     controls = props["moldy"]
+    if isinstance(controls, dict) and (
+        {"access", "accessMode", "access_mode", "grants", "allowedActions"} & controls.keys()
+        or "accessRevision" in controls
+        and (not controls.get("main") or not isinstance(controls["accessRevision"], str))
+    ):
+        raise HTTPException(422, "Invalid main access controls")
     if (
         isinstance(controls, dict)
         and controls.get("operation") == "retry"
@@ -245,6 +255,7 @@ def parse_start_input(
         operation=controls.operation,
         composer_refs=controls.composer_refs,
         main=controls.main,
+        access_revision=controls.access_revision,
         strategy=controls.strategy,
         checkpoint_id=controls.checkpoint_id,
         expected_head=controls.expected_head,

@@ -18,8 +18,9 @@ import hashlib
 import logging
 import uuid
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,7 +29,7 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.config import settings
-from app.dependencies import get_db, get_org_context, verify_csrf
+from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.error_codes import file_not_found
 from app.models.message_attachment import MessageAttachment
 from app.schemas.artifact import ArtifactTextContent
@@ -140,7 +141,10 @@ def _attachment_path(row: MessageAttachment) -> Path:
 @router.post("/api/uploads", response_model=UploadResponse, status_code=201)
 @authz_policy(PRIVATE("message_attachments"))
 async def create_upload(
+    moldy_conversation_id: Annotated[uuid.UUID | None, Form()] = None,
+    moldy_access_revision: Annotated[str | None, Form(pattern=r"^[a-f0-9]{64}$")] = None,
     file: UploadFile = File(...),
+    user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
@@ -148,6 +152,14 @@ async def create_upload(
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
+    if moldy_access_revision and not moldy_conversation_id:
+        raise HTTPException(422, "A main conversation is required")
+    if moldy_conversation_id:
+        from app.services.moldy_access_run import require_upload
+
+        await require_upload(
+            db, context, moldy_conversation_id, user.login_session_id, moldy_access_revision
+        )
     mime = file.content_type or "application/octet-stream"
     contents = await file.read(settings.upload_max_bytes + 1)
     if len(contents) > settings.upload_max_bytes:

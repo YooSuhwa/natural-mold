@@ -210,6 +210,10 @@ async def change_link(
     )
     if prior and prior.request_hash != signature:
         raise changed()
+    if not prior and data.operation != "reject":
+        from app.services.moldy_access_run import require_main_action
+
+        await require_main_action(db, ctx, "link")
     if (
         data.recipient
         and (not prior or data.operation == "review")

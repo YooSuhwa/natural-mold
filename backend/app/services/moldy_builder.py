@@ -135,6 +135,9 @@ async def draft(
         if prior.request_hash != digest or not row or row[2].id != prior.execution_request_id:
             raise changed()
         return view(row[0], row[2])
+    from app.services.moldy_access_run import require_main_action
+
+    await require_main_action(db, ctx, "build", run=run)
     row = (await db.execute(query)).first()
     if row and row[1] == run.id:
         wid, _, session = row

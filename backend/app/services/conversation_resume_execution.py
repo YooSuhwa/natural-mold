@@ -135,6 +135,9 @@ async def resume_conversation(
     validation_error = validate_resume_payload(resume, pending_interrupts)
     if validation_error is not None:
         raise validation_error
+    from app.services.moldy_access_run import guard_resume
+
+    await guard_resume(db, context, parent_run, resume)
     if not await resume_documents_available(
         db, context, parent_run, {item.interrupt_id: item.response for item in resume.submitted}
     ):
@@ -207,6 +210,7 @@ async def resume_conversation(
                 await prepare_delivery_key(db, context)
             await chat_service.require_executable_conversation(db, conversation.id, context)
             await require_unprotected_resume(db, conversation, context, parent_run)
+        await guard_resume(db, context, parent_run, resume)
         accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(

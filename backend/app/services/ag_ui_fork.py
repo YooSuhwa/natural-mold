@@ -25,6 +25,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import JsonValue
 from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY, is_omitted_user_message
 from app.schemas.moldy import MainContext
+from app.services import moldy_access_run
 from app.services.ag_ui_commands import (
     PROJECTION_VERSION,
     AgUiRunBinding,
@@ -89,6 +90,7 @@ async def accept_fork(
     attachment_ids: list[uuid.UUID],
     policy: GatePolicy | None = None,
     main: MainContext | None = None,
+    access: moldy_access_run.Admission | None = None,
 ) -> AgUiRunBinding:
     from app.services.ag_ui_deferred_delivery import seal_ag_ui_delivery
     from app.services.ag_ui_start_effects import apply_start_effects, authorize_start_attachments
@@ -139,9 +141,16 @@ async def accept_fork(
             frozen[INTERNAL_RESOURCE_CONTEXT_KEY] = await checked_references(policy, references)
         metadata[ADMISSION_METADATA_KEY] = policy.to_snapshot()
     if origin is not None and main:
-        from app.services.moldy_forks import inherited_choice
+        from app.services.moldy_context import stale_context
+        from app.services.moldy_forks import inherited_choice, producer_run
 
         choice = await inherited_choice(db, context, conversation, main, origin.producer, preview)
+        if access is None or not origin.producer:
+            raise stale_context()
+        source = await producer_run(db, context, conversation, uuid.UUID(origin.producer))
+        metadata[moldy_access_run.KEY] = access.branch(
+            source, attachments=bool(attachment_ids)
+        ).model_dump(mode="json")
         if choice:
             metadata["moldy_fork_input"] = str(choice.input_id)
             metadata["moldy_fork_main"] = main.model_dump(mode="json")

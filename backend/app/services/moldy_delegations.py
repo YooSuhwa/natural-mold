@@ -166,8 +166,10 @@ async def review(
     if prior and prior.request_hash != key:
         raise changed()
     if not prior and data.operation != "reject":
+        from app.services.moldy_access_run import require_main_action
         from app.services.moldy_proposals import verify_action
 
+        await require_main_action(db, ctx, "delegate", run=run, lock=False)
         await verify_action(
             db,
             ctx,
@@ -259,6 +261,8 @@ async def review(
         db.add(card)
         await db.flush()
     if not prior:
+        if data.operation != "reject":
+            await require_main_action(db, ctx, "delegate", run=run)
         if data.operation == "link":
             if linked:
                 raise changed()

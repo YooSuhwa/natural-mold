@@ -47263,6 +47263,30 @@
           "contentMediaType": "application/octet-stream",
           "title": "File",
           "type": "string"
+        },
+        "moldy_access_revision": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Moldy Access Revision"
+        },
+        "moldy_conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Moldy Conversation Id"
         }
       },
       "required": [
