@@ -6,6 +6,7 @@ import { toolCallFailed } from '@/lib/chat/tool-result-status'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import { useLocale, useTranslations } from 'next-intl'
 import { ExternalLinkIcon, GlobeIcon, SearchIcon, SparklesIcon } from 'lucide-react'
+import { useToolExpansion } from './tool-expansion'
 import { CollapsiblePill, pillStatusFromAssistantUi } from './collapsible-pill'
 import { useIsToolGroupChild } from './tool-group-child-context'
 import {
@@ -120,6 +121,7 @@ function searchFailure(message: string, unconfirmed: boolean) {
 }
 
 export function SearchRender({
+  toolCallId,
   args,
   result,
   status,
@@ -127,6 +129,7 @@ export function SearchRender({
   toolName,
 }: {
   isError?: boolean
+  toolCallId?: string
   toolName?: string
   args: SearchArgs
   result?: unknown
@@ -183,14 +186,16 @@ export function SearchRender({
     </div>
   ) : undefined
 
+  const expansion = useToolExpansion('call', toolCallId, !isGroupChild && hasBody)
   return (
     <CollapsiblePill
+      key={toolCallId}
       kind="tool"
       leadingIcon={SearchIcon}
       status={failed ? 'error' : pillStatusFromAssistantUi(status.type)}
       title={title}
       meta={meta}
-      defaultExpanded={!isGroupChild && hasBody}
+      {...expansion}
     >
       {body}
     </CollapsiblePill>

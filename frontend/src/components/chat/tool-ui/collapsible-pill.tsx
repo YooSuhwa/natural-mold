@@ -38,10 +38,12 @@ interface CollapsiblePillProps {
   children?: ReactNode
   renderBody?: () => ReactNode
   defaultExpanded?: boolean
+  onExpandedChange?: (expanded: boolean) => void
   trailing?: ReactNode
   onClick?: () => void
   className?: string
   titleClassName?: string
+  wrapLabel?: boolean
 }
 
 const STATUS_META: Record<
@@ -96,10 +98,12 @@ export function CollapsiblePill({
   children,
   renderBody,
   defaultExpanded = false,
+  onExpandedChange,
   trailing,
   onClick,
   className,
   titleClassName,
+  wrapLabel = false,
 }: CollapsiblePillProps) {
   const t = useTranslations('chat.toolDetails')
   const [expanded, setExpanded] = useState(defaultExpanded)
@@ -114,6 +118,7 @@ export function CollapsiblePill({
   const toggleExpanded = () => {
     userToggledRef.current = true
     setExpanded((value) => !value)
+    onExpandedChange?.(!expanded)
   }
   const { Icon: StatusIcon, iconClass, containerClass, spin } = STATUS_META[status]
   const HeaderIcon = leadingIcon ?? (kind ? KIND_ICON[kind] : null)
@@ -126,8 +131,17 @@ export function CollapsiblePill({
       {HeaderIcon ? (
         <HeaderIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
       ) : null}
-      <span className={cn('truncate font-medium', titleClassName)}>{title}</span>
-      {meta ? <span className="min-w-0 truncate text-muted-foreground">{meta}</span> : null}
+      {wrapLabel ? (
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 break-keep wrap-anywhere">
+          <span className={cn('font-medium', titleClassName)}>{title}</span>
+          {meta ? <span className="text-muted-foreground">{meta}</span> : null}
+        </span>
+      ) : (
+        <>
+          <span className={cn('truncate font-medium', titleClassName)}>{title}</span>
+          {meta ? <span className="min-w-0 truncate text-muted-foreground">{meta}</span> : null}
+        </>
+      )}
     </>
   )
 

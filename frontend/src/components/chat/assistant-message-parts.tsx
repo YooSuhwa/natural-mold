@@ -21,6 +21,7 @@ import { buildMarkdownComponents } from '@/components/chat/markdown-components'
 import { CHAT_STREAMING_REMARK_PLUGINS } from '@/components/chat/markdown-streaming-plugins'
 import { toolCallFailed } from '@/lib/chat/tool-result-status'
 import { GenericToolFallback } from '@/components/chat/tool-ui/generic-tool-ui'
+import { ToolMessageScope } from './tool-ui/tool-expansion'
 import { ToolGroupContainer } from '@/components/chat/tool-ui/tool-group-container'
 import { GroupedApprovalCard } from '@/components/chat/tool-ui/grouped-approval-card'
 import { MoldyAgUiBoundTool } from '@/lib/ag-ui/activity-widget'
@@ -228,11 +229,13 @@ export function renderGroupedAssistantPart({ part, children }: GroupedRenderInfo
 export function AssistantMessageParts() {
   return (
     <div className="flex flex-col gap-1.5">
-      <AgentSearchResults>
-        <MessagePrimitive.GroupedParts groupBy={groupAssistantParts} indicator="never">
-          {renderGroupedAssistantPart}
-        </MessagePrimitive.GroupedParts>
-      </AgentSearchResults>
+      <ToolMessageScope>
+        <AgentSearchResults>
+          <MessagePrimitive.GroupedParts groupBy={groupAssistantParts} indicator="never">
+            {renderGroupedAssistantPart}
+          </MessagePrimitive.GroupedParts>
+        </AgentSearchResults>
+      </ToolMessageScope>
       <AgUiToolDataCards />
     </div>
   )

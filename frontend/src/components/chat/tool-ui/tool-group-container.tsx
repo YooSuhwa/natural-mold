@@ -1,6 +1,8 @@
 'use client'
 
 import { type ReactNode, useMemo } from 'react'
+import { useToolExpansion } from './tool-expansion'
+import { isMainConversationTool, mainToolNotStarted } from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { useAuiState } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
@@ -80,6 +82,16 @@ export function ToolGroupContainer({
   const t = useTranslations('chat.toolGroup')
   const headerIcon = useToolIcon(toolName)
   const search = isSearchTool(toolName)
+  const firstCallId = useAuiState((s) => {
+    const first = s.message?.parts?.[indices[0]]
+    return first && 'toolCallId' in first ? first.toolCallId : undefined
+  })
+  const expansion = useToolExpansion('group', firstCallId, running)
+  const notStarted = useAuiState((s) => {
+    if (running || !isMainConversationTool(toolName)) return 0
+    const parts = (s as MessagePartsState).message?.parts ?? []
+    return indices.filter((i) => mainToolNotStarted(toolName, parts[i]?.result)).length
+  })
   const collectSources = search && !running
   const sourcesSig = useAuiState((s) => {
     if (!collectSources) return ''
@@ -107,18 +119,22 @@ export function ToolGroupContainer({
       <SourceBadges domains={domains} />
       <span className="shrink-0">{t('sourceCount', { count: sourceCount })}</span>
     </span>
+  ) : notStarted ? (
+    t('notStarted', { count, notStarted })
   ) : (
     t('count', { count })
   )
 
   return (
     <CollapsiblePill
+      key={firstCallId}
       kind="tool"
+      wrapLabel={isMainConversationTool(toolName)}
       leadingIcon={headerIcon}
-      status={running ? 'loading' : 'success'}
+      status={running ? 'loading' : notStarted ? 'cancelled' : 'success'}
       title={label}
       meta={meta}
-      defaultExpanded={running}
+      {...expansion}
     >
       <ToolGroupChildProvider>{children}</ToolGroupChildProvider>
     </CollapsiblePill>

@@ -128,8 +128,11 @@ async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory
         monkeypatch.setitem(
             registry._TYPES, run_job, replace(job_type, handler=running, lease_seconds=3)
         )
-        with _heartbeat_check(run_job, "persist running claim"):
-            async with sessions() as db:
+        async with sessions() as db, sessions() as blocker:
+            with _heartbeat_check(run_job, "open both connections before starting the lease"):
+                await db.connection()
+                await blocker.connection()
+            with _heartbeat_check(run_job, "persist running claim"):
                 job = await service.enqueue(
                     db, unit_context(user), service.EnqueueRequest(run_job, {}), actor_id=user
                 )
@@ -146,7 +149,6 @@ async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory
                     asyncio.get_running_loop().time() + 3,
                 )
                 await db.commit()
-        async with sessions() as blocker:
             with _heartbeat_check(run_job, "lock job row"):
                 await blocker.get(Job, job.id, with_for_update=True)
             handler = asyncio.create_task(worker._run(claim))

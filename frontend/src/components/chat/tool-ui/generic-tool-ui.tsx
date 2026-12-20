@@ -1,12 +1,18 @@
 'use client'
 
 import { useMemo } from 'react'
-import { toolResultFailed, webPageReadFailure } from '@/lib/chat/tool-result-status'
+import {
+  isMainConversationTool,
+  mainToolNotStarted,
+  toolResultFailed,
+  webPageReadFailure,
+} from '@/lib/chat/tool-result-status'
 import { describeTool } from '@/lib/display/tool-labels'
 import { PanelRightOpenIcon, PlugIcon } from 'lucide-react'
 import { useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
+import { useToolExpansion } from './tool-expansion'
 import { CollapsiblePill, pillStatusFromAssistantUi } from './collapsible-pill'
 import { useIsToolGroupChild } from './tool-group-child-context'
 import { useMcpToolServer, useToolIcon } from './tool-icon-context'
@@ -150,10 +156,16 @@ export function ToolFallbackPanel({
   toolName,
   args,
   result,
-  status,
+  status: transportStatus,
   toolCallId,
 }: ToolFallbackPanelProps) {
   const t = useTranslations('chat.toolCall')
+  const expansion = useToolExpansion('call', toolCallId)
+  const status = mainToolNotStarted(toolName, result) ? 'notStarted' : transportStatus
+  const explanation =
+    status === 'notStarted'
+      ? t(toolName === 'moldy_propose_work' ? 'proposalNotStarted' : 'notStartedDetail')
+      : null
   const setRail = useSetAtom(chatRightRailAtom)
   const conversationId = useChatConversationId()
   const leadingIcon = useToolIcon(toolName)
@@ -161,7 +173,7 @@ export function ToolFallbackPanel({
   const isGroupChild = useIsToolGroupChild()
   const catalog = useTranslations('tool.catalog')
   const pillTitle =
-    (isGroupChild ? toolCallChildLabel(args, result) : null) ??
+    (isGroupChild && status !== 'notStarted' ? toolCallChildLabel(args, result) : null) ??
     describeTool(toolName, catalog).display_name
   const hasArgs = args && Object.keys(args).length > 0
   const hasResult = result !== undefined && result !== null
@@ -173,16 +185,14 @@ export function ToolFallbackPanel({
       : sourceError.code
         ? t('pageReadErrorStatus', { code: sourceError.code })
         : t('pageReadError')
-  const outcome =
-    status === 'running'
-      ? t('calling')
-      : status === 'error'
-        ? errorLabel
-        : status === 'incomplete'
-          ? t('skillExecution.cancelled')
-          : t('completed')
-  const railStatus =
-    status === 'running' ? 'running' : status === 'complete' ? 'complete' : 'incomplete'
+  const outcome = {
+    running: t('calling'),
+    error: errorLabel,
+    incomplete: t('skillExecution.cancelled'),
+    complete: t('completed'),
+    notStarted: t('notStarted'),
+  }[status]
+  const railStatus = status === 'error' ? 'incomplete' : status
 
   const handleExpandToPanel = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -194,7 +204,7 @@ export function ToolFallbackPanel({
         toolCallId,
         toolName,
         args,
-        result,
+        result: explanation ?? result,
         status: railStatus,
       },
     })
@@ -215,9 +225,12 @@ export function ToolFallbackPanel({
   return (
     <div className="space-y-2">
       <CollapsiblePill
+        key={toolCallId}
+        {...expansion}
         kind="tool"
+        wrapLabel={isMainConversationTool(toolName)}
         leadingIcon={leadingIcon}
-        status={pillStatusFromAssistantUi(status)}
+        status={status === 'notStarted' ? 'cancelled' : pillStatusFromAssistantUi(status)}
         title={pillTitle}
         meta={
           mcpServerName ? (
@@ -237,17 +250,19 @@ export function ToolFallbackPanel({
         }
         trailing={trailing}
         renderBody={
-          hasArgs || hasResult
-            ? () => (
-                <ToolFallbackBody
-                  toolName={toolName}
-                  args={args}
-                  result={result}
-                  hasArgs={hasArgs}
-                  hasResult={hasResult}
-                />
-              )
-            : undefined
+          explanation
+            ? () => <p className="break-keep text-sm text-foreground/80">{explanation}</p>
+            : hasArgs || hasResult
+              ? () => (
+                  <ToolFallbackBody
+                    toolName={toolName}
+                    args={args}
+                    result={result}
+                    hasArgs={hasArgs}
+                    hasResult={hasResult}
+                  />
+                )
+              : undefined
         }
       />
     </div>
@@ -283,6 +298,7 @@ export function GenericToolFallback({
   ) {
     return (
       <SearchRender
+        toolCallId={toolCallId}
         toolName={toolName}
         isError={isError}
         args={args as Record<string, unknown>}
