@@ -25,6 +25,13 @@ const CENTER: Record<string, [number, number, number]> = {
   "pocket-cassette": [-0.075, 0.108, 0.091],
   "wooden-stamp": [-0.011, 0.078, 0.126],
   "folding-rule": [-0.071, 0.084, 0.096],
+  "tape-cutter": [-0.084, 0.133, 0.1],
+  "trail-map": [-0.056, 0.104, 0.11],
+  "sealed-letter": [-0.079, 0.096, 0.08],
+  "pocket-compass": [-0.046, 0.116, 0.102],
+  "stage-mic": [0.001, 0.093, 0.077],
+  "brass-bell": [-0.064, -0.038, 0.173],
+  "sand-timer": [-0.06, 0.058, 0.111],
 };
 
 beforeEach(() => {

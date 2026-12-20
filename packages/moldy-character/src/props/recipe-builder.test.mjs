@@ -12,7 +12,7 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const recipes = join(here, "../../legacy/recipes");
 const slotFiles = ["hats.js", "faces.js", "necks.js", "tops.js", "hands.js"];
 const ARRAYS = ["positions", "normals", "colors", "materials"];
-const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/folding-rule"]);
+const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "hand/folding-rule", "hand/sand-timer"]);
 
 function legacyWardrobe() {
   const window = {};
@@ -69,6 +69,8 @@ const REVISED_SHAPES = {
   "face/labshield": [4604, "9070864126be7d74480b5894c48e4932db3579186cc671856173cb345b35b525"],
   "hand/fountain-pen": [1100, "d144e99bff0333b1bd35a30e6d47f1eb2c94d0e4c3414efc0eecc85772d581fa"],
   "hand/folding-rule": [4452, "8bbf491d78abcc2f6e3a2ceadf7c63c618d5cd50c98a3c493545f591f0938efb"],
+  "hand/sealed-letter": [1340, "38de38495120bcaefd45adb572b28d4036f66d6ce9fe9ee231d4034779e6ee89"],
+  "hand/sand-timer": [2744, "508525b603253fcff124ccc070605e9d756aeccc2fe8f52f620a50f405bfbcdd"],
 };
 
 const legacy = legacyWardrobe();

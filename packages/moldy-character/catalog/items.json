@@ -457,6 +457,69 @@
       "category": "work",
       "source": "studio",
       "review": "5b-3"
+    },
+    {
+      "slot": "hand",
+      "id": "tape-cutter",
+      "ko": "테이프 커터",
+      "en": "Tape dispenser",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "trail-map",
+      "ko": "접이식 산책 지도",
+      "en": "Folding trail map",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "sealed-letter",
+      "ko": "밀랍 봉인 편지",
+      "en": "Wax-sealed letter",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "pocket-compass",
+      "ko": "황동 나침반",
+      "en": "Brass compass",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "stage-mic",
+      "ko": "무대 마이크",
+      "en": "Stage microphone",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "brass-bell",
+      "ko": "손잡이 종",
+      "en": "Hand bell",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
+    },
+    {
+      "slot": "hand",
+      "id": "sand-timer",
+      "ko": "작은 모래시계",
+      "en": "Small hourglass",
+      "category": "work",
+      "source": "studio",
+      "review": "5b-4"
     }
   ]
 }

@@ -4,7 +4,7 @@ export const APPEARANCE_OPTIONS = {
   head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", "tassel-square"],
   face: ["none", "glasses", "sunglasses", "monocle", "heart", "halfmoon", "labshield", "lapidary", "stage-mic"],
   neck: ["none", "bowtie", "scarf", "tie", "bell", "library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch"],
-  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule"],
+  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer"],
 } as const;
 
 export const CATALOG_ITEMS = [
@@ -53,6 +53,13 @@ export const CATALOG_ITEMS = [
   { slot: "hand", id: "pocket-cassette", ko: "포켓 카세트", en: "Pocket cassette recorder", category: "work", source: "studio", review: "5b-3", hidden: false },
   { slot: "hand", id: "wooden-stamp", ko: "나무 도장", en: "Wooden stamp", category: "work", source: "studio", review: "5b-3", hidden: false },
   { slot: "hand", id: "folding-rule", ko: "접는 나무 자", en: "Folding ruler", category: "work", source: "studio", review: "5b-3", hidden: false },
+  { slot: "hand", id: "tape-cutter", ko: "테이프 커터", en: "Tape dispenser", category: "work", source: "studio", review: "5b-4", hidden: false },
+  { slot: "hand", id: "trail-map", ko: "접이식 산책 지도", en: "Folding trail map", category: "work", source: "studio", review: "5b-4", hidden: false },
+  { slot: "hand", id: "sealed-letter", ko: "밀랍 봉인 편지", en: "Wax-sealed letter", category: "work", source: "studio", review: "5b-4", hidden: false },
+  { slot: "hand", id: "pocket-compass", ko: "황동 나침반", en: "Brass compass", category: "work", source: "studio", review: "5b-4", hidden: false },
+  { slot: "hand", id: "stage-mic", ko: "무대 마이크", en: "Stage microphone", category: "work", source: "studio", review: "5b-4", hidden: false },
+  { slot: "hand", id: "brass-bell", ko: "손잡이 종", en: "Hand bell", category: "work", source: "studio", review: "5b-4", hidden: false },
+  { slot: "hand", id: "sand-timer", ko: "작은 모래시계", en: "Small hourglass", category: "work", source: "studio", review: "5b-4", hidden: false },
 ] as const;
 
 export const ITEM_LABELS = {
@@ -110,6 +117,13 @@ export const ITEM_LABELS = {
     "pocket-cassette": { ko: "포켓 카세트", category: "work" },
     "wooden-stamp": { ko: "나무 도장", category: "work" },
     "folding-rule": { ko: "접는 나무 자", category: "work" },
+    "tape-cutter": { ko: "테이프 커터", category: "work" },
+    "trail-map": { ko: "접이식 산책 지도", category: "work" },
+    "sealed-letter": { ko: "밀랍 봉인 편지", category: "work" },
+    "pocket-compass": { ko: "황동 나침반", category: "work" },
+    "stage-mic": { ko: "무대 마이크", category: "work" },
+    "brass-bell": { ko: "손잡이 종", category: "work" },
+    "sand-timer": { ko: "작은 모래시계", category: "work" },
   },
 } as const;
 

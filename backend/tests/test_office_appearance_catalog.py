@@ -65,6 +65,13 @@ PORTED: dict[str, tuple[str, ...]] = {
         "pocket-cassette",
         "wooden-stamp",
         "folding-rule",
+        "tape-cutter",
+        "trail-map",
+        "sealed-letter",
+        "pocket-compass",
+        "stage-mic",
+        "brass-bell",
+        "sand-timer",
     ),
 }
 

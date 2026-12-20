@@ -103,7 +103,14 @@
       "paint-palette": "나무 팔레트",
       "pocket-cassette": "포켓 카세트",
       "wooden-stamp": "나무 도장",
-      "folding-rule": "접는 나무 자"
+      "folding-rule": "접는 나무 자",
+      "tape-cutter": "테이프 커터",
+      "trail-map": "접이식 산책 지도",
+      "sealed-letter": "밀랍 봉인 편지",
+      "pocket-compass": "황동 나침반",
+      "stage-mic": "무대 마이크",
+      "brass-bell": "손잡이 종",
+      "sand-timer": "작은 모래시계"
     }
   },
   "random": "무작위",

@@ -2694,7 +2694,14 @@
             "paint-palette": "Wooden palette",
             "pocket-cassette": "Pocket cassette recorder",
             "wooden-stamp": "Wooden stamp",
-            "folding-rule": "Folding ruler"
+            "folding-rule": "Folding ruler",
+            "tape-cutter": "Tape dispenser",
+            "trail-map": "Folding trail map",
+            "sealed-letter": "Wax-sealed letter",
+            "pocket-compass": "Brass compass",
+            "stage-mic": "Stage microphone",
+            "brass-bell": "Hand bell",
+            "sand-timer": "Small hourglass"
           }
         }
       },

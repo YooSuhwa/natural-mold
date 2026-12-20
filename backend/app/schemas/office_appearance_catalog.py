@@ -70,6 +70,13 @@ OfficeHand = Literal[
     "pocket-cassette",
     "wooden-stamp",
     "folding-rule",
+    "tape-cutter",
+    "trail-map",
+    "sealed-letter",
+    "pocket-compass",
+    "stage-mic",
+    "brass-bell",
+    "sand-timer",
 ]
 
 TINT_PRESETS: Final = (
@@ -148,6 +155,13 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "pocket-cassette": ("포켓 카세트", "work"),
         "wooden-stamp": ("나무 도장", "work"),
         "folding-rule": ("접는 나무 자", "work"),
+        "tape-cutter": ("테이프 커터", "work"),
+        "trail-map": ("접이식 산책 지도", "work"),
+        "sealed-letter": ("밀랍 봉인 편지", "work"),
+        "pocket-compass": ("황동 나침반", "work"),
+        "stage-mic": ("무대 마이크", "work"),
+        "brass-bell": ("손잡이 종", "work"),
+        "sand-timer": ("작은 모래시계", "work"),
     },
 }
 
