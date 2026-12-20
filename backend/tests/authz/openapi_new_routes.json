@@ -88853,6 +88853,11 @@
           "title": "Allowed Actions",
           "type": "array"
         },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
         "instruction_revision": {
           "anyOf": [
             {
@@ -88948,6 +88953,17 @@
           ],
           "title": "Summary State"
         },
+        "task_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Task Title"
+        },
         "waiting_for": {
           "anyOf": [
             {
@@ -88970,6 +88986,7 @@
         }
       },
       "required": [
+        "created_at",
         "work_id",
         "revision",
         "operation",
