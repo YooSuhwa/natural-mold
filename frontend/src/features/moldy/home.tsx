@@ -19,17 +19,19 @@ import {
 } from '@/lib/chat/context/resource-context'
 import { useInlineChoices } from '@/components/chat/context/inline-choices'
 import { ResourceLink, type SkillPair } from './resource-link'
-import { SearchSheet } from './search'
+import { SearchSheet, ConnectionSheet } from './search'
+import { HomeHeader } from './home-header'
+import { MainChangesLocked, useHomePanels } from './home-panels'
+import { SavedDrafts } from './saved-drafts'
 import { ComposerControls, type ComposerSettings } from './composer-controls'
 import { accessNotice, useMainAccess } from './main-access'
 import { PrivateDialog } from './private'
 import { WorkSheet } from './work'
 import { Activity, useMemo, useRef, useState, useCallback, useEffect } from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpIcon, PaperclipIcon, PlusIcon, XIcon } from 'lucide-react'
+import { ArrowUpIcon, PaperclipIcon, XIcon } from 'lucide-react'
 import { Provider as JotaiProvider } from 'jotai'
 import { ConversationDetailRail } from '@/components/chat/side-chat/side-chat-panel'
 import { ChatWorkCommandConversationContext } from '@/components/chat/conversation-context'
@@ -37,7 +39,7 @@ import type { ConversationHistoryStatus } from '@/components/chat/moldy-chat-opt
 import { conversationAccessDenied } from '@/lib/chat-runs/conversation-access'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import { ApiErrorState } from '@/components/shared/api-error-state'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { moldyQueryKeys } from '@/lib/query-keys/moldy'
@@ -177,6 +179,7 @@ function ScopedHome({
   initialSeparate: boolean
 }) {
   const t = useTranslations('moldyHome')
+  const panels = useHomePanels()
   const [editing, setEditing] = useState(false)
   const [keepDraft, setKeepDraft] = useState(false)
   const [recovery, setRecovery] = useState<{
@@ -316,6 +319,8 @@ function ScopedHome({
   const keepEditor =
     home.status === 'setup_required' &&
     (editing || keepDraft || (execution && binding && !separate))
+  const canManage = ready && !!execution && !!binding && !separate
+  const locked = access.failedCheck || access.readOnly
   const composer = {
     scope: JSON.stringify([orgId, owner, home.main_generation]),
     home,
@@ -326,57 +331,74 @@ function ScopedHome({
     refresh: refreshHome,
   }
   return (
-    <section
-      data-moldy-pilot="home"
-      className={
-        styles.surface +
-        ' mx-auto flex min-h-0 min-w-0 w-full max-w-5xl flex-1 flex-col gap-3 px-3 py-4 sm:px-6'
-      }
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-heading">{separate ? t('new') : t('main')}</h1>
-        <Link data-slot="button" className={buttonVariants({ variant: 'ghost' })} href="/agents">
-          {t('agents')}
-        </Link>
-        <Button
-          variant="outline"
-          disabled={!ready || sending || keepDraft}
-          onClick={separate ? returnHome : newTopic}
-        >
-          {!separate && <PlusIcon aria-hidden />}
-          {separate ? t('main') : t('new')}
-        </Button>
-        {ready && (
-          <SearchSheet
-            key={JSON.stringify([execution, binding?.main, separate])}
-            main={separate ? undefined : binding?.main}
-            owner={owner}
-            orgId={orgId}
-            conversation={separate ? null : execution}
-            research={
-              !separate && binding && home.delegation_instruction_ref
-                ? {
-                    main: binding.main,
-                    execution: binding.executionId,
-                    source: home.delegation_instruction_ref,
-                    refresh: refreshHome,
-                  }
-                : undefined
-            }
-          />
-        )}
-        {ready && execution && !separate && !!home.document_skills?.length && (
-          <DocumentSkills
-            key={execution + home.main_generation}
-            items={home.document_skills}
-            generation={home.main_generation}
-            refresh={query.refetch}
-          />
-        )}
-        {ready && execution && binding && !separate && (
+    <MainChangesLocked value={locked}>
+      <section
+        data-moldy-pilot="home"
+        className={
+          styles.surface +
+          ' mx-auto flex min-h-0 min-w-0 w-full max-w-5xl flex-1 flex-col gap-3 px-3 py-4 sm:px-6'
+        }
+      >
+        <HomeHeader
+          panels={panels}
+          organization={organization}
+          separate={separate}
+          switchChat={separate ? returnHome : newTopic}
+          switchDisabled={(!separate && !ready) || sending || keepDraft}
+          privateDisabled={!ready || sending || !home.models[0]}
+          documents={!!home.document_skills?.length}
+          build={!!(home.builder_instruction_ref || home.builder)}
+          manage={canManage}
+          drafts={!!home.access}
+          locked={locked}
+          search={
+            ready && (
+              <SearchSheet
+                key={JSON.stringify([execution, binding?.main, separate])}
+                main={separate ? undefined : binding?.main}
+                owner={owner}
+                orgId={orgId}
+                conversation={separate ? null : execution}
+              />
+            )
+          }
+          work={
+            canManage && (
+              <WorkSheet
+                panel={panels.work}
+                proposalKey={
+                  home.proposal?.kind === 'self' && home.proposal.source === home.instruction_ref
+                    ? home.proposal.request_id
+                    : undefined
+                }
+                unread={home.unread_work_count}
+                key={JSON.stringify([execution, binding.main])}
+                owner={owner}
+                orgId={orgId}
+                execution={execution}
+                main={binding.main}
+                allowUpdate={!locked && binding.actions.includes('work_update')}
+                source={!locked && home.can_start_self_task ? home.instruction_ref : null}
+                refresh={refreshHome}
+              />
+            )
+          }
+        />
+        <PrivateDialog panel={panels.private} model={home.models[0]} disabled={!ready || sending} />
+        {canManage && (
           <>
+            {!!home.document_skills?.length && (
+              <DocumentSkills
+                panel={panels.documents}
+                key={execution + home.main_generation}
+                items={home.document_skills}
+                generation={home.main_generation}
+                refresh={refreshHome}
+              />
+            )}
             {(home.builder_instruction_ref || home.builder) && (
               <BuildSheet
+                panel={panels.build}
                 key={JSON.stringify([execution, binding.main, 'builder'])}
                 execution={execution}
                 main={binding.main}
@@ -386,155 +408,168 @@ function ScopedHome({
               />
             )}
             <BriefingSheet
+              panel={panels.briefing}
               key={JSON.stringify([execution, binding.main, 'briefings'])}
               owner={owner}
               orgId={orgId}
               execution={execution}
               main={binding.main}
             />
-            <WorkSheet
-              proposalKey={
-                home.proposal?.kind === 'self' && home.proposal.source === home.instruction_ref
-                  ? home.proposal.request_id
-                  : undefined
-              }
-              unread={home.unread_work_count}
-              key={JSON.stringify([execution, binding.main])}
+            {!!home.access && (
+              <SavedDrafts
+                key={home.main_generation}
+                panel={panels.drafts}
+                owner={owner}
+                orgId={orgId}
+                generation={home.main_generation}
+              />
+            )}
+            <ConnectionSheet
+              key={JSON.stringify([execution, binding.main, 'manage'])}
+              panel={panels.manage}
+              main={binding.main}
               owner={owner}
               orgId={orgId}
-              execution={execution}
-              main={binding.main}
-              allowUpdate={binding.actions.includes('work_update')}
-              source={home.can_start_self_task ? home.instruction_ref : null}
-              refresh={() => query.refetch()}
+              conversation={execution}
+              research={
+                home.delegation_instruction_ref
+                  ? {
+                      main: binding.main,
+                      execution,
+                      source: home.delegation_instruction_ref,
+                      refresh: refreshHome,
+                    }
+                  : undefined
+              }
             />
           </>
         )}
-        <PrivateDialog model={home.models[0]} disabled={!ready || sending} />
-      </div>
-      {ready &&
-        execution &&
-        binding &&
-        !separate &&
-        !keepDraft &&
-        !home.handover_required &&
-        home.skill_pair && (
-          <div className="grid min-w-0 gap-1 px-4 text-sm">
-            <p className="break-all">
-              {t('resourceLink.pair', {
-                name: home.skill_pair.agent_name,
-                skill: home.skill_pair.skill_name,
-              })}
-            </p>
-            <ResourceLink
-              key={JSON.stringify([execution, binding.main, home.skill_pair])}
-              main={binding.main}
-              conversation={execution}
-              kind="skill"
-              recipient={home.skill_pair.recipient}
-              target={home.skill_pair.skill.id}
-              revision={home.skill_pair.skill.revision}
-              refresh={refreshHome}
-            />
+        {ready &&
+          execution &&
+          binding &&
+          !separate &&
+          !keepDraft &&
+          !home.handover_required &&
+          !locked &&
+          home.skill_pair && (
+            <div className="grid min-w-0 gap-1 px-4 text-sm">
+              <p className="break-all">
+                {t('resourceLink.pair', {
+                  name: home.skill_pair.agent_name,
+                  skill: home.skill_pair.skill_name,
+                })}
+              </p>
+              <ResourceLink
+                key={JSON.stringify([execution, binding.main, home.skill_pair])}
+                main={binding.main}
+                conversation={execution}
+                kind="skill"
+                recipient={home.skill_pair.recipient}
+                target={home.skill_pair.skill.id}
+                revision={home.skill_pair.skill.revision}
+                refresh={refreshHome}
+              />
+            </div>
+          )}
+        {home.status === 'setup_required' && !separate && !keepDraft && home.model_selection && (
+          <div className="flex flex-wrap items-center gap-1">
+            <ComposerControls {...settings} />
           </div>
         )}
-      {home.status === 'setup_required' && !separate && !keepDraft && home.model_selection && (
-        <div className="flex flex-wrap items-center gap-1">
-          <ComposerControls {...settings} />
-        </div>
-      )}
-      {ready &&
-        execution &&
-        binding &&
-        !separate &&
-        !keepDraft &&
-        !home.handover_required &&
-        home.proposal &&
-        (home.proposal.kind !== 'self' ||
-          (home.can_start_self_task && home.instruction_ref === home.proposal.source)) &&
-        (home.proposal.kind !== 'delegate' ||
-          home.delegation_instruction_ref === home.proposal.source) && (
-          <ProposedAction
-            key={JSON.stringify([execution, binding.main, home.proposal.request_id])}
-            proposal={home.proposal}
+        {ready &&
+          execution &&
+          binding &&
+          !separate &&
+          !keepDraft &&
+          !home.handover_required &&
+          !locked &&
+          home.proposal &&
+          (home.proposal.kind !== 'self' ||
+            (home.can_start_self_task && home.instruction_ref === home.proposal.source)) &&
+          (home.proposal.kind !== 'delegate' ||
+            home.delegation_instruction_ref === home.proposal.source) && (
+            <ProposedAction
+              key={JSON.stringify([execution, binding.main, home.proposal.request_id])}
+              proposal={home.proposal}
+              main={binding.main}
+              execution={execution}
+              owner={owner}
+              orgId={orgId}
+              refresh={refreshHome}
+            />
+          )}
+        {ready && home.handover_required && execution && binding && !separate && !keepDraft && (
+          <ContinueMain
+            key={JSON.stringify([execution, binding.main])}
+            conversation={execution}
             main={binding.main}
-            execution={execution}
-            owner={owner}
-            orgId={orgId}
             refresh={refreshHome}
           />
         )}
-      {ready && home.handover_required && execution && binding && !separate && !keepDraft && (
-        <ContinueMain
-          key={JSON.stringify([execution, binding.main])}
-          conversation={execution}
-          main={binding.main}
-          refresh={refreshHome}
-        />
-      )}
-      {query.isError && <ApiErrorState error={query.error} onRetry={() => void refreshHome()} />}
-      {!ready && !home.model_options && (
-        <div role="status" className="flex flex-wrap items-center gap-2 text-body">
-          {home.status === 'restricted' ? t('restricted') : t('setup')}
-          {home.status === 'setup_required' && (
-            <Button variant="outline" onClick={() => void refreshHome()}>
-              {t('reload')}
-            </Button>
-          )}
-        </div>
-      )}
-      {(ready || keepEditor) && (
-        <>
-          <Activity mode={separate ? 'hidden' : 'visible'}>
-            {execution && binding && home.agent_id && !editing && (separate || !keepDraft) ? (
-              <JotaiProvider key={JSON.stringify([orgId, owner, execution, binding.main])}>
-                <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                    <MainConversation value={binding}>
-                      {transfers.dialogs}
-                      <MoldyChat
-                        preset="conversation"
-                        {...updates}
-                        commandActions={{
-                          createNewConversation: newTopic,
-                          openExportChooser: () => transfers.openExportDialog({ id: execution }),
-                        }}
-                        conversationId={execution}
-                        agentId={home.agent_id}
-                        features={{
-                          steer: binding.actions.includes('steer'),
-                          queue: binding.actions.includes('queue_edit'),
-                        }}
-                        emptyContent={<p className="text-heading">{t('title')}</p>}
-                      />
-                    </MainConversation>
-                  </div>
-                  <ChatWorkCommandConversationContext.Provider value={execution}>
-                    <ConversationDetailRail conversationId={execution} />
-                  </ChatWorkCommandConversationContext.Provider>
-                </div>
-              </JotaiProvider>
-            ) : (
-              <FirstMessage
-                {...composer}
-                separate={false}
-                setEditing={setEditing}
-                onNew={keepDraft ? undefined : newTopic}
-                keepDraft={!separate && keepDraft}
-              />
+        {query.isError && <ApiErrorState error={query.error} onRetry={() => void refreshHome()} />}
+        {!ready && !home.model_options && (
+          <div role="status" className="flex flex-wrap items-center gap-2 text-body">
+            {home.status === 'restricted' ? t('restricted') : t('setup')}
+            {home.status === 'setup_required' && (
+              <Button variant="outline" onClick={() => void refreshHome()}>
+                {t('reload')}
+              </Button>
             )}
-          </Activity>
-          {topic !== undefined && (
-            <Activity
-              key={JSON.stringify([home.agent_id, home.main_generation])}
-              mode={separate ? 'visible' : 'hidden'}
-            >
-              <FirstMessage {...composer} separate keepDraft={separate && keepDraft} />
+          </div>
+        )}
+        {(ready || keepEditor) && (
+          <>
+            <Activity mode={separate ? 'hidden' : 'visible'}>
+              {execution && binding && home.agent_id && !editing && (separate || !keepDraft) ? (
+                <JotaiProvider key={JSON.stringify([orgId, owner, execution, binding.main])}>
+                  <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                      <MainConversation value={binding}>
+                        {transfers.dialogs}
+                        <MoldyChat
+                          preset="conversation"
+                          {...updates}
+                          commandActions={{
+                            createNewConversation: newTopic,
+                            openExportChooser: () => transfers.openExportDialog({ id: execution }),
+                          }}
+                          conversationId={execution}
+                          agentId={home.agent_id}
+                          features={{
+                            steer: binding.actions.includes('steer'),
+                            queue: binding.actions.includes('queue_edit'),
+                          }}
+                          emptyContent={<p className="text-heading">{t('title')}</p>}
+                        />
+                      </MainConversation>
+                    </div>
+                    <ChatWorkCommandConversationContext.Provider value={execution}>
+                      <ConversationDetailRail conversationId={execution} />
+                    </ChatWorkCommandConversationContext.Provider>
+                  </div>
+                </JotaiProvider>
+              ) : (
+                <FirstMessage
+                  {...composer}
+                  separate={false}
+                  setEditing={setEditing}
+                  onNew={keepDraft ? undefined : newTopic}
+                  keepDraft={!separate && keepDraft}
+                />
+              )}
             </Activity>
-          )}
-        </>
-      )}
-    </section>
+            {topic !== undefined && (
+              <Activity
+                key={JSON.stringify([home.agent_id, home.main_generation])}
+                mode={separate ? 'visible' : 'hidden'}
+              >
+                <FirstMessage {...composer} separate keepDraft={separate && keepDraft} />
+              </Activity>
+            )}
+          </>
+        )}
+      </section>
+    </MainChangesLocked>
   )
 }
 

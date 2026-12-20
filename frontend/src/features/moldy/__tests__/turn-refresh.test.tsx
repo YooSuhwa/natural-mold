@@ -120,7 +120,7 @@ it.each([false, true])(
     render(<MoldyHome />)
     const initial = await screen.findByRole('textbox', { name: saved ? 'draft' : first })
     await user.type(initial, '회의 시각')
-    await go('새 대화')
+    await go('별도 대화')
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
     const other = screen.getByRole('textbox', { name: first })
     expect(other).toHaveValue('')
@@ -129,19 +129,19 @@ it.each([false, true])(
     if (!picker) throw new Error('Expected the separate topic attachment picker')
     await user.upload(picker, new File(['book'], '책 목록.txt', { type: 'text/plain' }))
     expect(screen.getByText('책 목록.txt')).toBeVisible()
-    await go('메인 대화')
+    await go('메인으로')
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
     expect(screen.getByRole('textbox', { name: saved ? 'draft' : first })).toHaveValue('회의 시각')
     expect(screen.queryByText('책 목록.txt')).not.toBeVisible()
-    await go('새 대화')
+    await go('별도 대화')
     expect(screen.getByRole('textbox', { name: first })).toHaveValue('도서관 방문')
     expect(screen.getByText('책 목록.txt')).toBeVisible()
     if (saved) {
-      await go('메인 대화')
+      await go('메인으로')
       generation++
       await go('settled')
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'draft' })).toHaveValue(''))
-      await go('새 대화')
+      await go('별도 대화')
       expect(screen.getByRole('textbox', { name: first })).toHaveValue('')
       expect(screen.queryByText('책 목록.txt')).toBeNull()
     }
@@ -171,17 +171,30 @@ it('refreshes after a plain turn, an approval and queued history without losing 
   const draft = await screen.findByRole('textbox', { name: 'draft' })
   expect(screen.getByText('32000')).toBeVisible()
   await user.type(draft, 'unsent')
-  expect(screen.queryByText('/에이전트 만들기')).toBeNull()
+  const checkBuild = async (available: boolean) => {
+    await user.click(screen.getByRole('button', { name: '더보기' }))
+    expect(await screen.findByRole('menuitem', { name: '맡긴 일' })).toBeVisible()
+    if (available) {
+      expect(await screen.findByRole('menuitem', { name: '에이전트 만들기' })).toBeVisible()
+    } else {
+      await waitFor(() =>
+        expect(screen.queryByRole('menuitem', { name: '에이전트 만들기' })).toBeNull(),
+      )
+    }
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+  }
+  await checkBuild(false)
   source = crypto.randomUUID()
   await user.click(screen.getByText('settled'))
-  expect(await screen.findByText('/에이전트 만들기')).toBeVisible()
+  await checkBuild(true)
   source = null
   await user.click(screen.getByText('running'))
   await user.click(screen.getByText('idle'))
-  await waitFor(() => expect(screen.queryByText('/에이전트 만들기')).toBeNull())
+  await checkBuild(false)
   source = crypto.randomUUID()
   await user.click(screen.getByText('history'))
-  expect(await screen.findByText('/에이전트 만들기')).toBeVisible()
+  await checkBuild(true)
   expect(screen.getByRole('textbox', { name: 'draft' })).toBe(draft)
   expect(draft).toHaveValue('unsent')
   expect(api.mock.calls.every(([path]) => path === '/api/moldy/home')).toBe(true)

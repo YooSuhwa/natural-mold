@@ -1,3 +1,13 @@
+.menu[data-main-menu] {
+  inline-size: max-content;
+  min-inline-size: 13rem;
+  max-inline-size: min(88vw, 20rem);
+}
+
+.menu[data-main-menu] [role='menuitem'] {
+  min-block-size: var(--target-touch);
+}
+
 .surface
   :is(
     [data-composer-actions],

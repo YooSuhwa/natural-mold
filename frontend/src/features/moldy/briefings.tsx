@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { MainChangesLocked, type MenuPanel } from './home-panels'
+import { useContext, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
 import { useTranslations, useLocale } from 'next-intl'
@@ -30,6 +31,7 @@ import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-si
 import { moldyQueryKeys } from '@/lib/query-keys/moldy'
 
 type Props = {
+  panel?: MenuPanel
   main: MainContext
   execution: string
   orgId: string
@@ -125,11 +127,17 @@ export function BriefingSheet(props: Props) {
   const [open, setOpen] = useState(false)
   const t = useTranslations('moldyHome.briefings')
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger render={<Button variant="outline" />}>
-        {t(props.suggestion ? 'prepare' : 'title')}
-      </SheetTrigger>
-      <SheetContent data-moldy-pilot="home" className="overflow-y-auto">
+    <Sheet handle={props.panel?.handle} open={open} onOpenChange={setOpen}>
+      {!props.panel && (
+        <SheetTrigger render={<Button variant="outline" />}>
+          {t(props.suggestion ? 'prepare' : 'title')}
+        </SheetTrigger>
+      )}
+      <SheetContent
+        finalFocus={props.panel?.focus}
+        data-moldy-pilot="home"
+        className="overflow-y-auto"
+      >
         <SheetHeader>
           <SheetTitle>{t('title')}</SheetTitle>
           <SheetDescription>{t('help')}</SheetDescription>
@@ -140,6 +148,8 @@ export function BriefingSheet(props: Props) {
   )
 }
 function Panel(props: Props) {
+  const locked = useContext(MainChangesLocked)
+  const nav = useTranslations('moldyHome.nav')
   const t = useTranslations('moldyHome.briefings')
   const locale = useLocale()
   const [target, setTarget] = useState<Target>()
@@ -206,7 +216,7 @@ function Panel(props: Props) {
     operation: 'calendars' | 'preview' | 'confirm' | 'pause' | 'reject',
     args: object,
   ) {
-    if (busy) return
+    if (busy || (locked && operation !== 'reject' && operation !== 'pause')) return
     const scope = currentOrgScope()
     setBusy(true)
     setFailed(false)
@@ -255,6 +265,7 @@ function Panel(props: Props) {
   }
   return (
     <div className="flex min-w-0 flex-col gap-3 px-4 pb-4">
+      {locked && <p role="status">{nav('locked')}</p>}
       {failed && <p role="alert">{t('failed')}</p>}
       {review ? (
         <div className="flex flex-col gap-3">
@@ -269,7 +280,7 @@ function Panel(props: Props) {
           <p>{t('following', { time: zone(review.following, review.plan.timezone) })}</p>
           <p>{t('destination')}</p>
           <Button
-            disabled={busy}
+            disabled={locked || busy}
             onClick={() =>
               void act('confirm', {
                 confirmation_id: review.confirmation,
@@ -327,7 +338,7 @@ function Panel(props: Props) {
                   )}
                   <Button
                     variant="outline"
-                    disabled={busy}
+                    disabled={locked || busy}
                     onClick={() => {
                       setTarget({ trigger_id: row.trigger_id, revision: row.revision })
                       setPlan({
@@ -347,7 +358,7 @@ function Panel(props: Props) {
                 </div>
               </section>
             ))}
-          <fieldset className="flex min-w-0 flex-col gap-3" disabled={busy || starting}>
+          <fieldset className="flex min-w-0 flex-col gap-3" disabled={locked || busy || starting}>
             <legend className="mb-2 font-semibold">{t(target ? 'edit' : 'create')}</legend>
             <Link
               data-slot="button"

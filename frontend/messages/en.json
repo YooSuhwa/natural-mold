@@ -10730,6 +10730,23 @@
     }
   },
   "moldyHome": {
+    "nav": {
+      "more": "More",
+      "separate": "Separate chat",
+      "back": "Back to main",
+      "unread": "{count, plural, one {# unread task} other {# unread tasks}}",
+      "build": "Create an agent",
+      "manage": "Agents and connections",
+      "manageHelp": "Review an assignment or check skill and tool connections.",
+      "locked": "Read-only access prevents new assignments and connection changes.",
+      "drafts": "My drafts",
+      "help": "Private text copies saved in this main chat. Open a copy to load its text.",
+      "empty": "No drafts saved yet.",
+      "copy": "{time} · Copy {id}",
+      "loadMore": "Load older drafts",
+      "retry": "Try again",
+      "unavailable": "Could not load this draft. Check the conversation and your access."
+    },
     "add": {
       "label": "Add",
       "title": "Add to this request",
@@ -10964,7 +10981,7 @@
     "edit": "Edit message",
     "serialWait": "Only one run can be active at a time. This task will start when the previous run ends.",
     "capacityWait": "Waiting for a turn while keeping a slot available for the main conversation.",
-    "search": "Browse",
+    "search": "Search",
     "matchingTitle": "View matching conversation",
     "searchHelp": "Choose an item to open its original page.",
     "searchLabel": "Search names and descriptions",

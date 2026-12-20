@@ -1,12 +1,14 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { DIALOG_SIZE, DIALOG_HEIGHT, type DialogSize, type DialogHeight } from '@/lib/design-tokens'
 import { cn } from '@/lib/utils'
 
 interface DialogShellProps {
+  handle?: ComponentProps<typeof Dialog>['handle']
+  finalFocus?: ComponentProps<typeof DialogContent>['finalFocus']
   open: boolean
   onOpenChange: (open: boolean) => void
   size?: DialogSize
@@ -16,6 +18,8 @@ interface DialogShellProps {
 }
 
 function Root({
+  handle,
+  finalFocus,
   open,
   onOpenChange,
   size = 'md',
@@ -24,8 +28,9 @@ function Root({
   children,
 }: DialogShellProps) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog handle={handle} open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        finalFocus={finalFocus}
         className={cn(
           'moldy-dialog-shell flex min-w-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100%-2rem)]',
           DIALOG_SIZE[size],

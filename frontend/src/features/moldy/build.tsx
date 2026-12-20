@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { MainChangesLocked, type MenuPanel } from './home-panels'
+import { useContext, useCallback, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Directory } from './search'
 import { useActiveOrganization } from '@/lib/hooks/use-organizations'
@@ -29,6 +30,7 @@ export type Build = {
 }
 
 type Props = {
+  panel?: MenuPanel
   execution: string
   main: MainContext
   source: string | null
@@ -73,7 +75,8 @@ function CreatedSkills(props: CreatedProps) {
   )
 }
 
-export function BuildSheet({ execution, main, source, builder, refresh }: Props) {
+export function BuildSheet({ panel, execution, main, source, builder, refresh }: Props) {
+  const locked = useContext(MainChangesLocked)
   const t = useTranslations('moldyHome')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState<string | null>(null)
@@ -115,6 +118,7 @@ export function BuildSheet({ execution, main, source, builder, refresh }: Props)
   }
   return (
     <Sheet
+      handle={panel?.handle}
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
@@ -127,14 +131,19 @@ export function BuildSheet({ execution, main, source, builder, refresh }: Props)
         }
       }}
     >
-      <SheetTrigger render={<Button variant="outline" />}>{t('build')}</SheetTrigger>
-      <SheetContent data-moldy-pilot="home" className="flex w-full flex-col sm:max-w-2xl">
+      {!panel && <SheetTrigger render={<Button variant="outline" />}>{t('build')}</SheetTrigger>}
+      <SheetContent
+        finalFocus={panel?.focus}
+        data-moldy-pilot="home"
+        className="flex w-full flex-col sm:max-w-2xl"
+      >
         <SheetHeader>
           <SheetTitle>{t('build')}</SheetTitle>
           <SheetDescription>{t('buildHelp')}</SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
           {error && <p role="alert">{error}</p>}
+          {locked && <p role="status">{t('nav.locked')}</p>}
           {builder?.agent_id && (
             <Link
               data-slot="button"
@@ -144,7 +153,7 @@ export function BuildSheet({ execution, main, source, builder, refresh }: Props)
               {t('buildResult')}
             </Link>
           )}
-          {builder?.agent_id && builder.status === 'completed' && (
+          {!locked && builder?.agent_id && builder.status === 'completed' && (
             <CreatedSkills
               key={JSON.stringify([execution, main, builder.work_id, builder.agent_id])}
               execution={execution}
@@ -153,13 +162,13 @@ export function BuildSheet({ execution, main, source, builder, refresh }: Props)
             />
           )}
           {source && (
-            <Button disabled={pending} onClick={() => void start()}>
+            <Button disabled={locked || pending} onClick={() => void start()}>
               {t('buildStart')}
             </Button>
           )}
           {builder &&
             !builder.agent_id &&
-            (open && active === builder.session_id ? (
+            (!locked && open && active === builder.session_id ? (
               <MoldyChat
                 key={builder.session_id}
                 preset="agentBuilder"
@@ -167,7 +176,7 @@ export function BuildSheet({ execution, main, source, builder, refresh }: Props)
                 onCompleted={onCompleted}
               />
             ) : (
-              <Button disabled={pending} onClick={() => setActive(builder.session_id)}>
+              <Button disabled={locked || pending} onClick={() => setActive(builder.session_id)}>
                 {t('buildResume')}
               </Button>
             ))}

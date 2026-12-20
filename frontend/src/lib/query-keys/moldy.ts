@@ -1,4 +1,8 @@
 export const moldyQueryKeys = {
+  drafts: (org: string, user: string, generation: number) =>
+    ['moldy', org, user, 'drafts', generation] as const,
+  draft: (org: string, user: string, generation: number, id: string) =>
+    ['moldy', org, user, 'draft', generation, id] as const,
   briefings: (org: string, user: string, cid: string, generation: number) =>
     ['moldy', org, user, 'briefings', cid, generation] as const,
   picker: (scope: string, conversation: string | undefined, category: string, query: string) =>

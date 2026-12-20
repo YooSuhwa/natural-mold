@@ -398,3 +398,68 @@ it('keeps two uploads and the draft while enforcing the shared eight target and 
   )
   expect(payload.attachmentIds).toHaveLength(2)
 }, 15000)
+
+it('fetches private text only on demand and drops the open copy after closing or access denial', async () => {
+  const user = userEvent.setup()
+  const entry = { id: crypto.randomUUID(), created_at: time(-10) }
+  const api = '/api/moldy/drafts'
+  const detail = api + '/' + entry.id
+  let allowed = true
+  const calls = vi.spyOn(client, 'apiFetch').mockImplementation(async (path) => {
+    if (path === home) return view('full')
+    if (path === api) return { items: [entry], next_cursor: null }
+    if (path === detail && allowed) return { ...entry, text: 'Saved locally for this user' }
+    throw new client.ApiError(404, 'UNAVAILABLE', 'unavailable')
+  })
+  render(<MoldyHome />)
+  const more = await screen.findByRole('button', { name: '더보기' })
+  const open = async () => {
+    await user.click(more)
+    await user.click(await screen.findByRole('menuitem', { name: '내 초안' }))
+    return screen.findByRole('button', { name: /사본 / })
+  }
+  const button = await open()
+  expect(calls.mock.calls.filter(([path]) => path === detail)).toHaveLength(0)
+  await user.click(button)
+  expect(await screen.findByText('Saved locally for this user')).toBeVisible()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByText('Saved locally for this user')).toBeNull())
+  await waitFor(() => expect(more).toHaveFocus())
+  allowed = false
+  await user.click(await open())
+  expect(await screen.findByText(/초안을 불러올 수 없어요/)).toBeVisible()
+  expect(screen.queryByText('Saved locally for this user')).toBeNull()
+  expect(calls.mock.calls.filter(([path]) => path === detail)).toHaveLength(2)
+  expect(calls.mock.calls.every(([, request]) => !request?.body)).toBe(true)
+})
+
+it('keeps unread work and private chat visible but blocks mutations in read-only mode', async () => {
+  const user = userEvent.setup()
+  const calls = vi.spyOn(client, 'apiFetch').mockResolvedValue({
+    ...view('read_only'),
+    unread_work_count: 1,
+    document_skills: [{ format: 'xlsx', state: 'inspecting' }],
+    builder_instruction_ref: crypto.randomUUID(),
+    instruction_ref: crypto.randomUUID(),
+    can_start_self_task: true,
+  })
+  render(<MoldyHome />)
+  const more = await screen.findByRole('button', { name: '더보기' })
+  expect(screen.getByRole('button', { name: '맡긴 일 1건' })).toBeVisible()
+  await user.click(more)
+  expect(await screen.findByRole('menuitem', { name: '시크릿 대화' })).toBeVisible()
+  expect(screen.getByRole('menuitem', { name: '담당자·연결 관리' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await user.click(screen.getByRole('menuitem', { name: '에이전트 만들기' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog).toHaveTextContent(/읽기 전용에서는/)
+  expect(dialog.querySelector('button:disabled')).toBeTruthy()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(more).toHaveFocus())
+  await user.click(more)
+  await user.click(await screen.findByRole('menuitem', { name: '문서 스킬' }))
+  expect(await screen.findByRole('dialog')).toHaveTextContent(/읽기 전용에서는/)
+  expect(calls.mock.calls.every(([path]) => path === home)).toBe(true)
+})

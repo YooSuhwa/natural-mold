@@ -1,5 +1,6 @@
 'use client'
 
+import type { MenuPanel } from './home-panels'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { ApiError, apiFetch } from '@/lib/api/client'
@@ -53,9 +54,11 @@ async function end(active: Lease) {
   })
 }
 export function PrivateDialog({
+  panel,
   model,
   disabled,
 }: {
+  panel?: MenuPanel
   model: { id: string; display_name: string } | undefined
   disabled: boolean
 }) {
@@ -311,15 +314,20 @@ export function PrivateDialog({
   const checking = !!snapshot && (snapshot.pending || pending)
   return (
     <>
-      <Button variant="ghost" disabled={disabled || !model} onClick={() => setOpen(true)}>
-        {t('title')}
-      </Button>
+      {!panel && (
+        <Button variant="ghost" disabled={disabled || !model} onClick={() => setOpen(true)}>
+          {t('title')}
+        </Button>
+      )}
       <DialogShell
+        handle={panel?.handle}
+        finalFocus={panel?.focus}
         height="auto"
         size="lg"
         open={open}
         onOpenChange={(next) => {
           if (!next) void close()
+          else if (!disabled && model) setOpen(true)
         }}
       >
         <DialogShell.Header title={t('title')} description={t('retention')} />

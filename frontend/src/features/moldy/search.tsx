@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
+import { MainChangesLocked, type MenuPanel } from './home-panels'
 import Link from 'next/link'
 import { ResourceLink, type CreatedAgent, type LinkTarget } from './resource-link'
 import { onLinkRequired, type LinkRequired } from '@/lib/ag-ui/moldy-link-required'
@@ -47,7 +48,36 @@ type Candidate = {
 }
 type Page = { items: Candidate[]; next_cursor: string | null }
 
+export function ConnectionSheet({ panel, ...props }: Props & { panel: MenuPanel }) {
+  const t = useTranslations('moldyHome.nav')
+  const [open, setOpen] = useState(false)
+  const locked = useContext(MainChangesLocked)
+  return (
+    <Sheet handle={panel.handle} open={open} onOpenChange={setOpen}>
+      <SheetContent
+        data-moldy-pilot="home"
+        finalFocus={panel.focus}
+        className="w-full overflow-y-auto sm:max-w-md"
+      >
+        <SheetHeader>
+          <SheetTitle>{t('manage')}</SheetTitle>
+          <SheetDescription>{t('manageHelp')}</SheetDescription>
+        </SheetHeader>
+        {open &&
+          (locked ? (
+            <p role="status" className="px-4">
+              {t('locked')}
+            </p>
+          ) : (
+            <Directory {...props} />
+          ))}
+      </SheetContent>
+    </Sheet>
+  )
+}
+
 export function SearchSheet(props: Props) {
+  const locked = useContext(MainChangesLocked)
   const t = useTranslations('moldyHome')
   const [history, setHistory] = useState(false)
   const [open, setOpen] = useState(false)
@@ -79,11 +109,11 @@ export function SearchSheet(props: Props) {
         setOpen(value)
       }}
     >
-      <SheetTrigger render={<Button variant="outline" />}>
+      <SheetTrigger render={<Button variant="ghost" aria-label={t('search')} />}>
         <SearchIcon aria-hidden />
-        {t('search')}
+        <span className="hidden md:inline">{t('search')}</span>
       </SheetTrigger>
-      <SheetContent data-moldy-pilot="home" className="overflow-y-auto">
+      <SheetContent data-moldy-pilot="home" className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader>
           <SheetTitle>
             {t(
@@ -104,7 +134,12 @@ export function SearchSheet(props: Props) {
                   : t('searchHelp')}
           </SheetDescription>
         </SheetHeader>
-        {required && (
+        {required && locked && (
+          <p role="status" className="px-4">
+            {t('nav.locked')}
+          </p>
+        )}
+        {required && !locked && (
           <div className="px-4">
             <ResourceLink
               main={required.main}
@@ -150,7 +185,7 @@ export function SearchSheet(props: Props) {
               conversation={props.conversation}
             />
           ) : (
-            <Directory {...props} />
+            <Directory orgId={props.orgId} owner={props.owner} conversation={props.conversation} />
           ))}
       </SheetContent>
     </Sheet>

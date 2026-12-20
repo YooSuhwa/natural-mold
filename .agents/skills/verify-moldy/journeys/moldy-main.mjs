@@ -146,10 +146,13 @@ export default async function ({
       async () => (await api.get("/api/moldy/home")).builder_instruction_ref,
     )
     .toBeTruthy();
-  await expect(
-    page.getByRole("button", { name: t.build, exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: t.build, exact: true }).click();
+  const more = page
+    .locator("[data-main-header]")
+    .getByRole("button", { name: t.nav.more, exact: true });
+  const item = (name) => page.getByRole("menuitem", { name, exact: true });
+  await more.click();
+  await expect(item(t.nav.build)).toBeVisible();
+  await item(t.nav.build).click();
   await expect(
     page.getByRole("button", { name: t.buildStart, exact: true }),
   ).toBeEnabled();
@@ -161,9 +164,9 @@ export default async function ({
       new URL(response.url()).pathname === "/api/moldy/home" &&
       response.request().method() === "GET",
   );
-  await page
-    .getByRole("button", { name: t.documents.title, exact: true })
-    .click();
+  await expect(more).toBeFocused();
+  await more.click();
+  await item(t.documents.title).click();
   const panel = page.getByRole("dialog", { name: t.documents.title });
   expect((await refreshed).ok()).toBe(true);
   const status = await api.get("/api/moldy/home");
@@ -187,7 +190,14 @@ export default async function ({
   const rail = page.locator('[data-slot="chat-right-rail"]');
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 850 });
-    await files.click();
+    if (width === 320) {
+      await page
+        .getByRole("button", { name: t.add.extra, exact: true })
+        .click();
+      await item(messages.chat.files.openPanel).click();
+    } else {
+      await files.click();
+    }
     await expect(rail).toHaveAttribute("aria-hidden", "false");
     await expect(rail).toBeInViewport();
     if (width === 320) {
@@ -207,17 +217,19 @@ export default async function ({
     await step("files-" + width);
   }
   expect(commands).toHaveLength(2);
-  const work = page.getByRole("button", { name: t.work, exact: true });
-  await work.click();
+  await more.click();
+  await item(t.work).click();
   await expect(page.getByText(t.emptyWork, { exact: true })).toBeVisible();
   await expect(
     page.getByText(t.workUnavailable, { exact: true }),
   ).toBeVisible();
   await step("work-empty");
   await page.keyboard.press("Escape");
-  await expect(work).toBeFocused();
+  await expect(more).toBeFocused();
   expect(commands).toHaveLength(2);
-  await page.getByRole("link", { name: t.agents, exact: true }).first().click();
+  await more.click();
+  await expect(item(t.agents)).toHaveAttribute("href", "/agents");
+  await item(t.agents).click();
   await expect(page.locator('[data-agents-ready="true"]')).toBeVisible({
     timeout: 30000,
   });

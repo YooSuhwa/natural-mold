@@ -22,8 +22,14 @@ export default async function privateChat({
       posts.push(path);
   });
   await page.goto("/");
-  const button = page.getByRole("button", { name: t.title, exact: true });
-  await expect(button).toBeVisible({ timeout: 90000 });
+  const more = page
+    .locator("[data-main-header]")
+    .getByRole("button", { name: messages.moldyHome.nav.more, exact: true });
+  await expect(more).toBeVisible({ timeout: 90000 });
+  await more.focus();
+  await more.press("Enter");
+  const button = page.getByRole("menuitem", { name: t.title, exact: true });
+  await expect(button).toBeVisible();
   await button.focus();
   await button.press("Enter");
   const dialog = page.getByRole("dialog", { name: t.title });
@@ -80,8 +86,12 @@ export default async function privateChat({
   await dialog.getByRole("button", { name: t.end, exact: true }).click();
   expect((await closed).status()).toBe(200);
   await expect(dialog).toHaveCount(0);
+  await expect(more).toBeFocused();
   await page.reload();
+  await expect(more).toBeVisible();
+  await more.click();
   await expect(button).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator("body")).not.toContainText(marker);
   await expect(page.getByRole("dialog", { name: t.title })).toHaveCount(0);
   expect((await api.get("/api/moldy/home")).main_conversation_id).toBe(
