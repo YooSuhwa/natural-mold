@@ -11,7 +11,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent
-from app.services.agent_image_paths import agent_image_dir
+from app.services.agent_image_paths import IMAGE_SOURCE_GENERATED, agent_image_dir
 from app.services.system_credential_resolver import (
     ResolvedSystemModel,
     resolve_system_model,
@@ -189,6 +189,9 @@ async def generate_agent_image(
     await asyncio.to_thread(_save_agent_image, save_path, image_bytes)
 
     agent.image_path = str(save_path)
+    agent.image_source = IMAGE_SOURCE_GENERATED
+    agent.image_appearance_version = None
+    agent.image_capture_version = None
     await db.commit()
     await db.refresh(agent)
 

@@ -53,6 +53,7 @@ class AgentOfficeAppearance(BaseModel):
     version: int
     appearance: SavedOfficeAppearance | None
     can_edit: bool
+    image_etag: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class OfficeAgentMember(BaseModel):

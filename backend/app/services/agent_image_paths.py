@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from app.config import settings
+from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
+from app.services.tenants.versioning import utc_timestamp
 
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+IMAGE_SOURCE_3D = "3d"
+IMAGE_SOURCE_GENERATED = "generated"
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_RENDER_NAME = re.compile(
+    r"render-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png"
+)
 
 
 def _backend_root() -> Path:
@@ -71,16 +80,25 @@ def find_agent_avatar_path(agent_id: uuid.UUID) -> Path | None:
     return None
 
 
+def is_render_name(name: str) -> bool:
+    return _RENDER_NAME.fullmatch(name) is not None
+
+
+def render_file_name() -> str:
+    return f"render-{uuid.uuid4()}.png"
+
+
 def resolve_agent_image_path(
     stored_path: str | None,
     *,
     agent_id: uuid.UUID | None = None,
+    image_source: str | None = None,
 ) -> Path | None:
     if stored_path:
         for candidate in _stored_path_candidates(stored_path):
             if candidate.is_file():
                 return candidate
-    if agent_id is None:
+    if agent_id is None or image_source == IMAGE_SOURCE_3D:
         return None
     return find_agent_avatar_path(agent_id)
 
@@ -90,7 +108,21 @@ def build_agent_image_url(
     *,
     updated_at: datetime,
     image_path: str | None,
+    image_source: str | None = None,
 ) -> str | None:
-    if resolve_agent_image_path(image_path, agent_id=agent_id) is None:
+    if resolve_agent_image_path(image_path, agent_id=agent_id, image_source=image_source) is None:
         return None
-    return f"/api/agents/{agent_id}/image?t={int(updated_at.timestamp())}"
+    stamp = (utc_timestamp(updated_at) - _EPOCH) // timedelta(microseconds=1)
+    return f"/api/agents/{agent_id}/image?t={stamp}"
+
+
+def visible_agent_image_url(agent: Agent) -> str | None:
+    """Link the picture only where its GET route serves it (standard agents)."""
+    if agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD:
+        return None
+    return build_agent_image_url(
+        agent.id,
+        updated_at=agent.updated_at,
+        image_path=agent.image_path,
+        image_source=agent.image_source,
+    )

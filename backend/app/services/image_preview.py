@@ -12,6 +12,13 @@ IMAGE_PREVIEW_QUALITY = 82
 IMAGE_PREVIEW_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 
 
+def preview_file_name(target: Path, cache_name: str) -> str:
+    stat = target.stat()
+    safe_name = cache_name.replace("/", "__")
+    cache_key = sha256(f"{safe_name}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()[:24]
+    return f"{safe_name}.{cache_key}.webp"
+
+
 def get_or_create_image_preview(
     target: Path,
     *,
@@ -23,10 +30,7 @@ def get_or_create_image_preview(
     if target.suffix.lower() not in IMAGE_PREVIEW_SUFFIXES:
         return None
 
-    stat = target.stat()
-    safe_name = cache_name.replace("/", "__")
-    cache_key = sha256(f"{safe_name}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()[:24]
-    preview = cache_dir / f"{safe_name}.{cache_key}.webp"
+    preview = cache_dir / preview_file_name(target, cache_name)
     if preview.is_file():
         return preview
 

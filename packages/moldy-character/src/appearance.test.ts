@@ -25,6 +25,14 @@ describe("stored employee appearance", () => {
     expect(() => parseAppearanceRecord(value, other)).toThrow();
   });
 
+  it("keeps the editor's image ETag and leaves it out for viewers", () => {
+    const etag = '"2026-12-20T01:02:03.000004+00:00"';
+    const editor = { agent_id: agent, can_edit: true, version: 2, appearance: null, image_etag: etag };
+    expect(parseAppearanceRecord(editor, agent).image_etag).toBe(etag);
+    const viewer = { agent_id: agent, can_edit: false, version: 2, appearance: null };
+    expect(parseAppearanceRecord(viewer, agent)).not.toHaveProperty("image_etag");
+  });
+
   it("loads without the graphics library", async () => {
     await import("./appearance");
     expect(graphics.loaded).toBe(false);

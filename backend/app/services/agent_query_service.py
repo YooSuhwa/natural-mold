@@ -155,6 +155,7 @@ async def list_agent_summaries(
             Agent.status,
             Agent.is_favorite,
             Agent.image_path,
+            Agent.image_source,
             Agent.model_fallback_list,
             Agent.created_at,
             Agent.updated_at,
@@ -184,6 +185,7 @@ async def list_agent_summaries(
             row["id"],
             updated_at=row["updated_at"],
             image_path=row["image_path"],
+            image_source=row["image_source"],
         )
         summaries.append(
             {

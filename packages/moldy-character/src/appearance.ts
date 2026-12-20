@@ -51,6 +51,7 @@ export interface AppearanceRecord {
   version: number
   appearance: Appearance | null
   can_edit: boolean
+  image_etag?: string
 }
 
 const uuid = z.guid()
@@ -58,6 +59,7 @@ const color = z.string().regex(/^#[0-9a-f]{6}$/i)
 const appearanceRecord = z.object({
   agent_id: uuid, version: z.number().int().nonnegative(), can_edit: z.boolean(),
   appearance: z.record(z.string(), z.unknown()).nullable(),
+  image_etag: z.string().min(1).optional(),
 })
 
 export function parseAppearanceRecord(value: unknown, agentId: string): AppearanceRecord {

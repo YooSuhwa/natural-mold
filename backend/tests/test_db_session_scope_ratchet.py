@@ -52,6 +52,10 @@ PLATFORM_REASONS: dict[str, str] = {
     "dispatch in each requester's tenant session",
     "scheduler.trigger_dispatch": "8.9 scheduler: resolve the trigger row's company",
     "scheduler.retention_gc": "8.9 scheduler: retention cleanup is platform",
+    "agent_avatar_gc": "4b avatar GC: list companies and confirm a builder folder has no "
+    "session in any company before removing it",
+    "agent_avatar_restore": "4b avatar restore: read the agent's company before updating it "
+    "in that company's session",
     "rooms.status_projection": "Rooms 3-3: discover routing IDs for scoped status publication",
     "rooms.result_recovery": "Rooms 3-3: discover run IDs, read answers only in the tenant",
     "rooms.progress_projection": "Rooms 3-3: discover committed positions of active Room owners",

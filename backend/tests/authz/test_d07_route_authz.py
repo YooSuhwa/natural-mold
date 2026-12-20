@@ -27,6 +27,7 @@ from app.routers import (
     usage,
 )
 from app.schemas.builder import BuilderStatus
+from tests.agent_avatar_support import builder_fields, png_bytes
 from tests.authz.agent_route_fixture import (
     ME,
     ORG,
@@ -40,6 +41,11 @@ from tests.authz.agent_route_fixture import (
 )
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession
+
+OUTFIT_JSON = (
+    '{"tint": "#197da4", "shape": "chubby", "top": "antenna", "head": "mailcap",'
+    ' "face": "monocle", "neck": "bell", "hand": "leaf-coaster"}'
+)
 
 pytestmark = pytest.mark.asyncio
 BEARER = {"Authorization": f"Bearer {create_access_token(TEST_USER_ID, sid=TEST_USER_ID)}"}
@@ -56,11 +62,13 @@ def _cap() -> AuthzService:
     )
 
 
-async def _session(*, owner: uuid.UUID = TEST_USER_ID, draft: dict | None = DRAFT) -> str:
+async def _session(
+    *, owner: uuid.UUID = TEST_USER_ID, draft: dict | None = DRAFT, org: uuid.UUID = TEST_ORG_ID
+) -> str:
     async with TestSession() as db:
         row = BuilderSession(
             user_id=owner,
-            org_id=TEST_ORG_ID,
+            org_id=org,
             tenant_id=TEST_TENANT_ID,
             user_request="r",
             status=BuilderStatus.PREVIEW,
@@ -90,7 +98,7 @@ async def test_every_d07_route_declares_a_non_legacy_policy():
         for route in router.routes
         if isinstance(route, APIRoute)
     }
-    assert len(kinds) == 36
+    assert len(kinds) == 37
     assert kinds["GET /api/me/usage/daily"] == "SELF"
     assert kinds["GET /api/builder/{session_id}/room-return"] == "PRIVATE"
     assert {k: kind for k, kind in kinds.items() if kind in (None, "LEGACY")} == {}
@@ -173,9 +181,38 @@ async def test_enforce_other_users_builder_session_stays_404(
         responses = [
             await client.get(f"/api/builder/{session_id}"),
             await client.put(f"/api/builder/{session_id}/conversation"),
+            await client.put(
+                f"/api/builder/{session_id}/avatar",
+                data=builder_fields(str(uuid.uuid4()), 1, OUTFIT_JSON),
+                files={"file": ("avatar.png", png_bytes(), "image/png")},
+            ),
         ]
     assert {r.status_code for r in responses} == {404}
     assert {r.json()["error"]["code"] for r in responses} == {"SESSION_NOT_FOUND"}
+
+
+async def test_my_builder_session_in_another_org_rejects_the_avatar_upload(
+    client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    session_id = await _session(org=uuid.UUID("00000000-0000-0000-0000-0000000000f2"))
+
+    async def upload():
+        return await client.put(
+            f"/api/builder/{session_id}/avatar",
+            data=builder_fields(str(uuid.uuid4()), 1, OUTFIT_JSON),
+            files={"file": ("avatar.png", png_bytes(), "image/png")},
+        )
+
+    legacy = await upload()
+    with authz_override(test_app, _cap()):
+        enforced = await upload()
+    for response in (legacy, enforced):
+        assert response.status_code == 404, response.text
+        assert response.json()["error"]["code"] == "SESSION_NOT_FOUND"
+    assert not (tmp_path / "_builder").exists()
 
 
 async def test_shadow_builder_start_answers_legacy_and_samples_the_capability(

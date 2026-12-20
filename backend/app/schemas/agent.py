@@ -212,6 +212,9 @@ class AgentResponse(BaseModel):
     opener_questions: list[str] | None = None
     model_fallback_ids: list[uuid.UUID] = Field(default_factory=list)
     image_url: str | None = None
+    image_source: str | None = None
+    image_appearance_version: int | None = None
+    image_capture_version: int | None = None
     template_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
@@ -232,3 +235,14 @@ class ToolManifestPreview(BaseModel):
 
 class GenerateImageResponse(BaseModel):
     image_url: str
+
+
+class AgentImageUploadResponse(BaseModel):
+    image_url: str | None
+    image_source: str
+    image_appearance_version: int
+    image_capture_version: int
+    image_etag: str
+    previous_image_etag: str
+    updated_at: datetime
+    previous_updated_at: datetime

@@ -288,6 +288,84 @@ async def test_hidden_agent_favorite_and_image_mutations_return_404(
     image = await client.post(f"/api/agents/{hidden.id}/image")
     assert image.status_code == 404
 
+    from app.services.tenants.versioning import etag
+    from tests.agent_avatar_support import upload_image
+
+    upload = await upload_image(client, hidden.id, etag(hidden.updated_at), 0)
+    assert upload.status_code == 404
+    outfit = await client.put(
+        f"/api/agents/{hidden.id}/appearance", json={"expected_version": 0, "appearance": None}
+    )
+    assert outfit.status_code == 404
+    assert (await client.get(f"/api/agents/{hidden.id}/appearance")).status_code == 404
+
+
+@pytest.mark.parametrize("variant", ["original", "preview"])
+async def test_hidden_agent_image_matches_missing_image(
+    client: AsyncClient, db: AsyncSession, variant: str
+) -> None:
+    _standard, hidden = await _seed_agents(db)
+    missing = await client.get(f"/api/agents/{uuid.uuid4()}/image", params={"variant": variant})
+    image = await client.get(f"/api/agents/{hidden.id}/image", params={"variant": variant})
+    assert image.status_code == missing.status_code == 404
+    assert image.json()["error"]["code"] == missing.json()["error"]["code"] == "IMAGE_NOT_FOUND"
+
+
+async def test_hidden_agent_detail_never_links_an_image_its_route_refuses(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
+    standard, hidden = await _seed_agents(db)
+    for agent in (standard, hidden):
+        folder = tmp_path / str(agent.id)
+        folder.mkdir()
+        (folder / "avatar.png").write_bytes(b"png")
+    detail = await client.get(f"/api/agents/{hidden.id}")
+    visible = await client.get(f"/api/agents/{standard.id}")
+    assert detail.status_code == visible.status_code == 200
+    assert detail.json()["image_url"] is None
+    assert visible.json()["image_url"].startswith(f"/api/agents/{standard.id}/image")
+    image = await client.get(f"/api/agents/{hidden.id}/image")
+    assert image.status_code == 404
+
+    from types import SimpleNamespace
+
+    from app.routers.conversation_crud import _conversation_with_agent_response
+    from app.services.agent_image_paths import visible_agent_image_url
+    from app.services.share_public_view import shared_conversation_view
+
+    assert visible_agent_image_url(hidden) is None
+    assert visible_agent_image_url(standard) == visible.json()["image_url"]
+    conversation = Conversation(
+        agent_id=hidden.id,
+        title="c",
+        source="ui",
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        user_id=hidden.user_id,
+        agent_name_snapshot=hidden.name,
+        last_activity_at=_fixture_datetime.now(_FIXTURE_UTC),
+    )
+    db.add(conversation)
+    await db.flush()
+    await db.refresh(conversation)
+    from app.models.share_link import ShareLink
+
+    link = ShareLink(share_token="t", created_at=conversation.created_at)
+    for agent, linked in ((hidden, False), (standard, True)):
+        share = shared_conversation_view(link, conversation, agent, [], [])
+        assert (share.agent.image_url is not None) is linked
+    conversation.agent = hidden
+    titles = SimpleNamespace(policy=None, title=_same_title)
+    brief = await _conversation_with_agent_response(conversation, titles)  # type: ignore[arg-type]
+    assert brief.agent is not None and brief.agent.image_url is None
+
+
+async def _same_title(title: str | None) -> str | None:
+    return title
+
 
 async def test_hidden_agent_excluded_from_blueprint_name_resolution(
     db: AsyncSession,

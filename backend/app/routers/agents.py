@@ -5,7 +5,7 @@ import uuid
 from typing import Any, Literal, cast
 
 import httpx
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +30,7 @@ from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.schemas.agent import (
     AgentBrief,
     AgentCreate,
+    AgentImageUploadResponse,
     AgentResponse,
     AgentUpdate,
     GenerateImageResponse,
@@ -44,6 +45,7 @@ from app.schemas.agent_lifecycle import (
     AgentPurgeRequest,
     AgentRestoreResponse,
 )
+from app.schemas.office_appearance import AgentOfficeAppearance, SaveOfficeAppearance
 from app.schemas.prompt_preview import PreviewInput, PreviewOutput
 from app.schemas.skill import SkillBrief
 from app.schemas.workflow import AgentWorkflowTool, AgentWorkflowToolsUpdate
@@ -53,9 +55,14 @@ from app.services import (
     audit_service,
     chat_service,
     image_service,
+    office_appearance,
 )
+from app.services import agent_avatar_upload as avatar_upload
 from app.services.agent_execution_owner import notify_local_owner
-from app.services.agent_image_paths import build_agent_image_url, resolve_agent_image_path
+from app.services.agent_image_paths import (
+    resolve_agent_image_path,
+    visible_agent_image_url,
+)
 from app.services.agent_lifecycle import archive_agent, list_archived_agents, restore_agent
 from app.services.agent_purge_service import purge_agent
 from app.services.agent_purge_types import AgentPurgeCommand
@@ -63,6 +70,7 @@ from app.services.agent_update_service import linked_targets
 from app.services.conversation_run_worker import get_run_task_registry
 from app.services.image_preview import get_or_create_image_preview_async
 from app.services.prompt_preview import preview
+from app.services.tenants.versioning import require_current_version
 from app.services.tool_manifest_preview import tool_manifest_preview
 from app.team.settings import TeamPolicy, TeamPolicyView, read_policy, save_policy
 from app.tools.registry import registry as tool_registry
@@ -72,19 +80,14 @@ router = APIRouter(prefix="/api/agents", tags=["agents"])
 middleware_router = APIRouter(tags=["middlewares"])
 
 
-def _sub_agent_image_url(sub: Agent) -> str | None:
-    """Compute image_url for a sub-agent (mirrors _agent_to_response logic)."""
-    return build_agent_image_url(sub.id, updated_at=sub.updated_at, image_path=sub.image_path)
-
-
-def _require_standard_profile(agent: Agent) -> None:
+def _require_standard_profile(agent: Agent, *, image: bool = False) -> None:
     """히든 런타임 에이전트(skill builder 등)는 변조 불가 — enumeration-safe 404.
 
     404로 통일해 존재 여부 oracle을 만들지 않는다 (없음/숨김 응답 동일).
     GET 단건은 빌더 챗 서피스가 에이전트 메타를 읽어야 하므로 막지 않는다.
     """
     if agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD:
-        raise agent_not_found()
+        raise image_not_found() if image else agent_not_found()
 
 
 def _tool_icon_id(definition_key: str) -> str | None:
@@ -143,7 +146,7 @@ def _agent_to_response(agent: Agent) -> AgentResponse:
                 id=link.sub_agent.id,
                 name=link.sub_agent.name,
                 description=link.sub_agent.description,
-                image_url=_sub_agent_image_url(link.sub_agent),
+                image_url=visible_agent_image_url(link.sub_agent),
             )
             for link in agent.sub_agent_links
         ],
@@ -159,11 +162,10 @@ def _agent_to_response(agent: Agent) -> AgentResponse:
         model_params=agent.model_params,
         opener_questions=agent.opener_questions,
         model_fallback_ids=fallback_ids,
-        image_url=build_agent_image_url(
-            agent.id,
-            updated_at=agent.updated_at,
-            image_path=agent.image_path,
-        ),
+        image_url=visible_agent_image_url(agent),
+        image_source=agent.image_source,
+        image_appearance_version=agent.image_appearance_version,
+        image_capture_version=agent.image_capture_version,
         template_id=agent.template_id,
         created_at=agent.created_at,
         updated_at=agent.updated_at,
@@ -512,6 +514,81 @@ async def generate_agent_image(
     return GenerateImageResponse(image_url=image_url)
 
 
+@router.put("/{agent_id}/image", response_model=AgentImageUploadResponse)
+@authz_policy(RES("agent", "can_edit", param="agent_id", min_visible="can_run"))
+async def upload_agent_image(
+    agent_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    file: UploadFile = File(),
+    appearance_version: int = Form(ge=0, lt=2_147_483_647),
+    capture_version: int = Form(ge=1, lt=2_147_483_647),
+    replace_generated: bool = Form(False),
+    source_room_id: uuid.UUID | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> AgentImageUploadResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    avatar_upload.require_upload_enabled()
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
+    _require_standard_profile(agent)
+    if_match = request.headers.get("If-Match")
+    require_current_version(agent.updated_at, if_match)
+    avatar_upload.require_capture_version(capture_version)
+    contents = await avatar_upload.validated_png(file)
+    if source_room_id is not None:
+        await office_appearance.require_room_write(db, context, authz, source_room_id, agent_id)
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
+    _require_standard_profile(agent)
+    return await avatar_upload.replace_agent_image(
+        db,
+        agent.id,
+        agent.tenant_id,
+        contents,
+        if_match=if_match,
+        appearance_version=appearance_version,
+        capture_version=capture_version,
+        replace_generated=replace_generated,
+    )
+
+
+@router.get("/{agent_id}/appearance")
+@authz_policy(RES("agent", "can_run", param="agent_id", min_visible="can_run"))
+async def read_agent_appearance(
+    agent_id: uuid.UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> AgentOfficeAppearance:
+    response.headers["Cache-Control"] = "private, no-store"
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_run")
+    _require_standard_profile(agent)
+    return await office_appearance.read_agent(db, context, authz, agent)
+
+
+@router.put("/{agent_id}/appearance")
+@authz_policy(RES("agent", "can_edit", param="agent_id", min_visible="can_run"))
+async def save_agent_appearance(
+    agent_id: uuid.UUID,
+    body: SaveOfficeAppearance,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> AgentOfficeAppearance:
+    response.headers["Cache-Control"] = "private, no-store"
+    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
+    _require_standard_profile(agent)
+    return await office_appearance.save_agent(db, agent, body)
+
+
 @router.get("/{agent_id}/image")
 @authz_policy(RES("agent", "can_run", param="agent_id", min_visible="can_run"))
 async def get_agent_image(
@@ -525,10 +602,10 @@ async def get_agent_image(
     agent = await agent_access_views.authorized_agent(
         db, authz, context, agent_id, "can_run", not_found=image_not_found()
     )
-    if not agent.image_path:
-        target = resolve_agent_image_path(None, agent_id=agent.id)
-    else:
-        target = resolve_agent_image_path(agent.image_path, agent_id=agent.id)
+    _require_standard_profile(agent, image=True)
+    target = resolve_agent_image_path(
+        agent.image_path, agent_id=agent.id, image_source=agent.image_source
+    )
     if target is None:
         return Response(status_code=204)
     if variant == "preview":
