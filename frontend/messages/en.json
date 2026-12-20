@@ -10910,6 +10910,7 @@
       "quota_exceeded": "This task stopped because a usage limit was reached. Check your limits.",
       "unavailable": "This task could not continue. Check your permissions and settings."
     },
+    "untitledWork": "Separate task",
     "emptyWork": "No tasks yet.",
     "readResult": "Mark as read",
     "unreadResults": "{count} unread",

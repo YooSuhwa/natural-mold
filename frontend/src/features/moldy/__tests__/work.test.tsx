@@ -290,3 +290,49 @@ it('keeps completion, main summary and explicit reading separate', async () => {
     api.mockRestore()
   }
 })
+
+it('distinguishes collapsed tasks without reading their progress or revealing internal IDs', async () => {
+  const execution = crypto.randomUUID()
+  const titles = ['회의 안건 비교', '독서 모임 질문', null]
+  const rows = titles.map((task_title, index) => ({
+    task_title,
+    work_id: crypto.randomUUID(),
+    created_at: `2026-12-20T08:0${index}:00Z`,
+    revision: 1,
+    state: 'completed',
+    steps: [{ step_id: crypto.randomUUID(), independent_job_id: crypto.randomUUID() }],
+    allowed_actions: [],
+  }))
+  const api = vi.spyOn(client, 'apiFetch').mockResolvedValue({ items: rows, next_cursor: null })
+  try {
+    const user = userEvent.setup()
+    render(
+      <WorkSheet
+        execution={execution}
+        owner="owner"
+        orgId="org"
+        main={{
+          main_conversation_id: execution,
+          main_generation: 1,
+          context_revision: 2,
+          checkpoint_id: null,
+        }}
+        source={null}
+        refresh={async () => null}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: '맡긴 일' }))
+    const cards = await screen.findAllByRole('article')
+    expect(cards).toHaveLength(3)
+    for (const [index, card] of cards.entries()) {
+      expect(card).toHaveAccessibleName(titles[index] ?? '별도 업무')
+      expect(card.querySelector('time')).toHaveAttribute('datetime', rows[index].created_at)
+      expect(card).not.toHaveTextContent(rows[index].work_id)
+      expect(card).not.toHaveTextContent(rows[index].steps[0].independent_job_id)
+      expect(card.querySelector('[aria-expanded]')).toHaveAttribute('aria-expanded', 'false')
+    }
+    expect(api).toHaveBeenCalledTimes(1)
+  } finally {
+    api.mockRestore()
+  }
+})

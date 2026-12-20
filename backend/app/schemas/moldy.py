@@ -1,11 +1,12 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.builder import BuilderStatus
 from app.schemas.conversation_run_steer import SteerText
+from app.schemas.timestamp import UtcDatetime
 
 
 class MainContext(BaseModel):
@@ -212,6 +213,8 @@ class StepView(BaseModel):
 
 
 class WorkView(BaseModel):
+    created_at: UtcDatetime
+    task_title: str | None = None
     reason_code: Literal["timeout", "quota_exceeded", "unavailable"] | None = None
     receipt_id: UUID | None = None
     instruction_revision: int | None = None
@@ -225,6 +228,11 @@ class WorkView(BaseModel):
     result_refs: list[UUID] = Field(default_factory=list)
     read_at: datetime | None = None
     summary_state: Literal["waiting", "running", "completed", "failed"] | None = None
+
+    @field_validator("created_at")
+    @classmethod
+    def normalize_created_at(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 class WorkPage(BaseModel):

@@ -2,7 +2,9 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
+from httpx import AsyncClient
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.agent import Agent
@@ -509,3 +511,42 @@ async def test_emergency_stop_blocks_self_before_reservation(
     ), refused.text
     assert await totals() == before
     launch.assert_not_awaited()
+
+
+@pytest.mark.parametrize("visible", ["담당자 [EMAIL]에게 보낼 자료", None])
+async def test_work_titles_follow_checked_job_projection(
+    db: AsyncSession,
+    client: AsyncClient,
+    main_run: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    visible: str | None,
+) -> None:
+    from app.conversation_gate.metadata import VisibleTitles
+
+    monkeypatch.setattr("app.routers.moldy.launch_claimed_input", AsyncMock())
+    first = await client.post(WORK, json=main_run)
+    assert first.status_code == 201
+    job = (await db.scalars(select(IndependentChatJob))).one()
+    original = await db.get_one(Conversation, job.child_conversation_id)
+    raw = "담당자 review@example.invalid에게 보낼 자료"
+    original.title = raw
+    await db.commit()
+    saved = VisibleTitles.title
+
+    async def project(titles: VisibleTitles, title: str | None) -> str | None:
+        if title == raw:
+            return visible
+        return await saved(titles, title)
+
+    monkeypatch.setattr(VisibleTitles, "title", project)
+    wid = first.json()["work_id"]
+    listing = await client.get(WORK)
+    detail = await client.get(f"{WORK}/{wid}")
+    assert listing.status_code == detail.status_code == 200
+    assert "review@example.invalid" not in listing.text + detail.text
+    rows = listing.json()["items"]
+    assert len(rows) == 1 and rows[0]["work_id"] == wid
+    for row in (rows[0], detail.json()):
+        assert row["task_title"] == visible
+        assert row["created_at"] and row["created_at"] == first.json()["created_at"]
+        assert row["allowed_actions"] == first.json()["allowed_actions"]

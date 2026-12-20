@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BriefcaseBusinessIcon } from 'lucide-react'
 import { ApiErrorState } from '@/components/shared/api-error-state'
@@ -31,6 +31,8 @@ import type { IndependentChatJob } from '@/lib/types/independent-chat-job'
 
 type Work = {
   work_id: string
+  task_title: string | null
+  created_at: string
   revision: number
   state: IndependentChatJob['status']
   reason_code?: 'timeout' | 'quota_exceeded' | 'unavailable' | null
@@ -97,6 +99,7 @@ function WorkList({
 }: Props & { checking: boolean }) {
   const t = useTranslations('moldyHome')
   const jobs = useTranslations('chat.independentJobs')
+  const format = useFormatter()
   const [failure, setFailure] = useState<unknown>()
   const [busy, setBusy] = useState(false)
   const [started, setStarted] = useState<string>()
@@ -198,8 +201,28 @@ function WorkList({
       {failure != null && <ApiErrorState error={failure} onRetry={() => void work.refetch()} />}
       {rows.length === 0 && <p role="status">{t('emptyWork')}</p>}
       {rows.map((row) => (
-        <article className="space-y-2 rounded-lg border p-3" key={row.work_id}>
-          <div className="flex items-center justify-between gap-2">
+        <article
+          className="min-w-0 space-y-2 rounded-lg border p-3"
+          key={row.work_id}
+          aria-labelledby={`work-title-${row.work_id}`}
+          aria-describedby={row.created_at ? `work-time-${row.work_id}` : undefined}
+        >
+          <h3 id={`work-title-${row.work_id}`} className="break-words text-sm font-semibold">
+            {row.task_title?.trim() || t('untitledWork')}
+          </h3>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {row.created_at && (
+              <time
+                id={`work-time-${row.work_id}`}
+                className="text-muted-foreground"
+                dateTime={row.created_at}
+              >
+                {format.dateTime(new Date(row.created_at), {
+                  dateStyle: 'medium',
+                  timeStyle: 'medium',
+                })}
+              </time>
+            )}
             <strong>
               {row.reason_code ? t('workReason.' + row.reason_code) : jobs('status.' + row.state)}
             </strong>
@@ -303,7 +326,6 @@ function WorkProgress({
           <ApiErrorState error={query.error} onRetry={() => void query.refetch()} />
         ) : query.data ? (
           <div className="whitespace-pre-wrap break-words">
-            <p>{query.data.job.task_title}</p>
             <p>{query.data.answer || query.data.steps.join(' · ') || t('noSteps')}</p>
           </div>
         ) : (

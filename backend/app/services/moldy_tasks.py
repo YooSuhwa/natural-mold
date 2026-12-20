@@ -348,6 +348,7 @@ async def _visible_work(
             continue
         waiting = pending.state in WAITING
         result[pending.id] = WorkView(
+            created_at=pending.created_at,
             work_id=pending.id,
             revision=pending.revision,
             operation=pending.operation,
@@ -405,6 +406,8 @@ async def _visible_work(
         if state in ("queued", "running") and updates:
             actions.append("update")
         result[work.id] = WorkView(
+            created_at=work.created_at,
+            task_title=visible.task_title,
             work_id=work.id,
             revision=work.revision,
             operation=work.operation,

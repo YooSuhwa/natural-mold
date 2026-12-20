@@ -10910,6 +10910,7 @@
       "quota_exceeded": "사용 한도에 도달해 작업을 중지했어요. 한도를 확인해 주세요.",
       "unavailable": "작업을 계속할 수 없어요. 권한과 설정을 다시 확인해 주세요."
     },
+    "untitledWork": "별도 업무",
     "emptyWork": "아직 맡긴 일이 없어요.",
     "readResult": "읽음으로 표시",
     "unreadResults": "미확인 {count}건",
