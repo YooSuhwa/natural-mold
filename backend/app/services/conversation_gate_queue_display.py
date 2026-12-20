@@ -95,6 +95,20 @@ async def _recheck_policy(
         raise GateRejected(GateReason.STALE_POLICY)
 
 
+async def visible_queue_input(
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: UUID,
+    item: ConversationRunInput,
+) -> ConversationRunInputResponse:
+    from app.services import conversation_run_queue_service
+
+    rows = await visible_queue_inputs(db, context, conversation_id, [item])
+    if not rows:
+        raise conversation_run_queue_service.queue_input_not_found()
+    return rows[0]
+
+
 async def _references_readable(
     db: AsyncSession,
     context: OrgContext,

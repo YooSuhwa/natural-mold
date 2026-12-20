@@ -11,7 +11,6 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.authz.service import AuthzService
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
-from app.models.conversation_run_input import ConversationRunInput
 from app.schemas.conversation_refs import ConversationRef, conversation_ref
 from app.schemas.conversation_run_input import (
     ConversationRunInputEditRequest,
@@ -21,25 +20,13 @@ from app.schemas.conversation_run_input import (
     ConversationRunInputResponse,
 )
 from app.services import conversation_run_queue_service
-from app.services.conversation_gate_queue_display import visible_queue_inputs
+from app.services.conversation_gate_queue_display import visible_queue_input, visible_queue_inputs
 from app.services.conversation_run_queue_promotion import apply_pending_input, promote_pending_input
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
 from app.services.message_origins import Origin
 from app.team.history import Choice, TeamDecisionResult, TeamHistory
 
 router = APIRouter(tags=["conversation-run-inputs"])
-
-
-async def _visible_input(
-    db: AsyncSession,
-    context: OrgContext,
-    conversation_id: uuid.UUID,
-    item: ConversationRunInput,
-) -> ConversationRunInputResponse:
-    rows = await visible_queue_inputs(db, context, conversation_id, [item])
-    if not rows:
-        raise conversation_run_queue_service.queue_input_not_found()
-    return rows[0]
 
 
 async def _owned_conversation(
@@ -118,7 +105,7 @@ async def edit_conversation_run_input(
         action_id=payload.action_id,
     )
     await db.commit()
-    return await _visible_input(db, context, conversation_id, item)
+    return await visible_queue_input(db, context, conversation_id, item)
 
 
 @router.delete(
@@ -144,7 +131,7 @@ async def delete_conversation_run_input(
         expected_revision=expected_revision,
     )
     await db.commit()
-    return await _visible_input(db, context, conversation_id, item)
+    return await visible_queue_input(db, context, conversation_id, item)
 
 
 @router.post(
@@ -180,7 +167,7 @@ async def promote_conversation_run_input(
             action_id=payload.action_id,
         )
         await db.commit()
-        return await _visible_input(db, context, conversation_id, item)
+        return await visible_queue_input(db, context, conversation_id, item)
     promoted = await promote_pending_input(
         db,
         conversation_id=conversation_id,
@@ -192,7 +179,7 @@ async def promote_conversation_run_input(
     )
     await db.commit()
     if promoted.replayed:
-        return await _visible_input(db, context, conversation_id, promoted.input)
+        return await visible_queue_input(db, context, conversation_id, promoted.input)
     if promoted.predecessor_run_id is not None:
         from app.services.conversation_run_worker import get_run_task_registry
 
@@ -200,7 +187,7 @@ async def promote_conversation_run_input(
     else:
         await dispatch_next_for_conversation(conversation_id)
     await db.refresh(promoted.input)
-    return await _visible_input(db, context, conversation_id, promoted.input)
+    return await visible_queue_input(db, context, conversation_id, promoted.input)
 
 
 @router.post(
