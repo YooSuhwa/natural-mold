@@ -7,7 +7,20 @@ import { useWorkingDocument } from '@/lib/hooks/use-working-document'
 import { DocumentEditor } from './context/document-editor'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
-import { CoinsIcon, FolderOpenIcon, PaperclipIcon, SendIcon, WandSparklesIcon } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  CoinsIcon,
+  EllipsisIcon,
+  FolderOpenIcon,
+  PaperclipIcon,
+  SendIcon,
+  WandSparklesIcon,
+} from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { IconButton } from '@/components/shared/icon-button'
@@ -663,6 +676,7 @@ export function ThreadComposer({
               size="icon-sm"
               variant="ghost"
               className="text-muted-foreground"
+              data-main-secondary={binding ? true : undefined}
               label={tFiles('openPanel')}
               onClick={openFilesPanel}
             >
@@ -675,6 +689,7 @@ export function ThreadComposer({
               size="icon-sm"
               variant="ghost"
               aria-pressed={followupEnabled}
+              data-main-secondary={binding ? true : undefined}
               data-moldy-followup-toggle={followupEnabled ? 'on' : 'off'}
               className={followupEnabled ? 'text-primary-strong-text' : 'text-muted-foreground'}
               label={followupEnabled ? tFollowup('toggleOff') : tFollowup('toggleOn')}
@@ -683,13 +698,53 @@ export function ThreadComposer({
               <WandSparklesIcon className="size-4" />
             </IconButton>
           )}
+          {binding && resourceConversationId && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                data-main-overflow
+                aria-label={tChoice('add.extra')}
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    type="button"
+                    className="text-muted-foreground"
+                  />
+                }
+              >
+                <EllipsisIcon aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top">
+                <DropdownMenuItem className="min-h-11" onClick={openFilesPanel}>
+                  <FolderOpenIcon aria-hidden />
+                  {tFiles('openPanel')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="min-h-11"
+                  onClick={() => setFollowupEnabled((value) => !value)}
+                >
+                  <WandSparklesIcon aria-hidden />
+                  {followupEnabled ? tFollowup('toggleOff') : tFollowup('toggleOn')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
-        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+        <div
+          data-main-send={binding ? true : undefined}
+          className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5"
+        >
           {showContextGauge && (
             <ContextWindowGauge
               usage={latestTurnUsage}
               contextWindow={binding ? binding.model?.context_window : contextWindow}
-              modelName={binding ? binding.model?.display_name : modelName}
+              modelName={
+                binding?.composerControls
+                  ? undefined
+                  : binding
+                    ? binding.model?.display_name
+                    : modelName
+              }
             />
           )}
           {showContextGauge && hasCost && (

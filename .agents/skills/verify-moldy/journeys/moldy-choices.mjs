@@ -70,7 +70,7 @@ export default async function ({
   await page.setViewportSize({ width: 1024, height: 800 });
   const before = await completed.count();
   await composer.fill(example.meetingPrompt + " ");
-  await page.getByRole("button", { name: t.choose, exact: true }).click();
+  await page.getByRole("button", { name: t.add.label, exact: true }).click();
   const targetItem = page.getByRole("option", {
     name: new RegExp(target.id.slice(0, 6)),
   });

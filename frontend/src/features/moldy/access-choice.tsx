@@ -56,6 +56,7 @@ export function AccessNotice({ access }: { access: MainAccess }) {
     <div
       role="status"
       aria-live="polite"
+      data-main-access-notice
       className="flex w-full min-w-0 flex-wrap items-center gap-1 px-2 text-xs text-muted-foreground"
     >
       <span>{t(text)}</span>

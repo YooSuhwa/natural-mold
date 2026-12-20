@@ -1,5 +1,6 @@
 'use client'
 
+import styles from './home.module.css'
 import { ProposedAction, type Proposal } from './proposal'
 import { ContinueMain } from './handover'
 import { BriefingSheet } from './briefings'
@@ -318,7 +319,10 @@ function ScopedHome({
   return (
     <section
       data-moldy-pilot="home"
-      className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-3 px-3 py-4 sm:px-6"
+      className={
+        styles.surface +
+        ' mx-auto flex min-h-0 min-w-0 w-full max-w-5xl flex-1 flex-col gap-3 px-3 py-4 sm:px-6'
+      }
     >
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-heading">{separate ? t('new') : t('main')}</h1>

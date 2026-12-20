@@ -1,0 +1,99 @@
+.surface
+  :is(
+    [data-composer-actions],
+    [data-moldy-first-composer],
+    [data-moldy-thread-composer],
+    [data-main-header],
+    [data-main-menu]
+  )
+  button {
+  --target-min: var(--target-touch, 2.75rem);
+}
+
+.surface :is([data-moldy-first-composer], [data-moldy-thread-composer]) {
+  max-inline-size: 100%;
+  padding-bottom: max(var(--space-8), env(safe-area-inset-bottom));
+}
+
+.surface [data-main-settings] {
+  align-items: center;
+}
+
+.surface [data-main-actions] {
+  display: contents;
+}
+
+.surface [data-composer-actions] {
+  justify-content: flex-start;
+  column-gap: var(--space-4);
+  row-gap: 0;
+}
+
+.surface [data-main-send] {
+  column-gap: var(--space-4);
+}
+
+.surface [data-main-settings] [data-slot='select-trigger'] {
+  border-color: transparent;
+}
+
+.surface [data-main-settings] [data-slot='select-trigger']:focus-visible {
+  border-color: var(--control-border);
+}
+
+.surface [data-main-settings] [data-slot='select-trigger']:hover {
+  background: var(--accent);
+}
+
+.surface [data-main-access-notice] {
+  order: 10;
+  flex-basis: 100%;
+}
+
+.surface [data-main-overflow] {
+  display: none;
+}
+
+@container (width < 40rem) {
+  .surface [data-main-secondary] {
+    display: none;
+  }
+  .surface [data-main-overflow] {
+    display: inline-flex;
+  }
+  .surface [data-main-send] [data-context-label] {
+    display: none;
+  }
+  .surface [data-main-send] [data-context-trigger] {
+    justify-content: center;
+    padding-inline: 0;
+  }
+}
+
+@container (width < 32rem) {
+  .surface [data-main-settings] {
+    order: -1;
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .surface [data-main-settings] > :first-child {
+    max-inline-size: 43%;
+  }
+
+  .surface [data-main-settings] > [data-slot='select-trigger'] {
+    max-inline-size: 43%;
+  }
+
+  .surface [data-main-settings] [data-slot='dropdown-menu-trigger'] {
+    padding-inline: var(--space-4);
+  }
+
+  .surface [data-composer-actions] {
+    column-gap: 0;
+  }
+
+  .surface [data-main-send] {
+    column-gap: 0;
+  }
+}
