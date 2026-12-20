@@ -119,12 +119,14 @@ export function ThreadComposer({
   const binding = useMainBinding(conversationId ?? '')
   useHandoverDraft(binding)
   const choiceScope = binding?.inlineChoices ? conversationId : undefined
+  const integrated = !!(choiceScope && binding?.accessRevision)
+  const [addHost, setAddHost] = useState<HTMLDivElement | null>(null)
   const tChoice = useTranslations('moldyHome')
   const setRightRail = useSetAtom(chatRightRailAtom)
   const resourceConversationId = enableComposerResources ? conversationId : null
   useInvalidateFilesOnRunComplete(resourceConversationId)
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const uploadPicker = useRef<HTMLInputElement>(null)
+  const [uploadPicker, setUploadPicker] = useState<HTMLInputElement | null>(null)
   const [attachmentButton, setAttachmentButton] = useState<HTMLButtonElement | null>(null)
   const aui = useAui()
   const recovery = binding?.recoveredDraft
@@ -254,7 +256,10 @@ export function ThreadComposer({
     if (!conversationId) return
     setRightRail({ mode: 'artifacts', artifacts: { conversationId, view: 'list' } })
   }, [conversationId, setRightRail])
-  const openFilePicker = useCallback(() => attachmentButton?.click(), [attachmentButton])
+  const openFilePicker = useCallback(
+    () => (integrated ? uploadPicker?.click() : attachmentButton?.click()),
+    [attachmentButton, integrated, uploadPicker],
+  )
   const tokenUsage = useAtomValue(sessionTokenUsageAtom)
   const latestTurnUsage = useAtomValue(latestTurnUsageAtom)
   const hasTokens = showTokenBar && (tokenUsage.inputTokens > 0 || tokenUsage.outputTokens > 0)
@@ -476,11 +481,17 @@ export function ThreadComposer({
             choiceScope
               ? {
                   scope: choiceScope,
+                  addHost,
                   input: composerTextareaRef,
                   picker: {
                     conversation: choiceScope,
+                    integrated,
+                    readOnly: binding?.readOnlyAccess,
                     main: binding?.main,
-                    attach: canAttach ? openFilePicker : undefined,
+                    attach:
+                      canAttach && (!integrated || agUi?.attachmentAdapter)
+                        ? openFilePicker
+                        : undefined,
                     resourcesLoading: resourceCandidates.isLoading,
                     resourcesError: resourceCandidates.hasError,
                   },
@@ -584,14 +595,18 @@ export function ThreadComposer({
         data-composer-actions
         className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <div
+          data-main-actions={binding ? true : undefined}
+          className="flex min-w-0 flex-wrap items-center gap-1"
+        >
+          {integrated && <div ref={setAddHost} className="contents" />}
           {canAttach && agUi?.attachmentAdapter ? (
             <>
               <input
                 key={conversationId}
                 hidden
                 aria-label={tMsg('attach')}
-                ref={uploadPicker}
+                ref={setUploadPicker}
                 type="file"
                 accept={agUi.attachmentAdapter.accept}
                 multiple
@@ -605,19 +620,22 @@ export function ThreadComposer({
                   }
                 }}
               />
-              <IconButton
-                ref={setAttachmentButton}
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className="text-muted-foreground"
-                label={tMsg('attach')}
-                onClick={() => uploadPicker.current?.click()}
-              >
-                <PaperclipIcon className="size-4" />
-              </IconButton>
+              {!integrated && (
+                <IconButton
+                  ref={setAttachmentButton}
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  label={tMsg('attach')}
+                  onClick={() => uploadPicker?.click()}
+                >
+                  <PaperclipIcon className="size-4" />
+                </IconButton>
+              )}
             </>
           ) : (
+            !integrated &&
             canAttach && (
               <ComposerPrimitive.AddAttachment asChild>
                 <IconButton
@@ -696,7 +714,7 @@ export function ThreadComposer({
                 variant="default"
                 label={t('sendButton')}
                 size="icon-sm"
-                className="rounded-full"
+                className={binding ? 'size-11 rounded-full' : 'rounded-full'}
               >
                 <SendIcon className="size-4" />
               </IconButton>

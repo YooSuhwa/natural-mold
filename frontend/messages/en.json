@@ -10728,6 +10728,25 @@
     }
   },
   "moldyHome": {
+    "add": {
+      "label": "Add",
+      "title": "Add to this request",
+      "agent": "Agents",
+      "capabilities": "Skills & tools",
+      "materials": "References",
+      "file": "Attach files",
+      "target": "Target",
+      "reference": "Reference",
+      "help": "Choose targets or attach references. Connections and delegation need separate confirmation.",
+      "atLimit": "{count} of 8 selected",
+      "blocked": "New uploads are unavailable in read-only mode.",
+      "idle": "Preparing file uploads.",
+      "remove": "Remove {name}",
+      "chosen": "Selected targets and references",
+      "extra": "More features",
+      "microphone": "Dictation",
+      "empty": "No items available here."
+    },
     "access": {
       "name": "Main conversation access",
       "standard": "Default access",

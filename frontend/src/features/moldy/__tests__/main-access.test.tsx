@@ -2,6 +2,7 @@ import { it, expect, vi, afterEach } from 'vitest'
 import { act, fireEvent } from '@testing-library/react'
 import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import * as client from '@/lib/api/client'
+import * as uploads from '@/lib/api/uploads'
 import * as chat from '@/lib/ag-ui/use-chat-session'
 import { useMainBinding } from '@/lib/ag-ui/main-conversation'
 import { MoldyHome } from '../home'
@@ -44,6 +45,14 @@ const models = [
 ]
 const home = '/api/moldy/home'
 const sessions = '/api/moldy/sessions'
+const targets = Array.from({ length: 9 }, (_, index) => ({
+  kind: index === 0 ? 'agent' : index === 1 ? 'skill' : 'conversation',
+  id: crypto.randomUUID(),
+  revision: '10',
+  label: '목록 ' + index,
+  availability: 'available',
+  allowed_intents: ['view'],
+}))
 const put = '/api/moldy/access'
 const preview = put + '/preview'
 
@@ -78,11 +87,16 @@ function arrange(initial = view(), fail?: 'stale' | 'offline' | 'expired') {
   let current = initial
   const previewId = crypto.randomUUID()
   const calls = vi.spyOn(client, 'apiFetch').mockImplementation(async (path, request) => {
+    if (path === '/api/moldy/candidates/search') return { items: targets, next_cursor: null }
     if (path === home) return current
     if (path === sessions) {
       const command = JSON.parse(String(request?.body))
       current = view(command.initial_access ?? 'standard')
-      return { ...current, access_revision: current.access.revision }
+      return {
+        ...current,
+        capabilities: initial.capabilities,
+        access_revision: current.access.revision,
+      }
     }
     if (path === preview)
       return {
@@ -320,3 +334,67 @@ it('preserves the first typed question and blocks send when another tab creates 
   expect(chat.submitDraftMessage).not.toHaveBeenCalled()
   expect(input).toHaveValue('작성하던 첫 질문')
 })
+
+it('keeps two uploads and the draft while enforcing the shared eight target and reference limit', async () => {
+  const initial = view('standard', true)
+  const { user, writes } = arrange({
+    ...initial,
+    capabilities: { ...initial.capabilities, ...{ composer_refs_v1: true } },
+  })
+  const input = await screen.findByRole('textbox')
+  await user.type(input, '독서회 정리 ')
+  const upload = vi.spyOn(uploads, 'uploadFile').mockImplementation(async (file) => ({
+    id: crypto.randomUUID(),
+    filename: file.name,
+    mime_type: file.type,
+    size_bytes: file.size,
+    url: '/local',
+    created_at: time(0),
+  }))
+  const files = ['june', 'july'].map(
+    (name) => new File([name], name + '.txt', { type: 'text/plain' }),
+  )
+  const open = () => user.click(screen.getByRole('button', { name: '추가' }))
+  const fileInput = screen.getByLabelText('파일 첨부', { selector: 'input' })
+  const clicked = vi.spyOn(fileInput, 'click')
+  await open()
+  await user.click(await screen.findByRole('button', { name: '파일 첨부' }))
+  expect(clicked).toHaveBeenCalledOnce()
+  await user.upload(fileInput, files)
+  for (let index = 0; index < 8; index++) {
+    await open()
+    await user.click(
+      await screen.findByRole('button', {
+        name: index === 0 ? '담당자' : index === 1 ? '스킬·도구' : '자료',
+      }),
+    )
+    await user.click(await screen.findByRole('option', { name: new RegExp('목록 ' + index) }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+  await open()
+  await screen.findByText(/자료와 대상은 합쳐서 8개/)
+  expect(await screen.findByRole('option', { name: /목록 8/ })).toBeDisabled()
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: '@목록 0 선택 해제' }))
+  await open()
+  await user.click(await screen.findByRole('option', { name: /목록 8/ }))
+  expect((input as HTMLTextAreaElement).value).toMatch(/^독서회 정리/)
+  for (const f of files) expect(screen.getByText(f.name)).toBeVisible()
+  expect(upload).not.toHaveBeenCalled()
+  expect(writes(sessions)).toHaveLength(0)
+  expect(writes('/api/moldy/links')).toHaveLength(0)
+  expect(chat.submitDraftMessage).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: '보내기' }))
+  await waitFor(() => expect(chat.submitDraftMessage).toHaveBeenCalledOnce())
+  expect(upload).toHaveBeenCalledTimes(2)
+  expect(upload).toHaveBeenCalledWith(files[0], undefined, {
+    conversationId: id,
+    accessRevision: 'a'.repeat(64),
+  })
+  const payload = vi.mocked(chat.submitDraftMessage).mock.calls[0][2]
+  expect(payload.composerRefs?.bindings.map((item) => item.id)).toEqual([targets[1].id])
+  expect(payload.resourceContext?.resources.map((item) => item.id)).toEqual(
+    targets.slice(2).map((item) => item.id),
+  )
+  expect(payload.attachmentIds).toHaveLength(2)
+}, 15000)

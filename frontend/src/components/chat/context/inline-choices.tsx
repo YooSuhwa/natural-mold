@@ -78,6 +78,7 @@ export function useInlineChoices({
     start: number
     end: number
     scroll: number
+    returnTo?: HTMLButtonElement
     direction: 'forward' | 'backward' | 'none'
   }>()
   const sheet =
@@ -163,6 +164,7 @@ export function useInlineChoices({
       node.focus({ preventScroll: true })
       node.setSelectionRange(sheet.start, sheet.end, sheet.direction)
       node.scrollTop = sheet.scroll
+      if (sheet.returnTo?.isConnected) sheet.returnTo.focus({ preventScroll: true })
     })
   }
   function apply(next: DraftChoices, caret: number, remember = true) {
@@ -350,32 +352,42 @@ export function useInlineChoices({
   const pair = refs?.bindings.length === 2 && choices.text === text ? refs.bindings : []
   const recipient = pair.find((b) => b.kind === 'agent')
   const skill = pair.find((b) => b.kind === 'skill')
+  const add = scope ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={disabled}
+      className="min-h-11 min-w-11 gap-1 px-2 text-muted-foreground"
+      aria-label={picker?.integrated ? t('add.label') : t('choose')}
+      aria-haspopup="dialog"
+      aria-expanded={!!sheet}
+      onClick={(event) => {
+        const node = input.current
+        if (!node) return
+        setEntry(null)
+        setSaved({
+          scope,
+          text,
+          start: node.selectionStart,
+          end: node.selectionEnd,
+          direction: node.selectionDirection,
+          scroll: node.scrollTop,
+          returnTo: picker?.integrated && event.detail === 0 ? event.currentTarget : undefined,
+        })
+      }}
+    >
+      <PlusIcon aria-hidden />
+      {picker?.integrated ? (
+        <span className="hidden @sm:inline">{t('add.label')}</span>
+      ) : (
+        t('choose')
+      )}
+    </Button>
+  ) : null
   const panel = scope ? (
-    <div className="flex min-w-0 flex-wrap items-center gap-1">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        disabled={disabled}
-        aria-haspopup="dialog"
-        aria-expanded={!!sheet}
-        onClick={() => {
-          const node = input.current
-          if (!node) return
-          setEntry(null)
-          setSaved({
-            scope,
-            text,
-            start: node.selectionStart,
-            end: node.selectionEnd,
-            direction: node.selectionDirection,
-            scroll: node.scrollTop,
-          })
-        }}
-      >
-        <PlusIcon aria-hidden />
-        {t('choose')}
-      </Button>
+    <div className="flex min-w-0 flex-wrap items-center gap-1 empty:hidden">
+      {!picker?.integrated && add}
       {sheet && (
         <ChoiceSheet
           key={sheet.scope}
@@ -393,7 +405,7 @@ export function useInlineChoices({
           key={start}
           variant="outline"
           size="sm"
-          className="max-w-full"
+          className="min-h-11 min-w-0 max-w-full gap-1.5"
           aria-label={t('removeChoice', { name: display })}
           onClick={() => {
             const next = text.slice(0, start) + text.slice(start + display.length)
@@ -403,30 +415,40 @@ export function useInlineChoices({
             apply({ text: next, places }, start)
           }}
         >
+          {picker?.integrated && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {t('kinds.' + target.kind)}
+            </span>
+          )}
           <span className="truncate">{display}</span>
           {target.kind !== 'feature' && target.id.slice(0, 6)}
           <XIcon aria-hidden />
         </Button>
       ))}
-      {binding?.inlineChoices && !binding.handoverRequired && recipient && skill && (
-        <Button
-          type="button"
-          disabled={disabled || composing}
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            requestSkillReview({
-              main: binding.main,
-              conversation: binding.executionId,
-              recipient: { id: recipient.id, revision: recipient.revision },
-              target: skill.id,
-              revision: skill.revision,
-            })
-          }
-        >
-          {t('resourceLink.manage')}
-        </Button>
-      )}
+      {binding?.inlineChoices &&
+        !binding.handoverRequired &&
+        !binding.readOnlyAccess &&
+        !binding.blockSubmission &&
+        recipient &&
+        skill && (
+          <Button
+            type="button"
+            disabled={disabled || composing}
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              requestSkillReview({
+                main: binding.main,
+                conversation: binding.executionId,
+                recipient: { id: recipient.id, revision: recipient.revision },
+                target: skill.id,
+                revision: skill.revision,
+              })
+            }
+          >
+            {t('resourceLink.manage')}
+          </Button>
+        )}
       {own && (
         <div
           className="max-h-48 w-full overflow-y-auto rounded-lg border bg-card p-1"
@@ -475,5 +497,5 @@ export function useInlineChoices({
       )}
     </div>
   ) : null
-  return { panel, suggestions, refs, count }
+  return { panel, suggestions, refs, count, add: picker?.integrated ? add : null }
 }

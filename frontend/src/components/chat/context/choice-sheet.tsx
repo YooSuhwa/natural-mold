@@ -19,6 +19,8 @@ import styles from './choice-sheet.module.css'
 export type PickerOptions = {
   conversation?: string
   main?: MainContext
+  integrated?: boolean
+  readOnly?: boolean
   attach?: () => void
   candidates?: readonly ResourceContextCandidate[]
   addReference?: (value: ResourceContextReference) => void
@@ -37,6 +39,8 @@ export function ChoiceSheet({
   conversation,
   main,
   attach,
+  integrated,
+  readOnly,
   candidates,
   addReference,
   resourcesLoading,
@@ -67,12 +71,17 @@ export function ChoiceSheet({
   const current = rows.length ? Math.min(index, rows.length - 1) : 0
   const selected = rows[current]
   const review = rows.find((row) => row.fingerprint === reviewKey)
-  const loading = busy || (filter === 'files' && resourcesLoading)
-  const failed = error || (filter === 'files' && resourcesError)
+  const includesFiles = filter === 'files' || filter === 'materials'
+  const loading = busy || (includesFiles && resourcesLoading)
+  const failed = error || (includesFiles && resourcesError)
   const links = Boolean(main && conversation)
   const categories = filters.filter((f) => {
+    if (integrated) {
+      if (['skill', 'tool', 'mcp_tool', 'conversation', 'files'].includes(f)) return false
+      if (f === 'materials') return !!addReference
+    } else if (f === 'capabilities' || f === 'materials') return false
     if (f === 'files') return !!candidates
-    if (f === 'links') return links
+    if (f === 'links') return links && !readOnly
     return f !== 'conversation' || !!addReference
   })
   useLayoutEffect(() => {
@@ -131,15 +140,19 @@ export function ChoiceSheet({
         }
       >
         <div className="flex items-center gap-2">
-          <SheetTitle className="min-w-0 flex-1 truncate">{t('choose')}</SheetTitle>
+          <SheetTitle className="min-w-0 flex-1 text-base">
+            {t(integrated ? 'add.title' : 'choose')}
+          </SheetTitle>
           <SheetDescription className="sr-only">{t('picker.help')}</SheetDescription>
-          {attach && (
+          {(attach || integrated) && (
             <Button
               type="button"
               onClick={() => {
                 onClose()
-                attach()
+                attach?.()
               }}
+              disabled={!attach}
+              className="min-h-11"
               variant="outline"
               size="sm"
             >
@@ -151,6 +164,7 @@ export function ChoiceSheet({
             type="button"
             size="icon"
             variant="ghost"
+            className="size-11"
             aria-label={t('closeChoices')}
             onClick={onClose}
           >
@@ -158,6 +172,7 @@ export function ChoiceSheet({
           </Button>
         </div>
         <Input
+          className="min-h-11"
           type="search"
           ref={input}
           autoComplete="off"
@@ -191,6 +206,11 @@ export function ChoiceSheet({
               setIndex((current + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length)
           }}
         />
+        {integrated && (
+          <p className="text-caption">
+            {t(readOnly ? 'add.blocked' : !attach ? 'add.idle' : 'add.help')}
+          </p>
+        )}
         <div
           role="group"
           aria-label={t('picker.categories')}
@@ -203,7 +223,7 @@ export function ChoiceSheet({
               variant={filter === key ? 'secondary' : 'ghost'}
               size="sm"
               aria-pressed={filter === key}
-              className="shrink-0"
+              className="min-h-11 shrink-0"
               onClick={(e) => {
                 setFilter(key)
                 reset()
@@ -211,13 +231,18 @@ export function ChoiceSheet({
                 input.current?.focus({ preventScroll: true })
               }}
             >
-              {key === 'all' || key === 'links' || key === 'files'
-                ? t('picker.' + key)
-                : t('kinds.' + key)}
+              {integrated && (key === 'agent' || key === 'capabilities' || key === 'materials')
+                ? t('add.' + key)
+                : key === 'all' || key === 'links' || key === 'files'
+                  ? t('picker.' + key)
+                  : t('kinds.' + key)}
             </Button>
           ))}
         </div>
         <p className="text-xs text-muted-foreground" role="status" aria-live="polite" aria-atomic>
+          {integrated && (
+            <span className="mr-2 font-medium tabular-nums">{t('add.atLimit', { count })}</span>
+          )}
           {loading
             ? t('choiceLoading')
             : atLimit && filter !== 'links'
@@ -250,7 +275,7 @@ export function ChoiceSheet({
                     role="option"
                     aria-selected={current === i}
                     disabled={atLimit && row.type !== 'link'}
-                    className="flex w-full min-w-0 items-center justify-between gap-2 rounded-md p-2 text-start hover:bg-accent aria-selected:bg-accent disabled:opacity-60"
+                    className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-md p-2 text-start hover:bg-accent aria-selected:bg-accent disabled:opacity-60"
                     onClick={() => {
                       setIndex(i)
                       choose(row)

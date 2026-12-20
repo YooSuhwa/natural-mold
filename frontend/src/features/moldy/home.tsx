@@ -28,7 +28,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpIcon, PaperclipIcon, PlusIcon } from 'lucide-react'
+import { ArrowUpIcon, PaperclipIcon, PlusIcon, XIcon } from 'lucide-react'
 import { Provider as JotaiProvider } from 'jotai'
 import { ConversationDetailRail } from '@/components/chat/side-chat/side-chat-panel'
 import { ChatWorkCommandConversationContext } from '@/components/chat/conversation-context'
@@ -549,7 +549,7 @@ type Attempt = {
   requestId: string
   commandId: string
   session?: Session
-  attachmentId?: string
+  attachmentIds: string[]
 }
 function FirstMessage({
   settings,
@@ -590,10 +590,11 @@ function FirstMessage({
   )
   const [text, setText] = useState('')
   const [model, setModel] = useState('auto')
-  const [file, setFile] = useState<File>()
+  const [files, setFiles] = useState<File[]>([])
+  const hasFiles = files.length > 0
   const [error, setError] = useState<unknown>()
-  const [rejected, setRejected] = useState<{ text: string; file?: File; error: unknown }>()
-  const rejectedAgain = rejected && rejected.text === text.trim() && rejected.file === file
+  const [rejected, setRejected] = useState<{ text: string; files: File[]; error: unknown }>()
+  const rejectedAgain = rejected && rejected.text === text.trim() && rejected.files === files
   const reason = rejectedAgain ? rejected.error : error
   const failure = conversationGateFailureFromError(reason)
   const stalePolicy = failure?.code === 'CONVERSATION_GATE_STALE_POLICY'
@@ -612,7 +613,7 @@ function FirstMessage({
   const commandCopy = useCommandCopy()
   const [references, setReferences] = useState<readonly ResourceContextReference[]>([])
   const contextCopy = useTranslations('chat.resourceContext')
-  const draft = useCommandDraft(text, Boolean(file) || references.length > 0)
+  const draft = useCommandDraft(text, hasFiles || references.length > 0)
   const [commandError, setCommandError] = useState<string>()
   const [help, setHelp] = useState<string>()
   const canAttach = !!adapter && !readOnly && !blocked
@@ -647,6 +648,8 @@ function FirstMessage({
     onRefs: () => {},
     resources: references.length,
     picker: {
+      integrated: access.supported && !separate,
+      readOnly,
       attach: canAttach ? openFilePicker : undefined,
       addReference: (value) => {
         const result = addResourceContextReference(references, value)
@@ -657,12 +660,12 @@ function FirstMessage({
       },
     },
     disabled: sending,
-    suppressTriggers: draft.hidden || (draft.recognized && !file),
+    suppressTriggers: draft.hidden || (draft.recognized && !hasFiles),
   })
   async function send(plain = false) {
     if (
       blocked ||
-      (readOnly && file) ||
+      (readOnly && hasFiles) ||
       home.status !== 'ready' ||
       !text.trim() ||
       busy.current ||
@@ -702,6 +705,7 @@ function FirstMessage({
       attempt.current = undefined
     const current: Attempt = attempt.current ?? {
       initialMode: access.initialMode,
+      attachmentIds: [],
       requestId: crypto.randomUUID(),
       commandId: newWebCommandId(),
     }
@@ -710,7 +714,7 @@ function FirstMessage({
       current.body ??= JSON.stringify({
         request_id: current.requestId,
         mode: separate ? 'separate' : 'main',
-        intent: file ? 'upload' : 'send',
+        intent: hasFiles ? 'upload' : 'send',
         ...(!separate && { expected_generation: home.main_generation }),
         ...(!separate &&
           access.supported &&
@@ -742,12 +746,13 @@ function FirstMessage({
       ) {
         throw new ApiError(409, 'ACCESS_CHANGED', accessText('changed'))
       }
-      if (file && !current.attachmentId)
-        current.attachmentId = (
-          revision
-            ? await uploadFile(file, undefined, { conversationId, accessRevision: revision })
-            : await uploadFile(file)
-        ).id
+      for (const file of files.slice(current.attachmentIds.length)) {
+        if (!isOrgScopeCurrent(scope)) return
+        const result = revision
+          ? await uploadFile(file, undefined, { conversationId, accessRevision: revision })
+          : await uploadFile(file)
+        current.attachmentIds.push(result.id)
+      }
       if (!isOrgScopeCurrent(scope)) return
       if ((choices.refs || references.length) && !session.capabilities.composer_refs_v1)
         throw new Error('Selection unavailable')
@@ -757,7 +762,7 @@ function FirstMessage({
         ...(references.length ? { resourceContext: { resources: references } } : {}),
         id: current.commandId,
         text,
-        attachmentIds: current.attachmentId ? [current.attachmentId] : [],
+        attachmentIds: current.attachmentIds,
       })
       if (!isOrgScopeCurrent(scope)) return
       if (separate) router.push(session.url)
@@ -776,7 +781,7 @@ function FirstMessage({
         }
         const gate = conversationGateFailureFromError(reason)
         if (gate && gate.notice !== 'gate_unavailable')
-          setRejected({ text: text.trim(), file, error: reason })
+          setRejected({ text: text.trim(), files, error: reason })
       }
     } finally {
       busy.current = false
@@ -802,6 +807,28 @@ function FirstMessage({
           data-moldy-first-composer
           className="moldy-chat-card flex min-w-0 flex-col gap-2 p-2 @container"
         >
+          {files.length > 0 && (
+            <div className="flex min-w-0 flex-wrap gap-1.5 px-2">
+              {files.map((file, index) => (
+                <Button
+                  key={index}
+                  variant="outline"
+                  type="button"
+                  className="min-h-11 min-w-0 max-w-full gap-1.5"
+                  disabled={sending}
+                  aria-label={t('add.remove', { name: file.name })}
+                  onClick={() => {
+                    edit()
+                    setFiles((value) => value.filter((_, i) => i !== index))
+                  }}
+                >
+                  <PaperclipIcon aria-hidden />
+                  <span className="truncate">{file.name}</span>
+                  <XIcon aria-hidden />
+                </Button>
+              ))}
+            </div>
+          )}
           {choices.panel}
           <ResourceContextChips
             references={references}
@@ -873,46 +900,34 @@ function FirstMessage({
                 ))}
             </ul>
           )}
-          {file && (
-            <div className="flex items-center gap-2">
-              <span className="truncate text-body">{file.name}</span>
-              <Button
-                variant="ghost"
-                disabled={sending}
-                onClick={() => {
-                  edit()
-                  setFile(undefined)
-                }}
-              >
-                {t('remove')}
-              </Button>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
+          <div data-composer-actions className="flex min-w-0 flex-wrap items-center gap-1">
             <input
               type="file"
+              multiple
               hidden
               ref={setPicker}
               aria-label={t('attach')}
               accept={adapter?.accept}
               onChange={(event) => {
-                const selected = event.target.files?.[0]
-                if (selected && canAttach) {
+                const selected = Array.from(event.target.files ?? [])
+                if (selected.length && canAttach) {
                   edit()
-                  setFile(selected)
+                  setFiles((value) => [...value, ...selected])
                 }
                 event.target.value = ''
               }}
             />
-            <Button
-              className="transition-colors"
-              variant="ghost"
-              disabled={sending || !canAttach}
-              onClick={openFilePicker}
-            >
-              <PaperclipIcon aria-hidden />
-              {t('attach')}
-            </Button>
+            {choices.add ?? (
+              <Button
+                className="min-h-11 transition-colors"
+                variant="ghost"
+                disabled={sending || !canAttach}
+                onClick={openFilePicker}
+              >
+                <PaperclipIcon aria-hidden />
+                {t('attach')}
+              </Button>
+            )}
             {!(
               home.status === 'setup_required' &&
               !separate &&
@@ -932,10 +947,11 @@ function FirstMessage({
               />
             )}
             <Button
-              className="ml-auto transition-colors"
+              className="ml-auto size-11 shrink-0 rounded-full transition-colors"
+              aria-label={sending ? t('busy') : t('send')}
               disabled={
                 blocked ||
-                !!(readOnly && file) ||
+                !!(readOnly && hasFiles) ||
                 home.status !== 'ready' ||
                 sending ||
                 !text.trim() ||
@@ -945,11 +961,10 @@ function FirstMessage({
               onClick={() => void send()}
             >
               <ArrowUpIcon aria-hidden />
-              {sending ? t('busy') : t('send')}
             </Button>
           </div>
         </div>
-        {readOnly && file && (
+        {readOnly && hasFiles && (
           <p role="status" className="text-body">
             {accessText('readFile')}
           </p>
@@ -1021,7 +1036,7 @@ function FirstMessage({
             disabled={sending}
             onClick={() => {
               edit()
-              setFile(undefined)
+              setFiles([])
               setText('')
               setRejected(undefined)
               setEditing?.(false)
@@ -1038,7 +1053,9 @@ function FirstMessage({
               key={key}
               className="transition-colors"
               variant="outline"
-              disabled={sending || text.length > 0 || references.length > 0 || keepDraft}
+              disabled={
+                sending || hasFiles || text.length > 0 || references.length > 0 || keepDraft
+              }
               onClick={() => {
                 edit()
                 setText(t(key))

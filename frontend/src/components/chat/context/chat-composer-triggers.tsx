@@ -18,6 +18,7 @@ import type {
 } from '@/lib/chat/context/resource-context'
 
 type Inline = {
+  addHost?: HTMLElement | null
   picker?: PickerOptions
   scope: string
   input: React.RefObject<HTMLTextAreaElement | null>
@@ -61,6 +62,7 @@ function MainTriggers({
       selectedResourceCount={choices.count}
       suggestions={choices.count < 8 ? choices.suggestions : undefined}
     >
+      {choices.add && inline.addHost && createPortal(choices.add, inline.addHost)}
       {choices.panel}
       {props.children}
     </Triggers>
