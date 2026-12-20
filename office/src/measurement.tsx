@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { measureScene } from "./scene/measure";
+import { measureScene, type MeasureMode } from "./scene/measure";
+
+const MODES: readonly MeasureMode[] = ["mesh", "props", "portrait"];
 
 export default function Measurement() {
   const t = useTranslations();
@@ -13,7 +15,7 @@ export default function Measurement() {
     const container = host.current!;
     const controller = new AbortController();
     async function run() {
-      for (const mode of ["mesh", "portrait"] as const) {
+      for (const mode of MODES) {
         const canvas = document.createElement("canvas");
         container.replaceChildren(canvas);
         const result = await measureScene(
@@ -39,18 +41,18 @@ export default function Measurement() {
         {t(
           failed
             ? "measureFailed"
-            : results.length === 2
+            : results.length === MODES.length
               ? "measureDone"
               : "measureRunning",
-          { mode: results.length === 0 ? "mesh" : "portrait" },
+          { mode: MODES[Math.min(results.length, MODES.length - 1)] },
         )}
       </p>
       <div
         className="measure-stage"
         ref={host}
-        hidden={failed || results.length === 2}
+        hidden={failed || results.length === MODES.length}
       />
-      {(failed || results.length === 2) && results.length > 0 && (
+      {(failed || results.length === MODES.length) && results.length > 0 && (
         <pre>{JSON.stringify(results, null, 2)}</pre>
       )}
     </article>

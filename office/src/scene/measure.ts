@@ -1,8 +1,52 @@
-import { mountOffice } from "./view";
+import { defaultAppearance } from "@moldy/room-client/appearance";
+import { mountOffice, staff, studioShapes } from "./view";
+
+export type MeasureMode = "mesh" | "props" | "portrait";
+
+export const MEASURE_PROPS = {
+  top: "flower",
+  head: "crown",
+  face: "glasses",
+  neck: "bell",
+  hand: "pea-pod-cushion",
+} as const;
+
+const MIN_GPU_SAMPLE_RATIO = 0.9;
+
+function percentile(sorted: readonly number[], fraction: number) {
+  return sorted[Math.ceil(sorted.length * fraction) - 1];
+}
+
+export function summarizeRenderTimes(samples: readonly number[]) {
+  if (!samples.length) return null;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const middle = sorted.length / 2;
+  const median = sorted.length % 2
+    ? sorted[Math.floor(middle)]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+  return {
+    median: Number(median.toFixed(3)),
+    p95: Number(percentile(sorted, 0.95).toFixed(3)),
+  };
+}
+
+export function gpuRenderSummary(
+  times: { gpu: readonly number[]; gpuSupported: boolean },
+  frames: number,
+) {
+  const ratio = frames ? times.gpu.length / frames : 0;
+  return {
+    gpuSampleRatio: Number(ratio.toFixed(3)),
+    gpuRenderMs:
+      times.gpuSupported && ratio >= MIN_GPU_SAMPLE_RATIO
+        ? summarizeRenderTimes(times.gpu)
+        : null,
+  };
+}
 
 export async function measureScene(
   canvas: HTMLCanvasElement,
-  mode: "mesh" | "portrait",
+  mode: MeasureMode,
   signal: AbortSignal,
   dispatcherLabel: string,
 ) {
@@ -12,6 +56,14 @@ export async function measureScene(
       : undefined;
   signal.throwIfAborted();
   const scene = mountOffice(canvas, () => {}, portrait, false, dispatcherLabel);
+  if (mode === "props")
+    staff.forEach((id, index) =>
+      scene.setEmployeeAppearance(id, {
+        ...defaultAppearance(id),
+        shape: studioShapes[index],
+        ...MEASURE_PROPS,
+      }),
+    );
   let interrupted = document.hidden;
   function interrupt() {
     interrupted = true;
@@ -28,6 +80,7 @@ export async function measureScene(
       signal.throwIfAborted();
       previous = await frame();
     }
+    scene.startRenderTiming();
     const begin = previous;
     let end = begin;
     let rendered = scene.renderedFrames;
@@ -41,6 +94,10 @@ export async function measureScene(
       intervals.push(end - previous);
       previous = end;
     }
+    scene.stopRenderTiming();
+    for (let wait = 0; wait < 10 && scene.renderTimes().gpuPending; wait += 1)
+      await frame();
+    const times = scene.renderTimes();
     const { memory, contextsIntact, staffCount } = scene.diagnostics();
     if (!contextsIntact || !intervals.length || !memory.geometries)
       throw new Error("Incomplete rendered scene");
@@ -59,9 +116,12 @@ export async function measureScene(
       frameCount: intervals.length,
       elapsedMs: Math.round(end - begin),
       fps: Number(((1000 * intervals.length) / (end - begin)).toFixed(1)),
-      p95Ms: Number(
-        intervals[Math.ceil(intervals.length * 0.95) - 1].toFixed(1),
-      ),
+      p95Ms: Number(percentile(intervals, 0.95).toFixed(1)),
+      renderedFrames: times.cpu.length,
+      cpuRenderMs: summarizeRenderTimes(times.cpu),
+      ...gpuRenderSummary(times, times.cpu.length),
+      gpuTimerSupported: times.gpuSupported,
+      gpuDisjointFrames: times.gpuDropped,
       memory,
     };
   } finally {

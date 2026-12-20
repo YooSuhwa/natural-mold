@@ -8,6 +8,30 @@
 - `office_live_followup.mjs`는 화면 크기별로 업무를 요청하고 같은 업무에 수정 지시를 보낸다.
 - `office_live_result_transition.mjs`는 기본 실행에서 화면 크기별로 업무를 요청한다. `--refresh`와 `--journal`은 기존 룸 이름을 다시 저장해 갱신을 일으킨다. `--journal`은 이전 업무가 두 건 이상 필요하다. `--history`는 첫 페이지보다 오래된 완료 업무를 찾을 고유한 `history_query`를 사용한다.
 
+## 몰디 캐릭터 기준 캡처
+
+`moldy_character_baseline.mjs`는 Office 개발 서버에서 캐릭터 기준 이미지 62장을 SwiftShader로 그린다. 편집기 미리보기 컴포넌트를 움직임 줄이기 설정으로 렌더한 59장(칸별 선택지 36, 몸 색 9, 표정 11, 조합 3)과 편집기와 같은 조명·바닥·카메라에 계절 모자 2장과 팀장 띠 1장을 그린 3장이다. 사례 목록은 스크립트에 고정되어 있어 소품이 늘어도 62장을 유지한다. 렌더러 문자열이 SwiftShader가 아니거나 네 체형이 같은 그림이면 실패한다. 결과 폴더에는 PNG와 `manifest.json`(base, head, dirty, 렌더러, 전체·편집기·장면 장수, 소요 시간, 운영체제, Chromium 판, 이미지 크기 256, 기기 픽셀 비율 1, 기존 performance)이 생긴다.
+
+```sh
+bun run --cwd office dev --host 127.0.0.1 --port 4371 --strictPort --force
+node scripts/rooms_verify/moldy_character_baseline.mjs http://127.0.0.1:4371 /tmp/baseline-a
+node scripts/rooms_verify/moldy_character_baseline.mjs http://127.0.0.1:4371 /tmp/baseline-b --compare /tmp/baseline-a
+```
+
+`--compare`는 같은 이름의 PNG를 RGBA로 읽어 차이 화소 수와 최대 채널 차이를 출력하고 차이가 있거나 장수가 다르면 종료 코드 1을 반환한다. 저장소에 커밋한 기준 이미지는 `baseline/moldy-character/`에 있다. 운영체제나 Chromium 판이 다르면 SwiftShader 결과도 달라질 수 있으므로 비교 대상은 같은 컴퓨터에서 기준 커밋을 체크아웃한 워크트리로 캡처한 결과로 한다. 기준 워크트리는 `git worktree add --detach ../wt/moldy-character-base <기준 커밋>`으로 만들고 `bun install --frozen-lockfile` 뒤 포트 4372로 띄운다. 같은 폴더에서 테스트나 빌드를 실행했다면 개발 서버를 `--force`로 다시 시작한다. `manifest.json`의 `performance`에는 `/office/studio?measure`를 GPU 사용 Chrome, 창 1280×720에서 5회 측정한 기본 외형과 소품 장착 구성의 fps, 프레임 간격, CPU·GPU 렌더 시간과 회차 간 변동 폭, 허용 폭을 기록했다.
+
+비교할 때 기준 쪽 `manifest.json`의 운영체제, Chromium 판, 렌더러가 지금 실행과 다르면 다른 환경의 결과로 보고 실패한다. 출력 폴더와 `--compare` 폴더가 같으면 실행하지 않는다. 실행할 때마다 출력 폴더의 PNG를 지우고 다시 쓰며 기존 `manifest.json`의 `performance`는 그대로 둔다. `manifest.json`의 `base`는 캡처한 코드의 `origin/main` 분기점이고 `head`와 `dirty`는 캡처 시점의 HEAD와 추적 파일 변경 여부다. 기준 이미지를 그 이미지를 만든 코드와 같은 커밋에 넣으면 `head`는 그 커밋의 부모나 수정 전 해시가 되고 rebase하면 이력에서 사라질 수 있으므로 비교 기준은 `base`로 확인한다. 기본은 이 스크립트가 있는 저장소의 값이고 다른 워크트리가 띄운 개발 서버를 캡처할 때는 `--source <그 워크트리>`를 준다. git 정보를 읽지 못하면 종료 코드 2로 끝난다.
+
+`moldy_character_measure.mjs`는 같은 측정을 다시 하고 판정한다. `run`은 측정 화면을 한 번 열어 결과 JSON을 쓴다. 측정 완료 문구가 아니거나 기본 외형과 소품 장착 구성 중 하나라도 없거나 페이지 오류, 이동 실패, 120초 시간 초과가 있으면 결과에 `complete: false`와 오류를 적고 종료 코드 1로 끝난다. 기본은 GPU 사용 Chrome(headless, Metal)이고 `sw`를 주면 SwiftShader로 연다. `summarize`는 여러 회차의 결과로 `performance`(구성별 fps, 프레임 간격, CPU·GPU 렌더 시간, 회차 간 변동 폭, 허용 폭 = 5%와 변동 폭 중 큰 값)를 만들어 manifest에 쓴다. `judge`는 기준 커밋과 대상 커밋을 같은 기기, 같은 브라우저, 같은 창 크기에서 번갈아 3회씩 잰 결과로 구성마다 fps 중앙값이 기준의 95% 이상인지, CPU·GPU 렌더 시간 95백분위의 중앙값이 기준 쪽의 (1 + 허용 폭)배 이하인지 판정한다. GPU 값이 없거나 유효 프레임이 90% 미만인 회차가 있으면 통과하지 않는다. `summarize`는 정확히 5회, `judge`는 양쪽 정확히 3회의 완료된 GPU 측정만 받는다. 모든 회차의 브라우저 판과 GPU 이름이 같고 측정 캔버스가 1256×468, 직원이 6명이어야 하며, `judge`는 측정 시각 순으로 기준과 대상이 번갈아 나오는지와 모든 회차가 manifest의 `performance.device`와 같은 기기인지도 확인한다. 허용 폭은 같은 기기에서 잰 0b 측정에서만 유효하다. 어긋나면 판정하지 않고 종료 코드 1로 끝난다.
+
+```sh
+node scripts/rooms_verify/moldy_character_measure.mjs run http://127.0.0.1:4372 /tmp/base-1.json
+node scripts/rooms_verify/moldy_character_measure.mjs run http://127.0.0.1:4371 /tmp/candidate-1.json
+node scripts/rooms_verify/moldy_character_measure.mjs judge <기준 이미지 폴더>/manifest.json \
+  --base /tmp/base-1.json /tmp/base-2.json /tmp/base-3.json \
+  --candidate /tmp/candidate-1.json /tmp/candidate-2.json /tmp/candidate-3.json
+```
+
 ## 일반 대화 구독 계측
 
 Rooms 도입 전의 일반 1:1 웹 대화를 계측한다. 한 소유자의 여러 탭에 해당하는 인증 HTTP 클라이언트가 같은 실행의 AG-UI 읽기 스트림을 구독한다. Rooms 화면이나 여러 사용자의 권한 검증은 이후 단계에서 다룬다.

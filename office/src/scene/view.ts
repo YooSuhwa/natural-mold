@@ -44,6 +44,7 @@ import { deskReaction, endingDuration, foldedReport, type Reaction } from "./des
 import { applyRoomWorkPose, clearRoomWorkPose } from "./room-work-pose";
 import type { SceneAssignment } from "./room-activity-eligibility";
 import type { CompletedReport } from "./live-handoff";
+import { collectGpuTimes, type RenderTiming, type TimerQueryExtension } from "./render-timing";
 import {
   createRoomCollaborationScene,
   pickRoomObject,
@@ -137,7 +138,7 @@ export const staff = desks.map((_, index) =>
   index === 0 ? "studio-guide" : "studio-" + (index + 1),
 );
 
-const studioShapes: readonly MoldyShape[] = [
+export const studioShapes: readonly MoldyShape[] = [
   "normal",
   "mini",
   "normal",
@@ -1347,7 +1348,9 @@ export function mountOffice(
     if (showApproval && !arrivalCamera && !pullBack && !reduced.matches) pressSince = stampTime;
   }
   let nextFitCheck = 0;
+  let renderTiming: RenderTiming | undefined;
   const tick = (ms: number) => {
+    const frameStart = renderTiming?.recording ? performance.now() : 0;
     const dt = last ? Math.min(0.05, (ms - last) / 1000) : 0;
     last = ms;
     elapsed += dt;
@@ -1614,7 +1617,16 @@ export function mountOffice(
       const normal = wallNormals[index];
       wall.visible = normal.dot(shot.position) >= normal.dot(wall.position);
     });
+    const timer = renderTiming?.recording ? renderTiming.timer : undefined;
+    const query = timer?.gl.createQuery();
+    if (timer && query) timer.gl.beginQuery(timer.ext.TIME_ELAPSED_EXT, query);
     renderer.render(scene, shot);
+    if (timer && query) {
+      timer.gl.endQuery(timer.ext.TIME_ELAPSED_EXT);
+      renderTiming?.pending.push(query);
+    }
+    if (renderTiming?.recording) renderTiming.cpu.push(performance.now() - frameStart);
+    collectGpuTimes(renderTiming);
     if (roomState && traffic) {
       const hobbies = new Map<number, string>();
       for (const activity of director?.views() ?? []) {
@@ -2052,6 +2064,29 @@ export function mountOffice(
     get renderedFrames() {
       return renderer.info.render.frame;
     },
+    startRenderTiming() {
+      const gl = renderer.getContext();
+      const ext = gl instanceof WebGL2RenderingContext
+        ? (gl.getExtension("EXT_disjoint_timer_query_webgl2") as TimerQueryExtension | null)
+        : null;
+      renderTiming = {
+        recording: true, cpu: [], gpu: [], gpuDropped: 0, pending: [],
+        timer: ext ? { gl: gl as WebGL2RenderingContext, ext } : undefined,
+      };
+    },
+    stopRenderTiming() {
+      if (renderTiming) renderTiming.recording = false;
+    },
+    renderTimes() {
+      collectGpuTimes(renderTiming);
+      return {
+        cpu: [...(renderTiming?.cpu ?? [])],
+        gpu: [...(renderTiming?.gpu ?? [])],
+        gpuSupported: Boolean(renderTiming?.timer),
+        gpuDropped: renderTiming?.gpuDropped ?? 0,
+        gpuPending: renderTiming?.pending.length ?? 0,
+      };
+    },
     diagnostics() {
       return {
         contextsIntact:
@@ -2190,6 +2225,7 @@ export function mountOffice(
     },
     dispose() {
       renderer.setAnimationLoop(null);
+      for (const query of renderTiming?.pending.splice(0) ?? []) renderTiming?.timer?.gl.deleteQuery(query);
       document.removeEventListener("visibilitychange", visibility);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
