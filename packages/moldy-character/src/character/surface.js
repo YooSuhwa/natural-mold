@@ -49,6 +49,10 @@ function hexMix(a, b, t) {
   const ca = new THREE.Color(a), cb = new THREE.Color(b);
   return '#' + ca.lerp(cb, t).getHexString();
 }
+const BODY_WASH = ['#fff7e9', .14];
+export function armTint(base) {
+  return new THREE.Color(hexMix(base, ...BODY_WASH));
+}
 const INK = '#2a1a12';
 function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0, young }) {
   const at = (X, Y, fn) => {
@@ -130,7 +134,7 @@ export function paintFace(canvas, base, blink = false, expression = 'neutral', e
   const ctx = canvas.getContext('2d');
     const g = ctx.createLinearGradient(0, 0, 0, TEX_H);
     g.addColorStop(0,hexMix(base,'#fff6e9',.28));
-    g.addColorStop(.46,hexMix(base,'#fff7e9',.14));
+    g.addColorStop(.46,hexMix(base,...BODY_WASH));
     g.addColorStop(.81,base);
     g.addColorStop(.93,hexMix(base,'#f4f2d6',.12));
     g.addColorStop(1,hexMix(base,'#669080',.16));

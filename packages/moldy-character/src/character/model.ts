@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { MoldyKit as ModelKit } from "../kit";
-import { bodyGeometry, paintFace } from "./surface";
+import { armTint, bodyGeometry, paintFace } from "./surface";
 import { createJellyHand, createJellySkin, REST_PALM, SHOULDER_Y } from "./jelly-hand";
 
 import {
@@ -69,7 +69,7 @@ export function createEmployee(
   const mesh = new T.Mesh(geometry, skin);
   mesh.castShadow = mesh.receiveShadow = true;
   body.add(mesh);
-  const palm = createJellySkin({ color: tint });
+  const palm = createJellySkin({ color: armTint(tint) });
   const hands = [-1, 1].map((side) => {
     const hand = createJellyHand(palm, side, id);
     body.add(hand.mount);
@@ -211,7 +211,7 @@ export function createEmployee(
       wardrobe.apply(appearance);
       if (appearance.tint !== tint) {
         tint = appearance.tint;
-        palm.color.set(tint);
+        palm.color.copy(armTint(tint));
         redraw(lastUpdate);
       }
     },

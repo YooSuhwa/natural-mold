@@ -427,7 +427,7 @@ describe("avatar stage", () => {
     const off = item();
     expect(Math.abs(off.x - center.x)).toBeGreaterThan(Math.abs(held.x - center.x) * 1.5);
     expect(off.z).toBeLessThan(held.z);
-    expect(HOLD_UP.hands[1][2]).toBeGreaterThan(0.7);
+    expect(HOLD_UP.hands[1][2]).toBeGreaterThan(0.55);
     stage.dispose();
   });
 

@@ -63,16 +63,20 @@ export function createJellySkin(options = {}) {
 export const ARM_LENGTH = .70;
 const ROOT_RADIUS = .096;
 const PAD_RADIUS = .114;
+const ARM_SLACK = 1.1;
+const ARM_EASE = .03;
+const ARM_SHORTEST = .26;
+export function armSpan(chord) {
+  return Math.min(ARM_LENGTH, Math.max(ARM_SHORTEST, ARM_SLACK * chord + ARM_EASE));
+}
 export const REST_PALM = Object.freeze({ x: .46, y: .16, z: .49 });
 export const SHOULDER_Y = .44;
 export const ARM_ROWS = 24;
 export const ARM_SIDES = 16;
 const last = 1 + (ARM_ROWS - 1) * ARM_SIDES;
-const radii = Array.from({ length: ARM_ROWS }, (_, row) => {
+const girths = Array.from({ length: ARM_ROWS }, (_, row) => {
   const t = row / ARM_ROWS;
-  const radius = THREE.MathUtils.lerp(ROOT_RADIUS, PAD_RADIUS, t * t * (3 - 2 * t));
-  const cap = Math.max(0, 1 - ARM_LENGTH * Math.min(t, 1 - t) / radius);
-  return radius * Math.sqrt(1 - cap * cap);
+  return THREE.MathUtils.lerp(ROOT_RADIUS, PAD_RADIUS, t * t * (3 - 2 * t));
 });
 const indices = [];
 const cos = [], sin = [];
@@ -88,11 +92,11 @@ for (let j = 0; j < ARM_SIDES; j++) {
   }
 }
 
-function halfAngle(chord) {
+function halfAngle(chord, span) {
   let low = 0, high = Math.PI;
   for (let n = 0; n < 17; n++) {
     const a = (low + high) * .5;
-    if (ARM_LENGTH * Math.sin(a) > chord * a) low = a;
+    if (span * Math.sin(a) > chord * a) low = a;
     else high = a;
   }
   return (low + high) * .5;
@@ -146,8 +150,9 @@ export function createJellyHand(material, side, character) {
   }
 
   function sweep(length) {
-    const a = halfAngle(length);
-    const r = ARM_LENGTH / (2 * a);
+    const span = typing ? ARM_LENGTH : armSpan(length);
+    const a = halfAngle(length, span);
+    const r = span / (2 * a);
     const mid = Math.cos(a);
     points.setXYZ(0, 0, 0, 0);
     points.setXYZ(last, tip.x, tip.y, tip.z);
@@ -163,7 +168,8 @@ export function createJellyHand(material, side, character) {
         cuff.quaternion.setFromUnitVectors(down, tangent.copy(axis).multiplyScalar(c).addScaledVector(bow, -s));
       }
       if (i === ARM_ROWS - 4) palm.copy(center);
-      const radius = radii[i];
+      const cap = Math.max(0, 1 - span * Math.min(t, 1 - t) / girths[i]);
+      const radius = girths[i] * Math.sqrt(1 - cap * cap);
       for (let j = 0; j < ARM_SIDES; j++) {
         vertex.copy(center).addScaledVector(radial, radius * cos[j]).addScaledVector(normal, radius * sin[j]);
         points.setXYZ(1 + (i - 1) * ARM_SIDES + j, vertex.x, vertex.y, vertex.z);
