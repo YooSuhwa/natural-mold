@@ -107,3 +107,46 @@ async def test_live_tool_guard_stops_dispatch_before_reservation(client, claimed
     await apply(client, command(await fresh(client), "standard"))
     assert await moldy_access.denial(call)
     assert not await moldy_access.denial(request(builtin("current_datetime")))
+
+
+async def test_steer_keeps_the_main_worker_binding_after_model_selection(claimed_main):
+    from dataclasses import replace
+    from uuid import uuid4
+
+    from app.agent_runtime.runtime_config import OrganizationChatConfig
+    from app.chat_recovery.fence import RunOwnershipLost, fence_for_run
+    from app.services.conversation_run_steers import _require_worker_ownership
+
+    claimed, _ = claimed_main
+    run = claimed.run
+    run.metadata_json = {**(run.metadata_json or {}), "moldy_return_sources": []}
+    base = fence_for_run(run)
+    cfg = OrganizationChatConfig(
+        provider="openai_compatible",
+        model_name="local-book-club",
+        model_id=str(uuid4()),
+        api_key=None,
+        base_url=None,
+        tools_config=[],
+        system_prompt="",
+        thread_id=str(base.conversation_id),
+        org_context=CTX,
+        main_output_limit=1024,
+        archive_days=1,
+    )
+    current = base.with_config(cfg)
+    assert current.main_model_id == cfg.model_id
+    assert current.main_output_limit == (cfg.model_name, 1024)
+    with run_fence_scope(current):
+        _require_worker_ownership(run)
+    for change in (
+        {"worker_instance_id": "retired"},
+        {"owner_token": uuid4()},
+        {"generation": base.generation + 1},
+        {"conversation_id": uuid4()},
+        {"main_access": False},
+        {"main_draft": "full"},
+        {"return_sources": None},
+    ):
+        with run_fence_scope(replace(current, **change)), pytest.raises(RunOwnershipLost):
+            _require_worker_ownership(run)

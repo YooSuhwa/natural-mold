@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from itertools import takewhile
 from uuid import UUID
 
@@ -33,7 +33,7 @@ from app.authz.organization_execution_gateway import lock_many, lock_query
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
-from app.chat_recovery.fence import RunOwnershipLost, current_run_fence, fence_for_run
+from app.chat_recovery.fence import RunOwnershipLost, current_run_fence
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.runtime_ids import new_inbox_id, new_web_steer_id
@@ -727,8 +727,7 @@ def _require_worker_ownership(run: ConversationRun) -> None:
     fence = current_run_fence()
     if fence is None:
         return
-    owner = replace(fence, credentials=(), child_credentials=(), child_paths=())
-    if fence_for_run(run) != owner:
+    if not fence.matches_owner(run):
         raise RunOwnershipLost("Chat run ownership has changed")
 
 

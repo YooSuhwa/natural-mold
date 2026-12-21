@@ -118,6 +118,17 @@ class RunFence:
             ),
         )
 
+    def matches_owner(self, run: ConversationRun) -> bool:
+        persisted = replace(
+            self,
+            credentials=(),
+            child_credentials=(),
+            child_paths=(),
+            main_model_id=None,
+            main_output_limit=None,
+        )
+        return persisted == fence_for_run(run)
+
     def pins_for(self, child_agent_id: uuid.UUID | None) -> tuple[CredentialPin, ...]:
         if child_agent_id is None:
             return self.credentials
