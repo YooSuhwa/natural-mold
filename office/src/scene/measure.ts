@@ -1,9 +1,17 @@
 import { defaultAppearance } from "@moldy/room-client/appearance";
 import { mountOffice, staff, studioShapes } from "./view";
 
-export type MeasureMode = "mesh" | "props";
+export type MeasureMode = "mesh" | "props" | "props-office";
 
 export const MEASURE_PROPS = {
+  top: "top-sunflower",
+  head: "polar-aviator",
+  face: "swim-goggles",
+  neck: "river-pearls",
+  hand: "pea-pod-cushion",
+} as const;
+
+const OFFICE_PROPS = {
   top: "flower",
   head: "crown",
   face: "glasses",
@@ -52,12 +60,12 @@ export async function measureScene(
 ) {
   signal.throwIfAborted();
   const scene = mountOffice(canvas, () => {}, dispatcherLabel);
-  if (mode === "props")
+  if (mode !== "mesh")
     staff.forEach((id, index) =>
       scene.setEmployeeAppearance(id, {
         ...defaultAppearance(id),
         shape: studioShapes[index],
-        ...MEASURE_PROPS,
+        ...(mode === "props-office" ? OFFICE_PROPS : MEASURE_PROPS),
       }),
     );
   let interrupted = document.hidden;

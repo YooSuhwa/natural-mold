@@ -1,3 +1,4 @@
+import { defaultAppearance } from "@moldy/room-client/appearance";
 import { Group, Vector3 } from "three";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createEmployee } from "../characters/moldy";
@@ -133,6 +134,38 @@ it.each(sizes)("keeps sleepy eyes above the keyboard and both palms on the desk 
     }
     expect(lowestEye).toBeGreaterThan(1.29);
     expect(worstContact).toBeLessThan(0.001);
+  } finally {
+    art.dispose();
+    actor.dispose();
+  }
+});
+
+it.each(sizes)("hides the worn watering can while carrying a cup or the room can and restores it on release (%s)", shape => {
+  const actor = employee(shape);
+  actor.setAppearance({ ...defaultAppearance("gardener"), shape, hand: "watering-can" });
+  const hand = actor.root.getObjectByName("wardrobe-hand")!;
+  const wearable = hand.children[0];
+  const art = soloLeisureArt(room, [actor]);
+  try {
+    expect(wearable).toBeDefined();
+    for (const [key, steps] of [["coffee", ["brewing", "sipping"]], ["plant", ["lifting", "filling", "watering"]]] as const) {
+      expect(hand.visible).toBe(true);
+      for (const step of steps) {
+        for (const phase of ["approaching", "using"] as const) {
+          art.draw([{ id: 1, key, phase, step, progress: 0.5, seconds: 2, actors: [0], places: [] }]);
+          const empty = phase === "approaching" && step === steps[0];
+          expect(hand.visible).toBe(empty);
+          if (!empty) {
+            const active = art.snapshot().active[0];
+            expect(active.key).toBe(key);
+            expect(active.props).toContain(key === "plant" ? "leisure-can" : "coffee-cup");
+          }
+        }
+      }
+      art.draw([]);
+      expect(hand.visible).toBe(true);
+      expect(hand.children[0]).toBe(wearable);
+    }
   } finally {
     art.dispose();
     actor.dispose();

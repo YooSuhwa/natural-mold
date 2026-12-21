@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { measureScene, type MeasureMode } from "./scene/measure";
 
-const MODES: readonly MeasureMode[] = ["mesh", "props"];
+const MODES: readonly MeasureMode[] = ["mesh", "props-office", "props"];
 
 export default function Measurement() {
   const t = useTranslations();
@@ -44,7 +44,7 @@ export default function Measurement() {
             : results.length === MODES.length
               ? "measureDone"
               : "measureRunning",
-          { mode: MODES[Math.min(results.length, MODES.length - 1)] },
+          { mode: MODES[Math.min(results.length, MODES.length - 1)].replaceAll("-", "_") },
         )}
       </p>
       <div

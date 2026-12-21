@@ -70,11 +70,12 @@ async function run(base, out, mode = "gpu") {
 }
 
 const CONFIGURATIONS = ["mesh", "props"];
+const CANDIDATE_CONFIGURATIONS = [...CONFIGURATIONS, "props-office"];
 const DONE = ["측정이 끝났습니다.", "Measurements complete."];
 const WINDOW = { pixels: "1256x468", staffCount: 6 };
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 
-function validate(records, count, label) {
+function validate(records, count, label, modes = CONFIGURATIONS) {
   const problems = [];
   if (records.length !== count) problems.push(`${label}: expected ${count} runs, got ${records.length}`);
   if (new Set(records.map((record) => record.at)).size !== records.length) problems.push(`${label}: the same run was given twice`);
@@ -83,15 +84,22 @@ function validate(records, count, label) {
     if (record.mode !== "gpu") problems.push(`${name}: measured with ${record.mode}, not gpu`);
     if (record.complete !== true || !DONE.includes(record.status?.trim()) || record.errors?.length)
       problems.push(`${name}: incomplete measurement, measure again`);
-    for (const configuration of CONFIGURATIONS) {
-      const result = record.results.find((entry) => entry.mode === configuration);
+    for (const entry of record.results)
+      if (!modes.includes(entry.mode) && !(label !== "candidate" && entry.mode === "portrait"))
+        problems.push(`${name}: unexpected configuration ${entry.mode}`);
+    for (const configuration of modes) {
+      const matches = record.results.filter((entry) => entry.mode === configuration);
+      if (matches.length > 1) problems.push(`${name}: ${configuration} duplicated`);
+      const [result] = matches;
       if (!result) {
         problems.push(`${name}: ${configuration} missing`);
         continue;
       }
       if (result.pixels.join("x") !== WINDOW.pixels) problems.push(`${name}: ${configuration} canvas ${result.pixels.join("x")}`);
       if (result.staffCount !== WINDOW.staffCount) problems.push(`${name}: ${configuration} staff ${result.staffCount}`);
-      if (result.gpuRenderMs?.p95 == null) problems.push(`${name}: ${configuration} has no GPU render time, measure again on a supported device`);
+      if (![result.fps, result.cpuRenderMs?.p95, result.gpuRenderMs?.p95].every((v) => Number.isFinite(v) && v > 0))
+        problems.push(`${name}: ${configuration} has invalid timing data`);
+      if (result.gpuTimerSupported !== true || !(result.gpuSampleRatio >= 0.9 && result.gpuSampleRatio <= 1) || result.gpuRenderMs?.p95 == null) problems.push(`${name}: ${configuration} has no GPU render time, measure again on a supported device`);
     }
   }
   return problems;
@@ -128,11 +136,11 @@ const median = (values) => {
 };
 const spread = (values) => Number((Math.max(...values) / Math.min(...values) - 1).toFixed(4));
 
-function byConfiguration(records) {
+function byConfiguration(records, modes = CONFIGURATIONS) {
   const configurations = {};
   for (const record of records)
     for (const result of record.results)
-      if (CONFIGURATIONS.includes(result.mode)) (configurations[result.mode] ??= []).push(result);
+      if (modes.includes(result.mode)) (configurations[result.mode] ??= []).push(result);
   return configurations;
 }
 
@@ -178,7 +186,7 @@ function judge(manifestPath, rest) {
   const records = [...baseRecords, ...candidateRecords];
   refuse([
     ...validate(baseRecords, 3, "base"),
-    ...validate(candidateRecords, 3, "candidate"),
+    ...validate(candidateRecords, 3, "candidate", CANDIDATE_CONFIGURATIONS),
     ...(new Set(records.map((record) => record.at)).size !== records.length ? ["the same run was given to base and candidate"] : []),
     ...(records.length && !sameEnvironment(records) ? ["base and candidate runs used different browsers or devices"] : []),
     ...(baseRecords.length && candidateRecords.length && !alternated(baseRecords, candidateRecords)
@@ -189,10 +197,12 @@ function judge(manifestPath, rest) {
   if (baselineBrowser !== "Chrome " + baseRecords[0].browser)
     console.error(`note: allowances were measured with ${baselineBrowser}, this comparison uses Chrome ${baseRecords[0].browser}`);
   const base = byConfiguration(baseRecords);
-  const candidate = byConfiguration(candidateRecords);
+  const candidate = byConfiguration(candidateRecords, CANDIDATE_CONFIGURATIONS);
   let passed = true;
-  for (const [mode, allowance] of Object.entries(configs)) {
-    const before = base[mode] ?? [];
+  for (const mode of CANDIDATE_CONFIGURATIONS) {
+    const reference = mode === "mesh" ? "mesh" : "props";
+    const allowance = configs[reference];
+    const before = base[reference] ?? [];
     const after = candidate[mode] ?? [];
     const checks = [];
     const fps = [median(before.map((r) => r.fps)), median(after.map((r) => r.fps))];

@@ -1,3 +1,4 @@
+import { staff, studioShapes } from "./view";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   MEASURE_PROPS,
@@ -118,14 +119,19 @@ it("withholds GPU render time when fewer than 90 percent of frames have a valid 
   expect(measured.cpuRenderMs).not.toBeNull();
 });
 
-it("dresses every desk in the heaviest office props for the props configuration", async () => {
-  const { result, scene } = startMeasurement(true, "props");
-  await expect(result).resolves.toMatchObject({ mode: "props" });
+it.each([
+  ["props", MEASURE_PROPS],
+  ["props-office", { top: "flower", head: "crown", face: "glasses", neck: "bell", hand: "pea-pod-cushion" }],
+] as const)("dresses each of the six staff members with their own shape in %s", async (mode, props) => {
+  const { result, scene } = startMeasurement(true, mode);
+  await expect(result).resolves.toMatchObject({ mode });
   expect(scene.setEmployeeAppearance).toHaveBeenCalledTimes(6);
-  expect(scene.setEmployeeAppearance).toHaveBeenCalledWith(
-    "studio-2",
-    expect.objectContaining({ ...MEASURE_PROPS, shape: "mini" }),
-  );
+  staff.forEach((id, index) => {
+    expect(scene.setEmployeeAppearance).toHaveBeenCalledWith(
+      id,
+      expect.objectContaining({ ...props, shape: studioShapes[index] }),
+    );
+  });
 });
 
 it("summarizes render times and rejects GPU results from devices without the timer", () => {
