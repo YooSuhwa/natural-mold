@@ -215,7 +215,10 @@ export function createJellyHand(material, side, character) {
     lastTarget.copy(target);
     repose(widthScale);
   }
+  function setYoung(on) {
+    shoulder.set(side * (on ? .365 : .34), on ? SHOULDER_Y - .02 : SHOULDER_Y, .276);
+  }
   function tipWorld(out) { return mount.localToWorld(out.copy(wrist).applyMatrix4(mesh.matrix)); }
   function palmWorld(out) { return mount.localToWorld(out.copy(palm).applyMatrix4(mesh.matrix)); }
-  return { mount, mesh, cuff, update, repose, limit, tipWorld, palmWorld };
+  return { mount, mesh, cuff, update, repose, limit, setYoung, tipWorld, palmWorld };
 }

@@ -1929,6 +1929,11 @@ export function mountOffice(
     setEmployeeAppearance(slotId: string, appearance: Appearance) {
       changeAppearance(seatIds.indexOf(slotId), appearance);
     },
+    setEmployeeYoung(slotId: string, on: boolean) {
+      const actor = cast[seatIds.indexOf(slotId)];
+      if (!actor || !("setYoung" in actor)) throw new Error("Missing studio employee");
+      actor.setYoung(on);
+    },
     resetEmployeeAppearance(slotId: string) {
       const index = seatIds.indexOf(slotId);
       if (index >= 0) changeAppearance(index, samples[index]);

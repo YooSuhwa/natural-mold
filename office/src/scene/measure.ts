@@ -1,7 +1,7 @@
 import { defaultAppearance } from "@moldy/room-client/appearance";
 import { mountOffice, staff, studioShapes } from "./view";
 
-export type MeasureMode = "mesh" | "props" | "props-office";
+export type MeasureMode = "mesh" | "props" | "props-office" | "young";
 
 export const MEASURE_PROPS = {
   top: "top-sunflower",
@@ -68,6 +68,7 @@ export async function measureScene(
         ...(mode === "props-office" ? OFFICE_PROPS : MEASURE_PROPS),
       }),
     );
+  if (mode === "young") staff.forEach((id) => scene.setEmployeeYoung(id, true));
   let interrupted = document.hidden;
   function interrupt() {
     interrupted = true;

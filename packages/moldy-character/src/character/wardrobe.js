@@ -607,6 +607,7 @@ export function createWardrobe(kit, body) {
     slot.clear();
     if (object && item !== "none") slot.add(object);
     slot.userData.item = item;
+    if (slot === slots.face) slot.userData.restY = object.position.y;
     slot.userData.prop = prop;
   }
   function recipeProp(name, item) {
@@ -695,6 +696,19 @@ export function createWardrobe(kit, body) {
           object.position.set(-0.035, 0.028, 0.035);
         }
         replace(slots.hand, app.hand, object, prop);
+      }
+    },
+    adjust(kind, value) {
+      if (kind === "crown") {
+        const crown = slots.head.children[0];
+        crown.rotation.z = value;
+        crown.position.set(Math.sin(value), 1 - Math.cos(value), 0);
+      } else if (kind === "glasses") {
+        slots.face.children[0].position.y = slots.face.userData.restY + value;
+      } else if (kind === "mug") {
+        const mug = slots.hand.children[0];
+        mug.rotation.x = -0.3 - 0.38 * value;
+        mug.position.set(value ? -0.107 * value : 0, 0.042 * value, 0);
       }
     },
     sway(angle) {

@@ -38,3 +38,5 @@ export { GESTURES, type Gesture, type GestureCurve } from "./motion/gestures";
 export { type LoginReaction } from "./motion/login";
 export { type GazeSource, type GazeTarget } from "./motion/gaze";
 export * from "./login-poses";
+export { STATES, type ConversationState } from "./motion/states";
+export { HABIT_DURATION, wornHabit, type GearHabit, type GearSlot } from "./motion/habits";

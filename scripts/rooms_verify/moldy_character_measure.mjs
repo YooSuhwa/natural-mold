@@ -70,7 +70,7 @@ async function run(base, out, mode = "gpu") {
 }
 
 const CONFIGURATIONS = ["mesh", "props"];
-const CANDIDATE_CONFIGURATIONS = [...CONFIGURATIONS, "props-office"];
+const CANDIDATE_CONFIGURATIONS = [...CONFIGURATIONS, "props-office", "young"];
 const DONE = ["측정이 끝났습니다.", "Measurements complete."];
 const WINDOW = { pixels: "1256x468", staffCount: 6 };
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));

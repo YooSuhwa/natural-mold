@@ -31,6 +31,8 @@ function interpAtY(arr, y) {
 export const radiusAt = (y) => interpAtY(BODY.rs, y);
 export const mouthHeight = 0.485;
 export const eyeHeight = 0.6;
+export const faceDrop = 0.044;
+export const cheekWidth = 1.08;
 export function bodyGeometry() { return new THREE.LatheGeometry(BODY.pts, 56, -Math.PI, Math.PI * 2); }
 
 const TEX_W = 1024, TEX_H = 512;
@@ -48,7 +50,7 @@ function hexMix(a, b, t) {
   return '#' + ca.lerp(cb, t).getHexString();
 }
 const INK = '#2a1a12';
-function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
+function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0, young }) {
   const at = (X, Y, fn) => {
     const p = surf(X, Y);
     ctx.save(); ctx.translate(p.cx, p.cy); ctx.scale(p.sx, -p.sy); fn(); ctx.restore();
@@ -77,15 +79,21 @@ function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
   const flat = (w = 0.035) => { ctx.beginPath(); ctx.moveTo(-w, 0); ctx.lineTo(w, 0); stroke(0.02); };
   const oMouth = (r = 0.028) => { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); stroke(0.02); };
 
-  const EY = eyeHeight, EX = 0.17, MY = mouthHeight;
+  const drop = young ? faceDrop : 0;
+  const EY = eyeHeight - drop, EX = 0.17, MY = mouthHeight - drop;
   const blushA = expr === 'happy' || expr === 'wink' ? .40 : .26;
-  for (const s of [-1, 1]) at(s * 0.3, 0.52, () => {
+  for (const s of [-1, 1]) at(s * 0.3, 0.52 - drop, () => {
+    if (young) ctx.scale(1.15, 1.24);
     ctx.scale(1,.56);
     const pink=ctx.createRadialGradient(0,0,.003,0,0,.082);
     pink.addColorStop(0,`rgba(244,145,140,${blushA})`); pink.addColorStop(1,'rgba(244,145,140,0)');
     ctx.fillStyle=pink;ctx.fillRect(-.084,-.084,.168,.168);
   });
-  const eyes = (fn) => { for (const side of [-1,1]) at(side*EX+gazeX*.035, EY+gazeY*.026, () => fn(side)); };
+  const eye = (x, y, fn) => at(x, y, () => {
+    if (young) ctx.scale(1.16 / cheekWidth, 1.16);
+    fn();
+  });
+  const eyes = (fn) => { for (const side of [-1,1]) eye(side*EX+gazeX*.035, EY+gazeY*.026, () => fn(side)); };
   const mouth = (fn) => at(0, MY, fn);
   const dotsOrBlink = () => eyes(() => (blink ? closed() : dot()));
 
@@ -110,13 +118,13 @@ function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
     case 'error': eyes(cross); mouth(wavy); break;
     case 'sleep': eyes(closed); mouth(() => oMouth(0.018)); break;
     case 'loading': eyes((s) => spiral(t * 6 * s)); mouth(() => flat(0.025)); break;
-    case 'wink': at(-EX, EY, caret); at(EX, EY, () => dot()); mouth(() => openSmile(0.06)); break;
+    case 'wink': eye(-EX, EY, caret); eye(EX, EY, () => dot()); mouth(() => openSmile(0.06)); break;
     default: dotsOrBlink(); mouth(() => smile());
   }
 }
 
 
-export function paintFace(canvas, base, blink = false, expression = 'neutral', elapsed = 0, gazeX = 0, gazeY = 0) {
+export function paintFace(canvas, base, blink = false, expression = 'neutral', elapsed = 0, gazeX = 0, gazeY = 0, young = false) {
   if (canvas.width !== TEX_W) canvas.width = TEX_W;
   if (canvas.height !== TEX_H) canvas.height = TEX_H;
   const ctx = canvas.getContext('2d');
@@ -131,5 +139,5 @@ export function paintFace(canvas, base, blink = false, expression = 'neutral', e
     for (const [u, v, r] of [[0.15, 0.62, 9], [0.82, 0.55, 12], [0.7, 0.8, 7], [0.3, 0.85, 10], [0.95, 0.7, 6], [0.05, 0.75, 8]]) {
       ctx.beginPath(); ctx.arc(u * TEX_W, v * TEX_H, r, 0, Math.PI * 2); ctx.fill();
     }
-    drawFace(ctx, expression, {blink, t: elapsed, gazeX, gazeY});
+    drawFace(ctx, expression, {blink, t: elapsed, gazeX, gazeY, young});
 }

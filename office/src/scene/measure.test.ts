@@ -45,6 +45,7 @@ function startMeasurement(
       gpuDropped: 0,
       gpuPending: 0,
     }),
+    setEmployeeYoung: vi.fn(),
     setEmployeeAppearance: vi.fn(),
     diagnostics: () => ({
       contextsIntact,
@@ -121,11 +122,13 @@ it("withholds GPU render time when fewer than 90 percent of frames have a valid 
 
 it.each([
   ["props", MEASURE_PROPS],
+  ["young", MEASURE_PROPS],
   ["props-office", { top: "flower", head: "crown", face: "glasses", neck: "bell", hand: "pea-pod-cushion" }],
 ] as const)("dresses each of the six staff members with their own shape in %s", async (mode, props) => {
   const { result, scene } = startMeasurement(true, mode);
   await expect(result).resolves.toMatchObject({ mode });
   expect(scene.setEmployeeAppearance).toHaveBeenCalledTimes(6);
+  expect(scene.setEmployeeYoung.mock.calls).toEqual(mode === "young" ? staff.map((id) => [id, true]) : []);
   staff.forEach((id, index) => {
     expect(scene.setEmployeeAppearance).toHaveBeenCalledWith(
       id,
