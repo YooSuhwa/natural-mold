@@ -214,6 +214,9 @@ it('keeps the access trigger focused but inert until the confirmed change finish
   }
   expect(await menu(/액세스 · 기본 액세스/)).toHaveFocus()
   expect(trigger).not.toHaveAttribute('aria-disabled', 'true')
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  expect(trigger).toHaveFocus()
   await user.keyboard('{Enter}')
   expect(await screen.findByRole('menu')).toBeInTheDocument()
   expect(writes(put)).toHaveLength(1)

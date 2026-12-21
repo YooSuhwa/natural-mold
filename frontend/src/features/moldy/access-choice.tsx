@@ -185,6 +185,9 @@ export function AccessChoice({
             />
           }
           aria-disabled={busy || undefined}
+          onMouseDown={(event) => {
+            if (busy) event.preventBaseUIHandler()
+          }}
           aria-describedby={id}
           aria-label={t('name') + ' · ' + t(mode)}
         >
