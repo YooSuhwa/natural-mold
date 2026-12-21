@@ -1,10 +1,12 @@
 import type { Recipe } from "../recipe-builder";
 import * as faceAviator from "./face/aviator";
 import * as faceBrowline from "./face/browline";
+import * as faceButterflyClip from "./face/butterfly-clip";
 import * as faceCateye from "./face/cateye";
 import * as faceGinghamPatch from "./face/gingham-patch";
 import * as faceHalfmoon from "./face/halfmoon";
 import * as faceHoneycomb from "./face/honeycomb";
+import * as faceKittenPaint from "./face/kitten-paint";
 import * as faceLabshield from "./face/labshield";
 import * as faceLapidary from "./face/lapidary";
 import * as faceOrbital from "./face/orbital";
@@ -51,13 +53,19 @@ import * as headSwimCap from "./head/swim-cap";
 import * as headTasselSquare from "./head/tassel-square";
 import * as headTowelCoils from "./head/towel-coils";
 import * as headVelvetTopper from "./head/velvet-topper";
+import * as neckBerryKerchief from "./neck/berry-kerchief";
 import * as neckClinicStethoscope from "./neck/clinic-stethoscope";
 import * as neckCoinPouch from "./neck/coin-pouch";
+import * as neckCometMedal from "./neck/comet-medal";
+import * as neckDesertBolo from "./neck/desert-bolo";
 import * as neckFieldBinoculars from "./neck/field-binoculars";
 import * as neckFilmCamera from "./neck/film-camera";
 import * as neckLibraryPass from "./neck/library-pass";
+import * as neckPetalCollar from "./neck/petal-collar";
 import * as neckPocketWatch from "./neck/pocket-watch";
 import * as neckPostalSatchel from "./neck/postal-satchel";
+import * as neckRiverPearls from "./neck/river-pearls";
+import * as neckTidelineCollar from "./neck/tideline-collar";
 import * as neckWatercolourApron from "./neck/watercolour-apron";
 import * as topAcorn from "./top/top-acorn";
 import * as topBells from "./top/top-bells";
@@ -130,6 +138,8 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "face/peach-petals": facePeachPetals.recipe,
   "face/orbital": faceOrbital.recipe,
   "face/gingham-patch": faceGinghamPatch.recipe,
+  "face/kitten-paint": faceKittenPaint.recipe,
+  "face/butterfly-clip": faceButterflyClip.recipe,
   "neck/clinic-stethoscope": neckClinicStethoscope.recipe,
   "neck/field-binoculars": neckFieldBinoculars.recipe,
   "neck/film-camera": neckFilmCamera.recipe,
@@ -138,6 +148,12 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "neck/postal-satchel": neckPostalSatchel.recipe,
   "neck/watercolour-apron": neckWatercolourApron.recipe,
   "neck/coin-pouch": neckCoinPouch.recipe,
+  "neck/berry-kerchief": neckBerryKerchief.recipe,
+  "neck/tideline-collar": neckTidelineCollar.recipe,
+  "neck/petal-collar": neckPetalCollar.recipe,
+  "neck/river-pearls": neckRiverPearls.recipe,
+  "neck/desert-bolo": neckDesertBolo.recipe,
+  "neck/comet-medal": neckCometMedal.recipe,
   "hand/brass-bell": handBrassBell.recipe,
   "hand/field-journal": handFieldJournal.recipe,
   "hand/folding-rule": handFoldingRule.recipe,

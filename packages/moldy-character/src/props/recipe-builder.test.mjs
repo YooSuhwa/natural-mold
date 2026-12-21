@@ -13,7 +13,7 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const recipes = join(here, "../../legacy/recipes");
 const slotFiles = ["hats.js", "faces.js", "necks.js", "tops.js", "hands.js"];
 const ARRAYS = ["positions", "normals", "colors", "materials"];
-const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "top/top-lavender", "top/top-cherries", "top/top-mandarin", "top/top-acorn", "top/top-peach", "top/top-strawberry", "top/top-paper-crane", "head/paper-skiff", "face/aviator", "face/cateye", "face/browline", "face/honeycomb", "face/swim-goggles", "face/peach-petals", "face/orbital", "face/gingham-patch", "hand/folding-rule", "hand/sand-timer"]);
+const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "top/top-lavender", "top/top-cherries", "top/top-mandarin", "top/top-acorn", "top/top-peach", "top/top-strawberry", "top/top-paper-crane", "head/paper-skiff", "face/aviator", "face/cateye", "face/browline", "face/honeycomb", "face/swim-goggles", "face/peach-petals", "face/orbital", "face/gingham-patch", "face/kitten-paint", "face/butterfly-clip", "hand/folding-rule", "hand/sand-timer"]);
 
 function legacyWardrobe() {
   const window = {};
@@ -91,6 +91,8 @@ const REVISED_SHAPES = {
   "face/peach-petals": [1296, "f00ace0c3115aa7df71a0ffebcf50f981464e220cfc8c6fb7cb56d6dafdf551f"],
   "face/orbital": [1244, "ed25e259d7d9af3cef24cd2c3aabfe0fd740872fb402ff6b0c5d5ea3e6ce0de5"],
   "face/gingham-patch": [1332, "818e340dde1625884ed5b899ec8b34d6f0774be245bf32b956379b44f1d486a9"],
+  "face/kitten-paint": [976, "ad3ddc36414f8071fcfe3b2491fe109d3cc1b990dd6b242caaf59027284cd3b1"],
+  "face/butterfly-clip": [1360, "2cf5e13da1c33a6e6e8e8ca95d3a3771a33a7bea04358d078e8d5e80dfa37bed"],
 };
 
 const NEW_SHAPES = {

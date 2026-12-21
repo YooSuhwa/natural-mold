@@ -82,6 +82,8 @@ OfficeFace = Literal[
     "peach-petals",
     "orbital",
     "gingham-patch",
+    "kitten-paint",
+    "butterfly-clip",
 ]
 
 OfficeNeck = Literal[
@@ -98,6 +100,12 @@ OfficeNeck = Literal[
     "clinic-stethoscope",
     "pocket-watch",
     "coin-pouch",
+    "berry-kerchief",
+    "tideline-collar",
+    "petal-collar",
+    "river-pearls",
+    "desert-bolo",
+    "comet-medal",
 ]
 
 OfficeHand = Literal[
@@ -226,6 +234,8 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "peach-petals": ("살구꽃 볼 장식", "general"),
         "orbital": ("궤도별 볼 장식", "general"),
         "gingham-patch": ("격자 반창고", "general"),
+        "kitten-paint": ("고양이 분장", "general"),
+        "butterfly-clip": ("나비 옆핀", "general"),
     },
     "neck": {
         "bowtie": ("보타이", "office"),
@@ -240,6 +250,12 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "clinic-stethoscope": ("청진기", "work"),
         "pocket-watch": ("회중시계", "work"),
         "coin-pouch": ("동전 주머니", "work"),
+        "berry-kerchief": ("산딸기 반다나", "general"),
+        "tideline-collar": ("물결 세일러 칼라", "general"),
+        "petal-collar": ("크림 꽃잎 칼라", "general"),
+        "river-pearls": ("조약돌 진주 목걸이", "general"),
+        "desert-bolo": ("터키석 볼로타이", "general"),
+        "comet-medal": ("혜성 완주 메달", "general"),
     },
     "hand": {
         "book": ("책", "office"),

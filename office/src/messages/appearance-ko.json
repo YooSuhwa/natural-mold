@@ -117,7 +117,9 @@
       "halfmoon": "반달 독서경",
       "labshield": "실험실 보안경",
       "lapidary": "세공사 루페",
-      "stage-mic": "무대용 헤드 마이크"
+      "stage-mic": "무대용 헤드 마이크",
+      "kitten-paint": "고양이 분장",
+      "butterfly-clip": "나비 옆핀"
     },
     "neck": {
       "none": "없음",
@@ -132,7 +134,13 @@
       "watercolour-apron": "물감 앞치마",
       "clinic-stethoscope": "청진기",
       "pocket-watch": "회중시계",
-      "coin-pouch": "동전 주머니"
+      "coin-pouch": "동전 주머니",
+      "berry-kerchief": "산딸기 반다나",
+      "tideline-collar": "물결 세일러 칼라",
+      "petal-collar": "크림 꽃잎 칼라",
+      "river-pearls": "조약돌 진주 목걸이",
+      "desert-bolo": "터키석 볼로타이",
+      "comet-medal": "혜성 완주 메달"
     },
     "hand": {
       "none": "없음",

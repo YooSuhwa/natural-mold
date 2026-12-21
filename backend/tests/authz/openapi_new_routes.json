@@ -66480,7 +66480,9 @@
             "swim-goggles",
             "peach-petals",
             "orbital",
-            "gingham-patch"
+            "gingham-patch",
+            "kitten-paint",
+            "butterfly-clip"
           ],
           "title": "Face",
           "type": "string"
@@ -66569,7 +66571,13 @@
             "watercolour-apron",
             "clinic-stethoscope",
             "pocket-watch",
-            "coin-pouch"
+            "coin-pouch",
+            "berry-kerchief",
+            "tideline-collar",
+            "petal-collar",
+            "river-pearls",
+            "desert-bolo",
+            "comet-medal"
           ],
           "title": "Neck",
           "type": "string"

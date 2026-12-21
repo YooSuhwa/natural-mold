@@ -639,6 +639,24 @@
       "review": "5e-3"
     },
     {
+      "slot": "face",
+      "id": "kitten-paint",
+      "ko": "고양이 분장",
+      "en": "Kitten face paint",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "face",
+      "id": "butterfly-clip",
+      "ko": "나비 옆핀",
+      "en": "Butterfly hair clip",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
       "slot": "neck",
       "id": "bowtie",
       "ko": "보타이",
@@ -745,6 +763,60 @@
       "category": "work",
       "source": "new",
       "review": "5d-1"
+    },
+    {
+      "slot": "neck",
+      "id": "berry-kerchief",
+      "ko": "산딸기 반다나",
+      "en": "Raspberry bandana",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "tideline-collar",
+      "ko": "물결 세일러 칼라",
+      "en": "Wave sailor collar",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "petal-collar",
+      "ko": "크림 꽃잎 칼라",
+      "en": "Cream petal collar",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "river-pearls",
+      "ko": "조약돌 진주 목걸이",
+      "en": "Pebble pearl necklace",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "desert-bolo",
+      "ko": "터키석 볼로타이",
+      "en": "Turquoise bolo tie",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
+    },
+    {
+      "slot": "neck",
+      "id": "comet-medal",
+      "ko": "혜성 완주 메달",
+      "en": "Comet finisher’s medal",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-4"
     },
     {
       "slot": "hand",

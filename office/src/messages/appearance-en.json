@@ -117,7 +117,9 @@
       "halfmoon": "Half-moon reading glasses",
       "labshield": "Lab safety goggles",
       "lapidary": "Jeweller’s loupe",
-      "stage-mic": "Headset microphone"
+      "stage-mic": "Headset microphone",
+      "kitten-paint": "Kitten face paint",
+      "butterfly-clip": "Butterfly hair clip"
     },
     "neck": {
       "none": "None",
@@ -132,7 +134,13 @@
       "watercolour-apron": "Paint apron",
       "clinic-stethoscope": "Stethoscope",
       "pocket-watch": "Pocket watch",
-      "coin-pouch": "Coin pouch"
+      "coin-pouch": "Coin pouch",
+      "berry-kerchief": "Raspberry bandana",
+      "tideline-collar": "Wave sailor collar",
+      "petal-collar": "Cream petal collar",
+      "river-pearls": "Pebble pearl necklace",
+      "desert-bolo": "Turquoise bolo tie",
+      "comet-medal": "Comet finisher’s medal"
     },
     "hand": {
       "none": "None",

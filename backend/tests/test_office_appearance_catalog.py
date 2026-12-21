@@ -146,8 +146,17 @@ GENERAL: dict[str, tuple[str, ...]] = {
         "peach-petals",
         "orbital",
         "gingham-patch",
+        "kitten-paint",
+        "butterfly-clip",
     ),
-    "neck": (),
+    "neck": (
+        "berry-kerchief",
+        "tideline-collar",
+        "petal-collar",
+        "river-pearls",
+        "desert-bolo",
+        "comet-medal",
+    ),
     "hand": (),
 }
 
