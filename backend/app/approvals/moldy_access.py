@@ -34,6 +34,7 @@ type Action = Literal[
 DRAFT: Final = "moldy_save_private_draft"
 DRAFT_REF: Final = ToolRef(builtin_key(DRAFT), DRAFT)
 DRAFT_VERSION: Final = "private-text-v1"
+DRAFT_DESTINATION: Final = "own-main-text-copy"
 DRAFT_RISK: Final = ToolRiskLevel.WRITE_INTERNAL
 READ_ACTIONS: Final = frozenset({"chat", "read", "cancel", "mark_read", "reject", "pause"})
 

@@ -5,7 +5,13 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select
 
-from app.approvals.moldy_access import DRAFT, DRAFT_VERSION, draft_decision, intersect
+from app.approvals.moldy_access import (
+    DRAFT,
+    DRAFT_DESTINATION,
+    DRAFT_VERSION,
+    draft_decision,
+    intersect,
+)
 from app.approvals.tool_modes import ToolApprovalPlan
 from app.chat_recovery.receipts import ToolDispatch, ToolRecoveryBlocked, reserve_dispatch
 from app.exceptions import ConflictError
@@ -39,6 +45,7 @@ def test_no_device_is_selected_by_account_or_model_choice():
     assert SAMPLES["grant"] == {
         "action_id": DRAFT,
         "action_version": DRAFT_VERSION,
+        "destination": DRAFT_DESTINATION,
         "preview_seconds": PREVIEW_TTL.total_seconds(),
         "expires_seconds": GRANT_TTL.total_seconds(),
     }

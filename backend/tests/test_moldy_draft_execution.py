@@ -205,6 +205,27 @@ async def test_recheck_at_effect_boundary(db, client, queue, ready, accounts, mo
     assert not await db.scalar(select(PrivateDraft.id))
 
 
+@pytest.mark.parametrize(
+    ("field", "revision"),
+    [("DRAFT_DESTINATION", "another-workspace"), ("DRAFT_VERSION", "private-text-next")],
+)
+async def test_copy_destination_and_tool_revision_remain_pinned_until_effect(
+    db, client, queue, ready, monkeypatch, field, revision
+):
+    from app.services import moldy_access_state
+
+    _, fence = await start(db, client, queue, ready)
+    active = await fresh(client)
+    assert active["access"]["effective"] == "full"
+    monkeypatch.setattr(moldy_access_state, field, revision)
+    changed = await fresh(client)
+    assert changed["access"]["revision"] != active["access"]["revision"]
+    assert changed["access"]["effective"] == "standard"
+    assert changed["access"]["reason"] == "revoked"
+    assert not (await invoke(fence)).get("saved")
+    assert await db.scalar(select(PrivateDraft.id)) is None
+
+
 @pytest.mark.parametrize("scenario", ["approve", "reject", "changed", "downgrade"])
 async def test_standard_requires_exact_verified_approval(db, client, queue, ready, scenario):
     run, _ = await start(db, client, queue, ready, full=False)

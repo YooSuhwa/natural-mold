@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.approvals import overrides, tool_grants
 from app.approvals.moldy_access import (
     DRAFT,
+    DRAFT_DESTINATION,
     DRAFT_REF,
     DRAFT_VERSION,
     DraftDecision,
@@ -192,7 +193,7 @@ async def policy_for(
         [
             DRAFT_REF.key,
             DRAFT_VERSION,
-            "own-main-text-copy",
+            DRAFT_DESTINATION,
             str(ctx.user_id),
             str(ctx.tenant_id),
             str(ctx.org_id),

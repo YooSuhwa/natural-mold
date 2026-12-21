@@ -246,6 +246,33 @@ async def test_selected_tool_and_bound_session_cannot_be_replaced(ready, account
     ).status_code == 404
 
 
+@pytest.mark.parametrize("field", ["account_id", "target_id", "destination", "action_version"])
+async def test_web_cannot_replace_server_selected_copy_scope(db, client, ready, field):
+    update = await prepare(client, ready)
+    supplied = {field: str(uuid4())}
+    preview = {**scope(ready), "action_ids": [DRAFT], **supplied}
+    assert (await client.post(PREVIEW, json=preview)).status_code == 422
+    assert (await client.put(ACCESS, json={**update, **supplied})).status_code == 422
+    assert (await fresh(client))["access"] == ready["access"]
+    assert await db.scalar(select(AccessSession.confirmed_at)) is None
+    assert (await apply(client, update))["effective"] == "full"
+
+
+@pytest.mark.parametrize(
+    ("field", "revision"),
+    [("DRAFT_DESTINATION", "another-workspace"), ("DRAFT_VERSION", "private-text-next")],
+)
+async def test_new_copy_scope_needs_a_fresh_preview(client, ready, monkeypatch, field, revision):
+    update = await prepare(client, ready)
+    monkeypatch.setattr(moldy_access_state, field, revision)
+    current = await fresh(client)
+    assert current["access"]["revision"] != ready["access"]["revision"]
+    for attempt in (update, {**update, **scope(current)}):
+        assert (await client.put(ACCESS, json=attempt)).status_code == 409
+    assert (await fresh(client))["access"]["effective"] == "standard"
+    assert (await apply(client, await prepare(client, current)))["effective"] == "full"
+
+
 async def test_stricter_company_and_model_changes_invalidate_approval(client, db, ready):
     body = await prepare(client, ready)
     await company_mode(db, "block")
