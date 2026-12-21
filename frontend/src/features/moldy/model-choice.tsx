@@ -160,7 +160,7 @@ export function MainModelChoice({
           side="top"
           align="start"
           alignItemWithTrigger={false}
-          className="w-fit max-w-full"
+          className="w-fit max-w-full data-closed:hidden"
         >
           {options.map((item) => (
             <SelectItem

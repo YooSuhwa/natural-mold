@@ -5,6 +5,7 @@ A signed-in user starts a conversation on the home page and returns to the same 
 ## Sub-features
 
 - Empty home at 320, 390, 768 and 1440 pixels with one model and access selector in the composer.
+- Closing the model and access menus with Escape preserves forward and reverse tab order on first entry and after restoring a conversation.
 - Read-only selection before first send, confirmation when returning to standard, and an unchanged draft.
 - First message, reply, reload and follow-up on the same main conversation.
 - Queue edit capability and three Office skill states match the owner response. Opening the document panel submits no command.

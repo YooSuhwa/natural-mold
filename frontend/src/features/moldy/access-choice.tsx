@@ -198,7 +198,7 @@ export function AccessChoice({
         <span id={id} className="sr-only">
           {t(`${mode}Help`)} {until || (!allowed && t(why))}
         </span>
-        <DropdownMenuContent side="top" className="w-72 max-w-full p-1">
+        <DropdownMenuContent side="top" className="w-72 max-w-full p-1 data-closed:hidden">
           {(['read_only', 'standard', 'full'] as const).map((next) => {
             const ItemIcon = icons[next]
             const raising = next === 'full' || (next === 'standard' && mode === 'read_only')

@@ -126,7 +126,7 @@ function Model({
             side="top"
             align="start"
             alignItemWithTrigger={false}
-            className="w-fit max-w-full"
+            className="w-fit max-w-full data-closed:hidden"
           >
             <SelectItem value="auto" className="min-h-11 whitespace-normal break-words">
               {copy('auto')} · {current.display_name}

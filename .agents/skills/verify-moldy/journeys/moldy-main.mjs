@@ -29,6 +29,7 @@ export default async function ({
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
     await controls.check("standard");
+    await controls.keyboard("standard");
     await step("home-" + width);
   }
   const browse = page.getByRole("button", { name: t.search, exact: true });
@@ -77,6 +78,7 @@ export default async function ({
   await expect(assistant).toHaveCount(1, { timeout: 30000 });
   expect(commands).toHaveLength(1);
   await controls.check("standard");
+  await controls.keyboard("standard");
   await step("restored");
   const composer = page
     .locator('textarea[data-moldy-composer-input="true"]')

@@ -17,6 +17,28 @@ export function mainComposer({ page, messages, api, expect }) {
     await expect(access(mode)).toBeVisible({ timeout: 15000 });
     await expect(bar).toHaveAttribute("aria-busy", "false", { timeout: 15000 });
   }
+  async function keyboard(mode) {
+    const model = bar.getByRole("combobox", { name: t.model });
+    const button = access(mode);
+    await expect(model).toBeEnabled();
+    await model.focus();
+    await page.keyboard.press("Enter");
+    const choices = page.getByRole("listbox");
+    await expect(choices).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(model).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(choices).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await page.keyboard.press("Enter");
+    const modes = page.getByRole("menu");
+    await expect(modes).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(button).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(modes).toHaveCount(0);
+    await expect(model).toBeFocused();
+  }
   async function change(next) {
     const previous = next === "read_only" ? "standard" : "read_only";
     const home = () => api.get("/api/moldy/home");
@@ -109,5 +131,5 @@ export function mainComposer({ page, messages, api, expect }) {
     const after = await api.get("/api/moldy/home");
     expect(after.model_selection).toBe(before.model_selection);
   }
-  return { check, change, cancelModel };
+  return { check, change, cancelModel, keyboard };
 }
