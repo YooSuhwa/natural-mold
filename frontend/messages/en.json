@@ -2772,7 +2772,14 @@
             "laptop": "Laptop",
             "paper-fan": "Folding paper fan",
             "watering-can": "Garden watering can",
-            "tulip-bouquet": "Tulip bouquet"
+            "tulip-bouquet": "Tulip bouquet",
+            "potted-succulent": "Potted succulent",
+            "firefly-jar": "Firefly jar",
+            "camp-lantern": "Cabin lantern",
+            "small-ukulele": "Ukulele",
+            "soft-serve": "Strawberry soft-serve cone",
+            "wood-tambourine": "Wooden tambourine",
+            "picnic-basket": "Picnic basket"
           }
         }
       },

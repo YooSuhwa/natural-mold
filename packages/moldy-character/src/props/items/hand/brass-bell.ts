@@ -1,12 +1,7 @@
 import type { Recipe } from "../../recipe-builder";
+import { onAxis } from "../shapes";
 
 export const studio = "hand/brass-bell";
-
-function onAxis(origin: number[], angle: number, x: number, y: number, z: number) {
-  const cs = Math.cos(angle),
-    sn = Math.sin(angle);
-  return [origin[0] + cs * x - sn * y, origin[1] + sn * x + cs * y, origin[2] + z];
-}
 
 export const recipe: Recipe = (g) => {
   const base = [-0.151, -0.163, 0.278],

@@ -166,6 +166,13 @@ GENERAL: dict[str, tuple[str, ...]] = {
         "paper-fan",
         "watering-can",
         "tulip-bouquet",
+        "potted-succulent",
+        "firefly-jar",
+        "camp-lantern",
+        "small-ukulele",
+        "soft-serve",
+        "wood-tambourine",
+        "picnic-basket",
     ),
 }
 

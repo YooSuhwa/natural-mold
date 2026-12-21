@@ -66522,7 +66522,14 @@
             "laptop",
             "paper-fan",
             "watering-can",
-            "tulip-bouquet"
+            "tulip-bouquet",
+            "potted-succulent",
+            "firefly-jar",
+            "camp-lantern",
+            "small-ukulele",
+            "soft-serve",
+            "wood-tambourine",
+            "picnic-basket"
           ],
           "title": "Hand",
           "type": "string"

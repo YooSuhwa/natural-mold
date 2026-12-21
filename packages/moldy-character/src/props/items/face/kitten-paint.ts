@@ -18,8 +18,8 @@ const nose = path(
 ).slice(0, -1);
 
 export const recipe: Recipe = (tools) => {
-  const b = cheek(0.02, 0.477, 0.013, officeFace);
-  laid(grown(tools, b.origin, GROW), b, nose, 0.014, 0.004, clay, "matte");
+  const b = cheek(faceX, 0.53, 0.013, officeFace);
+  laid(grown(tools, b.origin, 1.2), b, nose, 0.014, 0.004, clay, "matte");
   for (const s of sides) {
     const p = cheek(faceX + s * 0.429, 0.411, 0.014, officeFace);
     const g = grown(tools, p.origin, GROW);

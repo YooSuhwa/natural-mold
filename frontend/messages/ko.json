@@ -2772,7 +2772,14 @@
             "laptop": "노트북",
             "paper-fan": "접이식 부채",
             "watering-can": "정원 물뿌리개",
-            "tulip-bouquet": "튤립 꽃다발"
+            "tulip-bouquet": "튤립 꽃다발",
+            "potted-succulent": "다육이 화분",
+            "firefly-jar": "반딧불 유리병",
+            "camp-lantern": "오두막 랜턴",
+            "small-ukulele": "우쿨렐레",
+            "soft-serve": "딸기 소프트콘",
+            "wood-tambourine": "나무 탬버린",
+            "picnic-basket": "소풍 바구니"
           }
         }
       },

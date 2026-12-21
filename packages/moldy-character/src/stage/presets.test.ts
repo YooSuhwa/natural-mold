@@ -1,3 +1,4 @@
+import { mouthHeight, radiusAt } from "../character/surface";
 import * as T from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAppearance } from "../appearance";
@@ -443,4 +444,49 @@ describe("avatar stage", () => {
     expect(renderer.draws).toBe(1);
     stage.dispose();
   });
+});
+
+it.each(["editor", "avatar"] as const)("keeps the raised tulips clear of the smile in the %s camera", preset => {
+  const stage = createStage(preset, fakeCanvas().canvas, { size: { width: 512, height: 512 }, time: 0.5, manual: true });
+  try {
+    for (const shape of ["normal", "tall", "chubby", "mini"] as const) {
+      const actor = stage.show("smile", { ...defaultAppearance("smile"), shape, hand: "tulip-bouquet" });
+      actor.holdUp(true);
+      stage.setExpression("happy");
+      stage.render();
+      const camera = renderers[0].camera!;
+      camera.updateMatrixWorld(true);
+      actor.root.updateMatrixWorld(true);
+      const hand = actor.root.getObjectByName("wardrobe-hand")!;
+      const smile = new T.Box3();
+      for (const y of [mouthHeight, mouthHeight - 0.07]) {
+        const radius = radiusAt(y);
+        for (const x of [-0.07, 0, 0.07]) {
+          const lip = new T.Vector3(x, y, Math.sqrt(radius * radius - x * x));
+          smile.expandByPoint(hand.parent!.localToWorld(lip).project(camera));
+        }
+      }
+      smile.min.z = -1;
+      const triangle = new T.Triangle();
+      let count = 0;
+      let covered = 0;
+      hand.traverseVisible(node => {
+        if (!(node instanceof T.Mesh)) return;
+        const vertices = node.geometry.getAttribute("position");
+        const index = node.geometry.index;
+        const matrix = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).multiply(node.matrixWorld);
+        for (let i = 0; i < (index?.count ?? vertices.count); i += 3) {
+          triangle.a.fromBufferAttribute(vertices, index?.getX(i) ?? i).applyMatrix4(matrix);
+          triangle.b.fromBufferAttribute(vertices, index?.getX(i + 1) ?? i + 1).applyMatrix4(matrix);
+          triangle.c.fromBufferAttribute(vertices, index?.getX(i + 2) ?? i + 2).applyMatrix4(matrix);
+          count++;
+          if (smile.intersectsTriangle(triangle)) covered++;
+        }
+      });
+      expect(count).toBeGreaterThan(0);
+      expect.soft(covered, shape).toBe(0);
+    }
+  } finally {
+    stage.dispose();
+  }
 });

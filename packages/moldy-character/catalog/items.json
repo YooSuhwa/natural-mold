@@ -272,7 +272,8 @@
       "source": "office",
       "review": null,
       "incompatible": [
-        "face/stage-mic"
+        "face/stage-mic",
+        "neck/watercolour-apron"
       ]
     },
     {
@@ -318,7 +319,10 @@
       "en": "Beanie",
       "category": "office",
       "source": "office",
-      "review": null
+      "review": null,
+      "incompatible": [
+        "face/cateye"
+      ]
     },
     {
       "slot": "head",
@@ -582,7 +586,10 @@
       "en": "Cat-eye glasses",
       "category": "general",
       "source": "studio",
-      "review": "5e-3"
+      "review": "5e-3",
+      "incompatible": [
+        "head/beanie"
+      ]
     },
     {
       "slot": "face",
@@ -735,7 +742,10 @@
       "en": "Paint apron",
       "category": "work",
       "source": "studio",
-      "review": "5b-2"
+      "review": "5b-2",
+      "incompatible": [
+        "head/headphones"
+      ]
     },
     {
       "slot": "neck",
@@ -1159,6 +1169,69 @@
       "category": "general",
       "source": "studio",
       "review": "5e-5"
+    },
+    {
+      "slot": "hand",
+      "id": "potted-succulent",
+      "ko": "다육이 화분",
+      "en": "Potted succulent",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "firefly-jar",
+      "ko": "반딧불 유리병",
+      "en": "Firefly jar",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "camp-lantern",
+      "ko": "오두막 랜턴",
+      "en": "Cabin lantern",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "small-ukulele",
+      "ko": "우쿨렐레",
+      "en": "Ukulele",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "soft-serve",
+      "ko": "딸기 소프트콘",
+      "en": "Strawberry soft-serve cone",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "wood-tambourine",
+      "ko": "나무 탬버린",
+      "en": "Wooden tambourine",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
+    },
+    {
+      "slot": "hand",
+      "id": "picnic-basket",
+      "ko": "소풍 바구니",
+      "en": "Picnic basket",
+      "category": "general",
+      "source": "studio",
+      "review": "5e-6"
     }
   ]
 }

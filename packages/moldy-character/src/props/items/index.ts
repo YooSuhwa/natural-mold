@@ -15,10 +15,12 @@ import * as faceStageMic from "./face/stage-mic";
 import * as faceSwimGoggles from "./face/swim-goggles";
 import * as handBrassBell from "./hand/brass-bell";
 import * as handCalculator from "./hand/calculator";
+import * as handCampLantern from "./hand/camp-lantern";
 import * as handChartBoard from "./hand/chart-board";
 import * as handClipboard from "./hand/clipboard";
 import * as handDeskCalendar from "./hand/desk-calendar";
 import * as handFieldJournal from "./hand/field-journal";
+import * as handFireflyJar from "./hand/firefly-jar";
 import * as handFoldedNewspaper from "./hand/folded-newspaper";
 import * as handFoldingRule from "./hand/folding-rule";
 import * as handFountainPen from "./hand/fountain-pen";
@@ -28,16 +30,21 @@ import * as handMegaphone from "./hand/megaphone";
 import * as handPadlock from "./hand/padlock";
 import * as handPaintPalette from "./hand/paint-palette";
 import * as handPaperFan from "./hand/paper-fan";
+import * as handPicnicBasket from "./hand/picnic-basket";
 import * as handPocketCassette from "./hand/pocket-cassette";
 import * as handPocketCompass from "./hand/pocket-compass";
+import * as handPottedSucculent from "./hand/potted-succulent";
 import * as handSandTimer from "./hand/sand-timer";
 import * as handSealedLetter from "./hand/sealed-letter";
+import * as handSmallUkulele from "./hand/small-ukulele";
 import * as handSmartphone from "./hand/smartphone";
+import * as handSoftServe from "./hand/soft-serve";
 import * as handStageMic from "./hand/stage-mic";
 import * as handTapeCutter from "./hand/tape-cutter";
 import * as handTrailMap from "./hand/trail-map";
 import * as handTulipBouquet from "./hand/tulip-bouquet";
 import * as handWateringCan from "./hand/watering-can";
+import * as handWoodTambourine from "./hand/wood-tambourine";
 import * as handWoodenStamp from "./hand/wooden-stamp";
 import * as headDragonBonnet from "./head/dragon-bonnet";
 import * as headFieldCap from "./head/field-cap";
@@ -193,4 +200,11 @@ export const RECIPE_ITEMS: Readonly<Record<string, Recipe>> = {
   "hand/paper-fan": handPaperFan.recipe,
   "hand/watering-can": handWateringCan.recipe,
   "hand/tulip-bouquet": handTulipBouquet.recipe,
+  "hand/potted-succulent": handPottedSucculent.recipe,
+  "hand/firefly-jar": handFireflyJar.recipe,
+  "hand/camp-lantern": handCampLantern.recipe,
+  "hand/small-ukulele": handSmallUkulele.recipe,
+  "hand/soft-serve": handSoftServe.recipe,
+  "hand/wood-tambourine": handWoodTambourine.recipe,
+  "hand/picnic-basket": handPicnicBasket.recipe,
 };

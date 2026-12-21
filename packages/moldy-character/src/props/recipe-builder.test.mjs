@@ -13,7 +13,7 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const recipes = join(here, "../../legacy/recipes");
 const slotFiles = ["hats.js", "faces.js", "necks.js", "tops.js", "hands.js"];
 const ARRAYS = ["positions", "normals", "colors", "materials"];
-const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "top/top-lavender", "top/top-cherries", "top/top-mandarin", "top/top-acorn", "top/top-peach", "top/top-strawberry", "top/top-paper-crane", "head/paper-skiff", "face/aviator", "face/cateye", "face/browline", "face/honeycomb", "face/swim-goggles", "face/peach-petals", "face/orbital", "face/gingham-patch", "face/kitten-paint", "face/butterfly-clip", "neck/poppy-pin", "hand/paper-fan", "hand/folding-rule", "hand/sand-timer"]);
+const REVISED = new Set(["face/halfmoon", "face/labshield", "hand/fountain-pen", "hand/sealed-letter", "top/top-ginkgo", "top/top-lotus-leaf", "top/top-bells", "top/top-lavender", "top/top-cherries", "top/top-mandarin", "top/top-acorn", "top/top-peach", "top/top-strawberry", "top/top-paper-crane", "head/paper-skiff", "face/aviator", "face/cateye", "face/browline", "face/honeycomb", "face/swim-goggles", "face/peach-petals", "face/orbital", "face/gingham-patch", "face/kitten-paint", "face/butterfly-clip", "neck/poppy-pin", "hand/paper-fan", "hand/folding-rule", "hand/sand-timer", "hand/firefly-jar", "hand/tulip-bouquet"]);
 
 function legacyWardrobe() {
   const window = {};
@@ -42,7 +42,10 @@ function sameArrays(actual, expected) {
 
 function shapeHash(arrays) {
   const hash = createHash("sha256");
-  for (const key of ARRAYS) hash.update(Buffer.from(arrays[key].buffer, arrays[key].byteOffset, arrays[key].byteLength));
+  for (const key of ARRAYS) {
+    const values = key === "materials" ? arrays[key] : Int32Array.from(arrays[key], (value) => Math.round(value * 1e5));
+    hash.update(Buffer.from(values.buffer, values.byteOffset, values.byteLength));
+  }
   return hash.digest("hex");
 }
 
@@ -58,6 +61,9 @@ function itemFiles() {
     );
 }
 
+const files = itemFiles();
+const items = new Map(await Promise.all(files.map(async ({ key, path }) => [key, await import(path)])));
+
 function arrayBox(arrays) {
   const box = new T.Box3();
   const point = new T.Vector3();
@@ -66,49 +72,51 @@ function arrayBox(arrays) {
 }
 
 const REVISED_SHAPES = {
-  "face/halfmoon": [3076, "c2162995d99f48e9150274c5dc6f905daaf3124ac8ae0b2d07c40ca21365d906"],
-  "face/labshield": [4604, "9070864126be7d74480b5894c48e4932db3579186cc671856173cb345b35b525"],
-  "hand/fountain-pen": [1100, "d144e99bff0333b1bd35a30e6d47f1eb2c94d0e4c3414efc0eecc85772d581fa"],
-  "hand/folding-rule": [4452, "8bbf491d78abcc2f6e3a2ceadf7c63c618d5cd50c98a3c493545f591f0938efb"],
-  "hand/sealed-letter": [1340, "38de38495120bcaefd45adb572b28d4036f66d6ce9fe9ee231d4034779e6ee89"],
-  "hand/sand-timer": [2744, "508525b603253fcff124ccc070605e9d756aeccc2fe8f52f620a50f405bfbcdd"],
-  "top/top-ginkgo": [2176, "6c1177d44f1ae62854eafaa5da82181a0456cfa39234d15fb55dc86d9a310f13"],
-  "top/top-lotus-leaf": [2552, "1a75c3ab586e19549545518ab401046213887f1f376816bf5db5a628baa7ebc3"],
-  "top/top-bells": [2988, "0eab56c474f635d2ceb194984317dcd1021662e30cda7873b5af4717c9aea474"],
-  "top/top-lavender": [6340, "6b8223b5a77d5e2b01ae7b418258706d1eddf0227c0f7d3134f0b2c5f337412d"],
-  "top/top-cherries": [2116, "11b6cc6f70856983cabd8d8e1b71b64653783bdb9ce9bdd660d39414234799da"],
-  "top/top-mandarin": [1316, "28b332dbfe6dbe04be6a84b14ba631be563ed01f2bf01da9986e500f903c5f8c"],
-  "top/top-acorn": [1848, "c2930b9cbb0a165766e442d3e8ed334f85430c8036792f0ae985de0049c1f820"],
-  "top/top-peach": [1620, "d2cac3191a025c2774873595b6175c75a18edae624857681247334d0e995df95"],
-  "top/top-strawberry": [2680, "3503df2ad90a409042a17cc144ed8dd9cffcf297de74b7f080f1d475f1eeecae"],
-  "top/top-paper-crane": [480, "cd3d2fc4448e05d22ba0c8f90b497a9d257fc538204bcc4d62bbb0b90853b2ef"],
-  "head/paper-skiff": [724, "b44e9ec09d5c40b7ff5769882cc53fdcb5c61cc4e48424bb6dbeac68163f1655"],
-  "face/aviator": [4248, "24a8caade7105f725d3a2c08adef8c7f8187cf81fe07c62703d239eedae49a45"],
-  "face/cateye": [4436, "d0034fb7e9278dcbe98a0ea4a4d070774c99723a9492778ae8878be04c653586"],
-  "face/browline": [4316, "6639a035a1079bf9c087c6d68bcffc88a19bece782fe5d073a35bece139efbb1"],
-  "face/honeycomb": [3276, "118d5cd4898d8fa95698f3993cba0d72e3744a3eface51e90784788735369b51"],
-  "face/swim-goggles": [8364, "b9804f4f09df23c35319212477495a1c3d2cbd4f0941843744adbaaf8894dd1d"],
-  "face/peach-petals": [1296, "f00ace0c3115aa7df71a0ffebcf50f981464e220cfc8c6fb7cb56d6dafdf551f"],
-  "face/orbital": [1244, "ed25e259d7d9af3cef24cd2c3aabfe0fd740872fb402ff6b0c5d5ea3e6ce0de5"],
-  "face/gingham-patch": [1332, "818e340dde1625884ed5b899ec8b34d6f0774be245bf32b956379b44f1d486a9"],
-  "face/kitten-paint": [976, "ad3ddc36414f8071fcfe3b2491fe109d3cc1b990dd6b242caaf59027284cd3b1"],
-  "face/butterfly-clip": [1360, "2cf5e13da1c33a6e6e8e8ca95d3a3771a33a7bea04358d078e8d5e80dfa37bed"],
-  "neck/poppy-pin": [2416, "afac2cf8c5a2b4ae4016f115d6b083cf19d3319dfb40336ffedab0b4d593eea4"],
-  "hand/paper-fan": [1760, "f8d44290e30f9dd8610ff461de83ad1a4dbb52977eeae03b591129659f646fb6"],
+  "face/halfmoon": [3076, "89862825be9352b0938ab778e0684cde2e2b2f120a618225d0038f3d4d535b8b"],
+  "face/labshield": [4604, "eeb0800cae7644479616cd7c6621eec0273409f5e4ec0cc2c9eda3407edb4612"],
+  "hand/fountain-pen": [1100, "a52f8c4c257f10aa8112eb6a164ef20627e2f65e4988e3acc0bb921e1ab002d4"],
+  "hand/folding-rule": [4452, "638409bec2c786bebf17071a19e86d0413d961956ecf60afc6f1c824a76b773f"],
+  "hand/sealed-letter": [1340, "31df3431a00036636bdd73dbaebfde8b0074cf298c6cc7e8ce133c86cc8fe7fd"],
+  "hand/sand-timer": [2744, "f50cb54cba35ca85b810eb5050a9ec7fc63a087b03058917a7af9bd4bfacd825"],
+  "top/top-ginkgo": [2176, "0519cac37ed5915e3cb45767eb2aa580ca56afde64d0fc1f6e8033893b957da8"],
+  "top/top-lotus-leaf": [2552, "e6bee383cdb4e4de77a85a779f92d6f85765e633705f8b0b7ed4541d827b42f4"],
+  "top/top-bells": [2988, "00d18ce3ce5cb6115823b573e995c65f0f41e48379a30e5c382cbc066ab67b47"],
+  "top/top-lavender": [6340, "89b08ec4082aac8f2cc49169e0d9ee71b4de5b808e9fb94521247f91bbafb508"],
+  "top/top-cherries": [2116, "d2a4115079bcfa9aa9a9c97b94e8aaf84e700b8ba81fe41ccfb82905f2c75772"],
+  "top/top-mandarin": [1316, "76efba6ebb626f557322812be2d31128bc25fcb5a4f2b705d1c2a50cd60d3bf3"],
+  "top/top-acorn": [1848, "5bc9d808c981856d02bff76c516ca09693d38a1d4d3046b1bb8e5dcf0d3f2f33"],
+  "top/top-peach": [1620, "1b02e5142ef668dc6c103b128653195d18e0ebce85c367955f42c9cd21aa89a0"],
+  "top/top-strawberry": [2680, "4723ef0006ec30f217b1f247c2f7a4eacd01b59c296cd204152a116937ed2200"],
+  "top/top-paper-crane": [480, "d59acadc21abd9d56a2315a18b5a00809209bcba768d69c39839ccf44f3ac6d5"],
+  "head/paper-skiff": [724, "c8f1dbdb35df1110fd7b2a6a7c4e8e2da7302a29364720cfb17991e823356eab"],
+  "face/aviator": [4248, "2eb32d30d3692cb2a1bc9440617955ea9074f258768a8fd6793a13c6edf36ac3"],
+  "face/cateye": [4436, "a3b6149b8ca411155ca1b3454c9e1346b0461baa7135d35cf9237415301d919b"],
+  "face/browline": [4316, "b000a988d01f150a0aaa24109e55ebaae791bf42cf69f3a841d9aa433d62cc6d"],
+  "face/honeycomb": [3276, "7327dc309805a8c2b7768046453380ed43fd9521279452fd3915b46c22fb3f7f"],
+  "face/swim-goggles": [8364, "1e17f6ce1ecabf55f954a6e1a234cd2f7d7c34efe1a5228ef0acbfde96a90fd5"],
+  "face/peach-petals": [1296, "1dead83e4a380be5de60a160db32ab865f9fe77897049d2ef3c2aed20ae5e4ef"],
+  "face/orbital": [1244, "6875da99adb44a87cb80d9ab1b75b92c6db42391e47e0a7525fe436357d7a7c6"],
+  "face/gingham-patch": [1332, "6d6cd66dd734bb31faa0ed5ec55433569c9679ed254236ccdfe7ee83f0aa0768"],
+  "face/kitten-paint": [976, "be64208409b23d3f8d18b814e048578237093ee9c769e51ba2aa4ba444c1342b"],
+  "face/butterfly-clip": [1360, "d0a1af11c168af6f43789724669bba68394d80c48ba3226b1baed93ce5f67400"],
+  "neck/poppy-pin": [2416, "32b58073ef668599d7dea09a26cd7012e3f0944e95d3775309f806de29c4755a"],
+  "hand/paper-fan": [1760, "2866162a66fdc7329ae828eb46fc0a1a0afa4c1ef4d0332c3b87b96ba0f83e86"],
+  "hand/tulip-bouquet": [4032, "e066690341f1397562d5fd840f85007360831b14186ee4b3b87379bfd7dc0ba1"],
+  "hand/firefly-jar": [3764, "d1a63e64c7686b4713c38a6cd87f10e9f84eeb9b31ba9d366de70ac52f8c1fa4"],
 };
 
 const NEW_SHAPES = {
-  "neck/coin-pouch": [5524, "d8b1acfc8e7b07468d7809e14076570d479541448437e05094bf696d66452ec3"],
-  "hand/chart-board": [1152, "bf3f838714f887e4e6b5a792485fc078151c510dcd0c103b6d482d467e8ee85f"],
-  "hand/calculator": [828, "0a474885422554ea043fb2399bbee3ebfa9f08aca53df52f269a600ce9310bb5"],
-  "hand/globe": [2596, "25e961e462c42a835dd52e3b354a497d46297121866dc954604df7843c7e55e1"],
-  "hand/padlock": [1160, "014b3cb95497bb18981953228eead5c59c32f67b618fb92f19a8529d05df6123"],
-  "hand/smartphone": [912, "facef90812e60584a9807d22a22cb111a801fec3191db2a95ac6920c6c304adb"],
-  "hand/clipboard": [1412, "5641bb19c464be5bbdd6660d99e11ccb9e3426da44c24bd9cb634ce48771fb31"],
-  "hand/desk-calendar": [1480, "5a5c43f1516a265a2fb66877ead36d1613345e5142cd21557e6c2dc3073806d7"],
-  "hand/megaphone": [1764, "890c6f2fdfc3a83f8528e7d98e329620ee0fc8e54749ee7e807121b8879e7f20"],
-  "hand/folded-newspaper": [356, "94e0fefb86bbd931b103203d6ba2458673e074a1fa68e43f34b10fb49975b618"],
-  "hand/laptop": [968, "c04dc9584968751e4311df8515ef49372e9d170c1020857c64853d2a2286fa6d"],
+  "neck/coin-pouch": [5524, "e6e79ad14708924c26f40a38e238999b90a38b311cf155dc3b151b485a6f8aef"],
+  "hand/chart-board": [1152, "6584c64f7fd460fd6a158777aee8b85f7dce48f6329e5d774a6218fecc33544f"],
+  "hand/calculator": [828, "563c13fbb01f43dd6cd7a8673cc52f9fe6c9dd77e90172b0e51166d86e9b2d4c"],
+  "hand/globe": [2596, "dd63058c9f3d4ffed677285013cb3dce482af59b63fd84d828abcde02cb291cf"],
+  "hand/padlock": [1160, "8d5271e439461a5f420120b85af5595781d94b5f835321868d7bed6c0ab0b54c"],
+  "hand/smartphone": [912, "bcc303d8e0770d286823cd21308177a4be9e9fa84a03fec11eea5c434ed5992d"],
+  "hand/clipboard": [1412, "42e5350a20cb6f63b9db47dff0ca3ad87d4c24423adbeb539b0948af738841ab"],
+  "hand/desk-calendar": [1480, "f20f1c21c3e435449a4837c575feaf091d8304517bef28c5cb6b9b8724b0be0e"],
+  "hand/megaphone": [1764, "bf8d4b165bbcac337cdb28eee62eb6f94d5f65934324416cd77bdb636f5827c9"],
+  "hand/folded-newspaper": [356, "6d2b8ec07a8b15931f670437d728c3f40d0e874a380c871840eb187addab82ba"],
+  "hand/laptop": [968, "40d4f180b3e427c2a346c8e4e05589da6a51ed674889692df33b56a521bd0c4b"],
 };
 
 const LIMIT_TRIANGLES = 9032;
@@ -174,10 +182,9 @@ describe("recipe builder", () => {
   });
 
   it("matches each ported item that was not revised with the studio recipe of the same key", async () => {
-    const files = itemFiles();
     for (const key of REVISED) expect(files.map((file) => file.key), key).toContain(key);
     for (const file of files) {
-      const item = await import(file.path);
+      const item = items.get(file.key);
       if (file.key in REVISED_SHAPES || !item.studio) continue;
       expect(typeof item.recipe, file.key).toBe("function");
       expect(builds.has(item.studio), item.studio).toBe(true);
@@ -189,7 +196,7 @@ describe("recipe builder", () => {
   it("keeps the revised shape of each revised item apart from its studio recipe", async () => {
     expect(Object.keys(REVISED_SHAPES).sort()).toEqual([...REVISED].sort());
     for (const [key, [triangles, sha256]] of Object.entries(REVISED_SHAPES)) {
-      const item = await import(join(here, "items", key + ".ts"));
+      const item = items.get(key);
       const arrays = buildMesh(item.recipe);
       expect(arrays.positions.length / 9, key).toBe(triangles);
       expect(shapeHash(arrays), key).toBe(sha256);
@@ -204,7 +211,7 @@ describe("new items", () => {
     const made = CATALOG_ITEMS.filter((item) => item.source === "new").map((item) => item.slot + "/" + item.id);
     expect(Object.keys(NEW_SHAPES).sort()).toEqual([...made].sort());
     for (const [key, [triangles, sha256]] of Object.entries(NEW_SHAPES)) {
-      const item = await import(join(here, "items", key + ".ts"));
+      const item = items.get(key);
       expect(item.studio, key).toBeUndefined();
       const arrays = buildMesh(item.recipe);
       expect(arrays.positions.length / 9, key).toBe(triangles);

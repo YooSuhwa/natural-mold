@@ -148,6 +148,13 @@ OfficeHand = Literal[
     "paper-fan",
     "watering-can",
     "tulip-bouquet",
+    "potted-succulent",
+    "firefly-jar",
+    "camp-lantern",
+    "small-ukulele",
+    "soft-serve",
+    "wood-tambourine",
+    "picnic-basket",
 ]
 
 TINT_PRESETS: Final = (
@@ -304,12 +311,22 @@ ITEM_LABELS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "paper-fan": ("접이식 부채", "general"),
         "watering-can": ("정원 물뿌리개", "general"),
         "tulip-bouquet": ("튤립 꽃다발", "general"),
+        "potted-succulent": ("다육이 화분", "general"),
+        "firefly-jar": ("반딧불 유리병", "general"),
+        "camp-lantern": ("오두막 랜턴", "general"),
+        "small-ukulele": ("우쿨렐레", "general"),
+        "soft-serve": ("딸기 소프트콘", "general"),
+        "wood-tambourine": ("나무 탬버린", "general"),
+        "picnic-basket": ("소풍 바구니", "general"),
     },
 }
 
 CAPTURE_VERSION: Final = 1
 
 INCOMPATIBLE: Final[dict[str, tuple[str, ...]]] = {
-    "head/headphones": ("face/stage-mic",),
+    "head/headphones": ("face/stage-mic", "neck/watercolour-apron"),
+    "head/beanie": ("face/cateye",),
     "face/stage-mic": ("head/headphones",),
+    "face/cateye": ("head/beanie",),
+    "neck/watercolour-apron": ("head/headphones",),
 }

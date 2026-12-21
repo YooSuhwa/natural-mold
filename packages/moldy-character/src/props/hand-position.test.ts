@@ -6,7 +6,7 @@ import { MoldyKit } from "../kit";
 import { ARM_LENGTH, createJellyHand, createJellySkin } from "../character/jelly-hand";
 import { createEmployee } from "../character/model";
 import { bodyDimensions } from "../character/shape";
-import { radiusAt } from "../character/surface";
+import { mouthHeight, radiusAt } from "../character/surface";
 
 const PALM_REACH = 1.25;
 const PAD_RADIUS = createJellyHand(createJellySkin(), 1, "pad").mesh.geometry.boundingSphere!.radius - ARM_LENGTH;
@@ -44,7 +44,14 @@ const CENTER: Record<string, [number, number, number]> = {
   laptop: [-0.143, 0.072, 0.09],
   "paper-fan": [-0.029, 0.112, 0.092],
   "watering-can": [-0.114, 0.049, 0.159],
-  "tulip-bouquet": [-0.022, 0.136, 0.084],
+  "tulip-bouquet": [0.085, 0.134, 0.092],
+  "potted-succulent": [-0.061, 0.064, 0.101],
+  "firefly-jar": [-0.063, 0.088, 0.124],
+  "camp-lantern": [-0.061, -0.028, 0.161],
+  "small-ukulele": [-0.027, 0.025, 0.138],
+  "soft-serve": [-0.02, 0.113, 0.092],
+  "wood-tambourine": [-0.05, 0.14, 0.106],
+  "picnic-basket": [0.01, -0.045, 0.142],
 };
 
 beforeEach(() => {
@@ -57,15 +64,25 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function measure(hand: (typeof appearanceOptions.hand)[number], shape: (typeof appearanceOptions.shape)[number], holdUp: boolean) {
+function mount(
+  hand: (typeof appearanceOptions.hand)[number],
+  shape: (typeof appearanceOptions.shape)[number],
+  holdUp: boolean,
+  face: (typeof appearanceOptions.face)[number] = "none",
+) {
   const kit = new MoldyKit();
   const scene = new T.Group();
-  const moldy = createEmployee(kit, scene, "hand-check", { ...defaultAppearance("hand-check"), shape, hand }, { clock: () => 0, reducedMotion: () => true });
+  const moldy = createEmployee(kit, scene, "hand-check", { ...defaultAppearance("hand-check"), shape, hand, face }, { clock: () => 0, reducedMotion: () => true });
   const { widthScale, heightScale } = bodyDimensions(shape);
   moldy.root.scale.set(widthScale, heightScale, widthScale);
   moldy.holdUp(holdUp);
   moldy.update(0);
   scene.updateMatrixWorld(true);
+  return { kit, moldy };
+}
+
+function measure(hand: (typeof appearanceOptions.hand)[number], shape: (typeof appearanceOptions.shape)[number], holdUp: boolean) {
+  const { kit, moldy } = mount(hand, shape, holdUp);
   const slot = moldy.root.getObjectByName("wardrobe-hand")!;
   const body = slot.parent!;
   const tip = moldy.handPoint("right", new T.Vector3());
@@ -111,4 +128,43 @@ describe("hand props", () => {
           expect(center.distanceTo(new T.Vector3(...CENTER[hand])), label).toBeLessThanOrEqual(CENTER_DRIFT);
         }
     });
+});
+
+describe("mouth clearance", () => {
+  const smileRadius = 0.07;
+  const noseClearance = 0.53;
+  const mouth = new T.Box3(
+    new T.Vector3(-smileRadius, mouthHeight - smileRadius, 0),
+    new T.Vector3(smileRadius, noseClearance, 2),
+  );
+  for (const shape of appearanceOptions.shape) {
+    for (const slot of ["hand", "face"] as const) {
+      const item = slot === "hand" ? "tulip-bouquet" : "kitten-paint";
+      it(`keeps ${item} clear of the open smile and O mouths on ${shape} in holdUp`, () => {
+        const { kit, moldy } = mount("tulip-bouquet", shape, true, "kitten-paint");
+        const prop = moldy.root.getObjectByName("wardrobe-" + slot)!;
+        const toBody = prop.parent!.matrixWorld.clone().invert();
+        const triangle = new T.Triangle();
+        let triangles = 0;
+        let overlaps = 0;
+        prop.traverse((node) => {
+          if (!(node instanceof T.Mesh)) return;
+          const position = node.geometry.getAttribute("position");
+          const transform = toBody.clone().multiply(node.matrixWorld);
+          for (let i = 0; i < position.count; i += 3) {
+            triangle.setFromAttributeAndIndices(position, i, i + 1, i + 2);
+            triangle.a.applyMatrix4(transform);
+            triangle.b.applyMatrix4(transform);
+            triangle.c.applyMatrix4(transform);
+            triangles++;
+            if (mouth.intersectsTriangle(triangle)) overlaps++;
+          }
+        });
+        moldy.dispose();
+        kit.dispose();
+        expect(triangles).toBeGreaterThan(0);
+        expect(overlaps).toBe(0);
+      });
+    }
+  }
 });

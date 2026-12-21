@@ -7,6 +7,10 @@ vi.mock("three", async (importOriginal) => {
   return importOriginal();
 });
 
+const loadedWithAppearance = graphics.loaded;
+await import("./index");
+const loadedWithRenderer = graphics.loaded;
+
 const agent = "f7194d8e-7730-44bb-90ae-c59490b0ca8b";
 const other = "bbbc2d37-d0a3-4484-b89b-c82cb0edf45d";
 
@@ -33,11 +37,9 @@ describe("stored employee appearance", () => {
     expect(parseAppearanceRecord(viewer, agent)).not.toHaveProperty("image_etag");
   });
 
-  it("loads without the graphics library", async () => {
-    await import("./appearance");
-    expect(graphics.loaded).toBe(false);
-    await import("./index");
-    expect(graphics.loaded).toBe(true);
+  it("loads without the graphics library", () => {
+    expect(loadedWithAppearance).toBe(false);
+    expect(loadedWithRenderer).toBe(true);
   });
 });
 

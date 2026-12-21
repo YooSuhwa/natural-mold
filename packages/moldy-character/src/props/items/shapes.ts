@@ -159,3 +159,9 @@ export function rect(halfWidth: number, halfHeight: number, x = 0, y = 0): Point
     [x - halfWidth, y + halfHeight],
   ];
 }
+
+export function onAxis(origin: number[], angle: number, x: number, y: number, z: number): Point {
+  const cs = Math.cos(angle),
+    sn = Math.sin(angle);
+  return [origin[0] + cs * x - sn * y, origin[1] + sn * x + cs * y, origin[2] + z];
+}

@@ -4,7 +4,7 @@ export const APPEARANCE_OPTIONS = {
   head: ["none", "mailcap", "headphones", "hardhat", "beret", "crown", "ribbon", "beanie", "party", "chef", "tassel-square", "sailor-cup", "ribbon-boater", "velvet-topper", "silk-alice", "sleeping-tassel", "field-cap", "rain-bucket", "ranger-hat", "polar-aviator", "swim-cap", "skate-helmet", "midnight-wizard", "paper-skiff", "towel-coils", "hare-bonnet", "dragon-bonnet"],
   face: ["none", "glasses", "sunglasses", "monocle", "heart", "halfmoon", "labshield", "lapidary", "stage-mic", "aviator", "cateye", "browline", "honeycomb", "swim-goggles", "peach-petals", "orbital", "gingham-patch", "kitten-paint", "butterfly-clip"],
   neck: ["none", "bowtie", "scarf", "tie", "bell", "library-pass", "film-camera", "field-binoculars", "postal-satchel", "watercolour-apron", "clinic-stethoscope", "pocket-watch", "coin-pouch", "berry-kerchief", "tideline-collar", "petal-collar", "river-pearls", "desert-bolo", "comet-medal", "poppy-pin", "moon-locket", "climb-carabiner", "scallop-pendant", "honey-sling"],
-  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer", "chart-board", "calculator", "globe", "padlock", "smartphone", "clipboard", "desk-calendar", "megaphone", "folded-newspaper", "laptop", "paper-fan", "watering-can", "tulip-bouquet"],
+  hand: ["none", "book", "mug", "wrench", "magnifier", "pencil", "pea-pod-cushion", "leaf-coaster", "field-journal", "fountain-pen", "paint-palette", "pocket-cassette", "wooden-stamp", "folding-rule", "tape-cutter", "trail-map", "sealed-letter", "pocket-compass", "stage-mic", "brass-bell", "sand-timer", "chart-board", "calculator", "globe", "padlock", "smartphone", "clipboard", "desk-calendar", "megaphone", "folded-newspaper", "laptop", "paper-fan", "watering-can", "tulip-bouquet", "potted-succulent", "firefly-jar", "camp-lantern", "small-ukulele", "soft-serve", "wood-tambourine", "picnic-basket"],
 } as const;
 
 export const CATALOG_ITEMS = [
@@ -131,6 +131,13 @@ export const CATALOG_ITEMS = [
   { slot: "hand", id: "paper-fan", ko: "접이식 부채", en: "Folding paper fan", category: "general", source: "studio", review: "5e-5", hidden: false },
   { slot: "hand", id: "watering-can", ko: "정원 물뿌리개", en: "Garden watering can", category: "general", source: "studio", review: "5e-5", hidden: false },
   { slot: "hand", id: "tulip-bouquet", ko: "튤립 꽃다발", en: "Tulip bouquet", category: "general", source: "studio", review: "5e-5", hidden: false },
+  { slot: "hand", id: "potted-succulent", ko: "다육이 화분", en: "Potted succulent", category: "general", source: "studio", review: "5e-6", hidden: false },
+  { slot: "hand", id: "firefly-jar", ko: "반딧불 유리병", en: "Firefly jar", category: "general", source: "studio", review: "5e-6", hidden: false },
+  { slot: "hand", id: "camp-lantern", ko: "오두막 랜턴", en: "Cabin lantern", category: "general", source: "studio", review: "5e-6", hidden: false },
+  { slot: "hand", id: "small-ukulele", ko: "우쿨렐레", en: "Ukulele", category: "general", source: "studio", review: "5e-6", hidden: false },
+  { slot: "hand", id: "soft-serve", ko: "딸기 소프트콘", en: "Strawberry soft-serve cone", category: "general", source: "studio", review: "5e-6", hidden: false },
+  { slot: "hand", id: "wood-tambourine", ko: "나무 탬버린", en: "Wooden tambourine", category: "general", source: "studio", review: "5e-6", hidden: false },
+  { slot: "hand", id: "picnic-basket", ko: "소풍 바구니", en: "Picnic basket", category: "general", source: "studio", review: "5e-6", hidden: false },
 ] as const;
 
 export const ITEM_LABELS = {
@@ -266,6 +273,13 @@ export const ITEM_LABELS = {
     "paper-fan": { ko: "접이식 부채", category: "general" },
     "watering-can": { ko: "정원 물뿌리개", category: "general" },
     "tulip-bouquet": { ko: "튤립 꽃다발", category: "general" },
+    "potted-succulent": { ko: "다육이 화분", category: "general" },
+    "firefly-jar": { ko: "반딧불 유리병", category: "general" },
+    "camp-lantern": { ko: "오두막 랜턴", category: "general" },
+    "small-ukulele": { ko: "우쿨렐레", category: "general" },
+    "soft-serve": { ko: "딸기 소프트콘", category: "general" },
+    "wood-tambourine": { ko: "나무 탬버린", category: "general" },
+    "picnic-basket": { ko: "소풍 바구니", category: "general" },
   },
 } as const;
 
@@ -274,6 +288,9 @@ export const TINT_PRESETS = ["#5fd6b4", "#4cc3c9", "#8fd36a", "#7cbcf0", "#b49ce
 export const EMPLOYEE_TINTS = ["#68c9a6", "#74b8ca", "#a9bd76", "#dba877", "#b098ce", "#efa8ad"] as const;
 
 export const INCOMPATIBLE: Readonly<Record<string, readonly string[]>> = {
-  "head/headphones": ["face/stage-mic"],
+  "head/headphones": ["face/stage-mic", "neck/watercolour-apron"],
+  "head/beanie": ["face/cateye"],
   "face/stage-mic": ["head/headphones"],
+  "face/cateye": ["head/beanie"],
+  "neck/watercolour-apron": ["head/headphones"],
 };
