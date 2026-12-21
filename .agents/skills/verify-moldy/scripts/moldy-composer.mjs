@@ -57,7 +57,7 @@ export function mainComposer({ page, messages, api, expect }) {
     const sheet = page.getByRole("dialog", { name: t.add.title });
     const [picker] = await Promise.all([
       page.waitForEvent("filechooser"),
-      sheet.getByRole("button", { name: t.add.file, exact: true }).click(),
+      sheet.getByRole("button", { name: t.picker.attach, exact: true }).click(),
     ]);
     const files = ["meeting.txt", "agenda.txt"];
     await picker.setFiles(
