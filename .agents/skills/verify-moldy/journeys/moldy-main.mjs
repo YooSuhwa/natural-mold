@@ -40,6 +40,12 @@ export default async function ({
   await expect(
     page.getByRole("link", { name: t.usage, exact: true }).last(),
   ).toHaveAttribute("href", "/settings/usage");
+  const directory = page.getByRole("dialog").filter({ has: search });
+  await controls.checkPanel(directory);
+  await page.setViewportSize({ width: 320, height: 850 });
+  await controls.checkPanel(directory);
+  await step("directory-empty-small");
+  await page.setViewportSize({ width: 1440, height: 850 });
   await step("directory-empty");
   await search.press("Escape");
   await expect(browse).toBeFocused();
@@ -202,6 +208,7 @@ export default async function ({
       timeout: 15000,
     });
   }
+  await controls.checkPanel(panel);
   await step("documents");
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();

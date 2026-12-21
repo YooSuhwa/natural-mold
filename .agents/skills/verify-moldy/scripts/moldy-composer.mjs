@@ -131,5 +131,24 @@ export function mainComposer({ page, messages, api, expect }) {
     const after = await api.get("/api/moldy/home");
     expect(after.model_selection).toBe(before.model_selection);
   }
-  return { check, change, cancelModel, keyboard };
+  async function checkPanel(dialog) {
+    await expect(dialog).toBeVisible();
+    const issues = await dialog.evaluate((root) => {
+      const selectors = [
+        "button",
+        'a[data-slot="button"]',
+        'input:not([type="hidden"])',
+        "textarea",
+        "select",
+        '[role="combobox"]',
+      ];
+      const small = [...root.querySelectorAll(selectors.join(","))]
+        .filter((el) => el.getClientRects().length > 0)
+        .filter((el) => Math.min(el.offsetWidth, el.offsetHeight) < 44)
+        .map((el) => el.dataset.slot || el.tagName);
+      return { small, overflow: root.scrollWidth > root.clientWidth };
+    });
+    expect(issues).toEqual({ small: [], overflow: false });
+  }
+  return { check, change, cancelModel, keyboard, checkPanel };
 }

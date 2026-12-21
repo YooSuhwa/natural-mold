@@ -1,3 +1,20 @@
+.actionPanel
+  :is(button, [data-slot='button'], [role='combobox'], [data-slot='input'], textarea, select) {
+  --target-min: var(--target-touch, 2.75rem);
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+}
+
+.actionPanel [data-slot='sheet-header'] {
+  padding-inline-end: var(--space-64);
+}
+
+@media (width < 30rem) {
+  .actionPanel[data-slot='sheet-content'] {
+    inline-size: 100%;
+  }
+}
+
 .menu[data-main-menu] {
   inline-size: max-content;
   min-inline-size: 13rem;

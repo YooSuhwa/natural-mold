@@ -1,6 +1,7 @@
 'use client'
 
 import { MainChangesLocked, type MenuPanel } from './home-panels'
+import { HomeSheetContent } from './home-sheet'
 import { useContext, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
@@ -16,7 +17,6 @@ import {
 } from '@/components/ui/select'
 import {
   Sheet,
-  SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
@@ -133,17 +133,13 @@ export function BriefingSheet(props: Props) {
           {t(props.suggestion ? 'prepare' : 'title')}
         </SheetTrigger>
       )}
-      <SheetContent
-        finalFocus={props.panel?.focus}
-        data-moldy-pilot="home"
-        className="overflow-y-auto"
-      >
+      <HomeSheetContent finalFocus={props.panel?.focus} className="overflow-y-auto">
         <SheetHeader>
           <SheetTitle>{t('title')}</SheetTitle>
           <SheetDescription>{t('help')}</SheetDescription>
         </SheetHeader>
         {open && <Panel {...props} />}
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }

@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { Textarea } from '@/components/ui/textarea'
+import styles from './home.module.css'
 
 const sessions = '/api/moldy/private/sessions'
 const storedTab = 'moldy.private.resume.v1'
@@ -322,6 +323,7 @@ export function PrivateDialog({
       <DialogShell
         handle={panel?.handle}
         finalFocus={panel?.focus}
+        className={styles.actionPanel}
         height="auto"
         size="lg"
         open={open}
@@ -330,7 +332,7 @@ export function PrivateDialog({
           else if (!disabled && model) setOpen(true)
         }}
       >
-        <DialogShell.Header title={t('title')} description={t('retention')} />
+        <DialogShell.Header className="pe-16" title={t('title')} description={t('retention')} />
         <DialogShell.Body>
           <div data-moldy-pilot="home" className="flex min-w-0 flex-col gap-4">
             <p className="text-sm text-muted-foreground">

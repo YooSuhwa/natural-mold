@@ -1,6 +1,7 @@
 'use client'
 
 import { MainChangesLocked, type MenuPanel } from './home-panels'
+import { HomeSheetContent } from './home-sheet'
 import { useContext, useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
@@ -8,7 +9,6 @@ import { ApiErrorState } from '@/components/shared/api-error-state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
@@ -108,7 +108,7 @@ export function DocumentSkills({
   return (
     <Sheet handle={panel?.handle} open={open} onOpenChange={toggle}>
       {!panel && <SheetTrigger render={<Button variant="outline" />}>{t('title')}</SheetTrigger>}
-      <SheetContent finalFocus={panel?.focus} data-moldy-pilot="home" className="overflow-y-auto">
+      <HomeSheetContent finalFocus={panel?.focus} className="overflow-y-auto">
         <SheetHeader>
           <SheetTitle>{t('title')}</SheetTitle>
           <SheetDescription>{t('description')}</SheetDescription>
@@ -148,7 +148,7 @@ export function DocumentSkills({
             </>
           )}
         </div>
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }

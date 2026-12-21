@@ -1,6 +1,7 @@
 'use client'
 
 import type { MenuPanel } from './home-panels'
+import { HomeSheetContent } from './home-sheet'
 import { useRef, useState } from 'react'
 import { useFormatter, useTranslations } from 'next-intl'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -15,7 +16,6 @@ import {
 } from '@/lib/chat-runs/conversation-gate-error'
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
@@ -86,9 +86,8 @@ export function WorkSheet(props: Props) {
           {!!props.unread && <span>{t('unreadResults', { count: props.unread })}</span>}
         </SheetTrigger>
       )}
-      <SheetContent
+      <HomeSheetContent
         finalFocus={props.panel && !props.unread ? props.panel.focus : undefined}
-        data-moldy-pilot="home"
         className="overflow-y-auto"
       >
         <SheetHeader>
@@ -96,7 +95,7 @@ export function WorkSheet(props: Props) {
           <SheetDescription>{t('workHelp')}</SheetDescription>
         </SheetHeader>
         {open && <WorkList {...props} checking={checking} />}
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }

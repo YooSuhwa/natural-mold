@@ -38,6 +38,7 @@ export default async function privateChat({
   await button.press("Enter");
   const dialog = page.getByRole("dialog", { name: t.title });
   const input = dialog.getByPlaceholder(t.message);
+  await controls.checkPanel(dialog);
   await dialog.getByRole("button", { name: t.start, exact: true }).click();
   await input.fill(marker);
   await input.press("Enter");

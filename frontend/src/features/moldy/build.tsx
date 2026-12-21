@@ -1,6 +1,7 @@
 'use client'
 
 import { MainChangesLocked, type MenuPanel } from './home-panels'
+import { HomeSheetContent } from './home-sheet'
 import { useContext, useCallback, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Directory } from './search'
@@ -11,7 +12,6 @@ import { MoldyChat } from '@/components/chat/moldy-chat'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Sheet,
-  SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
@@ -132,11 +132,7 @@ export function BuildSheet({ panel, execution, main, source, builder, refresh }:
       }}
     >
       {!panel && <SheetTrigger render={<Button variant="outline" />}>{t('build')}</SheetTrigger>}
-      <SheetContent
-        finalFocus={panel?.focus}
-        data-moldy-pilot="home"
-        className="flex w-full flex-col sm:max-w-2xl"
-      >
+      <HomeSheetContent finalFocus={panel?.focus} className="flex w-full flex-col sm:max-w-2xl">
         <SheetHeader>
           <SheetTitle>{t('build')}</SheetTitle>
           <SheetDescription>{t('buildHelp')}</SheetDescription>
@@ -181,7 +177,7 @@ export function BuildSheet({ panel, execution, main, source, builder, refresh }:
               </Button>
             ))}
         </div>
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }

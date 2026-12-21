@@ -4,17 +4,12 @@ import { useState } from 'react'
 import { useFormatter, useTranslations } from 'next-intl'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
+import { Sheet, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { apiFetch } from '@/lib/api/client'
 import { moldyQueryKeys } from '@/lib/query-keys/moldy'
 import type { MenuPanel } from './home-panels'
+import { HomeSheetContent } from './home-sheet'
 
 type Scope = { owner: string; orgId: string; generation: number }
 type Item = { id: string; created_at: string }
@@ -26,13 +21,13 @@ export function SavedDrafts({ panel, ...scope }: Scope & { panel: MenuPanel }) {
   const t = useTranslations('moldyHome.nav')
   return (
     <Sheet handle={panel.handle} open={open} onOpenChange={setOpen}>
-      <SheetContent data-moldy-pilot="home" className="overflow-y-auto" finalFocus={panel.focus}>
+      <HomeSheetContent className="overflow-y-auto" finalFocus={panel.focus}>
         <SheetHeader>
           <SheetTitle>{t('drafts')}</SheetTitle>
           <SheetDescription>{t('help')}</SheetDescription>
         </SheetHeader>
         {open && <List {...scope} />}
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }

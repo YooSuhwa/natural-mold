@@ -3,6 +3,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useSearchReturn, useResultFocus } from './search-position'
 import { MainChangesLocked, type MenuPanel } from './home-panels'
+import { HomeSheetContent } from './home-sheet'
 import Link from 'next/link'
 import { ResourceLink, type CreatedAgent, type LinkTarget } from './resource-link'
 import { onLinkRequired, type LinkRequired } from '@/lib/ag-ui/moldy-link-required'
@@ -17,7 +18,6 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
@@ -55,11 +55,7 @@ export function ConnectionSheet({ panel, ...props }: Props & { panel: MenuPanel 
   const locked = useContext(MainChangesLocked)
   return (
     <Sheet handle={panel.handle} open={open} onOpenChange={setOpen}>
-      <SheetContent
-        data-moldy-pilot="home"
-        finalFocus={panel.focus}
-        className="w-full overflow-y-auto sm:max-w-md"
-      >
+      <HomeSheetContent finalFocus={panel.focus} className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader>
           <SheetTitle>{t('manage')}</SheetTitle>
           <SheetDescription>{t('manageHelp')}</SheetDescription>
@@ -72,7 +68,7 @@ export function ConnectionSheet({ panel, ...props }: Props & { panel: MenuPanel 
           ) : (
             <Directory {...props} />
           ))}
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }
@@ -122,7 +118,7 @@ export function SearchSheet(props: Props) {
         <SearchIcon aria-hidden />
         <span className="hidden md:inline">{t('search')}</span>
       </SheetTrigger>
-      <SheetContent data-moldy-pilot="home" className="w-full overflow-y-auto sm:max-w-md">
+      <HomeSheetContent className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader>
           <SheetTitle>
             {t(
@@ -204,7 +200,7 @@ export function SearchSheet(props: Props) {
               conversation={props.conversation}
             />
           ))}
-      </SheetContent>
+      </HomeSheetContent>
     </Sheet>
   )
 }
