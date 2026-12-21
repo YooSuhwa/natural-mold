@@ -1,4 +1,5 @@
 import type { Page, Response } from '@playwright/test'
+import ko from '../../messages/ko.json'
 import { API_BASE, expect, isRecord } from '../fixtures'
 
 const contextual = {
@@ -7,6 +8,25 @@ const contextual = {
   pending: '내 승인을 기다리는 일이 있는지 알려 줘',
 }
 const defaults = ['자료를 요약해 줘', '보고서 초안을 써 줘', '몰디 사용법을 알려 줘']
+
+export function mainNavigation(page: Page, labels = ko.moldyHome) {
+  const header = page.getByRole('main').locator('[data-main-header]')
+  return {
+    search: header.getByRole('button', { name: labels.search, exact: true }),
+    separate: header.getByRole('button', { name: labels.nav.separate, exact: true }),
+    more: header.getByRole('button', { name: labels.nav.more, exact: true }),
+    agents: page.getByRole('menu').getByRole('menuitem', { name: labels.agents, exact: true }),
+  }
+}
+
+export async function openMainAgentsMenu(page: Page, labels = ko.moldyHome) {
+  const { more, agents } = mainNavigation(page, labels)
+  await more.click()
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await expect(agents).toBeVisible()
+  await expect(agents).toHaveAttribute('href', '/agents')
+  return agents
+}
 
 export async function openMainConversation(page: Page) {
   const home = API_BASE + '/api/moldy/home'
