@@ -34,7 +34,7 @@ export function Delegation({
   const t = useTranslations('moldyHome.research')
   const failure = useTranslations('chat.page.recovery')
   const [card, setCard] = useState<Review>()
-  const [error, setError] = useState<string>()
+  const [error, setError] = useState<{ message: string; settings?: boolean }>()
   const [started, setStarted] = useState(false)
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
@@ -77,7 +77,24 @@ export function Delegation({
         setCard(undefined)
         requests.current.clear()
       }
-      setError(notice ? failure(notice.notice) : t(denied ? 'unavailable' : 'unknown'))
+      const code = cause instanceof ApiError ? cause.code : undefined
+      if (
+        operation === 'review' &&
+        cause instanceof ApiError &&
+        cause.status === 409 &&
+        (code === 'MOLDY_RESEARCH_RUNTIME' || code === 'MOLDY_RESEARCH_MEMORY')
+      ) {
+        setError({
+          message: t(code === 'MOLDY_RESEARCH_RUNTIME' ? 'runtime' : 'memory'),
+          settings: true,
+        })
+      } else if (code === 'ACCESS_READ_ONLY') {
+        setError({ message: t('readOnly') })
+      } else {
+        setError({
+          message: notice ? failure(notice.notice) : t(denied ? 'unavailable' : 'unknown'),
+        })
+      }
     } finally {
       if (isOrgScopeCurrent(scope)) {
         inFlight.current = false
@@ -91,7 +108,17 @@ export function Delegation({
     return <p role="status">{t(card.action)}</p>
   return (
     <div className="flex min-w-0 flex-col gap-2 pb-3 text-sm">
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error.message}</p>}
+      {error?.settings && (
+        <a
+          className="inline-flex min-h-11 items-center self-start text-primary-strong-text underline"
+          href={`/agents/${encodeURIComponent(target)}/settings`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t('settings')}
+        </a>
+      )}
       {card ? (
         <>
           <p className="break-all">{t('target', { name: card.name, id: card.target_id })}</p>

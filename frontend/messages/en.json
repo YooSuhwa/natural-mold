@@ -10905,6 +10905,10 @@
     "choiceEmpty": "No available targets.",
     "choiceQueue": "Queue your message to include the selected targets.",
     "research": {
+      "runtime": "In the agent’s advanced runtime settings, choose Customize and save. Check the agent again before assigning research.",
+      "memory": "Independent research requires an agent that does not save memories. Check Do not save in memory settings or select a different agent.",
+      "settings": "Open agent settings in a new tab",
+      "readOnly": "A read-only request cannot be delegated. Switch to default access and send a new research request.",
       "review": "Check research eligibility",
       "target": "Researcher {name} · {id}",
       "linkHelp": "Link this agent to Moldy? No message will be sent now. Only requests sent after linking can be delegated.",

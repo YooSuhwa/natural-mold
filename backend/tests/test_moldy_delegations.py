@@ -449,3 +449,36 @@ async def test_continuing_main_preserves_open_task_limit(db, client, main_run, m
     for execution in (UUID(main_run["conversation_id"]), UUID(cid)):
         runs = await agent_task_runs(db, execution, ctx)
         assert {run.job_id for run in runs if run.open} == {job.id for job in jobs}
+
+
+async def test_only_the_owners_review_guides_configuration_without_updating_it(
+    db, client, main_run, configured
+):
+    target = await make_agent(db, name="시범 담당자", model_id=configured, runtime_policy=None)
+    await db.commit()
+    first = await client.post(ROUTE, json=review(main_run, target.id))
+    assert first.status_code == 409
+    assert first.json()["error"]["code"] == "MOLDY_RESEARCH_RUNTIME"
+    assert target.name not in first.text
+    await db.refresh(target)
+    assert target.runtime_policy is None
+    target.runtime_policy = {"version": 1}
+    memory = AgentMemorySettings(agent_id=target.id, memory_policy_override="ask")
+    db.add(memory)
+    await db.commit()
+    second = await client.post(ROUTE, json=review(main_run, target.id))
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "MOLDY_RESEARCH_MEMORY"
+    assert target.name not in second.text
+    missing = await client.post(ROUTE, json=review(main_run, uuid4()))
+    assert missing.status_code == 404
+    assert "MOLDY_RESEARCH_" not in missing.text
+    await db.refresh(memory)
+    assert memory.memory_policy_override == "ask"
+    assert not await db.scalar(select(AgentSubAgentLink.sub_agent_id))
+    assert not await db.scalar(select(IndependentChatJob.id))
+    memory.memory_policy_override = "off"
+    await db.commit()
+    ready = await client.post(ROUTE, json=review(main_run, target.id))
+    assert ready.status_code == 200 and ready.json()["action"] == "link"
+    assert not await db.scalar(select(IndependentChatJob.id))

@@ -89,3 +89,28 @@ it('never submits a job for a declined proposal', async () => {
   expect(JSON.parse(String(api.mock.calls[1][1]?.body)).operation).toBe('reject')
   expect(screen.queryByText('취소할 조사')).toBeNull()
 })
+
+it.each([
+  [409, 'MOLDY_RESEARCH_RUNTIME', /직접 설정/, true],
+  [409, 'MOLDY_RESEARCH_MEMORY', /저장 안 함/, true],
+  [403, 'ACCESS_READ_ONLY', /기본 액세스에서 조사할 내용을 새로/, false],
+  [404, 'MOLDY_DELEGATION_UNAVAILABLE', /지금은 이 담당자에게/, false],
+] as const)(
+  'identifies %s %s without changing settings or sending the task',
+  async (status, code, message, settings) => {
+    const user = userEvent.setup()
+    const api = vi
+      .spyOn(client, 'apiFetch')
+      .mockRejectedValueOnce(new client.ApiError(status, code, ''))
+    render(<Delegation {...props} />)
+    await user.click(screen.getByRole('button', { name: '조사를 맡길 수 있는지 확인' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    const link = screen.queryByRole('link')
+    if (settings) {
+      expect(link).toHaveAttribute('href', '/agents/agent/settings')
+      expect(link).toHaveAttribute('target', '_blank')
+    } else expect(link).toBeNull()
+    expect(api).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('이 내용으로 조사 맡기기')).toBeNull()
+  },
+)
