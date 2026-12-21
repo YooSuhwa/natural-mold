@@ -1,4 +1,5 @@
 import { it, vi, expect, afterEach } from 'vitest'
+import { act, fireEvent } from '@testing-library/react'
 import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
 import * as client from '@/lib/api/client'
 import type { ConversationOptions } from '@/components/chat/moldy-chat-options'
@@ -24,6 +25,25 @@ vi.mock('@/components/chat/moldy-chat', () => ({
           </>
         )}
       </MainConversation.Consumer>
+      {['saved', 'new'].map((runId) => (
+        <button
+          key={runId}
+          onClick={() =>
+            props.onHistoryChange?.({
+              conversationId: props.conversationId,
+              runId,
+              runStatus: 'completed',
+              messageCount: 2,
+              ready: true,
+              loading: false,
+              failed: false,
+              retry: () => undefined,
+            })
+          }
+        >
+          {runId} turn
+        </button>
+      ))}
       <button onClick={() => props.onStreamEnd?.(false)}>settled</button>
       <button onClick={() => props.onRuntimeStatusChange?.('running')}>running</button>
       <button onClick={() => props.onRuntimeStatusChange?.('idle')}>idle</button>
@@ -148,6 +168,50 @@ it.each([false, true])(
     expect(request.mock.calls.filter(([path]) => path.endsWith('/sessions'))).toHaveLength(0)
   },
 )
+
+it('accepts restored history once and refreshes a different run with the same message count', async () => {
+  const execution = crypto.randomUUID()
+  const api = vi.spyOn(client, 'apiFetch').mockResolvedValue({
+    agent_id: 'agent',
+    status: 'ready',
+    models: [],
+    main_conversation_id: execution,
+    main_generation: 1,
+    execution_conversation_id: execution,
+    context_revision: 1,
+    checkpoint_id: null,
+    capabilities: { main_context_v1: true, access_v1: true, protected_text_actions: [] },
+    access: {
+      preferred: 'standard',
+      effective: 'standard',
+      model_busy: false,
+      revision: 'a'.repeat(64),
+      options: {
+        read_only: { enabled: true },
+        standard: { enabled: true },
+        full: { enabled: false },
+      },
+    },
+    delegation_instruction_ref: 'saved',
+  })
+  render(<MoldyHome />)
+  const restored = await screen.findByText('saved turn')
+  vi.useFakeTimers()
+  try {
+    fireEvent.click(restored)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(api).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('new turn'))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(api).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 it('refreshes after a plain turn, an approval and queued history without losing unsent text', async () => {
   const user = userEvent.setup()

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { QueueItemPrimitive, type AppendMessage } from '@assistant-ui/react'
 import {
   ArrowDownIcon,
@@ -64,13 +64,21 @@ export function ServerMessageQueueItem({
   const [moreOpen, setMoreOpen] = useState(false)
   const [applying, setApplying] = useState(false)
   const [draft, setDraft] = useState(text)
-  const save = async () => {
+  const editor = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (editing && allowEdit) editor.current?.focus()
+  }, [editing, allowEdit])
+  const save = async (button: HTMLButtonElement) => {
     const trimmed = draft.trim()
     if (!trimmed) return
     if (!allowEdit) return
     await controller.edit(id, editedMessage(trimmed))
     const outcome = controller.getSnapshot().lastOperation
-    if (outcome.kind !== 'failed' || outcome.requestId !== id) setEditing(false)
+    if (outcome.kind !== 'failed' || outcome.requestId !== id) {
+      setEditing(false)
+    } else if (document.activeElement === button || document.activeElement === document.body) {
+      editor.current?.focus()
+    }
   }
   const confirmSteer = (
     <Button
@@ -100,6 +108,7 @@ export function ServerMessageQueueItem({
       <div className="min-w-0 flex-1">
         {editing && allowEdit ? (
           <textarea
+            ref={editor}
             value={draft}
             aria-label={labels.edit}
             className="min-h-10 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-hidden"
@@ -130,7 +139,7 @@ export function ServerMessageQueueItem({
       <div className="flex shrink-0 items-center gap-1">
         {editing && allowEdit ? (
           <>
-            <Button type="button" size="sm" onClick={() => void save()}>
+            <Button type="button" size="sm" onClick={(event) => void save(event.currentTarget)}>
               {labels.save}
             </Button>
             <Button

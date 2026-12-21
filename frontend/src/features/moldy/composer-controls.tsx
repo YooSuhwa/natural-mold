@@ -36,7 +36,9 @@ function Model({
   disabled,
   initial,
   separate,
+  busyReasonId,
 }: ComposerSettings & {
+  busyReasonId?: string
   initial?: { model: string; choose: (value: string) => void }
   separate?: boolean
 }) {
@@ -49,7 +51,7 @@ function Model({
     return (
       <MainModelChoice
         key={JSON.stringify([conversation, main, home.model_selection, !!access.view?.model_busy])}
-        locked={access.view?.model_busy}
+        busyReasonId={busyReasonId}
         current={current?.id}
         options={home.model_options}
         selection={home.model_selection}
@@ -146,6 +148,15 @@ export function ComposerControls(
 ) {
   const { access, organization, user, home, disabled, separate } = props
   const t = useTranslations('moldyHome.access')
+  const modelText = useTranslations('moldyHome')
+  const hint = useId()
+  const locked =
+    !separate &&
+    props.main &&
+    home.execution_conversation_id &&
+    home.model_options?.length &&
+    home.model_selection &&
+    access.view?.model_busy
   return (
     <>
       <div
@@ -153,7 +164,7 @@ export function ComposerControls(
         aria-busy={!separate && access.changing}
         className="flex min-w-0 max-w-full flex-wrap items-center gap-0.5 text-muted-foreground"
       >
-        <Model {...props} />
+        <Model {...props} busyReasonId={locked ? hint : undefined} />
         {!separate && (
           <AccessChoice
             access={access}
@@ -171,6 +182,16 @@ export function ComposerControls(
             {t('next', { name: home.models[0].display_name })}
           </span>
         )}
+      {locked ? (
+        <p
+          id={hint}
+          role="status"
+          data-main-model-notice
+          className="w-full min-w-0 px-2 text-xs text-muted-foreground"
+        >
+          {modelText('busyModel')}
+        </p>
+      ) : null}
       {!separate && <AccessNotice access={access} />}
     </>
   )

@@ -53,7 +53,7 @@ export function MainModelChoice({
   conversation,
   main,
   disabled,
-  locked = false,
+  busyReasonId,
   refresh,
   onSaving,
   onChange,
@@ -64,7 +64,7 @@ export function MainModelChoice({
   conversation: string
   main: { main_generation: number }
   disabled: boolean
-  locked?: boolean
+  busyReasonId?: string
   refresh: () => Promise<unknown>
   onSaving?: (saving: boolean) => void
   onChange?: () => void
@@ -72,6 +72,7 @@ export function MainModelChoice({
   const t = useTranslations('moldyHome')
   const copy = useTranslations('moldyHome.access')
   const id = useId()
+  const locked = !!busyReasonId
   const [pending, setPending] = useState(false)
   const [choice, setChoice] = useState<string | null>(null)
   const [error, setError] = useState<'busyModel' | 'changed' | null>(null)
@@ -134,9 +135,7 @@ export function MainModelChoice({
       >
         <ModelTrigger
           label={t('model')}
-          descriptionId={
-            [name && id, locked && id + '-lock'].filter(Boolean).join(' ') || undefined
-          }
+          descriptionId={[name && id, busyReasonId].filter(Boolean).join(' ') || undefined}
           value={candidate?.display_name ?? name ?? t('model')}
           hint={candidate?.display_name ?? name ?? t('chooseReplacement')}
         />
@@ -157,15 +156,6 @@ export function MainModelChoice({
           ))}
         </SelectContent>
       </Select>
-      {locked && (
-        <p
-          id={id + '-lock'}
-          role="status"
-          className="basis-full px-2 text-xs text-muted-foreground"
-        >
-          {t('busyModel')}
-        </p>
-      )}
       {!locked && (!current || (next && next !== current)) && (
         <Button
           type="button"

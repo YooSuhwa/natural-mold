@@ -119,7 +119,11 @@ export function MoldyHome({ initialSeparate = false }: { initialSeparate?: boole
   )
 }
 
-function useMainUpdates(execution: string | null | undefined, refresh: () => Promise<unknown>) {
+function useMainUpdates(
+  execution: string | null | undefined,
+  refresh: () => Promise<unknown>,
+  restored?: string | null,
+) {
   const pending = useRef<number | null>(null)
   const running = useRef(false)
   const seen = useRef('')
@@ -154,10 +158,16 @@ function useMainUpdates(execution: string | null | undefined, refresh: () => Pro
       if (!status.ready || status.failed || status.conversationId !== execution) return
       const stamp = JSON.stringify([status.runId, status.messageCount, status.runStatus])
       if (seen.current === stamp) return
+      const known =
+        !seen.current &&
+        !running.current &&
+        !!restored &&
+        restored === status.runId &&
+        status.runStatus === 'completed'
       seen.current = stamp
-      schedule()
+      if (!known) schedule()
     },
-    [execution, schedule],
+    [execution, schedule, restored],
   )
   return {
     onStreamEnd: schedule,
@@ -285,7 +295,11 @@ function ScopedHome({
     fetching: query.isFetching,
     refresh: refreshHome,
   })
-  const updates = useMainUpdates(home?.execution_conversation_id, refreshHome)
+  const restored =
+    access.view?.model_busy === false
+      ? (home?.delegation_instruction_ref ?? home?.instruction_ref ?? home?.builder_instruction_ref)
+      : null
+  const updates = useMainUpdates(home?.execution_conversation_id, refreshHome, restored)
   if (query.isError && (!home || denied))
     return <ApiErrorState error={query.error} onRetry={() => void query.refetch()} />
   if (!home) return <Skeleton className="h-24 w-full" />
