@@ -1494,7 +1494,7 @@
       },
       "llm": {
         "title": "Service LLM",
-        "description": "Models used by service features such as the builder, assistant and images. Follow the platform default or override it for the company.",
+        "description": "Choose the models for the builder and assistant. Use the platform defaults or set company overrides. The image model is retained for existing configurations.",
         "platformDisabled": "This company cannot use the platform defaults. Set a company value for each role.",
         "role": {
           "text_primary": "Primary text model",
@@ -2176,7 +2176,7 @@
     },
     "conversational": {
       "welcomeTitle": "Create an Agent with Natural Language",
-      "welcomeDescription": "Describe the agent you want in natural language. We'll build it together in eight steps: intent analysis, tool recommendations, middleware, system prompt, and image generation.",
+      "welcomeDescription": "Describe the agent you want to build. Choose tools, refine the system prompt, and select a 3D avatar as you go.",
       "example": "Example: \"Create an agent that searches the web\" or \"Create an agent that sends stock prices every morning at 9.\"",
       "back": "Go back",
       "sessionLabel": "Session #{id}",
@@ -2471,13 +2471,6 @@
       "testStarting": "Opening the test conversation.",
       "testUnavailable": "Could not open the test conversation.",
       "manageModels": "Manage Models",
-      "image": {
-        "generate": "Generate",
-        "regenerate": "Regenerate",
-        "generating": "Generating",
-        "success": "Success",
-        "failed": "Failed"
-      },
       "runtimePolicy": {
         "advancedTitle": "Advanced runtime settings",
         "title": "Runtime behavior",
@@ -4594,20 +4587,6 @@
       "phaseNumber": "Step {phase}",
       "next": "Review the instructions, then approve or request changes."
     },
-    "imageGeneration": {
-      "disabled": "Disabled",
-      "skip": "Skip",
-      "generate": "Generate",
-      "choiceTitle": "Generate an image for this agent?",
-      "reviewRequired": "Review Required",
-      "autoPrompt": "Generated prompt (editable)",
-      "agentImageAlt": "Agent Image Alt",
-      "noImage": "No Image",
-      "regeneratePrompt": "Prompt for a new image (editable)",
-      "confirm": "Confirm",
-      "regenerate": "Regenerate",
-      "previewTitle": "Image preview"
-    },
     "avatarProposal": {
       "title": "Create an avatar",
       "reviewRequired": "Review needed",
@@ -4636,7 +4615,8 @@
         "skip": "The default look will be saved.",
         "another": "Another look was suggested.",
         "cancelled": "No avatar was saved."
-      }
+      },
+      "chooseAgain": "Choose again in the new avatar editor"
     },
     "intentSummary": {
       "title": "Intent Summary",
@@ -5966,8 +5946,8 @@
         "description": "Fallback model used when primary text generation fails."
       },
       "image": {
-        "label": "Label",
-        "description": "Model used for image generation."
+        "label": "Image model",
+        "description": "Retained for existing configurations. Agent avatars do not use this model."
       }
     },
     "toast": {

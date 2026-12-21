@@ -166,6 +166,8 @@ def test_phase_order_enforced_by_topology():
     assert "phase2_analyze_intent" in targets["router"]
     assert "phase6_avatar_propose" in targets["router"]
     assert "phase6_choice_propose" not in targets["router"]
+    assert targets["phase6_choice_propose"] == {"phase6_avatar_propose"}
+    assert targets["phase6_image_generate"] == {"phase6_avatar_propose"}
     assert targets["phase5_approval"] == {"phase5_generate_prompt", "phase6_avatar_propose"}
 
 
@@ -177,16 +179,6 @@ def test_image_public_url_format():
 def test_image_resolve_path_traversal_safe():
     result = image_gen.resolve_local_path("session-abc", "../../etc/passwd")
     assert result is None
-
-
-def test_build_default_prompt_includes_metadata():
-    prompt = image_gen.build_default_prompt(
-        agent_name="검색 봇",
-        agent_description="인터넷 검색 자동화",
-        primary_task_type="웹 검색",
-    )
-    assert "검색 봇" in prompt
-    assert "인터넷 검색" in prompt or "웹 검색" in prompt
 
 
 @pytest.mark.asyncio
@@ -400,7 +392,6 @@ def builder_images(monkeypatch, tmp_path):
 async def test_phase6_always_proposes_an_avatar_without_an_image_provider(
     monkeypatch, builder_images
 ):
-    from app.agent_runtime.builder_v3.nodes import phase6_image
     from tests.builder_avatar_support import (
         PROPOSED,
         REASON,
@@ -409,10 +400,6 @@ async def test_phase6_always_proposes_an_avatar_without_an_image_provider(
         stub_builder,
     )
 
-    async def unavailable() -> bool:
-        raise AssertionError("the avatar step must not check the image provider")
-
-    monkeypatch.setattr(phase6_image, "is_image_generation_available", unavailable)
     tasks = stub_builder(monkeypatch)
     driver = BuilderDriver()
     await driver.seed("phase5_approval")

@@ -61,7 +61,7 @@ Phase 4: 미들웨어 추천 (approval/revision 루프)
   ↓
 Phase 5: 시스템 프롬프트 작성 (approval/revision 루프)
   ↓
-Phase 6: 에이전트 이미지 생성 (skip/generate, 재생성 루프)
+Phase 6: 3D 아바타 제안 및 선택
   ↓
 Phase 7: 설정 저장 (자동, PREVIEW 전환)
   ↓
@@ -72,7 +72,7 @@ Phase 8: 최종 승인 (approval → 수정 시 router → phase 2~6 점프)
 
 **기존 7-phase vs 신규 8-phase**:
 - Phase 1~5: 기존과 동일 (단, HiTL 추가)
-- Phase 6: **신규** — 에이전트 이미지 생성 (nano-banana 또는 OpenAI Image API)
+- Phase 6: 색과 체형, 소품을 제안하고 사용자가 선택한 외형을 저장한다.
 - Phase 7~8: 기존의 Phase 6~7을 Phase 7~8로 리넘버링
 
 ### 3. BuilderState TypedDict 시그니처
@@ -93,7 +93,9 @@ class BuilderState(TypedDict):
     tools: list[dict] | None                    # Phase 3: [{"name": "...", "description": "..."}, ...]
     middlewares: list[dict] | None              # Phase 4: [{"type": "...", "config": {...}}, ...]
     system_prompt: str | None                   # Phase 5: 프롬프트 텍스트
-    image_url: str | None                       # Phase 6: "https://... or /api/agents/.../image.png"
+    avatar_appearance: dict[str, str] | None
+    avatar_upload_id: str | None
+    image_url: str | None
     draft_config: dict | None                   # Phase 7: 최종 에이전트 설정 (name, description, tools, etc.)
     
     # 진행 상황
@@ -190,47 +192,16 @@ async def phase3_tools(state: BuilderState) -> dict | Command:
     # Phase 4, 5도 동일 패턴 (generate → card → interrupt → revise loop)
 ```
 
-#### Phase 6: 에이전트 이미지 생성 (신규)
+#### Phase 6: 3D 아바타 선택
 
-```python
-async def phase6_image(state: BuilderState) -> dict | Command:
-    """
-    - 진입 메시지: "이제 에이전트의 이미지를 생성하겠습니다"
-    - auto_prompt 생성: LLM이 intent/name/description 기반으로 이미지 프롬프트 자동 생성
-    
-    - 1차 interrupt (skip/generate 선택):
-      interrupt({
-        "type": "choice",
-        "title": "에이전트 이미지를 생성하시겠습니까?",
-        "options": ["넘어가기", "생성하기"],
-        "context": {"auto_prompt": "..."}
-      })
-    
-    - resume 응답: {"choice": "skip"} or {"choice": "generate"}
-    
-    - "skip" → state.image_url=None → 다음 phase
-    - "generate":
-      * image_gen.py 호출 → nano-banana로 이미지 생성 (60s timeout)
-      * 생성 실패 시: 사용자에게 폴백 제시 ("다시 시도" or "넘어가기")
-      * 이미지 저장: backend/uploads/agent_images/{builder_session_id}.png
-      * 미리보기 emit: ToolMessage with tool_name="image-generation-preview"
-      
-      * 2차 interrupt (확정/재생성/넘어가기):
-        interrupt({
-          "type": "approval",
-          "data": {"image_url": "...", "prompt": "..."},
-          "options": ["확정", "재생성", "넘어가기"],
-          "allow_prompt_edit": True
-        })
-      
-      * resume 응답:
-        - {"choice": "confirm"} → state.image_url 저장 → 다음 phase
-        - {"choice": "regenerate", "extra": {"prompt_edit": "..."}} → 다시 생성 (루프)
-        - {"choice": "skip"} → state.image_url=None → 다음 phase
-    
-    - 완료 메시지: "[Phase 6 완료] 이미지 생성 완료" (또는 "넘어감")
-    """
-```
+`phase6_avatar_propose`에서 에이전트의 이름과 업무에 맞춰 색, 체형, 머리 위, 모자, 얼굴, 목, 손의 일곱 칸을 제안한다. 제안에 실패하면 기본 외형을 표시한다. `phase6_avatar_wait`에서 카드 ID와 판본을 기준으로 응답을 처리한다.
+
+| 선택 | 다음 단계 |
+|---|---|
+| 확정 (`confirm`) | 선택한 외형과 캡처 업로드 결과를 저장 단계로 전달한다. |
+| 직접 수정 (`edit`) | 같은 카드의 판본을 올리고 이전 업로드 정보를 비운 뒤 응답을 기다린다. |
+| 다른 제안 (`another`) | 현재 외형을 제외하고 새 카드로 다시 제안한다. |
+| 넘어가기 (`skip`) | 세션의 기본 외형으로 저장 단계에 진입한다. |
 
 #### Phase 7: 설정 저장
 
@@ -244,9 +215,10 @@ async def phase7_save(state: BuilderState) -> dict:
         "tools": state.tools,
         "middlewares": state.middlewares,
         "system_prompt": state.system_prompt,
-        "image_url": state.image_url,
+        "image_url": state.get("image_url"),
         ...
       }
+    - 외형이 있으면 draft_config["avatar"]에 appearance를 저장한다. 업로드를 마쳤으면 upload_id와 capture_version을 함께 저장하고, 아니면 두 필드는 None으로 둔다.
     - builder_session 업데이트: status=PREVIEW, draft_config=...
     - 완료 메시지: "[Phase 7 완료] 설정 저장됨"
     """
@@ -268,7 +240,7 @@ async def phase8_build(state: BuilderState) -> dict | Command:
     - resume 응답:
       - {"approved": True}:
         * builder_session.status = COMPLETED
-        * Agent 실제 생성 (또는 confirm 엔드포인트 위임)
+        * 에이전트 생성
         * 완료 메시지: "[Phase 8 완료] 에이전트 생성 완료"
         * return {}  → END
       
@@ -311,13 +283,13 @@ interrupt({
 "웹 검색"  # or 직접 입력한 텍스트
 ```
 
-#### approval (Phase 3/4/5/6/8)
+#### approval (Phase 3/4/5/8)
 
 ```python
 # Node에서 emit:
 interrupt({
     "type": "approval",
-    "data": dict,             # 승인 대상 데이터 (tools, prompt, image_url, draft_config, etc.)
+    "data": dict,             # 승인 대상 데이터 (tools, prompt, draft_config, etc.)
     "summary": str,           # 요약 텍스트
     "allow_revision": bool    # True이면 "수정 의견" textarea 활성화
 })
@@ -325,7 +297,6 @@ interrupt({
 # 프론트에서 UI: 
 #   - Phase 3/4: recommendation-approval-ui (추천 항목 + textarea + 수정/승인 버튼)
 #   - Phase 5: prompt-approval-ui (프롬프트 + textarea + 수정/승인 버튼)
-#   - Phase 6: image-generation-ui 2단계 (이미지 + (선택) prompt textarea + 확정/재생성/넘어가기)
 #   - Phase 8: draft-config-ui (전체 설정 + textarea + 수정/승인 버튼)
 
 # 사용자 응답:
@@ -334,39 +305,15 @@ interrupt({
 {"approved": False, "revision_message": "..."}
 ```
 
-#### choice (Phase 6 1단계)
+#### 아바타 제안 (Phase 6)
 
-```python
-# Node에서 emit:
-interrupt({
-    "type": "choice",
-    "title": str,             # "에이전트 이미지를 생성하시겠습니까?"
-    "options": list[str],     # ["넘어가기", "생성하기"]
-    "context": dict           # {"auto_prompt": "..."} 등
-})
+`avatar_proposal`에는 `card_id`, `proposal_revision`, `appearance`가 포함된다. 형식이 맞지 않는 응답은 422, 카드 ID 또는 판본이 다른 응답은 409로 거절하고 현재 카드를 유지한다.
 
-# 프론트에서 UI: image-generation-ui 1단계 (auto_prompt 미리보기 + 버튼 2개)
+### 6. 카드 응답과 대화 재개
 
-# 사용자 응답:
-{"choice": "skip"} or {"choice": "generate"}
-# 또는 (Phase 6 2단계):
-{"choice": "confirm"} or {"choice": "regenerate", "extra": {"prompt_edit": "..."}} or {"choice": "skip"}
-```
+프런트에서는 새 아바타 카드와 이전 이미지 카드 모두 대화의 AG-UI 실행 경로로 응답한다. `POST /api/conversations/{conversation_id}/ag-ui/runs` 요청의 `threadId`는 대화 ID다. `resume` 배열에는 대기 중인 요청마다 `interruptId`, `status: "resolved"`, `payload: { decisions }`를 전달한다. 중단 요청 ID와 아바타 카드 ID는 서로 다른 값이다.
 
-### 6. Resume Payload 계약
-
-Resume은 프론트의 `useHiTL().onResume(payload)` → `/api/builder/{id}/messages/resume` POST 엔드포인트로 전달:
-
-```python
-# ask_user 응답:
-str  # e.g., "웹 검색에이전트" (옵션 또는 직접 입력)
-
-# approval 응답:
-{"approved": bool, "revision_message": str | None}
-
-# choice 응답:
-{"choice": str, "extra": dict | None}  # extra는 regenerate 시 prompt_edit 포함 가능
-```
+6단계 아바타 응답에는 카드 ID와 판본, 선택한 동작을 담는다. 수정과 확정에는 외형을 포함한다. 캡처 업로드와 대화 재개는 별도 요청이다.
 
 ### 7. SSE 이벤트 형식 (기존 streaming.py 호환)
 
@@ -387,82 +334,31 @@ NoCodeGraph 노드 함수에서 `state["messages"]` 갱신 → 기존 `streaming
 - `agent.astream(input, config, stream_mode="messages")` → 기존과 동일하게 SSE 이벤트로 변환
 - interrupt 감지도 `agent.aget_state()` → `state.tasks[].interrupts[]` 동일 로직
 
-### 8. 이미지 생성 인프라
+### 8. 아바타 저장과 이전 세션 재개
 
-#### Provider 선택
+브라우저에서 공통 모듈로 외형을 그린 뒤 캡처를 업로드한다. 외형과 사진의 버전 및 기존 사진 보호 규칙은 [ADR-040](adr-040-moldy-character-package.md)을 따른다. 이미지 생성 모델은 호출하지 않는다.
 
-```python
-# backend/app/agent_runtime/builder_v3/image_gen.py
+이전 체크포인트에서 다음 노드가 `phase6_choice_propose` 또는 `phase6_image_generate`이면 새 제안으로 연결한다. `phase6_choice_wait`와 `phase6_image_approval`은 기존 중단 형식을 유지한다. 이전 카드에서 넘어가면 사진 없이 진행하고, 기존 사진을 확정하면 해당 사진을 보존한다. 생성과 재생성 요청은 새 아바타 제안으로 전환한다. 이전 세션의 임시 사진은 `GET /api/builder/{session_id}/image/{filename}`으로 조회한다.
 
-class ImageProvider(str, Enum):
-    NANOBANAN = "nanobanan"         # Gemini Flash Image (권장, 빠름)
-    OPENAI = "openai"               # OpenAI DALL-E 3 (고품질, 느림)
-    GOOGLE = "google"               # Google Imagen 2
+### 9. 빌더와 대화 API
 
-# 환경 변수로 선택:
-# BUILDER_IMAGE_PROVIDER=nanobanan (기본값)
-# BUILDER_IMAGE_PROVIDER=openai (폴백)
+| 요청 | 용도 |
+|---|---|
+| `POST /api/builder` | 빌더 세션 생성 |
+| `GET /api/builder/{session_id}` | 세션 조회 |
+| `PUT /api/builder/{session_id}/conversation` | 대화 연결 |
+| `GET /api/builder/{session_id}/room-return` | 룸 복귀 정보 조회 |
+| `PUT /api/builder/{session_id}/avatar` | PNG 파일과 `card_id`, `proposal_revision`, `appearance`, `capture_version`을 전송하고 `upload_id`와 `capture_version`을 받는다. |
+| `GET /api/builder/{session_id}/image/{filename}` | 이전 세션의 사진 조회 |
+| `POST /api/conversations/{conversation_id}/ag-ui/runs` | 대화 실행과 중단된 카드 재개 |
 
-async def generate_image(
-    prompt: str,
-    provider: ImageProvider = ImageProvider.NANOBANAN,
-    fallback_provider: ImageProvider | None = ImageProvider.OPENAI,
-    timeout: int = 60
-) -> str | None:
-    """
-    이미지 생성 및 저장.
-    
-    Return: 저장된 이미지의 접근 가능 URL (또는 base64)
-    Timeout 초과/실패 시: None 반환 (호출자가 fallback UI 제시)
-    """
-```
-
-#### 저장 전략
-
-- **경로**: `backend/uploads/agent_images/{builder_session_id}.png`
-- **URL 형식**: `/api/builders/{builder_session_id}/image` (프록시 엔드포인트) 또는 직접 URL
-- **선택 이유**: 
-  - PoC 단계이므로 로컬 저장 (나중에 S3로 이전 용이)
-  - Agent 생성 시 `agents.image_url` 컬럼으로 저장 (이 컬럼 이미 존재 확인됨)
-  - Base64 URL보다 적은 메모리 사용
-
-### 9. 라우터 엔드포인트 계약
-
-#### 신규/변경 엔드포인트
-
-**기존**:
-- `GET /api/builder` — 세션 조회
-- `GET /api/builder/{id}/stream` — SSE 스트림 시작 (현재)
-- `POST /api/builder/{id}/confirm` — draft_config → Agent 생성
-
-**변경**:
-```
-POST /api/builder
-  Request: {"user_request": "..."}
-  Response: {"session_id": "...", "user_id": "..."}
-  → 세션 생성, StateGraph 자동 시작 (첫 메시지 SSE 스트림)
-
-POST /api/builder/{id}/messages  (기존 /stream 대체)
-  Request: {"user_request": "..."} (첫 메시지, 선택)
-  Response: SSE (streaming.py 그대로)
-  → StateGraph.astream() 호출, checkpointer 사용
-
-POST /api/builder/{id}/messages/resume
-  Request: {"response": ...}  (ask_user/approval/choice 응답)
-  Response: SSE (streaming.py 그대로)
-  → Command(resume=response) 전달, 중단 노드부터 재개
-
-POST /api/builder/{id}/confirm
-  Request: {} (draft_config 이미 Phase 7에 저장됨)
-  Response: {"agent_id": "..."}
-  → Phase 8 완료 후 agent_id 반환 (이미 생성됨)
-```
+최종 승인 후 8단계에서 에이전트를 생성한다.
 
 ### 10. 데이터 모델 (DB 변경 최소)
 
 **기존 유지**:
 - `builder_sessions` 테이블: status, draft_config 등 메타데이터 (변경 최소)
-- `agents.image_url` 컬럼 이미 존재 (마이그레이션 불필요)
+- 기존 사진 경로와 출처는 `agents.image_path`, `agents.image_source`로 구분한다.
 
 **신규 사용**:
 - LangGraph checkpoint 테이블 (`checkpoints`, `checkpoint_writes`, `checkpoint_blobs`)
@@ -494,7 +390,7 @@ POST /api/builder/{id}/confirm
 **단점**:
 - 순서 강제 불가능 (orchestrator.py의 7-phase 루프로는 LLM 제어 불가)
 - SSE 이벤트 형식 통합 어려움 (별도 커스텀 스트림 필요)
-- 이미지 생성 단계 추가 복잡 (orchist.py를 8-phase로 확장하고 또 다른 커스텀)
+- 외형 선택 단계 추가 복잡 (orchist.py를 8-phase로 확장하고 또 다른 커스텀)
 
 **판정**: 채택 안 함
 
@@ -530,7 +426,7 @@ POST /api/builder/{id}/confirm
 |------|------|------|
 | **Backend** | `builder_v3/` 신규 모듈 1200줄 | StateGraph 8-phase 노드 + 라우터 통합 |
 | **Frontend** | Tool UI 5개 신규 + `assistant-thread` 재사용 | mockup 이미지 UI 매칭 + HiTL 통합 |
-| **Router** | `/messages`, `/messages/resume` 신규 | SSE + resume 엔드포인트 |
+| **Router** | 빌더 세션과 대화 연결 | AG-UI 실행과 카드 재개 |
 | **Service** | `run_build_stream()` 제거 → `graph.astream()` 대체 | 구조 단순화 |
 | **DB** | 변경 없음 (또는 최소) | checkpoint 테이블만 신규 사용 |
 
@@ -576,7 +472,7 @@ async def phase_X(state: BuilderState) -> dict | Command:
 노드가 `interrupt(payload)` 호출:
 - LangGraph가 execution 일시 중단
 - `streaming.py`가 `aget_state()` → `state.tasks[].interrupts[]` 추출 → SSE `interrupt` 이벤트 emit
-- 프론트가 `HiTLContext.onResume()` → `/messages/resume` POST
+- 프런트에서 대화의 AG-UI 실행 요청에 `resume` 배열을 포함한다.
 - 백엔드가 `Command(resume=response)` 전달
 - 같은 노드부터 재개
 
@@ -607,9 +503,10 @@ async def phase_X(state: BuilderState) -> dict | Command:
    - 매 phase 카드가 메시지 안에 누적 표시
 2. **승인/수정 루프**
    - Phase 3에서 "수정 의견" 입력 → 같은 phase 재실행 → 새 추천 표시
-3. **Phase 6 skip/generate**
-   - "넘어가기" → image_url=None
-   - "생성하기" → 이미지 생성 → 미리보기 → 확정/재생성/넘어가기
+3. **Phase 6 아바타 선택**
+   - 수정, 다른 제안, 확정과 기본 외형 저장을 확인한다.
+   - 이전 카드의 응답과 연결 노드에서 재개한 세션을 확인한다.
+
 4. **Phase 8 router**
    - Phase 8에서 "도구 빼줘" 입력 → phase3_tools로 점프 → 재흐름
 5. **기존 채팅 회귀**
@@ -623,7 +520,7 @@ async def phase_X(state: BuilderState) -> dict | Command:
 |--------|------|--------|
 | **Router 분류 오류** | Phase 8에서 잘못된 phase로 점프 | 구조화 출력(Pydantic enum) + ask_user fallback |
 | **Interrupt resume idempotency** | 재진입 시 중복 LLM call | 노드 함수 설계 시 state 기반 조건부 실행 |
-| **이미지 생성 timeout** | 60s 초과 → 사용자 경험 저하 | 폴백 UI ("다시" or "skip") + 비동기 후처리 고려 |
+| **캡처 실패** | 아바타 사진 누락 | 외형을 보존하고 사진 저장 결과를 별도로 안내한다. |
 | **use-chat-runtime 추상화** | 기존 conversations 페이지 깨짐 | Step 3에서 회귀 테스트 필수 |
 | **builder_session 상태 머신** | PREVIEW ↔ STREAMING 불일치 | Phase 7 진입 시 명시적 상태 전환 |
 | **Checkpoint 저장소 부하** | 많은 phase 재시도 → DB 증가 | 세션 확인/정리 배치 job 고려 |

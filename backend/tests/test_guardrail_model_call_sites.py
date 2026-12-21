@@ -38,8 +38,6 @@ REVIEWED: dict[str, str] = {
     "routers/skill_builder_support.py": "left out: skill builder availability check",
     "services/conversation_agent_context.py": "left out: skill builder conversation context",
     "agent_runtime/builder/sub_agents/helpers.py": "left out: agent builder (Moldy's prompts)",
-    "agent_runtime/builder_v3/image_gen.py": "left out: agent image generation prompt",
-    "services/image_service.py": "left out: agent image generation prompt",
     "routers/skill_evaluations_support.py": "left out: skill evaluation availability check",
     "skills/intake/paid.py": "approved private evaluation with a cost reservation",
     "services/model_test.py": "left out: fixed test prompt, no user content",

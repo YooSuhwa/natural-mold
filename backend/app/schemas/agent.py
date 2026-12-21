@@ -233,10 +233,6 @@ class ToolManifestPreview(BaseModel):
     prompt: str
 
 
-class GenerateImageResponse(BaseModel):
-    image_url: str
-
-
 class AgentImageUploadResponse(BaseModel):
     image_url: str | None
     image_source: str

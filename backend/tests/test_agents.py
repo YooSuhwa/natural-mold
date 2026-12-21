@@ -908,45 +908,11 @@ async def test_avatar_upload_rejects_an_older_capture_spec_for_the_same_outfit(
     assert _upload_temps(folder) == []
 
 
-class _FakeImageResponse:
-    def __init__(self, payload: dict) -> None:
-        self._payload = payload
-
-    def raise_for_status(self) -> None:
-        return None
-
-    def json(self) -> dict:
-        return self._payload
-
-
-class _FakeImageClient:
-    def __init__(self, *args: object, **kwargs: object) -> None:
-        return None
-
-    async def __aenter__(self) -> _FakeImageClient:
-        return self
-
-    async def __aexit__(self, *args: object) -> None:
-        return None
-
-    async def post(self, *args: object, **kwargs: object) -> _FakeImageResponse:
-        import base64
-
-        from tests.agent_avatar_support import png_bytes
-
-        encoded = base64.b64encode(png_bytes((64, 64), (200, 30, 30))).decode()
-        content = f"data:image/png;base64,{encoded}"
-        return _FakeImageResponse({"choices": [{"message": {"content": content}}]})
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("origin", ["generated_row", "legacy_avatar_file", "generate_post"])
+@pytest.mark.parametrize("origin", ["generated_row", "legacy_avatar_file"])
 async def test_generated_and_unlabelled_images_are_kept_until_the_switch_is_confirmed(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, origin: str
 ):
-    from types import SimpleNamespace
-
-    from app.services import image_service
     from tests.agent_avatar_support import png_bytes, upload_image
 
     agent_id, folder = await _avatar_agent(client, monkeypatch, tmp_path)
@@ -960,20 +926,6 @@ async def test_generated_and_unlabelled_images_are_kept_until_the_switch_is_conf
         if origin == "generated_row":
             agent.image_path, agent.image_source = str(legacy), "generated"
         await db.commit()
-    if origin == "generate_post":
-
-        async def configured(_db: object, _role: str) -> SimpleNamespace:
-            return SimpleNamespace(api_key="k", model_name="m", base_url="http://image.test")
-
-        monkeypatch.setattr(image_service, "resolve_system_model", configured)
-        monkeypatch.setattr(image_service, "_load_reference_image_base64", lambda: "")
-        monkeypatch.setattr(image_service.httpx, "AsyncClient", _FakeImageClient)
-        generated = await client.post(f"/api/agents/{agent_id}/image")
-        assert generated.status_code == 200, generated.text
-    stored = await _stored(agent_id)
-    if origin == "generate_post":
-        assert stored.image_source == "generated"
-        assert stored.image_appearance_version is None and stored.image_capture_version is None
     shown = (await client.get(f"/api/agents/{agent_id}")).json()["image_url"]
     assert shown is not None
     kept_bytes = (await client.get(f"/api/agents/{agent_id}/image")).content

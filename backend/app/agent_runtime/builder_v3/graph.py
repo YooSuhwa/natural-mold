@@ -88,10 +88,6 @@ def _route_after_approval(next_phase: str, recommend_node: str):
     return _route
 
 
-def _route_after_phase6_choice_propose(state: BuilderState) -> str:
-    return "phase7_save" if state.get("image_skipped") else "phase6_choice_wait"
-
-
 def _route_after_phase6_choice_wait(state: BuilderState) -> str:
     return "phase7_save" if state.get("image_skipped") else "phase6_avatar_propose"
 
@@ -178,17 +174,13 @@ def build_graph() -> StateGraph:
         ["phase5_generate_prompt", "phase6_avatar_propose"],
     )
 
-    g.add_conditional_edges(
-        "phase6_choice_propose",
-        _route_after_phase6_choice_propose,
-        ["phase7_save", "phase6_choice_wait"],
-    )
+    g.add_edge("phase6_choice_propose", "phase6_avatar_propose")
     g.add_conditional_edges(
         "phase6_choice_wait",
         _route_after_phase6_choice_wait,
         ["phase7_save", "phase6_avatar_propose"],
     )
-    g.add_edge("phase6_image_generate", "phase6_image_approval")
+    g.add_edge("phase6_image_generate", "phase6_avatar_propose")
     g.add_conditional_edges(
         "phase6_image_approval",
         _route_after_phase6_image_approval,
@@ -230,9 +222,9 @@ def get_node_targets() -> dict[str, set[str]]:
         "phase5_approval": {"phase5_generate_prompt", "phase6_avatar_propose"},
         "phase6_avatar_propose": {"phase6_avatar_wait"},
         "phase6_avatar_wait": {"phase6_avatar_propose", "phase6_avatar_wait", "phase7_save"},
-        "phase6_choice_propose": {"phase6_choice_wait", "phase7_save"},
+        "phase6_choice_propose": {"phase6_avatar_propose"},
         "phase6_choice_wait": {"phase6_avatar_propose", "phase7_save"},
-        "phase6_image_generate": {"phase6_image_approval"},
+        "phase6_image_generate": {"phase6_avatar_propose"},
         "phase6_image_approval": {"phase6_avatar_propose", "phase7_save"},
         "phase7_save": {"phase8_propose"},
         "phase8_propose": {"phase8_build_wait"},

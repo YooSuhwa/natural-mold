@@ -285,9 +285,6 @@ async def test_hidden_agent_favorite_and_image_mutations_return_404(
     favorite = await client.patch(f"/api/agents/{hidden.id}/favorite")
     assert favorite.status_code == 404
 
-    image = await client.post(f"/api/agents/{hidden.id}/image")
-    assert image.status_code == 404
-
     from app.services.tenants.versioning import etag
     from tests.agent_avatar_support import upload_image
 

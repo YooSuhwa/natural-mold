@@ -4,7 +4,6 @@ import asyncio
 import uuid
 from typing import Any, Literal, cast
 
-import httpx
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,7 +24,7 @@ from app.authz.service import AuthzService
 from app.config import settings
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.error_codes import agent_not_found, image_not_found
-from app.exceptions import AppError, ExternalServiceError, ValidationError
+from app.exceptions import AppError
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.schemas.agent import (
     AgentBrief,
@@ -33,7 +32,6 @@ from app.schemas.agent import (
     AgentImageUploadResponse,
     AgentResponse,
     AgentUpdate,
-    GenerateImageResponse,
     McpToolBrief,
     ToolBrief,
     ToolManifestPreview,
@@ -54,7 +52,6 @@ from app.services import (
     agent_service,
     audit_service,
     chat_service,
-    image_service,
     office_appearance,
 )
 from app.services import agent_avatar_upload as avatar_upload
@@ -491,27 +488,6 @@ async def set_agent_workflow_tools(
     links = await workflow_chat_tool.set_links(db, context, agent.id, body.workflow_ids)
     await db.commit()
     return [AgentWorkflowTool(**vars(link)) for link in links]
-
-
-@router.post("/{agent_id}/image", response_model=GenerateImageResponse)
-@authz_policy(RES("agent", "can_edit", param="agent_id", min_visible="can_run"))
-async def generate_agent_image(
-    agent_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    user: CurrentUser = Depends(get_current_user),
-    context: OrgContext = Depends(get_org_context),
-    _csrf: None = Depends(verify_csrf),
-    authz: AuthzService = Depends(get_authz),
-):
-    agent = await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
-    _require_standard_profile(agent)
-    try:
-        image_url = await image_service.generate_agent_image(db, agent)
-    except ValueError as e:
-        raise ValidationError("IMAGE_GEN_CONFIG", str(e)) from e
-    except (httpx.HTTPStatusError, RuntimeError) as e:
-        raise ExternalServiceError("IMAGE_GEN_FAILED", str(e)) from e
-    return GenerateImageResponse(image_url=image_url)
 
 
 @router.put("/{agent_id}/image", response_model=AgentImageUploadResponse)

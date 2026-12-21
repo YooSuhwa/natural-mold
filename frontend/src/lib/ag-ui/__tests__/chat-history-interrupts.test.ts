@@ -218,6 +218,41 @@ describe('restoring pending AG-UI interrupts', () => {
     })
   })
 
+  it.each(['image_choice', 'image_approval'])(
+    'restores the pending %s response slot',
+    (toolName) => {
+      const card = {
+        type: 'tool-call' as const,
+        toolCallId: 'legacy-card',
+        toolName,
+        args: { phase: 6 },
+        argsText: '{"phase":6}',
+      }
+      const pending: Interrupt = {
+        id: 'legacy-review',
+        reason: 'moldy.tool_approval',
+        metadata: {
+          moldy: {
+            action_requests: [{ name: toolName, args: { phase: 6 } }],
+            review_configs: [{ action_name: toolName, allowed_decisions: ['respond'] }],
+          },
+        },
+      }
+      const [message] = restoreAgUiInterrupts(
+        [{ ...assistant('head'), content: [card] }],
+        [pending],
+        rootContext,
+      )
+      expect(message.content).toMatchObject([
+        {
+          toolName,
+          toolCallId: card.toolCallId,
+          args: { phase: 6, hitl_interrupt_id: pending.id, hitl_action_index: 0 },
+        },
+      ])
+    },
+  )
+
   it('moves a pending avatar card to the revision and look of the current interrupt', () => {
     const proposed = { tint: '#5b8def', shape: 'normal', top: 'none', head: 'beret' }
     const edited = { ...proposed, head: 'none' }

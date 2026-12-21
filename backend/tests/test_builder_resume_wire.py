@@ -306,102 +306,94 @@ def test_avatar_interrupt_projects_the_card_onto_the_respond_action():
 
 @pytest.fixture
 def legacy_graph(monkeypatch, tmp_path):
-    from app.agent_runtime.builder_v3.nodes import phase6_image
     from app.config import settings
     from tests.builder_avatar_support import BuilderDriver, stub_builder
 
     monkeypatch.setattr(settings, "agent_image_dir", str(tmp_path))
     stub_builder(monkeypatch)
-
-    async def generated(*, prompt: str, session_id: str):
-        return f"/api/builder/{session_id}/image/generated.png", tmp_path / "generated.png"
-
-    monkeypatch.setattr(phase6_image, "generate_agent_image", generated)
     return BuilderDriver()
+
+
+def _previous_graph(driver, entry):
+    from langgraph.graph import StateGraph
+
+    from app.agent_runtime.builder_v3.nodes import phase6_image
+    from app.agent_runtime.builder_v3.state import BuilderState
+
+    previous = StateGraph(BuilderState)
+    previous.add_node("phase6_choice_propose", phase6_image.phase6_choice_propose)
+    previous.add_node("phase6_choice_wait", phase6_image.phase6_choice_wait)
+    previous.add_node("phase6_image_generate", phase6_image.phase6_image_generate)
+    previous.add_node("phase6_image_approval", phase6_image.phase6_image_approval)
+    previous.set_entry_point(entry)
+    previous.add_edge("phase6_choice_propose", "phase6_choice_wait")
+    previous.add_edge("phase6_choice_wait", "phase6_image_generate")
+    previous.add_edge("phase6_image_generate", "phase6_image_approval")
+    return previous.compile(checkpointer=driver.graph.checkpointer)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("as_node", "extra", "choice", "after"),
+    ("node", "choice", "after"),
     [
-        ("phase6_choice_propose", {}, "generate", "phase6_avatar_wait"),
-        ("phase6_choice_propose", {}, "skip", "phase8_build_wait"),
-        (
-            "phase6_image_generate",
-            {"image_url": "/api/builder/s/image/old.png"},
-            "confirm",
-            "phase8_build_wait",
-        ),
-        (
-            "phase6_image_generate",
-            {"image_url": "/api/builder/s/image/old.png"},
-            "regenerate",
-            "phase6_avatar_wait",
-        ),
-        (
-            "phase6_image_generate",
-            {"image_url": "/api/builder/s/image/old.png"},
-            "skip",
-            "phase8_build_wait",
-        ),
+        ("phase6_choice_wait", "generate", "phase6_avatar_wait"),
+        ("phase6_choice_wait", "skip", "phase8_build_wait"),
+        ("phase6_image_approval", "confirm", "phase8_build_wait"),
+        ("phase6_image_approval", "regenerate", "phase6_avatar_wait"),
+        ("phase6_image_approval", "skip", "phase8_build_wait"),
     ],
 )
-async def test_waiting_legacy_cards_resume_into_the_avatar_flow(
-    legacy_graph, as_node, extra, choice, after
-):
-    import json
+async def test_waiting_legacy_cards_resume_into_the_avatar_flow(legacy_graph, node, choice, after):
+    from typing import cast
 
-    from tests.builder_avatar_support import PROPOSED
+    from app.agent_runtime.builder_v3.nodes._helpers import make_pending_tool_card
+    from app.agent_runtime.builder_v3.state import BuilderState
+    from tests.builder_avatar_support import PROPOSED, base_state
 
-    await legacy_graph.seed(as_node, image_skipped=False, pending_tool_call_id="old", **extra)
-    legacy = legacy_graph.waiting(await legacy_graph.run())
-    assert legacy["type"] == (
-        "image_choice" if as_node == "phase6_choice_propose" else "image_approval"
+    kind = "image_choice" if node == "phase6_choice_wait" else "image_approval"
+    url = "/api/builder/s/image/old.png" if kind == "image_approval" else None
+    messages, call_id = make_pending_tool_card(kind, {"phase": 6, "image_url": url})
+    previous = _previous_graph(legacy_graph, node)
+    state = base_state(
+        messages=messages, image_skipped=False, pending_tool_call_id=call_id, image_url=url
     )
-    result = await legacy_graph.run(json.dumps({"choice": choice, "prompt": "p"}))
+    pending = legacy_graph.waiting(
+        await previous.ainvoke(cast(BuilderState, state), legacy_graph.config)
+    )
+    assert pending["type"] == kind
+    assert await legacy_graph.next_nodes() == (node,)
+    assert len(await legacy_graph.open_cards(kind)) == 1
+    result = await legacy_graph.run({"choice": choice, "prompt": "p"})
     assert await legacy_graph.next_nodes() == (after,)
+    assert await legacy_graph.open_cards(kind) == []
     values = await legacy_graph.values()
     if after == "phase6_avatar_wait":
         assert legacy_graph.waiting(result)["appearance"] == PROPOSED
         assert values["proposal_revision"] == 1
+        assert values["image_url"] is None
         return
     draft = values["draft_config"]
     assert "avatar" not in draft
-    assert draft["image_url"] == (extra.get("image_url") if choice == "confirm" else None)
+    assert draft["image_url"] == (url if choice == "confirm" else None)
 
 
 @pytest.mark.asyncio
-async def test_checkpoint_stopped_before_image_generation_still_resumes(legacy_graph):
-    import json
+@pytest.mark.parametrize("node", ["phase6_choice_propose", "phase6_image_generate"])
+async def test_legacy_checkpoint_goes_directly_to_avatar_proposal(legacy_graph, node):
+    from langgraph.graph import START
 
-    from langgraph.graph import StateGraph
+    from tests.builder_avatar_support import PROPOSED, base_state
 
-    from app.agent_runtime.builder_v3.nodes.phase6_image import (
-        phase6_choice_wait,
-        phase6_image_approval,
-        phase6_image_generate,
-    )
-    from app.agent_runtime.builder_v3.state import BuilderState
-    from tests.builder_avatar_support import base_state
-
-    previous = StateGraph(BuilderState)
-    previous.add_node("phase6_choice_wait", phase6_choice_wait)
-    previous.add_node("phase6_image_generate", phase6_image_generate)
-    previous.add_node("phase6_image_approval", phase6_image_approval)
-    previous.set_entry_point("phase6_choice_wait")
-    previous.add_edge("phase6_choice_wait", "phase6_image_generate")
-    previous.add_edge("phase6_image_generate", "phase6_image_approval")
-    saved = previous.compile(checkpointer=legacy_graph.graph.checkpointer)
-    await saved.aupdate_state(
+    previous = _previous_graph(legacy_graph, node)
+    await previous.aupdate_state(
         legacy_graph.config,
         base_state(image_skipped=False, last_revision_message="cute moldy"),
-        as_node="phase6_choice_wait",
+        as_node=START,
     )
-    assert tuple((await saved.aget_state(legacy_graph.config)).next) == ("phase6_image_generate",)
-
-    approval = legacy_graph.waiting(await legacy_graph.run())
-    assert approval["type"] == "image_approval"
-    assert approval["image_url"].endswith("/generated.png")
-    result = await legacy_graph.run(json.dumps({"choice": "regenerate"}))
-    assert legacy_graph.waiting(result)["type"] == "avatar_proposal"
+    assert tuple((await previous.aget_state(legacy_graph.config)).next) == (node,)
+    pending = legacy_graph.waiting(await legacy_graph.run())
+    assert pending["type"] == "avatar_proposal"
+    assert pending["appearance"] == PROPOSED
     assert await legacy_graph.next_nodes() == ("phase6_avatar_wait",)
+    assert await legacy_graph.open_cards("image_choice") == []
+    assert await legacy_graph.open_cards("image_approval") == []

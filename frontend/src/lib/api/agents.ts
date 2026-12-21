@@ -59,8 +59,6 @@ export const agentsApi = {
   delete: (id: string) => apiFetch<void>(`/api/agents/${id}`, { method: 'DELETE' }),
   toggleFavorite: (id: string) =>
     apiFetch<Agent>(`/api/agents/${id}/favorite`, { method: 'PATCH' }),
-  generateImage: (id: string) =>
-    apiFetch<{ image_url: string }>(`/api/agents/${id}/image`, { method: 'POST' }),
   appearance: async (id: string, signal?: AbortSignal): Promise<AppearanceRecord> =>
     parseAppearanceRecord(await apiFetch<unknown>(`/api/agents/${id}/appearance`, { signal }), id),
   saveAppearance: async (

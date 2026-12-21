@@ -117,17 +117,6 @@ export function useToggleFavorite() {
   })
 }
 
-export function useGenerateAgentImage(id: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: () => agentsApi.generateImage(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: agentQueryKeys.all })
-      qc.invalidateQueries({ queryKey: agentQueryKeys.detail(id) })
-    },
-  })
-}
-
 export function useAgentAppearance(id: string, options?: { readonly enabled?: boolean }) {
   return useQuery({
     queryKey: agentQueryKeys.appearance(id),

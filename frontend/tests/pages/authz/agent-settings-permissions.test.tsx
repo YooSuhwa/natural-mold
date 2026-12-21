@@ -29,7 +29,6 @@ vi.mock('@/lib/hooks/use-agents', () => ({
   useToolManifestPreview: () => ({ isPending: true }),
   useUpdateAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useGenerateAgentImage: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useAgentAppearance: () => ({ data: undefined, isFetching: false, refetch: vi.fn() }),
   useSaveAgentAppearance: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSaveAgentAvatar: () => ({ mutateAsync: vi.fn(), isPending: false }),

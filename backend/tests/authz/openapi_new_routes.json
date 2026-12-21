@@ -2629,47 +2629,6 @@
           "agents"
         ]
       },
-      "post": {
-        "operationId": "generate_agent_image_api_agents__agent_id__image_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "agent_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Agent Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenerateImageResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Generate Agent Image",
-        "tags": [
-          "agents"
-        ]
-      },
       "put": {
         "operationId": "upload_agent_image_api_agents__agent_id__image_put",
         "parameters": [
@@ -55247,19 +55206,6 @@
         "arguments"
       ],
       "title": "FunctionCall",
-      "type": "object"
-    },
-    "GenerateImageResponse": {
-      "properties": {
-        "image_url": {
-          "title": "Image Url",
-          "type": "string"
-        }
-      },
-      "required": [
-        "image_url"
-      ],
-      "title": "GenerateImageResponse",
       "type": "object"
     },
     "GitHub": {

@@ -20,9 +20,7 @@ BACKEND = Path(__file__).resolve().parents[2]
 VERSIONS = BACKEND / "alembic" / "versions"
 
 RATCHET: dict[str, int] = {
-    "app/agent_runtime/builder_v3/image_gen.py": 1,
     "app/observability/langfuse.py": 1,
-    "app/services/image_service.py": 1,
     "app/services/model_catalog/loaders.py": 2,
     "app/services/model_discovery.py": 4,
 }

@@ -83,7 +83,7 @@ async def test_enforce_runner_cannot_edit_and_gets_403(client: AsyncClient, test
     agent_id = await seed_agent(owner=OTHER_USER_ID, grant_to_me=True)
     with authz_override(test_app, enforce((ME, "can_run", uuid.UUID(agent_id)))):
         put = await client.put(f"/api/agents/{agent_id}", json={"name": "x"})
-        image = await client.post(f"/api/agents/{agent_id}/image")
+        image = await upload_image(client, agent_id, await _image_etag(agent_id), 0)
     for response in (put, image):
         assert response.status_code == 403
         assert response.json()["error"]["code"] == "permission_required"
