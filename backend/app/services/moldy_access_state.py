@@ -17,6 +17,7 @@ from app.approvals.moldy_access import (
     observe,
 )
 from app.approvals.tool_modes import ToolApprovalPlan, legacy_always_from
+from app.authz.login_scope import login_owned_by
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
@@ -225,7 +226,7 @@ async def live_login(
         return None
     query = select(LoginSession.private_epoch, LoginSession.expires_at).where(
         LoginSession.id == login_id,
-        LoginSession.user_id == ctx.user_id,
+        login_owned_by(ctx.user_id),
         LoginSession.revoked_at.is_(None),
     )
     row = (await db.execute(query.with_for_update(read=True) if lock else query)).one_or_none()
