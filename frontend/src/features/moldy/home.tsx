@@ -25,7 +25,7 @@ import { SearchSheet, ConnectionSheet } from './search'
 import { HomeHeader } from './home-header'
 import { MainChangesLocked, useHomePanels } from './home-panels'
 import { SavedDrafts } from './saved-drafts'
-import { ComposerControls, type ComposerSettings } from './composer-controls'
+import { ComposerControls, type ComposerSettings, useModelProposal } from './composer-controls'
 import { accessNotice, useMainAccess } from './main-access'
 import { PrivateDialog } from './private'
 import { WorkSheet } from './work'
@@ -295,6 +295,12 @@ function ScopedHome({
     fetching: query.isFetching,
     refresh: refreshHome,
   })
+  const proposal = useModelProposal({
+    main: currentBinding?.main,
+    home,
+    separate,
+    busy: access.view?.model_busy,
+  })
   const restored =
     access.view?.model_busy === false
       ? (home?.delegation_instruction_ref ?? home?.instruction_ref ?? home?.builder_instruction_ref)
@@ -305,6 +311,7 @@ function ScopedHome({
   if (!home) return <Skeleton className="h-24 w-full" />
   const settings: ComposerSettings = {
     home,
+    proposal,
     main: currentBinding?.main,
     access,
     organization,
@@ -315,7 +322,8 @@ function ScopedHome({
     ...currentBinding,
     accessRevision: access.supported ? access.view?.revision : undefined,
     readOnlyAccess: access.readOnly,
-    blockSubmission: access.blocked || home.status !== 'ready',
+    blockSubmission: access.blocked || !!proposal.candidate || home.status !== 'ready',
+    modelChangePending: !!proposal.candidate,
     composerControls: home.status === 'ready' ? <ComposerControls {...settings} /> : undefined,
     onAccessConflict: (code: string, text?: string) => {
       access.conflict(code)
@@ -644,7 +652,7 @@ function FirstMessage({
   const { access } = settings
   const accessText = useTranslations('moldyHome.access')
   const readOnly = !separate && access.readOnly
-  const blocked = !separate && access.blocked
+  const blocked = !separate && (access.blocked || !!settings.proposal.candidate)
   const chatText = useTranslations('chat.page')
   const gateText = useTranslations('chat.page.recovery')
   const router = useRouter()
@@ -728,7 +736,11 @@ function FirstMessage({
   })
   async function send(plain = false) {
     if (blocked) {
-      toast.message(accessText(access.failedCheck ? 'error' : 'wait'))
+      toast.message(
+        settings.proposal.candidate
+          ? t('finishModel')
+          : accessText(access.failedCheck ? 'error' : 'wait'),
+      )
       return
     }
     if (

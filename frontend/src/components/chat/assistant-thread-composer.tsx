@@ -325,7 +325,13 @@ export function ThreadComposer({
   function runCommand(): boolean {
     if (blocked) {
       toast.message(
-        tChoice(binding?.readOnlyAccess && hasAttachments ? 'access.readFile' : 'access.wait'),
+        tChoice(
+          binding?.modelChangePending
+            ? 'finishModel'
+            : binding?.readOnlyAccess && hasAttachments
+              ? 'access.readFile'
+              : 'access.wait',
+        ),
       )
       return true
     }

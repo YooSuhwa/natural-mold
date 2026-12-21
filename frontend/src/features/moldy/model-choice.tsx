@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useId, useRef, useState, type Ref } from 'react'
 import { useTranslations } from 'next-intl'
 import { apiFetch, ApiError } from '@/lib/api/client'
 import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
@@ -16,11 +16,13 @@ import {
 
 export function ModelTrigger({
   descriptionId,
+  trigger,
   label,
   value,
   hint,
 }: {
   descriptionId?: string
+  trigger?: Ref<HTMLButtonElement>
   label: string
   value: string
   hint: string
@@ -30,6 +32,7 @@ export function ModelTrigger({
       <TooltipTrigger
         render={
           <SelectTrigger
+            ref={trigger}
             data-model-control
             aria-label={label}
             aria-describedby={descriptionId}
@@ -47,6 +50,8 @@ export function ModelTrigger({
 }
 
 export function MainModelChoice({
+  candidate,
+  choose,
   current,
   options,
   selection,
@@ -58,6 +63,8 @@ export function MainModelChoice({
   onSaving,
   onChange,
 }: {
+  candidate?: { id: string; display_name: string }
+  choose: (id: string | null) => void
   current?: string
   options: { id: string; display_name: string }[]
   selection: string
@@ -74,9 +81,8 @@ export function MainModelChoice({
   const id = useId()
   const locked = !!busyReasonId
   const [pending, setPending] = useState(false)
-  const [choice, setChoice] = useState<string | null>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const [error, setError] = useState<'busyModel' | 'changed' | null>(null)
-  const candidate = options.find((item) => item.id === choice)
   const next = candidate?.id
   async function apply() {
     if (!next || next === current || disabled || locked || pending) return
@@ -113,27 +119,23 @@ export function MainModelChoice({
   }
   const name = options.find((item) => item.id === current)?.display_name
   return (
-    <div data-model-control className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-      {name && (
+    <>
+      {name && !candidate && (
         <span id={id} className="sr-only">
           {copy('current', { name })}
         </span>
-      )}
-      {!current && (
-        <p role="status" className="text-body">
-          {t('chooseReplacement')}
-        </p>
       )}
       <Select
         value={next ?? current ?? null}
         disabled={disabled || locked || pending}
         onValueChange={(value) => {
-          setChoice(value)
+          choose(value)
           setError(null)
         }}
         items={options.map((item) => ({ value: item.id, label: item.display_name }))}
       >
         <ModelTrigger
+          trigger={trigger}
           label={t('model')}
           descriptionId={[name && id, busyReasonId].filter(Boolean).join(' ') || undefined}
           value={candidate?.display_name ?? name ?? t('model')}
@@ -156,22 +158,45 @@ export function MainModelChoice({
           ))}
         </SelectContent>
       </Select>
-      {!locked && (!current || (next && next !== current)) && (
-        <Button
-          type="button"
-          className="min-h-11"
-          variant="outline"
-          disabled={!next || pending || disabled}
-          onClick={() => void apply()}
-        >
-          {t('applyModel')}
-        </Button>
+      {!locked && (!current || candidate) && (
+        <div className="order-last flex min-w-0 basis-full flex-wrap items-center gap-1 px-1">
+          <p id={id} role="status" className="min-w-0 grow basis-48 break-all text-xs">
+            {candidate && name
+              ? t('reviewModel', { current: name, next: candidate.display_name })
+              : t('chooseReplacement')}
+          </p>
+          {candidate && (
+            <Button
+              type="button"
+              className="min-h-11"
+              variant="ghost"
+              disabled={pending}
+              aria-label={t('cancelModel')}
+              onClick={() => {
+                choose(null)
+                setError(null)
+                trigger.current?.focus()
+              }}
+            >
+              {copy('cancel')}
+            </Button>
+          )}
+          <Button
+            type="button"
+            className="min-h-11"
+            variant="outline"
+            disabled={!next || pending || disabled}
+            onClick={() => void apply()}
+          >
+            {t('applyModel')}
+          </Button>
+          {error && (
+            <p role="alert" className="basis-full text-body">
+              {t(error)}
+            </p>
+          )}
+        </div>
       )}
-      {error && (
-        <p role="alert" className="text-body">
-          {t(error)}
-        </p>
-      )}
-    </div>
+    </>
   )
 }

@@ -464,6 +464,68 @@ it('keeps unread work and private chat visible but blocks mutations in read-only
   expect(calls.mock.calls.every(([path]) => path === home)).toBe(true)
 })
 
+it('holds the draft until a model change is confirmed or cancelled', async () => {
+  const initial = {
+    ...view('standard'),
+    model_options: models,
+    model_selection: 'selection',
+  }
+  const { user, writes } = arrange(initial)
+  const selector = await screen.findByRole('combobox', { name: '대화 모델' })
+  const send = screen.getByRole('button', { name: 'submit' })
+  await user.click(selector)
+  await user.click(await screen.findByRole('option', { name: 'Editor' }))
+  expect(send).toBeDisabled()
+  expect(selector).toHaveAccessibleDescription(/Reader.*Editor/)
+  expect(screen.getByText(/Reader.*Editor/).closest('[role="status"]')).toHaveTextContent(
+    /Reader.*Editor/,
+  )
+  await user.click(await menu())
+  expect(await screen.findByRole('menuitem', { name: /전체 액세스/ })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  expect(screen.getByRole('menuitem', { name: /읽기 전용/ })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: '모델 변경 취소' }))
+  expect(selector).toHaveTextContent('Reader')
+  expect(selector).toHaveFocus()
+  expect(send).toBeEnabled()
+  expect(writes(sessions)).toHaveLength(0)
+  expect(writes(preview)).toHaveLength(0)
+})
+
+it('drops an unconfirmed model if the server replaces the selection or removes the candidate', async () => {
+  const initial = {
+    ...view(),
+    model_options: models,
+    model_selection: 'selection',
+  }
+  const { user, replace, writes } = arrange(initial)
+  const selector = () => screen.getByRole('combobox', { name: '대화 모델' })
+  await screen.findByRole('combobox', { name: '대화 모델' })
+  const send = screen.getByRole('button', { name: 'submit' })
+  for (const updated of [
+    { ...initial, model_options: models.slice(0, 1) },
+    { ...initial, model_selection: 'new-selection' },
+  ]) {
+    await user.click(selector())
+    await user.click(await screen.findByRole('option', { name: 'Editor' }))
+    expect(send).toBeDisabled()
+    replace(updated)
+    await waitFor(() => expect(selector()).toHaveTextContent('Reader'))
+    await waitFor(() => expect(send).toBeEnabled())
+    replace(initial)
+    await waitFor(() => expect(send).toBeEnabled())
+    expect(selector()).toHaveTextContent('Reader')
+    expect(screen.queryByRole('button', { name: '모델 변경' })).toBeNull()
+    expect(writes(sessions)).toHaveLength(0)
+  }
+})
+
 it('shows a model lock independently of access and discards an unconfirmed choice until the work clears', async () => {
   const initial = {
     ...view('standard', false, 'policy'),

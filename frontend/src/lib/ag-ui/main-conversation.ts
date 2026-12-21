@@ -27,6 +27,7 @@ export type MainBinding = {
   readonly accessRevision?: string
   readonly readOnlyAccess?: boolean
   readonly blockSubmission?: boolean
+  readonly modelChangePending?: boolean
   readonly composerControls?: ReactNode
   readonly onAccessConflict?: (errorCode: string, text?: string) => void
   readonly model?: { readonly display_name: string; readonly context_window?: number | null }

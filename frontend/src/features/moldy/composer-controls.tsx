@@ -1,6 +1,6 @@
 'use client'
 
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,8 +15,35 @@ import { AccessChoice, AccessNotice } from './access-choice'
 import type { MainAccess } from './main-access'
 import { MainModelChoice, ModelTrigger } from './model-choice'
 
+type ModelScope = {
+  main?: MainContext
+  home?: ComposerSettings['home']
+  busy?: boolean
+  separate: boolean
+}
+
+export function useModelProposal({ main, home, busy, separate }: ModelScope) {
+  const scope =
+    !separate && !busy && main && home?.execution_conversation_id && home.model_selection
+      ? JSON.stringify([home.execution_conversation_id, main, home.model_selection])
+      : undefined
+  const [choice, setChoice] = useState<{ scope: string; id: string } | null>(null)
+  const current = home?.models[0]?.id
+  const candidate =
+    choice && choice.scope === scope && choice.id !== current
+      ? home?.model_options?.find((model) => model.id === choice.id)
+      : undefined
+  if (choice && !candidate) setChoice(null)
+  return {
+    scope,
+    candidate,
+    choose: (id: string | null) => setChoice(id && scope && id !== current ? { scope, id } : null),
+  }
+}
+
 export type ComposerSettings = {
   access: MainAccess
+  proposal: ReturnType<typeof useModelProposal>
   main?: MainContext
   organization: string
   user: string
@@ -32,6 +59,7 @@ export type ComposerSettings = {
 function Model({
   home,
   access,
+  proposal,
   main,
   disabled,
   initial,
@@ -50,14 +78,16 @@ function Model({
   if (!separate && main && conversation && home.model_options?.length && home.model_selection) {
     return (
       <MainModelChoice
-        key={JSON.stringify([conversation, main, home.model_selection, !!access.view?.model_busy])}
+        key={proposal.scope}
+        candidate={proposal.candidate}
+        choose={proposal.choose}
         busyReasonId={busyReasonId}
         current={current?.id}
         options={home.model_options}
         selection={home.model_selection}
         conversation={conversation}
         main={main}
-        disabled={disabled || access.pending}
+        disabled={disabled || access.changing}
         refresh={access.refresh}
         onSaving={access.setModelSaving}
         onChange={access.changed}
@@ -170,7 +200,7 @@ export function ComposerControls(
             access={access}
             organization={organization}
             user={user}
-            disabled={disabled}
+            disabled={disabled || !!props.proposal.candidate}
           />
         )}
       </div>
