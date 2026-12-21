@@ -3959,6 +3959,8 @@
       "mainDraftPrepend": "앞에 추가",
       "mainDraftDiscard": "버리기",
       "editBlockedMessage": "차단된 메시지 수정",
+      "editUnsentMessage": "보내지 못한 내용 다시 편집",
+      "mainDraftLimit": "사용 한도에 도달해 메시지를 보내지 못했어요.",
       "placeholder": "메시지 입력...",
       "sendButton": "전송",
       "scrollToBottom": "맨 아래로 이동",

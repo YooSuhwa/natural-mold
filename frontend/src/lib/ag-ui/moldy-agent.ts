@@ -78,7 +78,7 @@ export interface MoldyAgUiAgentOptions {
   readonly accessRevision?: () => string | undefined
   readonly onAccessConflict?: (errorCode: string, text?: string) => void
   readonly onMainConflict?: (text: string) => void
-  readonly onMainBlocked?: (text: string) => void
+  readonly onMainBlocked?: (text: string, reason?: 'quota') => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: () => number | undefined
@@ -375,7 +375,8 @@ export class MoldyAgUiAgent extends HttpAgent {
         ? input.messages.at(-1)?.id
         : undefined
     const display = session.localInput
-    if (localInputId && display?.policyVersion()) display.replace(localInputId, '')
+    const outputPolicy = localInputId ? display?.policyVersion() : undefined
+    if (localInputId && outputPolicy) display?.replace(localInputId, '')
     session.tickets = session.tickets.filter((t) => t.expires > Date.now())
     const proof = !command.resume?.length
       ? '1'
@@ -429,14 +430,16 @@ export class MoldyAgUiAgent extends HttpAgent {
             session.options.onMainConflict?.(text)
           if (
             text.trim() &&
-            error.status === 422 &&
-            error.code === 'CONVERSATION_GATE_POLICY_BLOCKED' &&
             !command.forwardedProps?.moldy?.attachmentIds?.length &&
             !command.forwardedProps?.moldy?.composerRefs &&
             !command.forwardedProps?.moldy?.resourceContext &&
-            display === session.localInput
+            display === session.localInput &&
+            outputPolicy === display?.policyVersion()
           ) {
-            session.options.onMainBlocked?.(text)
+            if (error.status === 422 && error.code === 'CONVERSATION_GATE_POLICY_BLOCKED')
+              session.options.onMainBlocked?.(text)
+            if (error.status === 429 && error.code === 'quota_exceeded')
+              session.options.onMainBlocked?.(text, 'quota')
           }
         }
         announceLinkRequired(

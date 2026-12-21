@@ -17,7 +17,7 @@ interface ChatSessionOptions {
   readonly accessRevision?: string
   readonly onAccessConflict?: (errorCode: string, text?: string) => void
   readonly onMainConflict?: (text: string) => void
-  readonly onMainBlocked?: (text: string) => void
+  readonly onMainBlocked?: (text: string, reason?: 'quota') => void
   readonly onSendFailure?: (failure: LocalSendFailure) => void
   readonly onQuotaDenied?: (stop: BudgetRecovery) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
@@ -40,7 +40,7 @@ function createChatConnection(initial: ChatSessionOptions) {
     accessRevision: () => current.accessRevision,
     onAccessConflict: (code, text) => current.onAccessConflict?.(code, text),
     onMainConflict: initial.onMainConflict,
-    onMainBlocked: (text) => current.onMainBlocked?.(text),
+    onMainBlocked: (text, reason) => current.onMainBlocked?.(text, reason),
     conversationId,
     gateNotice: (notice) => current.gateNotice?.(notice) ?? notice,
     workflowDraftRevision: () => current.workflowDraftRevision,

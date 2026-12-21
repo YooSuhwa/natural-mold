@@ -68,6 +68,59 @@ afterEach(() => {
 })
 
 describe('Moldy main draft recovery', () => {
+  it.each(['policy', 'thread', 'attachment', 'reference', 'same'])(
+    'checks %s before keeping a refused message in memory',
+    async (change) => {
+      const onMainBlocked = vi.fn()
+      const agent = new MoldyAgUiAgent({
+        conversationId: threadId,
+        main: {
+          main_conversation_id: threadId,
+          main_generation: 2,
+          context_revision: 1,
+          checkpoint_id: null,
+        },
+        onMainBlocked,
+      })
+      let version = 'previous'
+      const unbind = agent.bindLocalInput({ policyVersion: () => version, replace: vi.fn() })
+      const calls = intercept(() => {
+        if (change === 'policy') version = 'current'
+        if (change === 'thread') unbind()
+        return Response.json(
+          { error: { code: 'quota_exceeded', message: 'Unavailable' } },
+          { status: 429 },
+        )
+      })
+      try {
+        const document = {
+          type: 'document' as const,
+          source: { type: 'file' as const, value: inputId, mimeType: 'application/pdf' },
+        }
+        const content =
+          change === 'attachment' ? [{ type: 'text' as const, text: question }, document] : question
+        const reference = {
+          kind: 'artifact',
+          id: threadId,
+          version_id: inputId,
+          label: 'Reference',
+        }
+        const forwardedProps =
+          change === 'reference' ? { runConfig: { resource_context: [reference] } } : undefined
+        agent.messages = [{ role: 'user', id: inputId, content }]
+        const context = [...webComposerContext({ messages: agent.messages, runConfig: undefined })]
+        await expect(agent.runAgent({ runId, context, forwardedProps })).rejects.toMatchObject({
+          status: 429,
+        })
+        expect(onMainBlocked.mock.calls).toEqual(change === 'same' ? [[question, 'quota']] : [])
+        expect(calls).toHaveLength(1)
+      } finally {
+        unbind()
+        agent.dispose()
+      }
+    },
+  )
+
   it.each([
     [409, 'MOLDY_CONTEXT_CHANGED', true, true, 1],
     [409, 'MOLDY_CONTEXT_CHANGED', true, false, 0],
@@ -78,6 +131,10 @@ describe('Moldy main draft recovery', () => {
     [422, 'CONVERSATION_GATE_POLICY_BLOCKED', false, true, 0],
     [422, 'CONVERSATION_GATE_POLICY_BLOCKED', true, false, 0],
     [422, 'CONVERSATION_GATE_INVALID_ADMISSION', true, true, 0],
+    [429, 'quota_exceeded', true, true, 0],
+    [429, 'quota_exceeded', false, true, 0],
+    [429, 'quota_exceeded', true, false, 0],
+    [429, 'OTHER', true, true, 0],
   ] as const)('limits %s %s to main=%s and composer=%s', async (status, code, main, web, count) => {
     const calls = intercept(() =>
       Response.json({ error: { code, message: 'Unavailable' } }, { status }),
@@ -106,7 +163,10 @@ describe('Moldy main draft recovery', () => {
       expect(onMainConflict).toHaveBeenCalledTimes(count)
       if (count) expect(onMainConflict.mock.calls).toEqual([[question]])
       const editable = main && web && status === 422 && code === 'CONVERSATION_GATE_POLICY_BLOCKED'
-      expect(onMainBlocked.mock.calls).toEqual(editable ? [[question]] : [])
+      const quota = main && web && status === 429 && code === 'quota_exceeded'
+      expect(onMainBlocked.mock.calls).toEqual(
+        quota ? [[question, 'quota']] : editable ? [[question]] : [],
+      )
       expect(calls).toHaveLength(1)
     } finally {
       agent.dispose()

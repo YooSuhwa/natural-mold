@@ -3959,6 +3959,8 @@
       "mainDraftPrepend": "Add before draft",
       "mainDraftDiscard": "Discard",
       "editBlockedMessage": "Edit blocked message",
+      "editUnsentMessage": "Edit unsent message",
+      "mainDraftLimit": "The message was not sent because a usage limit was reached.",
       "placeholder": "Type a message...",
       "sendButton": "Send message",
       "scrollToBottom": "Scroll to bottom",
