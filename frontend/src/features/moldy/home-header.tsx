@@ -66,7 +66,7 @@ export function HomeHeader({
     <header data-main-header className="flex min-w-0 flex-wrap items-center justify-between gap-1">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
         <div className="min-w-0">
-          <h1 className="truncate text-heading">{separate ? t('nav.separate') : t('main')}</h1>
+          <h1 className="text-heading wrap-anywhere">{separate ? t('nav.separate') : t('main')}</h1>
           {organization && <p className="truncate text-xs text-muted-foreground">{organization}</p>}
         </div>
         {work}

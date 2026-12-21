@@ -14,6 +14,7 @@ const state = z
   .object({
     preferred: z.enum(['read_only', 'standard']),
     effective: modes,
+    model_busy: z.boolean().default(false),
     revision,
     options: z.object({ read_only: option, standard: option, full: option }),
     expires_at: z.string().datetime({ offset: true }).nullish(),
@@ -135,6 +136,14 @@ export function useMainAccess({
       document.removeEventListener('visibilitychange', check)
     }
   }, [supported, refresh])
+  useEffect(() => {
+    if (!view?.model_busy || failedCheck || changing) return
+    const scope = currentOrgScope()
+    const timer = window.setTimeout(() => {
+      if (isOrgScopeCurrent(scope) && document.visibilityState !== 'hidden') void refresh()
+    }, 15000)
+    return () => window.clearTimeout(timer)
+  }, [view?.model_busy, failedCheck, changing, refresh])
   const conflict = useCallback(
     (code: string) => {
       setNotice(accessNotice(code))
@@ -231,6 +240,7 @@ export function useMainAccess({
     readOnly,
     supported: !!supported,
     blocked,
+    changing,
     failedCheck,
     pending,
     modelSaving,

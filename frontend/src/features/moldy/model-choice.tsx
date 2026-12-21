@@ -53,6 +53,7 @@ export function MainModelChoice({
   conversation,
   main,
   disabled,
+  locked = false,
   refresh,
   onSaving,
   onChange,
@@ -63,6 +64,7 @@ export function MainModelChoice({
   conversation: string
   main: { main_generation: number }
   disabled: boolean
+  locked?: boolean
   refresh: () => Promise<unknown>
   onSaving?: (saving: boolean) => void
   onChange?: () => void
@@ -76,7 +78,7 @@ export function MainModelChoice({
   const candidate = options.find((item) => item.id === choice)
   const next = candidate?.id
   async function apply() {
-    if (!next || next === current || disabled || pending) return
+    if (!next || next === current || disabled || locked || pending) return
     const scope = currentOrgScope()
     setPending(true)
     onSaving?.(true)
@@ -123,7 +125,7 @@ export function MainModelChoice({
       )}
       <Select
         value={next ?? current ?? null}
-        disabled={disabled || pending}
+        disabled={disabled || locked || pending}
         onValueChange={(value) => {
           setChoice(value)
           setError(null)
@@ -132,7 +134,9 @@ export function MainModelChoice({
       >
         <ModelTrigger
           label={t('model')}
-          descriptionId={name ? id : undefined}
+          descriptionId={
+            [name && id, locked && id + '-lock'].filter(Boolean).join(' ') || undefined
+          }
           value={candidate?.display_name ?? name ?? t('model')}
           hint={candidate?.display_name ?? name ?? t('chooseReplacement')}
         />
@@ -153,7 +157,16 @@ export function MainModelChoice({
           ))}
         </SelectContent>
       </Select>
-      {(!current || (next && next !== current)) && (
+      {locked && (
+        <p
+          id={id + '-lock'}
+          role="status"
+          className="basis-full px-2 text-xs text-muted-foreground"
+        >
+          {t('busyModel')}
+        </p>
+      )}
+      {!locked && (!current || (next && next !== current)) && (
         <Button
           type="button"
           className="min-h-11"

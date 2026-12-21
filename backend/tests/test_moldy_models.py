@@ -351,3 +351,70 @@ async def test_registered_output_caps_the_actual_main_request_not_the_shared_cli
     with pytest.raises(MainInputLimitExceeded):
         await check(cfg, req, 1024, replace(lease, return_sources=None))
     assert model.max_tokens is None and not req.model_settings
+
+
+@pytest.mark.parametrize("stage", ["running", "approval", "input"])
+async def test_model_is_locked_until_the_last_execution_or_wait_clears(
+    db, client, configured, stage
+):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from app.models.approval_request import ApprovalRequest
+    from app.services.conversation_run_state import transition_run
+
+    alternate = await make_model(db, model_name="gpt-4o-mini", display_name="Other")
+    await db.commit()
+    first = (await client.post(SESSIONS, json={**request(), "model_id": str(configured)})).json()
+    original = (await client.get(HOME)).json()
+    assert not original["access"].get("model_busy")
+    run = await _remote_predecessor(db, UUID(first["conversation_id"]))
+    wait = None
+    if stage != "running":
+        await transition_run(db, run, "completed")
+        if stage == "approval":
+            wait = ApprovalRequest(
+                tenant_id=run.tenant_id,
+                org_id=run.org_id,
+                run_id=run.id,
+                conversation_id=run.conversation_id,
+                source="chat",
+                interrupt_id="check-model-approval",
+                subject_user_id=run.user_id,
+                decider_user_id=run.user_id,
+                args_digest="a" * 64,
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            )
+        else:
+            wait = ConversationRunInput(
+                conversation_id=run.conversation_id,
+                agent_id=run.agent_id,
+                user_id=run.user_id,
+                source="chat",
+                client_request_id=str(uuid4()),
+                status="pending",
+                position=1,
+                input_payload={"messages": [{"role": "user", "content": "아직 대기 중"}]},
+                attachment_ids=[],
+            )
+        db.add(wait)
+        await db.commit()
+    home = (await client.get(HOME)).json()
+    assert home["access"]["model_busy"] is True
+    assert home["access"]["revision"] == original["access"]["revision"]
+    counts = await totals(db)
+    result = await client.post(SESSIONS, json=change(original, alternate.id))
+    assert result.status_code == 409, result.text
+    assert result.json()["error"]["code"] == "MOLDY_MODEL_BUSY"
+    assert await totals(db) == counts
+    if wait is not None:
+        wait.status = "canceled"
+    else:
+        await transition_run(db, run, "completed")
+    await db.commit()
+    ready = (await client.get(HOME)).json()
+    assert not ready["access"].get("model_busy")
+    assert ready["models"] == original["models"]
+    assert ready["model_selection"] == original["model_selection"]
+    assert (await client.post(SESSIONS, json=change(ready, alternate.id))).status_code == 200
+    assert (await client.get(HOME)).json()["models"][0]["id"] == str(alternate.id)

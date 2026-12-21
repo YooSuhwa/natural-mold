@@ -463,3 +463,65 @@ it('keeps unread work and private chat visible but blocks mutations in read-only
   expect(await screen.findByRole('dialog')).toHaveTextContent(/읽기 전용에서는/)
   expect(calls.mock.calls.every(([path]) => path === home)).toBe(true)
 })
+
+it('shows a model lock independently of access and discards an unconfirmed choice until the work clears', async () => {
+  const initial = {
+    ...view('standard', false, 'policy'),
+    model_options: models,
+    model_selection: 'selection',
+  }
+  const { user, replace, writes } = arrange(initial)
+  const selector = () => screen.getByRole('combobox', { name: '대화 모델' })
+  await screen.findByRole('combobox', { name: '대화 모델' })
+  await user.click(selector())
+  await user.click(await screen.findByRole('option', { name: 'Editor' }))
+  expect(selector()).toHaveTextContent('Editor')
+  const busy = { ...initial, access: { ...initial.access, model_busy: true } }
+  replace(busy)
+  await waitFor(() => expect(selector()).toBeDisabled())
+  expect(selector()).toHaveTextContent('Reader')
+  expect(selector()).toHaveAccessibleDescription(/실행, 승인 또는 입력 대기/)
+  expect(await menu()).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'submit' })).toBeEnabled()
+  expect(writes(sessions)).toHaveLength(0)
+  replace(initial)
+  await waitFor(() => expect(selector()).toBeEnabled())
+  expect(selector()).toHaveTextContent('Reader')
+  expect(screen.queryByText(/실행, 승인 또는 입력 대기/)).not.toBeInTheDocument()
+  expect(writes(sessions)).toHaveLength(0)
+})
+
+it('explains a pending settings check, keeps the draft and requires an explicit retry', async () => {
+  const initial = view('standard', true)
+  let resolve!: (value: typeof initial) => void
+  const slow = new Promise<typeof initial>((done) => {
+    resolve = done
+  })
+  let loading = false
+  const calls = vi.spyOn(client, 'apiFetch').mockImplementation(async (path) => {
+    if (path === home) return loading ? slow : initial
+    return {}
+  })
+  render(<MoldyHome />)
+  const user = userEvent.setup()
+  const input = await screen.findByRole('textbox')
+  await user.type(input, '설정 확인 중인 원고')
+  const send = screen.getByRole('button', { name: '보내기' })
+  expect(send).toBeEnabled()
+  loading = true
+  fireEvent.focus(window)
+  await waitFor(() => expect(send).toBeDisabled())
+  await user.type(input, '{Enter}')
+  await screen.findByText('설정 확인 중', { selector: '[data-main-access-notice] span' })
+  expect(input).toHaveValue('설정 확인 중인 원고')
+  loading = false
+  resolve(initial)
+  await waitFor(() => expect(send).toBeEnabled())
+  expect(input).toHaveValue('설정 확인 중인 원고')
+  expect(calls.mock.calls.filter(([path]) => path === sessions)).toHaveLength(0)
+  expect(chat.submitDraftMessage).not.toHaveBeenCalled()
+  await user.click(send)
+  await waitFor(() =>
+    expect(calls.mock.calls.filter(([path]) => path === sessions)).toHaveLength(1),
+  )
+})

@@ -315,7 +315,8 @@ async def snapshot(
         ):
             reason = "expired" if utc(grant.expires_at) <= now() else "revoked"
             grant = None
-    if not why and not grant and check_busy and await busy_for_change(db, ctx, profile.agent_id):
+    model_busy = check_busy and await busy_for_change(db, ctx, profile.agent_id)
+    if not why and not grant and model_busy:
         why = "busy"
     revision = digest(
         [
@@ -331,6 +332,7 @@ async def snapshot(
     )
     state = AccessState(
         preferred=preferred,
+        model_busy=model_busy,
         effective="full" if grant else preferred,
         revision=revision,
         expires_at=utc(grant.expires_at) if grant else None,

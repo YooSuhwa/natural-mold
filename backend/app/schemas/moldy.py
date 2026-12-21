@@ -99,6 +99,7 @@ class AccessOption(BaseModel):
 class AccessState(BaseModel):
     preferred: Preference
     effective: Mode
+    model_busy: bool = Field(default=False, exclude_if=lambda v: not v)
     revision: str
     expires_at: UtcDatetime | None = None
     reason: str | None = None

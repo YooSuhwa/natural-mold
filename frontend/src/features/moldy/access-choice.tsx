@@ -37,13 +37,24 @@ function explanation(reason?: string | null) {
 
 export function AccessNotice({ access }: { access: MainAccess }) {
   const t = useTranslations('moldyHome.access')
+  const [waiting, setWaiting] = useState(false)
+  useEffect(() => {
+    if (!access.changing) return
+    const timer = window.setTimeout(() => setWaiting(true), 250)
+    return () => {
+      window.clearTimeout(timer)
+      setWaiting(false)
+    }
+  }, [access.changing])
   const reason = access.view?.reason
   const text = access.failedCheck
     ? access.expiry?.expired
       ? 'expired'
       : 'error'
-    : (access.notice ??
-      (access.expiry ? 'soon' : reason === 'revoked' || reason === 'expired' ? reason : null))
+    : waiting && access.changing
+      ? 'checking'
+      : (access.notice ??
+        (access.expiry ? 'soon' : reason === 'revoked' || reason === 'expired' ? reason : null))
   if (!text) return null
   return (
     <div
@@ -66,7 +77,8 @@ export function AccessNotice({ access }: { access: MainAccess }) {
           {t('retry')}
         </Button>
       ) : (
-        access.notice && (
+        access.notice &&
+        text !== 'checking' && (
           <Button variant="ghost" className="min-h-11" type="button" onClick={access.clear}>
             {t('close')}
           </Button>

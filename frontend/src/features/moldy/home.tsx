@@ -1,5 +1,7 @@
 'use client'
 
+import { toast } from 'sonner'
+
 import styles from './home.module.css'
 import { ProposedAction, type Proposal } from './proposal'
 import { ContinueMain } from './handover'
@@ -711,8 +713,11 @@ function FirstMessage({
     suppressTriggers: draft.hidden || (draft.recognized && !hasFiles),
   })
   async function send(plain = false) {
+    if (blocked) {
+      toast.message(accessText(access.failedCheck ? 'error' : 'wait'))
+      return
+    }
     if (
-      blocked ||
       (readOnly && hasFiles) ||
       home.status !== 'ready' ||
       !text.trim() ||

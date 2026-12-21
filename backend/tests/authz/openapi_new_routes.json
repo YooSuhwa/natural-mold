@@ -41435,6 +41435,11 @@
           ],
           "title": "Expires At"
         },
+        "model_busy": {
+          "default": false,
+          "title": "Model Busy",
+          "type": "boolean"
+        },
         "options": {
           "additionalProperties": {
             "$ref": "#/components/schemas/AccessOption"

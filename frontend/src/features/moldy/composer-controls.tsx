@@ -48,7 +48,8 @@ function Model({
   if (!separate && main && conversation && home.model_options?.length && home.model_selection) {
     return (
       <MainModelChoice
-        key={JSON.stringify([conversation, main, home.model_selection])}
+        key={JSON.stringify([conversation, main, home.model_selection, !!access.view?.model_busy])}
+        locked={access.view?.model_busy}
         current={current?.id}
         options={home.model_options}
         selection={home.model_selection}
@@ -149,6 +150,7 @@ export function ComposerControls(
     <>
       <div
         data-main-settings
+        aria-busy={!separate && access.changing}
         className="flex min-w-0 max-w-full flex-wrap items-center gap-0.5 text-muted-foreground"
       >
         <Model {...props} />
