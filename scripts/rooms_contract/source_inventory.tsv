@@ -2815,7 +2815,6 @@ chat_recovery/fence.py	fence_for_run	('moldy_access_v1' in metadata or 'moldy_pl
 chat_recovery/moldy_draft_execution.py	approved	run.source != 'resume' or not run.parent_run_id	private-write
 chat_recovery/moldy_draft_execution.py	save_copy	not run or run.agent_id != fence.main_tool_owner or run.run_source != 'CHAT' or (run.source not in ('chat', 'resume'))	private-write
 services/moldy_access_run.py	draft_mode	KEY not in meta or not meta.get('moldy_platform_read') or meta.get('moldy_main_tools_v1') is not True or meta.get('inbox_source') or meta.get('moldy_result_notice') or meta.get('moldy_retry_origin') or meta.get('moldy_fork_origin') or (run.run_source != 'CHAT') or (run.source not in ('chat', 'resume')) or (run.execution_contract_version != 1)	private-write
-services/moldy_access_run.py	draft_mode	run.source == 'chat'	private-write
-services/moldy_access_run.py	live	row.grant_id and run.source == 'chat' and (not run.parent_run_id) and await untouched(db, ctx, run, row.input_id)	private-write
+services/moldy_access_run.py	draft_mode	run.source == 'resume'	private-write
 services/moldy_access_run.py	pin	run.source == 'chat'	private-write
 services/moldy_forks.py	producer_run	ConversationRun.run_source == 'CHAT'	private-read
